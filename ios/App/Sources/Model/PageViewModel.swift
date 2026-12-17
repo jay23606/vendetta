@@ -33,7 +33,7 @@ extension AppModel {
     func openPage(named page: String) async -> Result<PageView.Opened, PageOpenFailure> {
         switch await pageRequest(.open(page: page), timeout: 20) {
         case .done(let data):
-            return PageView.Opened(data).map(Result.success) ?? .failure(.init(message: "The server sent a page this app cannot open"))
+            return PageView.Opened(data, name: page).map(Result.success) ?? .failure(.init(message: "The server sent a page this app cannot open"))
         case .failed(let message), .uncertain(let message):
             return .failure(.init(message: message))
         }

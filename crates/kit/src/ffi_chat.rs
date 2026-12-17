@@ -128,7 +128,7 @@ pub struct KitMessage {
 /// count (u32) and items; `plan`, `progress`, `progress_update`, `progress_item`, `question`, `answered`, `approval`, `secret`, `refs`, `origin`,
 /// `marks`, `spoken`, `page_marks`, `mentions`, and `note` as their JSON. After `rev`, what the kit works
 /// out of it: `is_own`, `offers_send_again`, `resend_text`, `is_status`,
-/// `may_be_spoken`, and `is_thinking` and `step` (a shown response's).
+/// `may_be_spoken`, `is_thinking` and `step` (a shown response's), and `is_blank`.
 /// VendettaKit's `Pack` reads it.
 struct Pack(Vec<u8>);
 
@@ -266,10 +266,11 @@ impl Pack {
         self.bool(m.may_be_spoken());
         self.bool(m.is_thinking);
         self.bool(m.step);
+        self.bool(m.is_blank());
     }
 }
 
-fn pack<'a>(messages: impl IntoIterator<Item = &'a Message>) -> Vec<u8> {
+pub(crate) fn pack<'a>(messages: impl IntoIterator<Item = &'a Message>) -> Vec<u8> {
     let mut pack = Pack(Vec::new());
     for m in messages {
         pack.message(m);
@@ -314,6 +315,7 @@ pub struct KitTopic {
     pub pins: Vec<KitPin>,
     pub muted: bool,
     pub kept: bool,
+    pub ephemeral: bool,
     pub reload_pending: bool,
     pub stale_ms: Option<i64>,
     pub limit_resets_ms: Option<i64>,
@@ -341,6 +343,8 @@ pub struct KitTopic {
     /// Its conversation as every endpoint of the fleet names it, for `kit_carry`.
     pub fleet_key: Option<String>,
     pub provider: Option<String>,
+    /// What its menus read of it, as the kit reads it (`chat_menu::Chat::of`).
+    pub menu: crate::ffi_chat_view::KitMenuChat,
 }
 
 fn topic(t: &Topic) -> KitTopic {
@@ -383,6 +387,7 @@ fn topic(t: &Topic) -> KitTopic {
             .collect(),
         muted: t.muted,
         kept: t.kept,
+        ephemeral: t.ephemeral,
         reload_pending: t.reload_pending,
         stale_ms: t.stale_ms,
         limit_resets_ms: t.limit_resets_ms,
@@ -408,6 +413,7 @@ fn topic(t: &Topic) -> KitTopic {
         conversation: t.conversation.clone(),
         fleet_key: t.fleet_key.clone(),
         provider: t.provider.clone(),
+        menu: crate::chat_menu::Chat::of(t).into(),
     }
 }
 
@@ -493,6 +499,25 @@ pub struct KitEffect {
     pub token: Option<String>,
     pub project: Option<String>,
     pub by: Option<String>,
+    /// A `rejected`'s code.
+    pub code: Option<String>,
+    /// A `toast`'s text.
+    pub text: Option<String>,
+    pub warning: bool,
+    /// A `blob`'s or `narration_part`'s type and base64 data.
+    pub mime: Option<String>,
+    pub data: Option<String>,
+    pub file_name: Option<String>,
+    /// A `result`'s, `request_failed`'s, or `narration_part`'s request.
+    pub request: Option<String>,
+    pub ok: bool,
+    pub uncertain: bool,
+    pub busy: bool,
+    /// A `result`'s value, as JSON.
+    pub value: Option<String>,
+    /// A `narration_part`'s place, and the whole reading's estimated seconds.
+    pub part: Option<u32>,
+    pub length: Option<f64>,
 }
 
 fn effect(effect: Effect) -> KitEffect {
@@ -508,6 +533,19 @@ fn effect(effect: Effect) -> KitEffect {
         token: None,
         project: None,
         by: None,
+        code: None,
+        text: None,
+        warning: false,
+        mime: None,
+        data: None,
+        file_name: None,
+        request: None,
+        ok: false,
+        uncertain: false,
+        busy: false,
+        value: None,
+        part: None,
+        length: None,
     };
     e.kind = match effect {
         Effect::Pass(index) => {
@@ -556,6 +594,58 @@ fn effect(effect: Effect) -> KitEffect {
             (e.topic, e.project, e.by) = (Some(topic), Some(project), Some(by));
             "unshared"
         }
+        Effect::Tasks(index) => {
+            e.index = index.map(|i| i as u32);
+            "tasks"
+        }
+        Effect::Rejected { code, message } => {
+            (e.code, e.message) = (Some(code), Some(message));
+            "rejected"
+        }
+        Effect::Toast { text, warning } => {
+            (e.text, e.warning) = (Some(text), warning);
+            "toast"
+        }
+        Effect::Blob {
+            id,
+            mime,
+            data,
+            file_name,
+        } => {
+            (e.id, e.mime, e.data, e.file_name) = (Some(id), Some(mime), Some(data), file_name);
+            "blob"
+        }
+        Effect::RequestFailed { request, message } => {
+            (e.request, e.message) = (Some(request), Some(message));
+            "request_failed"
+        }
+        Effect::Result(r) => {
+            (e.request, e.ok, e.message, e.uncertain, e.busy, e.reason) = (
+                Some(r.request),
+                r.ok,
+                r.message,
+                r.uncertain,
+                r.busy,
+                r.reason,
+            );
+            e.value = Some(json(&r.value));
+            "result"
+        }
+        Effect::NarrationPart {
+            request,
+            index,
+            mime,
+            data,
+            length,
+        } => {
+            (e.request, e.part, e.mime, e.data, e.length) =
+                (Some(request), Some(index), Some(mime), Some(data), length);
+            "narration_part"
+        }
+        Effect::PushRegistered => "push_registered",
+        Effect::WebPushRegistered => "web_push_registered",
+        Effect::WebPushUnregistered => "web_push_unregistered",
+        Effect::Projects => "projects",
     }
     .to_owned();
     e
@@ -671,34 +761,6 @@ impl From<&KitChatList> for wire::ChatList {
     }
 }
 
-/// A chat's project group, for [`list_shown`].
-#[derive(uniffi::Record)]
-pub struct KitTopicGroup {
-    pub topic: String,
-    pub group: Option<String>,
-}
-
-/// The list with `hidden` chats hidden (docs/app-protocol.md, Chat list):
-/// rows beneath them move up, a chat shows once among moved rows, and every
-/// section stays.
-#[uniffi::export]
-pub fn list_shown(
-    list: KitChatList,
-    hidden: Vec<String>,
-    groups: Vec<KitTopicGroup>,
-) -> KitChatList {
-    let hidden: Vec<&str> = hidden.iter().map(String::as_str).collect();
-    let groups: Vec<(&str, Option<&str>)> = groups
-        .iter()
-        .map(|g| (g.topic.as_str(), g.group.as_deref()))
-        .collect();
-    KitChatList::from(&crate::chat_list::shown(
-        &wire::ChatList::from(&list),
-        &hidden,
-        &groups,
-    ))
-}
-
 use crate::tree::KitBand;
 
 /// The band a row sorts in, list-order's, as the bindings name it.
@@ -708,44 +770,6 @@ pub enum KitBand {
     Declared,
     Live,
     Exited,
-}
-
-/// What a search reads of a chat, for [`list_search`].
-#[derive(uniffi::Record)]
-pub struct KitSearchChat {
-    pub topic: String,
-    pub title: String,
-    /// Where it runs (`place::full`), empty when unnamed.
-    pub place: String,
-    /// Its project's name.
-    pub project: String,
-}
-
-/// The list as a search shows it: on home by title, place, or project name,
-/// on a project's page (`home` false) by title; each row's managers and a
-/// matching row's team kept.
-#[uniffi::export]
-pub fn list_search(
-    list: KitChatList,
-    chats: Vec<KitSearchChat>,
-    query: String,
-    home: bool,
-) -> KitChatList {
-    let chats: Vec<crate::chat_list::SearchChat> = chats
-        .iter()
-        .map(|c| crate::chat_list::SearchChat {
-            topic: &c.topic,
-            title: &c.title,
-            place: &c.place,
-            project: &c.project,
-        })
-        .collect();
-    KitChatList::from(&crate::chat_list::search(
-        &wire::ChatList::from(&list),
-        &chats,
-        &query,
-        home,
-    ))
 }
 
 /// What Mark as Read covers of `chats` and the sections `projects` names by ID.
@@ -962,7 +986,7 @@ pub struct ChatEngine {
 }
 
 impl ChatEngine {
-    fn with<T>(&self, f: impl FnOnce(&mut Chat) -> T) -> T {
+    pub(crate) fn with<T>(&self, f: impl FnOnce(&mut Chat) -> T) -> T {
         f(&mut self.chat.lock().unwrap_or_else(|e| e.into_inner()))
     }
 }
@@ -990,7 +1014,7 @@ impl ChatEngine {
     pub fn apply(&self, frame: String) -> KitReport {
         let value: serde_json::Value = serde_json::from_str(&frame).unwrap_or_default();
         self.with(|chat| {
-            let effects = chat.apply(&value);
+            let effects = crate::passed::expand(chat.apply(&value), &value);
             report(chat, effects, false)
         })
     }
@@ -1129,6 +1153,9 @@ pub struct KitRowsOptions {
     pub show_tool_calls: bool,
     pub fold_responses: bool,
     pub running: bool,
+    /// Where the reader's local days start, in ms, ascending, covering the
+    /// chat's messages, as the app's calendar has them (`row_look::day_of`).
+    pub day_starts: Vec<i64>,
 }
 
 impl From<KitRowsOptions> for rows::RowsOptions {
@@ -1149,6 +1176,8 @@ pub struct KitRow {
     pub folded: bool,
     pub id: String,
     pub messages: Vec<u32>,
+    /// It starts a day, the row before it ending on another.
+    pub day: bool,
 }
 
 /// A question thread; its messages packed.
@@ -1160,6 +1189,20 @@ pub struct KitQuestionThread {
     /// `answered`, `cancelled`, or `resolved`.
     pub ending: String,
     pub receipt: Option<Vec<u8>>,
+    /// Each question as last shown, by its menu's place in `menus`, with the
+    /// owner's typed replies to it (`asked`).
+    pub asked: Vec<KitAsked>,
+    pub titles: Vec<String>,
+    /// Its last menu's note, as its look says it (`row_look::asked_note`).
+    pub note: Option<String>,
+}
+
+/// A question as last shown: its menu's place in its thread's `menus`, and
+/// the IDs of the owner's replies to it, among the thread's `replies`.
+#[derive(uniffi::Record)]
+pub struct KitAsked {
+    pub menu: u32,
+    pub replies: Vec<String>,
 }
 
 /// What a chat draws (`rows::ChatRows`); messages packed.
@@ -1168,6 +1211,8 @@ pub struct KitChatRows {
     pub start: u32,
     pub earlier: bool,
     pub shown: Vec<u8>,
+    /// Each shown message's row (`row_look`), in `shown`'s order.
+    pub looks: Vec<crate::row_look::MessageLook>,
     pub rows: Vec<KitRow>,
     pub status: Option<Vec<u8>>,
     pub threads: Vec<KitQuestionThread>,
@@ -1175,18 +1220,24 @@ pub struct KitChatRows {
     pub working: Option<u32>,
 }
 
-fn kit_rows(drawn: rows::ChatRows) -> KitChatRows {
+fn kit_rows(list: &[Message], day_starts: &[i64], drawn: rows::ChatRows) -> KitChatRows {
+    let day = crate::row_look::day_of(day_starts);
+    let days = crate::row_look::days(&drawn, &day);
+    let looks = crate::row_look::looks(list, &drawn, &day);
     KitChatRows {
         start: drawn.start as u32,
         earlier: drawn.earlier,
         shown: pack(&drawn.shown),
+        looks,
         rows: drawn
             .rows
             .into_iter()
-            .map(|r| KitRow {
+            .zip(days)
+            .map(|(r, day)| KitRow {
                 folded: r.folded,
                 id: r.id,
                 messages: r.messages.into_iter().map(|i| i as u32).collect(),
+                day,
             })
             .collect(),
         status: drawn.status.as_ref().map(|m| pack([m])),
@@ -1199,6 +1250,25 @@ fn kit_rows(drawn: rows::ChatRows) -> KitChatRows {
                 replies: pack(t.replies()),
                 ending: name(&t.ending),
                 receipt: t.receipt.as_ref().map(|m| pack([m])),
+                asked: {
+                    let menus: Vec<_> = t.menus().collect();
+                    t.asked()
+                        .iter()
+                        .filter_map(|a| {
+                            let menu = menus.iter().position(|m| {
+                                m.question
+                                    .as_ref()
+                                    .is_some_and(|q| std::ptr::eq(q, a.question))
+                            })?;
+                            Some(KitAsked {
+                                menu: menu as u32,
+                                replies: a.replies.iter().map(|r| r.id.clone()).collect(),
+                            })
+                        })
+                        .collect()
+                },
+                titles: t.titles(),
+                note: t.menus().last().and_then(crate::row_look::asked_note),
             })
             .collect(),
         interrupted: drawn.interrupted,
@@ -1210,13 +1280,12 @@ fn kit_rows(drawn: rows::ChatRows) -> KitChatRows {
 impl ChatEngine {
     /// What a chat draws of its messages: the window of its newest
     /// `options.rows` rows, as `rows::chat_rows` works it out.
-    pub fn rows(&self, topic: Option<String>, options: KitRowsOptions) -> KitChatRows {
+    pub fn rows(&self, topic: Option<String>, mut options: KitRowsOptions) -> KitChatRows {
+        let starts = std::mem::take(&mut options.day_starts);
         let options = options.into();
         self.with(|chat| {
-            kit_rows(rows::chat_rows(
-                chat.list(&chat::key(topic.as_deref())),
-                &options,
-            ))
+            let list = chat.list(&chat::key(topic.as_deref()));
+            kit_rows(list, &starts, rows::chat_rows(list, &options))
         })
     }
 

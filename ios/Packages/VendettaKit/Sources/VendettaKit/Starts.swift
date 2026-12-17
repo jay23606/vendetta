@@ -35,20 +35,39 @@ public struct StartView: Equatable, Sendable {
         retry = view.retry
         queues = view.queues
     }
+}
 
-    /// A start as the chat shows it at `now`; nil when the kit cannot read it.
-    public init?(_ start: WireStart, now: Date = Date()) {
-        guard let data = try? JSONEncoder().encode(start),
-            let view = startView(start: String(decoding: data, as: UTF8.self), nowMs: Int64(now.timeIntervalSince1970 * 1000))
-        else { return nil }
-        self.init(kit: view)
+/// Every view a start shows as time passes, as the kit words them
+/// (`start_views`): asked once as the start changes; a clock's tick picks
+/// one without asking the kit.
+public struct StartTimeline: Equatable, Sendable {
+    public struct Timed: Equatable, Sendable {
+        public var from: Int64
+        public var view: StartView
+    }
+
+    public let views: [Timed]
+
+    /// The start's views; nil when the kit cannot read it.
+    public init?(_ start: WireStart) {
+        guard let data = try? JSONEncoder().encode(start) else { return nil }
+        let views = startViews(start: String(decoding: data, as: UTF8.self)).map { Timed(from: $0.fromMs, view: StartView(kit: $0.view)) }
+        guard !views.isEmpty else { return nil }
+        self.views = views
+    }
+
+    /// The view at `now`.
+    public func view(at now: Date = Date()) -> StartView {
+        let ms = Int64(now.timeIntervalSince1970 * 1000)
+        return views.last { $0.from <= ms }?.view ?? views[0].view
     }
 }
 
 extension Topic {
-    /// Its start as the chat shows it at `now`, while the agent starts.
+    /// Its start as the chat shows it at `now`, while the agent starts. Views
+    /// keep a `StartTimeline` instead, as their chat's model does.
     public func startView(at now: Date = Date()) -> StartView? {
-        start.flatMap { StartView($0, now: now) }
+        start.flatMap(StartTimeline.init)?.view(at: now)
     }
 
     /// The agent is starting: nothing is sent to it yet, so the composer

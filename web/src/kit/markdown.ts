@@ -1,5 +1,5 @@
-// Block structure of agent Markdown, from the shared kit (crates/kit), and excerpts of it.
-import { markdownBlocks } from "./rust";
+// Block structure of agent Markdown, from the shared kit (crates/kit).
+import { markdownBlocks, markdownRendered } from "./rust";
 
 export interface ListItem {
   marker: string;
@@ -19,43 +19,26 @@ export type MarkdownBlock =
   /** A tool call, as a terminal agent shows it: `⏺ Bash(cargo test)`. */
   | { type: "tool"; name: string; detail?: string };
 
+/** The blocks that show collapsed, `start..end`; collapsible once the text is long enough. */
+export interface Cut {
+  start: number;
+  end: number;
+  collapsible: boolean;
+}
+
+/** A message's blocks and where they cut collapsed: from the start, and for live progress from the end. */
+export interface Rendered {
+  blocks: MarkdownBlock[];
+  start: Cut;
+  end: Cut;
+}
+
+/** A message's Markdown parsed once, with its cuts (`excerpt::rendered`). */
+export function rendered(text: string): Rendered {
+  return JSON.parse(markdownRendered(text)) as Rendered;
+}
+
 /** The blocks of a message's Markdown, from the shared kit. */
 export function blocks(text: string): MarkdownBlock[] {
   return JSON.parse(markdownBlocks(text)) as MarkdownBlock[];
-}
-
-export function blockLength(block: MarkdownBlock): number {
-  switch (block.type) {
-    case "heading":
-    case "paragraph":
-    case "quote":
-    case "code":
-      return block.text.length;
-    case "list":
-      return block.items.reduce((sum, i) => sum + i.text.length, 0);
-    case "table":
-      return block.rows.reduce((sum, r) => sum + r.join("").length, block.header.join("").length);
-    case "rule":
-      return 1;
-    case "tool":
-      return block.name.length + (block.detail?.length ?? 0);
-  }
-}
-
-/** Whole blocks from the start (or end) totalling about `limit` characters, at least one. */
-export function excerpt(all: MarkdownBlock[], limit: number | undefined, tail: boolean): MarkdownBlock[] {
-  const total = all.reduce((sum, b) => sum + blockLength(b), 0);
-  if (limit === undefined || total <= limit) return all;
-  let sum = 0;
-  let count = 0;
-  for (const block of tail ? all.slice().reverse() : all) {
-    if (count > 0 && sum + blockLength(block) > limit) break;
-    sum += blockLength(block);
-    count++;
-  }
-  return tail ? all.slice(all.length - count) : all.slice(0, count);
-}
-
-export function totalLength(all: MarkdownBlock[]): number {
-  return all.reduce((sum, b) => sum + blockLength(b), 0);
 }

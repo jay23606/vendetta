@@ -305,6 +305,17 @@ pub fn words_countdown(at_ms: f64, now_ms: f64) -> String {
     crate::words::countdown(at_ms as i64, now_ms as i64)
 }
 
+#[wasm_bindgen(js_name = wordsFileSize)]
+pub fn words_file_size(bytes: f64) -> String {
+    crate::words::file_size(bytes.max(0.0) as u64)
+}
+
+/// `words::span_shapes` as JSON, for the web to keep and fill as its clock ticks.
+#[wasm_bindgen(js_name = wordsSpanShapes)]
+pub fn words_span_shapes() -> String {
+    serde_json::to_string(&crate::words::span_shapes()).unwrap_or_default()
+}
+
 #[wasm_bindgen(js_name = wordsAgo)]
 pub fn words_ago(ms: f64, now_ms: f64) -> String {
     crate::words::ago(ms as i64, now_ms as i64)
@@ -648,18 +659,6 @@ pub fn unmuted_first(muted: Vec<u8>) -> Vec<u32> {
         .collect()
 }
 
-/// Found messages' order, as `switcher::rank_hits` gives it: `times[i]` when
-/// hit i was sent, `muted[i]` nonzero when its chat is muted.
-#[wasm_bindgen(js_name = rankHits)]
-pub fn rank_hits(times: Vec<f64>, muted: Vec<u8>, limit: usize) -> Vec<u32> {
-    let times: Vec<i64> = times.iter().map(|t| *t as i64).collect();
-    let muted: Vec<bool> = muted.iter().map(|m| *m != 0).collect();
-    crate::switcher::rank_hits(&times, &muted, limit)
-        .into_iter()
-        .map(|i| i as u32)
-        .collect()
-}
-
 // MARK: Keymap (`keymap`): overrides, letters, and keys go in and out as JSON.
 
 /// The actions as JSON: `[{id, label, group, keys}]`, in their order.
@@ -900,77 +899,6 @@ pub fn list_order(json: &str) -> String {
         chats: &input.chats_id,
     };
     serde_json::to_string(&crate::chat_list::compute(&chats, &inputs)).unwrap_or_default()
-}
-
-/// The list with chats hidden (docs/app-protocol.md, Chat list):
-/// `{list, hidden: [topic], groups: {topic: group}}` in, the wire `list` out.
-#[wasm_bindgen(js_name = listShown)]
-pub fn list_shown(json: &str) -> String {
-    #[derive(serde::Deserialize)]
-    struct Input {
-        list: vendetta_app_wire::ChatList,
-        #[serde(default)]
-        hidden: Vec<String>,
-        #[serde(default)]
-        groups: std::collections::HashMap<String, Option<String>>,
-    }
-    let Ok(input) = serde_json::from_str::<Input>(json) else {
-        return "{}".to_owned();
-    };
-    let hidden: Vec<&str> = input.hidden.iter().map(String::as_str).collect();
-    let groups: Vec<(&str, Option<&str>)> = input
-        .groups
-        .iter()
-        .map(|(t, g)| (t.as_str(), g.as_deref()))
-        .collect();
-    serde_json::to_string(&crate::chat_list::shown(&input.list, &hidden, &groups))
-        .unwrap_or_default()
-}
-
-/// The list as a search shows it: `{list, chats: [{topic, title, place,
-/// project}], query, home}` in, the wire `list` out.
-#[wasm_bindgen(js_name = listSearch)]
-pub fn list_search(json: &str) -> String {
-    #[derive(serde::Deserialize)]
-    struct Chat {
-        topic: String,
-        #[serde(default)]
-        title: String,
-        #[serde(default)]
-        place: String,
-        #[serde(default)]
-        project: String,
-    }
-    #[derive(serde::Deserialize)]
-    struct Input {
-        list: vendetta_app_wire::ChatList,
-        #[serde(default)]
-        chats: Vec<Chat>,
-        #[serde(default)]
-        query: String,
-        #[serde(default)]
-        home: bool,
-    }
-    let Ok(input) = serde_json::from_str::<Input>(json) else {
-        return "{}".to_owned();
-    };
-    let chats: Vec<crate::chat_list::SearchChat> = input
-        .chats
-        .iter()
-        .map(|c| crate::chat_list::SearchChat {
-            topic: &c.topic,
-            title: &c.title,
-            place: &c.place,
-            project: &c.project,
-        })
-        .collect();
-    serde_json::to_string(&crate::chat_list::search(
-        &input.list,
-        &chats,
-        &input.query,
-        input.home,
-    ))
-    .unwrap_or_default()
 }
 
 /// What Mark as Read covers: `{list, chats: [topic], projects: [section id]}`

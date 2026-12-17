@@ -13,13 +13,10 @@ enum ChatBubble {
     /// A row UIKit draws: one message and what draws around it.
     struct Row: Equatable {
         let message: Message
-        /// The message it replies to, quoted above it.
-        let quote: String?
+        /// How it draws (its run, quote, cut and footer), as the kit decides it.
+        let look: MessageLook
         /// The day it starts on, where the row before it ends on another.
         let day: Date?
-        /// It starts or ends a run of one sender's messages.
-        let first: Bool
-        let last: Bool
         /// Its text collapsed, a card sent in the owner's place opened, or its thinking opened.
         let collapsed: Bool
         let hidesToolCalls: Bool
@@ -35,7 +32,7 @@ enum ChatBubble {
         /// A message as a common row, or nil for one only SwiftUI draws: media, questions,
         /// approvals, Progress cards, thinking, the working turn, and the like.
         init?(
-            message: Message, quote: Message?, day: Date?, first: Bool, last: Bool, collapsed: Bool, active: Bool,
+            message: Message, look: MessageLook, day: Date?, collapsed: Bool, active: Bool,
             hidesToolCalls: Bool, dark: Bool = false, sender: String?, replies: Set<String> = [], names: [String: String] = [:]
         ) {
             guard message.kind == .text, message.blobs.isEmpty, message.marks?.isEmpty ?? true,
@@ -43,7 +40,7 @@ enum ChatBubble {
                 message.timer == nil, message.alert == nil, message.answered == nil, message.question == nil,
                 message.approval == nil, message.secret == nil, message.refusal == nil, message.buttons.isEmpty,
                 !message.replyPrompt, message.page == nil, message.progressItem == nil,
-                !message.isResolvedQuestion, Approvals.card(message) == nil
+                !message.isResolvedQuestion
             else { return nil }
             // A card in the owner's place is the owner's message from someone else.
             if message.origin != nil && message.from != .owner { return nil }
@@ -66,10 +63,8 @@ enum ChatBubble {
                 }
             }
             self.message = message
-            self.quote = quote.map { $0.preview.isEmpty ? "Message" : $0.preview }
+            self.look = look
             self.day = day
-            self.first = first
-            self.last = last
             self.collapsed = collapsed
             self.hidesToolCalls = hidesToolCalls
             self.dark = dark
@@ -78,6 +73,8 @@ enum ChatBubble {
             self.names = message.format == .progressCard ? names : [:]
         }
 
+        var first: Bool { look.first }
+        var last: Bool { look.last }
         var owner: Bool { message.isOwn }
         var origin: WireOrigin? { message.from == .owner ? message.origin : nil }
         /// A turn's working line, under the thin rule.
@@ -208,8 +205,8 @@ enum ChatBubble {
         let size = UIApplication.shared.preferredContentSizeCategory.rawValue
         let message = row.message
         let key = """
-            \(message.id)|\(message.revision)|\(message.text.hashValue)|\(row.collapsed)|\(row.hidesToolCalls)|\(row.last)|\
-            \(message.delivery?.rawValue ?? "")|\(message.edited ?? 0)|\(row.quote ?? "")|\(row.sender ?? "")|\(row.replies.sorted())|\(row.names.sorted { $0.key < $1.key }.map(\.value))|\(size)|\(row.dark)|\
+            \(message.id)|\(message.revision)|\(message.text.hashValue)|\(row.collapsed)|\(row.hidesToolCalls)|\(row.look.footer)|\(row.look.edited)|\
+            \(message.delivery?.rawValue ?? "")|\(row.look.quoteFrom ?? "")|\(row.look.quote ?? "")|\(row.sender ?? "")|\(row.replies.sorted())|\(row.names.sorted { $0.key < $1.key }.map(\.value))|\(size)|\(row.dark)|\
             \(uiColor(Color.app, dark: row.dark).hexKey)
             """ as NSString
         if let hit = contents.object(forKey: key) { return hit }
@@ -241,14 +238,20 @@ enum ChatBubble {
     @MainActor private static func make(_ row: Row) -> Content {
         let message = row.message
         let dark = row.dark
-        let quote = row.quote.map {
-            NSAttributedString(string: $0, attributes: [
-                .font: UIFont.preferredFont(forTextStyle: .caption1), .foregroundColor: Quiet.mutedUI,
-            ])
+        let quote = row.look.quote.map { text in
+            let caption = UIFont.preferredFont(forTextStyle: .caption1)
+            let line = NSMutableAttributedString()
+            if let from = row.look.quoteFrom {
+                line.append(NSAttributedString(string: from + " ", attributes: [
+                    .font: caption.withTraits(.traitBold), .foregroundColor: Quiet.mutedUI,
+                ]))
+            }
+            line.append(NSAttributedString(string: text, attributes: [.font: caption, .foregroundColor: Quiet.mutedUI]))
+            return line as NSAttributedString
         }
-        let footer = row.last ? footer(message, dark: dark) : nil
+        let footer = row.look.footer ? footer(message, edited: row.look.edited, dark: dark) : nil
         if let origin = row.origin {
-            let parts = message.format == .markdown ? markdown(row, limit: nil) : [.text(rich(linked(message.text, message), ink: row.ink, dark: dark), top: 0)]
+            let parts = message.format == .markdown ? markdown(row, cut: nil) : [.text(rich(linked(message.text, message), ink: row.ink, dark: dark), top: 0)]
             return Content(quote: quote, label: label(origin, sender: row.sender, dark: dark), parts: parts, more: nil, footer: footer)
         }
         if row.thinking {
@@ -268,10 +271,10 @@ enum ChatBubble {
         case .progressUpdate:
             return Content(quote: quote, label: nil, parts: changes(message.progressUpdate!, dark: dark), more: nil, footer: footer)
         case .markdown:
-            return Content(quote: quote, label: nil, parts: markdown(row, limit: MessageContent.excerpt), more: nil, footer: footer)
+            return Content(quote: quote, label: nil, parts: markdown(row, cut: row.look.collapse), more: nil, footer: footer)
         case .progress:
             var parts: [Part] = [.kicker(NSAttributedString(string: "Activity", attributes: [.font: kickerFont, .foregroundColor: Quiet.mutedUI]))]
-            if !message.text.isEmpty { parts += markdown(row, limit: MessageContent.progressExcerpt, tail: true, dim: true) }
+            if !message.text.isEmpty { parts += markdown(row, cut: row.look.collapse, dim: true) }
             return Content(quote: quote, label: nil, parts: parts, more: nil, footer: footer)
         case .styled:
             return Content(quote: quote, label: nil, parts: long(message.text, row) { rich(styled($0, bold: message.bold), ink: row.ink, dark: dark) }, more: nil, footer: footer)
@@ -293,13 +296,15 @@ enum ChatBubble {
     }
 
     /// Markdown as `MarkdownView` draws it, its start (or end) with Show more once it is long.
-    @MainActor private static func markdown(_ row: Row, limit: Int?, tail: Bool = false, dim: Bool = false) -> [Part] {
+    @MainActor private static func markdown(_ row: Row, cut: Collapse?, dim: Bool = false) -> [Part] {
         let rendered = RenderedMarkdown.of(row.message.text)
-        let collapsible = limit.map { rendered.length > $0 + 200 } == true
-        let shown = rendered.excerpt(limit: collapsible && row.collapsed ? limit : nil, tail: tail)
+        let range = rendered.cut(cut)
+        let collapsible = range != nil
+        let tail = cut == .end
         var parts: [Part] = []
         if collapsible && row.collapsed && tail { parts.append(.more(title: "Earlier updates", expand: true)) }
-        for run in MarkdownView.runs(shown.blocks, hidingTools: row.hidesToolCalls) {
+        let shown = row.collapsed ? range.map { rendered.blocks[$0] } ?? rendered.blocks[...] : rendered.blocks[...]
+        for run in MarkdownView.runs(shown, hidingTools: row.hidesToolCalls) {
             if run.count > 1 || run[0].isTool {
                 parts.append(.tools(run.compactMap { block in
                     guard case .tool(let name, let detail) = block.kind else { return nil }
@@ -346,8 +351,8 @@ enum ChatBubble {
 
     /// Plain text, its start with Show more once it is long.
     @MainActor private static func long(_ text: String, _ row: Row, _ draw: (String) -> NSAttributedString) -> [Part] {
-        guard text.count > MessageContent.excerpt + 200 else { return [.text(draw(text), top: 0)] }
-        let shown = row.collapsed ? String(text.prefix(MessageContent.excerpt)) + "…" : text
+        guard let short = row.look.short else { return [.text(draw(text), top: 0)] }
+        let shown = row.collapsed ? short : text
         return [.text(draw(shown), top: 0), .more(title: row.collapsed ? "Show more" : "Show less", expand: row.collapsed)]
     }
 
@@ -451,7 +456,7 @@ enum ChatBubble {
             return line
         }
         var links: [StepLink] = []
-        if let link = item.link, let url = URL(string: link.link), let reference = Reference(url) {
+        if let link = item.link, let url = URL(string: link.link), let reference = Reference.of(link: link.link) {
             let chat = link.topic.flatMap { row.names[$0] } ?? "Agent"
             links.append(StepLink(
                 title: title(reference.anchor == nil ? "bubble.left" : "arrowshape.turn.up.left", link.anchor == nil ? chat : "Reply in \(chat)"),
@@ -506,12 +511,6 @@ enum ChatBubble {
         return formatter
     }()
 
-    private static let days: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("EEEEdMMMM")
-        return formatter
-    }()
-
     static let thinkingUI = Quiet.thinkingUI
 
     private static var timeFont: UIFont {
@@ -523,7 +522,7 @@ enum ChatBubble {
     }
 
     /// Under the last of a run: from the transcript, edited, its time, and the owner's delivery.
-    @MainActor private static func footer(_ message: Message, dark: Bool) -> NSAttributedString {
+    @MainActor private static func footer(_ message: Message, edited: Bool, dark: Bool) -> NSAttributedString {
         let attributes: [NSAttributedString.Key: Any] = [.font: timeFont, .foregroundColor: Quiet.faintUI]
         let line = NSMutableAttributedString()
         func add(_ part: NSAttributedString) {
@@ -531,7 +530,7 @@ enum ChatBubble {
             line.append(part)
         }
         if message.isHistory { add(symbol("clock.arrow.circlepath", timeFont, Quiet.faintUI, dark: dark)) }
-        if message.edited != nil && message.format != .progress && message.format != .progressUpdate {
+        if edited {
             add(NSAttributedString(string: "edited", attributes: attributes))
         }
         add(NSAttributedString(string: times.string(from: message.date), attributes: attributes))
@@ -549,8 +548,12 @@ enum ChatBubble {
 
     @MainActor static func dayText(_ date: Date) -> NSAttributedString {
         let footnote = UIFont.preferredFont(forTextStyle: .footnote)
-        return NSAttributedString(string: days.string(from: date), attributes: [
+        // Centred, in `DayHeader`'s words.
+        let centred = NSMutableParagraphStyle()
+        centred.alignment = .center
+        return NSAttributedString(string: date.formatted(DayHeader.format), attributes: [
             .font: UIFont.systemFont(ofSize: footnote.pointSize, weight: .medium), .foregroundColor: Quiet.mutedUI,
+            .paragraphStyle: centred,
         ])
     }
 

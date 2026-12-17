@@ -132,29 +132,22 @@ export function target(schedule: Schedule): ScheduleTarget {
   return schedule.reuse ? "reuse" : schedule.isNew ? "new" : "resume";
 }
 
-/** The arguments for `create` and `update`, which replace every field. */
+/** The arguments for `create` and `update`, which replace every field, by the kit. */
 export function scheduleConfig(schedule: Schedule): Record<string, unknown> {
-  const value: Record<string, unknown> = { id: schedule.id, cwd: schedule.cwd, tmux_session: schedule.tmuxSession, prompt: schedule.prompt };
-  if (schedule.cron) {
-    value.cron = schedule.cron;
-    if (schedule.timezone) value.timezone = schedule.timezone;
-  } else if (schedule.at) {
-    value.at = schedule.at;
-  } else {
-    value.on_demand = true;
-  }
-  if (schedule.reuse) {
-    value.reuse = true;
-    if (schedule.provider) value.provider = schedule.provider;
-  } else if (schedule.isNew) {
-    value.new = true;
-    if (schedule.provider) value.provider = schedule.provider;
-  } else {
-    value.provider = schedule.provider ?? null;
-    value.session_id = schedule.sessionId ?? null;
-    if (schedule.sessionFile) value.session_file = schedule.sessionFile;
-  }
-  return value;
+  const draft = {
+    id: schedule.id,
+    cwd: schedule.cwd,
+    tmux_session: schedule.tmuxSession,
+    prompt: schedule.prompt,
+    cron: schedule.cron ?? null,
+    timezone: schedule.timezone ?? null,
+    at: schedule.at ?? null,
+    target: schedule.reuse ? "reuse" : schedule.isNew ? "new" : "session",
+    provider: schedule.provider ?? null,
+    session_id: schedule.sessionId ?? null,
+    session_file: schedule.sessionFile ?? null,
+  };
+  return JSON.parse(kit.scheduleConfig(JSON.stringify(draft))) as Record<string, unknown>;
 }
 
 export interface SchedulerStatus {
@@ -215,6 +208,11 @@ export interface TimingPreview {
 export function parsePreview(value: unknown): TimingPreview {
   const json = obj(value);
   return { next: parseInstant(json.next_run), description: str(json.description) };
+}
+
+/** Whom each run of a target prompts, in words: "Resume one". */
+export function targetLabel(target: ScheduleTarget): string {
+  return kit.scheduleTargetLabel(target === "resume" ? "session" : target);
 }
 
 /** The harnesses a target can start or prompt: `new` the launchable ones, `reuse` those that also keep transcripts, `resume` every one. */

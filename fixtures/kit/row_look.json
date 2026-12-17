@@ -1,0 +1,709 @@
+{
+ "about": "What each shown message's row shows (`vendetta_kit::row_look`), as iOS's chat chose it: its card, the day and run it heads or ends, the quote of what it replies to and who wrote that, how its text collapses (`short` is shown here by its length), its footer and \"edited\", its files' sizes, an approval's card, the newest line of a folded run it ends, and a lone resolved question's title and note. Days are by `dayStarts`, where the reader's local days start, as the app's calendar works them out.",
+ "cases": [
+  {
+   "name": "a day of replies, runs, an origin card and an alert",
+   "dayStarts": [
+    1699920000000,
+    1700006400000
+   ],
+   "messages": [
+    {
+     "id": "1",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000000000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Hi"
+    },
+    {
+     "id": "2",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000060000,
+     "from": "agent",
+     "format": "markdown",
+     "text": "**Sure**",
+     "reply_to": "1"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000120000,
+     "from": "agent",
+     "format": "markdown",
+     "text": "More"
+    },
+    {
+     "id": "4",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000720000,
+     "from": "agent",
+     "format": "plain",
+     "text": "Later"
+    },
+    {
+     "id": "5",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700010000000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Morning",
+     "edited": 1700010001000
+    },
+    {
+     "id": "6",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700010060000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Look into it",
+     "origin": {
+      "kind": "agent",
+      "name": "Scout"
+     },
+     "reply_to": "5"
+    },
+    {
+     "id": "7",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700010120000,
+     "from": "agent",
+     "format": "plain",
+     "text": "Done",
+     "alert": "chime",
+     "reply_to": "6"
+    },
+    {
+     "id": "8",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700010180000,
+     "from": "owner",
+     "format": "plain",
+     "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "reply_to": "404"
+    }
+   ],
+   "days": [
+    true,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false
+   ],
+   "looks": [
+    {
+     "id": "1",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "2",
+     "kind": "bubble",
+     "first": true,
+     "last": false,
+     "quote": "Hi",
+     "quoteFrom": "You",
+     "collapse": "start",
+     "short": null,
+     "footer": false,
+     "edited": false
+    },
+    {
+     "id": "3",
+     "kind": "bubble",
+     "first": false,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": "start",
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "4",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "5",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": true
+    },
+    {
+     "id": "6",
+     "kind": "origin",
+     "first": true,
+     "last": true,
+     "quote": "Morning",
+     "quoteFrom": "You",
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "7",
+     "kind": "alert",
+     "first": true,
+     "last": true,
+     "quote": "Look into it",
+     "quoteFrom": "Scout",
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "8",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": 1201,
+     "footer": true,
+     "edited": false
+    }
+   ]
+  },
+  {
+   "name": "a day starts at the reader's midnight",
+   "dayStarts": [
+    1699912800000,
+    1699999200000
+   ],
+   "messages": [
+    {
+     "id": "1",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1699989200000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Evening"
+    },
+    {
+     "id": "2",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000000000,
+     "from": "owner",
+     "format": "plain",
+     "text": "After midnight at UTC+2"
+    }
+   ],
+   "days": [
+    true,
+    true
+   ],
+   "looks": [
+    {
+     "id": "1",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "2",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    }
+   ]
+  },
+  {
+   "name": "days follow the reader's calendar across a clock change, not a fixed offset",
+   "dayStarts": [
+    1792789200000,
+    1792875600000,
+    1792965600000
+   ],
+   "messages": [
+    {
+     "id": "1",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1792872000000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Late"
+    },
+    {
+     "id": "2",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1792877400000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Past midnight in summer time"
+    }
+   ],
+   "days": [
+    true,
+    true
+   ],
+   "looks": [
+    {
+     "id": "1",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "2",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    }
+   ]
+  },
+  {
+   "name": "a day whose clock jumps at midnight starts at 01:00, and the next at midnight again",
+   "dayStarts": [
+    1788580800000,
+    1788667200000,
+    1788750000000,
+    1788836400000
+   ],
+   "messages": [
+    {
+     "id": "1",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1788665400000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Late"
+    },
+    {
+     "id": "2",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1788669000000,
+     "from": "owner",
+     "format": "plain",
+     "text": "First hour of the jump day"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1788751800000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Just past the next midnight"
+    }
+   ],
+   "days": [
+    true,
+    true,
+    true
+   ],
+   "looks": [
+    {
+     "id": "1",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "2",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "3",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    }
+   ]
+  },
+  {
+   "name": "a folded run's newest line, an approval's card, and a lone resolved question's title",
+   "dayStarts": [
+    1699920000000,
+    1700006400000
+   ],
+   "messages": [
+    {
+     "id": "1",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000000000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Run the tests"
+    },
+    {
+     "id": "2",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000060000,
+     "from": "agent",
+     "format": "markdown",
+     "text": "Looking at it\n\n⏺ Read(src/a.rs)\n\n⏺ Bash(cargo test)\n\nAll pass.",
+     "responses": [
+      "Looking at it\n\n⏺ Read(src/a.rs)",
+      "⏺ Bash(cargo test)",
+      "All pass."
+     ]
+    },
+    {
+     "id": "2b",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000090000,
+     "from": "agent",
+     "format": "markdown",
+     "text": "Checking\n\n⏺ Bash(cargo test --all)",
+     "responses": [
+      "Checking",
+      "⏺ Bash(cargo test --all)"
+     ],
+     "step": true
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000120000,
+     "from": "agent",
+     "format": "plain",
+     "text": "Bash",
+     "approval": {
+      "tool": "Bash",
+      "title": "List all call/request sites and topics",
+      "code": "cd ~/projects/vendetta-wt/tui-split &&\nF=(src/ui.rs src/ui/*.rs)\nF=(${F:#*tests.rs})\nrg -U -o --no-filename 'call\\(\"[a-z_]+\"' \"${F[@]}\" |\n  sort |\n  uniq -c",
+      "reason": "This command could not be checked for dangerous rm operations: the shell may read it differently than it was parsed. This requires explicit approval."
+     },
+     "buttons": [
+      [
+       {
+        "text": "Yes",
+        "data": "allow"
+       },
+       {
+        "text": "No",
+        "data": "deny",
+        "role": "destructive"
+       }
+      ]
+     ]
+    },
+    {
+     "id": "4",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000180000,
+     "from": "agent",
+     "format": "question",
+     "text": "Colour\nWhich colour?",
+     "buttons": [],
+     "question": {
+      "review": false,
+      "prompt": "Colour\nWhich colour?",
+      "multi": false,
+      "freeform": false,
+      "options": [
+       {
+        "data": "o1",
+        "label": "One",
+        "number": 1,
+        "recommended": false,
+        "selected": false
+       }
+      ],
+      "actions": [],
+      "extras": [],
+      "submits_on_pick": true,
+      "resolved": true,
+      "answerable": {
+       "by": "message"
+      }
+     }
+    }
+   ],
+   "days": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "looks": [
+    {
+     "collapse": null,
+     "edited": false,
+     "first": true,
+     "footer": true,
+     "id": "1",
+     "kind": "bubble",
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "collapse": "start",
+     "edited": false,
+     "first": false,
+     "footer": false,
+     "id": "2~0",
+     "kind": "bubble",
+     "last": false,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "collapse": "start",
+     "edited": false,
+     "first": false,
+     "footer": false,
+     "id": "2~1",
+     "kind": "bubble",
+     "last": false,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "collapse": "start",
+     "edited": false,
+     "first": false,
+     "footer": true,
+     "id": "2~2",
+     "kind": "bubble",
+     "last": true,
+     "latest": {
+      "detail": null,
+      "text": "All pass.",
+      "tool": null
+     },
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "collapse": "start",
+     "edited": false,
+     "first": true,
+     "footer": false,
+     "id": "2",
+     "kind": "bubble",
+     "last": false,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "approval": {
+      "code": "cd ~/projects/vendetta-wt/tui-split &&\nF=(src/ui.rs src/ui/*.rs)\nF=(${F:#*tests.rs})\nrg -U -o --no-filename 'call\\(\"[a-z_]+\"' \"${F[@]}\" |\n  sort |\n  uniq -c",
+      "code_folded": "cd ~/projects/vendetta-wt/tui-split &&\nF=(src/ui.rs src/ui/*.rs)\nF=(${F:#*tests.rs})\nrg -U -o --no-filename 'call\\(\"[a-z_]+\"' \"${F[@]}\" |",
+      "diff": [],
+      "diff_folded": 0,
+      "kind": "terminal",
+      "note": null,
+      "open": true,
+      "outcome": null,
+      "path": null,
+      "reason": "This command could not be checked for dangerous rm operations: the shell may read it differently than it was parsed. This requires explicit approval.",
+      "title": "List all call/request sites and topics",
+      "tool": "Bash"
+     },
+     "collapse": null,
+     "edited": false,
+     "first": false,
+     "footer": false,
+     "id": "3",
+     "kind": "approval",
+     "last": false,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null,
+     "buttons": "approve"
+    },
+    {
+     "asked": "Colour",
+     "askedNote": "The agent exited. Send a message to continue its conversation.",
+     "collapse": null,
+     "edited": false,
+     "first": false,
+     "footer": true,
+     "id": "4",
+     "kind": "resolved",
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "collapse": "start",
+     "edited": false,
+     "first": false,
+     "footer": false,
+     "id": "2b~0",
+     "kind": "bubble",
+     "last": false,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "collapse": "start",
+     "edited": false,
+     "first": false,
+     "footer": true,
+     "id": "2b~1",
+     "kind": "bubble",
+     "last": true,
+     "latest": {
+      "detail": "cargo test --all",
+      "text": "⏺ Bash(cargo test --all)",
+      "tool": "Bash"
+     },
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "collapse": "start",
+     "edited": false,
+     "first": true,
+     "footer": true,
+     "id": "2b",
+     "kind": "bubble",
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    }
+   ]
+  },
+  {
+   "name": "a document's size comes with its look, by blob",
+   "dayStarts": [
+    1699920000000
+   ],
+   "messages": [
+    {
+     "id": "d1",
+     "kind": "document",
+     "rev": 0,
+     "ts": 1700000000000,
+     "from": "agent",
+     "format": "plain",
+     "text": "",
+     "blobs": [
+      {
+       "id": "b1",
+       "mime": "application/pdf",
+       "size": 30,
+       "file_name": "plan.pdf"
+      }
+     ]
+    }
+   ],
+   "days": [
+    true
+   ],
+   "looks": [
+    {
+     "collapse": null,
+     "edited": false,
+     "first": true,
+     "footer": true,
+     "id": "d1",
+     "kind": "bubble",
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null,
+     "sizes": {
+      "b1": "30 bytes"
+     }
+    }
+   ]
+  }
+ ]
+}

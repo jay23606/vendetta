@@ -252,16 +252,8 @@ extension AppModel {
         if let defaultPlace, defaultPlace != project.defaultPlace { args["default_place"] = .string(defaultPlace) }
         guard args.count > 1 else { return true }
         let outcome = await request("agents", "project_set", .object(args), timeout: 20)
-        switch outcome {
-        case .done:
-            Haptics.success()
-        case .failed(let message):
-            Haptics.error()
-            toast = Toast(text: message, isError: true)
-        case .uncertain(let message):
-            Haptics.error()
-            toast = Toast(text: "\(message) It may have changed.", isError: true)
-        }
+        if case .done = outcome { Haptics.success() } else { Haptics.error() }
+        say("project_set", outcome)
         async let colors: Void = refreshColors()
         await refreshProjects()
         await colors
@@ -340,7 +332,7 @@ extension AppModel {
         case .done(let value):
             Haptics.success()
             guard let created = try? value.decode(WireCreatedAgent.self) else {
-                toast = Toast(text: "Vendetta's answer could not be read.", isError: true)
+                say("create", "unread")
                 return false
             }
             opening = created.topic
@@ -349,10 +341,10 @@ extension AppModel {
         case .failed(let message):
             Haptics.error()
             // "harness_denied: claude may not run on mac: …" reads without its code.
-            toast = Toast(text: Self.refusalWords(message), isError: true)
+            say("create", "failed", message)
         case .uncertain(let message):
             Haptics.error()
-            toast = Toast(text: "\(message) It may have started; check the project before trying again.", isError: true)
+            say("create", "uncertain", message)
         }
         return false
     }
@@ -403,21 +395,21 @@ extension AppModel {
         case .done(let value):
             guard let choices = TeamChoices(value) else {
                 Haptics.error()
-                toast = Toast(text: "Vendetta's answer could not be read; the choices may have changed.", isError: true)
+                say("set_team_choice", "unread")
                 return (nil, true)
             }
             Haptics.success()
             let project = state.topics[topic]?.group.flatMap { state.groups[$0]?.name }
             let fallback = launchOptions.flatMap { options in options.choices(for: provider).map { options.team($0, in: project) } }
-            toast = Toast(text: "\(state.displayName(topic))'s \(name) agents run on \(choices.summary(provider, fallback: fallback))")
+            say("set_team_choice", "done", subject: .about("\(state.displayName(topic))'s \(name)", detail: choices.summary(provider, fallback: fallback)))
             return (choices, false)
         case .failed(let message):
             Haptics.error()
-            toast = Toast(text: message, isError: true)
+            say("set_team_choice", "failed", message)
             return (nil, false)
         case .uncertain(let message):
             Haptics.error()
-            toast = Toast(text: "\(message) It may have changed.", isError: true)
+            say("set_team_choice", "uncertain", message)
             return (nil, true)
         }
     }
@@ -430,13 +422,7 @@ extension AppModel {
         switch await request("agents", "assign", .object(args)) {
         case .done(let value):
             Haptics.success()
-            let name = state.displayName(manager)
-            if value["notified"].bool == false {
-                let reason = value["notice_error"].string ?? "it did not take the message"
-                toast = Toast(text: "Added to \(name)'s team, but \(name) was not told: \(reason)", isWarning: true)
-            } else {
-                toast = Toast(text: members.count == 1 ? "Added to \(name)'s team" : "Added \(members.count) agents to \(name)'s team")
-            }
+            say("assign", "done", subject: .about(state.displayName(manager), count: UInt32(members.count), unnotified: Self.unnotified(value)))
             return true
         case .failed(let message), .uncertain(let message):
             Haptics.error()
@@ -456,14 +442,11 @@ extension AppModel {
         case .done(let value):
             Haptics.success()
             let dismissed = value["dismissed"].array?.count ?? 0
-            if value["notified"].bool == false {
-                let reason = value["notice_error"].string ?? "it did not take the message"
-                toast = Toast(text: "Done, but a manager was not told: \(reason)", isWarning: true)
-            } else if let manager {
-                toast = Toast(text: "Removed from \(state.displayName(manager))'s team")
-            } else {
-                toast = Toast(text: dismissed > 0 ? "Stopped managing" : "Removed from every team")
-            }
+            say(
+                "release", "done",
+                subject: .about(
+                    manager.map(state.displayName) ?? "", on: manager != nil, detail: dismissed > 0 ? "dismissed" : "",
+                    unnotified: Self.unnotified(value)))
             return true
         case .failed(let message), .uncertain(let message):
             Haptics.error()
@@ -481,13 +464,9 @@ extension AppModel {
         switch await request("agents", "managers", .object(args)) {
         case .done(let value):
             Haptics.success()
-            if value["notified"].bool == false {
-                let reason = value["notice_error"].string ?? "it did not take the message"
-                toast = Toast(text: "Managers changed, but a manager was not told: \(reason)", isWarning: true)
-            } else {
-                let count = managers.count
-                toast = Toast(text: count == 0 ? "No managers" : count == 1 ? "Managed by \(state.displayName(managers[0]))" : "\(count) managers")
-            }
+            say(
+                "managers", "done",
+                subject: .about(managers.first.map(state.displayName) ?? "", count: UInt32(managers.count), unnotified: Self.unnotified(value)))
             return true
         case .failed(let message), .uncertain(let message):
             Haptics.error()
@@ -553,28 +532,38 @@ extension AppModel {
         switch await request("agents", "restart", .object(args)) {
         case .done:
             Haptics.success()
-            toast = Toast(text: "Restarted \(state.displayName(topic))")
+            say("restart", "done", subject: .about(state.displayName(topic)))
             return false
         case .failed(let message):
             if !force && restartOffersForce(message: message) { return true }
             Haptics.error()
-            toast = Toast(text: Self.refusalWords(message), isError: true)
+            say("restart", "failed", message)
             return false
         case .uncertain(let message):
             Haptics.error()
-            toast = Toast(text: Self.refusalWords(message), isError: true)
+            say("restart", "uncertain", message)
             return false
         }
     }
 
-    /// A refusal's words without the leading code the server gives some, as
-    /// in "busy: It is in a turn".
-    static func refusalWords(_ message: String) -> String {
-        guard let colon = message.firstIndex(of: ":"), colon > message.startIndex,
-            message[..<colon].allSatisfy({ $0 == "_" || ("a"..."z").contains($0) }),
-            message[message.index(after: colon)...].first == " "
-        else { return message }
-        return String(message[message.index(colon, offsetBy: 2)...])
+    /// The toast after an `agents` action, in the kit's words (`agent_action_toast`).
+    func say(_ action: String, _ outcome: RequestOutcome, subject: ToastSubject = .about()) {
+        switch outcome {
+        case .done: say(action, "done", subject: subject)
+        case .failed(let message): say(action, "failed", message, subject: subject)
+        case .uncertain(let message): say(action, "uncertain", message, subject: subject)
+        }
+    }
+
+    /// The toast after an `agents` action went as `outcome`: `done`, `failed`, `uncertain`, or `unread`.
+    func say(_ action: String, _ outcome: String, _ message: String = "", subject: ToastSubject = .about()) {
+        guard let said = agentActionToast(action: action, outcome: outcome, message: message, subject: subject) else { return }
+        toast = Toast(text: said.text, isError: said.tone == "error", isWarning: said.tone == "warning")
+    }
+
+    /// A team change's answer when a manager was not told: why.
+    static func unnotified(_ value: JSON) -> String? {
+        value["notified"].bool == false ? value["notice_error"].string ?? "it did not take the message" : nil
     }
 
     /// What a chat whose agent runs an older build of its harness says, such
@@ -610,13 +599,13 @@ extension AppModel {
         switch await request("agents", "mute", ["topic": .string(topic), "muted": .bool(muted)]) {
         case .done:
             Haptics.success()
-            toast = Toast(text: muted ? "Muted \(state.displayName(topic))" : "Unmuted \(state.displayName(topic))")
+            say("mute", "done", subject: .about(state.displayName(topic), on: muted))
         case .failed(let message):
             Haptics.error()
-            toast = Toast(text: message, isError: true)
+            say("mute", "failed", message)
         case .uncertain(let message):
             Haptics.error()
-            toast = Toast(text: "\(message) It may have changed; the chat shows which.", isError: true)
+            say("mute", "uncertain", message)
         }
     }
 
@@ -641,7 +630,11 @@ extension AppModel {
     /// Pins or unpins a chat's agent for every device: shown at once, put
     /// back when the server refuses; its `pinned` event brings the rest.
     func setPinned(topic: String, _ pinned: Bool) async {
+        // Its row moves at once, held until the reply, as a reorder's does.
+        let band: KitBand = listing.topics[topic]?.state == .exited ? .exited : .live
+        holdList(listPinMoved(list: listing.list, topic: topic, pinned: pinned, band: band))
         await pin(change: { $0.set(agent: topic, pinned: pinned) }, "agents", ["topic": .string(topic), "pinned": .bool(pinned)])
+        releaseList()
     }
 
     /// Pins, moves, or unpins a project for every device: `before` the pinned
@@ -710,13 +703,13 @@ extension AppModel {
         switch outcome {
         case .done:
             Haptics.success()
-            toast = Toast(text: ephemeral ? "\(name) deletes after \(ephemeralAfter) idle" : "\(name) is no longer ephemeral")
+            say("ephemeral", "done", subject: .about(name, on: ephemeral, detail: ephemeralAfter))
         case .failed(let message):
             Haptics.error()
-            toast = Toast(text: message, isError: true)
+            say("ephemeral", "failed", message)
         case .uncertain(let message):
             Haptics.error()
-            toast = Toast(text: "\(message) It may have changed; the chat shows which.", isError: true)
+            say("ephemeral", "uncertain", message)
         }
         if case .failed = outcome { return }
         if !history.isEmpty { await refreshHistory() }
@@ -727,12 +720,7 @@ extension AppModel {
         Self.idleWords(launchOptions?.ephemeralAfterMs ?? 30 * 60_000)
     }
 
-    nonisolated static func idleWords(_ ms: Int64) -> String {
-        let minutes = max(1, Int((ms + 30_000) / 60_000))
-        if minutes % (24 * 60) == 0 { return "\(minutes / (24 * 60)) d" }
-        if minutes % 60 == 0 { return "\(minutes / 60) h" }
-        return "\(minutes) min"
-    }
+    nonisolated static func idleWords(_ ms: Int64) -> String { agentIdleWords(ms: ms) }
 
     private func keep(key: String, args: [String: JSON], name: String, _ kept: Bool, where shown: String) async {
         guard keeping.insert(key).inserted else { return }
@@ -741,13 +729,13 @@ extension AppModel {
         switch outcome {
         case .done:
             Haptics.success()
-            toast = Toast(text: kept ? "Keeping \(name)" : "No longer keeping \(name)")
+            say("keep", "done", subject: .about(name, on: kept))
         case .failed(let message):
             Haptics.error()
-            toast = Toast(text: message, isError: true)
+            say("keep", "failed", message)
         case .uncertain(let message):
             Haptics.error()
-            toast = Toast(text: "\(message) It may have changed; \(shown) shows which.", isError: true)
+            say("keep", "uncertain", message, subject: .about(name, detail: shown))
         }
         if case .failed = outcome { return }
         if !history.isEmpty { await refreshHistory() }
@@ -783,19 +771,19 @@ extension AppModel {
         case .done(let value):
             guard let change = try? value.decode(WireAgentChoiceChange.self) else {
                 Haptics.error()
-                toast = Toast(text: "Vendetta's answer could not be read; the model may have changed.", isError: true)
+                say("set_choice", "unread")
                 return false
             }
             Haptics.success()
-            toast = Toast(text: AgentChoice.summary(change, choices: choices))
+            say("set_choice", "done", subject: .about(detail: AgentChoice.summary(change, choices: choices)))
             return true
         case .failed(let message):
             Haptics.error()
-            toast = Toast(text: message, isError: true)
+            say("set_choice", "failed", message)
             return false
         case .uncertain(let message):
             Haptics.error()
-            toast = Toast(text: "\(message) It may have changed.", isError: true)
+            say("set_choice", "uncertain", message)
             return false
         }
     }
@@ -842,7 +830,7 @@ extension AppModel {
         Task { @MainActor in
             switch await request("agents", "commands", ["topic": .string(topic)]) {
             case .done(let value):
-                commandLists[topic] = (try? value.decode(SlashCommandList.self))
+                commandLists[topic] = SlashCommandList(json: value)
                     .map { .loaded($0.commands, at: Date()) } ?? .failed(at: Date())
             case .failed, .uncertain:
                 commandLists[topic] = .failed(at: Date())
@@ -862,7 +850,7 @@ extension AppModel {
         switch await request("agents", "resume", ["id": .string(entry.id)], timeout: 90) {
         case .done:
             Haptics.success()
-            toast = Toast(text: "Resuming \(entry.title)")
+            say("resume", "done", subject: .about(entry.title))
             if let topic = entry.topic, state.messages[ChatState.key(topic)]?.isEmpty ?? true {
                 awaitingHistory.insert(topic)
                 // History may never come, such as for providers without transcripts.
@@ -875,10 +863,10 @@ extension AppModel {
             return true
         case .failed(let message):
             Haptics.error()
-            toast = Toast(text: message, isError: true)
+            say("resume", "failed", message)
         case .uncertain(let message):
             Haptics.error()
-            toast = Toast(text: "\(message) It may have resumed; check before trying again.", isError: true)
+            say("resume", "uncertain", message)
         }
         resumed(entry)
         await refreshHistory()
@@ -910,7 +898,7 @@ extension AppModel {
             case .failed(let message):
                 refusal = refusal ?? message
             case .uncertain(let message):
-                refusal = refusal ?? "\(message) It may have been deleted; check before trying again."
+                refusal = refusal ?? agentActionToast(action: "delete", outcome: "uncertain", message: message, subject: .about())?.text
             }
         }
         let text = AgentDeletion.outcome(deleted: deleted, of: deletions.count, error: refusal)
@@ -1070,5 +1058,14 @@ final class HarnessLogos {
     private static func read(_ url: URL) -> UIImage? {
         guard let image = (try? Data(contentsOf: url)).flatMap({ UIImage(data: $0) }) else { return nil }
         return image.preparingForDisplay() ?? image
+    }
+}
+
+extension ToastSubject {
+    /// What a toast is about; a part not named is empty.
+    static func about(
+        _ name: String = "", count: UInt32 = 0, on: Bool = false, detail: String = "", unnotified: String? = nil
+    ) -> ToastSubject {
+        ToastSubject(name: name, count: count, on: on, detail: detail, unnotified: unnotified)
     }
 }

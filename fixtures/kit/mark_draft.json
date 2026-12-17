@@ -1,0 +1,66 @@
+{
+  "media": [
+    {"id": "m-v", "mime": "video/mp4", "size": 10, "duration_ms": 12000},
+    {"id": "m-p", "mime": "image/jpeg", "size": 10},
+    {"id": "m-s", "mime": "audio/mpeg", "size": 10, "duration_ms": 5000},
+    {"id": "m-n", "mime": "video/mp4", "size": 10}
+  ],
+  "order": [
+    {
+      "blobs": ["m-v", "m-p"],
+      "marks": [
+        {"id": "a", "seq": 1, "number": 0, "blob": "m-p", "rect": {"x": 0, "y": 0, "w": 0.5, "h": 0.5}},
+        {"id": "b", "seq": 2, "number": 0, "blob": "m-v", "at_ms": 3000},
+        {"id": "c", "seq": 3, "number": 0, "blob": "m-v", "start_ms": 0, "end_ms": 500, "track": "m-t", "cue": 1},
+        {"id": "d", "seq": 4, "number": 0, "blob": "m-v", "at_ms": 1000},
+        {"id": "e", "seq": 5, "number": 0, "blob": "m-v", "at_ms": 1000}
+      ],
+      "ids": ["d", "e", "b", "c", "a"]
+    }
+  ],
+  "pictures": [
+    {
+      "marks": [
+        {"number": 1, "blob": "m-v", "start_ms": 3200, "end_ms": 4000},
+        {"number": 2, "blob": "m-v", "at_ms": 3200, "rect": {"x": 0, "y": 0, "w": 0.5, "h": 0.5}},
+        {"number": 3, "blob": "m-v", "start_ms": 8000, "end_ms": 9000},
+        {"number": 4, "blob": "m-p", "rect": {"x": 0, "y": 0, "w": 0.5, "h": 0.5}},
+        {"number": 5, "blob": "m-s", "at_ms": 400}
+      ],
+      "audio": ["m-s"],
+      "pictures": [
+        {"blob": "m-v", "timeMs": 3200, "numbers": [1, 2]},
+        {"blob": "m-p", "numbers": [4]}
+      ]
+    }
+  ],
+  "problem": [
+    {"marks": [], "problem": "Add a mark first."},
+    {"marks": [{"blob": "m-p", "at_ms": 10, "rect": {"x": 0, "y": 0, "w": 0.5, "h": 0.5}}], "problem": "Mark 1 can't have a time on a photo."},
+    {"marks": [{"blob": "m-p"}], "problem": "Mark 1 needs a place on the photo."},
+    {"marks": [{"blob": "m-v"}], "problem": "Mark 1 needs a time."},
+    {"marks": [{"blob": "m-v", "at_ms": 20000}], "problem": "Mark 1 is past the video's end."},
+    {"marks": [{"blob": "m-v", "start_ms": 500, "end_ms": 500}], "problem": "Mark 1's segment must end after it starts."},
+    {"marks": [{"blob": "m-v", "at_ms": 1, "note": "tab\there"}], "problem": "Mark 1's note has a control character."},
+    {"marks": [{"blob": "m-p", "rect": {"x": 0.8, "y": 0, "w": 0.3, "h": 0.1}}], "problem": "Mark 1 is outside the picture."},
+    {"marks": [{"blob": "m-gone", "at_ms": 1}], "problem": "Mark 1 is on media that is gone."},
+    {"marks": [{"blob": "m-s", "at_ms": 1, "rect": {"x": 0, "y": 0, "w": 0.5, "h": 0.5}}], "problem": "Mark 1: an audio mark is a time or a segment."},
+    {"marks": [{"blob": "m-s", "start_ms": 900, "end_ms": 1600}], "problem": null},
+    {"marks": [{"blob": "m-n", "at_ms": 999999}], "problem": null, "why": "no length from Vendetta: any time"},
+    {"marks": [{"blob": "m-v", "start_ms": 0, "end_ms": 500, "track": "m-t", "cue": 1}], "problem": "Mark 1 is on subtitles that are gone."}
+  ],
+  "groups": [
+    {
+      "messages": [
+        {"id": "1", "from": "agent", "kind": "text", "text": "Here"},
+        {"id": "2", "from": "agent", "kind": "image", "text": "", "markable": true},
+        {"id": "3", "from": "agent", "kind": "audio", "text": "song.mp3", "markable": true},
+        {"id": "4", "from": "owner", "kind": "image", "text": "", "markable": true},
+        {"id": "5", "from": "agent", "kind": "text", "text": "Again", "history": true},
+        {"id": "6", "from": "agent", "kind": "image", "text": "", "markable": true},
+        {"id": "7", "from": "agent", "kind": "video", "text": "", "markable": true}
+      ],
+      "groups": ["1", "1", "1", "4", "5", "6", "6"]
+    }
+  ]
+}

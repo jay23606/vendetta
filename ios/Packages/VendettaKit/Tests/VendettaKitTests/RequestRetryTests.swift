@@ -24,18 +24,20 @@ final class RequestRetryTests: XCTestCase {
         for (kind, action) in [
             ("agents", "options"), ("agents", "history"), ("agents", "projects"), ("schedule", "list"),
         ] {
-            XCTAssertTrue(RequestRetry.isRead(kind: kind, action: action), "\(kind) \(action)")
+            XCTAssertTrue(requestKind(kind: kind, action: action).read, "\(kind) \(action)")
         }
         for (kind, action) in [
             ("agents", "create"), ("agents", "delete"),
             ("schedule", "run"), ("task", "mutate"), ("page", "save"), ("narrate", ""),
         ] {
-            XCTAssertFalse(RequestRetry.isRead(kind: kind, action: action), "\(kind) \(action)")
+            XCTAssertFalse(requestKind(kind: kind, action: action).read, "\(kind) \(action)")
         }
+        XCTAssertTrue(requestKind(kind: "agents", action: "stop").resent)
     }
 
     func testThePausesAddUpToAboutTenSeconds() {
-        XCTAssertEqual(RequestRetry.busyPauses.reduce(0, +), 10)
-        XCTAssertEqual(RequestRetry.busyPauses, RequestRetry.busyPauses.sorted())
+        let pauses = (0..<6).compactMap { requestBusyPause(tries: UInt32($0)) }
+        XCTAssertEqual(pauses.reduce(0, +), 10_000)
+        XCTAssertEqual(pauses, pauses.sorted())
     }
 }

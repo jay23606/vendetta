@@ -554,6 +554,98 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(listed, "the list's order catches up within a second")
     }
 
+    /// A reply's quote follows its turn as the turn's responses grow, and only
+    /// then: other messages in the chat leave the composer's quote alone.
+    func testAReplysQuoteFollowsItsGrowingTurn() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let running = model.feed("t-running")
+        let before = running.messages.count
+        let updates = 12
+        let stream = Task { await MockSocket.live?.streamTurn(in: "t-running", updates: updates, every: 0.05) }
+        let began = await wait { running.messages.count > before && running.messages.last?.responses?.isEmpty == false }
+        XCTAssertTrue(began)
+        let turn = try XCTUnwrap(running.messages.last?.id)
+        let composer = UUID()
+        running.reply(to: turn, by: composer, model.state)
+        let first = try XCTUnwrap(running.replyQuote)
+        let quote = Redraws { _ = running.replyQuote }
+        await stream.value
+        let grown = await wait { model.state.messages["t-running"]?.last?.responses?.count == updates }
+        XCTAssertTrue(grown)
+        let last = try XCTUnwrap(model.state.quote("t-running", id: turn))
+        XCTAssertNotEqual(first.text, last.text)
+        XCTAssertEqual(running.replyQuote, QuoteLine(text: last.text, from: last.from))
+        XCTAssertGreaterThan(quote.count, 0)
+        let followed = quote.count
+        MockSocket.live?.emitMessage(topic: "t-running", from: "owner", text: "Unrelated.")
+        let arrived = await wait { running.messages.last?.text == "Unrelated." }
+        XCTAssertTrue(arrived)
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(quote.count, followed)
+        running.reply(to: nil, by: composer, model.state)
+        XCTAssertNil(running.replyQuote)
+    }
+
+    /// A request's reply that changes no chat, such as the project files read,
+    /// redraws no view of the whole state, however late it lands.
+    func testARequestsReplyRedrawsNoViewOfTheState() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        await model.refreshProjectFiles()
+        let state = Redraws { _ = model.state }
+        await model.refreshProjectFiles()
+        await model.refreshColors()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(state.count, 0)
+        // A chat's new message does.
+        MockSocket.live?.emitMessage(topic: "t-running", from: "owner", text: "Counted.")
+        let counted = await wait { state.count > 0 }
+        XCTAssertTrue(counted)
+    }
+
+    /// A reply left pending stops its chat quoting once its composer goes, but not
+    /// when another composer for the chat already took it over.
+    func testAReplysQuoteGoesWithItsComposer() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let feed = model.feed("t-running")
+        let message = try XCTUnwrap(feed.messages.last { model.state.quote("t-running", id: $0.id) != nil })
+        final class Box { var reply: Message? }
+        let box = Box()
+        box.reply = message
+        let reply = Binding<Message?>(get: { box.reply }, set: { box.reply = $0 })
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let host = UIHostingController(rootView: AnyView(
+            Composer(topic: "t-running", replyTo: reply, replyItem: .constant(nil)).environment(model).environment(AudioPlayback())))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        func settle() {
+            for _ in 0..<4 {
+                host.view.layoutIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+        }
+        settle()
+        let quoting = await wait { feed.replyQuote != nil }
+        XCTAssertTrue(quoting, "the composer's reply quotes")
+        host.rootView = AnyView(EmptyView())
+        settle()
+        let gone = await wait { feed.replyQuote == nil }
+        XCTAssertTrue(gone, "its composer went, so the chat no longer quotes")
+        // Another composer took the reply over before the first went: it stays.
+        let first = UUID(), second = UUID()
+        feed.reply(to: message.id, by: first, model.state)
+        feed.reply(to: message.id, by: second, model.state)
+        feed.composerGone(first, model.state)
+        XCTAssertNotNil(feed.replyQuote)
+        feed.composerGone(second, model.state)
+        XCTAssertNil(feed.replyQuote)
+    }
+
     /// Keeping a chat or a history entry goes through the worker; the chat's
     /// topic event and the next history read bring it, and a kept stopped
     /// conversation no longer counts down to its deletion.
@@ -721,6 +813,119 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.path, [.settings])
     }
 
+    /// The list's rows, a team's members beneath their manager, a stopping
+    /// agent and a starting one among them, history's rows and chat headers,
+    /// ask the kit for nothing as they draw, the first time too, nor as their
+    /// clocks tick: menus, swipes, Stop, starts, tags and spans come with the
+    /// chats' models and the listing, and what else a row reads of the kit
+    /// (places, harness names, manager colours, workers' reach) is asked once
+    /// for each value as the model gets it. `KitCalls` counts every call the
+    /// main thread makes into the kit, where the generated bindings cross into Rust.
+    func testListedChatsAskTheKitNothingAsTheyDraw() async throws {
+        let member = "t-approval"
+        MockSocket.stoppingSince[member] = (Date().timeIntervalSince1970 * 1000).rounded()
+        MockSocket.startScenario = "starting"
+        defer {
+            MockSocket.stoppingSince = [:]
+            MockSocket.startScenario = nil
+            MockSocket.created = []
+            MockSocket.newGroups = [:]
+        }
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        _ = await model.startAgent(in: ProjectSession(name: "shop", cwd: "/home/me/projects/shop"), provider: nil, prompt: "Fix the failing test")
+        guard case .topic(let starting?) = model.path.last else { return XCTFail("the chat did not open") }
+        model.path = []
+        let refreshed = await model.refreshHistory()
+        XCTAssertTrue(refreshed)
+        XCTAssertFalse(model.history.isEmpty)
+        let topics = model.listing.topics.values.sorted { $0.id < $1.id }
+        XCTAssertGreaterThan(topics.count, 5)
+        XCTAssertTrue(model.state.topics[starting]?.starting == true)
+        XCTAssertNotNil(model.state.topics[member]?.stoppingMs)
+        XCTAssertEqual(model.state.topics[member]?.managers.first, "t-lead")
+        let ticked = await wait { model.feed(member).menu.stop?.phase == "stopping" }
+        XCTAssertTrue(ticked, "a stopping agent's row counts its Stop")
+        // The harnesses' logos are on disk, as after the app's first draw of them.
+        model.logos.want(model.harnesses, dark: false)
+        model.logos.want(model.harnesses, dark: true)
+        KitCalls.counting = true
+        defer { KitCalls.counting = false }
+        // The model's own work after sync, and the mock's pages it rereads half a second on, settle first.
+        var quiet = 0
+        for _ in 0..<160 where quiet < 12 {
+            let start = KitCalls.count
+            try await Task.sleep(nanoseconds: 50_000_000)
+            quiet = KitCalls.count == start ? quiet + 1 : 0
+        }
+        XCTAssertEqual(quiet, 12, "the model settles")
+        // The counter counts: a call the main thread makes is seen.
+        let counting = KitCalls.count
+        _ = model.state.quote(member, id: "none")
+        XCTAssertGreaterThan(KitCalls.count, counting)
+        let headers = [member, starting, "t-lead"].compactMap { model.listing.topics[$0] }
+        var window: UIWindow?
+        func draw() -> Int {
+            let start = KitCalls.count
+            let list = List {
+                ForEach(topics, id: \.id) { topic in
+                    ChatListRow(
+                        topic: topic, title: topic.title, depth: topic.managers.isEmpty ? 0 : 1,
+                        ancestors: Array(topic.managers.prefix(1)), siblings: { [topic.id] }
+                    ) { _ in }
+                }
+                ForEach(model.history.prefix(12)) { entry in HistoryRow(entry: entry) }
+                ForEach(headers, id: \.id) { topic in ChatTitle(topic: topic.id, title: topic.title, width: 300) }
+            }
+            let host = UIHostingController(rootView: NavigationStack { list }.environment(model).environment(AudioPlayback()))
+            window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844 * 6))
+            window?.rootViewController = host
+            window?.makeKeyAndVisible()
+            for _ in 0..<4 {
+                host.view.layoutIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+            return KitCalls.count - start
+        }
+        XCTAssertEqual(draw(), 0, "rows, headers, menus, swipes, Stop and starts come with the chats' models")
+        XCTAssertEqual(draw(), 0)
+        // Their clocks tick: Stop counts each second, a start is worded again every 2 s, ages each minute.
+        let before = KitCalls.count
+        RunLoop.main.run(until: Date().addingTimeInterval(2.5))
+        XCTAssertEqual(KitCalls.count - before, 0, "ticking asked the kit")
+        // A row's menu is the kit's, as its chat's model holds it, its member's sections per manager.
+        let lead = try XCTUnwrap(topics.first { $0.id == "t-lead" })
+        XCTAssertEqual(model.feed(lead.id).menu.sections(under: nil), ChatAction.items(for: lead, voice: model.listing.transcription, voiceMode: model.voiceModeOn, unread: model.hasUnread(chats: [lead.id]), pinned: model.pins.pinned(agent: lead.id)))
+        XCTAssertFalse(model.feed(member).menu.sections(under: "t-lead").isEmpty)
+    }
+
+    /// The open chat's rows stay worked out while the list's peek at the same
+    /// chat asks with options of its own.
+    func testAChatsRowsSurviveItsPeekAsking() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let feed = model.feed("t-lead")
+        let chat = RowsOptions(rows: 60, showThinking: false, showToolCalls: true, foldResponses: true)
+        let peek = RowsOptions(rows: 12, showThinking: true, showToolCalls: true, foldResponses: false)
+        var made = 0
+        let make = { (options: RowsOptions) -> ChatRows in
+            made += 1
+            return model.rows("t-lead", options)
+        }
+        _ = feed.rows(chat, make: make)
+        _ = feed.rows(peek, make: make)
+        _ = feed.rows(chat, make: make)
+        _ = feed.rows(peek, make: make)
+        XCTAssertEqual(made, 2)
+        // Another zone's days are other rows.
+        var abroad = chat
+        abroad.zone = "Pacific/Kiritimati"
+        _ = feed.rows(abroad, make: make)
+        XCTAssertEqual(made, 3)
+    }
+
     /// Prompts the owner did not send arrive with their sender, are never the
     /// owner's to track, and start their own run.
     func testPromptsSomeoneElseSentCarryTheirSender() async throws {
@@ -742,12 +947,24 @@ final class AppModelTests: XCTestCase {
         let root = model.state.messages[ChatState.rootKey] ?? []
         let alert = try XCTUnwrap(root.first { $0.alert != nil && $0.timer == nil })
         XCTAssertEqual(alert.alertSource, "From bambu-watch-p1p")
-        XCTAssertEqual(MessageRow.card(alert), .other)
+        let options = RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false)
+        XCTAssertEqual(model.rows(nil, options).looks[alert.id]?.kind, .alert)
         XCTAssertEqual(root.first { $0.timer != nil }?.alertSource, "From shortcuts")
-        // The owner's own prompt right after is its own run.
+        // The owner's own prompt and a team update right after it are runs of their own.
         model.send(text: "Hold off until the tests are green", topic: "t-lead")
-        let mine = try XCTUnwrap(model.state.messages["t-lead"]?.last { $0.isOwn })
-        XCTAssertFalse(ChatView.sameRun(update, mine))
+        MockSocket.live?.emitMessage(
+            topic: "t-lead", from: "owner", text: "Deploy is green.",
+            extra: ["origin": ["kind": "worker", "name": "Team update"]])
+        let arrived = { model.state.messages["t-lead"]?.last { $0.text == "Deploy is green." } }
+        _ = await wait { arrived() != nil }
+        let next = try XCTUnwrap(arrived())
+        // As Vendetta took it: its copy replaces the one sent.
+        let mine = try XCTUnwrap(model.state.messages["t-lead"]?.last { $0.isOwn && $0.text == "Hold off until the tests are green" })
+        let looks = model.rows("t-lead", options).looks
+        XCTAssertEqual(looks[mine.id]?.last, true)
+        XCTAssertEqual(looks[next.id]?.first, true)
+        XCTAssertEqual(looks[update.id]?.first, true)
+        XCTAssertEqual(looks[update.id]?.last, true)
         // Resend shows only for the owner's dropped prompts; this one never has a receipt.
         XCTAssertNil(model.state.messages["t-lead"]?.first { $0.id == update.id }?.receipt)
     }
@@ -1160,7 +1377,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.referenceTarget?.message, findings.id)
         // A conversation no one knows opens nothing.
         model.toast = nil
-        await model.openReference(try XCTUnwrap(Reference(hash: String(repeating: "ab", count: 16))))
+        await model.openReference(try XCTUnwrap(Reference.named(hash: String(repeating: "ab", count: 16))))
         XCTAssertEqual(model.path, [.topic("t-running")])
         XCTAssertEqual(model.toast?.text, "That conversation is no longer in Vendetta's history")
     }
@@ -1518,10 +1735,10 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(card.actions, [])
         XCTAssertTrue(card.submitsOnPick)
         XCTAssertEqual(card.options.map(\.label), ["How does this work?", "Turn them on", "Not now"])
-        XCTAssertEqual(QuestionThread.title(try XCTUnwrap(menu.question)), "Mods")
         // Command mode offers its options, as for any question picked at once.
-        let topic = try XCTUnwrap(model.state.topics["t-dialog"])
-        XCTAssertEqual(PriorityCard.question(topic, menu)?.options.map(\.text), ["How does this work?", "Turn them on", "Not now"])
+        XCTAssertEqual(
+            model.state.priorityCards.first { $0.message == menu.id }?.options.map(\.text),
+            ["How does this work?", "Turn them on", "Not now"])
         model.press(card.options[2].button, on: menu)
         let answered = await wait { model.state.messages["t-dialog"]?.last?.answered != nil }
         XCTAssertTrue(answered)
@@ -1944,7 +2161,7 @@ final class AppModelTests: XCTestCase {
         let omp = options.loginRow("omp", place: gpu)
         XCTAssertEqual(
             omp.logins.map(\.label),
-            ["Claude · This worker", "Claude · Coordinator", "ChatGPT · Coordinator", "omp's own login"])
+            ["Claude · This worker", "Claude · Coordinator", "Codex · Coordinator", "omp's own login"])
         XCTAssertEqual(omp.logins.first?.reason, "The GPU box takes Claude only from the coordinator")
         XCTAssertEqual(omp.preselected?.label, "Claude · Coordinator")
         XCTAssertEqual(options.loginRow("omp", place: "host").preselected?.label, "Claude · This worker")
@@ -2084,6 +2301,10 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(loaded)
         XCTAssertEqual(model.tasks?.tasks.first?.title, "Renew passport")
         XCTAssertEqual(model.tasks?.tasks.first?.overdue(at: Date()), true)
+        // Ordered once when they arrive, for the calendar to draw without the kit.
+        XCTAssertEqual(model.tasksOrdered.map(\.id), model.tasks?.ordered(at: Date()).map(\.id))
+        model.tasks = nil
+        XCTAssertTrue(model.tasksOrdered.isEmpty)
     }
 
     func testUnpairClearsCredentialsAndHistory() async throws {
@@ -2395,8 +2616,8 @@ final class AppModelTests: XCTestCase {
         _ = await model.restart(topic: "t-docs")
         XCTAssertEqual(model.toast?.isError, true)
         XCTAssertEqual(model.toast?.text, "It is no longer running. Nothing was restarted.")
-        XCTAssertEqual(AppModel.refusalWords("busy: It is in a turn."), "It is in a turn.")
-        XCTAssertEqual(AppModel.refusalWords("Offline. Nothing was sent."), "Offline. Nothing was sent.")
+        XCTAssertEqual(agentRefusalWords(message: "busy: It is in a turn."), "It is in a turn.")
+        XCTAssertEqual(agentRefusalWords(message: "Offline. Nothing was sent."), "Offline. Nothing was sent.")
     }
 
     func testTeamsNestAndChangeThroughTheWorker() async throws {
@@ -2643,6 +2864,39 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(free)
     }
 
+    /// An exited chat this device resumes draws as starting at once, as its history
+    /// entry does, until the server lists it live or the resume ends.
+    func testAResumedExitedChatsRowShowsStarting() async throws {
+        let model = model()
+        model.start()
+        let listed = await wait { model.listing.topics["t-docs"]?.state == .exited }
+        XCTAssertTrue(listed)
+        XCTAssertEqual(model.feed("t-docs").look.state, .exited)
+        model.resumingTopics.insert("t-docs")
+        XCTAssertEqual(model.feed("t-docs").look.state, .starting)
+        XCTAssertTrue(model.feed("t-docs").look.spoken.hasPrefix("Starting"), model.feed("t-docs").look.spoken)
+        model.resumingTopics.remove("t-docs")
+        XCTAssertEqual(model.feed("t-docs").look.state, .exited)
+    }
+
+    /// A screen pushed over the home list from launch, as a project's on a phone, still
+    /// draws each row as its chat is: its state, and the home list's unread count.
+    func testRowsLookAsTheirChatsWhileTheHomeListIsCovered() async throws {
+        let model = model()
+        model.homeCovered = true
+        model.start()
+        let synced = await wait { model.synced && !model.listing.topics.isEmpty }
+        XCTAssertTrue(synced)
+        var unread = 0
+        for (id, topic) in model.listing.topics {
+            let feed = model.feed(id)
+            XCTAssertEqual(feed.look.state, topic.state, id)
+            XCTAssertEqual(feed.look.unread, feed.homeUnread > 0, id)
+            if feed.homeUnread > 0 { unread += 1 }
+        }
+        XCTAssertGreaterThan(unread, 0, "the mock's chats hold unread messages")
+    }
+
     /// Project files arrive on connecting and follow each decision: a trust of a
     /// file edited since it was shown is refused and the files read again; then
     /// trusting, approving, and starting each change what the app shows.
@@ -2659,6 +2913,15 @@ final class AppModelTests: XCTestCase {
             model.listing.tree(project: "shop").sections.first { $0.title == "shop" }, project: "shop")
         let store = try XCTUnwrap(section?.rows.first { $0.id == "t-store" })
         XCTAssertEqual(store.team.filter(\.topic.isPlaceholder).map(\.topic.title), ["Search index", "Image resizer", "Review moderation"])
+        // The model holds it placed, its team strip worded, before any screen asks.
+        XCTAssertEqual(model.placed["shop"], section)
+        XCTAssertEqual(model.placed["shop"]?.teams["t-store"]?(folded: false).summary, "\(store.members.count) members")
+        // A row's look follows what is on its way to its chat, worked out by the model.
+        XCTAssertNil(model.feed("t-store").look.mark)
+        model.deletingAgents.insert("t-store")
+        XCTAssertEqual(model.feed("t-store").look.mark, .busy("Deleting"))
+        model.deletingAgents.remove("t-store")
+        XCTAssertNil(model.feed("t-store").look.mark)
         // The blog's file is edited after the app read it.
         let shown = try XCTUnwrap(model.projectFiles.files(in: "blog").first)
         if case .object(var blog) = MockSocket.projectFiles[1] {
@@ -3209,10 +3472,10 @@ extension AppModelTests {
         let chats = try XCTUnwrap(launchable(model).first(where: \.isChats))
         XCTAssertTrue(chats.picksPlace)
         let place = try XCTUnwrap(chats.place(nil))
-        XCTAssertEqual(ProjectPlace.chip(place, project: chats.name), "On desk")
-        let offered = chats.places.filter { ProjectPlace.starts($0, chats: true) }.map(\.place)
+        XCTAssertEqual(chats.view(place).chip, "On desk")
+        let offered = chats.places.filter { chats.view($0).starts }.map(\.place)
         XCTAssertEqual(offered, ["desk", "vm", "vm/build"])
-        XCTAssertEqual(ProjectPlace.chip(try XCTUnwrap(chats.place("vm/build")), project: chats.name), "On build on vm")
+        XCTAssertEqual(chats.view(try XCTUnwrap(chats.place("vm/build"))).chip, "On build on vm")
     }
 
     /// Its projects never read, a new chat says why where its place goes, and Try Again reads them.
@@ -3228,7 +3491,7 @@ extension AppModelTests {
         XCTAssertTrue(model.projectsLoaded)
         XCTAssertNil(model.projectsError)
         let chats = try XCTUnwrap(launchable(model).first(where: \.isChats))
-        XCTAssertEqual(ProjectPlace.chip(try XCTUnwrap(chats.place(nil)), project: chats.name), "On desk")
+        XCTAssertEqual(chats.view(try XCTUnwrap(chats.place(nil))).chip, "On desk")
     }
 
     func launchable(_ model: AppModel) -> [ProjectSession] {
@@ -3278,8 +3541,10 @@ extension AppModelTests {
         let cleared = await wait { model.state.find("t-question", id: menu.id)?.buttons.isEmpty == true }
         XCTAssertTrue(cleared)
         let closed = try XCTUnwrap(model.state.find("t-question", id: menu.id))
-        XCTAssertEqual(
-            Approvals.note(closed.question?.answerable), "The agent exited. Send a message to continue its conversation.")
+        // Its thread's note, as its last menu's look says it.
+        let rows = model.state.rows("t-question", RowsOptions(rows: 10_000, showThinking: true, showToolCalls: true, foldResponses: true, running: false))
+        let note = rows.threads.values.first { $0.menus.contains { $0.id == menu.id } }?.note ?? rows.looks[menu.id]?.askedNote
+        XCTAssertEqual(note, "The agent exited. Send a message to continue its conversation.")
         XCTAssertNil(QuestionCard(message: closed)?.actions.first { $0.text == "Cancel" })
         MockSocket.unanswerable = "restarted"
         let open = try XCTUnwrap(model.state.messages["t-approval"]?.last { $0.approval != nil })
@@ -3288,7 +3553,7 @@ extension AppModelTests {
         let refused = await wait { model.state.find("t-approval", id: open.id)?.buttons.isEmpty == true }
         XCTAssertTrue(refused)
         let now = try XCTUnwrap(model.state.find("t-approval", id: open.id))
-        XCTAssertEqual(Approvals.note(now.approval?.answerable), "No longer answerable: the agent restarted.")
+        XCTAssertEqual(Approvals.card(now)?.note, "No longer answerable: the agent restarted.")
     }
 
     /// The composer's buttons: a running turn with text typed shows Queue beside Send, and
@@ -3447,22 +3712,22 @@ extension AppModelTests {
         let projects = launchable(model)
         let shop = try XCTUnwrap(projects.first { $0.name == "shop" })
         let gpu = try XCTUnwrap(shop.place(nil))
-        XCTAssertEqual(ProjectPlace.chip(gpu, project: "shop"), "On gpu-box")
-        XCTAssertEqual(ProjectPlace.note(gpu, project: "shop"), "Clones shop there first")
+        XCTAssertEqual(shop.view(gpu).chip, "On gpu-box")
+        XCTAssertEqual(shop.view(gpu).note, "Clones shop there first")
         let coach = try XCTUnwrap(projects.first { $0.name == "peak-coach" })
         let mini = try XCTUnwrap(coach.place(nil))
-        XCTAssertEqual(ProjectPlace.chip(mini, project: "peak-coach"), "On mac-mini")
-        XCTAssertFalse(ProjectPlace.starts(mini))
-        XCTAssertEqual(ProjectPlace.note(mini, project: "peak-coach"), "Can't start here: forge.example does not answer from mac-mini")
+        XCTAssertEqual(coach.view(mini).chip, "On mac-mini")
+        XCTAssertFalse(coach.view(mini).starts)
+        XCTAssertEqual(coach.view(mini).note, "Can't start here: forge.example does not answer from mac-mini")
         let mac = try XCTUnwrap(shop.place("mac"))
-        XCTAssertEqual(ProjectPlace.chip(mac, project: "shop"), "On mac")
-        XCTAssertEqual(ProjectPlace.note(mac, project: "shop"), "Clones shop there first")
+        XCTAssertEqual(shop.view(mac).chip, "On mac")
+        XCTAssertEqual(shop.view(mac).note, "Clones shop there first")
         let edge = try XCTUnwrap(shop.place("edge"))
-        XCTAssertFalse(ProjectPlace.starts(edge))
-        XCTAssertTrue(ProjectPlace.note(edge, project: "shop").contains("Not linked to the coordinator now"))
+        XCTAssertFalse(shop.view(edge).starts)
+        XCTAssertTrue(shop.view(edge).note.contains("Not linked to the coordinator now"))
         let groups = ProjectPlace.groups(shop.places)
         let sandbox = try XCTUnwrap(groups.sandboxes.first)
-        XCTAssertEqual(ProjectPlace.note(sandbox, project: "shop"), "Makes a sandbox for shop on this host first")
+        XCTAssertEqual(shop.view(sandbox).note, "Makes a sandbox for shop on this host first")
     }
 
     func testHomeListingAndHomeLanesFreezeWhileCoveredWithoutExtraRedraws() async throws {

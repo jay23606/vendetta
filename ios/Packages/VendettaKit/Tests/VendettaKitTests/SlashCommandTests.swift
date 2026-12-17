@@ -27,14 +27,18 @@ final class SlashCommandTests: XCTestCase {
           {"name": "web", "hint": "", "source": "skill", "extra": 1}
         ]}
         """#
-        let list = try JSONDecoder().decode(SlashCommandList.self, from: Data(json.utf8))
+        let list = try XCTUnwrap(SlashCommandList(json: try JSON.parse(json)))
         XCTAssertTrue(list.live)
         XCTAssertEqual(list.commands, [
             SlashCommand(name: "compact", description: "Summarize", hint: "<instructions>"),
             SlashCommand(name: "init"),
             SlashCommand(name: "web", source: "skill"),
         ])
-        let empty = try JSONDecoder().decode(SlashCommandList.self, from: Data("{}".utf8))
+        let empty = try XCTUnwrap(SlashCommandList(json: try JSON.parse("{}")))
         XCTAssertEqual(empty, SlashCommandList(live: false, commands: []))
+        // Names as they could be typed, each once; sources lowercased; not an object is no list.
+        let messy = try XCTUnwrap(SlashCommandList(json: try JSON.parse(#"{"commands": [{"name": " /rename "}, {"name": "rename", "source": "Skill"}, {"name": "two words"}]}"#)))
+        XCTAssertEqual(messy.commands, [SlashCommand(name: "rename")])
+        XCTAssertNil(SlashCommandList(json: try JSON.parse("[]")))
     }
 }

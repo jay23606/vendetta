@@ -511,6 +511,10 @@
   color: var(--color-muted);
   flex: none;
 }
+/* A failed start's warning, in alarm as on iOS. */
+.row__busy.tone-alarm-text {
+  color: var(--tone-alarm);
+}
 /* A muted agent: a bell struck through, in the quiet ink, beside its name wherever it shows. */
 /* A kept conversation: a bookmark, in the same quiet ink, which auto-delete never removes. */
 .muted-mark,

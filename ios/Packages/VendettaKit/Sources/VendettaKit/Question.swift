@@ -60,17 +60,13 @@ public enum ChoiceRole: Sendable {
     }
 }
 
-extension Message {
+extension MessageLook {
     /// Whether its question's or approval's buttons show: it has some, its
     /// agent takes an answer from here now, and this person may give it. In
     /// another person's chat (`shared`) questions are answered while the
-    /// sharer answers; approvals stay the sharer's.
+    /// sharer answers; approvals stay the sharer's. Asks the kit nothing.
     public func showsButtons(shared: WireSharedFrom?) -> Bool {
-        let answerable = approval != nil ? approval?.answerable : question?.answerable
-        let json = answerable.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) }
-        return questionShowsButtons(
-            hasButtons: !buttons.isEmpty, answerable: json, shared: shared.map { $0.state == .linked },
-            approval: approval != nil)
+        buttons.map { ChatAccess(shared).allows($0) } ?? false
     }
 }
 
@@ -106,48 +102,43 @@ public struct QuestionThread: Equatable, Sendable, Identifiable {
     public var ending: Ending
 
     /// How the question can still be answered, or why not, when it ended
-    /// without an answer from here.
-    public var note: String? {
-        Approvals.note(menus.last?.question?.answerable)
-    }
+    /// without an answer from here, as the kit words it.
+    public let note: String?
     /// The answer's receipt right after the menus, shown in their place.
     public var receipt: Message?
 
-    public init(menus: [Message], replies: [Message] = [], ending: Ending, receipt: Message? = nil) {
+    /// Each question as last shown, in order, the owner's typed replies to
+    /// each, and what each asked as one line, as the kit chose them
+    /// (`crates/kit/src/asked.rs`); a lone menu's own card, its question
+    /// alone with the title the kit gave its row.
+    public let questions: [WireQuestion]
+    public let answers: [[Message]]
+    public let titles: [String]
+
+    /// `asked`: each question's menu, by its place in `menus`, and the IDs of its replies among `replies`.
+    public init(
+        menus: [Message], replies: [Message] = [], ending: Ending, receipt: Message? = nil,
+        asked: [(menu: Int, replies: [String])]? = nil, titles: [String] = [], note: String? = nil
+    ) {
         self.menus = menus
         self.replies = replies
         self.ending = ending
         self.receipt = receipt
+        self.note = note
+        let shown = asked?.filter { menus.indices.contains($0.menu) && menus[$0.menu].question != nil }
+        if let shown {
+            let byID = Dictionary(replies.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            questions = shown.compactMap { menus[$0.menu].question }
+            answers = shown.map { $0.replies.compactMap { byID[$0] } }
+        } else {
+            questions = Array(menus.compactMap(\.question).suffix(1))
+            answers = questions.map { _ in [] }
+        }
+        self.titles = titles
     }
 
     /// The message the chat shows it as: its receipt, or else its first menu.
     public var id: String { receipt?.id ?? menus[0].id }
-
-    /// Each question as last shown, in order: the newest page of each step.
-    /// A thread of review pages alone shows them.
-    public var questions: [WireQuestion] {
-        let cards = menus.compactMap(\.question)
-        var newest: [UInt32: WireQuestion] = [:]
-        for card in cards where !card.review {
-            if let step = card.step { newest[step] = card }
-        }
-        let pages = newest.keys.sorted().compactMap { newest[$0] }
-        if !pages.isEmpty { return pages }
-        let unnumbered = cards.filter { !$0.review }
-        return unnumbered.isEmpty ? Array(cards.suffix(1)) : unnumbered
-    }
-
-    /// What each question asked, as one line: its header, or else its first line.
-    public var titles: [String] {
-        questions.map { Self.title($0) }.filter { !$0.isEmpty }
-    }
-
-    /// A question's header, or else its first line. A card's prompt is its
-    /// header and question, one line apart.
-    public static func title(_ card: WireQuestion) -> String {
-        let line = card.prompt.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-        return line.trimmingCharacters(in: .whitespaces)
-    }
 }
 
 /// One question of an answer the agent took: what it asked, and what the
@@ -163,17 +154,12 @@ public struct AnsweredQuestion: Equatable, Sendable, Identifiable {
     /// Nothing picked or typed: a multi-select left empty, or a cancelled question.
     public var isEmpty: Bool { choices.isEmpty && custom == nil }
 
-    /// Each question of a receipt's answer, without empty fields.
+    /// Each question of a receipt's answer, as the kit cleaned it (`models::answered`).
     public static func list(_ answered: WireAnswered) -> [AnsweredQuestion] {
-        func text(_ value: String?) -> String? {
-            guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
-            return value
-        }
-        return answered.items.enumerated().map { index, item in
+        answered.items.enumerated().map { index, item in
             AnsweredQuestion(
-                id: index, header: text(item.header), question: item.question.trimmingCharacters(in: .whitespacesAndNewlines),
-                choices: (item.choices ?? []).compactMap(text), custom: answered.cancelled ? nil : text(item.custom),
-                note: answered.cancelled ? nil : text(item.note))
+                id: index, header: item.header, question: item.question, choices: item.choices ?? [], custom: item.custom,
+                note: item.note)
         }
     }
 

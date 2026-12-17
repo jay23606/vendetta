@@ -4817,6 +4817,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "unicode-segmentation",
  "uniffi",
  "vendetta-app-wire",
  "vendetta-list-order",

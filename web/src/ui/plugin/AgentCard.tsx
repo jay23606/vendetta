@@ -3,10 +3,11 @@
 // running tool, the team badge, the open question's or approval's answers) and
 // the app's own Open chat, Terminal, Stop, and Resume. The plugin's `actions`
 // are extra buttons, such as Show team.
-import { BellOff, ChevronDown, ChevronUp, CornerDownLeft, Folder, FolderPlus, MessageSquareText, MoreHorizontal, OctagonX, Pin, RotateCcw, SquareTerminal, StopCircle, Trash2 } from "lucide-react";
+import { allows } from "../../kit/sharing";
+import { BellOff, ChevronDown, ChevronUp, CornerDownLeft, Folder, FolderPlus, Hand, MessageSquareText, MoreHorizontal, OctagonX, Pin, RotateCcw, SquareTerminal, StopCircle, Trash2 } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import * as chat from "../../kit/chatState";
-import { type AgentState, type Choice, type Message, type Topic, toolText } from "../../kit/models";
+import { type AgentState, type Choice, type Message, type Topic, toolText, unreachableWorker } from "../../kit/models";
 import { type OverviewAgent } from "../../kit/overview";
 import { isResolvedMenu, questionCard } from "../../kit/question";
 import { isManager, managersOf, teamSize } from "../../kit/teams";
@@ -179,28 +180,19 @@ export const AgentCard = memo(function AgentCard(props: CardProps) {
 
 interface BodyProps extends CardProps {
   topic?: Topic;
-  chatMenuItems?: readonly MenuItem[];
+  /** Builds the chat's menu, when it opens. */
+  chatMenuItems?: () => readonly MenuItem[];
   chatDialogs?: React.ReactNode;
 }
 
 function TopicAgentCard({ topic, ...props }: CardProps & { topic: Topic }) {
-  const chatActions = useChatActions(topic, props.agent.title, props.onConfirm, {
-    interrupt: topic.state === "running",
-    open: () => openChat(topic.id),
-  });
+  // A chat row's menu, as the kit gives it; the card's own items go around it.
+  const chatActions = useChatActions(topic, props.agent.title, props.onConfirm);
   return <AgentCardBody {...props} topic={topic} chatMenuItems={chatActions.items} chatDialogs={chatActions.dialogs} />;
 }
 
 function PlainAgentCard(props: CardProps) {
   return <AgentCardBody {...props} />;
-}
-
-/** Inserts extra overview items cleanly before the first menu separator. */
-function withOverviewItems(base: readonly MenuItem[], extra: readonly MenuItem[]): MenuItem[] {
-  if (!extra.length) return [...base];
-  const split = base.indexOf(separator);
-  if (split < 0) return [...base, separator, ...extra];
-  return [...base.slice(0, split), ...extra, ...base.slice(split)];
 }
 
 function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocus, onConfirm, onAnswered, onAction, onNewAgent, topic, chatMenuItems, chatDialogs }: BodyProps) {
@@ -224,6 +216,8 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
   const muted = Boolean(topic?.muted ?? agent.muted);
   const live: Topic | undefined = topic && topic.state !== "exited" ? topic : undefined;
   const forcing = useApp((s) => !!live && s.forceStopping.has(live.id));
+  const interrupting = useApp((s) => !!live && s.interrupting.has(live.id));
+  const away = useApp((s) => !!live && !!unreachableWorker(live, s.endpoints));
   const stopControl = useStopControl(live?.stoppingMs);
   const tool = state === "running" && !!live?.tools?.some((t) => !t.done);
   useEffect(() => {
@@ -259,34 +253,39 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
         (ended && fullReply.fromMessagesOrPeek)),
   );
 
+  // The card's own items, then its chat's menu, then its project's: as iOS's card.
   const cardExtras: MenuItem[] = [
+    ...(agent.topic ? [{ label: "Open Chat", icon: <MessageSquareText size={15} />, onSelect: () => openChat(agent.topic) }] : []),
     ...(canReplyInline ? [{ label: "Reply…", icon: <CornerDownLeft size={15} />, onSelect: () => setReplying(true) }] : []),
+    // Its turn, interrupted from the card: a card's own item, as the chat row's menu has none.
+    ...(live?.state === "running" && allows(live.shared, "interrupt") && !away ? [{ label: "Interrupt", icon: <Hand size={15} />, disabled: interrupting, onSelect: () => void store.interruptAgent(live.id) }] : []),
     ...(canExpandReply ? [{ label: replyExpanded ? "Hide full reply" : "Read latest reply", icon: replyExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />, onSelect: () => setReplyExpanded((v) => !v) }] : []),
     ...(ended && agent.id && !resuming ? [{ label: "Resume", icon: <RotateCcw size={15} />, onSelect: resume }] : []),
     ...actions.map((a) => ({ label: a.label, icon: <UiIcon icon={a.icon} size={15} />, onSelect: () => onAction(a) })),
-    ...(agent.project ? [
-      { label: "Open project", icon: <Folder size={15} />, onSelect: () => store.show({ kind: "project", project: agent.project }) },
-      ...(onNewAgent ? [{ label: `New agent in ${agent.project}`, icon: <FolderPlus size={15} />, onSelect: () => onNewAgent(agent.project) }] : []),
-    ] : []),
   ];
-
-  const items: MenuItem[] = chatMenuItems
-    ? withOverviewItems(chatMenuItems, cardExtras)
-    : [
-        ...(agent.topic ? [{ label: "Open chat", icon: <MessageSquareText size={15} />, onSelect: () => openChat(agent.topic) }] : []),
-        ...cardExtras,
-        ...(ended && (agent.conversation_key || agent.id)
-          ? [
-              separator,
-              {
-                label: "Delete conversation",
-                icon: <Trash2 size={15} />,
-                danger: true,
-                onSelect: () => onConfirm(deleteConfirmation([{ conversationKey: agent.conversation_key || agent.id, title: agent.title }])),
-              },
-            ]
-          : []),
-      ];
+  const projectItems: MenuItem[] = agent.project
+    ? [
+        { label: "Open project", icon: <Folder size={15} />, onSelect: () => store.show({ kind: "project", project: agent.project }) },
+        ...(onNewAgent ? [{ label: `New agent in ${agent.project}`, icon: <FolderPlus size={15} />, onSelect: () => onNewAgent(agent.project) }] : []),
+      ]
+    : [];
+  const deleteItems: MenuItem[] = ended && (agent.conversation_key || agent.id)
+    ? [
+        {
+          label: "Delete conversation",
+          icon: <Trash2 size={15} />,
+          danger: true,
+          onSelect: () => onConfirm(deleteConfirmation([{ conversationKey: agent.conversation_key || agent.id, title: agent.title }])),
+        },
+      ]
+    : [];
+  const sections = (chatItems: readonly MenuItem[] | undefined): MenuItem[] =>
+    [cardExtras, chatItems ? [...chatItems] : [], projectItems, chatItems ? [] : deleteItems]
+      .filter((section) => section.length > 0)
+      .flatMap((section, index) => (index > 0 ? [separator, ...section] : section));
+  // A chat's menu is built only when it opens; it always has items.
+  const items = (): MenuItem[] => sections(chatMenuItems?.());
+  const hasItems = !!chatMenuItems || items().length > 0;
 
   let line: React.ReactNode = null;
   if (state === "question") {
@@ -355,10 +354,10 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
         if ((event.target as Element).closest("button, a, input, form, .dash-reply, .menu-layer")) return;
         onFocus(cardKey);
         if (agent.topic) openChat(agent.topic);
-        else if (items.length) menu.fromContext(event);
+        else if (hasItems) menu.fromContext(event);
       }}
-      onContextMenu={items.length ? menu.fromContext : undefined}
-      onPointerDown={items.length ? menu.fromHold : undefined}
+      onContextMenu={hasItems ? menu.fromContext : undefined}
+      onPointerDown={hasItems ? menu.fromHold : undefined}
     >
       <div className="dash-card__head">
         <StateGlyph state={state} size={10} />
@@ -374,7 +373,7 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
           </span>
         )}
         <Age ms={agent.updated_ms} />
-        {items.length > 0 && (
+        {hasItems && (
           <button type="button" className="icon-button dash-card__more" onClick={menu.fromButton} aria-label={`Actions for ${agent.title}`} aria-haspopup="menu">
             <MoreHorizontal size={15} />
           </button>
@@ -467,7 +466,7 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
         </form>
       )}
       {answers && <Answers agent={agent} onPressed={collapse} />}
-      {menu.at && <Menu items={items} at={menu.at} onClose={menu.close} />}
+      {menu.at && <Menu items={items()} at={menu.at} onClose={menu.close} />}
       {chatDialogs}
     </div>
   );

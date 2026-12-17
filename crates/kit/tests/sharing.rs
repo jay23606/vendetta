@@ -76,4 +76,31 @@ fn token_counts_and_times_read_as_on_ios() {
             "{case}"
         );
     }
+    for case in fixture["sizes"].as_array().unwrap() {
+        let bytes = case["bytes"].as_u64().unwrap();
+        assert_eq!(words::file_size(bytes), case["text"], "{case}");
+    }
+    for case in fixture["stale"].as_array().unwrap() {
+        let delta = case["delta"].as_i64().unwrap();
+        assert_eq!(words::stale_for(now - delta, now), case["text"], "{case}");
+    }
+    for case in fixture["elapsed"].as_array().unwrap() {
+        let ms = case["ms"].as_f64().unwrap();
+        assert_eq!(
+            vendetta_kit::models::elapsed_text(ms / 1000.0),
+            case["text"],
+            "{case}"
+        );
+    }
+    // What an app fills from the kept stretches is what the kit says.
+    let shapes = words::span_shapes();
+    for case in fixture["times"].as_array().unwrap() {
+        let delta = case["delta"].as_i64().unwrap();
+        assert_eq!(words::fill(&shapes.ago, delta), case["ago"], "{case}");
+        assert_eq!(
+            words::fill(&shapes.deletes_in, delta),
+            case["deletes"],
+            "{case}"
+        );
+    }
 }

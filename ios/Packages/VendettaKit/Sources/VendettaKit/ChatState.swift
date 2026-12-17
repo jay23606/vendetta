@@ -52,7 +52,7 @@ public struct RequestResult: Equatable, Sendable {
     /// people. Nothing reached the sandbox, so it is never uncertain.
     public var refusal: WireRefusal?
     /// Refused because too many requests already wait: it ran nothing, and a
-    /// read may be asked again ([`RequestRetry`]).
+    /// read may be asked again (the kit's `requestKind`).
     public var busy = false
 
     public init(
@@ -114,6 +114,8 @@ public struct TreeSection: Equatable, Sendable, Identifiable {
     public var rows: [TreeRow]
     /// A sandbox project listed with no agents yet: how its sandbox is.
     public var status: ProjectStatus?
+    /// Its managers' team strips, by manager, as the kit words them (`withTeams`).
+    public var teams: [String: TeamFoldWords.Pair] = [:]
 
     public init(id: String, title: String, rows: [TreeRow], status: ProjectStatus? = nil) {
         self.id = id
@@ -129,6 +131,13 @@ public struct TreeSection: Equatable, Sendable, Identifiable {
 
     /// Every chat it shows, each manager followed by its members, each once.
     public var topics: [Topic] { rows.flatMap { [$0.topic] + $0.members }.once }
+
+    /// The sections with their team strips worded, all in one crossing.
+    public static func withTeams(_ sections: [TreeSection]) -> [TreeSection] {
+        var sections = sections
+        for (at, teams) in TeamFoldWords.of(sections.map(\.rows)).enumerated() { sections[at].teams = teams }
+        return sections
+    }
 }
 
 extension Array where Element == Topic {
@@ -142,58 +151,20 @@ extension Array where Element == Topic {
 public struct Tree: Equatable, Sendable {
     public var master: Topic?
     public var sections: [TreeSection]
-
-    /// Each chat once across the list: a top-level row whose chat shows beneath a manager
-    /// in another section leaves its own section, with any team beneath it there. A section
-    /// left empty goes only with `dropEmpty`, as while searching; otherwise its project stays listed.
-    public func once(dropEmpty: Bool = false) -> Tree {
-        let nested = sections.map { Set($0.rows.flatMap(\.members).map(\.id)) }
-        var changed = false
-        var kept: [TreeSection] = []
-        for (index, section) in sections.enumerated() {
-            let rows = section.rows.filter { row in
-                !nested.indices.contains { $0 != index && nested[$0].contains(row.id) }
-            }
-            guard rows.count != section.rows.count else {
-                kept.append(section)
-                continue
-            }
-            changed = true
-            if dropEmpty && rows.isEmpty { continue }
-            var trimmed = section
-            trimmed.rows = rows
-            kept.append(trimmed)
-        }
-        guard changed else { return self }
-        return Tree(master: master, sections: kept)
-    }
 }
 
 public struct SearchHit: Equatable, Sendable, Identifiable {
     public var topic: String?
     public var message: Message
+    /// The message as one plain line, as the chat list previews it, from just
+    /// before the match when it comes later, as the kit cuts it.
+    public var snippet: String
     public var id: String { message.id }
 
-    /// The message as one plain line, as the chat list previews it: without
-    /// bold, code, or heading marks, and from just before the match when it
-    /// comes later, so the match shows.
-    public func snippet(_ query: String) -> String {
-        let plain = Message.linkLabels(message.text)
-            .replacingOccurrences(of: "**", with: "")
-            .replacingOccurrences(of: "`", with: "")
-            .split(whereSeparator: \.isNewline)
-            .map { $0.drop(while: { $0 == "#" }).trimmingCharacters(in: .whitespaces) }
-            .joined(separator: " ")
-            .split(whereSeparator: \.isWhitespace)
-            .joined(separator: " ")
-        let needle = query.trimmingCharacters(in: .whitespaces)
-        guard !needle.isEmpty,
-            let range = plain.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive])
-        else { return String(plain.prefix(140)) }
-        let at = plain.distance(from: plain.startIndex, to: range.lowerBound)
-        if at < 40 { return String(plain.prefix(140)) }
-        let start = plain.index(range.lowerBound, offsetBy: -30)
-        return "…" + plain[start...].prefix(140)
+    public init(topic: String?, message: Message, snippet: String) {
+        self.topic = topic
+        self.message = message
+        self.snippet = snippet
     }
 }
 
@@ -446,40 +417,23 @@ public struct ChatState: Codable, Equatable, Sendable {
     }
 
     /// The marker that would mark everything read, if it is past the current one.
-    public func unreadUpto(_ topic: String?) -> UInt64? {
-        guard let newest = messages[Self.key(topic)]?.last(where: { $0.from == .agent && $0.numericId > 0 })
-        else { return nil }
-        return newest.numericId > readMarker(topic) ? newest.numericId : nil
-    }
+    public func unreadUpto(_ topic: String?) -> UInt64? { engine.engine.unreadUpto(topic: topic) }
 
-    public func unread(_ topic: String?) -> Int {
-        guard let list = messages[Self.key(topic)], !list.isEmpty else { return 0 }
-        let read = readMarker(topic)
-        var count = 0
-        // Lists are in ID order: everything before the first read message is read.
-        for message in list.reversed() {
-            let id = message.numericId
-            if id > 0 && id <= read { break }
-            // A Progress card or update, or a quiet message, counts as read.
-            if id > read && message.from == .agent && !message.isHistory && message.quiet != true
-                && message.format != .progressCard && message.format != .progressUpdate
-            {
-                count += 1
-            }
-        }
-        return count
+    /// The agent's live messages past the read marker, as the engine counts them.
+    public func unread(_ topic: String?) -> Int { Int(engine.engine.unread(topic: topic)) }
+
+    /// Every chat's unread count, those with any, in one call.
+    public func unreadCounts() -> [String: Int] {
+        Dictionary(engine.engine.unreadCounts().map { ($0.topic, Int($0.count)) }, uniquingKeysWith: { a, _ in a })
     }
 
     /// Unread across the chats that notify, as the app icon counts them:
     /// agent chats and Master, without muted ones; the root command chat is
     /// not shown.
-    public var totalUnread: Int {
-        var total = 0
-        for topic in topics.values where !topic.muted {
-            total += unread(topic.id)
-        }
-        return total
-    }
+    public var totalUnread: Int { Int(engine.engine.totalUnread()) }
+
+    /// The chats Mark as Read would mark: of `among`, or every chat.
+    public func markable(among: [String]? = nil) -> [String] { engine.engine.markable(among: among) }
 
     public func latest(_ topic: String?) -> Message? {
         messages[Self.key(topic)]?.last
@@ -507,7 +461,7 @@ public struct ChatState: Codable, Equatable, Sendable {
     /// `Tree.init(list:)` derives a view of it.
     public func tree(filter: String = "", exited: Bool = true, starting: Set<String> = [], project: String? = nil) -> Tree {
         Tree(
-            list: list, topics: topics, groups: groups, unread: { !$0.muted && unread($0.id) > 0 },
+            list: list, topics: topics, groups: groups, unread: unreadCounts(),
             filter: filter, exited: exited, starting: starting, project: project)
     }
 
@@ -557,50 +511,37 @@ extension Tree {
 
 extension Tree {
     /// The server's list as a list shows it, never reordered
-    /// (docs/app-protocol.md, Chat list), through the shared kit: without
-    /// `exited`, rows of exited chats not in `starting`, no new agent's
-    /// start, and without `unread` messages go (`listShown`), as do rows of
-    /// chats this device does not hold; with `filter`, what search keeps
-    /// (`listSearch`), on home by title, place, or project, on `project`'s
-    /// page, its section alone, by title. Chats in `starting` the server
-    /// still lists as exited show as starting.
+    /// (docs/app-protocol.md, Chat list), as the shared kit's `listView`
+    /// decides it: without `exited`, exited chats hide unless they start
+    /// again or hold `unread` messages in a chat that is not muted, as do
+    /// rows of chats this device does not hold; with `filter`, what search
+    /// keeps, on home by title, place, or project, on `project`'s page, its
+    /// section alone, by title; with `once`, each chat once across the list
+    /// (`dropEmpty`: a section it empties goes). Chats in `starting` the
+    /// server still lists as exited show as starting.
     init(
-        list: KitChatList, topics: [String: Topic], groups: [String: ProjectGroup], unread: (Topic) -> Bool = { _ in false },
-        filter: String, exited: Bool, starting: Set<String>, project: String?
+        list: KitChatList, topics: [String: Topic], groups: [String: ProjectGroup], unread: [String: Int] = [:],
+        filter: String, exited: Bool, starting: Set<String>, project: String?, once: Bool = false, dropEmpty: Bool = false
     ) {
         func shown(_ id: String) -> Topic? {
             guard var topic = topics[id] else { return nil }
             if topic.state == .exited, starting.contains(id) { topic.state = .starting }
             return topic
         }
-        var list = list
-        var seen: Set<String> = []
-        let hidden = list.sections.flatMap(\.rows).map(\.topic).filter { id in
-            guard seen.insert(id).inserted else { return false }
-            guard let topic = topics[id] else { return true }
-            return !exited && topic.state == .exited && !starting.contains(id) && topic.start == nil && !unread(topic)
+        let chats = topics.values.map {
+            KitViewChat(
+                topic: $0.id, title: $0.title, place: $0.place ?? "", project: Tree.projectName($0, groups: groups), group: $0.group,
+                exited: $0.state == .exited, starting: starting.contains($0.id) || $0.start != nil, muted: $0.muted,
+                unread: UInt32(unread[$0.id] ?? 0))
         }
-        if !hidden.isEmpty {
-            list = listShown(list: list, hidden: hidden, groups: topics.values.map { KitTopicGroup(topic: $0.id, group: $0.group) })
-        }
-        if let project { list.sections = list.sections.filter { $0.title == project } }
-        let needle = filter.trimmingCharacters(in: .whitespaces)
-        var master = list.master.flatMap(shown)
-        if !needle.isEmpty {
-            func place(_ topic: Topic) -> String { topic.place ?? "" }
-            if let found = master,
-                ![found.title, place(found), Tree.projectName(found, groups: groups)].contains(where: { TreeSection.matches($0, needle) })
-            {
-                master = nil
-            }
-            let chats = topics.values.map {
-                KitSearchChat(topic: $0.id, title: $0.title, place: place($0), project: Tree.projectName($0, groups: groups))
-            }
-            list = listSearch(list: list, chats: chats, query: needle, home: project == nil)
-        }
+        let sections = project.map { name in list.sections.filter { $0.title == name }.map(\.id) }
+        let options = KitViewOptions(
+            query: filter.trimmingCharacters(in: .whitespaces), exited: exited, sections: sections, once: once, dropEmpty: dropEmpty)
+        let view = listView(list: list, chats: chats, options: options)
         self.init(
-            master: master,
-            sections: list.sections.map { TreeSection(id: $0.id, title: $0.title, rows: TreeSection.nested($0.rows, topic: shown)) })
+            master: view.master.flatMap(shown),
+            sections: TreeSection.withTeams(
+                view.sections.map { TreeSection(id: $0.id, title: $0.title, rows: TreeSection.nested($0.rows, topic: shown)) }))
     }
 
     /// The project a chat runs in, as its section is titled.
@@ -699,5 +640,18 @@ public struct MessageQueue: Codable, Equatable, Sendable {
         items = wire.items.map { Item(id: $0.id, text: $0.text) }
         sending = wire.sending
         paused = wire.paused
+    }
+}
+
+extension ChatState {
+    /// Every secret card's words asked again, as the harnesses they name
+    /// changed: the chats holding one changed.
+    public mutating func rewordSecrets() -> Changes {
+        var changes = Changes()
+        for (key, list) in messages where list.contains(where: { $0.secret != nil }) {
+            messages[key] = list.map { var message = $0; message.rewordSecret(); return message }
+            changes.chats.insert(key)
+        }
+        return changes
     }
 }

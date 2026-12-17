@@ -7,7 +7,9 @@ use super::transcript::TranscriptView;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use vendetta_kit::chat::{Chat, Effect, KNOWN_KEYS};
+use vendetta_kit::agent_toasts::ToastSubject;
+use vendetta_kit::chat::{Chat, Effect, KNOWN_KEYS, RequestResult};
+use vendetta_kit::chat_row::Busy;
 use vendetta_kit::connect::{Endpoints, Worker};
 use vendetta_kit::models::{AgentState, Delivery, Sender, Topic};
 
@@ -67,10 +69,10 @@ pub(crate) enum Pending {
     People(String),
     /// A note to a shared chat's people.
     Note(String),
-    /// One of the chat menu's agent actions; the toast once done.
-    Agent(String, String),
-    /// A restart; one refused as busy offers Force restart.
-    Restart(String),
+    /// An `agents` action from the chat menu or its dialogs: the chat, the
+    /// action, and what its toast names (`agent_toasts`). A restart refused
+    /// as busy offers Force restart.
+    Agent(String, String, ToastSubject),
     /// A plugin's item in the chat menu: the chat, the plugin.
     Plugin(String, String),
     /// Usage & context's read of a chat's agent.
@@ -137,8 +139,6 @@ pub(crate) struct Model {
     pub outbox: Vec<Value>,
     /// What the owner should read: words, and whether they warn.
     pub toast: Option<(String, bool)>,
-    /// Chats a request is running for, to show it.
-    pub busy: HashSet<String>,
     /// A conversation, by its hash, to open once a chat names it: a new agent's.
     pub wanted: Option<(String, std::time::Instant)>,
     resume: Option<Arc<Mutex<Resume>>>,
@@ -198,7 +198,6 @@ impl Model {
             tasks_asked: false,
             outbox: Vec::new(),
             toast: None,
-            busy: HashSet::new(),
             wanted: None,
             resume,
             unanswered: HashMap::new(),
@@ -322,7 +321,10 @@ impl Model {
             for id in dropped {
                 self.settle(
                     &id,
-                    Err("The connection dropped before Vendetta replied; check the chat before trying again.".into()),
+                    Err((
+                        "The connection dropped before Vendetta replied.".into(),
+                        true,
+                    )),
                 );
             }
             self.keep_resume(true);
@@ -396,9 +398,9 @@ impl Model {
         // The plugins' contributions and their actions' replies are the
         // app's, not the chat engine's.
         if matches!(frame["type"].as_str(), Some("ui" | "ui_action_result")) {
-            return self.passed(frame);
+            return self.plugin_frame(frame);
         }
-        let effects = self.chat.apply(frame);
+        let effects = vendetta_kit::passed::expand(self.chat.apply(frame), frame);
         let mut changed = self.changes();
         let events: Vec<&Value> = if frame["type"] == "events" {
             frame["events"]
@@ -430,7 +432,7 @@ impl Model {
             if frame["type"] == "events"
                 && matches!(event["type"].as_str(), Some("ui" | "ui_action_result"))
             {
-                changed.merge(self.passed(event));
+                changed.merge(self.plugin_frame(event));
             }
             if event["type"] == "lost" {
                 self.send_lost(event);
@@ -527,19 +529,87 @@ impl Model {
                     link: false,
                 };
             }
-            Effect::Pass(index) => return self.passed(passed(index)),
-            Effect::Connected
+            Effect::Toast { text, warning } => self.toast = Some((text, warning)),
+            Effect::Rejected { message, .. } => self.toast = Some((message, true)),
+            // Tasks are only offered: a hub that can't list them leaves the @ menu its agents.
+            Effect::RequestFailed { request, .. } if request == "tasks" => {}
+            Effect::RequestFailed { message, .. } => self.toast = Some((message, true)),
+            Effect::Tasks(index) => self.tasks_pushed(passed(index)),
+            Effect::Blob { id, data, .. } => self.fetched(&id, &data),
+            Effect::Result(result) => return self.result(result),
+            Effect::Pass(_)
+            | Effect::Connected
             | Effect::Paired { .. }
             | Effect::Incoming { .. }
             | Effect::Alerted { .. }
             | Effect::Unshared { .. }
-            | Effect::ProjectFiles(_) => {}
+            | Effect::ProjectFiles(_)
+            | Effect::NarrationPart { .. }
+            | Effect::PushRegistered
+            | Effect::WebPushRegistered
+            | Effect::WebPushUnregistered
+            | Effect::Projects => {}
         }
         Changed::default()
     }
 
-    /// A frame the engine leaves to the app: results, toasts, refusals.
-    fn passed(&mut self, frame: &Value) -> Changed {
+    /// The reply to a request: one of `requests`, a `media` link, or a refused fetch.
+    fn result(&mut self, result: RequestResult) -> Changed {
+        let RequestResult {
+            request,
+            ok,
+            message,
+            uncertain,
+            value,
+            ..
+        } = result;
+        let message = message.unwrap_or_else(|| "Vendetta refused it".to_owned());
+        if self.opening_media.remove(&request) {
+            self.media_result(if ok { Ok(value) } else { Err(message) });
+            return Changed::default();
+        }
+        let Some(pending) = self.requests.get(&request) else {
+            if !ok && !self.fetch_refused(&request, &message) {
+                self.toast = Some((message, true));
+            }
+            return Changed::default();
+        };
+        let outcome = if !ok {
+            Err((message, uncertain))
+        } else if matches!(pending.kind, Pending::Queue(_)) {
+            // A queue change answers whole.
+            if value["ok"] == false {
+                Err((failure(&value), false))
+            } else {
+                Ok(Value::Null)
+            }
+        } else {
+            Ok(value)
+        };
+        self.settle(&request, outcome)
+    }
+
+    /// The pushed task list, open tasks only, for the @ menu.
+    fn tasks_pushed(&mut self, frame: &Value) {
+        self.tasks = frame["tasks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|task| !matches!(task["status"].as_str(), Some("done" | "canceled")))
+            .filter_map(|task| {
+                let id = task["id"].as_str()?.to_owned();
+                let title = task["title"].as_str()?.to_owned();
+                let project = task["project_ids"][0]
+                    .as_str()
+                    .unwrap_or("Personal")
+                    .to_owned();
+                Some((id, title, project))
+            })
+            .collect();
+    }
+
+    /// A plugin frame, the app's own: the contributions, or an action's reply.
+    fn plugin_frame(&mut self, frame: &Value) -> Changed {
         match frame["type"].as_str().unwrap_or_default() {
             "ui" => {
                 self.contributions = frame["contributions"]
@@ -552,72 +622,9 @@ impl Model {
                     return Changed::default();
                 };
                 let outcome = if frame["ok"] == false {
-                    Err(failure(frame))
+                    Err((failure(frame), false))
                 } else {
                     Ok(frame.clone())
-                };
-                return self.settle(&id, outcome);
-            }
-            "toast" => {
-                if let Some(text) = frame["text"].as_str() {
-                    self.toast = Some((text.to_owned(), frame["warning"] == true));
-                }
-            }
-            "tasks" => {
-                self.tasks = frame["tasks"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|task| !matches!(task["status"].as_str(), Some("done" | "canceled")))
-                    .filter_map(|task| {
-                        let id = task["id"].as_str()?.to_owned();
-                        let title = task["title"].as_str()?.to_owned();
-                        let project = task["project_ids"][0]
-                            .as_str()
-                            .unwrap_or("Personal")
-                            .to_owned();
-                        Some((id, title, project))
-                    })
-                    .collect();
-            }
-            // Tasks are only offered: a hub that can't list them leaves the @ menu its agents.
-            "error" if frame["request"] == "tasks" => {}
-            "blob" => self.fetched(frame),
-            "media_result" => self.media_result(frame),
-            "error" => {
-                let message = failure(frame);
-                match frame["id"].as_str().or(frame["request"].as_str()) {
-                    Some(id) if self.requests.contains_key(id) => {
-                        return self.settle(id, Err(message));
-                    }
-                    Some(id) if self.fetch_refused(id, &message) => {}
-                    _ => self.toast = Some((message, true)),
-                }
-            }
-            "agents_result" | "notes_result" => {
-                let Some(id) = frame["request"].as_str().map(str::to_owned) else {
-                    return Changed::default();
-                };
-                let outcome = if frame["ok"] == true {
-                    Ok(frame["value"].clone())
-                } else if frame["uncertain"] == true {
-                    Err(format!(
-                        "{} It may have happened; check the chat before trying again.",
-                        failure(frame)
-                    ))
-                } else {
-                    Err(failure(frame))
-                };
-                return self.settle(&id, outcome);
-            }
-            "queue_result" => {
-                let Some(id) = frame["request"].as_str().map(str::to_owned) else {
-                    return Changed::default();
-                };
-                let outcome = if frame["ok"] == false {
-                    Err(failure(frame))
-                } else {
-                    Ok(Value::Null)
                 };
                 return self.settle(&id, outcome);
             }
@@ -626,14 +633,25 @@ impl Model {
         Changed::default()
     }
 
-    fn settle(&mut self, id: &str, outcome: Result<Value, String>) -> Changed {
+    /// A request's answer: its value, or why not and whether it may have
+    /// happened anyway.
+    fn settle(&mut self, id: &str, outcome: Result<Value, (String, bool)>) -> Changed {
         let Some(request) = self.requests.remove(id) else {
             return Changed::default();
         };
-        let mut changed = Changed {
+        let changed = Changed {
             open: true,
             ..Changed::default()
         };
+        if let Pending::Agent(topic, action, subject) = &request.kind {
+            let outcome = match &outcome {
+                Ok(value) => Ok(value),
+                Err((message, uncertain)) => Err((message.as_str(), *uncertain)),
+            };
+            self.agent_settled(topic, action, subject.clone(), outcome);
+            return changed;
+        }
+        let mut changed = changed;
         match (&request.kind, outcome) {
             (Pending::Commands(topic), Ok(value)) => {
                 let list = value["commands"]
@@ -694,11 +712,6 @@ impl Model {
                 self.people.insert(topic.clone(), Vec::new());
             }
             (Pending::Note(topic), Ok(_)) => self.notes_sent.push(topic.clone()),
-            (Pending::Agent(_, done), Ok(_)) => {
-                if !done.is_empty() {
-                    self.toast = Some((done.clone(), false));
-                }
-            }
             (Pending::Plugin(_, plugin), Ok(result)) => {
                 if let Some(notice) = result["notice"].as_str().filter(|n| !n.is_empty()) {
                     self.toast = Some((notice.to_owned(), false));
@@ -707,12 +720,6 @@ impl Model {
                 if let Some(page) = result["on"]["page"].as_str() {
                     self.follow = Some((plugin.clone(), page.to_owned()));
                 }
-            }
-            (Pending::Restart(_), Ok(_)) => self.toast = Some(("Restarted".into(), false)),
-            (Pending::Restart(topic), Err(message))
-                if vendetta_kit::restart::offers_force(&message) =>
-            {
-                self.force_restart = Some(topic.clone());
             }
             (Pending::Info(topic), Ok(value)) => {
                 let entry = self.infos.entry(topic.clone()).or_default();
@@ -727,7 +734,7 @@ impl Model {
                 }
             }
             // A read: the view says why, never a toast.
-            (Pending::Info(topic), Err(message)) => {
+            (Pending::Info(topic), Err((message, _))) => {
                 self.infos.entry(topic.clone()).or_default().error = Some(message);
             }
             (Pending::Choice(topic, provider), Ok(value)) => {
@@ -742,11 +749,14 @@ impl Model {
                 let topic = topic.clone();
                 self.read_info(&topic);
             }
-            (_, Err(message)) => self.toast = Some((message, true)),
-        }
-        let topic = topic_of(&request.kind);
-        if !self.requests.values().any(|r| topic_of(&r.kind) == topic) {
-            self.busy.remove(&topic);
+            (Pending::Agent(..), _) => unreachable!("settled above"),
+            (_, Err((message, false))) => self.toast = Some((message, true)),
+            (_, Err((message, true))) => {
+                self.toast = Some((
+                    format!("{message} It may have happened; check the chat before trying again."),
+                    true,
+                ))
+            }
         }
         changed
     }
@@ -793,7 +803,6 @@ impl Model {
         }
         let id = self.next_id("req");
         frame["request"] = json!(id);
-        self.busy.insert(topic_of(&kind));
         self.outbox.push(frame.clone());
         self.requests.insert(
             id,
@@ -939,19 +948,110 @@ impl Model {
         );
     }
 
-    /// One of the chat menu's agent actions, as the apps send it: `done` is
-    /// the toast once it is.
-    pub(crate) fn agent_action(&mut self, topic: &str, action: &str, args: Value, done: &str) {
-        let kind = if action == "restart" {
-            Pending::Restart(topic.to_owned())
-        } else {
-            Pending::Agent(topic.to_owned(), done.to_owned())
-        };
+    /// One of the chat menu's agent actions, as the apps send it; its toast
+    /// names `subject` in the kit's words.
+    pub(crate) fn agent_action(
+        &mut self,
+        topic: &str,
+        action: &str,
+        args: Value,
+        subject: ToastSubject,
+    ) {
         self.request(
-            kind,
+            Pending::Agent(topic.to_owned(), action.to_owned(), subject),
             json!({"type": "agents", "action": action, "args": args}),
             false,
         );
+    }
+
+    /// An agent action's answer, toasted in the kit's words, as the apps do.
+    fn agent_settled(
+        &mut self,
+        topic: &str,
+        action: &str,
+        mut subject: ToastSubject,
+        outcome: Result<&Value, (&str, bool)>,
+    ) {
+        use vendetta_kit::agent_toasts::{Outcome, agent_toast};
+        let (said, message) = match outcome {
+            Ok(value) => {
+                // A team change's answer when a manager was not told: why.
+                if value["notified"] == false {
+                    subject.unnotified = Some(
+                        value["notice_error"]
+                            .as_str()
+                            .unwrap_or("it did not take the message")
+                            .to_owned(),
+                    );
+                }
+                if action == "release"
+                    && value["dismissed"].as_array().is_some_and(|d| !d.is_empty())
+                {
+                    subject.detail = "dismissed".into();
+                }
+                (Outcome::Done, "")
+            }
+            Err((message, _))
+                if action == "restart" && vendetta_kit::restart::offers_force(message) =>
+            {
+                self.force_restart = Some(topic.to_owned());
+                return;
+            }
+            Err((message, true)) => (Outcome::Uncertain, message),
+            Err((message, false)) => (Outcome::Failed, message),
+        };
+        self.toast = match agent_toast(action, said, message, &subject) {
+            Some(toast) => Some((toast.text, toast.tone != "done")),
+            // A declared agent's start: the file's, which the kit leaves to each app.
+            None if action == "start_declared" && said == Outcome::Done => {
+                Some((format!("Starting {}", subject.name), false))
+            }
+            None => return,
+        };
+    }
+
+    /// What is on its way to a chat, as its row and menu show it.
+    pub(crate) fn busy(&self, topic: &str) -> Busy {
+        let mut busy = Busy::default();
+        for request in self.requests.values() {
+            match &request.kind {
+                Pending::Delete(t) if t == topic => busy.deleting = true,
+                Pending::Stop(t) if t == topic => busy.stopping = true,
+                Pending::ForceStop(t) if t == topic => busy.force_stopping = true,
+                Pending::Interrupt(t) if t == topic => busy.interrupting = true,
+                Pending::Rename(t) if t == topic => busy.renaming = true,
+                Pending::Agent(t, action, _) if t == topic => match action.as_str() {
+                    "restart" => busy.restarting = true,
+                    "mute" => busy.muting = true,
+                    "keep" => busy.keeping = true,
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+        busy
+    }
+
+    /// The chat menu's actions on their way to the chat, chosen again only
+    /// once answered (`chat_menu::Context::pending`).
+    pub(crate) fn pending_actions(&self, topic: &str) -> Vec<String> {
+        let mut pending: Vec<String> = Vec::new();
+        for request in self.requests.values() {
+            let action = match &request.kind {
+                Pending::Delete(t) if t == topic => "delete",
+                Pending::Stop(t) | Pending::ForceStop(t) if t == topic => "stop",
+                Pending::Interrupt(t) if t == topic => "interrupt",
+                Pending::Agent(t, action, _) if t == topic => match action.as_str() {
+                    "start_declared" => "start",
+                    action => action,
+                },
+                _ => continue,
+            };
+            if !pending.iter().any(|p| p == action) {
+                pending.push(action.to_owned());
+            }
+        }
+        pending
     }
 
     /// A plugin's `chat_menu` item, for this chat.
@@ -1073,6 +1173,27 @@ impl Model {
         }
     }
 
+    /// What Mark as Read on a chat would mark: it and, a manager's, its team
+    /// at any depth, wherever they run, those with anything unread.
+    pub(crate) fn markable(&self, topic: &str) -> Vec<String> {
+        let covers = vendetta_kit::chat_list::read_covers(&self.chat.state.list, &[topic], &[]);
+        let covers: Vec<&str> = covers.iter().map(String::as_str).collect();
+        self.chat.markable(Some(&covers))
+    }
+
+    /// Mark as Read from a chat's menu: what `markable` names, in one request.
+    pub(crate) fn mark_read_covering(&mut self, topic: &str) {
+        let mut reads = Vec::new();
+        for topic in self.markable(topic) {
+            if let Some(upto) = self.chat.mark_all_read(Some(&topic)) {
+                reads.push(json!({"topic": topic, "upto": upto.to_string()}));
+            }
+        }
+        if !reads.is_empty() && self.online() {
+            self.outbox.push(json!({"type": "read", "reads": reads}));
+        }
+    }
+
     /// Mark all as read: every chat, in one request.
     pub(crate) fn mark_all_read(&mut self) {
         let topics: Vec<String> = self.chat.state.topics.keys().cloned().collect();
@@ -1145,25 +1266,6 @@ fn mention_refs(mentions: &[(&str, String)]) -> Value {
         .iter()
         .map(|(kind, id)| json!({"kind": kind, "id": id}))
         .collect()
-}
-
-fn topic_of(kind: &Pending) -> String {
-    match kind {
-        Pending::Commands(t)
-        | Pending::Rename(t)
-        | Pending::Delete(t)
-        | Pending::Stop(t)
-        | Pending::ForceStop(t)
-        | Pending::Interrupt(t)
-        | Pending::Queue(t)
-        | Pending::People(t)
-        | Pending::Note(t)
-        | Pending::Agent(t, _)
-        | Pending::Restart(t)
-        | Pending::Plugin(t, _)
-        | Pending::Info(t)
-        | Pending::Choice(t, _) => t.clone(),
-    }
 }
 
 #[cfg(test)]

@@ -32,19 +32,31 @@ export function parseVtt(text: string): Cue[] | undefined {
   return cues === undefined ? undefined : (JSON.parse(cues) as Cue[]);
 }
 
-/** The cues showing at `ms`, in order. */
-export function showing(cues: Cue[], ms: number): Cue[] {
-  return cues.filter((cue) => cue.startMs <= ms && ms < cue.endMs);
+/** A stretch of a video over which the same caption shows. */
+export interface CaptionSpan {
+  startMs: number;
+  endMs: number;
+  /** The cues showing, by number. */
+  numbers: number[];
+  text: string;
+}
+
+/** What a track shows over the whole video, worked out once when it loads. */
+export function captionSpans(cues: Cue[]): CaptionSpan[] {
+  return JSON.parse(kit.subtitleCaptionSpans(JSON.stringify(cues))) as CaptionSpan[];
 }
 
 /** The last cue starting at or before `ms`: what an added cue at the play head follows (0 for none). */
 export function before(cues: Cue[], ms: number): number {
-  for (let i = cues.length - 1; i >= 0; i--) if (cues[i].startMs <= ms) return cues[i].number;
-  return 0;
+  return kit.subtitleBefore(JSON.stringify(cues), ms);
 }
 
-/** What shows at `ms`: the cues there, a line each, or nothing. */
-export function captionText(cues: Cue[] | undefined, ms: number): string | undefined {
-  const lines = cues ? showing(cues, ms) : [];
-  return lines.length ? lines.map((cue) => cue.text).join("\n") : undefined;
+/** The stretch showing at `ms`, if a caption shows. */
+export function captionAt(spans: CaptionSpan[] | undefined, ms: number): CaptionSpan | undefined {
+  return spans?.find((span) => span.startMs <= ms && ms < span.endMs);
+}
+
+/** What shows at `ms`, or nothing. */
+export function captionText(spans: CaptionSpan[] | undefined, ms: number): string | undefined {
+  return captionAt(spans, ms)?.text;
 }

@@ -180,7 +180,7 @@ struct PhotoEditor: View {
                         .background(value == width ? Color.white.opacity(0.18) : .clear, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(value == PhotoEdit.widths.first ? "Thin" : value == PhotoEdit.widths.last ? "Thick" : "Medium")
+                .accessibilityLabel(PhotoRender.widthName(value))
                 .accessibilityAddTraits(value == width ? .isSelected : [])
             }
         }
@@ -287,10 +287,12 @@ struct PhotoEditor: View {
         var next = edit
         body(&next)
         history.append(edit)
-        if history.count > 30 { history.removeFirst() }
+        if history.count > Self.undoLimit { history.removeFirst() }
         undone = []
         edit = next
     }
+
+    private static let undoLimit = Int(photoEditUndoLimit())
 
     private func undo() {
         guard let last = history.popLast() else { return }
@@ -456,10 +458,15 @@ enum PhotoRender {
             blue: CGFloat(value & 0xFF) / 255, alpha: 1)
     }
 
-    static func colorName(_ hex: String) -> String {
-        ["#FF3B30": "Red", "#FFCC00": "Yellow", "#34C759": "Green", "#0A84FF": "Blue", "#FFFFFF": "White", "#000000": "Black"][hex]
-            ?? hex
-    }
+    /// Each offered colour's name, from the kit once.
+    private static let colorNames = Dictionary(uniqueKeysWithValues: PhotoEdit.colors.map { ($0, photoEditColorName(hex: $0)) })
+
+    static func colorName(_ hex: String) -> String { colorNames[hex] ?? hex }
+
+    /// Each offered width's name, from the kit once.
+    private static let widthNames = Dictionary(uniqueKeysWithValues: PhotoEdit.widths.map { ($0, photoEditWidthName(width: $0)) })
+
+    static func widthName(_ width: Double) -> String { widthNames[width] ?? "Medium" }
 
     /// The largest size of `image`'s shape that fits.
     static func fitted(_ image: CGSize, in space: CGSize) -> CGSize {

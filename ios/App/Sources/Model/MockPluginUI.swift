@@ -81,6 +81,7 @@ extension MockSocket {
             return MockPage(title: "Projects", root: "top", nodes: Self.projectsPage(overview()))
         }
         if MockResources.on, plugin == "resources", page == "resources" { return MockResources.page() }
+        if MockSocket.togglesOn, plugin == "vendetta", page == "settings" { return MockSocket.togglesPage() }
         if MockApps.on, let found = MockApps.page(plugin, page) { return found }
         return nil
     }
@@ -495,6 +496,37 @@ extension MockSocket {
         nodes["list"] = ["kind": "list", "title": "Projects", "empty": "No projects yet", "children": .array(children)]
         nodes["top"] = ["kind": "stack", "children": ["head", "notices", "list"]]
         return nodes
+    }
+
+    /// `MUX_TOGGLES=1`: a settings page of toggle rows, one of each state a row draws.
+    static var togglesOn: Bool { ProcessInfo.processInfo.environment["MUX_TOGGLES"] == "1" }
+
+    static func togglesPage() -> MockPage {
+        var nodes: [String: JSON] = [:]
+        nodes["head"] = ["kind": "header", "title": "Settings", "subtitle": "What agents and plugins may do"]
+        nodes["vaults"] = ["kind": "section", "title": "Vaults agents see", "children": ["v:personal", "v:work", "v:shared"]]
+        nodes["v:personal"] = [
+            "kind": "toggle_row", "title": "Personal", "detail": "Password manager", "value": true,
+            "on": ["action": "agents_see", "args": ["vault": "personal", "on": false]], "source": "here",
+            "confirm_off": "Agents stop seeing Personal.",
+        ]
+        nodes["v:work"] = [
+            "kind": "toggle_row", "title": "Work", "detail": "Password manager · read only", "value": false,
+            "on": ["action": "agents_see", "args": ["vault": "work", "on": true]],
+        ]
+        nodes["v:shared"] = ["kind": "toggle_row", "title": "Shared", "detail": "Password manager", "value": true, "locked": true, "status": "in config", "source": "coordinator"]
+        nodes["creds"] = ["kind": "section", "title": "Credentials", "children": ["c:token", "c:key", "c:busy"]]
+        nodes["c:token"] = [
+            "kind": "toggle_row", "title": "telegram · token", "detail": "From the password manager", "status": "config", "tone": "ok",
+            "actions": [["label": "Copy reference", "icon": ["symbol": "copy"], "on": ["copy": "ref://telegram"]]],
+        ]
+        nodes["c:key"] = [
+            "kind": "toggle_row", "title": "A very long credential name that has to wrap onto a second line on a phone",
+            "detail": "Read by a command in config", "status": "Unavailable", "tone": "muted",
+        ]
+        nodes["c:busy"] = ["kind": "toggle_row", "title": "YOLO", "detail": "Agents act without asking", "value": false, "busy": true, "on": ["action": "yolo"]]
+        nodes["top"] = ["kind": "stack", "children": ["head", "vaults", "creds"]]
+        return MockPage(title: "Settings", root: "top", nodes: nodes)
     }
 }
 

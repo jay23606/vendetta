@@ -86,7 +86,7 @@ enum PhotoPreparation {
 
 /// Documents up to this size go inline; larger ones upload (`FilePreparation`).
 enum DocumentPreparation {
-    static let maxBytes = 20 * 1024 * 1024
+    static let maxBytes = Int(AppModel.uploadLimits.maxInline)
 }
 
 /// A video picked from Photos, the library's file as it is, copied into a

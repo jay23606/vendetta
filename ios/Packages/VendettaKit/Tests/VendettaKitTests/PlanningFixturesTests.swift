@@ -62,7 +62,7 @@ final class PlanningFixturesTests: XCTestCase {
         let list = TaskList(frame: ["available": true, "tasks": input["tasks"], "timezone": "UTC"])
         let now = Date(timeIntervalSince1970: 1_763_030_000)
         out["tasks"] = ["nowMs": ms(now), "ordered": .array(list.ordered(at: now).map { .string($0.id) }),
-            "grouped": .array(list.grouped(at: now).map { g in ["project": s(g.project), "tasks": .array(g.tasks.map { .string($0.id) })] }),
+            "grouped": .array(list.sections(byProject: true, at: now).map { g in ["project": s(g.project), "tasks": .array(g.tasks.map { .string($0.id) })] }),
             "keys": .array(list.tasks.map { t in ["id": .string(t.id), "overdue": .bool(t.overdue(at: now)), "dueMs": ms(t.due), "priority": .string(t.priority.rawValue), "title": .string(t.title), "status": .string(t.status.rawValue), "statusLabel": .string(t.status.label), "priorityLabel": .string(t.priority.label)] })]
         out["instants"] = .array(input["instants"].array!.map { i in
             let d = HubTime.parse(i.string!)

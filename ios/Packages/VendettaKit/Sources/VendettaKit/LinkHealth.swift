@@ -1,19 +1,22 @@
 import Foundation
 
-/// When a send checks the link before it goes, and how long it waits.
+/// When a send checks the link before it goes, and how long it waits (the kit's `link`).
 public enum LinkHealth {
+    static let times = linkTimes()
     /// A link silent this long may be dead without knowing it: a send pings first.
-    public static let checkAfter: TimeInterval = 15
+    public static let checkAfter = TimeInterval(times.checkAfterMs) / 1000
     /// How long a send waits for the server to answer that ping.
-    public static let pingWait: TimeInterval = 3
+    public static let pingWait = TimeInterval(times.pingWaitMs) / 1000
     /// How long a send waits for a fresh connection before it fails as not sent.
-    public static let reconnectWait: TimeInterval = 8
-    /// How long a connection may take to be welcomed before it counts as failed.
-    public static let connectTimeout: TimeInterval = 15
+    public static let reconnectWait = TimeInterval(times.reconnectWaitMs) / 1000
+    /// How long a connection may take to be welcomed before it is tried again.
+    public static let connectTimeout = TimeInterval(times.connectTimeoutMs) / 1000
 
     /// Whether a send must check the link: nothing came from the server for `checkAfter`.
     public static func needsCheck(lastFrame: Date, now: Date = Date(), after: TimeInterval = checkAfter) -> Bool {
-        now.timeIntervalSince(lastFrame) > after
+        linkNeedsCheck(
+            lastFrameMs: Int64(lastFrame.timeIntervalSince1970 * 1000), nowMs: Int64(now.timeIntervalSince1970 * 1000),
+            afterMs: Int64(after * 1000))
     }
 }
 

@@ -1,5 +1,6 @@
 import Foundation
 import UserNotifications
+import VendettaKit
 
 /// The notifications iOS still shows that are done with: a chat read up to a
 /// message, here or on another device, or a question or approval answered.
@@ -9,7 +10,7 @@ enum DeliveredNotices {
     /// One clear: a chat's notices up to `upto`, or the one for `message`.
     struct Clear: Equatable {
         var topic: String?
-        var upto: UInt64?
+        var upto: String?
         var message: String?
     }
 
@@ -18,19 +19,16 @@ enum DeliveredNotices {
         (value as? [[String: Any]] ?? []).map { entry in
             Clear(
                 topic: entry["topic"] as? String,
-                upto: (entry["upto"] as? String).flatMap(UInt64.init),
+                upto: entry["upto"] as? String,
                 message: entry["message"] as? String)
         }
     }
 
-    /// Whether a delivered notice, by its payload, is one `clear` removes.
+    /// Whether a delivered notice, by its payload, is one `clear` removes (`crates/kit/src/push.rs`).
     static func matches(_ info: [AnyHashable: Any], _ clear: Clear) -> Bool {
-        guard info["topic"] as? String == clear.topic else { return false }
-        let message = info["message"] as? String
-        if let wanted = clear.message { return message == wanted }
-        guard let upto = clear.upto else { return false }
-        // A notice that names no message is the chat's older kind: it goes with the chat.
-        return message.flatMap(UInt64.init).map { $0 <= upto } ?? true
+        pushCleared(
+            topic: info["topic"] as? String, message: info["message"] as? String, clearTopic: clear.topic,
+            upto: clear.upto, clearMessage: clear.message)
     }
 
     static func remove(_ clears: [Clear]) {

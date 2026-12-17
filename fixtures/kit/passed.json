@@ -1,0 +1,494 @@
+{
+ "note": "A frame that carries no chat state, and the effects it asks of the app (crates/kit/src/passed.rs), as the web reads them.",
+ "cases": [
+  {
+   "name": "a request refused before it ran",
+   "frame": {
+    "type": "error",
+    "code": "request",
+    "id": "r1",
+    "message": "Unknown action"
+   },
+   "effects": [
+    {
+     "kind": "result",
+     "request": "r1",
+     "ok": false,
+     "message": "Unknown action",
+     "uncertain": false,
+     "busy": false,
+     "reason": null,
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "too many requests wait: busy",
+   "frame": {
+    "type": "error",
+    "code": "busy",
+    "id": "r2",
+    "message": "Busy"
+   },
+   "effects": [
+    {
+     "kind": "result",
+     "request": "r2",
+     "ok": false,
+     "message": "Busy",
+     "uncertain": false,
+     "busy": true,
+     "reason": null,
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "a request the server could not read",
+   "frame": {
+    "type": "error",
+    "code": "request",
+    "request": "tasks",
+    "message": "No hub"
+   },
+   "effects": [
+    {
+     "kind": "request_failed",
+     "request": "tasks",
+     "message": "No hub"
+    }
+   ]
+  },
+  {
+   "name": "a refused connection",
+   "frame": {
+    "type": "error",
+    "code": "unauthorized"
+   },
+   "effects": [
+    {
+     "kind": "rejected",
+     "code": "unauthorized",
+     "message": "Request failed"
+    }
+   ]
+  },
+  {
+   "name": "a toast",
+   "frame": {
+    "type": "toast",
+    "text": "Saved"
+   },
+   "effects": [
+    {
+     "kind": "toast",
+     "text": "Saved",
+     "warning": false
+    }
+   ]
+  },
+  {
+   "name": "a warning toast",
+   "frame": {
+    "type": "toast",
+    "text": "Nothing happened",
+    "warning": true
+   },
+   "effects": [
+    {
+     "kind": "toast",
+     "text": "Nothing happened",
+     "warning": true
+    }
+   ]
+  },
+  {
+   "name": "a toast without text",
+   "frame": {
+    "type": "toast"
+   },
+   "effects": []
+  },
+  {
+   "name": "a blob",
+   "frame": {
+    "type": "blob",
+    "blob": "b1",
+    "data": "aGk=",
+    "file_name": "a.txt"
+   },
+   "effects": [
+    {
+     "kind": "blob",
+     "id": "b1",
+     "mime": "application/octet-stream",
+     "data": "aGk=",
+     "fileName": "a.txt"
+    }
+   ]
+  },
+  {
+   "name": "the task list keeps its event",
+   "frame": {
+    "type": "tasks",
+    "seq": 3,
+    "tasks": []
+   },
+   "effects": [
+    {
+     "kind": "tasks",
+     "index": null
+    }
+   ]
+  },
+  {
+   "name": "a project changed",
+   "frame": {
+    "type": "projects",
+    "seq": 4
+   },
+   "effects": [
+    {
+     "kind": "projects"
+    }
+   ]
+  },
+  {
+   "name": "workers pass through",
+   "frame": {
+    "type": "workers",
+    "seq": 5
+   },
+   "effects": [
+    {
+     "kind": "pass",
+     "index": null
+    }
+   ]
+  },
+  {
+   "name": "a narration's part",
+   "frame": {
+    "type": "narration_part",
+    "request": "n1",
+    "index": 2,
+    "data": "AAA=",
+    "length": 12.5
+   },
+   "effects": [
+    {
+     "kind": "narration_part",
+     "request": "n1",
+     "index": 2,
+     "mime": "audio/mpeg",
+     "data": "AAA=",
+     "length": 12.5
+    }
+   ]
+  },
+  {
+   "name": "a narration's part without an estimate",
+   "frame": {
+    "type": "narration_part",
+    "request": "n1",
+    "index": 0,
+    "mime": "audio/ogg",
+    "data": "AAA=",
+    "length": 0
+   },
+   "effects": [
+    {
+     "kind": "narration_part",
+     "request": "n1",
+     "index": 0,
+     "mime": "audio/ogg",
+     "data": "AAA=",
+     "length": null
+    }
+   ]
+  },
+  {
+   "name": "a failed narration says why",
+   "frame": {
+    "type": "narration_result",
+    "request": "n1",
+    "ok": false
+   },
+   "effects": [
+    {
+     "kind": "result",
+     "request": "n1",
+     "ok": false,
+     "message": "Request failed",
+     "uncertain": false,
+     "busy": false,
+     "reason": null,
+     "value": {
+      "type": "narration_result",
+      "request": "n1",
+      "ok": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a transcription answers whole",
+   "frame": {
+    "type": "transcribe_result",
+    "request": "t1",
+    "ok": true,
+    "text": "hello"
+   },
+   "effects": [
+    {
+     "kind": "result",
+     "request": "t1",
+     "ok": true,
+     "message": null,
+     "uncertain": false,
+     "busy": false,
+     "reason": null,
+     "value": {
+      "type": "transcribe_result",
+      "request": "t1",
+      "ok": true,
+      "text": "hello"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a queue change answers whole",
+   "frame": {
+    "type": "queue_result",
+    "request": "q1",
+    "queue": {
+     "topic": "t",
+     "items": []
+    }
+   },
+   "effects": [
+    {
+     "kind": "result",
+     "request": "q1",
+     "ok": true,
+     "message": null,
+     "uncertain": false,
+     "busy": false,
+     "reason": null,
+     "value": {
+      "type": "queue_result",
+      "request": "q1",
+      "queue": {
+       "topic": "t",
+       "items": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "a media grant answers whole, its refusal read from the frame",
+   "frame": {
+    "type": "media_result",
+    "request": "m1",
+    "ok": false,
+    "gone": true
+   },
+   "effects": [
+    {
+     "kind": "result",
+     "request": "m1",
+     "ok": true,
+     "message": null,
+     "uncertain": false,
+     "busy": false,
+     "reason": null,
+     "value": {
+      "type": "media_result",
+      "request": "m1",
+      "ok": false,
+      "gone": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "a timer's result",
+   "frame": {
+    "type": "timer_result",
+    "request": "tm",
+    "ok": true
+   },
+   "effects": [
+    {
+     "kind": "result",
+     "request": "tm",
+     "ok": true,
+     "message": null,
+     "uncertain": false,
+     "busy": false,
+     "reason": null,
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "a page's saved state",
+   "frame": {
+    "type": "page_result",
+    "request": "p1",
+    "ok": true,
+    "data": {
+     "x": 1
+    }
+   },
+   "effects": [
+    {
+     "kind": "result",
+     "request": "p1",
+     "ok": true,
+     "message": null,
+     "uncertain": false,
+     "busy": false,
+     "reason": null,
+     "value": {
+      "x": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "an agents result",
+   "frame": {
+    "type": "agents_result",
+    "request": "a1",
+    "ok": true,
+    "value": {
+     "topic": "t"
+    }
+   },
+   "effects": [
+    {
+     "kind": "result",
+     "request": "a1",
+     "ok": true,
+     "message": null,
+     "uncertain": false,
+     "busy": false,
+     "reason": null,
+     "value": {
+      "topic": "t"
+     }
+    }
+   ]
+  },
+  {
+   "name": "an uncertain failure",
+   "frame": {
+    "type": "schedule_result",
+    "request": "s1",
+    "ok": false,
+    "message": "Timed out",
+    "uncertain": true
+   },
+   "effects": [
+    {
+     "kind": "result",
+     "request": "s1",
+     "ok": false,
+     "message": "Timed out",
+     "uncertain": true,
+     "busy": false,
+     "reason": null,
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "a sandbox refusal never reached it",
+   "frame": {
+    "type": "agents_result",
+    "request": "a2",
+    "ok": false,
+    "message": "Stopped",
+    "reason": "sandbox_stopped",
+    "uncertain": true
+   },
+   "effects": [
+    {
+     "kind": "result",
+     "request": "a2",
+     "ok": false,
+     "message": "Stopped",
+     "uncertain": false,
+     "busy": false,
+     "reason": "sandbox_stopped",
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "an unknown reason is no refusal",
+   "frame": {
+    "type": "notes_result",
+    "request": "a3",
+    "ok": false,
+    "reason": "later"
+   },
+   "effects": [
+    {
+     "kind": "result",
+     "request": "a3",
+     "ok": false,
+     "message": "Request failed",
+     "uncertain": false,
+     "busy": false,
+     "reason": null,
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "a result without its request",
+   "frame": {
+    "type": "task_result",
+    "ok": true
+   },
+   "effects": []
+  },
+  {
+   "name": "push registered",
+   "frame": {
+    "type": "push_registered"
+   },
+   "effects": [
+    {
+     "kind": "push_registered"
+    }
+   ]
+  },
+  {
+   "name": "web push registered",
+   "frame": {
+    "type": "web_push_registered"
+   },
+   "effects": [
+    {
+     "kind": "web_push_registered"
+    }
+   ]
+  },
+  {
+   "name": "web push unregistered",
+   "frame": {
+    "type": "web_push_unregistered"
+   },
+   "effects": [
+    {
+     "kind": "web_push_unregistered"
+    }
+   ]
+  }
+ ]
+}

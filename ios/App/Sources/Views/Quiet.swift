@@ -115,18 +115,6 @@ enum Quiet {
         static let chipRadius: CGFloat = 6
     }
 
-    /// How long ago, as Linear writes it: `now`, `2m`, `3h`, `1d`, `2w`.
-    static func age(_ date: Date, now: Date = .now) -> String {
-        let seconds = max(0, now.timeIntervalSince(date))
-        switch seconds {
-        case ..<60: return "now"
-        case ..<3600: return "\(Int(seconds / 60))m"
-        case ..<86_400: return "\(Int(seconds / 3600))h"
-        case ..<604_800: return "\(Int(seconds / 86_400))d"
-        default: return "\(Int(seconds / 604_800))w"
-        }
-    }
-
     // MARK: Motion
 
     /// Expanding in place, cross-fades, and list changes: 150 ms ease-out, none with Reduce Motion.
@@ -265,9 +253,10 @@ struct StateCount: Hashable {
     var state: AgentState
     var count: Int
 
-    /// How many of `states` are in each state, in the states' order, none for a state none is in.
+    /// How many of `states` are in each state, in the kit's order (what needs the owner first),
+    /// none for a state none is in.
     static func of(_ states: [AgentState]) -> [StateCount] {
-        AgentState.allCases.map { state in StateCount(state: state, count: states.filter { $0 == state }.count) }
+        AgentState.counted.map { state in StateCount(state: state, count: states.filter { $0 == state }.count) }
             .filter { $0.count > 0 }
     }
 }
@@ -569,16 +558,16 @@ struct UnreadDot: View {
     }
 }
 
-/// How many are unread, only when more than one: a small filled count in
-/// ink mono, so it reads as unread messages rather than a total.
+/// How many are unread, as the kit words it (only from two): a small filled
+/// count in ink mono, so it reads as unread messages rather than a total.
 struct UnreadCount: View {
-    var count: Int
+    var count: String?
     /// A muted chat's messages wait unannounced: grey figures.
     var muted = false
 
     var body: some View {
-        if count > 1 {
-            Text(count > 99 ? "99+" : "\(count)")
+        if let count {
+            Text(count)
                 .font(Quiet.Fonts.count)
                 .monospacedDigit()
                 .foregroundStyle(muted ? Quiet.muted : Quiet.ink)
@@ -1095,34 +1084,29 @@ extension Quiet {
     }
 }
 
-/// A manager's own colour, the same on every device and on the web: FNV-1a
-/// 32-bit of its chat id's UTF-8 bytes picks one of the board's blue and
-/// violet colours, moved one on where it would match its project's. The
-/// reds, oranges, yellows and greens stay the states' alone.
+/// A manager's own colour, the same on every device and on the web, as the
+/// shared kit picks it (`crates/kit/src/colors.rs`).
 enum ManagerColor {
-    /// The board colours a manager may take: teal to magenta. Amber, lime,
-    /// rose and orange read as a question or an approval, green and emerald
-    /// as running.
-    static let allowed: [UInt32] = [4, 5, 6, 7, 8, 9]
-
-    static func fnv1a(_ key: String) -> UInt32 {
-        var hash: UInt32 = 2_166_136_261
-        for byte in key.utf8 {
-            hash ^= UInt32(byte)
-            hash = hash &* 16_777_619
-        }
-        return hash
-    }
-
-    static func index(hash: UInt32, projectColor: UInt32?) -> UInt32 {
-        let slot = Int(hash % UInt32(allowed.count))
-        let index = allowed[slot]
-        return index == projectColor ? allowed[(slot + 1) % allowed.count] : index
-    }
-
+    /// The board colour a manager's chat id picks, apart from its project's.
     static func index(key: String, projectColor: UInt32?) -> UInt32 {
-        index(hash: fnv1a(key), projectColor: projectColor)
+        let picked = Picked(key: key, project: projectColor)
+        if let known = lock.withLock({ known[picked] }) { return known }
+        let index = VendettaKit.managerColor(chat: key, project: projectColor)
+        lock.withLock {
+            if known.count >= 1000 { known.removeAll() }
+            known[picked] = index
+        }
+        return index
     }
+
+    private struct Picked: Hashable {
+        var key: String
+        var project: UInt32?
+    }
+
+    /// Each manager's colour as asked: every manager's avatar asks as it draws.
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var known: [Picked: UInt32] = [:]
 }
 
 /// A project's mark beside its name: a short bar in its colour, grey while

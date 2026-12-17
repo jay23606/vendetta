@@ -14,8 +14,16 @@ export interface StopControl {
   redrawInMs?: number;
 }
 
+/** A chat not stopping: the same at any time, asked of the kit once. */
+let idle: StopControl | undefined;
+
 /** The control for a chat whose `stoppingMs` is as given, at `now`. */
 export function stopControl(stoppingMs: number | undefined, now = Date.now()): StopControl {
+  if (stoppingMs === undefined) return (idle ??= controlAt(undefined, now));
+  return controlAt(stoppingMs, now);
+}
+
+function controlAt(stoppingMs: number | undefined, now: number): StopControl {
   const view = JSON.parse(kit.stopControl(stoppingMs ?? -1, now)) as { phase: StopControl["phase"]; label: string; action: StopControl["action"] | null; destructive: boolean; redraw_in_ms: number | null };
   return {
     phase: view.phase,

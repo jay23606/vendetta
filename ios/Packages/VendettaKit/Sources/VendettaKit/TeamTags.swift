@@ -3,7 +3,7 @@ import Foundation
 /// The tag beside a member's name: its managers' names, all of them where it
 /// is drawn beneath none, the others where it is drawn beneath one. A manager
 /// carries no tag: its avatar's team badge marks it.
-public enum TeamTag: Equatable, Sendable {
+public enum TeamTag: Hashable, Sendable {
     /// The managers' names, as their chats show them, oldest first; `also`
     /// where the member is drawn beneath another of its managers.
     case member([String], also: Bool = false)
@@ -46,7 +46,46 @@ public enum TeamTag: Equatable, Sendable {
     /// the first managers' names, then how many more.
     public func names(limit: Int = TeamTag.limit) -> String {
         switch self {
-        case .member(let names, let also): teamMemberNames(names: names, also: also, limit: UInt32(max(0, limit)))
+        case .member(let names, let also):
+            Self.words(Key(names: names, also: also, limit: limit)) {
+                teamMemberNames(names: names, also: also, limit: UInt32(max(0, limit)))
+            }
+        }
+    }
+
+    /// The kit's words for a tag, asked once for each: rows draw tags on every pass.
+    private struct Key: Hashable {
+        var names: [String]
+        var also: Bool
+        /// Nil for what VoiceOver reads.
+        var limit: Int?
+    }
+    nonisolated(unsafe) private static var said: [Key: String] = [:]
+    private static let lock = NSLock()
+
+    private static func words(_ key: Key, ask: () -> String) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        if let words = said[key] { return words }
+        let words = ask()
+        // Managers come and go: start over well before it grows.
+        if said.count > 2_000 { said.removeAll() }
+        said[key] = words
+        return words
+    }
+
+    /// A tag's words as a row draws them and as VoiceOver reads them,
+    /// worked out with the listing (`Listing.tagWords`), never while drawing.
+    public struct Words: Equatable, Sendable {
+        public var drawn: String
+        public var spoken: String
+    }
+
+    /// Its words as a row draws them: two names at most, shorter when there
+    /// are two, then how many more.
+    public var words: Words {
+        switch self {
+        case .member(let names, _): Words(drawn: self.names(limit: names.count > 1 ? 14 : 18), spoken: spoken)
         }
     }
 
@@ -56,7 +95,8 @@ public enum TeamTag: Equatable, Sendable {
     /// What VoiceOver reads, the managers' names in full.
     public var spoken: String {
         switch self {
-        case .member(let names, let also): teamMemberSpoken(names: names, also: also)
+        case .member(let names, let also):
+            Self.words(Key(names: names, also: also, limit: nil)) { teamMemberSpoken(names: names, also: also) }
         }
     }
 }

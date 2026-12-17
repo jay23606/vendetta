@@ -5,7 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { answerableNote } from "../kit/approval";
 import type { Answered, Choice, Message } from "../kit/models";
-import { type AskedPage as AskedPageData, type QuestionCard as Card, askedPages, questionCount, questionTitle } from "../kit/question";
+import { type AskedPage as AskedPageData, type QuestionCard as Card, askedOf } from "../kit/question";
 import { store } from "../model/store";
 import { AnswerableNote } from "./ApprovalCard";
 import { Button, cx } from "./common";
@@ -148,21 +148,22 @@ export function ResolvedQuestion({ message, highlighted }: { message: Message; h
   const [open, setOpen] = useState(false);
   const run = message.questionRun ?? [message];
   const ended = message.resolution ?? "resolved";
-  const count = questionCount(run);
+  const { asked, titles } = askedOf(message);
+  const count = asked.length;
   const note = answerableNote(run.at(-1)?.question?.answerable);
   return (
     <section className={cx("asked", open && "is-open", highlighted && "is-found")} aria-label={`Question ${ended}`}>
       <button type="button" className="asked__line" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="asked__mark" aria-hidden />
         <span className="asked__label">Question · {ended}</span>
-        <span className="asked__title">{questionTitle(run)}</span>
+        <span className="asked__title">{titles.join(" · ")}</span>
         {count > 1 && <span className="asked__count">{count} questions</span>}
         <ChevronDown size={14} className={cx("asked__chevron", open && "is-open")} aria-hidden />
       </button>
       {note && <AnswerableNote note={note} />}
       {open && (
         <div className="asked__pages">
-          {askedPages(run).map(({ page, replies }, index) => (
+          {asked.map(({ page, replies }, index) => (
             <AskedPage key={index} page={page}>
               {replies.map((reply) => (
                 <p key={reply.id} className="asked__reply">
@@ -182,10 +183,10 @@ export function ResolvedQuestion({ message, highlighted }: { message: Message; h
  * typed; or, cancelled, what it asked on one line. Standing for the menus it
  * answered, it opens to each question as it was asked, with its options.
  */
-export function AnsweredCard({ answered, run, highlighted }: { answered: Answered; run?: Message[]; highlighted?: boolean }) {
+export function AnsweredCard({ answered, pages, highlighted }: { answered: Answered; pages?: AskedPageData[]; highlighted?: boolean }) {
   const [open, setOpen] = useState(false);
   const { cancelled, items } = answered;
-  const asked = run ? askedPages(run).map(({ page }) => page) : [];
+  const asked = pages?.map(({ page }) => page) ?? [];
   return (
     <section className={cx("answered", cancelled && "is-cancelled", highlighted && "is-found")} aria-label={cancelled ? "Question cancelled" : "Answered"}>
       <span className="answered__label">{cancelled ? "Question cancelled" : "Answered"}</span>

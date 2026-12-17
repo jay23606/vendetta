@@ -46,6 +46,8 @@ final class EngineBenchmarkTests: XCTestCase {
             chats = Dictionary(uniqueKeysWithValues: held.messages.keys.map { ($0, held.savedChat($0)) })
         }
         Bench.time("engine launch: decode 30,000 saved", runs: 3) { _ = ChatState(meta: meta, chats: chats) }
+        // What a message search takes on the main actor before it scans off it.
+        Bench.time("engine search start: what a search holds of 30,000", runs: 3) { _ = held.messageSearch }
         var state = held
         var listing = Listing(state)
         var seq = 2000

@@ -137,11 +137,11 @@ final class PageTests: XCTestCase {
     }
 
     func testAlertsComeFromTheWire() throws {
-        let message = try XCTUnwrap(
-            Message(json: wire(["id": "1", "topic": "t1", "from": "agent", "ts": 1_000_000, "text": "Start set 3", "alert": "alarm"])))
+        let alarm = wire(["id": "1", "topic": "t1", "from": "agent", "ts": 1_000_000, "text": "Start set 3", "alert": "alarm"])
+        let message = try XCTUnwrap(Message(json: alarm))
         XCTAssertEqual(message.alert, .alarm)
         XCTAssertEqual(message.alert?.file, "alert-alarm")
-        XCTAssertEqual(message.preview, "🔔 Start set 3")
+        XCTAssertEqual(preview(alarm), "🔔 Start set 3")
         XCTAssertNil(try XCTUnwrap(Message(json: wire(["id": "2", "from": "agent", "text": "plain"]))).alert)
     }
 
@@ -204,9 +204,11 @@ final class PageTests: XCTestCase {
         XCTAssertEqual(PageAction.open(page: "log").fields, ["type": "page", "action": "open", "args": ["page": "log"]])
         XCTAssertEqual(PageAction.watch(blob: "b1").fields, ["type": "page", "action": "watch", "args": ["blob": "b1"]])
         XCTAssertEqual(PageAction.unwatch(page: "log").fields, ["type": "page", "action": "unwatch", "args": ["page": "log"]])
-        XCTAssertEqual(PageView.Opened(["blob": "b2", "title": "Gym log", "topic": .null]),
-                       PageView.Opened(["blob": "b2", "title": "Gym log"]))
-        XCTAssertNil(PageView.Opened(["title": "No blob"]))
+        XCTAssertEqual(PageView.Opened(["blob": "b2", "title": "Gym log", "topic": .null], name: "log"),
+                       PageView.Opened(["blob": "b2", "title": "Gym log"], name: "log"))
+        XCTAssertEqual(PageView.Opened(["blob": "b2", "topic": ""], name: "2026-10-31-gym-log")?.title, "Gym log")
+        XCTAssertNil(PageView.Opened(["blob": "b2", "topic": ""], name: "log")?.topic, "an empty chat is none")
+        XCTAssertNil(PageView.Opened(["title": "No blob"], name: "log"))
     }
 
     func testAnInstanceIsAPageAPluginPageOpensAndSaveAsAppAsksItsAgent() {
@@ -239,10 +241,10 @@ final class TimerTests: XCTestCase {
         let message = try XCTUnwrap(Message(json: wire(timer("1", "running", ends: 1_090_000))))
         XCTAssertEqual(message.timer, AgentTimer(id: "a1", endsMs: 1_090_000, state: .running))
         XCTAssertNil(message.alert)
-        XCTAssertEqual(message.preview, "⏱ Rest before set 4")
+        XCTAssertEqual(preview(wire(timer("1", "running", ends: 1_090_000))), "⏱ Rest before set 4")
         let done = try XCTUnwrap(Message(json: wire(timer("1", "done", ends: 1_090_000, alert: "chime"))))
         XCTAssertEqual(done.timer?.state, .done)
-        XCTAssertEqual(done.preview, "🔔 Rest before set 4")
+        XCTAssertEqual(preview(wire(timer("1", "done", ends: 1_090_000, alert: "chime"))), "🔔 Rest before set 4")
         // A timer without text still shows.
         var untitled = timer("2", "running", ends: 1_090_000)
         untitled["text"] = ""
@@ -325,4 +327,37 @@ final class TimerTests: XCTestCase {
         XCTAssertEqual(PageReply([reply, set]), .reply(reply))
     }
 
+}
+
+/// Replays fixtures/kit/page_links.json: what the kit reads, and the two
+/// readers kept here because they run per chat row (a page's title from its
+/// name, a page's pin) read the same.
+final class PageLinkFixtureTests: XCTestCase {
+    func testPagesReadAsTheKitReadsThem() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../../fixtures/kit/page_links.json").standardized
+        let cases = try JSON.parse(String(contentsOf: url, encoding: .utf8)).array ?? []
+        XCTAssertFalse(cases.isEmpty)
+        for c in cases {
+            let input = c["in"], out = c["out"], why = c["why"].string ?? ""
+            switch c["read"].string {
+            case "link":
+                XCTAssertEqual(URL(string: input.string ?? "").flatMap(PageLink.name), out.string, why)
+            case "title" where (input["html"].string ?? "").isEmpty:
+                XCTAssertEqual(PageLink.title(input["file_name"].string ?? ""), out.string, why)
+            case "opened":
+                let opened = PageView.Opened(input["value"], name: input["name"].string ?? "")
+                XCTAssertEqual(opened?.blob, out["blob"].string, why)
+                XCTAssertEqual(opened?.title, out["title"].string, why)
+                XCTAssertEqual(opened?.topic, out["topic"].string, why)
+            case "pin":
+                let pins = (input["pins"].array ?? []).map { PagePin(page: $0["page"].string ?? "", title: "", blob: $0["blob"].string ?? "") }
+                let file = input["file_name"].string ?? ""
+                let blob = Blob(id: input["blob"].string ?? "", mime: "text/html", size: 1, fileName: file.isEmpty ? nil : file)
+                let topic = Topic(id: "t", title: "t", pins: pins)
+                XCTAssertEqual(topic.pin(for: blob).flatMap { pin in pins.firstIndex(of: pin) }, out.int, why)
+            default: continue
+            }
+        }
+    }
 }

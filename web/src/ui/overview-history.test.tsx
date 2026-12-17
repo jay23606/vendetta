@@ -46,15 +46,18 @@ test("shows the overview at home and opens what it lists", async () => {
 
 test("acts on an agent from its card's menu as from its chat row", async () => {
   const { user } = await openApp();
-  // A right click offers its chat actions (including Open chat, View terminal, Mute, Pin, Rename, Restart agent, Stop agent, Open project).
+  // A right click offers the card's items, its chat row's menu, then its project's.
   await user.pointer({ keys: "[MouseRight]", target: await waitFor(() => overview().getByRole("group", { name: "Web client parity" })) });
   await waitFor(() => {
     const names = screen.getAllByRole("menuitem").map((el) => el.textContent?.trim());
-    for (const label of ["Open chat", "Interrupt", "Pin", "Mute", "Rename", "View terminal", "Restart agent", "Stop agent", "Open project"]) {
+    for (const label of ["Open Chat", "Interrupt", "Pin", "Mute", "Rename…", "View Terminal", "Restart", "Stop Agent", "Open project"]) {
       expect(names).toContain(label);
     }
+    expect(names.indexOf("Open Chat")).toBeLessThan(names.indexOf("Interrupt"));
+    expect(names.indexOf("Interrupt")).toBeLessThan(names.indexOf("Pin"));
+    expect(names.indexOf("Stop Agent")).toBeLessThan(names.indexOf("Open project"));
   });
-  await user.click(screen.getByRole("menuitem", { name: "Stop agent" }));
+  await user.click(screen.getByRole("menuitem", { name: "Stop Agent" }));
   await user.click(await waitFor(() => within(screen.getByRole("dialog")).getByRole("button", { name: "Stop agent" })));
   // It ended today.
   await waitFor(() => expect(within(overview().getByRole("region", { name: "Ended today" })).getByRole("group", { name: "Web client parity" })).toBeInTheDocument());
@@ -123,7 +126,7 @@ test("shows a resumed conversation starting in history and its chat before Vende
   await mock("/exit?topic=t5");
   // Exited and read, it stays in the one list with the live agents.
   await user.pointer({ keys: "[MouseRight]", target: await waitFor(() => row("Product photos")) });
-  await user.click(await screen.findByRole("menuitem", { name: "Mark as read" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Mark as Read" }));
   await waitFor(() => expect(row("Product photos").querySelector(".badge")).toBeNull());
   await showHistory(user);
   await waitFor(() => expect(historyRow("Product photos").querySelector(".row__resume")).not.toBeNull());
@@ -218,7 +221,7 @@ test("keeps an exited conversation when its deletion is cancelled or refused", a
 test("shows a rename as pending until Vendetta answers", async () => {
   const { user } = await openApp("#/topic/t4", { delays: { "agents.rename": 1500 } });
   await user.pointer({ keys: "[MouseRight]", target: await waitFor(() => row("Checkout copy")) });
-  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
   const name = await screen.findByRole("textbox", { name: "Name" });
   await user.clear(name);
   await user.type(name, "Shop checkout");

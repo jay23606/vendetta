@@ -1,6 +1,6 @@
 // Managers and their teams: what the owner can select, and who can take a selection in.
 import { type ChatState, type TreeRow, tree } from "./chatState";
-import { type AgentState, type Topic, needsAttention } from "./models";
+import { type AgentState, type Topic } from "./models";
 import { teamMemberNames, teamMemberSpoken, teamShortened } from "./rust";
 
 /** How many chats a manager's team has, wherever they are listed. */
@@ -73,16 +73,12 @@ export function count(n: number, noun: string): string {
 
 /** A manager's team as its row shows it: how many are listed beneath it, each member's state in team order, and what folding hides. */
 export interface TeamFold {
-  /** Chats listed beneath the manager, at any depth: what folding hides. */
+  /** Chats listed beneath the manager, at any depth, each once: what folding hides. */
   members: number;
   /** Each member's state, in the team's listed order. */
   states: AgentState[];
   /** Its team is hidden beneath it, sub-managers' teams included. */
   folded: boolean;
-  /** Hidden chats needing the owner: a question or an approval. */
-  attention: number;
-  /** The most urgent state among the hidden chats needing the owner: approval before question. */
-  urgent?: AgentState;
 }
 
 /**
@@ -100,13 +96,12 @@ export function foldTeams(rows: TreeRow[], folded: readonly string[]): { rows: T
     shown.push(lead);
     let end = index + 1;
     while (end < rows.length && rows[end].depth > lead.depth) end++;
-    const members = rows.slice(index + 1, end);
+    // Each member once, though listed beneath two of its managers.
+    const members = [...new Map(rows.slice(index + 1, end).map((m) => [m.topic.id, m])).values()];
     if (!members.length) return;
     const fold = folded.includes(lead.topic.id);
     const states = members.map((m) => m.topic.state);
-    const asking = fold ? members.filter((m) => needsAttention(m.topic.state)) : [];
-    const urgent = asking.some((m) => m.topic.state === "approval") ? "approval" : asking.length ? "question" : undefined;
-    found.set(lead.topic.id, { members: members.length, states, folded: fold, attention: asking.length, ...(urgent ? { urgent } : {}) });
+    found.set(lead.topic.id, { members: members.length, states, folded: fold });
     if (fold) hiddenBelow = lead.depth;
   });
   return { rows: shown, teams: found };
@@ -133,8 +128,18 @@ export function isManager(topic: Pick<Topic, "manager" | "master"> | undefined):
 
 /** A name cut to `length` characters, ending in `…` when cut, as the kit cuts team tags. */
 export function clip(name: string, length = MEMBER_TAG_LENGTH): string {
-  return teamShortened(name, length);
+  const key = `${length}|${name}`;
+  let clipped = clips.get(key);
+  if (clipped === undefined) {
+    if (clips.size >= 1024) clips.clear();
+    clipped = teamShortened(name, length);
+    clips.set(key, clipped);
+  }
+  return clipped;
 }
+
+/** Tags by name and length: rows draw them often. */
+const clips = new Map<string, string>();
 
 /** What a member's tag reads after its glyph, as the kit words it: `also`, the first two managers, then `+N`. */
 export function memberNames(names: string[], also: boolean, length = MEMBER_TAG_LENGTH): string {

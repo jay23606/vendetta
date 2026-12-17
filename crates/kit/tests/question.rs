@@ -25,12 +25,6 @@ fn menu(id: &str, step: u32, steps: u32, prompt: &str, review: bool) -> Message 
     }))
 }
 
-fn reply(id: &str, text: &str) -> Message {
-    message(
-        json!({"id": id, "from": "owner", "ts": 2, "kind": "text", "text": text, "format": "plain", "history": true}),
-    )
-}
-
 #[test]
 fn buttons_show_to_whom_the_apps_let_answer() {
     let now = Answerable::NOW;
@@ -52,28 +46,6 @@ fn buttons_show_to_whom_the_apps_let_answer() {
 }
 
 #[test]
-fn a_resolved_question_names_its_first_question_and_counts_them() {
-    let run = vec![
-        menu("1", 1, 2, "\nPick a colour\nmore", false),
-        reply("2", "teal"),
-        menu("3", 2, 2, "Pick a size", false),
-        menu("4", 0, 0, "Review", true),
-        reply("5", "looks good"),
-    ];
-    assert_eq!(question::title(&run), "Pick a colour");
-    assert_eq!(question::count(&run), 2);
-    let pages = question::asked_pages(&run);
-    assert_eq!(pages.len(), 2);
-    assert_eq!(pages[0].page.prompt, "\nPick a colour\nmore");
-    assert_eq!(pages[0].replies[0].text, "teal");
-    // Replies on the review page go with the last question.
-    assert_eq!(pages[1].replies[0].text, "looks good");
-    let review = vec![menu("9", 0, 0, "Review", true)];
-    assert_eq!(question::title(&review), "Review answers");
-    assert_eq!(question::asked_pages(&review).len(), 1);
-}
-
-#[test]
 fn headings_and_labels() {
     let page = menu("1", 2, 3, "Which?", false).question.unwrap();
     assert_eq!(
@@ -84,7 +56,7 @@ fn headings_and_labels() {
     assert_eq!(rows::folded_label(1), "1 in-between response");
     assert_eq!(rows::folded_label(3), "3 in-between responses");
     assert_eq!(rows::Ending::Cancelled.name(), "cancelled");
-    assert_eq!(words::file_size(512), "512 B");
-    assert_eq!(words::file_size(1536), "1.5 KB");
-    assert_eq!(words::file_size(3 * 1024 * 1024 + 300_000), "3.3 MB");
+    assert_eq!(words::file_size(512), "512 bytes");
+    assert_eq!(words::file_size(1536), "2 KB");
+    assert_eq!(words::file_size(3_450_000), "3.5 MB");
 }

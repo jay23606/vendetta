@@ -6,12 +6,10 @@ struct MessageRow: View, Equatable {
     @Environment(AppModel.self) private var model
     @Environment(\.hidesToolCalls) private var hidesToolCalls
     let message: Message
-    /// The message this one replies to, when it is still in the chat.
-    var target: Message?
+    /// How it draws, as the kit decides it once its chat changes.
+    var look: MessageLook
     var latest: Bool
     var running: Bool
-    /// The last of a run from the same sender: it carries the tail and the time.
-    var lastInRun = true
     var reply: (Message) -> Void
     var open: (Message) -> Void
     var toggle: (() -> Void)? = nil
@@ -31,7 +29,7 @@ struct MessageRow: View, Equatable {
     var speaking: Bool? = nil
 
     /// Whether its question's or approval's buttons show.
-    private var buttons: Bool { !readOnly && message.showsButtons(shared: shared) }
+    private var buttons: Bool { !readOnly && look.showsButtons(shared: shared) }
 
     /// The owner's own message; one sent in their place shows as its sender's card.
     var owner: Bool { message.isOwn }
@@ -39,18 +37,11 @@ struct MessageRow: View, Equatable {
     /// A row redraws when what it shows changes, not whenever its chat does;
     /// its actions belong to the chat and change nothing it shows.
     nonisolated static func == (lhs: MessageRow, rhs: MessageRow) -> Bool {
-        lhs.message == rhs.message && lhs.target == rhs.target && lhs.latest == rhs.latest
-            && lhs.running == rhs.running && lhs.lastInRun == rhs.lastInRun
+        lhs.message == rhs.message && lhs.look == rhs.look && lhs.latest == rhs.latest
+            && lhs.running == rhs.running
             && (lhs.toggle == nil) == (rhs.toggle == nil) && lhs.thread == rhs.thread && lhs.place == rhs.place
             && lhs.collapsed == rhs.collapsed && lhs.shared == rhs.shared && lhs.readOnly == rhs.readOnly
             && lhs.speaking == rhs.speaking
-    }
-
-    /// The card a message from someone else draws as, before any by its kind.
-    enum Card: Equatable { case note, origin, other }
-
-    static func card(_ message: Message) -> Card {
-        message.note != nil ? .note : message.origin != nil && message.from == .owner ? .origin : .other
     }
 
     /// Question menus render as their own card, without a text bubble.
@@ -58,7 +49,7 @@ struct MessageRow: View, Equatable {
 
     /// Shown as a card whose text says the same: an answer receipt, or a
     /// question that takes no more answers.
-    private var answerCard: Bool { message.answered != nil || message.isResolvedQuestion }
+    private var answerCard: Bool { look.kind == .answered || look.kind == .resolved }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 0) {
@@ -67,41 +58,40 @@ struct MessageRow: View, Equatable {
                 if owner, let page = message.page {
                     PageOrigin(title: page)
                 }
-                if let target {
-                    ReplyQuote(message: target)
+                if let quote = look.quote {
+                    ReplyQuote(text: quote, from: look.quoteFrom)
                 } else if let item = message.progressItem {
                     ProgressItemQuote(text: item.text)
                 }
-                if Self.card(message) == .note, let note = message.note {
-                    NoteCard(message: message, note: note)
-                } else if let origin = message.origin, message.from == .owner {
-                    OriginCard(message: message, origin: origin, toggle: toggle ?? { model.toggleCollapsed(message.id) })
-                } else if message.isThinking == true {
-                    ThinkingNote(text: message.text)
-                } else if let timer = message.timer, !owner {
-                    TimerCard(message: message, timer: timer)
-                } else if message.alert != nil && !owner {
-                    AlertBubble(message: message)
-                } else if let answered = message.answered {
-                    AnsweredCard(answered: answered, thread: thread)
-                } else if message.isResolvedQuestion {
-                    ResolvedQuestionView(thread: thread ?? QuestionThread(menus: [message], ending: .resolved))
-                } else if message.format == .progressCard, let progress = message.progress {
-                    ProgressCard(message: message, progress: progress).turnRule()
-                } else if message.format == .progressUpdate, let update = message.progressUpdate {
-                    ProgressUpdateLine(update: update).turnRule()
-                } else if let secret = message.secret {
-                    SecretCardView(card: secret, message: message)
-                } else if let card = Approvals.card(message) {
-                    ApprovalCardView(
-                        card: card, message: message, place: place == .none ? .alone : place,
-                        buttons: buttons)
-                } else if !cardOnly {
-                    bubble
+                switch look.kind {
+                case .note: if let note = message.note { NoteCard(message: message, note: note) }
+                case .origin:
+                    if let origin = message.origin {
+                        OriginCard(message: message, origin: origin, toggle: toggle ?? { model.toggleCollapsed(message.id) })
+                    }
+                case .thinking: ThinkingNote(text: message.text)
+                case .timer: if let timer = message.timer { TimerCard(message: message, timer: timer) }
+                case .alert: AlertBubble(message: message)
+                case .answered: if let answered = message.answered { AnsweredCard(answered: answered, thread: thread) }
+                case .resolved:
+                    ResolvedQuestionView(
+                        thread: thread
+                            ?? QuestionThread(
+                                menus: [message], ending: .resolved, titles: look.asked.map { [$0] } ?? [], note: look.askedNote))
+                case .progressCard: if let progress = message.progress { ProgressCard(message: message, progress: progress).turnRule() }
+                case .progressUpdate: if let update = message.progressUpdate { ProgressUpdateLine(update: update).turnRule() }
+                case .secret: if let secret = message.secret { SecretCardView(card: secret, message: message) }
+                case .approval:
+                    if let card = look.approval {
+                        ApprovalCardView(
+                            card: card, message: message, place: place == .none ? .alone : place,
+                            buttons: buttons)
+                    }
+                case .bubble: if !cardOnly { bubble }
                 }
                 if !message.buttons.isEmpty && message.approval == nil && message.secret == nil {
                     if let card = QuestionCard(message: message) {
-                        QuestionCardView(card: card, message: message, reply: reply, buttons: buttons)
+                        QuestionCardView(card: card, message: message, reply: reply, buttons: buttons, note: look.askedNote)
                     } else if !readOnly {
                         ChoiceButtons(message: message)
                     }
@@ -117,7 +107,7 @@ struct MessageRow: View, Equatable {
                     .accessibilityIdentifier("reply-prompt")
                 }
                 // A prompt that needs the owner, or that the owner took back, shows its mark wherever it is in a run.
-                if lastInRun || [.dropped, .cancelled].contains(message.receipt) || message.delivery == .failed { footer }
+                if look.footer { footer }
             }
             if !owner {
                 // Beside the message being read aloud: a spinner while its
@@ -133,7 +123,7 @@ struct MessageRow: View, Equatable {
                         }
                     }
                     .padding(.leading, 6)
-                    .padding(.bottom, lastInRun ? 22 : 6)
+                    .padding(.bottom, look.last ? 22 : 6)
                     .transition(.scale.combined(with: .opacity))
                     .accessibilityLabel(model.speaker.loading ? "Preparing to read aloud" : "Reading aloud")
                 }
@@ -149,7 +139,7 @@ struct MessageRow: View, Equatable {
             if message.mayBeSpoken {
                 Button {
                     let text = model.state.spokenText(message, toolCalls: !hidesToolCalls)
-                    if !model.speaker.speak(message, text: text) { model.toast = .init(text: "Nothing to read aloud") }
+                    if !model.speaker.speak(message, text: text, server: model.state.narrationText(message)) { model.toast = .init(text: "Nothing to read aloud") }
                 } label: {
                     Label("Listen", systemImage: "speaker.wave.2")
                 }
@@ -193,7 +183,7 @@ struct MessageRow: View, Equatable {
     var bubble: some View {
         let content = MessageContent(
             message: message, active: latest && running, collapsed: collapsed ?? model.isCollapsed(message.id),
-            toggle: toggle ?? { model.toggleCollapsed(message.id) })
+            cut: look.collapse, short: look.short, sizes: look.sizes, toggle: toggle ?? { model.toggleCollapsed(message.id) })
         if message.kind == .image || message.kind == .video || message.kind == .album, message.text.isEmpty {
             content
         } else if message.format == .progress || (!owner && message.step == true) {
@@ -223,7 +213,7 @@ struct MessageRow: View, Equatable {
                     .accessibilityLabel("From the transcript")
             }
             // A timer's edits are its state, not changed words.
-            if message.edited != nil && message.format != .progress && message.format != .progressUpdate && message.timer == nil {
+            if look.edited {
                 Text("edited")
             }
             Text(message.date, format: .dateTime.hour().minute())
@@ -616,12 +606,21 @@ struct PageOrigin: View {
 }
 
 struct ReplyQuote: View {
-    let message: Message
+    /// The quoted message's preview, as the kit works it out, and who wrote it.
+    let text: String
+    var from: String? = nil
+
+    private var line: AttributedString {
+        guard let from else { return AttributedString(text) }
+        var name = AttributedString(from + " ")
+        name.font = .caption.bold()
+        return name + AttributedString(text)
+    }
 
     var body: some View {
         HStack(spacing: 6) {
             Rectangle().fill(Quiet.rule2).frame(width: 1)
-            Text(message.preview.isEmpty ? "Message" : message.preview)
+            Text(line)
                 .font(.caption)
                 .foregroundStyle(Quiet.muted)
                 .lineLimit(2)
@@ -633,13 +632,15 @@ struct ReplyQuote: View {
 }
 
 struct MessageContent: View {
-    /// Collapsed long messages show about this much; they start expanded.
-    static let excerpt = 1_200
-    static let progressExcerpt = 500
-
     let message: Message
     var active: Bool
     var collapsed = false
+    /// Where its Markdown cuts collapsed, and its other text as it shows
+    /// collapsed, when it is long enough to collapse (`MessageLook`).
+    var cut: Collapse? = nil
+    var short: String? = nil
+    /// Its files' sizes, by blob, as its look words them (`MessageLook.sizes`).
+    var sizes: [String: String] = [:]
     /// Nil where a message cannot collapse, such as the reader and sheets.
     var toggle: (() -> Void)?
     /// A page one of its links names, open full screen.
@@ -725,11 +726,11 @@ struct MessageContent: View {
         case .speech, .voice:
             if let blob = message.blobs.first { AudioBubble(blob: blob, owner: message.from == .owner) }
             if let transcript = message.transcript, !transcript.isEmpty {
-                VoiceTranscript(text: transcript, collapsed: collapsed, toggle: toggle)
+                VoiceTranscript(text: transcript, short: short, collapsed: collapsed, toggle: toggle)
             }
             if !message.text.isEmpty { RichText(linked(message.text)) }
         case .document:
-            if let blob = message.blobs.first { DocumentBubble(blob: blob) }
+            if let blob = message.blobs.first { DocumentBubble(blob: blob, size: sizes[blob.id]) }
             if !message.text.isEmpty { RichText(linked(message.text)) }
         case .text:
             text
@@ -740,7 +741,7 @@ struct MessageContent: View {
             }
             // And its documents, each opening in Quick Look.
             ForEach(message.blobs.filter(\.isKeptDocument)) { blob in
-                DocumentBubble(blob: blob)
+                DocumentBubble(blob: blob, size: sizes[blob.id])
             }
             if let marks = message.marks, !marks.isEmpty { MarkedReply(message: message, marks: marks) }
             if let marks = message.pageMarks, !marks.isEmpty { PageMarksReply(marks: marks) }
@@ -755,9 +756,9 @@ struct MessageContent: View {
     var text: some View {
         switch message.format {
         case .markdown:
-            MarkdownView(text: message.text, limit: Self.excerpt, collapsed: collapsed, toggle: toggle)
+            MarkdownView(text: message.text, cut: cut, collapsed: collapsed, toggle: toggle)
         case .progress:
-            ProgressContent(message: message, active: active, collapsed: collapsed, toggle: toggle)
+            ProgressContent(message: message, active: active, collapsed: collapsed, cut: cut, toggle: toggle)
         case .styled:
             long { RichText(styled($0, bold: message.bold)) }
         case .question:
@@ -772,9 +773,9 @@ struct MessageContent: View {
     /// The start of a long plain message, with a control that opens all of it.
     @ViewBuilder
     func long(_ content: (String) -> RichText) -> some View {
-        if let toggle, message.text.count > Self.excerpt + 200 {
+        if let toggle, let short {
             VStack(alignment: .leading, spacing: 8) {
-                content(collapsed ? String(message.text.prefix(Self.excerpt)) + "…" : message.text)
+                content(collapsed ? short : message.text)
                 MoreButton(title: collapsed ? "Show more" : "Show less", expand: collapsed, action: toggle)
             }
         } else {
@@ -786,14 +787,15 @@ struct MessageContent: View {
 /// A voice note's transcription, under its waveform.
 struct VoiceTranscript: View {
     var text: String
+    /// As it shows collapsed, when it is long enough to collapse.
+    var short: String?
     var collapsed: Bool
     var toggle: (() -> Void)?
-    static let excerpt = 280
 
     var body: some View {
-        let long = toggle != nil && text.count > Self.excerpt + 60
+        let long = toggle != nil && short != nil
         VStack(alignment: .leading, spacing: 4) {
-            Text(long && collapsed ? String(text.prefix(Self.excerpt)) + "…" : text)
+            Text(long && collapsed ? short ?? text : text)
                 .font(.subheadline)
                 .opacity(0.9)
                 .fixedSize(horizontal: false, vertical: true)
@@ -832,6 +834,7 @@ struct ProgressContent: View {
     let message: Message
     var active: Bool
     var collapsed = false
+    var cut: Collapse? = nil
     var toggle: (() -> Void)?
 
     var body: some View {
@@ -848,8 +851,7 @@ struct ProgressContent: View {
             .foregroundStyle(Quiet.muted)
             if !message.text.isEmpty {
                 MarkdownView(
-                    text: message.text, dimQuotes: true, limit: MessageContent.progressExcerpt, tail: true,
-                    collapsed: collapsed, toggle: toggle)
+                    text: message.text, dimQuotes: true, cut: cut, collapsed: collapsed, toggle: toggle)
             }
         }
     }

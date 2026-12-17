@@ -8,7 +8,7 @@ use vendetta_app_wire as wire;
 pub use wire::{BlobRef as Blob, Kind, Sender, TextFormat as Format};
 
 /// A chat's state as the app shows it; one the app does not know is `Unknown`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentState {
     Running,
@@ -20,6 +20,7 @@ pub enum AgentState {
     TeamWorking,
     /// Its turn ended on its provider's usage limit, until that resets.
     Limited,
+    #[default]
     Unknown,
     Exited,
 }
@@ -139,7 +140,7 @@ pub enum Picture {
 }
 
 /// An agent chat.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Topic {
     pub id: String,
     pub title: String,
@@ -291,8 +292,46 @@ impl Topic {
     }
 }
 
+/// What a working line shows of a list of calls: the newest in flight and
+/// how many others are, or with none open the newest, done, alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CurrentTool {
+    pub call: ToolCall,
+    pub others: usize,
+}
+
+/// The newest call in flight and how many others are; with none open the
+/// newest, done, alone.
+pub fn current_tool(tools: &[ToolCall]) -> Option<CurrentTool> {
+    let open = tools.iter().filter(|t| !t.done).count();
+    let call = tools.iter().rev().find(|t| !t.done).or(tools.last())?;
+    Some(CurrentTool {
+        call: call.clone(),
+        others: open.saturating_sub(1),
+    })
+}
+
+/// A chat's current tool: only while its agent runs.
+pub fn topic_tool(state: AgentState, tools: &[ToolCall]) -> Option<CurrentTool> {
+    (state == AgentState::Running)
+        .then(|| current_tool(tools))
+        .flatten()
+}
+
+/// What a subagent is doing: its newest call in flight, else its newest, done.
+pub fn subagent_tool(tools: &[ToolCall]) -> Option<ToolCall> {
+    current_tool(tools).map(|current| current.call)
+}
+
+impl Topic {
+    /// Its current tool, while its agent runs ([`topic_tool`]).
+    pub fn current_tool(&self) -> Option<CurrentTool> {
+        topic_tool(self.state, &self.tools)
+    }
+}
+
 /// A blank summary is none: the line reads "AskUserQuestion, done", never " , done".
-fn tool_call(call: wire::ToolCall) -> ToolCall {
+pub(crate) fn tool_call(call: wire::ToolCall) -> ToolCall {
     let detail = call
         .detail
         .map(|detail| detail.trim().to_owned())
@@ -391,6 +430,34 @@ pub struct Message {
     pub rev: u64,
 }
 
+/// An answer the agent took, as its card shows it: each text trimmed; blank
+/// headers, choices and typed answers dropped; a cancelled question's typed
+/// answer and note dropped too.
+pub fn answered(answer: wire::Answered) -> wire::Answered {
+    fn text(value: Option<String>) -> Option<String> {
+        value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
+    }
+    let cancelled = answer.cancelled;
+    wire::Answered {
+        cancelled,
+        items: answer
+            .items
+            .into_iter()
+            .map(|item| wire::AnsweredItem {
+                header: text(item.header),
+                question: item.question.trim().to_owned(),
+                choices: item
+                    .choices
+                    .into_iter()
+                    .filter_map(|c| text(Some(c)))
+                    .collect(),
+                custom: if cancelled { None } else { text(item.custom) },
+                note: if cancelled { None } else { text(item.note) },
+            })
+            .collect(),
+    }
+}
+
 fn some_vec<T>(list: Vec<T>) -> Option<Vec<T>> {
     (!list.is_empty()).then_some(list)
 }
@@ -456,7 +523,7 @@ impl Message {
             progress_update: message.progress_update,
             progress_item: message.progress_item,
             question: message.question,
-            answered: message.answered,
+            answered: message.answered.map(answered),
             approval: message.approval,
             secret: message.secret,
             links: some_vec(message.links),
@@ -877,9 +944,15 @@ pub fn tracks(blob: &Blob) -> Vec<&wire::Subtitle> {
         .collect()
 }
 
-/// When the running turn began: the newest owner message, when no final
-/// reply came after it, never after `seen_ms`; else `seen_ms`.
-pub fn turn_start(messages: &[Message], seen_ms: i64) -> i64 {
+/// When the running turn began: the worker's `started` whenever it says,
+/// since a turn a manager, a schedule, or background work started has no
+/// owner message; else the newest owner message, when no final reply came
+/// after it (else it began an earlier turn), never after `seen_ms`, when the
+/// app first saw the agent run; else `seen_ms`.
+pub fn turn_start(messages: &[Message], started: Option<i64>, seen_ms: i64) -> i64 {
+    if let Some(started) = started {
+        return started;
+    }
     let Some(owner) = messages.iter().rposition(|m| m.from == Sender::Owner) else {
         return seen_ms;
     };
@@ -890,18 +963,14 @@ pub fn turn_start(messages: &[Message], seen_ms: i64) -> i64 {
 }
 
 /// A running turn's elapsed time: "12s", "1m 20s", "1h 3m".
-#[cfg_attr(feature = "ffi", uniffi::export)]
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = elapsedText))]
 pub fn elapsed_text(seconds: f64) -> String {
-    let total = if seconds > 0.0 { seconds as i64 } else { 0 };
-    let (hours, minutes, rest) = (total / 3600, total % 3600 / 60, total % 60);
-    if hours > 0 {
-        format!("{hours}h {minutes}m")
-    } else if minutes > 0 {
-        format!("{minutes}m {rest}s")
+    let ms = if seconds > 0.0 {
+        (seconds * 1000.0) as i64
     } else {
-        format!("{rest}s")
-    }
+        0
+    };
+    crate::words::fill(&crate::words::elapsed_shapes(), ms)
 }
 
 /// A timer's clock: `m:ss`, or `h:mm:ss` from an hour.

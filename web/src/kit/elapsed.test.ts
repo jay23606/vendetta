@@ -1,10 +1,9 @@
+// Replays fixtures/kit/turn.json: when a chat's running turn began, as the kit works it out
+// over every message the engine holds.
 import { describe, expect, it } from "vitest";
-import { elapsedText, fromWire, turnStart } from "./models";
-import type * as Wire from "./wire";
-
-function wire(fields: Partial<Wire.Message> & Pick<Wire.Message, "id" | "from" | "ts">): Wire.Message {
-  return { kind: "text", text: "x", format: "plain", topic: "t", ...fields };
-}
+import * as chat from "./chatState";
+import { elapsedText } from "./models";
+import turn from "../../../fixtures/kit/turn.json";
 
 describe("the working line's elapsed time", () => {
   it("reads seconds, then minutes and seconds, then hours and minutes", () => {
@@ -15,22 +14,14 @@ describe("the working line's elapsed time", () => {
     expect(elapsedText(-5)).toBe("0s");
   });
 
-  it("counts from the newest prompt, else from when this device saw the turn run", () => {
-    const prompt = fromWire(wire({ id: "1", from: "owner", ts: 1_000 }));
-    const step = fromWire(wire({ id: "2", from: "agent", ts: 2_000, format: "progress" }));
-    const final = fromWire(wire({ id: "3", from: "agent", ts: 3_000, format: "markdown" }));
-    expect(turnStart([prompt, step], 9_000)).toBe(1_000);
-    // A turn someone else started after the last reply: when it was first seen.
-    expect(turnStart([prompt, final, step], 9_000)).toBe(9_000);
-    expect(turnStart([], 9_000)).toBe(9_000);
-  });
-
-  it("counts from the worker's turn start whenever it says, whatever the messages", () => {
-    const prompt = fromWire(wire({ id: "1", from: "owner", ts: 1_000 }));
-    const final = fromWire(wire({ id: "3", from: "agent", ts: 3_000, format: "markdown" }));
-    // A turn a manager or background work started: no prompt after the last reply.
-    expect(turnStart([prompt, final], 9_000, 4_000)).toBe(4_000);
-    expect(turnStart([], 9_000, 4_000)).toBe(4_000);
-    expect(turnStart([prompt], 9_000, 1_200)).toBe(1_200);
+  it("counts from the worker's start, else the newest prompt, else when this device saw the turn run", () => {
+    for (const item of turn.turnStart) {
+      const [state] = chat.apply(chat.emptyState(), {
+        type: "snapshot", epoch: "e", seq: 1, device: "d", features: {}, groups: [],
+        topics: [{ id: "t", title: "t", state: "running", master: false, manager: false, read: "0", created_ms: 1, muted: false, kept: false, ephemeral: false, reload_pending: false }],
+        messages: item.messages, root_read: "0", queues: [],
+      });
+      expect(chat.turnStart(state, "t", item.seen, item.started ?? undefined), item.case).toBe(item.start);
+    }
   });
 });

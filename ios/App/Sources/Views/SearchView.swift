@@ -141,7 +141,9 @@ struct SearchSheet: View {
         }
         .task(id: MessageSearch(query: query, scope: scope)) {
             // Messages wait for a pause in typing, away from the main actor; a newer query cancels them.
-            if let results = await model.state.messageResults(query, scope: scope) { found = results }
+            // Taken apart from the state, so the search never holds its engine box.
+            let search = model.state.messageSearch
+            if let results = await search.results(query, scope: scope) { found = results }
         }
         .task {
             // Which harness each chat runs comes from the history, as do ended conversations.

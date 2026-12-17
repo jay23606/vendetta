@@ -14,12 +14,6 @@ public struct UiPagePreview: Equatable, Hashable, Sendable {
         self.label = label
     }
 
-    /// A `page_preview` node; nil for any other node or a name no page has.
-    public init?(_ node: JSON) {
-        guard node["kind"] == "page_preview", let read = uiPagePreview(node: node.serialized()) else { return nil }
-        self.init(page: read.page, aspect: read.aspect, label: node["label"].string.flatMap { $0.isEmpty ? nil : $0 })
-    }
-
     /// The width a preview's page is laid out at before it is scaled to its box.
     public static var width: Double { Double(uiPreviewWidth()) }
     /// The phone's height it is laid out on: a box wider than a phone shows its top,
@@ -30,10 +24,11 @@ public struct UiPagePreview: Equatable, Hashable, Sendable {
     /// box taller than a phone.
     public var layoutHeight: Double { max(Self.height, Self.width / aspect) }
 
-    /// A row's `media`: the `page_preview` node it names on its page, drawn atop its tile.
-    public static func media(of row: JSON, in nodes: [String: JSON]) -> UiPagePreview? {
-        guard row["kind"] == "row", let key = row["media"].string, let node = nodes[key] else { return nil }
-        return UiPagePreview(node)
+    /// A row's `media`: the `page_preview` node it names on its page, drawn atop
+    /// its tile; read from the page's node reads, never while drawing.
+    public static func media(of row: JSON, in page: UiPage) -> UiPagePreview? {
+        guard row["kind"] == "row", let key = row["media"].string else { return nil }
+        return page.read(key).preview
     }
 }
 
@@ -48,9 +43,9 @@ public struct UiMediaStack: Equatable, Sendable {
 
     /// A `media` stack on its page; nil for any other node, or one whose first child
     /// is no preview.
-    public init?(_ node: JSON, in nodes: [String: JSON]) {
+    public init?(_ node: JSON, in page: UiPage) {
         guard node["kind"] == "stack", node["style"] == "media", let children = node["children"].array,
-            let first = children.first?.string, let firstNode = nodes[first], let preview = UiPagePreview(firstNode)
+            let first = children.first?.string, let preview = page.read(first).preview
         else { return nil }
         self.preview = preview
         previewKey = first

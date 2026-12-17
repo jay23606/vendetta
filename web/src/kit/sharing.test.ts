@@ -93,11 +93,11 @@ describe("events", () => {
     expect(state.admin).toBe(true);
   });
 
-  test("a shared chat that goes is only a chat going: its project's share is unchanged", () => {
+  test("a shared chat that goes says so: its project's share is unchanged", () => {
     let state = chat.emptyState();
     [state] = chat.apply(state, { type: "topic", seq: 1, topic: topic({ id: "s", title: "shopper", shared: wireShared() }) });
     const [after, effects] = chat.apply(state, { type: "topic_deleted", seq: 2, topic: "s" });
-    expect(effects).toEqual([]);
+    expect(effects).toMatchObject([{ type: "unshared", topic: "s" }]);
     expect(after.topics.s).toBeUndefined();
   });
 });

@@ -12,6 +12,31 @@ final class KitFixturesTests: XCTestCase {
         return try JSON.parse(String(contentsOf: url, encoding: .utf8))
     }
 
+    /// Spans filled in Swift as clocks tick read as the kit words them (fixtures/kit/people.json).
+    func testSpansFilledHereReadAsTheKitsWords() throws {
+        let people = try fixture("people")
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let nowMs: Int64 = 1_700_000_000_000
+        let times = people["times"].array ?? []
+        XCTAssertFalse(times.isEmpty)
+        for item in times {
+            let delta = Int64(item["delta"].number ?? 0)
+            XCTAssertEqual(Spans.ago(nowMs - delta, now: now), item["ago"].string, "\(delta)")
+            XCTAssertEqual(Spans.deletesIn(nowMs + delta, now: now), item["deletes"].string, "\(delta)")
+        }
+        for item in people["stale"].array ?? [] {
+            let delta = Int64(item["delta"].number ?? 0)
+            XCTAssertEqual(Spans.staleFor(nowMs - delta, now: now), item["text"].string, "\(delta)")
+        }
+        for item in people["elapsed"].array ?? [] {
+            let ms = item["ms"].number ?? 0
+            XCTAssertEqual(Spans.elapsed(ms / 1000), item["text"].string, "\(ms)")
+        }
+        for item in people["sizes"].array ?? [] {
+            XCTAssertEqual(wordsFileSize(bytes: UInt64(item["bytes"].number ?? 0)), item["text"].string)
+        }
+    }
+
     func testLeavesResponsesWithoutTheirToolCalls() throws {
         let cases = try fixture("tool_calls").array ?? []
         XCTAssertFalse(cases.isEmpty)
@@ -55,7 +80,7 @@ final class KitFixturesTests: XCTestCase {
         XCTAssertFalse(cases.isEmpty)
         for item in cases {
             let message = try XCTUnwrap(Message(json: item["wire"]))
-            XCTAssertEqual(message.preview, item["preview"].string, message.id)
+            XCTAssertEqual(preview(item["wire"]), item["preview"].string, message.id)
         }
     }
 
@@ -102,9 +127,9 @@ final class KitFixturesTests: XCTestCase {
         let grid = try fixture("search")
         let texts = (grid["texts"].array ?? []).compactMap(\.string)
         for query in grid["queries"].array ?? [] {
-            let matcher = TextMatcher(query["query"].string ?? "")
+            let needle = query["query"].string ?? ""
             for (text, found) in zip(texts, query["found"].array ?? []) {
-                XCTAssertEqual(matcher.matches(text), found.bool, "\(matcher.query) in \(text)")
+                XCTAssertEqual(foldMatches(query: needle, text: text), found.bool, "\(needle) in \(text)")
             }
         }
     }
@@ -240,7 +265,7 @@ final class KitFixturesTests: XCTestCase {
             let points = (item["points"].array ?? []).map { MarkPoint(nums($0)[0], nums($0)[1]) }
             let stroke = MarkStroke(width: item["width"].number ?? 0, points: points)
             let aspect = item["aspect"].number ?? 1
-            XCTAssertEqual(stroke.isValid, item["valid"].bool, "\(item)")
+            XCTAssertEqual(KitC.strokeValid(width: stroke.width, points: stroke.points), item["valid"].bool, "\(item)")
             let b = stroke.bounds(aspect: aspect)
             close([b.x, b.y, b.w, b.h], nums(item["bounds"]), "stroke bounds")
             let simple = stroke.simplified(aspect: aspect)

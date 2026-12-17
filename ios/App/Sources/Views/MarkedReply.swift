@@ -12,11 +12,8 @@ struct MarkedReply: View {
     let marks: [Mark]
     @State private var viewing: GalleryStart?
 
-    private var plan: [MarkPicture] {
-        var draft = MarkDraft(message: message.replyTo ?? "", topic: message.topic, blobs: [], numbered: marks)
-        draft.audio = media.filter(\.isAudioFile).map(\.id)
-        return draft.pictures
-    }
+    /// Worked out once as the message was read.
+    private var plan: [MarkPicture] { message.markPictures ?? [] }
 
     private var media: [Blob] { message.marked ?? [] }
 
@@ -265,8 +262,7 @@ enum MarkedFrames {
 
     @MainActor
     private static func gone(_ blob: Blob, _ model: AppModel) -> Bool {
-        if case .gone? = model.mediaGrants[blob.id] { return true }
-        return false
+        model.mediaGone(blob.id)
     }
 
     private static func usable(_ image: UIImage) -> Bool { image.size.width >= 1 && image.size.height >= 1 }

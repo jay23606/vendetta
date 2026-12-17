@@ -167,6 +167,16 @@ public struct PersonalTask: Equatable, Sendable, Identifiable {
     var due: Date? { deadline?.end ?? scheduled?.start }
 }
 
+/// A section of the task list: its label, the project it is, and its tasks in order.
+public struct TaskSection: Equatable, Sendable, Identifiable {
+    public var title: String
+    public var project: String?
+    public var personal: Bool
+    public var tasks: [PersonalTask]
+
+    public var id: String { project.map { "project:\($0)" } ?? title }
+}
+
 /// The Master's active personal tasks.
 public struct TaskList: Equatable, Sendable {
     public var available: Bool
@@ -199,16 +209,30 @@ public struct TaskList: Equatable, Sendable {
             pending: frame["pending"].int ?? 0)
     }
 
-    /// Tasks by project: personal ones first, then projects by name, each ordered.
-    public func grouped(at now: Date) -> [(project: String?, tasks: [PersonalTask])] {
-        let ordered = ordered(at: now)
-        let projects = Set(ordered.compactMap(\.project)).sorted {
-            $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+    /// The list's sections, read by the kit in one call: every task
+    /// (`byProject`) personal first, then projects by name, snoozed ones apart;
+    /// one project's Overdue, Upcoming (Later after overdue ones), Anytime,
+    /// Snoozed. Dates go as instants, read here in the hub's zones.
+    public func sections(byProject: Bool, at now: Date) -> [TaskSection] {
+        let ms = { (d: Date?) -> JSON in d.map { .number(($0.timeIntervalSince1970 * 1000).rounded(.down)) } ?? .null }
+        let facts = JSON.array(tasks.map { t in
+            [
+                "deadline_end_ms": ms(t.deadline?.end), "start_ms": ms(t.scheduled?.start), "snoozed_until_ms": ms(t.snoozedUntil),
+                "priority": .string(t.priority.rawValue), "title": .string(t.title), "project": t.project.map(JSON.string) ?? .null,
+            ]
+        })
+        let read = (try? JSON.parse(taskSections(tasks: facts.serialized(), nowMs: now.timeIntervalSince1970 * 1000, byProject: byProject)))?.array ?? []
+        return read.map { s in
+            TaskSection(
+                title: s["title"].string ?? "", project: s["project"].string, personal: s["personal"] == true,
+                tasks: (s["tasks"].array ?? []).compactMap { $0.int.flatMap { $0 < tasks.count ? tasks[$0] : nil } })
         }
-        return ([nil] + projects.map(Optional.some)).compactMap { project in
-            let tasks = ordered.filter { $0.project == project }
-            return tasks.isEmpty ? nil : (project, tasks)
-        }
+    }
+
+    /// The next moment the sections change on their own: the first deadline
+    /// to pass or snooze to end after `now`.
+    public func nextBoundary(after now: Date) -> Date? {
+        tasks.flatMap { [$0.deadline?.end, $0.snoozedUntil].compactMap { $0 } }.filter { $0 > now }.min()
     }
 
     /// Open tasks filed under a project.

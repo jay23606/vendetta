@@ -13,7 +13,7 @@ import { type Message, elapsedText, kindOf, originLabel, parseToolLine, rowMessa
 import { isResolvedMenu } from "./question";
 import type * as Wire from "./wire";
 import { countdown } from "./timers";
-import { addedHint, cueMark, cueProblem, cueSendProblem, lengthHint, normalized } from "./cues";
+import { addedHint, cueMark, lengthHint, normalized } from "./cues";
 import { parseVtt, trackTitle } from "./vtt";
 import { engineMessage, engineState } from "../test/messages";
 import { inputBlocked } from "./sharing";
@@ -197,9 +197,9 @@ describe("the shared kit's cases", () => {
       const made = cueMark({ video: "m-v", track: "m-t", cue, edit: c.edit ?? undefined, text: c.text, note: c.note, spoken: c.spoken });
       expect(made ? { ...made, number: 1 } : null, JSON.stringify(c)).toEqual(mark && { ...mark, number: 1 });
     }
-    for (const { mark, blob, cues, spoken, problem } of subs.problems) expect(cueProblem(mark, blob, cues ?? undefined, spoken) ?? null, JSON.stringify(mark)).toBe(problem);
+    for (const { mark, blob, cues, spoken, problem } of subs.problems) expect(kit.subtitleCueProblem(JSON.stringify(mark), JSON.stringify(blob), cues ? JSON.stringify(cues) : undefined, spoken) ?? null, JSON.stringify(mark)).toBe(problem);
     for (const { marks, problem } of subs.sends) {
-      expect(cueSendProblem(marks, subs.media, subs.table) ?? null).toBe(problem);
+      expect(kit.subtitleSendProblem(JSON.stringify(marks), JSON.stringify(subs.media), JSON.stringify(subs.table)) ?? null).toBe(problem);
     }
   });
 });
@@ -299,5 +299,25 @@ describe("a chat's rows", () => {
     for (const c of counts) {
       expect(chat.rowCount(states.get(c.chat)!, undefined, c.from, c), JSON.stringify(c)).toBe(c.count);
     }
+  });
+});
+
+describe("a chat's days", () => {
+  it("start at the reader's local midnights, from the oldest message's day to the one after the newest", () => {
+    const at = (y: number, m: number, d: number, h: number) => new Date(y, m, d, h).getTime();
+    const message = (ts: number) => ({ ts }) as Message;
+    const starts = chat.dayStarts([message(at(2026, 9, 26, 1)), message(at(2026, 9, 24, 23)), message(at(2026, 9, 25, 12))]);
+    expect(starts).toEqual([at(2026, 9, 24, 0), at(2026, 9, 25, 0), at(2026, 9, 26, 0), at(2026, 9, 27, 0)]);
+    expect(chat.dayStarts([])).toEqual([]);
+  });
+
+  it("start at midnight again after a clock change at midnight, worked out forward or back", () => {
+    const at = (d: number, h: number) => new Date(2026, 8, d, h, 30).getTime();
+    const day = (d: number) => new Date(2026, 8, d).getTime();
+    const message = (ts: number) => ({ ts }) as Message;
+    expect(chat.dayStarts([message(at(5, 23)), message(at(7, 0))])).toEqual([day(5), day(6), day(7), day(8)]);
+    chat.dayStarts([message(at(20, 0))]);
+    expect(chat.dayStarts([message(at(5, 23)), message(at(7, 0))])).toEqual([day(5), day(6), day(7), day(8)]);
+    for (const d of [5, 7, 8]) expect(new Date(day(d)).getHours()).toBe(0);
   });
 });

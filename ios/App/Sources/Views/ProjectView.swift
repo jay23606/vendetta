@@ -17,10 +17,9 @@ struct ProjectView: View {
     @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
 
     var body: some View {
-        let listed = model.listing.tree(starting: model.resumingTopics, project: project).sections
-            .first { $0.title == project }
         // Declared agents with no chat yet show from the project's file, in their teams.
-        let section = model.projectFiles.placing(listed, project: project, history: model.history)
+        let section = (model.placed[project]
+            ?? model.listing.tree(starting: model.resumingTopics, project: project).sections.first { $0.title == project })
             .map { $0.matching(query) }
         let files = model.projectFiles.files(in: project)
         let topics = section?.topics ?? []
@@ -56,7 +55,7 @@ struct ProjectView: View {
                         let moves = query.trimmingCharacters(in: .whitespaces).isEmpty
                         ForEach(Array(lines.enumerated()), id: \.element.id) { at, line in
                             // A declared agent with no chat yet has no place in the order.
-                            team(line, folds: folds, siblings: moves ? {
+                            team(line, folds: folds, teams: section?.teams ?? [:], siblings: moves ? {
                                 let placeholders = Set(lines.filter(\.topic.isPlaceholder).map(\.row.id))
                                 return TreeSection.siblings(lines, at: at).filter { !placeholders.contains($0) }
                             } : nil)
@@ -194,8 +193,8 @@ struct ProjectView: View {
 
     /// A chat's line: a manager's with its team's fold, a declared agent's before its chat.
     @ViewBuilder
-    private func team(_ line: TeamLine, folds: FoldedTeams, siblings: (() -> [String])?) -> some View {
-        let fold = TeamFold(row: line.row, folded: folds.contains(line.row.id)) {
+    private func team(_ line: TeamLine, folds: FoldedTeams, teams: [String: TeamFoldWords.Pair], siblings: (() -> [String])?) -> some View {
+        let fold = TeamFold(row: line.row, folded: folds.contains(line.row.id), teams: teams) {
             Haptics.select()
             var folds = FoldedTeams(foldedRaw)
             folds.toggle(line.row.id)
@@ -206,7 +205,7 @@ struct ProjectView: View {
         } else {
             ChatListRow(
                 topic: line.topic, title: line.topic.title, depth: line.depth, ancestors: line.ancestors, team: fold,
-                pinned: line.row.pinned, siblings: siblings
+                siblings: siblings
             ) {
                 stopping = $0
             }
@@ -233,9 +232,7 @@ struct ProjectView: View {
     private func label(_ title: String, rows: [TreeRow], counts: Bool = false, first: Bool = false) -> some View {
         let agents = rows.flatMap { [$0.topic] + $0.members }.once
         let byState = counts
-            ? AgentState.allCases.filter { $0 != .exited }.map { state in
-                StateCount(state: state, count: agents.filter { $0.state == state }.count)
-            }
+            ? StateCount.of(agents.map(\.state).filter { $0 != .exited })
             : []
         return SectionLabel(title: title, counts: byState, above: first ? 4 : Quiet.Metrics.sectionAbove) {
             Text("\(agents.count)").font(Quiet.Fonts.count).monospacedDigit().foregroundStyle(Quiet.muted)
@@ -754,7 +751,7 @@ struct ProjectSettingsSheet: View {
                     Section {
                         ForEach(project.places, id: \.place) { option in
                             PlaceRow(
-                                place: option, project: project.name, isDefault: option.place == project.defaultPlace,
+                                view: project.view(option), isDefault: option.place == project.defaultPlace,
                                 chosen: option.place == place
                             ) {
                                 place = option.place

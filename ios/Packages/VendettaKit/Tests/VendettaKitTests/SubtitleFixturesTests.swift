@@ -51,11 +51,14 @@ final class SubtitleFixturesTests: XCTestCase {
             let cues: [Cue]? = p[2].array.map { $0.map(cue) }
             var mm = m
             if p[3].bool! { mm.voice = Blob(id: "v", mime: "audio/m4a", size: 1) }
-            return ["mark": p[0], "blob": p[1], "cues": p[2], "spoken": p[3], "problem": s(CueMarks.problem(mm, m.cue!, on: blob, cues: cues))]
+            return ["mark": p[0], "blob": p[1], "cues": p[2], "spoken": p[3], "problem": s(subtitleCueProblem(mark: mm.json.serialized(), blob: blob.wire.serialized(), cues: cues?.map(\.kit), spoken: mm.voice != nil))]
         })
         out["sends"] = .array(try input["sends"].array!.map { sd in
             let marks = try sd[0].array!.map(mark)
-            return ["marks": sd[0], "problem": s(CueMarks.problem(marks, media: media, cues: table))]
+            let cues = JSON.object(table.mapValues { .array($0.map(\.json)) }).serialized()
+            let problem = subtitleSendProblem(
+                marks: JSON.array(marks.map(\.json)).serialized(), media: JSON.array(media.map(\.wire)).serialized(), cues: cues)
+            return ["marks": sd[0], "problem": s(problem)]
         })
                 out["titles"] = .array(media.flatMap { $0.subtitles ?? [] }.map { ["label": .string($0.label), "language": s($0.language), "role": .string($0.role.rawValue), "title": .string($0.title), "words": .string($0.role.words)] })
         for (key, value) in out {

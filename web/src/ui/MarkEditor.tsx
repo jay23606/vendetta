@@ -36,6 +36,7 @@ import {
   voiceProblem,
   voiceSecondsLeft,
 } from "../kit/marks";
+import { cueTable } from "../kit/cues";
 import { framesPerSecond } from "../kit/media";
 import type { Blob } from "../kit/models";
 import type * as Wire from "../kit/wire";
@@ -509,7 +510,8 @@ export function MarkEditor({ items, start, time: startTime = 0, onClose }: { ite
   };
 
   const send = async () => {
-    const found = draftProblem(draft, items.map((i) => i.blob)) ?? voiceProblem(draft, voiceLimit);
+    const media = items.map((i) => i.blob);
+    const found = draftProblem(draft, media, cueTable(media, store.subtitles.cues)) ?? voiceProblem(draft, voiceLimit);
     if (found) return setProblem(found);
     setSending(true);
     setProblem(undefined);

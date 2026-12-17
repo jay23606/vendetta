@@ -322,7 +322,11 @@ impl ChatView {
             actions::draw(frame, area, menu);
         }
         if let Some(menu) = &self.chat_menu {
-            let labels: Vec<&str> = menu.entries.iter().map(|e| e.label.as_str()).collect();
+            let labels: Vec<(&str, bool)> = menu
+                .entries
+                .iter()
+                .map(|e| (e.label.as_str(), e.enabled))
+                .collect();
             actions::draw_list(
                 frame,
                 area,

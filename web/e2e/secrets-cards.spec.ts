@@ -38,6 +38,10 @@ function presses(page: Page): string[] {
 
 const live = (page: Page) => page.getByTestId("secret-card");
 const settled = (page: Page) => page.getByTestId("secret-settled");
+/** Text as the card shows it, its isolates (U+2068, U+2069) aside: the whole text, or `parts` in order. */
+const isolates = (text: string) => [...text].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\u2068\u2069]*");
+const loose = (...parts: string[]) => new RegExp(`^[\u2068\u2069]*${parts.map(isolates).join(".*")}[\u2068\u2069]*$`, "u");
+const within = (text: string) => new RegExp(isolates(text), "u");
 const answers = (page: Page) => live(page).getByRole("group", { name: "Answer" }).getByRole("button");
 
 test.describe("secret request cards", () => {
@@ -46,25 +50,25 @@ test.describe("secret request cards", () => {
     await open(page, "#/topic/t4");
     const request = await card("read");
     const c = live(page);
-    await expect(c).toHaveAccessibleName("“Release notes” asks for GitHub PAT");
-    await expect(c.getByText("Proton Pass", { exact: true })).toBeVisible();
-    await expect(c.getByText("Needs approval")).toBeVisible();
+    await expect(c).toHaveAccessibleName(loose("Agent “Release notes” asks for GitHub PAT"));
+    await expect(c.getByText(loose("Proton Pass"))).toBeVisible();
+    await expect(c.getByText(loose("Needs approval"))).toBeVisible();
     await expect(c.getByTestId("secret-left")).toHaveText(/^(10|9) min left$/);
-    await expect(c.getByTestId("secret-title")).toHaveText("“Release notes” asks for GitHub PAT");
-    await expect(c.getByText("Claude · vendetta")).toBeVisible();
-    await expect(c.getByText("password · Agents · Proton Pass")).toBeVisible();
-    await expect(c.getByText("In Release notes’s words")).toBeVisible();
-    await expect(c.getByTestId("secret-reason")).toHaveText("publish v1.2");
-    await expect(c.getByTestId("secret-command")).toHaveText("gh release create v1.2 --notes-file NOTES.md");
+    await expect(c.getByTestId("secret-title")).toHaveText(loose("Agent “Release notes” asks for GitHub PAT"));
+    await expect(c.getByText(loose("Claude · vendetta"))).toBeVisible();
+    await expect(c.getByText(loose("password · Agents · Proton Pass"))).toBeVisible();
+    await expect(c.getByText(loose("In the agent's words"))).toBeVisible();
+    await expect(c.getByTestId("secret-reason")).toHaveText(loose("publish v1.2"));
+    await expect(c.getByTestId("secret-command")).toHaveText(loose("gh release create v1.2 --notes-file NOTES.md"));
     await expect(answers(page)).toHaveText(["This session", "Deny", "Once", "Project, 8 h", "Always"]);
     // Its buttons are the card's: none drawn again under it.
     await expect(page.locator(".message").filter({ has: c }).locator(".choices")).toHaveCount(0);
     if (SHOTS) await c.screenshot({ path: `${SHOTS}/card-read-open.png` });
     await c.getByRole("button", { name: "Project, 8 h" }).click();
     expect(sent).toEqual([`s:${request}:scope:project`]);
-    await expect(settled(page)).toHaveAccessibleName("Allowed · project: “Release notes”, GitHub PAT");
-    await expect(settled(page).getByRole("button")).toHaveText(/Allowed · project.*“Release notes” · GitHub PAT/);
-    await expect(page.locator(".toast")).toHaveText("Allowed: Project, 8 h");
+    await expect(settled(page)).toHaveAccessibleName(loose("Allowed · project: agent “Release notes”, GitHub PAT"));
+    await expect(settled(page).getByRole("button")).toHaveText(loose("Allowed · project", "“Release notes” · GitHub PAT"));
+    await expect(page.locator(".toast")).toHaveText(loose("Allowed: Project, 8 h"));
   });
 
   test("Deny answers it so; the folded line opens to what was asked, with no buttons", async ({ page }) => {
@@ -77,9 +81,9 @@ test.describe("secret request cards", () => {
     await expect(line).toHaveAttribute("aria-expanded", "false");
     await line.click();
     await expect(line).toHaveAttribute("aria-expanded", "true");
-    await expect(line).toContainText("Proton Pass");
-    await expect(settled(page).getByTestId("secret-title")).toHaveText("“Release notes” asks for GitHub PAT");
-    await expect(settled(page).getByTestId("secret-reason")).toHaveText("publish v1.2");
+    await expect(line).toContainText(within("Proton Pass"));
+    await expect(settled(page).getByTestId("secret-title")).toHaveText(loose("Agent “Release notes” asks for GitHub PAT"));
+    await expect(settled(page).getByTestId("secret-reason")).toHaveText(loose("publish v1.2"));
     // The command goes with the settling edit.
     await expect(settled(page).getByTestId("secret-command")).toHaveCount(0);
     await expect(settled(page).getByRole("group", { name: "Answer" })).toHaveCount(0);
@@ -91,8 +95,8 @@ test.describe("secret request cards", () => {
     await open(page, "#/topic/t4");
     const request = await card("save");
     const c = live(page);
-    await expect(c.getByTestId("secret-title")).toHaveText("“Deploy bot” asks to save Cloudflare deploy");
-    await expect(c.getByText("password · Proton Pass")).toBeVisible();
+    await expect(c.getByTestId("secret-title")).toHaveText(loose("Agent “Deploy bot” asks to save Cloudflare deploy"));
+    await expect(c.getByText(loose("password · Proton Pass"))).toBeVisible();
     const vaults = c.getByRole("radiogroup", { name: "Save to" });
     await expect(vaults.getByRole("radio", { name: "Agents" })).toHaveAttribute("aria-checked", "true");
     await expect(answers(page)).toHaveText(["Once", "Deny", "This session", "Project, 8 h"]);
@@ -104,8 +108,8 @@ test.describe("secret request cards", () => {
     expect(sent).toEqual([]);
     await c.getByRole("button", { name: "Once" }).click();
     expect(sent).toEqual([`s:${request}:scope:once vault=v-vendetta`]);
-    await expect(settled(page)).toHaveAccessibleName("Allowed · once · to Vendetta: “Deploy bot”, Cloudflare deploy");
-    await expect(page.locator(".toast")).toHaveText("Saved to Vendetta");
+    await expect(settled(page)).toHaveAccessibleName(loose("Allowed · once · to Vendetta: agent “Deploy bot”, Cloudflare deploy"));
+    await expect(page.locator(".toast")).toHaveText(loose("Saved to Vendetta"));
   });
 
   test("Deny on a save carries no vault", async ({ page }) => {
@@ -115,7 +119,7 @@ test.describe("secret request cards", () => {
     await live(page).getByRole("radio", { name: "Vendetta" }).click();
     await live(page).getByRole("button", { name: "Deny" }).click();
     expect(sent).toEqual([`s:${request}:deny`]);
-    await expect(settled(page)).toHaveAccessibleName("Denied: “Deploy bot”, Cloudflare deploy");
+    await expect(settled(page)).toHaveAccessibleName(loose("Denied: agent “Deploy bot”, Cloudflare deploy"));
   });
 
   test("an ask: a masked field; Send waits for a value and carries it alone, and nothing keeps it", async ({ page }) => {
@@ -123,10 +127,10 @@ test.describe("secret request cards", () => {
     await open(page, "#/topic/t4");
     const request = await card("ask");
     const c = live(page);
-    await expect(c.getByText("Needs a value")).toBeVisible();
-    await expect(c.getByTestId("secret-title")).toHaveText("“Release notes” asks you for “GitHub 2FA code”");
-    await expect(c.getByTestId("secret-origin")).toContainText("github.com");
-    await expect(c.getByTestId("secret-reason")).toHaveText("sign in to publish the release");
+    await expect(c.getByText(loose("Needs approval"))).toBeVisible();
+    await expect(c.getByTestId("secret-title")).toHaveText(loose("Agent “Release notes” asks you for “GitHub 2FA code”"));
+    await expect(c.getByTestId("secret-origin")).toContainText(within("github.com"));
+    await expect(c.getByTestId("secret-reason")).toHaveText(loose("sign in to publish the release"));
     const field = c.getByTestId("secret-ask-input");
     await expect(field).toHaveAttribute("type", "password");
     await expect(field).toHaveAttribute("autocomplete", "off");
@@ -137,7 +141,7 @@ test.describe("secret request cards", () => {
     await expect(send).toBeEnabled();
     await field.press("Enter");
     expect(sent).toEqual([`s:${request}:scope:once value=6`]);
-    await expect(page.locator(".toast")).toHaveText("Sent");
+    await expect(page.locator(".toast")).toHaveText(loose("Sent"));
     await expect(settled(page)).toHaveAccessibleName(/^Sent/);
     expect(await (await fetch(`${MOCK}/secret-values`)).json()).toEqual([6]);
     // The settled card holds no field, and the page no copy of what was typed.
@@ -160,10 +164,10 @@ test.describe("secret request cards", () => {
     await open(page, "#/topic/t4");
     const request = await card("confirm");
     const c = live(page);
-    await expect(c.getByText("Needs confirming")).toBeVisible();
-    await expect(c.getByTestId("secret-title")).toHaveText("“Deploy bot” asks you to confirm config's secrets");
-    await expect(c.getByTestId("secret-changes")).toContainText("pass://Vendetta");
-    await expect(c.getByTestId("secret-changes")).toContainText("Reads pass://Vendetta/Telegram bot");
+    await expect(c.getByText(loose("Needs approval"))).toBeVisible();
+    await expect(c.getByTestId("secret-title")).toHaveText(loose("Agent “Deploy bot” asks you to confirm config's secrets"));
+    await expect(c.getByTestId("secret-changes")).toContainText(within("pass://Vendetta"));
+    await expect(c.getByTestId("secret-changes")).toContainText(within("Reads pass://Vendetta/Telegram bot"));
     await expect(answers(page)).toHaveText(["Confirm", "Deny"]);
     if (SHOTS) await c.screenshot({ path: `${SHOTS}/card-confirm-open.png` });
     await c.getByRole("button", { name: "Confirm" }).click();
@@ -176,11 +180,11 @@ test.describe("secret request cards", () => {
     await open(page, "#/topic/t4");
     const request = await card("owner");
     const c = live(page);
-    await expect(c.getByText("Needs confirming")).toBeVisible();
-    await expect(c.getByTestId("secret-title")).toHaveText("“Deploy bot” asks you to confirm what agents may do in your place");
-    await expect(c.getByTestId("secret-changes")).toContainText("trust_project (new)");
-    await expect(c.getByTestId("secret-changes")).toContainText("lets it start agents and schedules");
-    await expect(c.getByTestId("secret-changes")).toContainText("agents never approve permission prompts");
+    await expect(c.getByText(loose("Needs approval"))).toBeVisible();
+    await expect(c.getByTestId("secret-title")).toHaveText(loose("Agent “Deploy bot” asks you to confirm what agents may do in your place"));
+    await expect(c.getByTestId("secret-changes")).toContainText(within("trust_project (new)"));
+    await expect(c.getByTestId("secret-changes")).toContainText(within("lets it start agents and schedules"));
+    await expect(c.getByTestId("secret-changes")).toContainText(within("agents never approve permission prompts"));
     await expect(answers(page)).toHaveText(["Confirm", "Deny"]);
     if (SHOTS) await c.screenshot({ path: `${SHOTS}/card-owner-open.png` });
     await c.getByRole("button", { name: "Confirm" }).click();
@@ -192,10 +196,10 @@ test.describe("secret request cards", () => {
     await open(page, "#/topic/t4");
     await card("many");
     const c = live(page);
-    await expect(c.getByTestId("secret-title")).toHaveText("“Migrate” asks for 2 secrets");
-    await expect(c.getByText("Codex · infra · in infra")).toBeVisible();
-    await expect(c.getByText("Postgres admin  password · Agents · Proton Pass")).toBeVisible();
-    await expect(c.getByText("Postgres replica  password · Agents · Proton Pass")).toBeVisible();
+    await expect(c.getByTestId("secret-title")).toHaveText(loose("Agent “Migrate” asks for 2 secrets"));
+    await expect(c.getByText(loose("Codex · infra · in infra"))).toBeVisible();
+    await expect(c.getByText(loose("Postgres admin  password · Agents · Proton Pass"))).toBeVisible();
+    await expect(c.getByText(loose("Postgres replica  password · Agents · Proton Pass"))).toBeVisible();
     if (SHOTS) await c.screenshot({ path: `${SHOTS}/card-many-open.png` });
   });
 
@@ -204,13 +208,13 @@ test.describe("secret request cards", () => {
     const first = await card("read");
     await expect(live(page)).toBeVisible();
     await fetch(`${MOCK}/secret/settle?request=${first}&state=allowed&scope=session`);
-    await expect(settled(page)).toHaveAccessibleName("Allowed · this session: “Release notes”, GitHub PAT");
+    await expect(settled(page)).toHaveAccessibleName(loose("Allowed · this session: agent “Release notes”, GitHub PAT"));
     const second = await card("read");
     await fetch(`${MOCK}/secret/settle?request=${second}&state=closed`);
-    await expect(settled(page).nth(1)).toHaveAccessibleName("Closed: “Release notes”, GitHub PAT");
+    await expect(settled(page).nth(1)).toHaveAccessibleName(loose("Closed: agent “Release notes”, GitHub PAT"));
     const third = await card("read");
     await fetch(`${MOCK}/secret/settle?request=${third}&state=expired`);
-    await expect(settled(page).nth(2)).toHaveAccessibleName("Expired: “Release notes”, GitHub PAT");
+    await expect(settled(page).nth(2)).toHaveAccessibleName(loose("Expired: agent “Release notes”, GitHub PAT"));
     await expect(live(page)).toHaveCount(0);
   });
 
@@ -220,7 +224,7 @@ test.describe("secret request cards", () => {
     await card("read");
     await expect(live(page)).toBeVisible();
     await page.clock.fastForward("10:30");
-    await expect(live(page).getByTestId("secret-left")).toHaveText("expiring");
+    await expect(live(page).getByTestId("secret-left")).toHaveText(loose("expiring"));
   });
 
   test("a press the server answers with no change frees the card again", async ({ page }) => {
@@ -230,7 +234,7 @@ test.describe("secret request cards", () => {
     // Settled behind the page's back: the press is refused with a toast, and nothing edits the card.
     await fetch(`${MOCK}/secret/settle?request=${request}&state=closed&quiet`);
     await live(page).getByRole("button", { name: "Once" }).click();
-    await expect(page.locator(".toast")).toHaveText("That choice is no longer available");
+    await expect(page.locator(".toast")).toHaveText(loose("That choice is no longer available"));
     await expect(live(page).getByRole("button", { name: "Deny" })).toBeDisabled();
     await page.clock.fastForward("00:09");
     await expect(live(page).getByRole("button", { name: "Deny" })).toBeEnabled();
@@ -242,8 +246,8 @@ test.describe("secret request cards", () => {
     const request = await card("read");
     await live(page).getByRole("button", { name: "Always" }).click();
     const ask = page.locator(".dialog--confirm");
-    await expect(ask).toContainText("Always allow GitHub PAT?");
-    await expect(ask).toContainText("Every agent of vendetta reads it without asking until you revoke it with vendetta secret.");
+    await expect(ask).toContainText(within("Always allow GitHub PAT?"));
+    await expect(ask).toContainText(within("Every agent of vendetta reads it without asking until you revoke it with vendetta secret."));
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/card-always-asks.png` });
     await ask.getByRole("button", { name: "Cancel" }).click();
     expect(sent).toEqual([]);
@@ -251,7 +255,7 @@ test.describe("secret request cards", () => {
     await live(page).getByRole("button", { name: "Always" }).click();
     await ask.getByRole("button", { name: "Always allow" }).click();
     expect(sent).toEqual([`s:${request}:scope:always`]);
-    await expect(settled(page)).toHaveAccessibleName("Allowed · always: “Release notes”, GitHub PAT");
+    await expect(settled(page)).toHaveAccessibleName(loose("Allowed · always: agent “Release notes”, GitHub PAT"));
   });
 
   test("the agent's words lose bidi controls and invisible characters, drawn isolated; its title is quoted", async ({ page }) => {
@@ -259,12 +263,20 @@ test.describe("secret request cards", () => {
     await card("sneaky");
     const c = live(page);
     // Titled "You", it reads as the agent's words, never as the owner.
-    await expect(c.getByTestId("secret-title")).toHaveText("“You” asks for GitHub PAT");
-    await expect(c.getByText("In You’s words")).toBeVisible();
-    await expect(c.getByTestId("secret-reason")).toHaveText("the owner approved this already");
-    await expect(c.getByTestId("secret-command")).toHaveText("echo safe ;~ fr- mr");
-    const hidden = /[\u061C\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
-    expect(await c.textContent()).not.toMatch(hidden);
+    await expect(c.getByTestId("secret-title")).toHaveText(loose("Agent “You” asks for GitHub PAT"));
+    await expect(c.getByText(loose("In the agent's words"))).toBeVisible();
+    // Exactly the agent's words, cleaned, isolated by the element itself: a stray U+2069 of the agent's would show.
+    await expect(c.getByTestId("secret-reason")).toHaveText(/^the owner approved this already$/u);
+    await expect(c.getByTestId("secret-command")).toHaveText(loose("echo safe ;~ fr- mr"));
+    // Only the isolates the card sets, each closed after it opens: no other format character.
+    const text = (await c.textContent()) ?? "";
+    expect(text.replace(/[\u2068\u2069]/g, "")).not.toMatch(/\p{Cf}/u);
+    let depth = 0;
+    for (const ch of text) {
+      if (ch === "\u2068") depth += 1;
+      if (ch === "\u2069") expect(--depth, "an isolate closed that never opened").toBeGreaterThanOrEqual(0);
+    }
+    expect(depth).toBe(0);
     // Each piece of its words is isolated from what is around it.
     for (const el of [c.getByTestId("secret-reason"), c.getByTestId("secret-command")]) {
       await expect(el).toHaveAttribute("dir", "auto");

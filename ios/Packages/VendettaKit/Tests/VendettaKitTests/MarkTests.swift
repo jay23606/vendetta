@@ -92,10 +92,11 @@ final class MarkTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(stroke.points.count, 10)
         XCTAssertEqual(stroke.points.first, points.first)
         XCTAssertEqual(stroke.points.last, points.last)
-        XCTAssertTrue(stroke.isValid)
+        XCTAssertTrue(KitC.strokeValid(width: stroke.width, points: stroke.points))
         // A tap leaves two points, and points outside are pulled in.
         XCTAssertEqual(MarkStroke(width: 0.5, points: [MarkPoint(1.2, -0.1)]).simplified().points.count, 2)
-        XCTAssertTrue(MarkStroke(width: 0.5, points: [MarkPoint(1.2, -0.1)]).simplified().isValid)
+        let tap = MarkStroke(width: 0.5, points: [MarkPoint(1.2, -0.1)]).simplified()
+        XCTAssertTrue(KitC.strokeValid(width: tap.width, points: tap.points))
     }
 
     func testStrokeBoundsWidenByHalfItsWidth() {
@@ -140,7 +141,6 @@ final class MarkTests: XCTestCase {
         let grouped = drawn([a, b]).shown
         XCTAssertEqual(grouped.count, 1)
         XCTAssertEqual(grouped[0].media.map(\.id), [photo.id, video.id])
-        XCTAssertEqual(b.preview, "Video")
     }
 }
 
@@ -205,35 +205,22 @@ final class VideoDecodingTests: XCTestCase {
     }
 }
 
-final class MarkedMessageTests: XCTestCase {
-    func testAMarkedReplyWithoutWordsIsNotBlank() {
-        var message = Message(id: "1", topic: "t", from: .owner, ts: 1, text: "")
-        XCTAssertTrue(message.isBlank)
-        message.marks = [Mark(blob: "m-a", note: "", region: .rect(MarkRect(x: 0, y: 0, w: 0.5, h: 0.5)))]
-        XCTAssertFalse(message.isBlank)
-        XCTAssertEqual(message.preview, "1 mark")
-    }
-}
-
 final class SpokenTests: XCTestCase {
     func testASpokenReplyIsContentAndDecodes() throws {
-        let message = try XCTUnwrap(Message(json: JSON.parse("""
+        let json = try JSON.parse("""
             {"id":"9","topic":"42","from":"owner","ts":9,"kind":"text","text":"","format":"plain","reply_to":"1",
              "marks":[{"number":1,"blob":"m-a","note":"","at_ms":10}],
              "spoken":[{"mark":1,"blob":{"id":"b-v1","mime":"audio/mp4","size":2000,"duration":3},"transcript":"slower here"},
                        {"blob":{"id":"b-v2","mime":"audio/mp4","size":3000,"duration":4}}]}
-            """)))
+            """)
+        let message = try XCTUnwrap(Message(json: json))
         XCTAssertFalse(message.isBlank)
         let spoken = try XCTUnwrap(message.spoken)
         XCTAssertEqual(spoken[0].mark, 1)
         XCTAssertEqual(spoken[0].transcript, "slower here")
         XCTAssertEqual(spoken[1].mark, nil)
         XCTAssertEqual(spoken[1].blob?.duration, 4)
-        XCTAssertEqual(message.preview, "Voice message")
-        var only = Message(id: "2", topic: "t", from: .owner, ts: 1, text: "")
-        only.spoken = [Spoken(mark: nil, blob: nil, transcript: "fix it")]
-        XCTAssertFalse(only.isBlank)
-        XCTAssertEqual(only.preview, "🎤 fix it")
+        XCTAssertEqual(preview(json), "Voice message")
     }
 
     func testTranscriptionFeatureIsKept() throws {

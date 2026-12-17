@@ -94,7 +94,7 @@ final class PinsTests: XCTestCase {
         pins.set(agent: "a", pinned: true)
         pins.set(agent: "b", pinned: true)
         pins.set(agent: "a", pinned: true)
-        XCTAssertEqual(pins.agents, ["b", "a"])
+        XCTAssertEqual(pins.agents, ["a", "b"], "pinned again, it stays where it is")
         pins.set(agent: "b", pinned: false)
         XCTAssertEqual(pins.agents, ["a"])
         pins.set(project: "x", pinned: true)
@@ -112,11 +112,11 @@ final class PinsTests: XCTestCase {
     }
 
     func testPinIsOfferedBeforeMuteButNeverForTheMaster() {
-        let chat = Topic(id: "t", title: "t", state: .idle, group: "g1")
+        let chat = engineTopic("t", "t", "idle", ["group": "g1"])
         XCTAssertEqual(ChatAction.menu(for: chat, interrupt: false).last?.prefix(3), [.voiceNote, .pin, .mute])
         XCTAssertTrue(ChatAction.menu(for: chat, interrupt: false, pinned: true).joined().contains(.unpin))
         XCTAssertFalse(ChatAction.menu(for: chat, interrupt: false, unreachable: true).joined().contains(.pin))
-        let master = Topic(id: "m", title: "Master", state: .idle, master: true)
+        let master = engineTopic("m", "Master", "idle", ["master": true])
         XCTAssertFalse(ChatAction.menu(for: master, interrupt: false).joined().contains(.pin))
     }
 }

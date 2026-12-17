@@ -586,18 +586,12 @@ impl Model {
             .insert(blob.to_owned(), Fetching::Preview { request });
     }
 
-    /// `blob`: a fetched blob's bytes, opened or previewed.
-    pub(super) fn fetched(&mut self, frame: &Value) {
-        let Some(blob) = frame["blob"].as_str() else {
-            return;
-        };
+    /// A fetched blob's bytes, in base64, opened or previewed.
+    pub(super) fn fetched(&mut self, blob: &str, data: &str) {
         let Some(fetching) = self.fetching.remove(blob) else {
             return;
         };
-        let Some(bytes) = frame["data"]
-            .as_str()
-            .and_then(|data| STANDARD.decode(data).ok())
-        else {
+        let Ok(bytes) = STANDARD.decode(data) else {
             return;
         };
         match fetching {
@@ -643,23 +637,23 @@ impl Model {
         true
     }
 
-    /// `media_result`: a URL to open, or why there is none.
-    pub(super) fn media_result(&mut self, frame: &Value) {
-        let Some(request) = frame["request"].as_str() else {
-            return;
-        };
-        if !self.opening_media.remove(request) {
-            return;
-        }
-        match frame["url"].as_str() {
-            Some(url) if frame["ok"] == true => self.arrived.push(Arrived::Media(url.to_owned())),
-            _ => {
-                let why = frame["message"]
+    /// A `media` request's answer: its whole `media_result` with a URL to
+    /// open, or why there is none.
+    pub(super) fn media_result(&mut self, outcome: Result<Value, String>) {
+        let why = match outcome {
+            Ok(frame) => match frame["url"].as_str() {
+                Some(url) if frame["ok"] == true => {
+                    self.arrived.push(Arrived::Media(url.to_owned()));
+                    return;
+                }
+                _ => frame["message"]
                     .as_str()
-                    .unwrap_or("It can no longer be opened");
-                self.toast = Some((why.to_owned(), true));
-            }
-        }
+                    .unwrap_or("It can no longer be opened")
+                    .to_owned(),
+            },
+            Err(message) => message,
+        };
+        self.toast = Some((why, true));
     }
 }
 

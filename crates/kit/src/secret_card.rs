@@ -1,0 +1,437 @@
+//! A secret request's card as both apps word it (docs/app-protocol.md,
+//! "Secret requests"): which agent asks for what, how long a yes lasts, how
+//! the request ended, and how long it stays open. Never a value: the request
+//! holds none. Its cases are `fixtures/kit/secret_cards.json`.
+//!
+//! One text rule for secret cards: whatever an agent or a password manager
+//! wrote loses every character that changes direction or shows nothing
+//! ([`hidden`], which the server's cards use too), and inline it is set in its
+//! own direction between U+2068 and U+2069 ([`isolated`]); a block of its own
+//! (a reason, a command) is [`plain`].
+
+use serde::Serialize;
+use vendetta_app_wire::{
+    Harness, SecretAccess, SecretCard, SecretDecision, SecretItem, SecretRequester, SecretSave,
+    SecretScope, SecretState,
+};
+
+/// Unicode's format characters (general category Cf, Unicode 16).
+fn is_format(c: char) -> bool {
+    matches!(
+        c as u32,
+        0xAD | 0x600..=0x605
+            | 0x61C
+            | 0x6DD
+            | 0x70F
+            | 0x890..=0x891
+            | 0x8E2
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2064
+            | 0x2066..=0x206F
+            | 0xFEFF
+            | 0xFFF9..=0xFFFB
+            | 0x110BD
+            | 0x110CD
+            | 0x13430..=0x1343F
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0001
+            | 0xE0020..=0xE007F
+    )
+}
+
+/// Characters that change direction or show nothing: Unicode's format
+/// characters, and the fillers and selectors that draw as nothing.
+pub fn hidden(c: char) -> bool {
+    is_format(c)
+        || matches!(
+            c as u32,
+            0x034F
+                | 0x115F
+                | 0x1160
+                | 0x17B4
+                | 0x17B5
+                | 0x180B..=0x180F
+                | 0x2060..=0x206F
+                | 0x3164
+                | 0xFFA0
+                | 0xE0000..=0xE0FFF
+        )
+}
+
+/// Text without its hidden characters, for a block of its own whose
+/// direction is its own anyway.
+pub fn plain(text: &str) -> String {
+    text.chars().filter(|c| !hidden(*c)).collect()
+}
+
+/// Text without its hidden characters, set in its own direction: it can
+/// neither hide characters nor reorder the words around it.
+pub fn isolated(text: &str) -> String {
+    format!("\u{2068}{}\u{2069}", plain(text))
+}
+
+/// Text in quotes, isolated, its own double quotes (and the marks that
+/// read as them) made single so the quotes around it stay the only ones.
+pub fn quoted(text: &str) -> String {
+    let single: String = text
+        .chars()
+        .map(|c| match c {
+            '“' | '„' | '‟' | '«' | '\u{301D}' => '‘',
+            '”' | '»' | '\u{301E}' | '\u{301F}' => '’',
+            '"' | '\u{FF02}' | '″' => '\'',
+            other => other,
+        })
+        .collect();
+    format!("“{}”", isolated(&single))
+}
+
+fn scope(scope: SecretScope) -> &'static str {
+    match scope {
+        SecretScope::Session => "this session",
+        SecretScope::Once => "once",
+        SecretScope::Project => "project",
+        SecretScope::Always => "always",
+    }
+}
+
+/// One item a read asks for: its title and its field, vault, and manager.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct SecretItemWords {
+    pub title: String,
+    pub words: String,
+}
+
+/// One change a confirmation applies.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct SecretChangeWords {
+    pub title: String,
+    pub detail: String,
+}
+
+/// A vault a save may go to, by id, with its name as shown.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct SecretVaultWords {
+    pub id: String,
+    pub name: String,
+}
+
+/// Everything a secret card shows in words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct SecretCardWords {
+    /// The agent's title quoted as its own words, so one titled "You"
+    /// never reads as the owner.
+    pub agent: String,
+    /// Between who asks and what.
+    pub verb: String,
+    /// An ask's label, what a confirmation confirms, a save's new item, a
+    /// read's one item, or how many.
+    pub what: String,
+    /// The password manager the card is about.
+    pub provider: String,
+    /// Who asks, beyond its name: harness, project, sandbox, person; may be empty.
+    pub requester: String,
+    pub items: Vec<SecretItemWords>,
+    /// A save's fields and manager.
+    pub save: Option<String>,
+    pub vaults: Vec<SecretVaultWords>,
+    /// The vault an allowed save went to, by name.
+    pub decided_vault: Option<String>,
+    /// Where an ask's value goes.
+    pub origin: Option<String>,
+    /// An ask's label, for its field.
+    pub ask_label: Option<String>,
+    /// Over the agent's reason and command, when it gave either.
+    pub words_label: Option<String>,
+    pub reason: Option<String>,
+    pub command: Option<String>,
+    pub changes: Vec<SecretChangeWords>,
+    /// Asked before Always: an allow entry outlives the request.
+    pub always_title: String,
+    pub always_message: String,
+    /// How it ended, as the folded line says; none while open.
+    pub outcome: Option<String>,
+}
+
+fn what(card: &SecretCard) -> String {
+    if let Some(ask) = &card.ask {
+        return quoted(&ask.label);
+    }
+    if let Some(confirm) = &card.confirm {
+        return isolated(&confirm.title);
+    }
+    if let Some(save) = &card.save {
+        return isolated(&save.title);
+    }
+    let titles: Vec<String> = card.items.iter().map(|item| plain(&item.title)).collect();
+    match titles.first() {
+        Some(first) if titles.iter().all(|title| title == first) => isolated(first),
+        Some(_) => format!("{} secrets", titles.len()),
+        None => "a secret".into(),
+    }
+}
+
+fn verb(access: SecretAccess) -> &'static str {
+    match access {
+        SecretAccess::Save => "asks to save",
+        SecretAccess::Ask => "asks you for",
+        SecretAccess::Confirm => "asks you to confirm",
+        SecretAccess::Read => "asks for",
+    }
+}
+
+fn provider(card: &SecretCard) -> String {
+    if card.access == SecretAccess::Confirm {
+        return "Config".into();
+    }
+    card.save
+        .as_ref()
+        .map(|save| save.provider.as_str())
+        .or_else(|| card.items.first().map(|item| item.provider.as_str()))
+        .map(isolated)
+        .unwrap_or_else(|| "Secret".into())
+}
+
+fn some(text: &Option<String>) -> Option<&str> {
+    text.as_deref().filter(|text| !text.is_empty())
+}
+
+fn requester(requester: &SecretRequester, harnesses: &[Harness]) -> String {
+    let mut parts = Vec::new();
+    if let Some(provider) = some(&requester.provider) {
+        parts.push(isolated(&crate::words::provider_name(harnesses, provider)));
+    }
+    if let Some(project) = some(&requester.project) {
+        parts.push(isolated(project));
+    }
+    if let Some(sandbox) = some(&requester.sandbox) {
+        parts.push(format!("in {}", isolated(sandbox)));
+    }
+    if let Some(person) = some(&requester.person) {
+        parts.push(format!("{}'s agent", isolated(person)));
+    }
+    parts.join(" · ")
+}
+
+fn item(item: &SecretItem) -> String {
+    [&item.field, &item.vault, &item.provider]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .map(|part| isolated(part))
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+fn save(save: &SecretSave) -> String {
+    let fields = save
+        .fields
+        .iter()
+        .map(|field| isolated(field))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let provider = (!save.provider.is_empty()).then(|| isolated(&save.provider));
+    [Some(fields).filter(|fields| !fields.is_empty()), provider]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// How it ended: an ask's yes is "Sent", a confirmation's "Confirmed".
+pub fn outcome(decision: &SecretDecision, access: SecretAccess) -> String {
+    match decision.state {
+        SecretState::Allowed if access == SecretAccess::Ask => "Sent".into(),
+        SecretState::Allowed if access == SecretAccess::Confirm => "Confirmed".into(),
+        SecretState::Allowed => std::iter::once("Allowed".to_owned())
+            .chain(decision.scope.map(|s| scope(s).to_owned()))
+            .chain(
+                decision
+                    .vault
+                    .as_deref()
+                    .map(|vault| format!("to {}", isolated(vault))),
+            )
+            .collect::<Vec<_>>()
+            .join(" · "),
+        SecretState::Denied => "Denied".into(),
+        SecretState::Expired => "Expired".into(),
+        SecretState::Closed => "Closed".into(),
+    }
+}
+
+/// The card's words; `harnesses` name the requester's harness.
+pub fn words(card: &SecretCard, harnesses: &[Harness]) -> SecretCardWords {
+    let what = what(card);
+    let project = some(&card.requester.project)
+        .map(isolated)
+        .unwrap_or_else(|| "its project".into());
+    SecretCardWords {
+        agent: quoted(&card.requester.name),
+        verb: verb(card.access).into(),
+        provider: provider(card),
+        requester: requester(&card.requester, harnesses),
+        items: card
+            .items
+            .iter()
+            .map(|one| SecretItemWords {
+                title: isolated(&one.title),
+                words: item(one),
+            })
+            .collect(),
+        save: card.save.as_ref().map(save),
+        vaults: card
+            .save
+            .iter()
+            .flat_map(|save| &save.vaults)
+            .map(|vault| SecretVaultWords {
+                id: vault.id.clone(),
+                name: isolated(&vault.name),
+            })
+            .collect(),
+        decided_vault: card
+            .decision
+            .as_ref()
+            .and_then(|decision| decision.vault.as_deref())
+            .map(isolated),
+        origin: card
+            .ask
+            .as_ref()
+            .and_then(|ask| some(&ask.origin))
+            .map(|origin| format!("To type into {}", isolated(origin))),
+        ask_label: card.ask.as_ref().map(|ask| plain(&ask.label)),
+        words_label: (card.reason.is_some() || card.command.is_some())
+            .then(|| "In the agent's words".into()),
+        reason: card.reason.as_deref().map(plain),
+        command: card.command.as_deref().map(plain),
+        changes: card
+            .confirm
+            .iter()
+            .flat_map(|confirm| &confirm.changes)
+            .map(|change| SecretChangeWords {
+                title: plain(&change.title),
+                detail: plain(&change.detail),
+            })
+            .collect(),
+        always_title: format!("Always allow {what}?"),
+        always_message: format!(
+            "Every agent of {project} reads it without asking until you revoke it with vendetta secret."
+        ),
+        outcome: card
+            .decision
+            .as_ref()
+            .map(|decision| outcome(decision, card.access)),
+        what,
+    }
+}
+
+/// How long an open card waits for the owner: whole minutes, rounded up;
+/// "expiring" once due, until the server ends it.
+pub fn time_left(expires_ms: i64, now_ms: i64) -> String {
+    let ms = expires_ms - now_ms;
+    if ms <= 0 {
+        return "expiring".into();
+    }
+    format!("{} min left", (ms + 59_999) / 60_000)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct Case {
+        name: String,
+        card: SecretCard,
+        #[serde(default)]
+        harnesses: Vec<Harness>,
+        words: serde_json::Value,
+    }
+
+    #[derive(Deserialize)]
+    struct Left {
+        expires_ms: i64,
+        now_ms: i64,
+        left: String,
+    }
+
+    #[derive(Deserialize)]
+    struct Fixture {
+        cards: Vec<Case>,
+        plain: Vec<[String; 2]>,
+        left: Vec<Left>,
+    }
+
+    fn fixture() -> Fixture {
+        serde_json::from_str(include_str!("../../../fixtures/kit/secret_cards.json")).unwrap()
+    }
+
+    #[test]
+    fn cards_read_as_the_fixture_says() {
+        for case in fixture().cards {
+            let got = serde_json::to_value(words(&case.card, &case.harnesses)).unwrap();
+            // A case names only the fields it checks.
+            for (key, want) in case.words.as_object().unwrap() {
+                assert_eq!(&got[key], want, "{}: {key}", case.name);
+            }
+        }
+    }
+
+    #[test]
+    fn agent_text_loses_every_format_character() {
+        for [text, want] in fixture().plain {
+            assert_eq!(plain(&text), want, "{text:?}");
+            assert_eq!(isolated(&text), format!("\u{2068}{want}\u{2069}"));
+        }
+    }
+
+    #[test]
+    fn the_format_table_is_category_cf() {
+        // Spot checks across the table's ranges, and neighbours that stay.
+        for c in [
+            '\u{AD}',
+            '\u{200D}',
+            '\u{202E}',
+            '\u{2066}',
+            '\u{FEFF}',
+            '\u{E0041}',
+        ] {
+            assert!(is_format(c), "{c:?}");
+        }
+        for c in ['a', ' ', '\u{200A}', '\u{2010}', '\u{FE0F}', 'ש'] {
+            assert!(!is_format(c), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn fillers_and_selectors_that_draw_nothing_are_hidden_too() {
+        for c in [
+            '\u{34F}',
+            '\u{115F}',
+            '\u{17B4}',
+            '\u{180B}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{E0100}',
+            '\u{200D}',
+        ] {
+            assert!(hidden(c), "{c:?}");
+        }
+        for c in ['a', ' ', '\u{FE0F}', 'ש', '…'] {
+            assert!(!hidden(c), "{c:?}");
+        }
+        assert_eq!(plain("\u{3164}Deploy\u{E0100}"), "Deploy");
+    }
+
+    #[test]
+    fn time_left_rounds_minutes_up() {
+        for case in fixture().left {
+            assert_eq!(time_left(case.expires_ms, case.now_ms), case.left);
+        }
+    }
+}

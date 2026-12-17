@@ -175,3 +175,43 @@ fn a_sent_cue_mark_reads_as_on_ios() {
     assert_eq!(words(Some(Remove), Some("now"), None).unwrap(), "“now”");
     assert_eq!(words(None, None, None), None);
 }
+
+#[test]
+fn caption_spans_show_what_caption_shows_at_every_time() {
+    use vendetta_kit::subtitles::{KitCue, caption, caption_spans, showing};
+    let cue = |number, start_ms, end_ms, text: &str| KitCue {
+        number,
+        start_ms,
+        end_ms,
+        text: text.into(),
+    };
+    let cues = vec![
+        cue(1, 0, 1000, "one"),
+        cue(2, 500, 1500, "two"),
+        cue(3, 1500, 2000, "three"),
+        cue(4, 1800, 1800, "empty"),
+        cue(5, 3000, 4000, "four"),
+        cue(6, 3000, 4000, "four"),
+        cue(7, 2500, 3500, "five"),
+    ];
+    let spans = caption_spans(&cues);
+    for ms in -10..4100 {
+        let span = spans.iter().find(|s| s.start_ms <= ms && ms < s.end_ms);
+        assert_eq!(span.map(|s| s.text.clone()), caption(&cues, ms), "at {ms}");
+        let numbers: Vec<u32> = showing(&cues, ms).map(|c| c.number).collect();
+        assert_eq!(
+            span.map(|s| s.numbers.clone()).unwrap_or_default(),
+            numbers,
+            "at {ms}"
+        );
+    }
+    // One stretch per set of cues showing: the same words in two cues are two.
+    assert_eq!(
+        caption_spans(&[cue(1, 0, 10, "a"), cue(2, 10, 20, "a")]).len(),
+        2
+    );
+    assert_eq!(
+        caption_spans(&[cue(1, 0, 20, "a"), cue(2, 5, 5, "b")]).len(),
+        1
+    );
+}

@@ -1,0 +1,261 @@
+//! What the chat lists ask of the engine across chats, in one call each:
+//! every chat's unread count, the total the badge shows, the chats Mark as
+//! Read would mark, and the messages a search finds with their snippets.
+use crate::chat::{Chat, ROOT};
+use crate::fold;
+use crate::switcher::rank_hits;
+
+/// A message a search found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hit {
+    /// Its chat; none for the root chat.
+    pub topic: Option<String>,
+    pub id: String,
+    /// Its text around the query, plain, as the list previews it.
+    pub snippet: String,
+}
+
+impl Chat {
+    /// Each held chat's unread messages, by topic, those with any.
+    pub fn unread_counts(&self) -> Vec<(String, usize)> {
+        self.state
+            .topics
+            .keys()
+            .filter_map(|id| {
+                let n = self.unread(Some(id));
+                (n > 0).then(|| (id.clone(), n))
+            })
+            .collect()
+    }
+
+    /// Unread across the chats that notify, as the app icon counts them:
+    /// agent chats and Master, without muted ones; the root command chat is
+    /// not shown.
+    pub fn total_unread(&self) -> usize {
+        self.state
+            .topics
+            .values()
+            .filter(|t| !t.muted)
+            .map(|t| self.unread(Some(&t.id)))
+            .sum()
+    }
+
+    /// The chats with an agent message newer than what was read, as Mark as
+    /// Read would mark them: of `among`, or every held chat.
+    pub fn markable(&self, among: Option<&[&str]>) -> Vec<String> {
+        let marks = |id: &str| self.unread_upto(Some(id)).is_some();
+        match among {
+            Some(ids) => ids
+                .iter()
+                .filter(|id| self.state.topics.contains_key(**id) && marks(id))
+                .map(|id| (*id).to_owned())
+                .collect(),
+            None => self
+                .state
+                .topics
+                .keys()
+                .filter(|id| marks(id))
+                .cloned()
+                .collect(),
+        }
+    }
+
+    /// Messages whose text, transcript, or responses hold the query, ignoring
+    /// case and diacritics: those in unmuted chats first, each newest first,
+    /// at most `limit`; only `topic`'s chat when given (`Some(None)`: the root
+    /// chat). A query shorter than 2 characters finds nothing.
+    pub fn search(&self, query: &str, topic: Option<Option<&str>>, limit: usize) -> Vec<Hit> {
+        let query = query.trim_matches([' ', '\t']);
+        if query.chars().count() < 2 {
+            return Vec::new();
+        }
+        let matcher = fold::Matcher::new(query);
+        let mut found = Vec::new();
+        for (key, list) in &self.state.messages {
+            if key != ROOT && !self.state.topics.contains_key(key) {
+                continue;
+            }
+            if let Some(only) = topic
+                && key != only.unwrap_or(ROOT)
+            {
+                continue;
+            }
+            for message in list {
+                let has = matcher.matches(&message.text)
+                    || message
+                        .transcript
+                        .as_deref()
+                        .is_some_and(|t| matcher.matches(t))
+                    || message
+                        .responses
+                        .iter()
+                        .flatten()
+                        .any(|r| matcher.matches(r));
+                if has {
+                    found.push((key.as_str(), message));
+                }
+            }
+        }
+        let times: Vec<i64> = found.iter().map(|(_, m)| m.ts).collect();
+        let muted: Vec<bool> = found
+            .iter()
+            .map(|(k, _)| self.state.topics.get(*k).is_some_and(|t| t.muted))
+            .collect();
+        rank_hits(&times, &muted, limit)
+            .into_iter()
+            .map(|i| {
+                let (key, message) = found[i];
+                let text = if message.text.is_empty() {
+                    message.transcript.as_deref().unwrap_or_default()
+                } else {
+                    &message.text
+                };
+                Hit {
+                    topic: (key != ROOT).then(|| key.to_owned()),
+                    id: message.id.clone(),
+                    snippet: snippet(text, query),
+                }
+            })
+            .collect()
+    }
+}
+
+/// Markdown links and images as their labels.
+fn link_labels(text: &str) -> String {
+    if !text.contains("](") {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('[') {
+        let image = open > 0 && rest.as_bytes()[open - 1] == b'!';
+        let after = &rest[open + 1..];
+        let link = after.find(']').and_then(|close| {
+            let label = &after[..close];
+            let target = after[close + 1..].strip_prefix('(')?;
+            let end = target.find(|c: char| c == ')' || c.is_whitespace())?;
+            (target.as_bytes()[end] == b')').then(|| (label, close + 1 + 1 + end + 1))
+        });
+        match link {
+            Some((label, used)) => {
+                out.push_str(&rest[..if image { open - 1 } else { open }]);
+                out.push_str(label);
+                rest = &after[used..];
+            }
+            None => {
+                out.push_str(&rest[..=open]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A found message's text around the query, plain, as the chat list
+/// previews it: without link targets, bold, code, or heading marks, on one
+/// line, and from just before the match when it comes later, so the match
+/// shows; at most 140 characters, and "…" when it starts later.
+pub fn snippet(text: &str, query: &str) -> String {
+    let labelled = link_labels(text).replace("**", "").replace('`', "");
+    let lines: Vec<&str> = labelled
+        .lines()
+        .map(|line| line.trim_start_matches('#').trim())
+        .collect();
+    let plain = lines
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let chars: Vec<char> = plain.chars().collect();
+    let prefix = |from: usize| chars[from..].iter().take(140).collect::<String>();
+    let needle = fold::fold(query.trim_matches([' ', '\t']));
+    if needle.is_empty() {
+        return prefix(0);
+    }
+    // Fold char by char, keeping where each folded part came from.
+    let mut folded = String::with_capacity(plain.len());
+    let mut from = Vec::with_capacity(plain.len());
+    for (i, c) in chars.iter().enumerate() {
+        let part = fold::fold(c.encode_utf8(&mut [0; 4]));
+        from.extend(std::iter::repeat_n(i, part.len()));
+        folded.push_str(&part);
+    }
+    let Some(at) = folded.find(&needle).map(|byte| from[byte]) else {
+        return prefix(0);
+    };
+    if at < 40 {
+        prefix(0)
+    } else {
+        format!("…{}", prefix(at - 30))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_muted_chat_with_unread_counts_as_its_own_but_not_in_the_total() {
+        let topic = |id: &str, muted: bool| {
+            json!({"id": id, "title": id, "state": "idle", "master": false, "manager": false,
+                   "read": "0", "created_ms": 1, "muted": muted, "kept": false, "ephemeral": false,
+                   "reload_pending": false})
+        };
+        let message = |id: &str, topic: &str| json!({"id": id, "topic": topic, "from": "agent", "ts": 1, "kind": "text", "text": "Done", "format": "plain"});
+        let mut chat = Chat::new();
+        chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
+            "root_read": "0", "queues": [], "topics": [topic("loud", false), topic("quiet", true)],
+            "messages": [message("1", "loud"), message("2", "quiet"), message("3", "quiet")]}));
+        let mut counts = chat.unread_counts();
+        counts.sort();
+        assert_eq!(counts, vec![("loud".into(), 1), ("quiet".into(), 2)]);
+        assert_eq!(chat.total_unread(), 1);
+    }
+
+    #[test]
+    fn snippets_match_the_fixture() {
+        let cases: Value =
+            serde_json::from_str(include_str!("../../../fixtures/kit/search.json")).unwrap();
+        for case in cases["snippets"].as_array().unwrap() {
+            let said = snippet(
+                case["text"].as_str().unwrap(),
+                case["query"].as_str().unwrap(),
+            );
+            assert_eq!(said, case["snippet"].as_str().unwrap(), "{case}");
+        }
+    }
+
+    #[test]
+    fn the_matcher_finds_what_foundation_finds() {
+        let grid: Value =
+            serde_json::from_str(include_str!("../../../fixtures/kit/search.json")).unwrap();
+        let texts: Vec<&str> = grid["texts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t.as_str().unwrap())
+            .collect();
+        for query in grid["queries"].as_array().unwrap() {
+            let matcher = fold::Matcher::new(query["query"].as_str().unwrap());
+            for (text, found) in texts.iter().zip(query["found"].as_array().unwrap()) {
+                assert_eq!(
+                    matcher.matches(text),
+                    found.as_bool().unwrap(),
+                    "{query} in {text}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn link_labels_keep_the_label() {
+        assert_eq!(
+            link_labels("see [the docs](https://x.y/a) and ![pic](p.png)."),
+            "see the docs and pic."
+        );
+        assert_eq!(link_labels("a [b] (c) [d](e f)"), "a [b] (c) [d](e f)");
+        assert_eq!(link_labels("[a [b](c)"), "a [b");
+    }
+}

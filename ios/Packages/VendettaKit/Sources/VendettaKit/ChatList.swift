@@ -1,9 +1,9 @@
 import Foundation
 
 // The server's chat list (docs/app-protocol.md, Chat list) nested for the
-// lists; hiding, search, a reorder's move, and Mark as Read over it are the
-// shared kit's (`listShown`, `listSearch`, `listMoved`, `listReadCovers`,
-// `listReadAll`).
+// lists; hiding, search, once, a reorder's or pin's move, and Mark as Read
+// over it are the shared kit's (`listView`, `listMoved`, `listPinMoved`,
+// `listReadCovers`, `listReadAll`).
 
 extension KitChatList {
     /// No chats yet: before the first snapshot.

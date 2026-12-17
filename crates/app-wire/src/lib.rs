@@ -1315,12 +1315,12 @@ impl LoginProvider {
         }
     }
 
-    /// How the apps name it: "Claude", "ChatGPT", "Google"; the harness's
+    /// How the apps name it: "Claude", "Codex", "Google"; the harness's
     /// own is named with its harness.
     pub fn label(self) -> &'static str {
         match self {
             Self::Claude => "Claude",
-            Self::Codex => "ChatGPT",
+            Self::Codex => "Codex",
             Self::Google => "Google",
             Self::Native => "Its own login",
         }

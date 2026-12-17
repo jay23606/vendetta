@@ -1,236 +1,1122 @@
-{"note": "Written by web/scripts/chat-menu-fixture.ts; the web and the kit's Rust chat_menu both test against it.", "cases": [
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["open","voice","-","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","restart","stop","delete"]},
-{"options":{"window":true,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["open","voice","-","interrupt","-","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","restart","stop","delete"]},
-{"options":{"window":true,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["open","voice","-","pin","mute","keep","ephemeral","read","-","usage","terminal","voiceMode","rename","picture","managers","-","restart","stop","delete"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["open","voice","-","mute","-","usage","terminal","voiceMode","picture","-","restart","stop"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["open","voice","-","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","delete"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["open","voice","-","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","removeFromManager","-","restart","stop","delete"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["open","voice","-","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","teamChoices","stopManaging","-","restart","stop","delete"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["open","-","pin","mute","keep","ephemeral","-","usage","terminal","rename","picture","managers","-","restart","stop","delete"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["open","voice","-","pin","mute","keep","-","usage","terminal","voiceMode","picture","-","restart","stop","delete"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":null},"actions":["open","voice","-","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","restart","stop","delete"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":null},"actions":["open","-","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","delete"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":null},"actions":["open","-","mute","-","usage"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["interrupt","-","voice","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":true,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["interrupt","-","voice","pin","mute","keep","ephemeral","read","-","usage","terminal","voiceMode","rename","picture","managers","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["interrupt","-","voice","mute","-","usage","terminal","voiceMode","picture","-","restart","stop"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["interrupt","-","voice","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","delete"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["interrupt","-","voice","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","removeFromManager","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["interrupt","-","voice","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","teamChoices","stopManaging","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["interrupt","-","pin","mute","keep","ephemeral","-","usage","terminal","rename","picture","managers","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["interrupt","-","voice","pin","mute","keep","-","usage","terminal","voiceMode","picture","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":null},"actions":["interrupt","-","voice","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":null},"actions":["pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","delete"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":null},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","ephemeral","read","-","usage","terminal","voiceMode","rename","picture","managers","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","mute","read","-","usage","terminal","voiceMode","picture","-","restart","stop"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","ephemeral","read","-","usage","terminal","voiceMode","rename","picture","managers","-","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","ephemeral","read","-","usage","terminal","voiceMode","rename","picture","managers","-","removeFromManager","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","ephemeral","read","-","usage","terminal","voiceMode","rename","picture","managers","-","teamChoices","stopManaging","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["pin","mute","keep","ephemeral","read","-","usage","terminal","rename","picture","managers","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","read","-","usage","terminal","voiceMode","picture","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","ephemeral","read","-","usage","terminal","voiceMode","rename","picture","managers","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":null},"actions":["pin","mute","keep","ephemeral","read","-","usage","terminal","voiceMode","rename","picture","managers","-","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":null},"actions":["mute","read","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","mute","-","usage","terminal","voiceMode","picture","-","restart","stop"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","mute","-","usage","terminal","voiceMode","picture"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","mute","-","usage","terminal","voiceMode","picture","-","restart","stop"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","mute","-","usage","terminal","voiceMode","picture","-","restart","stop"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["mute","-","usage","terminal","picture","-","restart","stop"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","mute","-","usage","terminal","voiceMode","picture","-","restart","stop"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":null},"actions":["voice","mute","-","usage","terminal","voiceMode","picture","-","restart","stop"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":null},"actions":["mute","-","usage","terminal","voiceMode","picture"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":null},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","removeFromManager","-","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","teamChoices","stopManaging","-","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["pin","mute","keep","ephemeral","-","usage","terminal","rename","picture","managers","-","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","-","usage","terminal","voiceMode","picture","-","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":null},"actions":["pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":null},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","removeFromManager","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","removeFromManager","teamChoices","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["pin","mute","keep","ephemeral","-","usage","terminal","rename","picture","managers","-","removeFromManager","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","-","usage","terminal","voiceMode","picture","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","removeFromManager","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":null},"actions":["pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","removeFromManager","-","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":null},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","teamChoices","stopManaging","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["pin","mute","keep","ephemeral","-","usage","terminal","rename","picture","managers","-","teamChoices","stopManaging","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","-","usage","terminal","voiceMode","picture","-","teamChoices","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","teamChoices","stopManaging","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":null},"actions":["pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","teamChoices","stopManaging","-","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":null},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["pin","mute","keep","ephemeral","-","usage","terminal","rename","picture","managers","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["pin","mute","keep","-","usage","terminal","picture","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":null},"actions":["pin","mute","keep","ephemeral","-","usage","terminal","rename","picture","managers","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":null},"actions":["pin","mute","keep","ephemeral","-","usage","terminal","rename","picture","managers","-","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":null},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","-","usage","terminal","voiceMode","picture","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":true,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","-","usage","terminal","voiceMode","picture","-","start","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":true,"unreachable":false,"shared":null},"actions":["pin","mute","keep","-","usage","terminal","voiceMode","picture","-","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":true,"shared":null},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":null},"actions":["voice","pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","restart","stop","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":true,"unreachable":false,"shared":null},"actions":["pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":true,"shared":null},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":null},"actions":["pin","mute","keep","ephemeral","-","usage","terminal","voiceMode","rename","picture","managers","-","delete"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":true,"shared":null},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":null},"actions":["mute","-","usage"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["open","voice","-","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":true,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["open","voice","-","interrupt","-","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":true,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["open","voice","-","mute","read","-","usage","terminal","voiceMode"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["open","voice","-","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["open","voice","-","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["open","voice","-","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["open","voice","-","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["open","-","mute","-","usage","terminal"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["open","voice","-","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"linked"},"actions":["open","voice","-","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"linked"},"actions":["open","-","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"linked"},"actions":["open","-","mute","-","usage"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["interrupt","-","voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":true,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["interrupt","-","voice","mute","read","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["interrupt","-","voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["interrupt","-","voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["interrupt","-","voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["interrupt","-","voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["interrupt","-","mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["interrupt","-","voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"linked"},"actions":["interrupt","-","voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"linked"},"actions":["mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"linked"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","read","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","read","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","read","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","read","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","read","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["mute","read","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","read","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","read","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"linked"},"actions":["mute","read","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"linked"},"actions":["mute","read","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"linked"},"actions":["mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"linked"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"linked"},"actions":["mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"linked"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"linked"},"actions":["mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"linked"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"linked"},"actions":["mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"linked"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"linked"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"linked"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"linked"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":true,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":true,"unreachable":false,"shared":"linked"},"actions":["mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":true,"shared":"linked"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"linked"},"actions":["voice","mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":true,"unreachable":false,"shared":"linked"},"actions":["mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":true,"shared":"linked"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"linked"},"actions":["mute","-","usage","terminal","voiceMode"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":true,"shared":"linked"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"linked"},"actions":["mute","-","usage"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["open","-","mute","-","usage","terminal"]},
-{"options":{"window":true,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["open","-","mute","-","usage","terminal"]},
-{"options":{"window":true,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["open","-","mute","read","-","usage","terminal"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["open","-","mute","-","usage","terminal"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["open","-","mute","-","usage","terminal"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["open","-","mute","-","usage","terminal"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["open","-","mute","-","usage","terminal"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["open","-","mute","-","usage","terminal"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["open","-","mute","-","usage","terminal"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["open","-","mute","-","usage","terminal"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"unreachable"},"actions":["open","-","mute","-","usage","terminal"]},
-{"options":{"window":true,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"unreachable"},"actions":["open","-","mute","-","usage"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":true,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","read","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":true,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"unreachable"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","read","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","read","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","read","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","read","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","read","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","read","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","read","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","read","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"unreachable"},"actions":["mute","read","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":true,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"unreachable"},"actions":["mute","read","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":true,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"unreachable"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":false,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"unreachable"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":true,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"unreachable"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":true,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"unreachable"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":false,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"unreachable"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":true,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":true,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":true,"startable":false,"starting":false,"unreachable":true,"shared":"unreachable"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":true,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":true,"starting":false,"unreachable":true,"shared":"unreachable"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":false,"shared":"unreachable"},"actions":["mute","-","usage","terminal"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":true,"unreachable":true,"shared":"unreachable"},"actions":["mute","-","usage"]},
-{"options":{"window":false,"interrupt":false,"unread":false,"master":false,"live":true,"member":false,"manager":false,"voice":true,"declared":false,"startable":false,"starting":false,"unreachable":true,"shared":"unreachable"},"actions":["mute","-","usage"]}
-]}
+{
+  "note": "A chat's menus: `menu` which (`row`, the default; `bar`, the open chat's; `swipes`, leading then trailing), `chat` what it reads of the chat, `context` what the app knows beyond it, `sections` the actions it lists, `items` some items' fields. crates/kit/src/chat_menu.rs reads it.",
+  "cases": [
+    {
+      "name": "an own agent's chat",
+      "chat": {},
+      "context": {
+        "voice": true,
+        "voiceMode": true
+      },
+      "sections": [
+        [
+          "voiceNote",
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "voiceMode",
+          "rename",
+          "picture",
+          "managers",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "rename": {
+          "title": "Rename…",
+          "destructive": false,
+          "enabled": true
+        },
+        "stop": {
+          "title": "Stop Agent",
+          "destructive": true
+        },
+        "delete": {
+          "title": "Delete Agent…",
+          "destructive": true
+        }
+      }
+    },
+    {
+      "name": "without transcription: no voice note or voice mode",
+      "chat": {},
+      "context": {},
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "managers",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ]
+    },
+    {
+      "name": "on the board: Open Chat and a voice note first, then Interrupt",
+      "chat": {
+        "running": true
+      },
+      "context": {
+        "window": true,
+        "interrupt": true,
+        "voice": true,
+        "unread": true
+      },
+      "sections": [
+        [
+          "open",
+          "voiceNote"
+        ],
+        [
+          "interrupt"
+        ],
+        [
+          "read",
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "managers",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "interrupt": {
+          "enabled": true
+        },
+        "read": {
+          "title": "Mark as Read"
+        }
+      }
+    },
+    {
+      "name": "Interrupt only mid-turn, once until answered",
+      "chat": {},
+      "context": {
+        "interrupt": true
+      },
+      "sections": [
+        [
+          "interrupt"
+        ],
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "managers",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "interrupt": {
+          "enabled": false
+        }
+      }
+    },
+    {
+      "name": "an interrupt on its way",
+      "chat": {
+        "running": true
+      },
+      "context": {
+        "interrupt": true,
+        "pending": [
+          "interrupt",
+          "mute"
+        ]
+      },
+      "sections": [
+        [
+          "interrupt"
+        ],
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "managers",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "interrupt": {
+          "enabled": false
+        },
+        "mute": {
+          "enabled": false
+        },
+        "pin": {
+          "enabled": true
+        }
+      }
+    },
+    {
+      "name": "toggles read what they undo",
+      "chat": {
+        "muted": true,
+        "kept": true,
+        "ephemeral": true
+      },
+      "context": {
+        "pinned": true,
+        "pending": [
+          "pin"
+        ]
+      },
+      "sections": [
+        [
+          "unpin",
+          "unmute",
+          "unkeep",
+          "notEphemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "managers",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "unpin": {
+          "title": "Unpin",
+          "enabled": false
+        },
+        "unmute": {
+          "title": "Unmute"
+        },
+        "unkeep": {
+          "title": "Don’t Keep"
+        },
+        "notEphemeral": {
+          "title": "Not Ephemeral"
+        }
+      }
+    },
+    {
+      "name": "the Master is never pinned, kept, renamed, teamed, or deleted",
+      "chat": {
+        "running": true,
+        "master": true,
+        "manager": true
+      },
+      "context": {
+        "interrupt": true
+      },
+      "sections": [
+        [
+          "interrupt"
+        ],
+        [
+          "mute",
+          "usage",
+          "terminal",
+          "picture",
+          "restart",
+          "stop"
+        ]
+      ]
+    },
+    {
+      "name": "an ended Master",
+      "chat": {
+        "exited": true,
+        "master": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "mute",
+          "usage",
+          "terminal",
+          "picture"
+        ]
+      ]
+    },
+    {
+      "name": "a manager: its team's model and effort, then Stop Managing",
+      "chat": {
+        "manager": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "managers",
+          "teamChoices",
+          "stopManaging",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ]
+    },
+    {
+      "name": "a member leaves its only manager's team",
+      "chat": {
+        "managers": [
+          "lead"
+        ]
+      },
+      "context": {},
+      "titles": {
+        "lead": "A very long manager name that is cut"
+      },
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "removeFromManager",
+          "managers",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "removeFromManager": {
+          "title": "Remove from A very long manager nam…’s Team"
+        }
+      }
+    },
+    {
+      "name": "a member of two, drawn beneath one",
+      "chat": {
+        "managers": [
+          "lead",
+          "other"
+        ]
+      },
+      "context": {
+        "under": "other"
+      },
+      "titles": {
+        "lead": "Lead",
+        "other": "Other"
+      },
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "removeFromManager",
+          "managers",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "removeFromManager": {
+          "title": "Remove from Other’s Team"
+        }
+      }
+    },
+    {
+      "name": "a member of two, listed on its own",
+      "chat": {
+        "managers": [
+          "lead",
+          "other"
+        ]
+      },
+      "context": {},
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "removeFromManager",
+          "managers",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "removeFromManager": {
+          "title": "Remove from Every Team"
+        }
+      }
+    },
+    {
+      "name": "a sub-manager keeps its team when it leaves another's",
+      "chat": {
+        "manager": true,
+        "managers": [
+          "lead"
+        ]
+      },
+      "context": {},
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "removeFromManager",
+          "managers",
+          "teamChoices",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ]
+    },
+    {
+      "name": "a declared agent: named and teamed by its file, paused not stopped",
+      "chat": {
+        "manager": true,
+        "managers": [
+          "lead"
+        ],
+        "declared": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "usage",
+          "terminal",
+          "picture",
+          "teamChoices",
+          "restart",
+          "pause",
+          "delete"
+        ]
+      ],
+      "items": {
+        "pause": {
+          "title": "Pause Agent",
+          "destructive": true
+        }
+      }
+    },
+    {
+      "name": "a paused declared agent starts",
+      "chat": {
+        "exited": true,
+        "declared": true,
+        "startable": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "usage",
+          "terminal",
+          "picture",
+          "start",
+          "delete"
+        ]
+      ]
+    },
+    {
+      "name": "a starting agent is neither stopped, interrupted, nor talked to; it can be deleted",
+      "chat": {
+        "starting": true
+      },
+      "context": {
+        "interrupt": true,
+        "voice": true,
+        "voiceMode": true
+      },
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "managers",
+          "delete"
+        ]
+      ]
+    },
+    {
+      "name": "a failed start retries",
+      "chat": {
+        "exited": true,
+        "starting": true,
+        "retry": true
+      },
+      "context": {
+        "window": true
+      },
+      "sections": [
+        [
+          "open"
+        ],
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "managers",
+          "retry",
+          "delete"
+        ]
+      ],
+      "items": {
+        "retry": {
+          "title": "Retry Start"
+        }
+      }
+    },
+    {
+      "name": "a shared chat keeps reading it, its mute, and what drives it",
+      "chat": {
+        "running": true,
+        "shared": true
+      },
+      "context": {
+        "interrupt": true,
+        "voice": true,
+        "voiceMode": true,
+        "unread": true,
+        "pinned": true
+      },
+      "sections": [
+        [
+          "interrupt"
+        ],
+        [
+          "voiceNote",
+          "read",
+          "mute",
+          "usage",
+          "terminal",
+          "voiceMode"
+        ]
+      ]
+    },
+    {
+      "name": "a shared chat on the board",
+      "chat": {
+        "running": true,
+        "shared": true
+      },
+      "context": {
+        "window": true,
+        "voice": true
+      },
+      "sections": [
+        [
+          "open",
+          "voiceNote"
+        ],
+        [
+          "mute",
+          "usage",
+          "terminal"
+        ]
+      ]
+    },
+    {
+      "name": "while its sharer is out of reach nothing sends",
+      "chat": {
+        "running": true,
+        "shared": false
+      },
+      "context": {
+        "interrupt": true,
+        "voice": true,
+        "voiceMode": true
+      },
+      "sections": [
+        [
+          "mute",
+          "usage",
+          "terminal"
+        ]
+      ]
+    },
+    {
+      "name": "its worker out of reach: opening it, its mute, its read marker",
+      "chat": {
+        "running": true,
+        "muted": true
+      },
+      "context": {
+        "window": true,
+        "interrupt": true,
+        "voice": true,
+        "voiceMode": true,
+        "unread": true,
+        "unreachable": true
+      },
+      "sections": [
+        [
+          "open"
+        ],
+        [
+          "read",
+          "unmute"
+        ]
+      ]
+    },
+    {
+      "name": "a waiting update counts on Restart; a stopping agent restarts once stopped",
+      "chat": {
+        "running": true,
+        "stopping": true,
+        "update": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "managers",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "restart": {
+          "title": "Restart · Update Available",
+          "badge": "1",
+          "enabled": false
+        },
+        "stop": {
+          "badge": null
+        }
+      }
+    },
+    {
+      "name": "bar: an own agent's chat",
+      "menu": "bar",
+      "chat": {
+        "running": true
+      },
+      "context": {
+        "voiceMode": true,
+        "folds": true
+      },
+      "sections": [
+        [
+          "interrupt",
+          "voiceMode",
+          "terminal",
+          "photos",
+          "refresh",
+          "search",
+          "usage",
+          "inBetween"
+        ],
+        [
+          "pin",
+          "mute",
+          "plugins"
+        ],
+        [
+          "keep",
+          "ephemeral",
+          "rename",
+          "managers",
+          "picture",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "stop": {
+          "title": "Stop agent",
+          "destructive": true
+        },
+        "delete": {
+          "title": "Delete agent and chat…"
+        },
+        "inBetween": {
+          "checked": false
+        },
+        "interrupt": {
+          "enabled": true
+        }
+      }
+    },
+    {
+      "name": "bar: while its Stop is on its way, Restart stays, disabled",
+      "menu": "bar",
+      "chat": {
+        "running": true,
+        "stopping": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "interrupt",
+          "terminal",
+          "photos",
+          "refresh",
+          "search",
+          "usage",
+          "inBetween"
+        ],
+        [
+          "pin",
+          "mute",
+          "plugins"
+        ],
+        [
+          "keep",
+          "ephemeral",
+          "rename",
+          "managers",
+          "picture",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "restart": {
+          "enabled": false
+        },
+        "stop": {
+          "enabled": true
+        }
+      }
+    },
+    {
+      "name": "bar: an update leads, interrupt waits for a turn",
+      "menu": "bar",
+      "chat": {
+        "update": true
+      },
+      "context": {
+        "unread": true,
+        "pending": [
+          "keep"
+        ]
+      },
+      "sections": [
+        [
+          "restart"
+        ],
+        [
+          "interrupt",
+          "terminal",
+          "photos",
+          "refresh",
+          "search",
+          "usage",
+          "inBetween"
+        ],
+        [
+          "pin",
+          "mute",
+          "plugins"
+        ],
+        [
+          "keep",
+          "ephemeral",
+          "rename",
+          "managers",
+          "read",
+          "picture",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "restart": {
+          "title": "Restart · Update Available",
+          "badge": "1"
+        },
+        "interrupt": {
+          "enabled": false
+        },
+        "ephemeral": {
+          "enabled": false
+        },
+        "keep": {
+          "enabled": false
+        },
+        "inBetween": {
+          "checked": true
+        }
+      }
+    },
+    {
+      "name": "bar: the root chat",
+      "menu": "bar",
+      "chat": {
+        "master": true
+      },
+      "context": {
+        "root": true
+      },
+      "sections": [
+        [
+          "photos",
+          "refresh",
+          "search",
+          "inBetween",
+          "agents"
+        ]
+      ]
+    },
+    {
+      "name": "bar: a declared manager, paused",
+      "menu": "bar",
+      "chat": {
+        "declared": true,
+        "startable": true,
+        "manager": true,
+        "exited": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "interrupt",
+          "terminal",
+          "photos",
+          "refresh",
+          "search",
+          "usage",
+          "inBetween"
+        ],
+        [
+          "pin",
+          "mute",
+          "plugins"
+        ],
+        [
+          "keep",
+          "teamChoices",
+          "newInTeam",
+          "picture",
+          "start",
+          "delete"
+        ]
+      ]
+    },
+    {
+      "name": "bar: an exited agent keeps a disabled Stop",
+      "menu": "bar",
+      "chat": {
+        "exited": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "interrupt",
+          "terminal",
+          "photos",
+          "refresh",
+          "search",
+          "usage",
+          "inBetween"
+        ],
+        [
+          "pin",
+          "mute",
+          "plugins"
+        ],
+        [
+          "keep",
+          "ephemeral",
+          "rename",
+          "managers",
+          "picture",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "stop": {
+          "enabled": false
+        }
+      }
+    },
+    {
+      "name": "bar: a starting agent keeps Interrupt first and its Stop",
+      "menu": "bar",
+      "chat": {
+        "starting": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "interrupt",
+          "terminal",
+          "photos",
+          "refresh",
+          "search",
+          "usage",
+          "inBetween"
+        ],
+        [
+          "pin",
+          "mute",
+          "plugins"
+        ],
+        [
+          "keep",
+          "ephemeral",
+          "rename",
+          "managers",
+          "picture",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "interrupt": {
+          "enabled": false
+        },
+        "stop": {
+          "enabled": true
+        }
+      }
+    },
+    {
+      "name": "bar: a shared chat",
+      "menu": "bar",
+      "chat": {
+        "shared": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "interrupt",
+          "terminal",
+          "photos",
+          "refresh",
+          "search",
+          "usage",
+          "inBetween"
+        ],
+        [
+          "mute",
+          "plugins"
+        ]
+      ]
+    },
+    {
+      "name": "bar: out of reach",
+      "menu": "bar",
+      "chat": {},
+      "context": {
+        "unreachable": true,
+        "unread": true
+      },
+      "sections": [
+        [
+          "photos",
+          "refresh",
+          "search",
+          "usage",
+          "inBetween"
+        ],
+        [
+          "mute",
+          "read"
+        ]
+      ]
+    },
+    {
+      "name": "swipes: an own agent's row",
+      "menu": "swipes",
+      "chat": {},
+      "context": {
+        "unread": true,
+        "voice": true,
+        "pinned": true
+      },
+      "sections": [
+        [
+          "read"
+        ],
+        [
+          "delete",
+          "stop",
+          "unpin",
+          "voiceNote"
+        ]
+      ],
+      "items": {
+        "read": {
+          "title": "Read"
+        },
+        "delete": {
+          "title": "Delete",
+          "destructive": true
+        },
+        "stop": {
+          "title": "Stop"
+        },
+        "unpin": {
+          "title": "Unpin"
+        },
+        "voiceNote": {
+          "title": "Voice Note"
+        }
+      }
+    },
+    {
+      "name": "swipes: a declared agent pauses",
+      "menu": "swipes",
+      "chat": {
+        "declared": true
+      },
+      "context": {},
+      "sections": [
+        [],
+        [
+          "delete",
+          "pause",
+          "pin"
+        ]
+      ],
+      "items": {
+        "pause": {
+          "title": "Pause"
+        }
+      }
+    },
+    {
+      "name": "swipes: starting",
+      "menu": "swipes",
+      "chat": {
+        "starting": true
+      },
+      "context": {
+        "voice": true
+      },
+      "sections": [
+        [],
+        [
+          "delete",
+          "pin"
+        ]
+      ]
+    },
+    {
+      "name": "swipes: a shared chat keeps its voice note; the Master is never deleted or pinned",
+      "menu": "swipes",
+      "chat": {
+        "shared": true
+      },
+      "context": {
+        "voice": true
+      },
+      "sections": [
+        [],
+        [
+          "voiceNote"
+        ]
+      ]
+    },
+    {
+      "name": "swipes: the Master",
+      "menu": "swipes",
+      "chat": {
+        "master": true
+      },
+      "context": {},
+      "sections": [
+        [],
+        [
+          "stop"
+        ]
+      ]
+    },
+    {
+      "name": "swipes: out of reach keeps Read",
+      "menu": "swipes",
+      "chat": {},
+      "context": {
+        "unreachable": true,
+        "unread": true,
+        "voice": true
+      },
+      "sections": [
+        [
+          "read"
+        ],
+        []
+      ]
+    }
+  ]
+}

@@ -62,7 +62,7 @@ extension AppModel {
         guard let command, !VendettaApp.testing else { return }
         liveActivities.command(
             LiveCommand.content(
-                state: Self.word(command.line), last: command.lastReply(in: state)?.text,
+                state: Self.word(command.line), last: command.reply?.text,
                 began: Int64(command.began.timeIntervalSince1970 * 1000)))
     }
 

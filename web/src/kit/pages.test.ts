@@ -42,7 +42,8 @@ describe("pinned pages", () => {
     expect(pinOf(pins, { id: "b4", fileName: "other.html" })).toBeUndefined();
     expect(pinOf(undefined, { id: "b2", fileName: "2026-10-31-log.html" })).toBeUndefined();
     expect(newestFirst(pins).map((pin) => pin.page)).toEqual(["unnamed", "2026-10-31-log"]);
-    expect(pageName({ fileName: "2026-10-31-log.HTML" })).toBe("2026-10-31-log");
+    expect(pinOf(pins, { id: "b3", fileName: "renamed.html" })?.page).toBe("unnamed");
+    expect(pageName({ fileName: "2026-10-31-log.html" })).toBe("2026-10-31-log");
   });
 
   it("titles a page by its <title>, or else its file name made readable", () => {
@@ -53,12 +54,11 @@ describe("pinned pages", () => {
 });
 
 describe("messages from pages and alerts", () => {
-  it("keeps an owner message's page and an agent's alert, and nothing else", () => {
-    expect(fromWire(wire({ id: "1", from: "owner", text: "3 sets", page: "Training log" })).page).toBe("Training log");
-    expect(fromWire(wire({ id: "2", from: "agent", text: "x", page: "Training log" })).page).toBeUndefined();
-    expect(fromWire(wire({ id: "3", from: "agent", text: "Next set", alert: "alarm" })).alert).toBe("alarm");
-    expect(fromWire(wire({ id: "4", from: "agent", text: "Next set", alert: "siren" as Wire.AlertSound })).alert).toBeUndefined();
-    expect(fromWire(wire({ id: "5", from: "owner", text: "x", alert: "ping" })).alert).toBeUndefined();
+  it("keeps a message's page and alert, as the kit reads them", () => {
+    expect(fromWire(wire({ id: "1", from: "owner", text: "3 sets", page: "Training log" }))!.page).toBe("Training log");
+    expect(fromWire(wire({ id: "3", from: "agent", text: "Next set", alert: "alarm" }))!.alert).toBe("alarm");
+    // An alert sound the kit doesn't know: the message isn't read, as the engine drops it.
+    expect(fromWire(wire({ id: "4", from: "agent", text: "Ring", alert: "klaxon" as Wire.AlertSound }))).toBeUndefined();
   });
 
   it("shows a page's message as sending, from that page, until the server echoes it", () => {
@@ -81,7 +81,7 @@ describe("messages from pages and alerts", () => {
 
   it("sounds an agent's alert only when it is at most a minute old", () => {
     const now = 1_000_000;
-    const alert = fromWire(wire({ id: "9", from: "agent", ts: now - 5_000, text: "Next set", alert: "chime" }));
+    const alert = fromWire(wire({ id: "9", from: "agent", ts: now - 5_000, text: "Next set", alert: "chime" }))!;
     expect(soundFor(alert, now)).toBe("chime");
     expect(soundFor({ ...alert, ts: now - 60_000 }, now)).toBe("chime");
     expect(soundFor({ ...alert, ts: now - 60_001 }, now)).toBeUndefined();
@@ -95,7 +95,7 @@ describe("messages from pages and alerts", () => {
     const fresh = wire({ id: "9", topic: "t1", from: "agent", ts: Date.now(), text: "Next set", alert: "bell" });
     const snapshot = { type: "snapshot", epoch: "e", seq: 1, device: "d", features: { personal_hub: false, narration: false, narration_rewrite: false, voice_max_seconds: 900 }, groups: [], topics: [topic()], messages: [fresh], root_read: "0", queues: [] };
     const [state, snapshotEffects] = chat.apply(chat.emptyState(), snapshot);
-    expect(snapshotEffects).toEqual([{ type: "resynced" }]);
+    expect(snapshotEffects).toEqual([{ type: "connected" }, { type: "resynced" }]);
     const [, historyEffects] = chat.apply(state, { type: "messages", seq: 2, messages: [{ ...fresh, id: "10", history: true }] });
     expect(historyEffects).toEqual([]);
     const [, live] = chat.apply(chat.apply(chat.emptyState(), snapshot)[0], { type: "message", seq: 3, message: { ...fresh, id: "11" } });
@@ -180,6 +180,8 @@ describe("page links", () => {
     expect(pageLinkTarget("file:///home/me/.local/state/vendetta/pages/2026-10-31-log.html")).toEqual({ name: "2026-10-31-log", web: false });
     expect(pageLinkTarget("file:///home/me/notes.txt")).toBeUndefined();
     expect(pageLinkTarget("https://example.com/docs")).toBeUndefined();
+    expect(pageLinkTarget("https://example.com/docs?page=2")).toBeUndefined();
+    expect(pageLinkTarget("https://arch.ts.net:8743/?page=log.html")).toEqual({ name: "log", web: true, origin: "https://arch.ts.net:8743" });
     expect(pageLinkTarget("mailto:me@example.com")).toBeUndefined();
   });
 

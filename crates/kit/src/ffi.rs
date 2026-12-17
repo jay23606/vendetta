@@ -48,6 +48,14 @@ pub fn start_view(start: String, now_ms: i64) -> Option<crate::start::KitStartVi
     Some(crate::start::start_view(&start, now_ms))
 }
 
+/// Every view of the wire `Start`, as JSON, as time passes (`start::start_views`).
+#[uniffi::export]
+pub fn start_views(start: String) -> Vec<crate::start::KitTimedStart> {
+    serde_json::from_str(&start)
+        .map(|start| crate::start::start_views(&start))
+        .unwrap_or_default()
+}
+
 /// One tool-call line's tool and what it was given.
 #[derive(uniffi::Record)]
 pub struct ToolCallParts {
@@ -130,15 +138,6 @@ pub fn switcher_rank(choices: Vec<SwitcherChoice>, query: String, limit: u32) ->
 #[uniffi::export]
 pub fn unmuted_first(muted: Vec<bool>) -> Vec<u32> {
     crate::switcher::unmuted_first(&muted)
-        .into_iter()
-        .map(|i| i as u32)
-        .collect()
-}
-
-/// Found messages' order: unmuted chats' first, each newest first, at most `limit`.
-#[uniffi::export]
-pub fn rank_hits(times: Vec<i64>, muted: Vec<bool>, limit: u32) -> Vec<u32> {
-    crate::switcher::rank_hits(&times, &muted, limit as usize)
         .into_iter()
         .map(|i| i as u32)
         .collect()

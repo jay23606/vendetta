@@ -1,0 +1,236 @@
+//! What the toast says after an action on an agent (`agents` requests):
+//! done, refused, or unknown, in both apps' words. The app sends the request,
+//! names the agent, and draws the toast in the tone given. Cases:
+//! `fixtures/kit/agent_toasts.json`.
+
+use serde::{Deserialize, Serialize};
+
+/// How a request went, as the app's request tracking says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Done,
+    Failed,
+    Uncertain,
+    /// Done, but its answer could not be read.
+    Unread,
+}
+
+/// What a toast is about, beyond how it went.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct ToastSubject {
+    /// The agent's (or manager's, or entry's) name as the app shows it.
+    #[serde(default)]
+    pub name: String,
+    /// How many agents it was about (assign), or managers set (managers).
+    #[serde(default)]
+    pub count: u32,
+    /// Muted, kept, made ephemeral; for release, that a manager was named.
+    #[serde(default)]
+    pub on: bool,
+    /// More words: an ephemeral chat's idle time, a team's summary, a
+    /// set-choice summary, where a kept chat shows, a release's dismissals.
+    #[serde(default)]
+    pub detail: String,
+    /// The server did not tell a manager: its reason.
+    #[serde(default)]
+    pub unnotified: Option<String>,
+}
+
+/// A toast's words and tone: `done`, `warning`, or `error`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct AgentToast {
+    pub text: String,
+    pub tone: String,
+}
+
+fn toast(text: impl Into<String>, tone: &str) -> Option<AgentToast> {
+    Some(AgentToast {
+        text: text.into(),
+        tone: tone.into(),
+    })
+}
+
+/// The codes a refusal begins with: a start's placement and place codes,
+/// given before anything starts, and a busy agent's.
+const REFUSAL_CODES: [&str; 10] = [
+    "harness_denied",
+    "login_denied",
+    "login_unavailable",
+    "login_sandbox",
+    "project_unknown",
+    "project_no_checkout",
+    "project_unreachable",
+    "place_unknown",
+    "worker_unreachable",
+    "busy",
+];
+
+/// A refusal's words without its leading code, as in "busy: It is in a turn";
+/// any other message as it came, so "codex: no such model" keeps its harness.
+pub fn refusal_words(message: &str) -> String {
+    if let Some((code, rest)) = message.split_once(": ")
+        && REFUSAL_CODES.contains(&code)
+        && !rest.trim().is_empty()
+    {
+        return rest.trim().to_owned();
+    }
+    message.to_owned()
+}
+
+/// How long an ephemeral chat may stay idle, in words: "30 min", "2 h", "1 d".
+pub fn idle_words(ms: i64) -> String {
+    let minutes = ((ms + 30_000) / 60_000).max(1);
+    if minutes % (24 * 60) == 0 {
+        format!("{} d", minutes / (24 * 60))
+    } else if minutes % 60 == 0 {
+        format!("{} h", minutes / 60)
+    } else {
+        format!("{minutes} min")
+    }
+}
+
+/// What an unknown outcome adds after its message, by action.
+fn uncertain_note(action: &str, subject: &ToastSubject) -> Option<String> {
+    Some(match action {
+        "create" => "It may have started; check the project before trying again.".into(),
+        "project_set" | "set_team_choice" | "set_choice" => "It may have changed.".into(),
+        "mute" | "ephemeral" => "It may have changed; the chat shows which.".into(),
+        "keep" => format!("It may have changed; {} shows which.", subject.detail),
+        "resume" => "It may have resumed; check before trying again.".into(),
+        "delete" => "It may have been deleted; check before trying again.".into(),
+        _ => return None,
+    })
+}
+
+/// What the done toast says, by action; none when the app shows nothing.
+fn done(action: &str, s: &ToastSubject) -> Option<AgentToast> {
+    let name = &s.name;
+    match action {
+        "restart" => toast(format!("Restarted {name}"), "done"),
+        "mute" => toast(
+            format!("{} {name}", if s.on { "Muted" } else { "Unmuted" }),
+            "done",
+        ),
+        "keep" if s.on => toast(format!("Keeping {name}"), "done"),
+        "keep" => toast(format!("No longer keeping {name}"), "done"),
+        "ephemeral" if s.on => toast(format!("{name} deletes after {} idle", s.detail), "done"),
+        "ephemeral" => toast(format!("{name} is no longer ephemeral"), "done"),
+        "resume" => toast(format!("Resuming {name}"), "done"),
+        "set_choice" => toast(s.detail.clone(), "done"),
+        "set_team_choice" => toast(format!("{name} agents run on {}", s.detail), "done"),
+        "assign" => match &s.unnotified {
+            Some(reason) => toast(
+                format!("Added to {name}'s team, but {name} was not told: {reason}"),
+                "warning",
+            ),
+            None if s.count == 1 => toast(format!("Added to {name}'s team"), "done"),
+            None => toast(format!("Added {} agents to {name}'s team", s.count), "done"),
+        },
+        "release" => match &s.unnotified {
+            Some(reason) => toast(
+                format!("Done, but a manager was not told: {reason}"),
+                "warning",
+            ),
+            None if s.on => toast(format!("Removed from {name}'s team"), "done"),
+            None if !s.detail.is_empty() => toast("Stopped managing", "done"),
+            None => toast("Removed from every team", "done"),
+        },
+        "managers" => match &s.unnotified {
+            Some(reason) => toast(
+                format!("Managers changed, but a manager was not told: {reason}"),
+                "warning",
+            ),
+            None if s.count == 0 => toast("No managers", "done"),
+            None if s.count == 1 => toast(format!("Managed by {name}"), "done"),
+            None => toast(format!("{} managers", s.count), "done"),
+        },
+        _ => None,
+    }
+}
+
+/// The toast after `action` (an `agents` action) went as `outcome`, with the
+/// server's `message` for a refusal or an unknown outcome; none when the app
+/// shows none.
+pub fn agent_toast(
+    action: &str,
+    outcome: Outcome,
+    message: &str,
+    subject: &ToastSubject,
+) -> Option<AgentToast> {
+    match outcome {
+        Outcome::Done => done(action, subject),
+        Outcome::Unread => toast(
+            match action {
+                "set_choice" => "Vendetta's answer could not be read; the model may have changed.",
+                "set_team_choice" => {
+                    "Vendetta's answer could not be read; the choices may have changed."
+                }
+                _ => "Vendetta's answer could not be read.",
+            },
+            "error",
+        ),
+        // A start's and a restart's refusal codes are the server's, not the owner's.
+        Outcome::Failed if matches!(action, "create" | "restart") => {
+            toast(refusal_words(message), "error")
+        }
+        Outcome::Uncertain if action == "restart" => toast(refusal_words(message), "error"),
+        Outcome::Failed => toast(message, "error"),
+        Outcome::Uncertain => match uncertain_note(action, subject) {
+            Some(note) => toast(format!("{message} {note}"), "error"),
+            None => toast(message, "error"),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Deserialize)]
+    struct Case {
+        action: String,
+        outcome: Outcome,
+        #[serde(default)]
+        message: String,
+        #[serde(default)]
+        subject: ToastSubject,
+        toast: Option<(String, String)>,
+    }
+
+    #[derive(Deserialize)]
+    struct Fixture {
+        toasts: Vec<Case>,
+        refusals: Vec<[String; 2]>,
+        idle: Vec<(i64, String)>,
+    }
+
+    fn fixture() -> Fixture {
+        serde_json::from_str(include_str!("../../../fixtures/kit/agent_toasts.json")).unwrap()
+    }
+
+    #[test]
+    fn toasts_say_what_the_fixture_says() {
+        for case in fixture().toasts {
+            let got = agent_toast(&case.action, case.outcome, &case.message, &case.subject)
+                .map(|t| (t.text, t.tone));
+            assert_eq!(got, case.toast, "{} {:?}", case.action, case.outcome);
+        }
+    }
+
+    #[test]
+    fn refusal_codes_are_stripped() {
+        for [message, words] in fixture().refusals {
+            assert_eq!(refusal_words(&message), words);
+        }
+    }
+
+    #[test]
+    fn idle_times_read_in_their_largest_whole_unit() {
+        for (ms, words) in fixture().idle {
+            assert_eq!(idle_words(ms), words, "{ms}");
+        }
+    }
+}

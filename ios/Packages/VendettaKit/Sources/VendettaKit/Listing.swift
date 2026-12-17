@@ -12,8 +12,8 @@ public struct Listing: Equatable, Sendable {
     public var chatGroups: Set<String> { Set(topics.values.compactMap(\.group)) }
     /// Each chat's newest message time, or when it was created.
     private(set) var activity: [String: Int64] = [:]
-    /// The exited agents' chats with unread messages the badge counts: listed
-    /// with exited agents hidden until they are read, so a finished task's
+    /// The exited agents' chats with unread messages: the kit's view lists
+    /// one with exited agents hidden until it is read, so a finished task's
     /// reply waits there.
     public private(set) var unreadExited: Set<String> = []
     public private(set) var personalHub = false
@@ -26,6 +26,12 @@ public struct Listing: Equatable, Sendable {
     public private(set) var list = KitChatList.empty
     /// The owner's pinned agents and projects.
     public private(set) var pins = Pins()
+    /// The words of each member tag its chats can show, beneath no manager
+    /// or one of theirs: asked of the kit as the listing is made.
+    public private(set) var tags: [TeamTag: TeamTag.Words] = [:]
+    /// How each shared chat's header words its sharing, by chat: asked of the
+    /// kit as the listing is made, for chats shared with someone or by them.
+    public private(set) var sharing: [String: SharingWords] = [:]
     /// The trees this listing made: a listing never changes, and one redraw
     /// of the home screen asks for the same tree several times.
     private let trees = Trees()
@@ -50,13 +56,33 @@ public struct Listing: Equatable, Sendable {
         topics = state.topics.mapValues(Self.listed)
         groups = state.groups
         activity = state.topics.mapValues(state.activity)
-        unreadExited = Set(
-            state.topics.values.filter { $0.state == .exited && !$0.muted && state.unread($0.id) > 0 }.map(\.id))
+        // Asked of the exited chats alone: a listing is made for every topic event. A muted one
+        // stays hidden whatever it holds (the kit's `list_view`), so it is not asked about.
+        unreadExited = Set(state.topics.values.filter { $0.state == .exited && !$0.muted && state.unread($0.id) > 0 }.map(\.id))
         personalHub = state.personalHub
         transcription = state.transcription
         admin = state.admin
         list = held ?? state.list
         pins = state.pins
+        tags = Self.tagWords(topics)
+        for topic in topics.values where topic.shared != nil || !topic.shares.isEmpty {
+            sharing[topic.id] = SharingWords.of(topic)
+        }
+    }
+
+    static func tagWords(_ topics: [String: Topic]) -> [TeamTag: TeamTag.Words] {
+        var words: [TeamTag: TeamTag.Words] = [:]
+        for topic in topics.values where !topic.master && !topic.managers.isEmpty {
+            for under in [nil] + topic.managers.map(Optional.some) {
+                if let tag = TeamTag.of(topic, in: topics, under: under), words[tag] == nil { words[tag] = tag.words }
+            }
+        }
+        return words
+    }
+
+    /// A member tag's words, as the listing worked them out.
+    public func words(_ tag: TeamTag) -> TeamTag.Words {
+        tags[tag] ?? tag.words
     }
 
     /// A chat as the lists hold it: without what a working agent changes all the time.
@@ -78,11 +104,15 @@ public struct Listing: Equatable, Sendable {
     }
 
     /// The chats by project, in the server's order, as `ChatState.tree` has them.
-    public func tree(filter: String = "", exited: Bool = true, starting: Set<String> = [], project: String? = nil) -> Tree {
-        trees.tree(for: Trees.Key(filter: filter, exited: exited, starting: starting, project: project)) {
+    public func tree(
+        filter: String = "", exited: Bool = true, starting: Set<String> = [], project: String? = nil, once: Bool = false,
+        dropEmpty: Bool = false
+    ) -> Tree {
+        let key = Trees.Key(filter: filter, exited: exited, starting: starting, project: project, once: once, dropEmpty: dropEmpty)
+        return trees.tree(for: key) {
             Tree(
-                list: list, topics: topics, groups: groups, unread: { unreadExited.contains($0.id) }, filter: filter,
-                exited: exited, starting: starting, project: project)
+                list: list, topics: topics, groups: groups, unread: Dictionary(uniqueKeysWithValues: unreadExited.map { ($0, 1) }), filter: filter, exited: exited,
+                starting: starting, project: project, once: once, dropEmpty: dropEmpty)
         }
     }
 
@@ -123,6 +153,8 @@ private final class Trees: @unchecked Sendable {
         var exited: Bool
         var starting: Set<String>
         var project: String?
+        var once: Bool
+        var dropEmpty: Bool
     }
 
     private let lock = NSLock()
@@ -181,16 +213,6 @@ public struct FoldedTeams: Equatable, Sendable {
     }
 }
 
-/// What a folded team keeps out of the list: how many members, and whether
-/// any of them needs the owner, so nothing urgent disappears with them.
-public struct HiddenTeam: Equatable, Sendable {
-    public var count: Int
-    /// Hidden members with a question or an approval waiting.
-    public var waiting: Int
-    /// The most urgent of their states: an approval before a question.
-    public var attention: AgentState?
-}
-
 /// One chat as a list draws it: how deep beneath a top-level chat it is,
 /// and its row, whose team control folds what is beneath it.
 public struct TeamLine: Equatable, Sendable, Identifiable {
@@ -215,13 +237,37 @@ extension TreeRow {
         return [TeamLine(row: self, depth: depth, ancestors: ancestors)]
             + (open ? team.flatMap { $0.lines(folded: folded, searching: searching, depth: depth + 1, ancestors: ancestors + [id]) } : [])
     }
+}
 
-    /// What folding keeps out of the list, or nil when it hides nothing:
-    /// everyone beneath, at any depth.
-    public func hidden(folded: Bool, searching: Bool) -> HiddenTeam? {
-        guard folded, !searching, !team.isEmpty else { return nil }
-        let waiting = members.map(\.state).filter(\.needsAttention)
-        return HiddenTeam(
-            count: members.count, waiting: waiting.count, attention: waiting.min { ChatState.priority($0) < ChatState.priority($1) })
+/// A shared chat's sharing, as its header words it.
+public struct SharingWords: Equatable, Sendable {
+    /// "Shared with Ana and Ben", for a chat the owner shares.
+    public var with: String?
+    /// Why the person who shared it can't be reached now, for one shared with the owner.
+    public var note: String?
+    /// What VoiceOver reads of who shared it.
+    public var spoken: String?
+
+    /// A chat's sharing words, asked of the kit once for each sharer and
+    /// state and each list of names: a listing is made for every topic event.
+    static func of(_ topic: Topic) -> SharingWords {
+        let key = Key(by: topic.shared?.by, linked: topic.shared?.state == .linked, names: topic.shares.map(\.name))
+        if let words = lock.withLock({ said[key] }) { return words }
+        let words = SharingWords(
+            with: sharedWith(topic.shares), note: topic.shared?.stateNote, spoken: topic.shared?.accessibilityLabel)
+        lock.withLock {
+            // Sharing comes and goes: start over well before it grows.
+            if said.count > 2_000 { said.removeAll() }
+            said[key] = words
+        }
+        return words
     }
+
+    private struct Key: Hashable {
+        var by: String?
+        var linked: Bool
+        var names: [String]
+    }
+    nonisolated(unsafe) private static var said: [Key: SharingWords] = [:]
+    private static let lock = NSLock()
 }

@@ -26,19 +26,11 @@ public enum AgentState: String, Codable, Sendable, CaseIterable {
         self = AgentState(rawValue: wire.rawValue) ?? .unknown
     }
 
-    public var label: String {
-        switch self {
-        case .running: return "Running"
-        case .idle: return "Ready"
-        case .question: return "Question waiting"
-        case .approval: return "Approval required"
-        case .starting: return "Starting…"
-        case .teamWorking: return "Team working"
-        case .limited: return "Usage limit"
-        case .unknown: return "Unknown"
-        case .exited: return "Exited"
-        }
-    }
+    /// What it reads as, in the kit's words: "Ready", "Question waiting".
+    public var label: String { Self.labels[self] ?? rawValue }
+
+    private static let labels: [AgentState: String] = Dictionary(
+        uniqueKeysWithValues: allCases.map { ($0, agentStateLabel(state: $0.rawValue)) })
 }
 
 public struct ProjectGroup: Codable, Equatable, Sendable, Identifiable {
@@ -134,11 +126,33 @@ public struct ToolCall: Equatable, Hashable, Sendable {
     }
 }
 
+/// What a working line shows of a chat's calls: one, and how many others are in flight.
+public struct CurrentTool: Equatable, Sendable {
+    public var call: ToolCall
+    public var others: Int
+
+    public init(call: ToolCall, others: Int) {
+        self.call = call
+        self.others = others
+    }
+}
+
+extension ToolCall {
+    /// As the kit takes it.
+    var kit: KitTool { KitTool(name: name, detail: detail, done: done) }
+
+    init(kit: KitTool) { self.init(name: kit.name, detail: kit.detail, done: kit.done) }
+}
+
 /// A subagent working for a chat's agent, as its harness lists it: live
 /// state, never saved.
 public struct Subagent: Equatable, Hashable, Sendable, Identifiable {
-    public enum Status: String, Sendable {
+    public enum Status: String, CaseIterable, Sendable {
         case pending, running, waiting
+
+        /// As the strip and the sheet word it, the kit's words, asked once for each.
+        public var label: String { Self.labels[self] ?? rawValue }
+        private static let labels = Dictionary(uniqueKeysWithValues: allCases.map { ($0, wordsSubagentStatus(status: $0.rawValue)) })
     }
     public var id: String
     /// Its task, as the call that started it described it.
@@ -153,7 +167,10 @@ public struct Subagent: Equatable, Hashable, Sendable, Identifiable {
     /// What its harness says it is doing, when that differs from its task.
     public var activity: String?
     /// Its calls in flight, oldest first, or with none open its newest, done.
-    public var tools: [ToolCall]
+    public var tools: [ToolCall] { didSet { currentTool = Self.current(tools) } }
+    /// What it is doing, as the kit decides it as its calls change: its
+    /// newest call in flight, else its newest, done.
+    public private(set) var currentTool: ToolCall?
 
     public init(
         id: String, description: String, status: Status = .running, kind: String? = nil, name: String? = nil,
@@ -168,6 +185,11 @@ public struct Subagent: Equatable, Hashable, Sendable, Identifiable {
         self.startedMs = startedMs
         self.activity = activity
         self.tools = tools
+        currentTool = Self.current(tools)
+    }
+
+    private static func current(_ tools: [ToolCall]) -> ToolCall? {
+        tools.isEmpty ? nil : subagentTool(tools: tools.map(\.kit)).map(ToolCall.init(kit:))
     }
 
     public init(wire: WireSubagent) {
@@ -181,11 +203,6 @@ public struct Subagent: Equatable, Hashable, Sendable, Identifiable {
             id: wire.id, description: wire.description, status: status, kind: wire.kind, name: wire.name,
             model: wire.model, startedMs: wire.started_ms, activity: wire.activity,
             tools: (wire.tools ?? []).map(ToolCall.init(wire:)))
-    }
-
-    /// Its newest call in flight, else its newest, done.
-    public var currentTool: ToolCall? {
-        tools.last { !$0.done } ?? tools.last
     }
 
     /// When it started, if its harness said.
@@ -220,7 +237,7 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     /// The agent's name, without status symbols, icons, or the project.
     public var title: String
-    public var state: AgentState
+    public var state: AgentState { didSet { currentTool = Self.current(state, tools) } }
     public var group: String?
     public var master: Bool
     /// The agent manages a team: the chats whose `managers` name it.
@@ -234,7 +251,11 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
     /// The tool calls the running agent has started and not yet finished,
     /// oldest first, or with none open the turn's newest, done: live state,
     /// never saved.
-    public var tools: [ToolCall] = []
+    public var tools: [ToolCall] = [] { didSet { currentTool = Self.current(state, tools) } }
+    /// What the working line shows while the agent runs, as the kit decides
+    /// it as `state` and `tools` change: the newest call in flight and how
+    /// many others are; with none open the turn's newest, done, alone.
+    public private(set) var currentTool: CurrentTool?
     /// The agent's subagents its harness lists as working, oldest started
     /// first, whatever the chat's state: live state, never saved.
     public var subagents: [Subagent] = []
@@ -306,6 +327,9 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
     public var fleetKey: String?
     /// Its harness provider ID (`claude`, `codex`, `omp`, …).
     public var provider: String?
+    /// What its menus read of it, as the kit reads the engine's chat
+    /// (`chat_menu::Chat::of`); nothing for a chat the engine does not hold.
+    public internal(set) var menu: KitMenuChat = .unknown
 
     enum CodingKeys: String, CodingKey {
         case id, title, state, group, master, manager, managers, read, createdMs, picture, pins, muted, kept, ephemeral, deletesMs
@@ -356,6 +380,14 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
         self.conversation = conversation
         self.fleetKey = fleetKey
         self.provider = provider
+        currentTool = Self.current(state, tools)
+    }
+
+    private static func current(_ state: AgentState, _ tools: [ToolCall]) -> CurrentTool? {
+        // With no calls there is none to pick: not asked, as a listing empties every chat's.
+        if tools.isEmpty { return nil }
+        return topicTool(state: state.rawValue, tools: tools.map(\.kit))
+            .map { CurrentTool(call: ToolCall(kit: $0.call), others: Int($0.others)) }
     }
 
     public init(wire: WireTopic) {
@@ -395,14 +427,6 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
             declared: try? values.decodeIfPresent(WireDeclared.self, forKey: .declared),
             shared: try? values.decodeIfPresent(WireSharedFrom.self, forKey: .shared),
             shares: (try? values.decodeIfPresent([WireShareTo].self, forKey: .shares)) ?? [])
-    }
-
-    /// The newest call in flight while the agent runs, and how many others are;
-    /// with none open, the turn's newest, done, alone.
-    public var currentTool: (call: ToolCall, others: Int)? {
-        let open = tools.filter { !$0.done }
-        guard state == .running, let call = open.last ?? tools.last else { return nil }
-        return (call, max(0, open.count - 1))
     }
 
     /// The pin of the page a blob holds: the same blob, or a later version of
@@ -668,7 +692,16 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     public var approval: WireApproval?
     /// A request for a secret, on the message holding its buttons: who asks,
     /// for what, the choices, and how it ended.
-    public var secret: WireSecretCard?
+    public var secret: WireSecretCard? {
+        didSet { if secretWords.card != secret { secretWords = SecretWordsKept(secret) } }
+    }
+    /// What its card says, asked of the kit as the card changes: views read this.
+    public private(set) var secretWords = SecretWordsKept(nil)
+
+    /// Asks the kit for its card's words again, as the harnesses they name change.
+    public mutating func rewordSecret() {
+        if secret != nil { secretWords = SecretWordsKept(secret) }
+    }
     /// Web links in the text.
     public var links: [String]?
     /// Content keys: a history message sharing one with a live message is the same message.
@@ -695,6 +728,8 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     public var marks: [Mark]?
     /// The media those marks are on, in first-mark order; not in the gallery.
     public var marked: [Blob]?
+    /// The pictures those marks show, worked out once the message is read (`planMarks`).
+    public var markPictures: [MarkPicture]?
     /// The owner's voice on a marked send: a note per spoken mark, and the spoken reply.
     public var spoken: [Spoken]?
     /// The owner's marks on lines of plugin pages, such as a diff, each with
@@ -729,6 +764,9 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     /// Whether it may have prose to read aloud, for views that ask on every
     /// redraw; `ChatState.spokenText` derives it.
     public var mayBeSpoken = false
+    /// A text message without text, media, or buttons; a timer or an alert
+    /// shows without text.
+    public var isBlank = false
     public var isHistory: Bool { history == true }
 
     /// The sound an agent's alert makes when it arrives live at `now`: within
@@ -785,154 +823,21 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
         self.transcript = transcript
     }
 
-    public init(wire: WireMessage) {
-        let history = wire.history == true
-        var delivery: Delivery?
-        switch wire.outcome {
-        case .accepted: delivery = .accepted
-        case .rejected: delivery = .rejected
-        case nil: delivery = wire.from == .owner && !history && wire.note == nil ? .queued : nil
-        }
-        self.init(
-            id: wire.id, topic: wire.topic, from: Sender(rawValue: wire.from.rawValue) ?? .agent, ts: wire.ts,
-            kind: MessageKind(rawValue: wire.kind.rawValue) ?? .text, text: wire.text,
-            format: MessageFormat(rawValue: wire.format.rawValue) ?? .plain,
-            bold: (wire.bold ?? []).map { $0.map(Int.init) },
-            buttons: (wire.buttons ?? []).map { $0.map { Choice(text: $0.text, data: $0.data, role: $0.role) } }
-                .filter { !$0.isEmpty },
-            replyPrompt: wire.reply_prompt ?? false, replyTo: wire.reply_to,
-            blobs: (wire.blobs ?? []).map(Blob.init(wire:)), clientId: wire.client_id, edited: wire.edited,
-            delivery: delivery, history: history ? true : nil, transcript: wire.transcript)
-        responses = wire.responses
-        thinking = wire.thinking?.map(Int.init)
-        question = wire.question
-        answered = wire.answered
-        approval = wire.approval
-        secret = wire.secret
-        links = wire.links
-        same = wire.same
-        alert = wire.alert.map(AlertSound.init)
-        page = wire.page
-        timer = wire.timer.map(AgentTimer.init(wire:))
-        marks = wire.marks.flatMap { $0.isEmpty ? nil : $0.map(Mark.init(wire:)) }
-        marked = wire.marked.flatMap { $0.isEmpty ? nil : $0.map(Blob.init(wire:)) }
-        spoken = wire.spoken.flatMap { $0.isEmpty ? nil : $0.map(Spoken.init(wire:)) }
-        pageMarks = wire.page_marks.flatMap { $0.isEmpty ? nil : $0 }
-        note = wire.note
-        anchor = wire.anchor
-        refs = wire.refs
-        rev = wire.rev
-        interrupted = wire.interrupted == true ? true : nil
-        quiet = wire.quiet == true ? true : nil
-        receipt = wire.receipt
-        cancellable = wire.cancellable == true && wire.receipt == .waiting ? true : nil
-        reason = delivery == .rejected ? wire.reason : nil
-        if wire.from == .owner, let sender = wire.origin {
-            // A prompt someone else sent is not the owner's to track.
-            origin = WireOrigin(
-                kind: sender.kind, name: sender.name.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 },
-                topic: sender.topic.flatMap { $0.isEmpty ? nil : $0 }, via: sender.via)
-            self.delivery = nil
-            receipt = nil
-            cancellable = nil
-        } else if wire.from != .owner, alert != nil || timer != nil, let sender = wire.origin,
-            sender.kind == .process || sender.kind == .plugin
-        {
-            // A root-chat alert or timer names what sounded it; no chat to open.
-            origin = WireOrigin(
-                kind: sender.kind, name: sender.name.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 },
-                topic: nil, via: nil)
-        }
-        // As the kit's engine reads it: the references block off, each name a
-        // link; Vendetta's prompts as Markdown, a team update in its shown form.
-        if wire.from == .owner, let shown = MentionLink.shown(text) {
-            text = shown.text
-            mentions = shown.mentions.isEmpty ? nil : shown.mentions
-        }
-        if origin?.kind == .worker {
-            format = .markdown
-            if let shown = teamShown(text: text) { text = shown }
-        }
-    }
-
-    /// A message frame's payload, when it is one.
+    /// A message frame's payload, as the kit's engine reads it, when it is one.
     public init?(json: JSON) {
-        if let wire = try? json.decode(WireMessage.self) {
-            self.init(wire: wire)
-            return
-        }
-        // An origin of a kind this app does not know yet leaves the rest of the
-        // message, shown as the owner's.
-        guard case .object(var fields) = json, fields["origin"] != nil else { return nil }
-        fields["origin"] = nil
-        guard let wire = try? JSON.object(fields).decode(WireMessage.self) else { return nil }
-        self.init(wire: wire)
+        guard let packed = messageFromJson(json: json.serialized()), let message = Pack.messages(packed).first
+        else { return nil }
+        self = message
     }
 
     public var numericId: UInt64 { UInt64(id) ?? 0 }
 
     public var date: Date { Date(timeIntervalSince1970: TimeInterval(ts) / 1000) }
 
-    /// A one-line preview for lists and notifications.
-    public var preview: String {
-        switch kind {
-        case .image: return text.isEmpty ? "Photo" : "Photo · \(text)"
-        case .video: return text.isEmpty ? "Video" : "Video · \(text)"
-        case .album: return text.isEmpty ? "\(blobs.count) attachments" : text
-        case .speech: return "Spoken reply"
-        case .audio: return blobs.first?.fileName ?? "Audio"
-        case .voice: return transcript.map { "🎤 \($0)" } ?? "Voice message"
-        case .document: return blobs.first?.fileName ?? "Document"
-        case .text:
-            // A turn's newest reply, never its thinking; one that has only
-            // thought so far says so.
-            if isThinking == true { return "Thinking…" }
-            if text.isEmpty, let reply = spoken?.first(where: { $0.mark == nil }) {
-                return reply.transcript.map { "🎤 \($0)" } ?? "Voice message"
-            }
-            let marked = (marks?.count ?? 0) + (pageMarks?.count ?? 0)
-            if marked > 0, text.isEmpty { return marked == 1 ? "1 mark" : "\(marked) marks" }
-            if alert != nil { return "🔔 \(text)" }
-            if timer != nil { return "⏱ \(text)" }
-            // A question card, what it asks, never its menu's text.
-            if let question {
-                if question.review { return "Review answers" }
-                let line = question.prompt.split(whereSeparator: \.isNewline).first.map(String.init) ?? "Question"
-                return Self.linkLabels(line).replacingOccurrences(of: "**", with: "")
-                    .replacingOccurrences(of: "`", with: "")
-                    .trimmingCharacters(in: .whitespaces)
-            }
-            // Nor its tool calls: a turn that has only called tools previews nothing.
-            let shown = responses.map { all in
-                let said = spoken(all)
-                if said.isEmpty { return "Thinking…" }
-                return said.reversed().map(ToolCalls.without).first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
-            } ?? (format == .progress ? ToolCalls.without(text) : text)
-            let line = shown.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-            return Self.linkLabels(line).replacingOccurrences(of: "**", with: "")
-                .replacingOccurrences(of: "`", with: "")
-                .trimmingCharacters(in: .whitespaces)
-        }
-    }
-
     /// Markdown links as their labels, as a one-line preview shows them.
     static func linkLabels(_ text: String) -> String {
         guard text.contains("](") else { return text }
         return text.replacing(#/!?\[([^\]]*)\]\([^)\s]*\)/#) { String($0.output.1) }
-    }
-
-    /// Whether text is all whitespace and newlines, as trimming them would
-    /// leave nothing, checked up to its first other character, not copied.
-    static func isSpace(_ text: String) -> Bool {
-        text.unicodeScalars.allSatisfy(CharacterSet.whitespacesAndNewlines.contains)
-    }
-
-    /// A text message without text, media, or buttons; a timer or an alert
-    /// shows without text.
-    public var isBlank: Bool {
-        kind == .text && Self.isSpace(text) && blobs.isEmpty
-            && buttons.isEmpty && (responses ?? []).isEmpty && timer == nil
-            && alert == nil && (marks ?? []).isEmpty && (spoken ?? []).isEmpty && (pageMarks ?? []).isEmpty
     }
 }
 
@@ -947,4 +852,12 @@ extension WireOrigin {
 
     /// The label as one line, for VoiceOver and quotes.
     public var title: String { originTitle(kind: kind.rawValue, name: name) }
+}
+
+extension Message {
+    /// Works out the pictures its marks show, once, as it is read: views
+    /// draw them without asking the kit.
+    mutating func planMarks() {
+        markPictures = marks.map { MarkDraft.pictures($0, audio: (marked ?? []).filter(\.isAudioFile).map(\.id)) }
+    }
 }

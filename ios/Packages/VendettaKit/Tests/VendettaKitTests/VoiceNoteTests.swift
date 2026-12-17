@@ -28,6 +28,11 @@ final class VoiceNoteTests: XCTestCase {
         let old = [(id: "fresh", saved: now.addingTimeInterval(-3600)), (id: "stale", saved: now.addingTimeInterval(-8 * 24 * 3600))]
         XCTAssertEqual(KeptVoice.expired(old, now: now), ["stale"])
         XCTAssertEqual(KeptVoice.expired([], now: now), [])
+        // Saved in the same millisecond: the first saved goes first, whatever order they are listed in.
+        let same = (0..<21).map { (id: "s\($0)", saved: now.addingTimeInterval(Double($0) * 0.0001)) }
+        XCTAssertEqual(KeptVoice.expired(same.reversed(), now: now.addingTimeInterval(1)), ["s0"])
+        let tied = (0..<21).map { (id: "t\($0)", saved: now) }
+        XCTAssertEqual(KeptVoice.expired(tied, now: now), ["t0"])
     }
 
     func voice(_ id: String, blob: String, delivery: Delivery? = nil, transcript: String? = nil, from: Sender = .owner) -> Message {
@@ -105,7 +110,7 @@ final class VoiceFeatureTests: XCTestCase {
 final class VoiceMenuTests: XCTestCase {
     /// Where Vendetta transcribes nothing, no menu offers a voice note.
     func testMenusOfferNoVoiceNoteWithoutTranscription() {
-        let chat = Topic(id: "t", title: "Fix", state: .running)
+        let chat = engineTopic("t", "Fix", "running")
         XCTAssertTrue(ChatAction.menu(for: chat, interrupt: false).joined().contains(.voiceNote))
         XCTAssertFalse(ChatAction.menu(for: chat, interrupt: false, voice: false).joined().contains(.voiceNote))
         XCTAssertEqual(ChatAction.menu(for: chat, interrupt: true, open: true, voice: false).first, [.open])

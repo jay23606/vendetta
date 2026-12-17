@@ -276,7 +276,7 @@ test("collapses a project and remembers it", async () => {
 test("renames an agent from its menus, and an empty name restores its title", async () => {
   const { user } = await openApp();
   await rightClick(user, row("Checkout copy"));
-  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
   const field = () => screen.getByRole("textbox", { name: "Name" });
   await waitFor(() => expect(field()).toHaveValue("Checkout copy"));
   await user.clear(field());
@@ -285,7 +285,7 @@ test("renames an agent from its menus, and an empty name restores its title", as
   await waitFor(() => row("Shop checkout"));
   await openRow(user, "Shop checkout");
   await user.click(within(await screen.findByRole("main", { name: "Shop checkout" })).getByRole("button", { name: "More" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
   await waitFor(() => expect(field()).toHaveValue("Shop checkout"));
   await user.clear(field());
   await user.type(field(), "{Enter}");
@@ -293,7 +293,7 @@ test("renames an agent from its menus, and an empty name restores its title", as
   // Master keeps its name.
   await rightClick(user, row("Master"));
   await screen.findByRole("menu");
-  expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Rename…" })).toBeNull();
 });
 
 test("reads a Claude agent's model, context, session, and limits from its chat menu", async () => {

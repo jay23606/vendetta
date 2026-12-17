@@ -1,6 +1,7 @@
 // The strip above the composer that lists the subagents a chat's agent has working, and the sheet each opens.
-import { useEffect, useState } from "react";
-import { type Subagent, elapsedText, subagentLine, subagentStatus, subagentsLabel, toolText } from "../kit/models";
+import { useEffect, useMemo, useState } from "react";
+import { type Subagent, elapsedText, subagentLine, subagentsLabel, toolText } from "../kit/models";
+import { subagentStatus } from "../kit/words";
 import { Dialog, RuledRow, RuledTable, cx } from "./common";
 
 /** Rows the strip shows before "+N more". */
@@ -19,7 +20,7 @@ function useNow(): number {
 const running = (subagent: Subagent, now: number): string | undefined => (subagent.started_ms ? elapsedText(now - subagent.started_ms) : undefined);
 
 function SubagentRow({ subagent, now, onOpen }: { subagent: Subagent; now: number; onOpen: () => void }) {
-  const line = subagentLine(subagent);
+  const line = useMemo(() => subagentLine(subagent), [subagent]);
   const time = running(subagent, now);
   return (
     <li>

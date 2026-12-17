@@ -1,32 +1,25 @@
 // The owner's videos and large files, uploaded in pieces before the message
 // that names them (docs/app-protocol.md "Uploads"): which files go as video,
 // which upload, and the resumable upload itself.
+import * as kit from "../kit/rust";
 import type * as Wire from "../kit/wire";
 
+const LIMITS = JSON.parse(kit.uploadLimits()) as { maxUpload: number; maxInline: number; maxMessageUploads: number; replyMs: number; reconnectMs: number; dropped: string };
 /** An uploaded video's or file's most bytes. */
-export const MAX_UPLOAD = 256 * 1024 * 1024;
+export const MAX_UPLOAD = LIMITS.maxUpload;
 /** A file's most bytes sent inline, in the message itself; larger ones upload. */
-export const MAX_INLINE = 20 * 1024 * 1024;
+export const MAX_INLINE = LIMITS.maxInline;
 /** Most bytes a message's uploads carry together. */
-export const MAX_MESSAGE_UPLOADS = 1024 * 1024 * 1024;
-/** A piece's most bytes, whatever the server asks for. */
-const MAX_CHUNK = 4 * 1024 * 1024;
-
-const BY_EXTENSION: Record<string, string> = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime" };
+export const MAX_MESSAGE_UPLOADS = LIMITS.maxMessageUploads;
 
 /** The type a file goes as video with (`video/mp4` or `video/quicktime`), or undefined when it can't go as one. */
 export function videoMime(file: { name: string; type: string }): string | undefined {
-  const type = file.type.toLowerCase();
-  if (type === "video/mp4" || type === "video/quicktime") return type;
-  if (type === "video/x-m4v") return "video/mp4";
-  // Some systems name no type, or a generic one: the name says.
-  if (!type || type === "application/octet-stream") return BY_EXTENSION[file.name.split(".").pop()?.toLowerCase() ?? ""];
-  return undefined;
+  return kit.uploadVideoMime(file.name, file.type);
 }
 
 /** Whether an attachment uploads before its message: a video, or a file too large to go inline. */
 export function uploads(a: { kind: string; data: { size: number } }): boolean {
-  return a.kind === "video" || (a.kind === "document" && a.data.size > MAX_INLINE);
+  return kit.uploadUploads(a.kind, a.data.size);
 }
 
 /** One piece of a file as base64, read on its own. */
@@ -54,9 +47,6 @@ export class UploadStopped extends UploadFailed {
   }
 }
 
-/** The connection went before the server answered: the upload resumes from what the server holds. */
-class Dropped extends Error {}
-
 export interface UploadTiming {
   /** How long a status may take before the connection is taken as gone. */
   reply: number;
@@ -64,43 +54,60 @@ export interface UploadTiming {
   reconnect: number;
 }
 
+type Step =
+  | { kind: "send"; frame: string }
+  | { kind: "read"; offset: number; length: number }
+  | { kind: "reconnect" | "done" }
+  | { kind: "failed"; message: string };
+
 /**
- * Each upload under way: one piece at a time, each from what the server says it
- * holds. A dropped connection resumes with `upload_start` once one is back; a
- * `message` (the server no longer holds it) starts it again from 0 once.
+ * Each upload under way: one piece at a time, each from what the server says
+ * it holds, as the kit's `Upload` steps it. A dropped connection resumes with
+ * `upload_start` once one is back.
  */
 export class VideoUploads {
-  private waiting = new Map<string, { resolve: (s: Wire.UploadStatus) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  private waiting = new Map<string, { resolve: (s: Wire.UploadStatus | undefined) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   private connected = new Set<() => void>();
   private stopped = new Set<string>();
 
   constructor(
     private link: UploadLink,
-    private timing: UploadTiming = { reply: 60_000, reconnect: 120_000 },
+    private timing: UploadTiming = { reply: LIMITS.replyMs, reconnect: LIMITS.reconnectMs },
   ) {}
 
   /** Uploads `data` as `id`, from what the server holds; resolves once it is complete and checked. */
   async upload(id: string, kind: "video" | "document", data: Blob, mime: string, fileName: string | undefined, progress: (received: number) => void): Promise<void> {
     this.stopped.delete(id);
-    const start: Record<string, unknown> = { type: "upload_start", upload: id, kind, mime, size: data.size, ...(fileName ? { file_name: fileName } : {}) };
-    let restarted = false;
-    let status = await this.ask(id, start, start);
-    for (;;) {
-      if (status.message) {
-        // The server no longer holds it: once more from the start, then it fails with why.
-        if (restarted) throw new UploadFailed(status.message);
-        restarted = true;
-        progress(0);
-        status = await this.ask(id, start, start);
-        continue;
+    const course = new kit.Upload(id, kind, mime, data.size, fileName, Date.now());
+    try {
+      let step = JSON.parse(course.first()) as Step;
+      for (;;) {
+        this.check(id);
+        switch (step.kind) {
+          case "send": {
+            const status = this.link.online() ? await this.reply(id, step.frame) : undefined;
+            step = JSON.parse(course.status(status ? JSON.stringify(status) : undefined, Date.now())) as Step;
+            if (step.kind !== "reconnect") progress(course.received());
+            break;
+          }
+          case "read": {
+            const piece = await sliceBase64(data, step.offset, step.offset + step.length);
+            this.check(id);
+            step = JSON.parse(course.piece(step.offset, step.length, piece)) as Step;
+            break;
+          }
+          case "reconnect":
+            await this.reconnect(id);
+            step = JSON.parse(course.resume()) as Step;
+            break;
+          case "done":
+            return;
+          case "failed":
+            throw new UploadFailed(step.message);
+        }
       }
-      progress(Math.min(status.received, data.size));
-      if (status.complete) return;
-      if (status.received >= data.size) throw new UploadFailed("Vendetta did not take it.");
-      const size = Math.max(1, Math.min(status.chunk || MAX_CHUNK, MAX_CHUNK));
-      const piece = await sliceBase64(data, status.received, Math.min(data.size, status.received + size));
-      this.check(id);
-      status = await this.ask(id, { type: "upload_chunk", upload: id, offset: status.received, data: piece }, start);
+    } finally {
+      course.free();
     }
   }
 
@@ -118,7 +125,7 @@ export class VideoUploads {
     for (const [id, waiter] of [...this.waiting]) {
       clearTimeout(waiter.timer);
       this.waiting.delete(id);
-      waiter.reject(new Dropped());
+      waiter.resolve(undefined);
     }
   }
 
@@ -140,42 +147,25 @@ export class VideoUploads {
   /** Removes an upload from the server: its message was accepted, or the owner removed it. */
   cancel(id: string) {
     this.stop(id);
-    this.link.send({ type: "upload_cancel", upload: id });
+    this.link.send(JSON.parse(kit.uploadCancelFrame(id)) as Record<string, unknown>);
   }
 
   private check(id: string) {
     if (this.stopped.has(id)) throw new UploadStopped();
   }
 
-  /** Sends `frame` and waits for the status; after a drop, asks where it stands with `start` instead. */
-  private async ask(id: string, frame: Record<string, unknown>, start: Record<string, unknown>): Promise<Wire.UploadStatus> {
-    for (;;) {
-      this.check(id);
-      if (!this.link.online()) {
-        await this.reconnect(id);
-        // A new connection: what the server holds may differ, so ask first.
-        frame = start;
-      }
-      try {
-        return await this.reply(id, frame);
-      } catch (error) {
-        if (!(error instanceof Dropped)) throw error;
-        frame = start;
-      }
-    }
-  }
-
-  private reply(id: string, frame: Record<string, unknown>): Promise<Wire.UploadStatus> {
+  /** Sends `frame` and waits for its status; undefined when none came in time or the link went. */
+  private reply(id: string, frame: string): Promise<Wire.UploadStatus | undefined> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiting.delete(id);
-        reject(new Dropped());
+        resolve(undefined);
       }, this.timing.reply);
       this.waiting.set(id, { resolve, reject, timer });
-      if (!this.link.send(frame)) {
+      if (!this.link.send(JSON.parse(frame) as Record<string, unknown>)) {
         clearTimeout(timer);
         this.waiting.delete(id);
-        reject(new Dropped());
+        resolve(undefined);
       }
     });
   }
@@ -191,7 +181,7 @@ export class VideoUploads {
         else resolve();
       };
       const back = () => done();
-      const timer = setTimeout(() => done(new UploadFailed("Offline. Not sent.")), this.timing.reconnect);
+      const timer = setTimeout(() => done(new UploadFailed(LIMITS.dropped)), this.timing.reconnect);
       const watch = setInterval(() => this.stopped.has(id) && done(new UploadStopped()), 250);
       this.connected.add(back);
       if (this.link.online()) done();

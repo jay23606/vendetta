@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import * as chat from "./chatState";
 import type * as Wire from "./wire";
-import { KEPT_VOICE_AGE_MS, KEPT_VOICE_COUNT, type KeptVoice, boundKept, timeLeft, voiceLimit } from "./voice";
+import { type KeptVoice, boundKept, leftLabel, timeLeft, voiceLimit } from "./voice";
+
+const KEPT_VOICE_COUNT = 20;
+const KEPT_VOICE_AGE_MS = 7 * 24 * 3600 * 1000;
 
 describe("the voice limit", () => {
   it("is 300 s until the server says otherwise, and only a whole positive number", () => {
@@ -9,6 +12,10 @@ describe("the voice limit", () => {
     expect(voiceLimit(900)).toBe(900);
     expect(voiceLimit(8.7)).toBe(8);
     for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY, "900", null]) expect(voiceLimit(bad)).toBe(300);
+  });
+
+  it("words the time left as the kit does", () => {
+    expect([leftLabel(60), leftLabel(42), leftLabel(5), leftLabel(0)]).toEqual(["1:00 left", "0:42 left", "0:05 left", "0:00 left"]);
   });
 
   it("shows the time left only in the last minute, counting down to zero", () => {
@@ -34,7 +41,7 @@ describe("kept voice notes", () => {
     expect(kept).toHaveLength(KEPT_VOICE_COUNT);
     expect(kept[0].clientId).toBe("c0");
     expect(dropped.map((n) => n.clientId)).toEqual(["c20", "c21", "c22", "c23", "c24"]);
-    // Of notes kept at the same moment, the earliest goes first.
+    // Of notes from the same millisecond, the first kept goes first.
     const same = Array.from({ length: 21 }, (_, i) => note(i, 0));
     expect(boundKept(same, now).dropped.map((n) => n.clientId)).toEqual(["c0"]);
   });

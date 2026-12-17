@@ -40,13 +40,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
     /// The server's reading, one player per piece in order, as they arrive.
     @ObservationIgnored private var players: [AVAudioPlayer] = []
     @ObservationIgnored private var pieces: [Data] = []
-    /// The piece playing; past the last while the next has yet to arrive.
-    @ObservationIgnored private var index = 0
-    /// No more pieces will arrive.
-    @ObservationIgnored private var complete = false
-    /// The whole reading's length as the server last estimated it; the player
-    /// shows it until every piece arrived.
-    @ObservationIgnored private var estimate: TimeInterval?
+    /// Where the reading is across its pieces, as the kit follows it.
+    @ObservationIgnored private var timeline = ReadTimeline()
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var spoken = ""
     @ObservationIgnored private var generation = 0
@@ -67,14 +62,16 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
 
     func isSpeaking(_ id: String) -> Bool { current?.id == id }
 
+    /// The player of the piece playing; nil while the next has yet to arrive.
+    private var playing: AVAudioPlayer? { timeline.piece().map { players[Int($0)] } }
+
     /// Reads a message's response, without code, tables, or markup: `text`,
-    /// what the chat state says it reads aloud.
+    /// what the chat state says it reads aloud; `server`, what the server's
+    /// voice reads of it (`ChatState.narrationText`).
     @discardableResult
-    func speak(_ message: Message, text: String) -> Bool {
+    func speak(_ message: Message, text: String, server: String) -> Bool {
         guard !text.isEmpty else { return false }
-        // The server reads the reply whole, or only its prose; the phone's voice reads the prose.
-        let whole = message.responses.map { $0.joined(separator: "\n\n") } ?? message.text
-        speak(id: message.id, topic: message.topic, text: text, server: whole)
+        speak(id: message.id, topic: message.topic, text: text, server: server.isEmpty ? text : server)
         return true
     }
 
@@ -93,9 +90,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
         }
         loading = true
         if let cached = Self.cached(server) {
-            complete = true
             cached.forEach { received($0) }
-            if players.isEmpty { fallBack(text) }
+            step(timeline.done(), text: text)
             return
         }
         Task {
@@ -104,30 +100,16 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
                 self.received(piece, length: length)
             }
             guard attempt == generation, current?.id == id else { return }
-            complete = true
-            tick()
             if whole {
                 Self.store(pieces, for: server)
             }
-            if players.isEmpty {
-                fallBack(text)
-            } else if index == players.count {
-                // Playback waited for a piece that will not come.
-                ended()
-            }
+            step(timeline.done(), text: text)
         }
-    }
-
-    /// The voice service failed: the phone's voice still reads it.
-    private func fallBack(_ text: String) {
-        loading = false
-        speakOnDevice(text)
     }
 
     /// A piece of the server's reading: plays at once when it is the first, or
     /// when playback was waiting for it.
     private func received(_ piece: Data, length: TimeInterval? = nil) {
-        if let length { estimate = length }
         guard let player = try? AVAudioPlayer(data: piece, fileTypeHint: AVFileType.mp3.rawValue) else { return }
         player.delegate = self
         player.enableRate = true
@@ -142,8 +124,30 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
                 Task { @MainActor in self?.tick() }
             }
         }
-        if index == players.count - 1, !paused {
-            player.play()
+        step(timeline.received(duration: player.duration, estimate: length))
+    }
+
+    /// Does what the timeline says: plays a piece, waits for the next, ends,
+    /// or has the phone's voice read `text`.
+    private func step(_ step: ReadStep, text: String = "") {
+        switch step {
+        case .play(let piece, let offset):
+            for (index, player) in players.enumerated() where index != Int(piece) { player.pause() }
+            let player = players[Int(piece)]
+            player.currentTime = offset
+            if !paused { player.play() }
+        case .wait:
+            // At the end of what came, for the next piece.
+            players.forEach { $0.pause() }
+            if let last = players.last { last.currentTime = last.duration }
+        case .finish:
+            return ended()
+        case .fallBack:
+            // The voice service failed: the phone's voice still reads it.
+            loading = false
+            return speakOnDevice(text)
+        case .stay:
+            break
         }
         tick()
     }
@@ -158,20 +162,12 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
         try? audio.setActive(true)
     }
 
-    /// Where each piece starts in the whole reading.
-    private var starts: [TimeInterval] {
-        players.reduce(into: [0]) { $0.append($0.last! + $1.duration) }
-    }
-
     private func tick() {
         guard !players.isEmpty else { return }
-        let starts = starts
-        let loaded = starts.last ?? 0
-        // Until every piece arrived, the estimate stands for the whole reading.
-        let total = complete ? loaded : max(loaded, estimate ?? loaded)
-        duration = total
-        elapsed = index < players.count ? starts[index] + players[index].currentTime : loaded
-        progress = total > 0 ? elapsed / total : 0
+        let at = timeline.position(current: playing?.currentTime ?? 0)
+        duration = at.duration
+        elapsed = at.elapsed
+        progress = at.progress
     }
 
     private func speakOnDevice(_ text: String) {
@@ -188,8 +184,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
     func togglePause() {
         if paused, current != nil { SoundFocus.claim(self) { [weak self] in self?.stop() } }
         if !players.isEmpty {
-            if index < players.count {
-                if paused { players[index].play() } else { players[index].pause() }
+            if let playing {
+                if paused { playing.play() } else { playing.pause() }
             }
         } else if paused {
             synthesizer.continueSpeaking()
@@ -203,7 +199,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
     func replay() {
         if !players.isEmpty {
             if paused { paused = false }
-            seek(seconds: 0)
+            step(timeline.seek(seconds: 0))
         } else if let current {
             speak(id: current.id, topic: current.topic, text: current.text)
         }
@@ -211,28 +207,12 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
 
     func skip(_ seconds: TimeInterval) {
         guard !players.isEmpty else { return }
-        seek(seconds: elapsed + seconds)
+        step(timeline.skip(delta: seconds, current: playing?.currentTime ?? 0))
     }
 
     func seek(to fraction: Double) {
-        guard let duration else { return }
-        seek(seconds: duration * min(max(fraction, 0), 1))
-    }
-
-    /// Moves to a time in the whole reading, across pieces; no further than
-    /// the audio arrived so far.
-    private func seek(seconds: TimeInterval) {
         guard !players.isEmpty else { return }
-        let starts = starts
-        let target = min(max(seconds, 0), starts.last ?? 0)
-        let piece = min(starts.lastIndex { $0 <= target } ?? 0, players.count - 1)
-        if piece != index, index < players.count {
-            players[index].pause()
-        }
-        index = piece
-        players[piece].currentTime = target - starts[piece]
-        if !paused { players[piece].play() }
-        tick()
+        step(timeline.seekFraction(fraction: fraction, current: playing?.currentTime ?? 0))
     }
 
     func cycleRate() {
@@ -264,9 +244,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
         players.forEach { $0.stop() }
         players = []
         pieces = []
-        index = 0
-        complete = false
-        estimate = nil
+        timeline = ReadTimeline()
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
         SoundFocus.release(self)
         if wasSpeaking { finished(notify: notify) }
@@ -278,7 +256,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
         timer = nil
         players = []
         pieces = []
-        index = 0
+        timeline = ReadTimeline()
         current = nil
         progress = 0
         finished(notify: true)
@@ -339,14 +317,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegat
     /// A piece ended: the next plays, or the reading waits for it, or ends.
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor in
-            guard self.index < self.players.count, self.players[self.index] === player else { return }
-            self.index += 1
-            if self.index < self.players.count {
-                self.players[self.index].play()
-                self.tick()
-            } else if self.complete {
-                self.ended()
-            }
+            guard let index = self.players.firstIndex(where: { $0 === player }) else { return }
+            self.step(self.timeline.ended(piece: UInt32(index)))
         }
     }
 

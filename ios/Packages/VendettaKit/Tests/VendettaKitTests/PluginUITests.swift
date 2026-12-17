@@ -68,9 +68,9 @@ final class PluginUITests: XCTestCase {
                        "open": {"kind": "button", "label": "Open", "style": "ghost", "on": {"url": "https://git.example.dev/me/app/issues/1"}}
                      }}
                     """)))
-        XCTAssertFalse(page.needsUpdate)
+        XCTAssertFalse(page.layouts(UiFilter()).wide.needsUpdate)
         for key in ["new", "forward", "copy", "open"] {
-            XCTAssertTrue(UiPage.drawable(try XCTUnwrap(page.nodes[key])), key)
+            XCTAssertTrue(UiRead(try XCTUnwrap(page.nodes[key])).drawable, key)
         }
     }
 
@@ -100,10 +100,10 @@ final class PluginUITests: XCTestCase {
         XCTAssertEqual(page.rev, 3)
         XCTAssertEqual(page.agents["agent:1"]?.title, "Checkout")
         XCTAssertEqual(page.keys(page.nodes["lane:a"]!), ["agent:1", "agent:2"])
-        XCTAssertTrue(page.needsUpdate, "a required node of an unknown kind")
+        XCTAssertTrue(page.layouts(UiFilter()).wide.needsUpdate, "a required node of an unknown kind")
         page.nodes["later"] = ["kind": "chart"]
-        XCTAssertFalse(page.needsUpdate)
-        XCTAssertEqual(page.first("lanes")?.key, "lanes")
+        XCTAssertFalse(page.layouts(UiFilter()).wide.needsUpdate)
+        XCTAssertEqual(page.layouts(UiFilter()).wide.lanes, "lanes")
     }
 
     func testPatchesApplyThroughTheKit() throws {
@@ -129,12 +129,12 @@ final class PluginUITests: XCTestCase {
 
     func testFiltersHideWhatFailsAndCountWhatPasses() throws {
         let page = try page()
-        XCTAssertEqual(page.visible(UiFilter()).counts["lane:a"], 2)
+        XCTAssertEqual(page.layouts(UiFilter()).wide.counts["lane:a"], 2)
         let web = UiFilter().toggling("project", "web")
         XCTAssertEqual(web.facets, ["project": ["web"]])
-        XCTAssertEqual(page.visible(web).hidden, ["agent:2"])
-        XCTAssertEqual(page.visible(web).counts["lane:a"], 1)
-        XCTAssertEqual(page.visible(UiFilter(query: "orders")).hidden, ["agent:1"], "the kit's folding search")
+        XCTAssertEqual(page.layouts(web).wide.hidden, ["agent:2"])
+        XCTAssertEqual(page.layouts(web).wide.counts["lane:a"], 1)
+        XCTAssertEqual(page.layouts(UiFilter(query: "orders")).wide.hidden, ["agent:1"], "the kit's folding search")
         XCTAssertEqual(web.toggling("project", "web"), UiFilter())
         XCTAssertEqual(UiFilter().adding(["team": ["c1"]]).adding(["team": ["c1", "c2"]]).picked("team"), ["c1", "c2"])
         XCTAssertEqual(UiFilter(facets: ["project": ["web"]], query: "x").kept, UiFilter(facets: ["project": ["web"]]))
@@ -156,15 +156,15 @@ final class PluginUITests: XCTestCase {
                 "facets": {"muted": ["show"], "project": ["api"]}}
             }}
             """)))
-        let hideMuted = page.visible(UiFilter())
+        let hideMuted = page.layouts(UiFilter()).wide
         XCTAssertEqual(hideMuted.hidden, ["agent:sub", "team:lead:sub", "team:sub:dev"], "muted nodes stay hidden by default")
         XCTAssertEqual(hideMuted.counts["lane"], 1)
-        XCTAssertEqual(hideMuted.trees["agent:lead"], UiVisible.Tree(members: 2, working: 1, shown: false), "no disclosure when all members are muted")
-        let showMuted = page.visible(UiFilter(facets: ["muted": ["show"]]))
+        XCTAssertEqual(hideMuted.trees["agent:lead"], UiLayout.Tree(members: 2, working: 1, shown: false), "no disclosure when all members are muted")
+        let showMuted = page.layouts(UiFilter(facets: ["muted": ["show"]])).wide
         XCTAssertTrue(showMuted.hidden.isEmpty)
         XCTAssertEqual(showMuted.counts["lane"], 2)
-        XCTAssertEqual(showMuted.trees["agent:lead"], UiVisible.Tree(members: 2, working: 1, shown: true))
-        let api = page.visible(UiFilter(facets: ["muted": ["show"], "project": ["api"]]))
+        XCTAssertEqual(showMuted.trees["agent:lead"], UiLayout.Tree(members: 2, working: 1, shown: true))
+        let api = page.layouts(UiFilter(facets: ["muted": ["show"], "project": ["api"]])).wide
         XCTAssertEqual(api.trees["agent:lead"]?.shown, true, "a member deeper down passes")
         XCTAssertEqual(api.hidden, ["agent:lead", "agent:sub", "team:lead:sub"])
     }
@@ -206,7 +206,7 @@ final class PluginUITests: XCTestCase {
         let people = try XCTUnwrap(slot.last)
         XCTAssertEqual(people.on, .page("share"))
         XCTAssertNil(people.icon.image, "a picture that is not a data URL is dropped")
-        XCTAssertTrue(UiPage.drawable(["kind": "toggle_row", "title": "ledger", "value": true, "on": ["action": "share"]]))
+        XCTAssertTrue(UiRead(["kind": "toggle_row", "title": "ledger", "value": true, "on": ["action": "share"]]).drawable)
     }
 
     func testAnAskReadsItsChoicesAndKeepsTheirPlaces() throws {
@@ -250,7 +250,7 @@ final class PluginUITests: XCTestCase {
         XCTAssertEqual(ask.context([:]), ["fields": ["name": "", "url": ""]], "every field goes back, empty when nothing was typed")
         XCTAssertNil(UiAsk(["title": "T", "text": "x", "choices": []])?.context(["name": "x"]), "an ask without fields sends none")
         let long = try XCTUnwrap(UiAsk(["fields": [["id": "a", "label": "A"]], "choices": []]))
-        XCTAssertEqual(long.context(["a": String(repeating: "x", count: 3000)])?["fields"]?["a"].string?.count, UiAsk.fieldMax)
+        XCTAssertEqual(long.context(["a": String(repeating: "x", count: 3000)])?["fields"]?["a"].string?.count, 2000)
         let many = try XCTUnwrap(UiAsk(["fields": .array(["a", "b", "c", "d", "e", "f"].map { ["id": .string($0), "label": "F"] }), "choices": []]))
         XCTAssertEqual(many.fields.map(\.id), ["a", "b", "c", "d"], "at most four fields, as messaging takes")
     }
@@ -268,8 +268,8 @@ final class PluginUITests: XCTestCase {
         XCTAssertEqual(ask.fields.map(\.text), ["nightly", "node_modules\ntarget"])
         XCTAssertEqual(ask.context([:]), ["fields": ["name": "nightly", "skip": "node_modules\ntarget"]], "untouched, a field sends what it started with")
         XCTAssertEqual(ask.context(["skip": "a\r\nb\n\n"]), ["fields": ["name": "nightly", "skip": "a\nb\n\n"]])
-        let long = String(repeating: "é\n", count: UiAsk.multilineMax)
-        XCTAssertEqual(ask.context(["skip": long])?["fields"]?["skip"].string?.unicodeScalars.count, UiAsk.multilineMax)
+        let long = String(repeating: "é\n", count: 16384)
+        XCTAssertEqual(ask.context(["skip": long])?["fields"]?["skip"].string?.unicodeScalars.count, 16384)
     }
 
     func testAnAskWithAFieldOfAnUnknownKindOffersOnlyCancel() throws {
@@ -302,7 +302,7 @@ final class PluginUITests: XCTestCase {
     }
 
         func testARowsActionsCarryTheirAskAndAChatWithoutATopicIsNoClick() {
-        let actions = UiNodeAction.of([
+        let actions = readActions([
             "kind": "row",
             "actions": [
                 ["label": "Open chat", "on": ["navigate": ["chat": ["topic": "t7"]]]],
@@ -323,7 +323,7 @@ final class PluginUITests: XCTestCase {
     }
 
     func testAToggleRowReadsItsSwitchActionsAndAsks() {
-        let row = UiToggleRow([
+        let row = readToggleRow([
             "kind": "toggle_row", "title": "ledger", "detail": "Runs as you", "status": "On", "tone": "ok", "value": true,
             "on": ["action": "share"],
             "ask": ["title": "Stop?", "text": "x", "choices": [["label": "Stop", "on": ["action": "share"]]]],
@@ -345,8 +345,8 @@ final class PluginUITests: XCTestCase {
         XCTAssertTrue(row.actions[0].pressed)
         XCTAssertNotNil(row.actions[0].ask)
         XCTAssertEqual(row.actions[1].symbol, "key")
-        XCTAssertTrue(UiToggleRow(["title": "x", "value": true, "locked": true, "on": ["action": "a"]]).locked)
-        let unavailable = UiToggleRow(["title": "x", "status": "Unavailable", "tone": "muted", "value": false])
+        XCTAssertTrue(readToggleRow(["title": "x", "value": true, "locked": true, "on": ["action": "a"]]).locked)
+        let unavailable = readToggleRow(["title": "x", "status": "Unavailable", "tone": "muted", "value": false])
         XCTAssertFalse(unavailable.switchable, "without `on`, no switch")
         XCTAssertFalse(unavailable.locked)
         XCTAssertFalse(row.busy)
@@ -355,21 +355,21 @@ final class PluginUITests: XCTestCase {
 
     /// Where a setting's value comes from, after its status; nothing for the default or an unknown source.
     func testAToggleRowSaysWhereItsValueComesFrom() {
-        XCTAssertEqual(UiToggleRow(["title": "x", "source": "coordinator"]).sourceLabel, "From coordinator")
-        XCTAssertEqual(UiToggleRow(["title": "x", "source": "here"]).sourceLabel, "Set here")
-        XCTAssertNil(UiToggleRow(["title": "x", "source": "default"]).sourceLabel)
-        XCTAssertNil(UiToggleRow(["title": "x", "source": "elsewhere"]).sourceLabel)
-        XCTAssertNil(UiToggleRow(["title": "x"]).sourceLabel)
+        XCTAssertEqual(readToggleRow(["title": "x", "source": "coordinator"]).sourceLabel, "From coordinator")
+        XCTAssertEqual(readToggleRow(["title": "x", "source": "here"]).sourceLabel, "Set here")
+        XCTAssertNil(readToggleRow(["title": "x", "source": "default"]).sourceLabel)
+        XCTAssertNil(readToggleRow(["title": "x", "source": "elsewhere"]).sourceLabel)
+        XCTAssertNil(readToggleRow(["title": "x"]).sourceLabel)
     }
 
     func testAToggleRowBusyAndItsConfirmationBeforeOff() {
-        let master = UiToggleRow([
+        let master = readToggleRow([
             "kind": "toggle_row", "title": "Master", "value": true, "busy": true, "on": ["action": "share"],
             "confirm_off": "Their Master stops.",
         ])
         XCTAssertTrue(master.busy)
         XCTAssertEqual(master.confirmOff, "Their Master stops.")
-        XCTAssertNil(UiToggleRow(["title": "x", "value": true, "confirm_off": ""]).confirmOff)
+        XCTAssertNil(readToggleRow(["title": "x", "value": true, "confirm_off": ""]).confirmOff)
     }
 
     func testARowReadsItsActionsWithTheirPlaces() {
@@ -383,7 +383,7 @@ final class PluginUITests: XCTestCase {
                 ["label": "", "on": ["copy": "x"]],
             ],
         ]
-        let actions = UiNodeAction.of(row)
+        let actions = readActions(row)
         XCTAssertEqual(actions.map(\.label), ["New agent", "Send to agent", "Copy link"], "one it cannot follow, or without a label, is left out")
         XCTAssertEqual(actions.map(\.item), [0, 2, 3], "each keeps the place `item` names")
         XCTAssertEqual(actions[0].on, .navigate("new_agent", ["draft": "Fix it", "project": "app"]))
@@ -391,6 +391,6 @@ final class PluginUITests: XCTestCase {
         XCTAssertEqual(actions[2].on, .copy("https://git.example/me/app/pulls/4"))
         XCTAssertEqual(actions[2].aria, "Copy the link to Fix the build")
         XCTAssertNil(actions[1].aria)
-        XCTAssertEqual(UiNodeAction.of(["kind": "row", "title": "x"]), [], "a row without actions has none")
+        XCTAssertEqual(readActions(["kind": "row", "title": "x"]), [], "a row without actions has none")
     }
 }

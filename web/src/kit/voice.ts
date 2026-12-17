@@ -1,24 +1,21 @@
 // Voice notes: how long one may be, what to say as it nears that, and the
-// owner's notes this browser keeps until Vendetta accepts them.
-
-import { KIT } from "./constants";
-
-/** The time left shows once this much remains. */
-export const TIME_LEFT_FROM = 60;
-
-/** Kept notes: the newest this many, none older than this. */
-export const KEPT_VOICE_COUNT = 20;
-export const KEPT_VOICE_AGE_MS = 7 * 24 * 3600 * 1000;
+// owner's notes this browser keeps until Vendetta accepts them, as the kit
+// decides them (crates/kit/src/voice/notes.rs).
+import * as kit from "./rust";
 
 /** A usable limit in seconds: a whole number of at least one, else the default. */
 export function voiceLimit(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 1 ? Math.floor(value) : KIT.voiceSeconds;
+  return kit.voiceLimit(typeof value === "number" ? value : undefined);
 }
 
 /** Whole seconds left before the limit while a minute or less remains; otherwise none. */
 export function timeLeft(elapsed: number, limit: number): number | undefined {
-  const left = limit - elapsed;
-  return left <= TIME_LEFT_FROM ? Math.max(0, Math.ceil(left)) : undefined;
+  return kit.voiceTimeLeft(elapsed, limit);
+}
+
+/** The recorder's time left, as it shows it: "0:42 left". */
+export function leftLabel(seconds: number): string {
+  return kit.voiceLeftLabel(seconds);
 }
 
 /** An owner's voice note kept on this device until Vendetta accepts it or the owner discards it. */
@@ -35,10 +32,8 @@ export interface KeptVoice {
   at: number;
 }
 
-/** The kept notes within the bounds, in the order given (oldest first), and those to forget. */
+/** The kept notes within the bounds (the newest 20, a week at most), in the order given, and those to forget. `kept` comes in the order kept. */
 export function boundKept(kept: readonly KeptVoice[], now: number): { kept: KeptVoice[]; dropped: KeptVoice[] } {
-  // Newest first; of two at the same moment, the one kept later.
-  const newest = kept.map((note, index) => ({ note, index })).sort((a, b) => b.note.at - a.note.at || b.index - a.index);
-  const keep = new Set(newest.filter(({ note }, rank) => rank < KEPT_VOICE_COUNT && now - note.at <= KEPT_VOICE_AGE_MS).map(({ note }) => note));
-  return { kept: kept.filter((note) => keep.has(note)), dropped: kept.filter((note) => !keep.has(note)) };
+  const gone = new Set(kit.keptVoiceExpired(JSON.stringify(kept.map((note) => ({ id: note.clientId, at_ms: note.at }))), now));
+  return { kept: kept.filter((note) => !gone.has(note.clientId)), dropped: kept.filter((note) => gone.has(note.clientId)) };
 }

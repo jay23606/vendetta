@@ -1028,7 +1028,7 @@ fn a_sandbox_reads_as_one_never_as_a_host() {
 }
 
 /// Logins per harness, and a Mac that denies Claude and Codex, and omp on
-/// its own Claude login, starting omp there on ChatGPT.
+/// its own Claude login, starting omp there on Codex.
 fn placed_logins() -> Vec<ListedProject> {
     crate::launch_options::tests::placed(serde_json::json!({
         "providers": [
@@ -1039,7 +1039,7 @@ fn placed_logins() -> Vec<ListedProject> {
              "default_login": {"provider": "claude", "source": "coordinator"}},
             {"provider": "omp",
              "logins": [{"provider": "claude", "source": "own", "label": "Claude · This worker"},
-                        {"provider": "codex", "source": "own", "label": "ChatGPT · This worker"},
+                        {"provider": "codex", "source": "own", "label": "Codex · This worker"},
                         {"provider": "native", "source": "own", "label": "omp's own login"}],
              "default_login": {"provider": "claude", "source": "own"},
              "models": [{"id": "anthropic/opus", "name": "anthropic/opus", "login": "claude"},
@@ -1094,7 +1094,7 @@ fn the_login_row_offers_each_login_and_placement_grays_what_a_place_denies() {
     press(&mut dialog, KeyCode::Right);
     assert_eq!(dialog.provider, "omp");
     let text = rendered(|frame| dialog.draw(frame, &Keys::default()));
-    assert!(text.contains("Login  ChatGPT · This worker"), "{text}");
+    assert!(text.contains("Login  Codex · This worker"), "{text}");
     assert_eq!(
         dialog.arguments().unwrap()["login"],
         serde_json::json!({"provider": "codex", "source": "own"})
@@ -1213,7 +1213,7 @@ fn a_denied_pick_moves_to_the_allowed_default_on_open_project_change_and_refresh
     // harness allowed there now that the default is not.
     crate::launch_options::tests::placed(serde_json::json!({
         "providers": [{"provider": "omp",
-             "logins": [{"provider": "codex", "source": "own", "label": "ChatGPT · This worker"}]}],
+             "logins": [{"provider": "codex", "source": "own", "label": "Codex · This worker"}]}],
         "placement": {"mac": {"claude": {"reason": "Claude stays off the Mac"}}}
     }));
     dialog.settle();

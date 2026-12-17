@@ -12,6 +12,8 @@ struct MarkEditor: View {
     let items: [MediaItem]
     @State private var current: String
     @State private var draft: MarkDraft
+    /// The pictures the draft sends, counted when its marks change, never per frame.
+    @State private var pictureCount = 0
     @State private var tool: MarkTool = .box
     @State private var selected: String?
     @FocusState private var writing: Bool
@@ -171,7 +173,7 @@ struct MarkEditor: View {
                 }
                 if composing {
                     SendPanel(
-                        draft: $draft, sending: sending, problem: problem, recorder: recorder,
+                        draft: $draft, pictureCount: pictureCount, sending: sending, problem: problem, recorder: recorder,
                         cancelling: $cancelRecording, slide: $recordingSlide, voice: model.listing.transcription,
                         voiceLeft: draft.voiceSecondsLeft(maxSeconds: model.voiceLimit),
                         recorded: { note in
@@ -245,6 +247,7 @@ struct MarkEditor: View {
             }
             .presentationDetents([.medium, .large])
         }
+        .onChange(of: draft.marks, initial: true) { _, _ in pictureCount = draft.pictures.count }
         .onChange(of: current) { old, id in
             stopLive(old)
             selected = nil
@@ -316,7 +319,8 @@ struct MarkEditor: View {
     }
 
     private func cueList(_ video: Blob, track: Subtitle, cues: [Cue]) -> some View {
-        let showing = player.playing ? Set(WebVTT.showing(cues, at: timeMs).map(\.number)) : []
+        let spans = model.subtitles.captions[track.id] ?? []
+        let showing = player.playing ? Set((spans.at(timeMs)?.numbers ?? []).map(Int.init)) : []
         let adds = draft.marks.filter { $0.blob == video.id && $0.cue?.track == track.id && $0.cue?.edit == .add }
         return ScrollViewReader { proxy in
             ScrollView {
@@ -967,6 +971,8 @@ struct MarkEditor: View {
 /// Under the picture, ready to send: what goes, optional words or a spoken reply, and Send.
 struct SendPanel: View {
     @Binding var draft: MarkDraft
+    /// The pictures it sends.
+    var pictureCount: Int
     var sending: Bool
     var problem: String?
     let recorder: VoiceRecorder
@@ -982,7 +988,7 @@ struct SendPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            let pictures = draft.pictures.count
+            let pictures = pictureCount
             let spoken = draft.marks.filter { $0.voice != nil }.count
             Text(
                 [

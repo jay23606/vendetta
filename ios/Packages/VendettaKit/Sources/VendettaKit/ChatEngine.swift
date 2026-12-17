@@ -54,7 +54,7 @@ private func decoded<T: Decodable>(_ text: String?, as type: T.Type = T.self) ->
     text.flatMap { try? decoder.decode(T.self, from: Data($0.utf8)) }
 }
 
-private func encoded(_ value: some Encodable) -> String? {
+func encoded(_ value: some Encodable) -> String? {
     (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) }
 }
 
@@ -150,7 +150,7 @@ extension ChatState {
         var effects: [Effect] = []
         for effect in kit {
             switch effect.kind {
-            case "pass": effects += Self.passEffects(event(effect.index))
+            case "tasks": effects.append(.tasks(TaskList(frame: event(effect.index))))
             case "project_files": projectFiles = ProjectFiles(json: event(effect.index))
             case "paired": effects.append(.paired(device: effect.device ?? "", token: effect.token ?? ""))
             case "connected": effects.append(.connected)
@@ -166,74 +166,33 @@ extension ChatState {
             case "older": effects.append(.older(topic: effect.topic, before: effect.id ?? ""))
             case "unshared":
                 effects.append(.unshared(topic: effect.topic ?? "", project: effect.project ?? "", by: effect.by ?? ""))
+            case "rejected": effects.append(.rejected(code: effect.code ?? "", message: effect.message ?? ""))
+            case "toast": effects.append(.toast(effect.text ?? "", warning: effect.warning))
+            case "blob":
+                if let data = effect.data.flatMap({ Data(base64Encoded: $0) }) {
+                    effects.append(.blob(id: effect.id ?? "", mime: effect.mime ?? "", data: data, fileName: effect.fileName))
+                }
+            case "request_failed": effects.append(.requestFailed(request: effect.request ?? "", message: effect.message ?? ""))
+            case "result":
+                // The value is the frame's JSON: rare, and read once here.
+                let value = effect.value.flatMap { try? JSON.parse($0) } ?? .null
+                effects.append(
+                    .result(
+                        RequestResult(
+                            request: effect.request ?? "", ok: effect.ok, value: value, message: effect.message,
+                            uncertain: effect.uncertain, refusal: effect.reason.flatMap(WireRefusal.init(rawValue:)),
+                            busy: effect.busy)))
+            case "narration_part":
+                if let data = effect.data.flatMap({ Data(base64Encoded: $0) }) {
+                    effects.append(
+                        .narrationPart(request: effect.request ?? "", index: Int(effect.part ?? 0), data: data, length: effect.length))
+                }
+            case "projects": effects.append(.projectsChanged)
+            case "push_registered": effects.append(.pushRegistered)
             default: break
             }
         }
         return effects
-    }
-
-    /// The effects of a frame that carries no chat state.
-    static func passEffects(_ frame: JSON) -> [Effect] {
-        func result(value: JSON, uncertain: Bool = false) -> [Effect] {
-            guard let request = frame["request"].string else { return [] }
-            let ok = frame["ok"].bool == true
-            return [
-                .result(
-                    RequestResult(
-                        request: request, ok: ok, value: value, message: ok ? nil : frame["message"].string ?? "Request failed",
-                        uncertain: uncertain, refusal: WireRefusal(frame: frame)))
-            ]
-        }
-        switch frame["type"].string {
-        case "error":
-            let code = frame["code"].string ?? "error"
-            let message = frame["message"].string ?? "Request failed"
-            if code == "request" || code == "busy", let id = frame["id"].string {
-                // Refused before it ran: certainly not applied.
-                return [.result(RequestResult(request: id, ok: false, message: message, busy: code == "busy"))]
-            }
-            if code == "request" {
-                return [.requestFailed(request: frame["request"].string ?? "", message: message)]
-            }
-            return [.rejected(code: code, message: message)]
-        case "toast":
-            return frame["text"].string.map { [.toast($0, warning: frame["warning"].bool == true)] } ?? []
-        case "blob":
-            guard let id = frame["blob"].string, let encoded = frame["data"].string,
-                let data = Data(base64Encoded: encoded)
-            else { return [] }
-            return [
-                .blob(
-                    id: id, mime: frame["mime"].string ?? "application/octet-stream", data: data,
-                    fileName: frame["file_name"].string)
-            ]
-        case "tasks":
-            return [.tasks(TaskList(frame: frame))]
-        case "narration_part":
-            guard let request = frame["request"].string, let index = frame["index"].number,
-                let data = frame["data"].string.flatMap({ Data(base64Encoded: $0) })
-            else { return [] }
-            return [.narrationPart(request: request, index: Int(index), data: data, length: frame["length"].number)]
-        case "narration_result", "transcribe_result":
-            // A transcription's words are in the frame's `text`.
-            guard let request = frame["request"].string else { return [] }
-            let ok = frame["ok"].bool == true
-            return [.result(RequestResult(request: request, ok: ok, value: frame, message: ok ? nil : frame["message"].string))]
-        case "queue_result":
-            guard let request = frame["request"].string else { return [] }
-            return [.result(RequestResult(request: request, ok: true, value: frame))]
-        case "timer_result":
-            // The timer's `edit` follows.
-            return result(value: .null)
-        case "page_result":
-            // A page's saved state, or a pin; `data` is absent when nothing was saved.
-            return result(value: frame["data"])
-        case "schedule_result", "task_result", "agents_result", "projects_result", "notes_result":
-            return result(value: frame["value"], uncertain: frame["uncertain"].bool == true)
-        case "projects": return [.projectsChanged]
-        case "push_registered": return [.pushRegistered]
-        default: return []
-        }
     }
 
     enum SavedKeys: String, CodingKey {
@@ -283,6 +242,18 @@ extension ChatState {
     /// from its newest message; nil while it holds none.
     public func rowPreview(_ topic: String?, state: AgentState) -> String? {
         engine.engine.rowPreview(topic: topic, state: state.rawValue)
+    }
+
+    /// A shown message's one-line preview, as a quote or a notification
+    /// shows it; nil when the chat doesn't hold it.
+    public func preview(_ topic: String?, id: String) -> String? {
+        engine.engine.preview(topic: topic, id: id)
+    }
+
+    /// What a reply's quote shows of a shown message, and who wrote it, as the
+    /// chat's rows quote it; nil when the chat doesn't hold it.
+    public func quote(_ topic: String?, id: String) -> (text: String, from: String)? {
+        engine.engine.quote(topic: topic, id: id).map { ($0.text, $0.from) }
     }
 
     /// The prose a message the chat shows reads aloud: a running turn's
@@ -357,11 +328,12 @@ extension Topic {
             picture: t.emoji.map(ChatPicture.emoji) ?? t.image.map { t.generated ? .generated($0) : .image($0) },
             tools: t.tools.map { ToolCall(name: $0.name, detail: $0.detail, done: $0.done) },
             subagents: (decoded(t.subagents) as [WireSubagent]?)?.map(Subagent.init(wire:)) ?? [],
-            pins: t.pins.map { PagePin(page: $0.page, title: $0.title, blob: $0.blob) }, muted: t.muted, kept: t.kept,
+            pins: t.pins.map { PagePin(page: $0.page, title: $0.title, blob: $0.blob) }, muted: t.muted, kept: t.kept, ephemeral: t.ephemeral,
             reloadPending: t.reloadPending, staleMs: t.staleMs, stoppingMs: t.stoppingMs, staleBuild: decoded(t.staleBuild), history: t.history.flatMap(WireTopicHistory.init(rawValue:)), ended: t.ended, limitResetsMs: t.limitResetsMs,
             background: t.backgroundJobs.map { WireTopicBackground(jobs: $0, since_ms: t.backgroundSinceMs ?? 0) }, turnStartedMs: t.turnStartedMs, deletesMs: t.deletesMs, sandbox: decoded(t.sandbox), worker: decoded(t.worker), checkout: decoded(t.checkout), declared: decoded(t.declared),
             shared: decoded(t.shared), shares: decoded(t.shares) ?? [], start: decoded(t.start),
             conversation: t.conversation, fleetKey: t.fleetKey, provider: t.provider)
+        menu = t.menu
     }
 }
 
@@ -514,6 +486,7 @@ struct Pack {
         message.origin = decoded(ostr())
         message.marks = decoded(ostr(), as: [WireMark].self).map { $0.map(Mark.init(wire:)) }
         message.marked = opt { p in p.list { $0.blob() } }
+        message.planMarks()
         message.spoken = decoded(ostr(), as: [WireSpoken].self).map { $0.map(Spoken.init(wire:)) }
         message.pageMarks = decoded(ostr(), as: [WirePageMarkShown].self).flatMap { $0.isEmpty ? nil : $0 }
         message.mentions = decoded(ostr())
@@ -527,6 +500,7 @@ struct Pack {
         message.mayBeSpoken = bool()
         message.isThinking = bool() ? true : nil
         message.step = bool() ? true : nil
+        message.isBlank = bool()
         return message
     }
 }

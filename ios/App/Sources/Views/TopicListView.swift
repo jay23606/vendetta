@@ -117,7 +117,9 @@ struct TopicListView: View {
             // Titles filter as the owner types; messages wait for a pause and
             // scan away from the main actor, and a newer query cancels them.
             let search = messageSearch
-            if let results = await model.state.messageResults(search.query, scope: search.scope) { found = results }
+            // Taken apart from the state, so the search never holds its engine box.
+            let messages = model.state.messageSearch
+            if let results = await messages.results(search.query, scope: search.scope) { found = results }
         }
         .onChange(of: selecting) { _, on in
             if !on { selected = [] }
@@ -154,7 +156,7 @@ struct TopicListView: View {
             Text(releaseMessage)
         }
         .confirmationDialog(
-            AgentDeletion.question(deletingChosen ?? []),
+            deletingChosen.map(AgentDeletion.question) ?? "",
             isPresented: Binding(get: { deletingChosen != nil }, set: { if !$0 { deletingChosen = nil } }), titleVisibility: .visible
         ) {
             if let deletions = deletingChosen {
@@ -165,7 +167,7 @@ struct TopicListView: View {
                 }
             }
         } message: {
-            Text(AgentDeletion.message(deletingChosen ?? []))
+            Text(deletingChosen.map(AgentDeletion.message) ?? "")
         }
         .sheet(isPresented: $editingPins) { PinsSheet() }
         .modifier(StopConfirmation(topic: $stopping))
@@ -318,14 +320,13 @@ private struct ChatsTabView: View, Equatable {
         let listing = model.homeListing
         let searching = ChatState.searchable(query)
         let titles = !searching || scope.findsTitles
-        let unfiltered = listing.tree(exited: true, starting: model.resumingTopics)
+        // Each chat once: a member beneath a manager elsewhere leaves its own project's top level.
+        let unfiltered = listing.tree(exited: true, starting: model.resumingTopics, once: true)
         // All agents (live and exited) in the server's order; status dot distinguishes them.
         let tree = ((searching && titles)
-            ? listing.tree(filter: query, exited: true, starting: model.resumingTopics)
+            ? listing.tree(filter: query, exited: true, starting: model.resumingTopics, once: true, dropEmpty: true)
             : unfiltered)
             .withStatuses(groups: listing.groups)
-            // Each chat once: a member beneath a manager elsewhere leaves its own project's top level.
-            .once(dropEmpty: searching && titles)
         if searching && scope.findsMessages && !found.hits.isEmpty {
             Section("Messages") {
                 ForEach(found.hits) { hit in
@@ -348,9 +349,7 @@ private struct ChatsTabView: View, Equatable {
                 .modifier(ChatActions(topic: master, title: "Master", stop: { stopping = $0 }))
             }
             // Each project's agents by state, exited ones counted too.
-            let summaries = Dictionary(
-                ProjectSummary.list(tree: unfiltered, history: model.history)
-                    .map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+            let summaries = model.summaries
             ForEach(tree.sections) { section in
                 let folded = query.isEmpty && collapsed.contains(section.title)
                 Section {
@@ -367,9 +366,9 @@ private struct ChatsTabView: View, Equatable {
                         // Each row moves only among its siblings: its level, beneath the same manager, in its group.
                         let moves = !filtered && !selecting
                         ForEach(Array(lines.enumerated()), id: \.element.id) { at, line in
-                            let team = filtered ? nil : TeamFold(row: line.row, folded: folds.contains(line.row.id)) { fold(line.row.id) }
+                            let team = filtered ? nil : TeamFold(row: line.row, folded: folds.contains(line.row.id), teams: section.teams) { fold(line.row.id) }
                             chatRow(
-                                line.topic, depth: line.depth, ancestors: line.ancestors, team: team, row: line.row,
+                                line.topic, depth: line.depth, ancestors: line.ancestors, team: team,
                                 siblings: moves ? { TreeSection.siblings(lines, at: at) } : nil)
                         }
                         if section.rows.count > limit {
@@ -489,7 +488,7 @@ private struct ChatsTabView: View, Equatable {
     }
 
     private func chatRow(
-        _ topic: Topic, depth: Int = 0, ancestors: [String] = [], team: TeamFold? = nil, row: TreeRow? = nil,
+        _ topic: Topic, depth: Int = 0, ancestors: [String] = [], team: TeamFold? = nil,
         siblings: (() -> [String])? = nil
     ) -> some View {
         let choice = selecting
@@ -504,7 +503,7 @@ private struct ChatsTabView: View, Equatable {
             : nil
         return ChatListRow(
             topic: topic, title: topic.title, depth: depth, ancestors: ancestors, team: team, choice: choice,
-            pinned: row?.pinned == true, siblings: siblings
+            siblings: siblings
         ) { stopping = $0 }
     }
 
@@ -841,7 +840,11 @@ struct ChatPreview: View {
 
     var body: some View {
         let feed = model.feed(topic)
-        let messages = Array(feed.messages.suffix(Self.count))
+        // Worked out once its messages change, kept with the chat's own rows.
+        let drawn = feed.rows(RowsOptions(rows: Self.count, showThinking: true, showToolCalls: true, foldResponses: false)) {
+            model.rows(topic, $0)
+        }
+        let messages = drawn.shown
         VStack(spacing: 0) {
             Text(feed.title)
                 .font(.headline)
@@ -858,12 +861,11 @@ struct ChatPreview: View {
                     // Anchored to the bottom whatever height the menu allows: the newest show.
                     ScrollView {
                     VStack(spacing: 2) {
-                        ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                            let last = index == messages.count - 1 || !ChatView.sameRun(message, messages[index + 1])
-                            MessageRow(
-                                message: message, latest: false, running: false, lastInRun: last,
-                                reply: { _ in }, open: { _ in })
-                                .padding(.top, index == 0 || !ChatView.sameRun(messages[index - 1], message) ? 8 : 0)
+                        ForEach(messages) { message in
+                            if let look = drawn.looks[message.id] {
+                                MessageRow(message: message, look: look, latest: false, running: false, reply: { _ in }, open: { _ in })
+                                    .padding(.top, look.first ? 8 : 0)
+                            }
                         }
                     }
                     .padding(.horizontal, 12)
@@ -902,8 +904,6 @@ struct ChatListRow: View {
     /// A manager's team, which the row folds and unfolds.
     var team: TeamFold? = nil
     var choice: Choice? = nil
-    /// The owner pinned its agent: its menu unpins it.
-    var pinned = false
     /// The rows a drag may move it among, itself included, read when a drag starts; nil when it
     /// does not move, as while choosing or searching.
     var siblings: (() -> [String])? = nil
@@ -914,7 +914,7 @@ struct ChatListRow: View {
             .modifier(TeamFoldActions(team: team))
         if choice == nil {
             content(row)
-                .modifier(ChatActions(topic: topic, title: title, stop: stop, under: ancestors.last, pinned: pinned))
+                .modifier(ChatActions(topic: topic, title: title, stop: stop, under: ancestors.last))
         } else {
             content(row)
         }
@@ -1269,46 +1269,6 @@ struct ChatActionRequest: Equatable {
 }
 
 extension ChatAction {
-    var title: String {
-        switch self {
-        case .open: "Open Chat"
-        case .interrupt: "Interrupt"
-        case .voiceNote: "Send Voice Note"
-        case .read: "Mark as Read"
-        case .pin: "Pin"
-        case .unpin: "Unpin"
-        case .mute: "Mute"
-        case .unmute: "Unmute"
-        case .keep: "Keep"
-        case .unkeep: "Don’t Keep"
-        case .ephemeral: "Make Ephemeral"
-        case .notEphemeral: "Not Ephemeral"
-        case .terminal: "View Terminal"
-        case .rename: "Rename…"
-        case .picture: "Change Picture…"
-        case .removeFromManager: "Remove from Manager"
-        case .managers: "Managers…"
-        case .teamChoices: "Team Model & Effort…"
-        case .stopManaging: "Stop Managing…"
-        case .retry: "Retry Start"
-        case .start: "Start"
-        case .restart: "Restart"
-        case .pause: "Pause Agent"
-        case .stop: "Stop Agent"
-        case .delete: "Delete Agent…"
-        }
-    }
-
-    /// What the menu reads for `topic` drawn beneath `under`: Remove from
-    /// Manager names the team it leaves.
-    func title(for topic: Topic, under: String?, in topics: [String: Topic]) -> String {
-        guard self == .removeFromManager else { return title }
-        let from = under.flatMap { topic.managers.contains($0) ? $0 : nil } ?? (topic.managers.count == 1 ? topic.managers[0] : nil)
-        guard let from else { return "Remove from Every Team" }
-        guard let name = topics[from]?.title else { return title }
-        return "Remove from \(TeamTag.shortened(name))’s Team"
-    }
-
     var symbol: String {
         switch self {
         case .open: "bubble.left"
@@ -1323,7 +1283,9 @@ extension ChatAction {
         case .unkeep: "bookmark.slash"
         case .ephemeral: "flame"
         case .notEphemeral: "infinity"
+        case .usage: "gauge.with.dots.needle.50percent"
         case .terminal: "apple.terminal"
+        case .voiceMode: "waveform"
         case .rename: "pencil"
         case .picture: "face.smiling"
         case .removeFromManager: "person.badge.minus"
@@ -1336,6 +1298,13 @@ extension ChatAction {
         case .pause: "pause.circle"
         case .stop: "stop.circle"
         case .delete: "trash"
+        case .photos: "photo.on.rectangle"
+        case .refresh: "arrow.clockwise"
+        case .search: "magnifyingglass"
+        case .inBetween: "rectangle.expand.vertical"
+        case .agents: "person.3"
+        case .newInTeam: "person.badge.plus"
+        case .plugins: ""
         }
     }
 }
@@ -1354,6 +1323,7 @@ final class ChatModalPresenter {
         case picture(String)
         case record(topic: String, title: String)
         case team(String)
+        case usage(String)
 
         var id: String {
             switch self {
@@ -1361,6 +1331,7 @@ final class ChatModalPresenter {
             case .picture(let topic): "picture:\(topic)"
             case .record(let topic, _): "record:\(topic)"
             case .team(let topic): "team:\(topic)"
+            case .usage(let topic): "usage:\(topic)"
             }
         }
     }
@@ -1426,6 +1397,8 @@ struct ChatModalHost: ViewModifier {
                         .presentationDragIndicator(.visible)
                 case .team(let topic):
                     TeamChoicesSheet(topic: topic).environment(model)
+                case .usage(let topic):
+                    AgentInfoSheet(topic: topic).environment(model)
                 }
             }
             .confirmationDialog(
@@ -1502,6 +1475,7 @@ private struct HomeLayoutKey: Equatable {
         var group: String?
         var managers: [String]
         var exited: Bool
+        var muted: Bool
         var master: Bool
     }
 
@@ -1517,7 +1491,7 @@ private struct HomeLayoutKey: Equatable {
         self.unreadExited = listing.unreadExited
         self.groupCount = listing.groups.count
         self.rows = listing.topics.values
-            .map { Row(id: $0.id, group: $0.group, managers: $0.managers, exited: $0.state == .exited, master: $0.master) }
+            .map { Row(id: $0.id, group: $0.group, managers: $0.managers, exited: $0.state == .exited, muted: $0.muted, master: $0.master) }
             .sorted { $0.id < $1.id }
     }
 }
@@ -1531,17 +1505,12 @@ struct ChatActions: ViewModifier {
     var topic: Topic
     var title: String
     var stop: (Topic) -> Void
-    var interrupt = false
     var placement = Placement.row
     /// With `.requests`, the action to carry out; it is cleared as it starts, so it never runs twice.
     var request: Binding<ChatActionRequest?>? = nil
     /// The manager the chat is drawn beneath: Remove from Manager takes it out
     /// of that team alone. Elsewhere it leaves every team.
     var under: String? = nil
-    /// The owner pinned its agent: Unpin in place of Pin.
-    var pinned = false
-    /// Now, ticking only while its agent is stopping, so Stop's label counts.
-    @State private var now = Date()
 
     func body(content: Content) -> some View {
         Group {
@@ -1551,7 +1520,6 @@ struct ChatActions: ViewModifier {
             case .requests: content
             }
         }
-        .modifier(ActiveStopTicker(stoppingMs: topic.stoppingMs, now: $now))
         .onChange(of: request?.wrappedValue?.id, initial: true) {
             guard let chosen = request?.wrappedValue else { return }
             request?.wrappedValue = nil
@@ -1559,53 +1527,18 @@ struct ChatActions: ViewModifier {
         }
     }
 
+    /// The chat's menu, swipes and Stop, worked out with its model; Stop counts there while stopping.
+    private var menu: RowMenu { model.feed(topic.id).menu }
+
     private func row(_ content: Content) -> some View {
+        let menu = menu
         return content
+            // The kit's swipe actions, as the chat's model holds them.
             .swipeActions(edge: .leading) {
-                if model.feed(topic.id).homeUnread > 0 {
-                    Button {
-                        model.markRead(topic.id)
-                    } label: {
-                        Label("Read", systemImage: "envelope.open")
-                    }
-                    .tint(.blue)
-                }
+                ChatSwipes(items: menu.swipes[0], stopShown: menu.stop, perform: perform, stop: { stop(topic) })
             }
             .swipeActions(edge: .trailing) {
-                // A read-only chat, its worker out of reach, keeps none of these.
-                let away = model.unreachableWorker(topic) != nil
-                if !topic.master && topic.access.manages && !away {
-                    Button { modals?.dialog = .delete(topic: topic.id, title: title) } label: { Label("Delete", systemImage: "trash") }
-                        .tint(.red)
-                }
-                // A new agent's start is never stopped.
-                if topic.state != .exited
-                    && topic.access.manages && !topic.starting && model.unreachableWorker(topic) == nil
-                {
-                    let control = stopControl(topic, now: now)
-                    Button { stop(topic) } label: {
-                        control.phase != "stop" ? Label(control.label, systemImage: StopControlSymbol.of(control))
-                            : topic.declared != nil ? Label("Pause", systemImage: "pause.circle") : Label("Stop", systemImage: "stop.circle")
-                    }
-                    .tint(control.destructive ? .red : .gray)
-                    .disabled(control.action == nil)
-                }
-                if !topic.master && topic.access.manages && !away {
-                    Button { perform(pinned ? .unpin : .pin) } label: {
-                        pinned ? Label(ChatAction.unpin.title, systemImage: ChatAction.unpin.symbol)
-                            : Label(ChatAction.pin.title, systemImage: ChatAction.pin.symbol)
-                    }
-                    .tint(.orange)
-                }
-                if topic.access.drives && !topic.starting && !away {
-                    Button {
-                        Haptics.select()
-                        modals?.sheet = .record(topic: topic.id, title: title)
-                    } label: {
-                        Label("Voice Note", systemImage: "mic.fill")
-                    }
-                    .tint(.app)
-                }
+                ChatSwipes(items: menu.swipes[1], stopShown: menu.stop, perform: perform, stop: { stop(topic) })
             }
             .contextMenu {
                 items
@@ -1614,36 +1547,12 @@ struct ChatActions: ViewModifier {
             }
     }
 
-    /// The shared list: Interrupt first where the terminal shows, so it never moves.
-    @ViewBuilder private var items: some View {
-        let sections = ChatAction.menu(
-            for: topic, interrupt: interrupt, voice: model.listing.transcription,
-            unread: model.hasUnread(chats: [topic.id]), unreachable: model.unreachableWorker(topic) != nil,
-            pinned: pinned)
-        ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
-            if index > 0 { Divider() }
-            // The plugins' items, a group of their own before the last (stopping and deleting).
-            if index == sections.count - 1 && model.unreachableWorker(topic) == nil {
-                PluginMenuItems(topic: topic.id, live: topic.state != .exited, trailing: true)
-            }
-            ForEach(section, id: \.self) { action in
-                if action == .stop || action == .pause, case let control = stopControl(topic, now: now), control.phase != "stop" {
-                    // Stopping counts, then Force stop, which asks first as Stop does.
-                    Button(role: control.destructive ? .destructive : nil) { perform(action) } label: {
-                        Label(control.label, systemImage: StopControlSymbol.of(control))
-                    }
-                    .disabled(control.action == nil)
-                } else {
-                    Button(role: action.destructive ? .destructive : nil) { perform(action) } label: {
-                        Label(action.title(for: topic, under: under, in: model.listing.topics), systemImage: action.symbol)
-                    }
-                    .disabled(
-                        !ChatAction.enabled(action, topic: topic, interrupting: model.interrupting.contains(topic.id))
-                            || (action == .restart && model.restarting.contains(topic.id)))
-                }
-            }
-            if index == 0 && placement == .row { ManagerMenuItems(topic: topic, under: under) }
-        }
+    /// The kit's menu, as the chat's model holds it.
+    private var items: some View {
+        let menu = menu
+        return ChatMenuSections(
+            topic: topic, sections: menu.sections(under: under), stopShown: menu.stop, under: under,
+            row: placement == .row, perform: perform)
     }
 
     /// Carries out a chosen action; stopping and deleting ask first.
@@ -1651,7 +1560,7 @@ struct ChatActions: ViewModifier {
         switch action {
         case .open: model.push(.topic(topic.id))
         case .interrupt:
-            guard ChatAction.enabled(.interrupt, topic: topic, interrupting: model.interrupting.contains(topic.id)) else { return }
+            guard topic.state == .running, !model.interrupting.contains(topic.id) else { return }
             Task { await model.interrupt(topic: topic.id) }
         case .voiceNote: modals?.sheet = .record(topic: topic.id, title: title)
         case .read: model.markRead(chats: [topic.id])
@@ -1660,11 +1569,13 @@ struct ChatActions: ViewModifier {
         case .keep, .unkeep: Task { await model.setKept(topic: topic.id, action == .keep) }
         case .ephemeral, .notEphemeral: Task { await model.setEphemeral(topic: topic.id, action == .ephemeral) }
         case .terminal: model.inspect(topic: topic.id)
+        case .usage: modals?.sheet = .usage(topic.id)
+        case .voiceMode: model.startVoiceMode(topic: topic.id)
         case .rename: modals?.rename = (topic.id, title)
         case .picture: modals?.sheet = .picture(topic.id)
         case .removeFromManager:
             // Beneath one of its managers, that one's team; elsewhere, its only one's or every team.
-            let from = under.flatMap { topic.managers.contains($0) ? $0 : nil } ?? (topic.managers.count == 1 ? topic.managers[0] : nil)
+            let from = chatLeaving(managers: topic.managers, under: under)
             Task { await model.release([topic.id], from: from) }
         case .managers: modals?.sheet = .managers(topic.id)
         case .teamChoices: modals?.sheet = .team(topic.id)
@@ -1678,19 +1589,87 @@ struct ChatActions: ViewModifier {
             }
         case .stop, .pause: stop(topic)
         case .delete: modals?.dialog = .delete(topic: topic.id, title: title)
+        // Only in the open chat's bar.
+        case .photos, .refresh, .search, .inBetween, .agents, .newInTeam, .plugins: break
         }
     }
 }
 
-private struct ActiveStopTicker: ViewModifier {
-    var stoppingMs: Int64?
-    @Binding var now: Date
+/// A row's swipe actions on one edge, as the chat's model holds them.
+private struct ChatSwipes: View {
+    var items: [ChatMenuItem]
+    var stopShown: StopShown?
+    var perform: (ChatAction) -> Void
+    var stop: () -> Void
 
-    func body(content: Content) -> some View {
-        if stoppingMs != nil {
-            content.modifier(StopTicker(stoppingMs: stoppingMs, now: $now))
-        } else {
-            content
+    var body: some View {
+        ForEach(items, id: \.action) { item in
+            switch item.action {
+            case .read:
+                Button { perform(.read) } label: { Label(item.title, systemImage: "envelope.open") }.tint(.blue)
+            case .delete:
+                Button { perform(.delete) } label: { Label(item.title, systemImage: "trash") }.tint(.red)
+            case .stop, .pause:
+                Button { stop() } label: {
+                    if let stopShown, stopShown.phase != "stop" {
+                        Label(stopShown.label, systemImage: stopShown.symbol)
+                    } else {
+                        Label(item.title, systemImage: item.action == .pause ? "pause.circle" : "stop.circle")
+                    }
+                }
+                .tint(stopShown?.destructive == true ? .red : .gray)
+                .disabled(stopShown?.acts == false)
+            case .pin, .unpin:
+                Button { perform(item.action) } label: { Label(item.title, systemImage: item.action.symbol) }.tint(.orange)
+            case .voiceNote:
+                Button {
+                    Haptics.select()
+                    perform(.voiceNote)
+                } label: {
+                    Label(item.title, systemImage: "mic.fill")
+                }
+                .tint(.app)
+            default:
+                EmptyView()
+            }
+        }
+    }
+}
+
+/// A chat's menu in sections with a rule between each, the plugins' items
+/// before the last, as the chat's model holds it.
+struct ChatMenuSections: View {
+    @Environment(AppModel.self) private var model
+    var topic: Topic
+    var sections: [[ChatMenuItem]]
+    var stopShown: StopShown?
+    var under: String?
+    /// On a chat row: a member's Open Manager items after the first section.
+    var row: Bool
+    var perform: (ChatAction) -> Void
+
+    var body: some View {
+        let away = model.unreachableWorker(topic) != nil
+        ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
+            if index > 0 { Divider() }
+            if index == sections.count - 1 && !away {
+                PluginMenuItems(topic: topic.id, live: topic.state != .exited, trailing: true)
+            }
+            ForEach(section, id: \.self) { item in
+                if item.action == .stop || item.action == .pause, let stopShown, stopShown.phase != "stop" {
+                    // Stopping counts, then Force stop, which asks first as Stop does.
+                    Button(role: stopShown.destructive ? .destructive : nil) { perform(item.action) } label: {
+                        Label(stopShown.label, systemImage: stopShown.symbol)
+                    }
+                    .disabled(!stopShown.acts)
+                } else {
+                    Button(role: item.destructive ? .destructive : nil) { perform(item.action) } label: {
+                        Label(item.title, systemImage: item.action.symbol)
+                    }
+                    .disabled(!item.enabled)
+                }
+            }
+            if index == 0 && row { ManagerMenuItems(topic: topic, under: under) }
         }
     }
 }
@@ -1705,7 +1684,7 @@ struct StopTicker: ViewModifier {
         content.task(id: stoppingMs) {
             while !Task.isCancelled {
                 now = Date()
-                guard let wait = stopControl(stoppingMs: stoppingMs, nowMs: Int64(now.timeIntervalSince1970 * 1000)).redrawInMs
+                guard let wait = Spans.stop(stoppingMs, now: now).redrawInMs
                 else { return }
                 try? await Task.sleep(for: .milliseconds(max(wait, 20)))
             }
@@ -2232,33 +2211,28 @@ struct TopicRow: View, Equatable {
     /// The room above and below its line.
     static func pad(shrunk: Bool) -> CGFloat { shrunk ? 3 : 8 }
 
-    /// Its worker while out of reach: its last state is no longer known.
-    private var away: WireTopicWorker? { model.unreachableWorker(topic) }
-
-    /// The state the row draws; none while its worker is out of reach.
-    private var state: AgentState { away != nil ? .unknown : topic.state }
-
     var body: some View {
-        // Its chat's feed: the row redraws when its chat changes, not when any does.
-        let unread = model.feed(topic.id).homeUnread
+        // Its chat's feed holds what it shows, worked out when it changed: the row
+        // redraws when its own look changes, not when any chat's does.
+        let look = model.feed(topic.id).look
         let shrunk = model.rowDrag?.shown == true
         HStack(alignment: .center, spacing: shrunk ? 8 : 12) {
             AgentMark(
-                topic: topic, state: shrunk ? nil : state, symbol: icon.map { $0.replacingOccurrences(of: ".fill", with: "") },
+                topic: topic, state: shrunk ? nil : look.state, symbol: icon.map { $0.replacingOccurrences(of: ".fill", with: "") },
                 size: Self.mark(nested: nested, shrunk: shrunk),
-                dimmed: topic.sandbox?.dimmed == true || !topic.access.reachable || away != nil,
+                dimmed: look.dimmed,
                 bare: false,
                 badges: shrunk ? nil : AvatarBadges(provider: provider, muted: topic.muted))
-            if unread > 0 && !shrunk { UnreadDot(muted: topic.muted) }
+            if look.unread && !shrunk { UnreadDot(muted: topic.muted) }
             Text(title)
-                .font(shrunk ? Quiet.Fonts.rowSecondary : unread > 0 ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
-                .foregroundStyle(unread > 0 ? Quiet.ink : Quiet.muted)
+                .font(shrunk ? Quiet.Fonts.rowSecondary : look.unread ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
+                .foregroundStyle(look.unread ? Quiet.ink : Quiet.muted)
                 .lineLimit(1)
                 .truncationMode(.tail)
             if !shrunk {
-                busy
+                busy(look.mark)
                 Spacer(minLength: 4)
-                UnreadCount(count: unread, muted: topic.muted)
+                UnreadCount(count: look.count, muted: topic.muted)
                 HostIcon(topic: topic)
             } else {
                 Spacer(minLength: 0)
@@ -2268,7 +2242,7 @@ struct TopicRow: View, Equatable {
         .frame(minHeight: shrunk ? 0 : 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityValue("\(state.label)\(topic.muted ? ", muted" : "")\(unread > 0 ? ", \(unread) unread" : "")")
+        .accessibilityValue(look.spoken)
     }
 
     /// Its harness, for its avatar's chip.
@@ -2280,21 +2254,20 @@ struct TopicRow: View, Equatable {
     /// After the title: a small spinner while its agent starts or the owner's change is on its way,
     /// a red warning once its start failed.
     @ViewBuilder
-    private var busy: some View {
-        if topic.starting {
+    private func busy(_ mark: RowLook.Mark?) -> some View {
+        switch mark {
+        case .start:
             RowStartMark(topic: topic)
-        } else if let failed = topic.declared?.failed {
+        case .failed(let label):
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Quiet.alarm)
-                .accessibilityLabel("Failed to start: \(failed)")
-        } else if let busy = model.restarting.contains(topic.id) ? "Restarting"
-            : model.renaming.contains(topic.id) ? "Renaming"
-            : model.muting.contains(topic.id) ? "Muting"
-            : model.keeping.contains(topic.id) ? (topic.kept ? "No longer keeping" : "Keeping") : nil
-        {
+                .accessibilityLabel(label)
+        case .busy(let label):
             Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
-                .accessibilityLabel(busy)
+                .accessibilityLabel(label)
+        case nil:
+            EmptyView()
         }
     }
 }
@@ -2344,32 +2317,23 @@ extension FoldedTeams {
 /// A manager's team in a list, folded or not: what the row's control shows
 /// and what it does.
 struct TeamFold {
-    var count: Int
     var folded: Bool
-    /// What folding keeps out of the list, nil while unfolded.
-    var hidden: HiddenTeam?
-    /// Each member's state, in the team's order, at any depth.
-    var states: [AgentState]
+    /// What the strip says and counts, as the kit words it.
+    var words: TeamFoldWords
     var toggle: () -> Void
 
-    /// Nil for a chat with no members shown beneath it.
-    init?(row: TreeRow, folded: Bool, toggle: @escaping () -> Void) {
-        guard !row.members.isEmpty else { return nil }
-        count = row.members.count
+    /// Nil for a chat with no members shown beneath it. `teams` are its section's (`TreeSection.teams`).
+    init?(row: TreeRow, folded: Bool, teams: [String: TeamFoldWords.Pair], toggle: @escaping () -> Void) {
+        guard !row.members.isEmpty, let pair = teams[row.id] else { return nil }
         self.folded = folded
-        hidden = row.hidden(folded: folded, searching: false)
-        states = row.members.map(\.state)
+        words = pair(folded: folded)
         self.toggle = toggle
     }
 
-    var actionName: String { folded ? "Expand team" : "Collapse team" }
+    var actionName: String { words.action }
 
     /// How many members it has, and when folded, which of them need the owner.
-    var summary: String {
-        let members = count == 1 ? "1 member" : "\(count) members"
-        guard let hidden else { return members }
-        return hidden.waiting > 0 ? "\(members) hidden, \(hidden.waiting) need\(hidden.waiting == 1 ? "s" : "") you" : "\(members) hidden"
-    }
+    var summary: String { words.summary }
 }
 
 /// A manager's team control: a thin strip directly under its row, across its title. A tap
@@ -2382,7 +2346,7 @@ struct TeamStrip: View {
         Button(action: team.toggle) {
             HStack(spacing: 8) {
                 Capsule().fill(Quiet.rule2).frame(height: 3)
-                if team.folded { GlyphCounts(counts: StateCount.of(team.states)) }
+                if team.folded { GlyphCounts(counts: team.words.counts.map { StateCount(state: $0.state, count: $0.count) }) }
             }
             .frame(maxWidth: .infinity, minHeight: 18)
             .contentShape(Rectangle())
@@ -2432,7 +2396,7 @@ struct TeamTagMark: View {
             let others = TeamTag.others(of: topic, in: topics, under: under)
             if separated { Text("·").foregroundStyle(Quiet.faint) }
             // In its first named manager's colour.
-            TeamTagLabel(tag: tag, size: size, color: model.managerColor(id: others.first?.id))
+            TeamTagLabel(words: model.listing.words(tag), size: size, color: model.managerColor(id: others.first?.id))
                 .modifier(OpensManagers(managers: opens ? others : []))
             if followed { Text("·").foregroundStyle(Quiet.faint) }
         }
@@ -2450,7 +2414,7 @@ struct ManagerLink: View {
         if let tag = TeamTag.of(topic, in: model.listing.topics) {
             let others = TeamTag.others(of: topic, in: model.listing.topics)
             if separated { Text("·") }
-            TeamTagLabel(tag: tag, color: model.managerColor(id: others.first?.id))
+            TeamTagLabel(words: model.listing.words(tag), color: model.managerColor(id: others.first?.id))
                 .modifier(OpensManagers(managers: others))
         }
     }
@@ -2630,24 +2594,22 @@ struct ManagerMenuItems: View {
 /// team glyph in the manager's colour. It keeps its room before the agent's
 /// own name gives up any.
 struct TeamTagLabel: View {
-    var tag: TeamTag
+    var words: TeamTag.Words
     var size: CGFloat? = nil
     /// The manager's colour, the glyph's.
     var color: UInt32? = nil
 
     var body: some View {
-        // Two names at most, shorter when there are two, then how many more.
-        let limit = switch tag { case .member(let names, _): names.count > 1 ? 14 : 18 }
         HStack(spacing: 3) {
             Image(systemName: "person.2.fill").imageScale(.small).foregroundStyle(color.map(Quiet.project) ?? Quiet.faint)
-            Text(tag.names(limit: limit)).foregroundStyle(Quiet.muted)
+            Text(words.drawn).foregroundStyle(Quiet.muted)
         }
         .font(size.map { .system(size: $0, weight: .medium) } ?? Quiet.Fonts.meta.weight(.medium))
         .lineLimit(1)
         // At most 24 characters: the agent's own name gives way first.
         .fixedSize()
         .layoutPriority(1)
-        .accessibilityLabel(tag.spoken)
+        .accessibilityLabel(words.spoken)
         .accessibilityIdentifier("tag-member")
     }
 }
@@ -2923,7 +2885,7 @@ struct SearchHitRow: View {
     }
 
     var highlighted: AttributedString {
-        let text = hit.snippet(query)
+        let text = hit.snippet
         var value = AttributedString(text)
         if let range = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]),
             let start = AttributedString.Index(range.lowerBound, within: value),
@@ -2935,22 +2897,6 @@ struct SearchHitRow: View {
         return value
     }
 }
-
-/// Read-only looks at an agent; the replies open in a sheet.
-struct QuickActions: View {
-    @Environment(AppModel.self) private var model
-    var topic: String?
-    var state: AgentState
-
-    var body: some View {
-        if let topic {
-            Button { model.inspect(topic: topic) } label: {
-                Label("View Terminal", systemImage: "apple.terminal")
-            }
-        }
-    }
-}
-
 
 /// A project's agents counted by state, each count before its state's icon,
 /// only the states it has, then its exited conversations.

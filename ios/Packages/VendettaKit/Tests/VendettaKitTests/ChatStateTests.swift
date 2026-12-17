@@ -5,6 +5,9 @@ import XCTest
 func frame(_ text: String) -> JSON { try! JSON.parse(text) }
 
 /// A wire message with the fields every message has.
+/// A wire message's one-line preview, as the kit works it out.
+func preview(_ json: JSON) -> String? { messagePreview(json: json.serialized()) }
+
 func wire(_ fields: [String: JSON]) -> JSON {
     var object: [String: JSON] = ["ts": 0, "kind": "text", "text": "", "format": "plain"]
     for (key, value) in fields { object[key] = value }
@@ -332,9 +335,15 @@ final class ChatStateTests: XCTestCase {
     /// it, as Stop Managing would, only takes it out, so that waits until it
     /// heads no team. Nobody manages a manager above it.
     func testASubManagersMenuAndCycles() {
-        var state = team()
-        state.topics["t2"]?.manager = true
-        state.topics["lead"]?.managers = ["t2"]
+        var state = ChatState()
+        _ = state.apply(
+            snapshot(
+                topics: [
+                    topic("lead", "lead", "idle", group: "g1", manager: true, managers: ["t2"]),
+                    topic("t1", "tests", "running", group: "g1", managers: ["lead"]),
+                    topic("t2", "docs", "approval", group: "g1", manager: true),
+                    topic("tm", "Master", "idle", group: "g9", master: true),
+                ], messages: [], list: Self.teamList))
         let actions = ChatAction.menu(for: state.topics["lead"]!, interrupt: false).flatMap { $0 }
         XCTAssertTrue(actions.contains(.removeFromManager))
         XCTAssertTrue(actions.contains(.teamChoices))
@@ -382,12 +391,12 @@ final class ChatStateTests: XCTestCase {
             "blobs": [["id": "b1", "mime": "audio/mp4", "size": 3]],
         ]
         _ = state.apply(messageEvent(6, voice))
-        XCTAssertEqual(state.find("t1", id: "300")?.preview, "Voice message")
+        XCTAssertEqual(state.preview("t1", id: "300"), "Voice message")
         var edited = voice
         edited["transcript"] = "Fix the cache"
         _ = state.apply(messageEvent(7, edited, type: "edit"))
         XCTAssertEqual(state.find("t1", id: "300")?.transcript, "Fix the cache")
-        XCTAssertEqual(state.find("t1", id: "300")?.preview, "🎤 Fix the cache")
+        XCTAssertEqual(state.preview("t1", id: "300"), "🎤 Fix the cache")
         XCTAssertEqual(state.search("cache").map(\.message.id), ["300"])
     }
 
@@ -632,6 +641,63 @@ final class ChatStateTests: XCTestCase {
         names.map { WireHarness(id: $0.key, name: $0.value, logo: nil, capabilities: [], efforts: [], launchable: true, running: true) }
     }
 
+    /// Days follow the reader's calendar across a clock change: in Athens, 00:30
+    /// in summer time starts a day though today's offset would put it before
+    /// midnight, and the 25-hour day of the change is one day.
+    func testRowsStartDaysByTheReadersCalendarAcrossAClockChange() throws {
+        let athens = try XCTUnwrap(TimeZone(identifier: "Europe/Athens"))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = athens
+        func ms(_ day: Int, _ hour: Int, _ minute: Int) -> Double {
+            let date = calendar.date(from: DateComponents(year: 2026, month: 10, day: day, hour: hour, minute: minute))!
+            return (date.timeIntervalSince1970 * 1000).rounded()
+        }
+        var state = ChatState()
+        _ = state.apply(snapshot(messages: []))
+        let times = [ms(24, 23, 0), ms(25, 0, 30), ms(25, 23, 30), ms(26, 0, 30)]
+        for (index, ts) in times.enumerated() {
+            _ = state.apply(messageEvent(index + 6, [
+                "id": .string(String(100 + index)), "topic": "t1", "from": "owner", "ts": .number(ts), "text": "Hi",
+            ]))
+        }
+        let options = RowsOptions(rows: 100, showThinking: true, showToolCalls: true, foldResponses: false, zone: athens.identifier)
+        XCTAssertEqual(state.rows("t1", options).days, [true, true, false, true])
+        XCTAssertEqual(state.rows("t1", options).looks["101"]?.first, true)
+    }
+
+    /// Where the clock jumps at midnight, as Santiago's does in September, that
+    /// day starts at 01:00 and every later day at midnight again, worked out
+    /// forward from older messages or back from newer ones.
+    func testDaysStartAtMidnightAgainAfterAClockChangeAtMidnight() throws {
+        let santiago = try XCTUnwrap(TimeZone(identifier: "America/Santiago"))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = santiago
+        func ms(_ day: Int, _ hour: Int, _ minute: Int) -> Double {
+            let date = calendar.date(from: DateComponents(year: 2026, month: 9, day: day, hour: hour, minute: minute))!
+            return (date.timeIntervalSince1970 * 1000).rounded()
+        }
+        let options = RowsOptions(rows: 100, showThinking: true, showToolCalls: true, foldResponses: false, zone: santiago.identifier)
+        func days(_ batches: [[Double]]) -> [Bool] {
+            var state = ChatState()
+            _ = state.apply(snapshot(messages: []))
+            var seq = 5
+            for batch in batches {
+                for ts in batch {
+                    seq += 1
+                    _ = state.apply(messageEvent(seq, [
+                        "id": .string(String(seq)), "topic": "t1", "from": "owner", "ts": .number(ts), "text": "Hi",
+                    ]))
+                }
+                _ = state.rows("t1", options)
+            }
+            return state.rows("t1", options).days
+        }
+        // Forward: from Saturday the 5th across the jump into Sunday the 6th, to Monday.
+        XCTAssertEqual(days([[ms(5, 23, 30)], [ms(6, 1, 30), ms(7, 0, 30)]]), [true, true, true])
+        // Back: a day after the jump first, then older days across it.
+        XCTAssertEqual(days([[ms(9, 0, 30)], [ms(1, 12, 0), ms(6, 1, 30), ms(7, 0, 30)]]), [true, true, true, true])
+    }
+
     func testThinkingResponsesAreMarkedAndNeverSpokenOrPreviewed() {
         var state = loaded()
         _ = state.apply(messageEvent(6, [
@@ -648,14 +714,16 @@ final class ChatStateTests: XCTestCase {
         XCTAssertEqual(turn.status?.id, "300")
         XCTAssertEqual(state.spokenText(rows[1]), "")
         XCTAssertFalse(state.spokenText(progress).contains("Weighing"))
-        XCTAssertEqual(progress.preview, "Second reply")
-        let thought = Message(json: wire([
+        XCTAssertEqual(state.preview("t1", id: "300"), "Second reply")
+        XCTAssertEqual(state.quote("t1", id: "300")?.text, "Second reply")
+        XCTAssertEqual(state.quote("t1", id: "300")?.from, "Agent")
+        let thoughtWire = wire([
             "id": "200", "topic": "t1", "from": "agent", "ts": 2, "format": "progress",
             "responses": ["Only thinking"], "thinking": [0], "history": true,
-        ]))!
-        XCTAssertEqual(thought.preview, "Thinking…")
+        ])
+        let thought = Message(json: thoughtWire)!
+        XCTAssertEqual(preview(thoughtWire), "Thinking…")
         XCTAssertEqual(drawn([thought], topic: "t1").shown.first?.isThinking, true)
-        XCTAssertEqual(drawn([thought], topic: "t1").shown.first?.preview, "Thinking…")
     }
 
     func testTurnThatOnlyThoughtReadsThinkingOnlyWhileRunning() {
@@ -773,15 +841,20 @@ final class ChatStateTests: XCTestCase {
         XCTAssertEqual(state.search("h"), [])
     }
 
+    /// Search's snippet, through the engine: plain text, and a late match cut with "…".
     func testASearchSnippetIsPlainAndShowsALateMatch() throws {
-        var hit = try XCTUnwrap(loaded().search("HELLO").first)
-        hit.message.text = "## Plan\n\n**Release notes** need `git push`"
-        XCTAssertEqual(hit.snippet("release"), "Plan Release notes need git push")
-        hit.message.text = String(repeating: "word ", count: 30) + "the needle is here " + String(repeating: "tail ", count: 40)
-        let late = hit.snippet("needle")
-        XCTAssertTrue(late.hasPrefix("…"), late)
-        XCTAssertTrue(late.contains("the needle is here"), late)
-        XCTAssertLessThanOrEqual(late.count, 141)
+        let late = String(repeating: "word ", count: 30) + "the needle is here " + String(repeating: "tail ", count: 40)
+        var state = ChatState()
+        _ = state.apply(
+            snapshot(messages: [
+                wire(["id": "100", "topic": "t1", "from": "agent", "ts": 1000, "text": "## Plan\n\n**Release notes** need `git push`", "format": "markdown"]),
+                wire(["id": "200", "topic": "t3", "from": "agent", "ts": 3000, "text": .string(late)]),
+            ]))
+        XCTAssertEqual(try XCTUnwrap(state.search("release").first).snippet, "Plan Release notes need git push")
+        let cut = try XCTUnwrap(state.search("needle").first).snippet
+        XCTAssertTrue(cut.hasPrefix("…"), cut)
+        XCTAssertTrue(cut.contains("the needle is here"), cut)
+        XCTAssertLessThanOrEqual(cut.count, 141)
     }
 
     func testStatePersistsAsJSONAndStartsOverFromAnotherFormat() throws {
@@ -827,13 +900,13 @@ final class ChatStateTests: XCTestCase {
     }
 
     func testBlobsDecodeForImagesAndAlbums() {
-        let image = Message(
-            json: wire([
-                "id": "1", "topic": "t1", "from": "agent", "ts": 1, "kind": "image",
-                "blobs": [["id": "b1", "mime": "image/png", "size": 10, "width": 40, "height": 20]],
-            ]))!
+        let imageWire = wire([
+            "id": "1", "topic": "t1", "from": "agent", "ts": 1, "kind": "image",
+            "blobs": [["id": "b1", "mime": "image/png", "size": 10, "width": 40, "height": 20]],
+        ])
+        let image = Message(json: imageWire)!
         XCTAssertEqual(image.blobs.first?.aspectRatio, 2)
-        XCTAssertEqual(image.preview, "Photo")
+        XCTAssertEqual(preview(imageWire), "Photo")
         let album = Message(
             json: wire([
                 "id": "2", "topic": "t1", "from": "owner", "ts": 1, "kind": "album",
@@ -925,10 +998,12 @@ final class FixtureTests: XCTestCase {
 
 /// The spoken reply is `speech`; `audio` is an agent's audio file.
 final class SpeechAndAudioKindTests: XCTestCase {
+    var state = ChatState()
+
     func messages(_ fixture: String) throws -> [Message] {
         let file = FixtureTests.directory.appendingPathComponent(fixture)
         let json = try JSON.parse(String(contentsOf: file, encoding: .utf8))
-        var state = ChatState()
+        state = ChatState()
         for frame in json["frames"].array ?? [] { _ = state.apply(frame) }
         return state.messages.values.flatMap { $0 }
     }
@@ -936,7 +1011,7 @@ final class SpeechAndAudioKindTests: XCTestCase {
     func testTheFixturesSpeechIsTheSpokenReplyAndItsAudioAFile() throws {
         let all = try messages("media.json")
         let speech = try XCTUnwrap(all.first { $0.kind == .speech })
-        XCTAssertEqual(speech.preview, "Spoken reply")
+        XCTAssertEqual(state.preview(speech.topic, id: speech.id), "Spoken reply")
         XCTAssertFalse(speech.blobs.first?.isAudioFile ?? true, "fetched with blob, as before")
         let audio = try XCTUnwrap(all.first { $0.kind == .audio })
         XCTAssertEqual(audio.text, "soft")
@@ -945,7 +1020,7 @@ final class SpeechAndAudioKindTests: XCTestCase {
         XCTAssertTrue(blob.isAudioFile)
         XCTAssertTrue(blob.isMarkable)
         XCTAssertFalse(blob.isMedia, "never in the gallery")
-        XCTAssertEqual(audio.preview, "whoosh-1.wav")
+        XCTAssertEqual(state.preview(audio.topic, id: audio.id), "whoosh-1.wav")
         XCTAssertNotNil(blob.durationMs)
     }
 }

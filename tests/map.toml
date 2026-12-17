@@ -928,7 +928,7 @@ run = "ios/scripts/isim-command.sh --build"
 hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
 tier = "deploy"
 deploy = "after"
-paths = ["ios/App/Sources/Views/CommandScreen.swift", "ios/App/Sources/Model/CommandMode.swift", "ios/App/Sources/Model/CommandWords.swift", "ios/App/Sources/Model/CommandControl.swift", "ios/App/Sources/Model/MockCommand.swift", "ios/App/Sources/Model/VoiceMode.swift", "ios/App/Sources/Views/LiveActivityGallery.swift", "ios/Packages/VendettaKit/Sources/LiveActivity/LiveCommand.swift", "ios/scripts/isim-command.sh"]
+paths = ["ios/App/Sources/Views/CommandScreen.swift", "ios/App/Sources/Model/CommandMode.swift", "crates/kit/src/command.rs", "crates/kit/src/command_line.rs", "crates/kit/src/ffi_command.rs", "ios/App/Sources/Model/CommandControl.swift", "ios/App/Sources/Model/MockCommand.swift", "ios/App/Sources/Model/VoiceMode.swift", "ios/App/Sources/Views/LiveActivityGallery.swift", "ios/Packages/VendettaKit/Sources/LiveActivity/LiveCommand.swift", "ios/scripts/isim-command.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Each case is its own isim process under MemoryMax=6G, all at once; SHOTS=DIR keeps the screenshots."
 

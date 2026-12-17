@@ -1,4 +1,5 @@
 // Attachments: photo and video collages, voice and audio, and documents.
+import { fileSize } from "../kit/words";
 import { Download, ExternalLink, FileText, ImageOff, Music, Pause, Play, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NO_LONGER_KEPT, isGone, isVideo, isVisual } from "../kit/media";
@@ -386,12 +387,6 @@ export function AudioFile({ blob, topic }: { blob: Blob; topic?: string }) {
   );
 }
 
-function size(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
 export function DocumentBubble({ blob }: { blob: Blob }) {
   // An uploaded file Vendetta keeps as media: saved from its URL, which always downloads.
   if (blob.id.startsWith("m-")) return <KeptDocument blob={blob} />;
@@ -416,7 +411,7 @@ function KeptDocument({ blob }: { blob: Blob }) {
       <FileText size={22} aria-hidden />
       <div className="document__body">
         <span className="document__name">{name}</span>
-        <span className="document__meta num">{isGone(blob) ? NO_LONGER_KEPT : state === "failed" ? "Unavailable" : size(blob.size)}</span>
+        <span className="document__meta num">{isGone(blob) ? NO_LONGER_KEPT : state === "failed" ? "Unavailable" : fileSize(blob.size)}</span>
       </div>
       {!isGone(blob) &&
         (state === "saving" ? (
@@ -445,7 +440,7 @@ function InlineDocument({ blob }: { blob: Blob }) {
       <FileText size={22} aria-hidden />
       <div className="document__body">
         <span className="document__name">{name}</span>
-        <span className="document__meta num">{size(blob.size)}</span>
+        <span className="document__meta num">{fileSize(blob.size)}</span>
       </div>
       {url ? (
         <>

@@ -105,7 +105,7 @@ final class VideoCacheTests: XCTestCase {
         first.stop()
 
         // Later, the grant long gone: a new player plays the copy.
-        model.mediaGrants = [:]
+        model.mediaGrants.clear()
         let second = VideoPlayback(blob: blob)
         await second.start(model: model, play: true)
         XCTAssertEqual(server.asked(blob.id), 1, "no media request")

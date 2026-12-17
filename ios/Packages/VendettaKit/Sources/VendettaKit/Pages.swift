@@ -52,23 +52,22 @@ public enum PageAction: Equatable, Sendable {
 /// A link in an agent's reply to one of its pages: the server's
 /// `https://<host>:8743/?page=<name>`, or the page file's `file://` path.
 public enum PageLink {
-    /// The page's name, its file name without `.html`, when the link is to a page.
-    public static func name(_ url: URL) -> String? {
-        let name: String?
-        switch url.scheme?.lowercased() {
-        case "file":
-            name = url.pathExtension.lowercased() == "html" ? url.deletingPathExtension().lastPathComponent : nil
-        case "http", "https":
-            // The web client's root, with the page named; other paths are ordinary links.
-            guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.path.isEmpty || parts.path == "/"
-            else { return nil }
-            name = parts.queryItems?.first { $0.name == "page" }?.value.map {
-                $0.hasSuffix(".html") ? String($0.dropLast(5)) : $0
-            }
-        default:
-            name = nil
-        }
-        return name?.isEmpty == false ? name : nil
+    /// The page's name, its file name without `.html`, when the link is to a
+    /// page, read by the kit: a `file://` page file, or the web client's root
+    /// with `?page=`; other paths are ordinary links. Read on a tap.
+    public static func name(_ url: URL) -> String? { pageLinkName(href: url.absoluteString) }
+
+    /// A page's name made readable: "2026-10-25-tcp-handshake" reads as "Tcp
+    /// handshake"; "Page" when nothing is left. Drawn on every page card while a
+    /// chat scrolls, so it stays here rather than a call into the kit; the
+    /// kit's `title` cases in fixtures/kit/page_links.json hold the two together.
+    public static func title(_ name: String) -> String {
+        let words = name.replacingOccurrences(of: #"\.html$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"^\d{4}-\d{2}-\d{2}-"#, with: "", options: .regularExpression)
+            .split(whereSeparator: { $0 == "-" || $0 == "_" })
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            .joined(separator: " ")
+        return words.isEmpty ? "Page" : words.prefix(1).uppercased() + words.dropFirst()
     }
 
     /// The page among a message's blobs that a link names.
@@ -169,11 +168,14 @@ public struct PageView: Equatable, Hashable, Sendable, Identifiable {
         public var title: String
         public var topic: String?
 
-        public init?(_ data: JSON) {
-            guard let blob = data["blob"].string, !blob.isEmpty else { return nil }
+        /// `open`'s answer for the page `name`, read by the kit: no title is
+        /// its name made readable, an empty chat is none.
+        public init?(_ data: JSON, name: String) {
+            guard let read = try? JSON.parse(pageOpened(name: name, value: data.serialized())), let blob = read["blob"].string
+            else { return nil }
             self.blob = blob
-            self.title = data["title"].string ?? "Page"
-            self.topic = data["topic"].string
+            self.title = read["title"].string ?? "Page"
+            self.topic = read["topic"].string
         }
     }
 

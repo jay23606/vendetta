@@ -11,22 +11,17 @@ export const PAGE_SEND_WINDOW = 5_000;
 
 /** A page's name, its file name without `.html`, which its pin keeps as the agent rewrites it. */
 export function pageName(blob: { fileName?: string }): string | undefined {
-  return blob.fileName?.replace(/\.html?$/i, "") || undefined;
+  return blob.fileName?.replace(/\.html$/, "") || undefined;
 }
 
-/** The page's `<title>`, or else its file name made readable. */
-export function pageTitle(html: string, fileName = "Page"): string {
-  const match = /<title[^>]*>([^<]*)<\/title>/i.exec(html);
-  const title = match?.[1]?.trim();
-  if (title) return title;
-  const words = fileName.replace(/\.html?$/i, "").replace(/^\d{4}-\d{2}-\d{2}-/, "").replace(/[-_]+/g, " ").trim();
-  return words ? words[0].toUpperCase() + words.slice(1) : "Page";
-}
+/** The page's `<title>`, or else its file name made readable, by the kit. */
+export const pageTitle = (html: string, fileName = "Page"): string => kit.pageTitle(html, fileName);
 
-/** This page's pin in a chat, by its name, or by its blob when it has none. */
+/** This page's pin in a chat, by the kit: the same blob, or a later version of the same page file. */
 export function pinOf(pins: Pin[] | undefined, blob: { id: string; fileName?: string }): Pin | undefined {
-  const name = pageName(blob);
-  return pins?.find((pin) => (name ? pin.page === name : pin.blob === blob.id));
+  if (!pins?.length) return undefined;
+  const at = kit.pagePin(JSON.stringify(pins.map((p) => ({ blob: p.blob, page: p.page }))), blob.id, blob.fileName ?? "");
+  return at === undefined ? undefined : pins[at];
 }
 
 /** The page a `?page=<name>` address names, as agents link pages for the desktop. */
@@ -43,23 +38,15 @@ export function withoutPageLink(href: string): string {
 }
 
 /**
- * The page a link in a message names: a `file://` link's file without
- * `.html`, or a web link's `?page=` parameter.
+ * The page a link in a message names, by the kit: a `file://` link's `.html`
+ * file, or the web client's root with `?page=`.
  */
 export function pageLinkTarget(href: string): { name: string; web: boolean; origin?: string } | undefined {
-  let url: URL;
-  try {
-    url = new URL(href);
-  } catch {
-    return undefined;
-  }
-  if (url.protocol === "file:") {
-    const file = decodeURIComponent(url.pathname.split("/").pop() ?? "");
-    return /\.html?$/i.test(file) ? { name: file.replace(/\.html?$/i, ""), web: false } : undefined;
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
-  const name = linkedPageName(url.search);
-  return name ? { name, web: true, origin: url.origin } : undefined;
+  const name = kit.pageLinkName(href);
+  if (!name) return undefined;
+  const url = URL.parse(href.trim());
+  if (!url) return undefined;
+  return url.protocol === "file:" ? { name, web: false } : { name, web: true, origin: url.origin };
 }
 
 /** What `open` answers for a page by name: its current blob, title, and chat, if it has one. */
@@ -72,10 +59,8 @@ export interface OpenedPage {
 }
 
 export function parseOpened(name: string, value: unknown): OpenedPage | undefined {
-  const fields = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
-  if (typeof fields.blob !== "string" || !fields.blob) return undefined;
-  const title = typeof fields.title === "string" && fields.title.trim() ? fields.title.trim() : pageTitle("", `${name}.html`);
-  return { name, blob: fields.blob, title, topic: typeof fields.topic === "string" && fields.topic ? fields.topic : null };
+  const read = JSON.parse(kit.pageOpened(name, JSON.stringify(value ?? null))) as { blob: string; title: string; topic: string | null } | null;
+  return read ? { name, ...read } : undefined;
 }
 
 /** Pins newest first, as the strip lists them. */

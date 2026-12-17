@@ -185,62 +185,81 @@ public struct ProjectFiles: Equatable, Sendable {
     }
 
     /// The project's section with each declared agent no chat shows added as
-    /// a placeholder, in its declared manager's team, at any depth. A chat
-    /// shows an agent when it carries the agent's declaration, or is the
-    /// conversation `history` names by its key. Superseded agents are left
-    /// out: their conversation runs on as an ordinary chat.
+    /// a placeholder in its declared manager's team, as the kit places them
+    /// (`declared::place`). A chat shows an agent when it carries the agent's
+    /// declaration, or is the conversation `history` names by its key.
+    /// Superseded agents are left out: their conversation runs on as an ordinary chat.
     public func placing(_ section: TreeSection?, project: String, history: [HistoryEntry] = []) -> TreeSection? {
         let files = files(in: project)
-        guard !files.isEmpty else { return section }
-        var section = section ?? TreeSection(id: project, title: project, rows: [])
-        let shown = section.topics
-        let chatKeys = Dictionary(
-            history.compactMap { entry in entry.topic.map { (entry.conversationKey, $0) } }, uniquingKeysWith: { a, _ in a })
-        let shownIds = Set(shown.map(\.id))
-        for file in files {
-            // Each declared agent's chat in this section, by its declaration or conversation.
-            var chat: [String: String] = [:]
-            for topic in shown {
-                if let declared = topic.declared, declared.folder == file.folder { chat[declared.id] = topic.id }
-            }
-            for agent in file.agents where chat[agent.id] == nil {
-                if let key = agent.conversation_key, let topic = chatKeys[key], shownIds.contains(topic) { chat[agent.id] = topic }
-            }
-            let missing = file.agents.filter { chat[$0.id] == nil && $0.state != .superseded }
-            guard !missing.isEmpty else { continue }
-            let managers = Set(file.agents.compactMap(\.manager)).union(file.agents.filter { $0.manages == true }.map(\.id))
-            let missingIds = Set(missing.map(\.id))
-            func row(_ agent: WireDeclaredAgent, depth: Int) -> TreeRow {
-                var topic = Topic(placeholder: agent, in: file, manager: managers.contains(agent.id))
-                topic.managers = agent.manager.flatMap { chat[$0] ?? (missingIds.contains($0) ? Self.placeholderId(file, $0) : nil) }.map { [$0] } ?? []
-                let team = depth >= Tree.deepest ? [] : missing.filter { $0.manager == agent.id }.map { row($0, depth: depth + 1) }
-                return TreeRow(topic: topic, team: team)
-            }
-            for agent in missing where agent.manager.map({ !missingIds.contains($0) }) ?? true {
-                let placed = row(agent, depth: 1)
-                if let manager = agent.manager.flatMap({ chat[$0] }), Self.attach(placed, to: manager, in: &section.rows) {
-                    continue
+        guard files.contains(where: { !$0.agents.isEmpty }) else { return section }
+        let section = section ?? TreeSection(id: project, title: project, rows: [])
+        let flat = TreeSection.flat(section.rows)
+        let wanted = Set(files.flatMap { $0.agents.compactMap(\.conversation_key) })
+        let key = Placing(
+            rows: flat.map { Placing.Row(id: $0.topic.id, folder: $0.topic.declared?.folder, declared: $0.topic.declared?.id, depth: $0.depth) },
+            files: files.map { file in
+                Placing.File(folder: file.folder, agents: file.agents.map {
+                    Placing.Agent(id: $0.id, manager: $0.manager, key: $0.conversation_key, superseded: $0.state == .superseded, manages: $0.manages == true)
+                })
+            },
+            keys: history.compactMap { entry in
+                entry.topic.flatMap { wanted.contains(entry.conversationKey) ? Placing.Key(key: entry.conversationKey, topic: $0) : nil }
+            })
+        let placed = key.kit()
+        guard placed.contains(where: { $0.chat == nil }) else { return section }
+        var index = 0
+        func level(_ above: Int) -> [TreeRow] {
+            var found: [TreeRow] = []
+            while index < placed.count, Int(placed[index].depth) > above {
+                let at = placed[index]
+                index += 1
+                if let chat = at.chat {
+                    let row = flat[Int(chat)]
+                    found.append(TreeRow(topic: row.topic, team: level(Int(at.depth)), managedBy: row.managedBy, elsewhere: row.elsewhere, band: row.band))
+                } else {
+                    let file = files[Int(at.file)]
+                    var topic = Topic(placeholder: file.agents[Int(at.agent)], in: file, manager: at.manages)
+                    topic.managers = (at.managerChat ?? at.managerAgent.map { Self.placeholderId(file, $0) }).map { [$0] } ?? []
+                    found.append(TreeRow(topic: topic, team: level(Int(at.depth))))
                 }
-                section.rows.append(placed)
             }
+            return found
         }
-        return section
+        var placedSection = section
+        placedSection.rows = level(-1)
+        return TreeSection.withTeams([placedSection])[0]
+    }
+
+    /// Placing's inputs, as the kit reads them.
+    struct Placing {
+        struct Row {
+            var id: String, folder: String?, declared: String?, depth: Int
+        }
+        struct Agent {
+            var id: String, manager: String?, key: String?, superseded: Bool, manages: Bool
+        }
+        struct File {
+            var folder: String, agents: [Agent]
+        }
+        struct Key {
+            var key: String, topic: String
+        }
+        var rows: [Row], files: [File], keys: [Key]
+
+        func kit() -> [KitPlaced] {
+            placeDeclared(
+                rows: rows.map { KitDeclaredChat(id: $0.id, folder: $0.folder, declared: $0.declared, depth: UInt32($0.depth)) },
+                files: files.map { file in
+                    KitDeclaredFile(folder: file.folder, agents: file.agents.map {
+                        KitDeclaredAgent(id: $0.id, manager: $0.manager, conversationKey: $0.key, superseded: $0.superseded, manages: $0.manages)
+                    })
+                },
+                keys: keys.map { KitConversation(key: $0.key, topic: $0.topic) }, elsewhere: [])
+        }
     }
 
     static func placeholderId(_ file: ProjectFile, _ id: String) -> String {
         Topic.placeholderPrefix + file.folder + "#" + id
-    }
-
-    /// Adds `row` to the team of the chat `manager` wherever it is; false when it isn't there.
-    static func attach(_ row: TreeRow, to manager: String, in rows: inout [TreeRow]) -> Bool {
-        for index in rows.indices {
-            if rows[index].id == manager {
-                rows[index].team.append(row)
-                return true
-            }
-            if attach(row, to: manager, in: &rows[index].team) { return true }
-        }
-        return false
     }
 }
 
@@ -271,7 +290,8 @@ public struct StopWording: Equatable, Sendable {
 
 /// A chat's Stop control at `now`, as the kit words it: Stop, then
 /// "Stopping 0:07" with no action while its agent runs on after the Stop,
-/// then Force stop. Phase `stop` is worded by `StopWording`.
+/// then Force stop. Phase `stop` is worded by `StopWording`. Filled from the
+/// kit's shapes (`Spans.stop`), asking it nothing as the clock ticks.
 public func stopControl(_ topic: Topic?, now: Date = Date()) -> KitStopControl {
-    stopControl(stoppingMs: topic?.stoppingMs, nowMs: Int64(now.timeIntervalSince1970 * 1000))
+    Spans.stop(topic?.stoppingMs, now: now)
 }

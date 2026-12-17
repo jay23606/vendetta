@@ -3,7 +3,7 @@
 // on iOS; this is the copy the views read, brought up to date from the
 // engine's report of what each call changed.
 import * as kit from "./rust";
-import { type AgentState, type ChatRow, type Message, type ProjectGroup, type Resolution, type Topic, arr, bool, num, numericId, obj, parseRefusal, str, topicPlace } from "./models";
+import { type AgentState, type ChatRow, type Message, type ProjectGroup, type Resolution, type Topic, arr, obj, parseRefusal, str, topicPlace } from "./models";
 import { groupTitle } from "./sharing";
 import { type TaskList, parseTaskList } from "./tasks";
 import type * as Wire from "./wire";
@@ -67,6 +67,11 @@ function engineOf(state: ChatState): kit.ChatEngine {
   return engine;
 }
 
+/** The engine a state reads from, for the kit's readers of the chat (voice mode). */
+export function engineReading(state: ChatState): kit.ChatEngine | undefined {
+  return engines.get(state);
+}
+
 function own(engine: kit.ChatEngine, state: ChatState): ChatState {
   engines.set(state, engine);
   heads.set(engine, state);
@@ -95,7 +100,15 @@ type KitEffect =
   | { kind: "send_failed"; clientId: string; message: string; reason?: string }
   | { kind: "incoming" | "alerted" | "get_message"; topic: string | null; id: string }
   | { kind: "older"; topic: string | null; id: string }
-  | { kind: "unshared"; topic: string; project: string; by: string };
+  | { kind: "unshared"; topic: string; project: string; by: string }
+  | { kind: "tasks"; index: number | null }
+  | { kind: "rejected"; code: string; message: string }
+  | { kind: "toast"; text: string; warning: boolean }
+  | { kind: "blob"; id: string; mime: string; data: string; fileName: string | null }
+  | { kind: "request_failed"; request: string; message: string }
+  | { kind: "result"; request: string; ok: boolean; message: string | null; uncertain: boolean; busy: boolean; reason: string | null; value: unknown }
+  | { kind: "narration_part"; request: string; index: number; mime: string; data: string; length: number | null }
+  | { kind: "push_registered" | "web_push_registered" | "web_push_unregistered" | "projects" };
 
 type ChatReport = { key: string; gone?: true; order?: string[]; changed: Message[]; updated?: number[]; appended?: number };
 
@@ -317,13 +330,17 @@ export type Effect =
   | { type: "pushRegistered" }
   | { type: "webPushRegistered" }
   | { type: "webPushUnregistered" }
+  /** A connection came online, with a `welcome` or a `snapshot`. */
+  | { type: "connected" }
   | { type: "resynced" }
   /** A `progress` event did not apply to the held copy: ask for the message (`get_message`). */
   | { type: "getMessage"; topic?: string; id: string }
   /** Ask for a chat's messages before `before` (`older`): the owner scrolled up to the oldest held, or a snapshot left a gap the server fills. */
   | { type: "older"; topic?: string; before: string }
   /** A project record changed (its name, colour, default place, or checkouts): the projects are read again. */
-  | { type: "projects" };
+  | { type: "projects" }
+  /** A chat another person shared is gone here: the share ended, its role no longer covers it, or its sharer deleted it. */
+  | { type: "unshared"; topic: string; project: string; by: string };
 
 export const key = (topic?: string | null): string => topic ?? ROOT_KEY;
 
@@ -332,31 +349,28 @@ export const key = (topic?: string | null): string => topic ?? ROOT_KEY;
 /** Applies a frame from the server, as parsed, with its text when there is one. */
 export function apply(state: ChatState, frame: unknown, text?: string): [ChatState, Effect[]] {
   const f = obj(frame);
-  let [next, report] = call(state, (e) => e.apply(text ?? JSON.stringify(f)));
+  const [next, report] = call(state, (e) => e.apply(text ?? JSON.stringify(f)));
   const engine = engineOf(next);
   const events = str(f.type) === "events" ? arr(f.events).map(obj) : [];
   const effects: Effect[] = [];
   const message = (topic: string | null, id: string) => find(next, topic ?? undefined, id);
   for (const effect of report.effects) {
     switch (effect.kind) {
-      case "pass": {
-        const passed = framePassed(next, effect.index === null ? f : (events[effect.index] ?? {}));
-        next = passed[0];
-        effects.push(...passed[1]);
+      case "tasks":
+        effects.push({ type: "tasks", list: parseTaskList(effect.index === null ? f : (events[effect.index] ?? {})) });
         break;
-      }
       case "paired":
         effects.push({ type: "paired", device: effect.device, token: effect.token });
         break;
+      case "connected":
       case "resynced":
-        effects.push({ type: "resynced" });
+        effects.push({ type: effect.kind });
         break;
       case "sent":
         effects.push({ type: "sent", clientId: effect.clientId, id: effect.id });
         break;
       case "send_failed": {
-        const failed = [f, ...events].find((e) => e.type === "send_failed" && e.client_id === effect.clientId);
-        const reason = parseRefusal(failed?.reason);
+        const reason = parseRefusal(effect.reason);
         effects.push({ type: "sendFailed", clientId: effect.clientId, message: effect.message, ...(reason ? { reason } : {}) });
         break;
       }
@@ -372,73 +386,57 @@ export function apply(state: ChatState, frame: unknown, text?: string): [ChatSta
       case "older":
         effects.push(olderEffect(effect));
         break;
+      case "unshared":
+        effects.push({ type: "unshared", topic: effect.topic, project: effect.project, by: effect.by });
+        break;
+      case "rejected":
+        effects.push({ type: "rejected", code: effect.code, message: effect.message });
+        break;
+      case "toast":
+        effects.push(effect.warning ? { type: "toast", text: effect.text, warning: true } : { type: "toast", text: effect.text });
+        break;
+      case "blob":
+        effects.push({ type: "blob", id: effect.id, mime: effect.mime, data: effect.data, ...(effect.fileName ? { fileName: effect.fileName } : {}) });
+        break;
+      case "request_failed":
+        effects.push({ type: "requestFailed", request: effect.request, message: effect.message });
+        break;
+      case "result": {
+        const reason = parseRefusal(effect.reason);
+        const result: RequestResult = { request: effect.request, ok: effect.ok, value: effect.value, message: effect.message ?? undefined, uncertain: effect.uncertain, ...(reason ? { reason } : {}), ...(effect.busy ? { busy: true } : {}) };
+        effects.push({ type: "result", result });
+        break;
+      }
+      case "narration_part":
+        effects.push({ type: "narrationPart", request: effect.request, index: effect.index, mime: effect.mime, data: effect.data, ...(effect.length !== null ? { length: effect.length } : {}) });
+        break;
+      case "push_registered":
+        effects.push({ type: "pushRegistered" });
+        break;
+      case "web_push_registered":
+        effects.push({ type: "webPushRegistered" });
+        break;
+      case "web_push_unregistered":
+        effects.push({ type: "webPushUnregistered" });
+        break;
+      case "projects":
+        effects.push({ type: "projects" });
+        break;
     }
   }
   return [own(engine, next), effects];
 }
 
-/** A frame or event the engine holds nothing of: the results, lists, and notices the app reads itself. */
-function framePassed(state: ChatState, f: Record<string, unknown>): [ChatState, Effect[]] {
-  const type = str(f.type);
-  switch (type) {
-    case "error": {
-      const code = str(f.code) ?? "error";
-      const message = str(f.message) ?? "Request failed";
-      const requestId = str(f.id);
-      if ((code === "request" || code === "busy") && requestId) {
-        // Refused before it ran: certainly not applied.
-        return [state, [{ type: "result", result: { request: requestId, ok: false, message, value: null, uncertain: false, ...(code === "busy" ? { busy: true } : {}) } }]];
-      }
-      if (code === "request") return [state, [{ type: "requestFailed", request: str(f.request) ?? "", message }]];
-      return [state, [{ type: "rejected", code, message }]];
-    }
-    case "toast": {
-      const text = str(f.text);
-      // A warning: the press it answers did nothing, or its outcome is unknown.
-      return [state, text ? [f.warning === true ? { type: "toast", text, warning: true } : { type: "toast", text }] : []];
-    }
-    case "blob": {
-      const blobId = str(f.blob);
-      const data = str(f.data);
-      if (!blobId || data === undefined) return [state, []];
-      return [state, [{ type: "blob", id: blobId, mime: str(f.mime) ?? "application/octet-stream", data, fileName: str(f.file_name) }]];
-    }
-    case "tasks":
-      return [state, [{ type: "tasks", list: parseTaskList(f) }]];
-    case "projects":
-      return [state, [{ type: "projects" }]];
-    case "narration_part": {
-      const request = str(f.request);
-      const index = num(f.index);
-      const data = str(f.data);
-      if (!request || index === undefined || data === undefined) return [state, []];
-      const length = num(f.length);
-      return [state, [{ type: "narrationPart", request, index, mime: str(f.mime) ?? "audio/mpeg", data, ...(length !== undefined && length > 0 ? { length } : {}) }]];
-    }
-    case "push_registered":
-      return [state, [{ type: "pushRegistered" }]];
-    case "web_push_registered":
-      return [state, [{ type: "webPushRegistered" }]];
-    case "web_push_unregistered":
-      return [state, [{ type: "webPushUnregistered" }]];
-  }
-  if (!type?.endsWith("_result")) return [state, []];
-  const request = str(f.request);
-  if (!request) return [state, []];
-  // A media grant's refusal says whether the copy is gone: the store reads the frame whole.
-  const ok = type === "queue_result" || type === "media_result" ? true : bool(f.ok) === true;
-  const whole = type === "narration_result" || type === "queue_result" || type === "media_result" || type === "transcribe_result";
-  // A sandbox refusal never reached the sandbox: certainly not applied.
-  const reason = ok ? undefined : parseRefusal(f.reason);
-  const result: RequestResult = {
-    request,
-    ok,
-    value: whole ? f : type === "page_result" ? (f.data ?? null) : (f.value ?? null),
-    message: ok ? undefined : (str(f.message) ?? "Request failed"),
-    uncertain: !reason && bool(f.uncertain) === true,
-    ...(reason ? { reason } : {}),
-  };
-  return [state, [{ type: "result", result }]];
+/**
+ * A copy for views with some parts shown otherwise (a list moved ahead of the server, chats read as
+ * starting): it reads its state's engine, as the engine's own queries (unread, search) answer it, and
+ * never changes it.
+ */
+export function viewing(state: ChatState, parts: Partial<Pick<ChatState, "list" | "topics">>): ChatState {
+  const view = { ...state, ...parts };
+  const engine = engines.get(state);
+  if (engine) engines.set(view, engine);
+  return view;
 }
 
 /** The state with the lists the app changes itself ahead of the server (the list, the pins) changed. */
@@ -573,12 +571,12 @@ export function markAllRead(state: ChatState, topic?: string): [ChatState, numbe
 
 /** The marker that marks a chat read, when its newest agent message is past the current one (the engine's rule). */
 export function unreadUpto(state: ChatState, topic?: string): number | undefined {
-  const list = state.messages[key(topic)] ?? [];
-  for (let i = list.length - 1; i >= 0; i--) {
-    const m = list[i];
-    if (m.from === "agent" && numericId(m) > 0) return numericId(m) > readMarker(state, topic) ? numericId(m) : undefined;
-  }
-  return undefined;
+  return engines.get(state)?.unreadUpto(topic) ?? undefined;
+}
+
+/** The chats Mark as Read would mark, as the engine says: of `among`, or every chat. */
+export function markable(state: ChatState, among?: readonly string[]): string[] {
+  return engines.get(state)?.markable(among ? [...among] : undefined) ?? [];
 }
 
 /**
@@ -598,21 +596,24 @@ export function readAll(state: ChatState): string[] {
   return kit.listReadAll(JSON.stringify({ list: state.list, everyone: Object.keys(state.topics).sort() }));
 }
 
-/** The agent's live messages past the read marker, as the engine counts them. */
-export function unread(state: ChatState, topic?: string): number {
-  const read = readMarker(state, topic);
-  const list = state.messages[key(topic)] ?? [];
-  let count = 0;
-  // Lists are in ID order: everything before the first read message is read.
-  for (let i = list.length - 1; i >= 0; i--) {
-    const m = list[i];
-    const id = numericId(m);
-    if (id > 0 && id <= read) break;
-    // A Progress card or update, or a worker's note, counts as read.
-    const progress = m.format === "progress_card" || m.format === "progress_update";
-    if (m.from === "agent" && !m.history && !m.quiet && !progress && id > read) count++;
+/** Each state's counts, asked of its engine once. */
+const unreadOf = new WeakMap<ChatState, Record<string, number>>();
+
+/** Every chat with unread messages and how many: one call per state, however many rows read it. */
+export function unreadCounts(state: ChatState): Record<string, number> {
+  let counts = unreadOf.get(state);
+  if (!counts) {
+    const engine = engines.get(state);
+    counts = engine ? (JSON.parse(engine.unreadCounts()) as Record<string, number>) : {};
+    unreadOf.set(state, counts);
   }
-  return count;
+  return counts;
+}
+
+/** The agent's live messages past the read marker, as the engine counts them; a listed chat's read from the state's counts. */
+export function unread(state: ChatState, topic?: string): number {
+  if (topic !== undefined && state.topics[topic]) return unreadCounts(state)[topic] ?? 0;
+  return engines.get(state)?.unread(topic) ?? 0;
 }
 
 /** An exited agent's chat with unread messages the badge counts: listed with exited agents hidden until they are read, so a finished task's reply waits there. */
@@ -622,7 +623,7 @@ export function unreadExited(state: ChatState, topic: Topic): boolean {
 
 /** Unread across agent chats and Master, but for muted ones; the root command chat is not shown. */
 export function totalUnread(state: ChatState): number {
-  return Object.values(state.topics).reduce((sum, t) => sum + (t.muted ? 0 : unread(state, t.id)), 0);
+  return engines.get(state)?.totalUnread() ?? 0;
 }
 
 export function latest(state: ChatState, topic?: string): Message | undefined {
@@ -635,14 +636,53 @@ export function rowPreview(state: ChatState, topic: string | undefined, agent: A
   return engines.get(state)?.rowPreview(topic, agent);
 }
 
+/**
+ * When a chat's running turn began, as the kit works it out over every message it holds,
+ * not only those shown: the worker's `started` whenever it says; else the owner's prompt
+ * unless a final reply came after it, never after `seen`, when this device first saw the
+ * turn run; else `seen`.
+ */
+export function turnStart(state: ChatState, topic: string | undefined, seen: number, started?: number): number {
+  return engines.get(state)?.turnStart(topic, started, seen) ?? seen;
+}
+
 /** A shown message's one-line preview, as a quote or a notification shows it. */
 export function preview(state: ChatState, message: Message): string {
   return engines.get(state)?.preview(message.topic, message.id) ?? "";
 }
 
+/** What a reply's quote shows of a message the chat shows: its preview and who wrote it. */
+export function quote(state: ChatState, message: Message): { quote: string; quoteFrom: string } {
+  const json = engines.get(state)?.quote(message.topic, message.id);
+  return json ? (JSON.parse(json) as { quote: string; quoteFrom: string }) : { quote: "Message", quoteFrom: "" };
+}
+
 /** The prose a message the chat shows reads aloud: a running turn's response without its tool lines while the chat hides them. */
 export function spokenText(state: ChatState, message: Message, toolCalls = true): string {
   return engines.get(state)?.spokenText(message.topic, message.id, toolCalls) ?? "";
+}
+
+/** Where a push for `topic` and `fleetKey` leads among the chats listed (`crates/kit/src/push.rs`): `{topic}` to open (undefined, the root chat), or "wait". */
+export function pushOpen(state: ChatState, topic: string | undefined, fleetKey: string | undefined): { topic?: string } | "wait" {
+  const json = engines.get(state)?.pushOpen(topic, fleetKey);
+  const open = json ? (JSON.parse(json) as { kind: "open" | "wait"; topic?: string | null }) : { kind: "wait" as const };
+  return open.kind === "wait" ? "wait" : open.topic ? { topic: open.topic } : {};
+}
+
+/** A message's Markdown, as the kit reads it: its text, or a running turn's responses. */
+export function commandMarkdown(state: ChatState, message: Pick<Message, "topic" | "id" | "text">): string {
+  return engines.get(state)?.commandMarkdown(message.topic, message.id) ?? message.text;
+}
+
+/** Command mode's priority cards, as `crates/kit/src/command.rs` gives them, in JSON. */
+export function priorityCardsJson(state: ChatState): string {
+  return engines.get(state)?.priorityCards() ?? "[]";
+}
+
+/** What the server's voice reads of a message: a turn's responses without its thinking, else its text. */
+export function narrationText(state: ChatState, message: Message): string {
+  const engine = engines.get(state);
+  return engine ? kit.narrationText(engine, message.topic, message.id) : message.text;
 }
 
 // MARK: What a chat draws
@@ -660,6 +700,27 @@ export interface RowsOptions {
 }
 
 /** What a chat draws of its messages, as the kit works it out (`crates/kit/src/rows.rs`). */
+/** Which card or bubble a message's row draws (`row_look::RowKind`). */
+export type RowKind = "note" | "origin" | "thinking" | "timer" | "alert" | "answered" | "resolved" | "progressCard" | "progressUpdate" | "secret" | "approval" | "bubble";
+
+/** How one shown message's row draws, as the kit decides it with the chat's rows (`row_look::MessageLook`). */
+export interface MessageLook {
+  kind: RowKind;
+  /** It starts or ends a run of one sender's messages. */
+  first: boolean;
+  last: boolean;
+  /** The one-line preview of the message it replies to, while the chat holds it, and who wrote that. */
+  quote: string | null;
+  quoteFrom: string | null;
+  /** Where its Markdown cuts collapsed: from the start, or for live progress from the end. */
+  collapse: "start" | "end" | null;
+  /** Its other text, or a transcript, as it shows collapsed, when it is long enough to collapse. */
+  short: string | null;
+  /** Its time, delivery and receipt show under it. */
+  footer: boolean;
+  edited: boolean;
+}
+
 export interface ChatRows {
   /** Where the window starts among the chat's messages. */
   start: number;
@@ -674,11 +735,13 @@ export interface ChatRows {
   interrupted: Set<string>;
   /** The running turn's folded run's row; -1 for none. */
   working: number;
-  /** Every message in the window a reply can quote: the shown ones and those inside question threads. */
-  quotable: Message[];
+  /** How each shown message's row draws, by message, as the kit decides it. */
+  looks: Map<string, MessageLook>;
+  /** Each row starts a day: the row before it ends on another. */
+  days: boolean[];
 }
 
-type KitThread = { id: string; run: Message[]; ending: Resolution };
+type KitThread = { id: string; run: Message[]; ending: Resolution; asked: { question: Wire.Question; replies: string[] }[]; titles: string[] };
 
 /** The shown messages with each question thread's run and ending on the message it stands in for. */
 function threaded(shown: Message[], threads: KitThread[]): Message[] {
@@ -686,21 +749,68 @@ function threaded(shown: Message[], threads: KitThread[]): Message[] {
   const byId = new Map(threads.map((t) => [t.id, t]));
   return shown.map((m) => {
     const thread = byId.get(m.id);
-    return thread ? { ...m, questionRun: thread.run, resolution: thread.ending } : m;
+    if (!thread) return m;
+    const byRun = new Map(thread.run.map((r) => [r.id, r]));
+    const questionAsked = thread.asked.map((a) => ({ page: a.question, replies: a.replies.flatMap((id) => byRun.get(id) ?? []) }));
+    return { ...m, questionRun: thread.run, resolution: thread.ending, questionAsked, questionTitles: thread.titles };
   });
 }
 
-const NO_ROWS: ChatRows = { start: 0, earlier: false, shown: [], rows: [], interrupted: new Set(), working: -1, quotable: [] };
+/** The reader's time zone, whose calendar days a chat's rows follow: a view's rows are worked out again when it changes. */
+export const readerZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** Where the reader's calendar days start, in ms: worked out once per zone, widened as older or newer messages ask. */
+const days = { zone: "", starts: [] as number[] };
+
+/** The first index whose start is past `ts`. */
+function pastIndex(starts: readonly number[], ts: number): number {
+  let low = 0;
+  let high = starts.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (starts[mid] > ts) high = mid;
+    else low = mid + 1;
+  }
+  return low;
+}
+
+/** Where the reader's days start, from the day of `messages`' oldest to the one after their newest, by the local calendar, whatever a day's length. */
+export function dayStarts(messages: readonly Message[]): number[] {
+  if (!messages.length) return [];
+  let oldest = Infinity;
+  let newest = -Infinity;
+  for (const m of messages) {
+    oldest = Math.min(oldest, m.ts);
+    newest = Math.max(newest, m.ts);
+  }
+  const midnight = (ms: number, step = 0) => {
+    const day = new Date(ms);
+    day.setDate(day.getDate() + step);
+    day.setHours(0, 0, 0, 0);
+    return day.getTime();
+  };
+  const zone = readerZone();
+  if (days.zone !== zone || !days.starts.length) Object.assign(days, { zone, starts: [midnight(oldest)] });
+  const earlier: number[] = [];
+  for (let first = days.starts[0]; first > oldest; ) earlier.push((first = midnight(first, -1)));
+  if (earlier.length) days.starts = [...earlier.reverse(), ...days.starts];
+  const starts = days.starts;
+  while (starts[starts.length - 1] <= newest) starts.push(midnight(starts[starts.length - 1], 1));
+  return starts.slice(Math.max(0, pastIndex(starts, oldest) - 1), Math.min(starts.length, pastIndex(starts, newest) + 1));
+}
+
+const NO_ROWS: ChatRows = { start: 0, earlier: false, shown: [], rows: [], interrupted: new Set(), working: -1, looks: new Map(), days: [] };
 
 /** What a chat draws: the window of its newest `options.rows` rows, each running turn's responses on their own, albums, question threads, folded runs, the running turn's status and working row, and where "Interrupted" marks go. */
 export function rows(state: ChatState, topic: string | undefined, options: RowsOptions): ChatRows {
   const engine = engines.get(state);
   if (!engine) return NO_ROWS;
-  const drawn = JSON.parse(engine.rows(topic, options.rows, options.showThinking, options.showToolCalls, options.foldResponses, options.running)) as {
+  const drawn = JSON.parse(engine.rows(topic, options.rows, options.showThinking, options.showToolCalls, options.foldResponses, options.running, new Float64Array(dayStarts(state.messages[key(topic)] ?? [])))) as {
     start: number;
     earlier: boolean;
     shown: Message[];
-    rows: { id: string; folded: boolean; messages: number[] }[];
+    looks: MessageLook[];
+    rows: { id: string; folded: boolean; messages: number[]; day: boolean }[];
     status: Message | null;
     threads: KitThread[];
     interrupted: string[];
@@ -715,7 +825,8 @@ export function rows(state: ChatState, topic: string | undefined, options: RowsO
     status: drawn.status ?? undefined,
     interrupted: new Set(drawn.interrupted),
     working: drawn.working ?? -1,
-    quotable: drawn.threads.length ? [...shown, ...drawn.threads.flatMap((t) => t.run)] : shown,
+    looks: new Map(shown.map((m, i) => [m.id, drawn.looks[i]])),
+    days: drawn.rows.map((row) => row.day),
   };
 }
 
@@ -856,29 +967,32 @@ export function keepRows(rows: TreeRow[], keep: (topic: Topic) => boolean): Tree
 
 /**
  * The server's list (docs/app-protocol.md, Chat list) as a view shows it, in
- * its order: without `exited`, exited chats hidden as the kit hides them;
- * with `filter`, only what the search keeps; with `project`, only that
- * project's section, its teams beneath their managers wherever they run.
- * `starting` chats the server still lists as exited read as starting.
+ * its order, as the shared kit decides it (`crates/kit/src/list_view.rs`):
+ * without `exited`, exited chats hidden unless they start again or hold
+ * unread messages in a chat that is not muted; with `filter`, only what the
+ * search keeps; with `project`, only that project's section, its teams
+ * beneath their managers wherever they run; with `once`, each chat once
+ * across the list (`dropEmpty`: a section it empties goes). `starting`
+ * chats the server still lists as exited read as starting.
  */
-export function tree(state: ChatState, filter = "", exited = true, options: { starting?: Iterable<string>; project?: string } = {}): Tree {
+export function tree(state: ChatState, filter = "", exited = true, options: { starting?: Iterable<string>; project?: string; once?: boolean; dropEmpty?: boolean } = {}): Tree {
   const starting = new Set(options.starting ?? []);
-  const topics = Object.values(state.topics);
-  let list = state.list;
-  if (options.project !== undefined) list = { sections: (list.sections ?? []).filter((section) => sectionTitle(state, section) === options.project) };
-  if (!exited) {
-    const hidden = topics.filter((t) => t.state === "exited" && !starting.has(t.id) && !t.start && unread(state, t.id) === 0).map((t) => t.id);
-    if (hidden.length) list = JSON.parse(kit.listShown(JSON.stringify({ list, hidden, groups: Object.fromEntries(topics.map((t) => [t.id, t.group ?? null])) }))) as Wire.ChatList;
-  }
-  if (filter.trim()) {
-    const project = (t: Topic) => (t.group && state.groups[t.group] ? groupTitle(state.groups[t.group]) : "");
-    const chats = topics.map((t) => ({ topic: t.id, title: t.title, place: topicPlace(t)?.full ?? "", project: project(t) }));
-    list = JSON.parse(kit.listSearch(JSON.stringify({ list, chats, query: filter, home: options.project === undefined }))) as Wire.ChatList;
-    // The Master stays only while its name holds the query.
-    const master = list.master ? state.topics[list.master] : undefined;
-    if (master && !master.title.toLowerCase().includes(filter.trim().toLowerCase())) list = { ...list, master: undefined };
-  }
-  return fromList(state, list, starting);
+  // Every chat's unread count in one crossing.
+  const counts = unreadCounts(state);
+  const chats = Object.values(state.topics).map((t) => ({
+    topic: t.id,
+    title: t.title,
+    place: topicPlace(t)?.full ?? "",
+    project: (t.group && state.groups[t.group]?.name) || "Other",
+    group: t.group ?? null,
+    exited: t.state === "exited",
+    starting: starting.has(t.id) || !!t.start,
+    muted: !!t.muted,
+    unread: t.state === "exited" ? (counts[t.id] ?? 0) : 0,
+  }));
+  const sections = options.project === undefined ? undefined : (state.list.sections ?? []).filter((section) => sectionTitle(state, section) === options.project).map((section) => section.id);
+  const input = { list: state.list, chats, query: filter, exited, sections, once: !!options.once, dropEmpty: !!options.dropEmpty };
+  return fromList(state, JSON.parse(kit.listView(JSON.stringify(input))) as Wire.ChatList, starting);
 }
 
 /** A section's title as the web shows it: a project shared with this person names its sharer. */
@@ -903,41 +1017,6 @@ function fromList(state: ChatState, list: Wire.ChatList, starting: ReadonlySet<s
     return withRows({ id: section.id, title: sectionTitle(state, section), rows: [], topics: [], ...(state.groups[section.id] ? { group: state.groups[section.id] } : {}) }, placed(rows));
   });
   return { master: list.master ? topic(list.master) : undefined, sections };
-}
-
-/**
- * A tree with every member shown under a manager's team tree in another section
- * left out of its own section's top level (along with any team nested beneath
- * it there), so each chat appears once across the sidebar.
- */
-export function onceInTree(tree: Tree, dropEmpty = false): Tree {
-  const nestedBySection = tree.sections.map((section) => {
-    const ids = new Set<string>();
-    for (const row of section.rows) if (row.depth > 0) ids.add(row.topic.id);
-    return ids;
-  });
-  const nestedElsewhere = (sectionIndex: number, id: string) =>
-    nestedBySection.some((ids, i) => i !== sectionIndex && ids.has(id));
-
-  let changed = false;
-  const sections: TreeSection[] = [];
-  for (let i = 0; i < tree.sections.length; i++) {
-    const section = tree.sections[i];
-    const rows: TreeRow[] = [];
-    let skipping = false;
-    for (const row of section.rows) {
-      if (row.depth === 0) skipping = nestedElsewhere(i, row.topic.id);
-      if (!skipping) rows.push(row);
-    }
-    if (rows.length !== section.rows.length) {
-      changed = true;
-      if (dropEmpty && !rows.length) continue;
-      sections.push(withRows(section, rows));
-    } else {
-      sections.push(section);
-    }
-  }
-  return changed ? { ...tree, sections } : tree;
 }
 
 /** Rows as the kit reads them: `[topic, depth, …]` by index into `topics`. */
@@ -969,22 +1048,11 @@ export function liveAndEnded(rows: readonly TreeRow[]): { live: TreeRow[]; ended
 }
 
 /**
- * The list as a pin or unpin of `topic` shows it before the server's comes back: pinned, it follows
- * the level's pinned rows; unpinned, it leads the rest, read as `band` until the server places it.
+ * The list as a pin or unpin of `topic` shows it before the server's comes back, as the shared kit moves it:
+ * pinned, it follows the level's pinned rows; unpinned, it leads the rest, read as `band` until the server places it.
  */
 export function pinMoved(list: Wire.ChatList, topic: string, pinned: boolean, band: Band): Wire.ChatList {
-  const sections = list.sections ?? [];
-  const si = sections.findIndex((s) => s.rows.some((r) => r.topic === topic));
-  if (si < 0) return list;
-  const rows = sections[si].rows;
-  const at = rows.findIndex((r) => r.topic === topic);
-  // Every band of its level beneath the same manager: the run it may move across.
-  const run = [...kit.listSiblings(JSON.stringify({ rows: rows.map((r) => ({ depth: r.depth, band: "live" })), at }))].map((i) => rows[i]);
-  const others = run.filter((r) => r.topic !== topic);
-  const lead = others.filter((r) => r.band === "pinned").length;
-  const next = moved(list, [...others.slice(0, lead), rows[at], ...others.slice(lead)].map((r) => r.topic));
-  const want: Wire.ListBand = pinned ? "pinned" : band;
-  return { ...next, sections: next.sections?.map((s, i) => (i === si ? { ...s, rows: s.rows.map((r) => (r.topic === topic ? { ...r, band: want } : r)) } : s)) };
+  return JSON.parse(kit.listPinMoved(JSON.stringify({ list, topic, pinned, band }))) as Wire.ChatList;
 }
 
 /** The list as a reorder of `topics` (siblings, in the order asked) shows it before the server's comes back, as the shared kit moves it. */
@@ -1001,12 +1069,14 @@ export function starting(state: ChatState, topics: Iterable<string>): ChatState 
     changed ??= { ...state.topics };
     changed[id] = { ...topic, state: "starting" };
   }
-  return changed ? { ...state, topics: changed } : state;
+  return changed ? viewing(state, { topics: changed }) : state;
 }
 
 export interface SearchHit {
   topic?: string;
   message: Message;
+  /** The message's text around the query, plain, as the list previews it. */
+  snippet: string;
 }
 
 /** Text as a search compares it, ignoring case and diacritics, from the shared kit; text with nothing that folds further is only lowercased, without crossing into it. */
@@ -1021,45 +1091,32 @@ export function fold(text: string): string {
  */
 const FOLDS = /[^\x00-\x7f\u00a0\u00d7\u2010-\u2027\u2030-\u205e\u2190-\u2199\u2500-\u27bf\u{1f300}-\u{1faff}]/u;
 
-/** Whether each message has a character that folds further, as searches learn it. */
-const folding = new WeakMap<Message, boolean>();
-
-function folds(message: Message): boolean {
-  let known = folding.get(message);
-  if (known === undefined) {
-    known = FOLDS.test(message.text) || !!message.responses?.some((r) => FOLDS.test(r)) || FOLDS.test(message.transcript ?? "");
-    folding.set(message, known);
-  }
-  return known;
-}
-
 /**
  * Messages whose text, responses, or transcript contain the query, ignoring case
- * and diacritics, newest first. An ASCII query is found in place, case-insensitively;
- * text is folded only for other queries, or when it has characters that may fold into one.
+ * and diacritics: unmuted chats' first, each newest first, as the engine finds and
+ * ranks them, each with its snippet. `topic` keeps one chat's (`null`: the root chat's).
  */
 export function search(state: ChatState, query: string, options: { topic?: string | null; limit?: number } = {}): SearchHit[] {
-  const q = fold(query.trim());
-  if (q.length < 2) return [];
-  const inPlace = /^[\x00-\x7f]*$/.test(q) ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : undefined;
-  const hits: SearchHit[] = [];
-  for (const [k, list] of Object.entries(state.messages)) {
-    if (k !== ROOT_KEY && !state.topics[k]) continue;
-    if (options.topic !== undefined && k !== key(options.topic)) continue;
-    for (const message of list) {
-      const folded = !inPlace || folds(message);
-      const has = (text: string) => !!inPlace?.test(text) || (folded && fold(text).includes(q));
-      if (has(message.text) || message.responses?.some(has) || (message.transcript ? has(message.transcript) : false)) {
-        hits.push({ topic: k || undefined, message });
-      }
-    }
-  }
-  // Unmuted chats' first, each newest first (the kit's order).
-  const muted = Uint8Array.from(hits, (h) => (h.topic && state.topics[h.topic]?.muted ? 1 : 0));
-  const order = kit.rankHits(Float64Array.from(hits, (h) => h.message.ts), muted, options.limit ?? 50);
-  return [...order].map((i) => hits[i]);
+  const engine = engines.get(state);
+  if (!engine) return [];
+  const scoped = options.topic !== undefined;
+  const hits = JSON.parse(engine.searchMessages(query, scoped, options.topic ?? undefined, options.limit ?? 50)) as { topic?: string; id: string; snippet: string }[];
+  return hits.flatMap((hit) => {
+    const message = find(state, hit.topic, hit.id);
+    return message ? [{ ...(hit.topic ? { topic: hit.topic } : {}), message, snippet: hit.snippet }] : [];
+  });
 }
 
 export function displayName(state: ChatState, topic?: string): string {
   return (topic && state.topics[topic]?.title) || "Vendetta";
+}
+
+/** The chat held here a conversation hash names: the one `refs` (the tapped message's) give, else that conversation's, else one another message's refs give (crates/kit/src/references.rs). */
+export function referenceTopic(state: ChatState, hash: string, refs?: Wire.Ref[]): string | undefined {
+  return engineOf(state).referenceTopic(hash, refs ? JSON.stringify(refs) : undefined) ?? undefined;
+}
+
+/** The message a reply's anchor names in a chat: the newest carrying it, else a final reply from before anchors whose text gives it. */
+export function referenceReply(state: ChatState, topic: string, anchor: string): string | undefined {
+  return engineOf(state).referenceReply(topic, anchor) ?? undefined;
 }

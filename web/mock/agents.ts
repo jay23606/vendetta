@@ -63,8 +63,8 @@ export const historyEntries = (): J[] => {
 const loginsOf: Record<string, { provider: string; source: string }> = {};
 /** This worker's name, as the server names the `host` place in a refusal. */
 const HOST_WORKER = "arch";
-const LOGIN_LABELS: Record<string, string> = { claude: "Claude", codex: "ChatGPT", google: "Google" };
-/** A denied login as the server's refusal names it: "omp's own Claude login", "omp's coordinator ChatGPT login", "omp's own login". */
+const LOGIN_LABELS: Record<string, string> = { claude: "Claude", codex: "Codex", google: "Google" };
+/** A denied login as the server's refusal names it: "omp's own Claude login", "omp's coordinator Codex login", "omp's own login". */
 const loginWords = (harness: string, login: J): string =>
   login.provider === "native" ? `${harness}'s own login` : `${harness}'s ${login.source === "own" ? "own" : "coordinator"} ${LOGIN_LABELS[login.provider] ?? login.provider} login`;
 

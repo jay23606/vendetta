@@ -1,0 +1,318 @@
+{
+ "note": "The server's reading as it arrives: what each call on the timeline returns.",
+ "cases": [
+  {
+   "name": "the estimate is the length until every piece came, then theirs",
+   "steps": [
+    {
+     "call": "received",
+     "duration": 4.0,
+     "estimate": 10.0,
+     "want": {
+      "kind": "play",
+      "piece": 0,
+      "offset": 0.0
+     }
+    },
+    {
+     "call": "position",
+     "current": 2.0,
+     "want": {
+      "elapsed": 2.0,
+      "duration": 10.0,
+      "progress": 0.2
+     }
+    },
+    {
+     "call": "received",
+     "duration": 4.0,
+     "estimate": 9.0,
+     "want": {
+      "kind": "stay"
+     }
+    },
+    {
+     "call": "done",
+     "want": {
+      "kind": "stay"
+     }
+    },
+    {
+     "call": "position",
+     "current": 2.0,
+     "want": {
+      "elapsed": 2.0,
+      "duration": 8.0,
+      "progress": 0.25
+     }
+    },
+    {
+     "call": "ended",
+     "piece": 0,
+     "want": {
+      "kind": "play",
+      "piece": 1,
+      "offset": 0.0
+     }
+    },
+    {
+     "call": "ended",
+     "piece": 1,
+     "want": {
+      "kind": "finish"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a piece without an estimate counts what came",
+   "steps": [
+    {
+     "call": "received",
+     "duration": 3.0,
+     "want": {
+      "kind": "play",
+      "piece": 0,
+      "offset": 0.0
+     }
+    },
+    {
+     "call": "position",
+     "current": 1.5,
+     "want": {
+      "elapsed": 1.5,
+      "duration": 3.0,
+      "progress": 0.5
+     }
+    }
+   ]
+  },
+  {
+   "name": "a piece measured later counts once measured",
+   "steps": [
+    {
+     "call": "received",
+     "want": {
+      "kind": "play",
+      "piece": 0,
+      "offset": 0.0
+     }
+    },
+    {
+     "call": "position",
+     "current": 1.0,
+     "want": {
+      "elapsed": 1.0,
+      "progress": 0.0
+     }
+    },
+    {
+     "call": "measured",
+     "piece": 0,
+     "duration": 4.0
+    },
+    {
+     "call": "done",
+     "want": {
+      "kind": "stay"
+     }
+    },
+    {
+     "call": "position",
+     "current": 1.0,
+     "want": {
+      "elapsed": 1.0,
+      "duration": 4.0,
+      "progress": 0.25
+     }
+    }
+   ]
+  },
+  {
+   "name": "playback waits for the next piece and plays it when it comes",
+   "steps": [
+    {
+     "call": "received",
+     "duration": 2.0,
+     "estimate": 6.0,
+     "want": {
+      "kind": "play",
+      "piece": 0,
+      "offset": 0.0
+     }
+    },
+    {
+     "call": "ended",
+     "piece": 0,
+     "want": {
+      "kind": "wait"
+     }
+    },
+    {
+     "call": "position",
+     "current": 0.0,
+     "want": {
+      "elapsed": 2.0,
+      "duration": 6.0,
+      "progress": 0.3333333333333333
+     }
+    },
+    {
+     "call": "received",
+     "duration": 2.0,
+     "want": {
+      "kind": "play",
+      "piece": 1,
+      "offset": 0.0
+     }
+    },
+    {
+     "call": "ended",
+     "piece": 0,
+     "want": {
+      "kind": "stay"
+     }
+    },
+    {
+     "call": "ended",
+     "piece": 1,
+     "want": {
+      "kind": "wait"
+     }
+    },
+    {
+     "call": "done",
+     "want": {
+      "kind": "finish"
+     }
+    }
+   ]
+  },
+  {
+   "name": "the voice service fails before any piece",
+   "steps": [
+    {
+     "call": "done",
+     "want": {
+      "kind": "fall_back"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a seek goes no further than what came, and waits there while more is coming",
+   "steps": [
+    {
+     "call": "received",
+     "duration": 4.0,
+     "estimate": 20.0,
+     "want": {
+      "kind": "play",
+      "piece": 0,
+      "offset": 0.0
+     }
+    },
+    {
+     "call": "received",
+     "duration": 4.0,
+     "want": {
+      "kind": "stay"
+     }
+    },
+    {
+     "call": "seek",
+     "seconds": 5.0,
+     "want": {
+      "kind": "play",
+      "piece": 1,
+      "offset": 1.0
+     }
+    },
+    {
+     "call": "position",
+     "current": 1.0,
+     "want": {
+      "elapsed": 5.0,
+      "duration": 20.0,
+      "progress": 0.25
+     }
+    },
+    {
+     "call": "seek",
+     "seconds": 15.0,
+     "want": {
+      "kind": "wait"
+     }
+    },
+    {
+     "call": "received",
+     "duration": 4.0,
+     "want": {
+      "kind": "play",
+      "piece": 2,
+      "offset": 0.0
+     }
+    },
+    {
+     "call": "skip",
+     "delta": -10.0,
+     "current": 0.0,
+     "want": {
+      "kind": "play",
+      "piece": 0,
+      "offset": 0.0
+     }
+    },
+    {
+     "call": "fraction",
+     "fraction": 0.5,
+     "current": 0.0,
+     "want": {
+      "kind": "play",
+      "piece": 2,
+      "offset": 2.0
+     }
+    }
+   ]
+  },
+  {
+   "name": "a complete reading seeks to its very end and plays it out",
+   "steps": [
+    {
+     "call": "received",
+     "duration": 4.0,
+     "want": {
+      "kind": "play",
+      "piece": 0,
+      "offset": 0.0
+     }
+    },
+    {
+     "call": "done",
+     "want": {
+      "kind": "stay"
+     }
+    },
+    {
+     "call": "seek",
+     "seconds": 10.0,
+     "want": {
+      "kind": "play",
+      "piece": 0,
+      "offset": 4.0
+     }
+    },
+    {
+     "call": "fraction",
+     "fraction": 0.25,
+     "current": 4.0,
+     "want": {
+      "kind": "play",
+      "piece": 0,
+      "offset": 1.0
+     }
+    }
+   ]
+  }
+ ]
+}

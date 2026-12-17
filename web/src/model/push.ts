@@ -1,5 +1,6 @@
 // Web Push: the service worker that shows the server's pushes, and this
 // browser's subscription with the server's key.
+import * as kit from "../kit/rust";
 
 /** Why this browser cannot take pushes, in the sentence Settings shows; undefined when it can. */
 export function unsupported(): string | undefined {
@@ -64,18 +65,6 @@ export interface PushTarget {
   fleetKey?: string;
 }
 
-/** Where a push leads among the chats listed here: `{topic}` to open (undefined, the root chat), or "wait" while its chat is not listed. */
-export function resolvePush(target: PushTarget, topics: Record<string, { id: string; fleetKey?: string }>): { topic?: string } | "wait" {
-  if (!target.topic && !target.fleetKey) return {};
-  if (target.fleetKey) {
-    for (const topic of Object.values(topics)) if (topic.fleetKey === target.fleetKey) return { topic: topic.id };
-  }
-  const byId = target.topic ? topics[target.topic] : undefined;
-  // The same id names another conversation when its key differs.
-  if (!byId || (target.fleetKey && byId.fleetKey)) return "wait";
-  return { topic: byId.id };
-}
-
 /** `#/push/<topic or root>[/<fleet key>]`, as the service worker opens a page for a clicked push. */
 export function parsePushLink(hash: string): PushTarget | undefined {
   const match = /^#\/push\/([^/]+)(?:\/([^/]+))?$/.exec(hash);
@@ -99,13 +88,9 @@ export interface Cleared {
   message?: string;
 }
 
-/** Whether a shown notice, by its data, is one `clear` removes. */
+/** Whether a shown notice, by its data, is one `clear` removes (`crates/kit/src/push.rs`). */
 export function cleared(data: { topic?: string | null; message?: string | null }, clear: Cleared): boolean {
-  if ((data.topic ?? null) !== (clear.topic ?? null)) return false;
-  if (clear.message) return data.message === clear.message;
-  if (!clear.upto) return false;
-  // A notice that names no message is the chat's older kind: it goes with the chat.
-  return !data.message || BigInt(data.message) <= BigInt(clear.upto);
+  return kit.pushCleared(data.topic ?? undefined, data.message ?? undefined, clear.topic ?? undefined, clear.upto, clear.message);
 }
 
 /**

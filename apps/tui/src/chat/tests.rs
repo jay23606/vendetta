@@ -1555,7 +1555,11 @@ fn rows_say_a_chats_last_words_beneath_it_and_beside_it_when_crowded() {
         .iter()
         .position(|line| line.contains("Review"))
         .unwrap();
-    assert!(tall[at].contains("Draft: check the tests"), "{tall:#?}");
+    // Cut so the row's age still shows.
+    assert!(
+        tall[at].contains("Draft: check the") && tall[at].contains("…"),
+        "{tall:#?}"
+    );
     assert!(!tall[at + 1].contains("Reviewed"), "{tall:#?}");
 }
 
@@ -1622,15 +1626,15 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
             "Mute",
             "Keep",
             "Make Ephemeral",
-            "Usage & context…",
-            "View terminal",
-            "Rename",
-            "Change picture…",
+            "Usage & Context",
+            "View Terminal",
+            "Rename…",
+            "Change Picture…",
             "Managers…",
             "Pin to board",
             "Restart",
-            "Stop agent",
-            "Delete agent and chat"
+            "Stop Agent",
+            "Delete Agent…"
         ]
     );
     let screen = drawn(&mut view, 120, 30).join("\n");
@@ -1710,7 +1714,7 @@ fn the_masters_and_a_running_managers_menus_differ_as_the_apps() {
         .into_iter()
         .map(|e| e.label)
         .collect();
-    for never in ["Keep", "Rename", "Delete agent and chat", "Make Ephemeral"] {
+    for never in ["Keep", "Rename…", "Delete Agent…", "Make Ephemeral"] {
         assert!(!master.iter().any(|l| l == never), "{never}: {master:?}");
     }
     // A running manager: Interrupt first, its team's model, and Stop Managing.
@@ -1721,14 +1725,14 @@ fn the_masters_and_a_running_managers_menus_differ_as_the_apps() {
     let labels: Vec<String> = menu.entries.iter().map(|e| e.label.clone()).collect();
     assert_eq!(labels[1], "Interrupt", "{labels:?}");
     assert!(
-        labels.iter().any(|l| l == "Team model & effort…")
-            && labels.iter().any(|l| l == "Stop Managing")
+        labels.iter().any(|l| l == "Team Model & Effort…")
+            && labels.iter().any(|l| l == "Stop Managing…")
     );
     // Team model & effort is the switcher's dialog, for this agent.
     view.chat_menu = Some(menu);
     let at = labels
         .iter()
-        .position(|l| *l == "Team model & effort…")
+        .position(|l| *l == "Team Model & Effort…")
         .unwrap();
     view.chat_menu.as_mut().unwrap().at = at;
     assert!(matches!(
@@ -1737,7 +1741,7 @@ fn the_masters_and_a_running_managers_menus_differ_as_the_apps() {
     ));
     // Stop Managing asks, then releases the team.
     view.key(alt_period);
-    let at = labels.iter().position(|l| *l == "Stop Managing").unwrap();
+    let at = labels.iter().position(|l| *l == "Stop Managing…").unwrap();
     view.chat_menu.as_mut().unwrap().at = at;
     press(&mut view, KeyCode::Enter);
     assert!(matches!(view.dialog, Some(Dialog::Confirm { .. })));
@@ -1878,7 +1882,7 @@ fn pin_puts_the_chat_first_and_picture_and_managers_send_as_the_apps() {
         json!({"topics": ["t2", "t1", "t3"]})
     );
     // An emoji sets the picture; an empty field removes it.
-    pick_from_menu(&mut view, "t2", "Change picture…");
+    pick_from_menu(&mut view, "t2", "Change Picture…");
     assert!(matches!(view.dialog, Some(Dialog::Picture { .. })));
     view.model.outbox.clear();
     typed(&mut view, "🦊");
@@ -1888,7 +1892,7 @@ fn pin_puts_the_chat_first_and_picture_and_managers_send_as_the_apps() {
         view.model.outbox[0]["args"],
         json!({"topic": "t2", "emoji": "🦊"})
     );
-    pick_from_menu(&mut view, "t2", "Change picture…");
+    pick_from_menu(&mut view, "t2", "Change Picture…");
     view.model.outbox.clear();
     press(&mut view, KeyCode::Enter);
     assert_eq!(view.model.outbox[0]["args"], json!({"topic": "t2"}));
@@ -1954,7 +1958,7 @@ fn a_picture_file_goes_as_it_is_within_the_servers_limits() {
 #[test]
 fn usage_reads_the_agent_and_switches_its_model_and_effort_as_the_apps() {
     let mut view = view(&fixture("sync.json")[..1]);
-    pick_from_menu(&mut view, "t2", "Usage & context…");
+    pick_from_menu(&mut view, "t2", "Usage & Context");
     assert!(matches!(&view.dialog, Some(Dialog::Usage(_))));
     let asked = view.model.outbox.last().unwrap().clone();
     assert_eq!(asked["action"], "info");
@@ -2254,4 +2258,299 @@ fn the_list_shows_the_servers_order_as_given() {
     view.rebuild();
     let topics: Vec<&str> = view.rows.iter().filter_map(list::Row::topic).collect();
     assert_eq!(topics, ["t2", "t1"]);
+}
+
+fn team_topic(id: &str, title: &str, state: &str, group: Option<&str>, extra: Value) -> Value {
+    let mut t = json!({"created_ms": 1700000000000i64, "ephemeral": false, "id": id, "kept": false,
+        "manager": false, "master": id == "t0", "muted": false, "read": "0", "reload_pending": false,
+        "state": state, "title": title});
+    if let Some(group) = group {
+        t["group"] = json!(group);
+    }
+    for (k, v) in extra.as_object().unwrap() {
+        t[k] = v.clone();
+    }
+    t
+}
+
+/// A running manager, Lead, in vendetta, with one member, Member, whose
+/// own row is in website, and unread there; Failing, a declared agent whose
+/// start failed; and Loose, in no project.
+fn teams() -> Value {
+    let mut s = fixture("sync.json")[0].clone();
+    s["groups"] = json!([{"id": "g1", "name": "vendetta"}, {"id": "g2", "name": "website"}]);
+    s["topics"] = json!([
+        team_topic("t0", "Master", "idle", None, json!({})),
+        team_topic(
+            "t1",
+            "Lead",
+            "running",
+            Some("g1"),
+            json!({"manager": true})
+        ),
+        team_topic(
+            "t2",
+            "Member",
+            "idle",
+            Some("g2"),
+            json!({"managers": ["t1"]})
+        ),
+        team_topic("t3", "Loose", "idle", None, json!({})),
+        team_topic(
+            "t4",
+            "Failing",
+            "exited",
+            Some("g1"),
+            json!({"declared": {"folder": "/p", "id": "failing", "paused": false, "idle_stopped": false, "failed": "crash_loop"}})
+        ),
+    ]);
+    let row = |t: &str, depth: u32| json!({"band": "live", "depth": depth, "topic": t});
+    s["list"] = json!({"master": "t0", "sections": [
+        {"id": "g1", "title": "vendetta", "rows": [row("t1", 0), row("t2", 1), row("t4", 0)]},
+        {"id": "g2", "title": "website", "rows": [row("t2", 0)]},
+        {"id": "Other", "title": "Other", "rows": [row("t3", 0)]},
+    ]});
+    s["messages"] = json!([
+        {"format": "markdown", "from": "agent", "id": "150", "kind": "text", "text": "Member's news", "topic": "t2", "ts": 1700000000150i64},
+    ]);
+    s
+}
+
+/// Opens a listed chat by its row's key.
+fn open_row(view: &mut ChatView, topic: &str) {
+    let at = view
+        .rows
+        .iter()
+        .filter_map(list::Row::topic)
+        .position(|t| t == topic)
+        .unwrap();
+    typed(view, &list::row_key(at).unwrap());
+    assert_eq!(view.model.open.as_deref(), Some(topic));
+}
+
+#[test]
+fn a_member_lists_once_under_its_manager_and_chats_with_no_project_are_other() {
+    let mut view = view(&[teams()]);
+    let shown = drawn(&mut view, 100, 24);
+    let members: Vec<&String> = shown.iter().filter(|r| r.contains("Member ")).collect();
+    assert_eq!(members.len(), 1, "{shown:#?}");
+    assert!(members[0].starts_with(" 3   ○ Member"), "{shown:#?}");
+    // website's only row went under Lead: its project stays listed, empty.
+    assert!(shown.iter().any(|r| r.starts_with("website ")));
+    // Searching "other" finds the chat in no project.
+    press(&mut view, KeyCode::Char('/'));
+    typed(&mut view, "other");
+    let found = drawn(&mut view, 100, 24);
+    assert!(found.iter().any(|r| r.contains("○ Loose")), "{found:#?}");
+}
+
+/// Opens the open chat's Alt+. menu at `label` and picks it.
+fn pick(view: &mut ChatView, label: &str) {
+    view.key(KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT));
+    let menu = view.chat_menu.as_mut().unwrap();
+    menu.at = menu
+        .entries
+        .iter()
+        .position(|e| e.label == label)
+        .unwrap_or_else(|| panic!("{label}: {:?}", menu.entries));
+    press(view, KeyCode::Enter);
+}
+
+/// Answers the last `agents` request sent.
+fn answer(view: &mut ChatView, reply: Value) -> Value {
+    let sent = view
+        .model
+        .outbox
+        .iter()
+        .rev()
+        .find(|f| f["type"] == "agents")
+        .unwrap()
+        .clone();
+    let mut frame = json!({"type": "agents_result", "request": sent["request"]});
+    for (key, value) in reply.as_object().unwrap() {
+        frame[key] = value.clone();
+    }
+    view.model.apply(Incoming::Frame(frame));
+    sent
+}
+
+fn shows(view: &mut ChatView, text: &str) -> bool {
+    drawn(view, 100, 24).iter().any(|row| row.contains(text))
+}
+
+#[test]
+fn agent_actions_toast_in_the_kits_words() {
+    let mut view = view(&[teams()]);
+    open_row(&mut view, "t3");
+    pick(&mut view, "Make Ephemeral");
+    answer(&mut view, json!({"ok": true, "value": {}}));
+    assert!(shows(&mut view, "Loose deletes after 30 min idle"));
+    // A restart's refusal loses its code.
+    pick(&mut view, "Restart");
+    press(&mut view, KeyCode::Char('y'));
+    answer(
+        &mut view,
+        json!({"ok": false, "message": "worker_unreachable: Its worker is away"}),
+    );
+    assert!(shows(&mut view, "Its worker is away"));
+    assert!(!shows(&mut view, "worker_unreachable"));
+    // A member leaves its one manager's team, named.
+    open_row(&mut view, "t2");
+    pick(&mut view, "Remove from Lead’s Team");
+    let sent = answer(&mut view, json!({"ok": true, "value": {}}));
+    assert_eq!(sent["args"], json!({"topics": ["t2"], "manager": "t1"}));
+    assert!(shows(&mut view, "Removed from Lead's team"));
+}
+
+/// The colour a menu entry's label is drawn in.
+fn label_colour(view: &mut ChatView, label: &str) -> ratatui::style::Color {
+    let icons = IconSet::detect(vendetta_protocol::Icons::Text);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 40)).unwrap();
+    terminal
+        .draw(|frame| view.draw(frame, frame.area(), &icons, false, None))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    for y in 0..40 {
+        let row: String = (0..100).map(|x| buffer[(x, y)].symbol()).collect();
+        if let Some(at) = row.find(&format!(" {label} ")) {
+            let x = row[..at + 1].chars().count() as u16;
+            return buffer[(x, y)].fg;
+        }
+    }
+    panic!("{label} not drawn");
+}
+
+#[test]
+fn the_chat_menu_dims_what_the_kit_disables_and_runs_none_of_it() {
+    let mut view = view(&[teams()]);
+    open_row(&mut view, "t1");
+    pick(&mut view, "Stop Agent");
+    assert!(matches!(view.dialog, Some(Dialog::Stop { .. })));
+    press(&mut view, KeyCode::Char('y'));
+    // The stop is on its way, and has reached the agent, which runs on:
+    // Stop and Restart are dimmed, the rest are not.
+    view.model
+        .chat
+        .state
+        .topics
+        .get_mut("t1")
+        .unwrap()
+        .stopping_ms = Some(super::now_ms());
+    view.key(KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT));
+    let shown = drawn(&mut view, 100, 40);
+    assert!(shown.iter().any(|r| r.contains(" Restart ")), "{shown:#?}");
+    assert_eq!(label_colour(&mut view, "Restart"), crate::dialog::MUTED);
+    assert_eq!(label_colour(&mut view, "Stop Agent"), crate::dialog::MUTED);
+    assert_eq!(label_colour(&mut view, "Mute"), crate::dialog::FG);
+    // Picked, it does nothing and the menu stays.
+    view.chat_menu = None;
+    view.model.outbox.clear();
+    pick(&mut view, "Restart");
+    assert!(view.dialog.is_none() && view.chat_menu.is_some());
+    assert!(view.model.outbox.is_empty());
+}
+
+#[test]
+fn a_manager_with_only_a_members_unread_offers_mark_as_read_for_its_team() {
+    let mut view = view(&[teams()]);
+    open_row(&mut view, "t1");
+    assert_eq!(view.model.unread("t1"), 0);
+    view.key(KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT));
+    assert!(
+        drawn(&mut view, 100, 40)
+            .iter()
+            .any(|r| r.contains(" Mark as Read "))
+    );
+    view.chat_menu = None;
+    view.model.outbox.clear();
+    pick(&mut view, "Mark as Read");
+    let read = view
+        .model
+        .outbox
+        .iter()
+        .find(|f| f["type"] == "read")
+        .unwrap();
+    assert_eq!(read["reads"][0]["topic"], "t2");
+    assert_eq!(view.model.unread("t2"), 0);
+    // Nothing unread left: the menu no longer offers it.
+    view.key(KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT));
+    assert!(
+        !drawn(&mut view, 100, 40)
+            .iter()
+            .any(|r| r.contains(" Mark as Read "))
+    );
+}
+
+#[test]
+fn rows_show_the_kits_mark_a_failed_start_and_what_is_on_its_way() {
+    let mut view = view(&[teams()]);
+    // The list's row, left of the open chat.
+    let row = |view: &mut ChatView, title: &str| {
+        drawn(view, 100, 24)
+            .into_iter()
+            .map(|r| r.chars().take(36).collect::<String>())
+            .find(|r| r.contains(&format!(" {title} ")))
+            .unwrap()
+    };
+    let failing = row(&mut view, "Failing");
+    assert!(
+        failing.contains("Failing  Failed to start") && failing.contains("…"),
+        "{failing}"
+    );
+    open_row(&mut view, "t3");
+    pick(&mut view, "Mute");
+    let loose = row(&mut view, "Loose");
+    assert!(loose.contains("Loose  Muting…"), "{loose}");
+    answer(&mut view, json!({"ok": true, "value": {}}));
+    assert!(!row(&mut view, "Loose").contains("Muting"));
+    view.model.rename("t3", "Loose");
+    assert!(row(&mut view, "Loose").contains("Loose  Renaming…"));
+    view.model.delete("t3");
+    assert!(row(&mut view, "Loose").contains("Loose  Deleting…"));
+}
+
+#[test]
+fn a_long_mark_is_cut_so_the_rows_age_shows_in_a_narrow_list() {
+    let mut view = view(&[teams()]);
+    let failing = view.model.topic("t4").unwrap().clone();
+    let age = vendetta_kit::words::ago(view.model.chat.activity(&failing), super::now_ms());
+    for width in [60, 100] {
+        let row = drawn(&mut view, width, 24)
+            .into_iter()
+            .map(|r| r.chars().take(36).collect::<String>())
+            .find(|r| r.contains(" Failing "))
+            .unwrap();
+        assert!(row.contains("Failing  F"), "{row}");
+        assert!(row.contains("…"), "{row}");
+        assert!(row.trim_end().ends_with(&format!(" {age}")), "{row}");
+    }
+}
+
+#[test]
+fn rows_read_a_force_stop_as_stopping_and_never_say_interrupting() {
+    let mut view = view(&[teams()]);
+    let row = |view: &mut ChatView| {
+        drawn(view, 100, 24)
+            .into_iter()
+            .map(|r| r.chars().take(36).collect::<String>())
+            .find(|r| r.contains(" Lead "))
+            .unwrap()
+    };
+    view.model.interrupt("t1");
+    let lead = row(&mut view);
+    assert!(!lead.contains("Interrupting"), "{lead}");
+    assert!(lead.contains("Lead  Working"), "{lead}");
+    // A stop the agent ran on past: forcing it reads as stopping.
+    view.model
+        .chat
+        .state
+        .topics
+        .get_mut("t1")
+        .unwrap()
+        .stopping_ms = Some(0);
+    view.model.stop("t1");
+    assert!(view.model.busy("t1").force_stopping);
+    let lead = row(&mut view);
+    assert!(lead.contains("Lead  Stopping…"), "{lead}");
+    assert!(!lead.contains("Force"), "{lead}");
 }

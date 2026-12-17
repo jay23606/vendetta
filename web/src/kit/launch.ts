@@ -1,6 +1,9 @@
 // What a new agent starts with: its provider's model and effort, and the project it starts in.
+import { loginName, loginSource } from "./words";
 import type { ProjectGroup, Topic } from "./models";
 import { createArgs } from "./places";
+import * as kit from "./rust";
+export { idleWords } from "./agentToasts";
 import type { ProjectSession } from "./support";
 import type * as Wire from "./wire";
 import { CHATS } from "./constants";
@@ -79,22 +82,12 @@ function parsePlacement(value: unknown): { placement: NonNullable<Wire.LaunchOpt
   return Object.keys(placement).length ? { placement } : undefined;
 }
 
-/** How a login provider reads: "Claude", "ChatGPT", "Google". */
-export function loginName(provider: Wire.LoginProvider): string {
-  return provider === "google" ? "Google" : provider === "codex" ? "ChatGPT" : provider === "native" ? "Its own" : "Claude";
-}
-
-/** Where a login comes from, as the apps say it. */
-export function sourceName(source: Wire.LoginSource): string {
-  return source === "coordinator" ? "Coordinator" : "This worker";
-}
-
 export const sameLogin = (a: Login | undefined, b: Login | undefined): boolean => !!a && !!b && a.provider === b.provider && a.source === b.source;
 
-/** An agent's logins as `info` gives them: "Claude: Coordinator · ChatGPT: This worker". */
+/** An agent's logins as `info` gives them: "Claude: Coordinator · Codex: This worker". */
 export function loginsLine(logins: readonly Wire.AgentLogin[] | undefined): string | undefined {
   if (!logins?.length) return undefined;
-  return logins.map((login) => `${loginName(login.provider)}: ${sourceName(login.source)}`).join(" · ");
+  return logins.map((login) => `${loginName(login.provider)}: ${loginSource(login.source)}`).join(" · ");
 }
 
 /** A model and effort as the wire carries them, keeping only the parts named. */
@@ -187,22 +180,14 @@ export interface Choice {
  * suggests too, and an effort it takes. A typed model is the old provider's.
  */
 export function keepChoice(choice: Choice, from: LaunchProvider | undefined, to: LaunchProvider | undefined): Choice {
-  if (from?.provider === to?.provider) return choice;
-  return {
-    model: choice.model && suggests(to, choice.model) ? choice.model : "",
-    effort: choice.effort && to?.efforts.includes(choice.effort) ? choice.effort : "",
-  };
+  const same = !!from && !!to && from.provider === to.provider;
+  const pick = { model: choice.model || null, effort: choice.effort || null };
+  const kept = JSON.parse(kit.launchKeptPick(JSON.stringify(pick), same, JSON.stringify(to?.models.map((m) => m.id) ?? []), JSON.stringify(to?.efforts ?? []))) as { model: string | null; effort: string | null };
+  return same ? choice : { model: kept.model ?? "", effort: kept.effort ?? "" };
 }
 
 /** Why the server would refuse a typed model, as it checks one; nothing when it would take it. */
-export function modelProblem(model: string): string | undefined {
-  const name = model.trim();
-  if (!name) return undefined;
-  if (name.length > 256) return "A model name is at most 256 characters.";
-  if (/\s/.test(name)) return "A model name is one word.";
-  if (name.startsWith("-")) return "A model name cannot start with -.";
-  return undefined;
-}
+export const modelProblem = (model: string): string | undefined => kit.launchModelProblem(model);
 
 /** The `create` arguments for a choice: only what was chosen. */
 export function choiceArgs(choice: Choice): { model?: string; effort?: string } {
@@ -211,9 +196,7 @@ export function choiceArgs(choice: Choice): { model?: string; effort?: string } 
 }
 
 /** A choice left to the fallback, labelled with what that is when there is one: "Default (high)". */
-export function defaultLabel(fallback: string | undefined): string {
-  return fallback ? `Default (${fallback})` : "Default";
-}
+export const defaultLabel = (fallback: string | undefined): string => kit.launchDefaultLabel(fallback || undefined);
 
 /**
  * The `create` argument for a new manager's team: the provider's choice with only
@@ -271,14 +254,11 @@ export function parseChoiceChange(value: unknown): Wire.AgentChoiceChange | unde
 
 /** What the owner is told once the agent took a change, or will once its turn ends. */
 export function choiceSummary(change: Wire.AgentChoiceChange, provider?: LaunchProvider): string {
-  const pair = [change.model && modelName(provider, change.model), change.effort && `${change.effort} effort`].filter(Boolean).join(", ");
-  return change.queued ? `Switches to ${pair} when this turn ends` : `Now on ${pair}`;
+  return kit.launchChoiceSummary(change.model && modelName(provider, change.model), change.effort, change.queued);
 }
 
 /** A folder as the owner reads it: the home folder as `~`. */
-export function shortPath(path: string): string {
-  return path.replace(/^\/(?:home|Users)\/[^/]+(?=\/|$)/, "~");
-}
+export const shortPath = (path: string): string => kit.launchShortPath(path);
 
 /**
  * The projects matching a search, best first: a name starting with it, then a
@@ -286,16 +266,7 @@ export function shortPath(path: string): string {
  * (most recently used first). Every project, in that order, without a search.
  */
 export function rankProjects<P extends ProjectSession>(projects: readonly P[], query: string): P[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [...projects];
-  const tiers: P[][] = [[], [], []];
-  for (const project of projects) {
-    const name = project.name.toLowerCase();
-    if (name.startsWith(q)) tiers[0].push(project);
-    else if (name.includes(q)) tiers[1].push(project);
-    else if (project.cwd.toLowerCase().includes(q) || shortPath(project.cwd).toLowerCase().includes(q)) tiers[2].push(project);
-  }
-  return tiers.flat();
+  return [...kit.launchSearch(JSON.stringify(projects.map((p) => [p.name, p.cwd])), query)].map((i) => projects[i]);
 }
 
 /** The projects a new agent can start in: Chats first, then the server's, then those others share. */
@@ -332,7 +303,6 @@ export const CHATS_NOTE = "A new folder for each chat";
  * id, and `place` when not its default; a shared one its name and its group.
  */
 export function launchWhere(p: LaunchProject, place?: string): { project?: string; cwd?: string; group?: string; project_id?: string; place?: string } {
-  if (p.group) return { project: p.name, cwd: p.cwd, group: p.group };
   return createArgs(p, place);
 }
 
@@ -398,11 +368,7 @@ export function defaultProject(projects: readonly LaunchProject[], from?: string
   return projects.find((p) => p.chats) ?? projects.find((p) => !p.by) ?? projects[0];
 }
 
-/** "30 min", "2 h", "1 d": how long an ephemeral chat may stay idle. */
-export function idleWords(ms: number): string {
-  const minutes = Math.round(ms / 60_000);
-  if (minutes < 60) return `${Math.max(1, minutes)} min`;
-  const hours = minutes / 60;
-  if (hours < 24) return `${Number.isInteger(hours) ? hours : hours.toFixed(1)} h`;
-  return `${Math.round(hours / 24)} d`;
+/** What Delete asks of these chats, by title: "Delete Release?", and what goes and what stays. */
+export function deletionWords(titles: readonly string[]): { question: string; message: string } {
+  return JSON.parse(kit.launchDeletionWords(JSON.stringify(titles))) as { question: string; message: string };
 }

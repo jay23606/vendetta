@@ -707,6 +707,29 @@ final class ChatScrollTests: XCTestCase {
         }
     }
 
+    /// A secret card asked again for its words, as the harnesses they name changed,
+    /// changes its row's revision, so its height is measured again.
+    func testARewordedSecretCardChangesItsRowsRevision() throws {
+        let known = KnownHarnesses.current
+        defer { KnownHarnesses.current = known }
+        KnownHarnesses.current = []
+        let card = try JSONDecoder().decode(WireSecretCard.self, from: Data("""
+            {"request": "r", "access": "read", "expires_ms": 1, "requester": {"name": "Release", "provider": "omp"},
+             "choices": [], "deny": "d", "items": [{"reference": "pass://Agents/PAT/password", "provider": "Proton Pass",
+             "vault": "Agents", "title": "PAT", "kind": "login", "field": "password"}]}
+            """.utf8))
+        var message = Message(id: "1", topic: "t", from: .agent, ts: 1, text: "")
+        message.secret = card
+        let look = ChatView.RowLook(row: .message(message))
+        let base = ChatView.revision(.message(message), look)
+        XCTAssertEqual(ChatView.revision(.message(message), look), base)
+        KnownHarnesses.current = try JSONDecoder().decode([WireHarness].self, from: Data("""
+            [{"id": "omp", "name": "OMP Agent with a much longer name", "capabilities": [], "efforts": [], "launchable": true, "running": true}]
+            """.utf8))
+        message.rewordSecret()
+        XCTAssertNotEqual(ChatView.revision(.message(message), look), base)
+    }
+
     /// Scrolled up, rows above are measured ahead off screen: what shows stays where it is
     /// meanwhile, and the rows within the look-ahead window show without being measured in cells.
     func testRowsAboveAreMeasuredAheadAndShowWithoutMeasuring() {
@@ -954,6 +977,7 @@ final class ChatScrollTests: XCTestCase {
 
         var unfolded = false
         var expanded = false
+        let looks = kitLooks([mOrigin] + mFolded + [mTable, mLong, mProgressCard, mProgressUpdate, mReply])
 
         func makeItems() -> [ChatItem] {
             let rows: [(ChatRow, Bool, Bool)] = [
@@ -971,10 +995,8 @@ final class ChatScrollTests: XCTestCase {
                 look.first = true
                 look.last = true
                 look.open = isOpen
-                if case .message(let m) = row {
-                    if isCollapsed { look.collapsed.insert(m.id) }
-                    if m.replyTo == "r-table" { look.targets[m.id] = mTable }
-                }
+                for m in row.messages { look.looks[m.id] = looks[m.id] }
+                if case .message(let m) = row, isCollapsed { look.collapsed.insert(m.id) }
                 return ChatItem(id: row.id, revision: ChatView.revision(row, look), look: .row(look))
             }
         }
@@ -985,8 +1007,8 @@ final class ChatScrollTests: XCTestCase {
             case .message(let message):
                 return AnyView(
                     MessageRow(
-                        message: message, target: look.targets[message.id], latest: false, running: false,
-                        lastInRun: look.last, reply: { _ in }, open: { _ in },
+                        message: message, look: look.looks[message.id]!, latest: false, running: false,
+                        reply: { _ in }, open: { _ in },
                         toggle: { }, collapsed: look.collapsed.contains(message.id)
                     )
                     .padding(.horizontal, 12)
@@ -995,11 +1017,11 @@ final class ChatScrollTests: XCTestCase {
             case .responses(let run):
                 return AnyView(
                     VStack(alignment: .leading, spacing: 6) {
-                        FoldedResponses(run: run, active: false, open: look.open) {}
+                        FoldedResponses(run: run, latest: run.last.flatMap { look.looks[$0.id]?.latest }, active: false, open: look.open) {}
                             .padding(.top, 8)
                         if look.open {
                             ForEach(run) { m in
-                                MessageRow(message: m, latest: false, running: false, reply: { _ in }, open: { _ in })
+                                MessageRow(message: m, look: look.looks[m.id]!, latest: false, running: false, reply: { _ in }, open: { _ in })
                             }
                         }
                     }
@@ -1046,6 +1068,153 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertEqual(scroll.staleShown, 0)
     }
 
+    /// Scrolling a chat that holds approvals, questions open and resolved, a
+    /// document, a working folded run and working bars asks the kit nothing:
+    /// every row's look, card, note, size and newest line were worked out with
+    /// the rows, and the bars' ticks only format.
+    func testScrollingAChatWithApprovalsAFoldedRunAndAWorkingBarAsksTheKitNothing() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("chat-scroll-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = AppModel(
+            factory: MockServer(),
+            keychain: MemoryCredentialStore(nil),
+            persistence: StatePersistence(url: dir.appendingPathComponent("state.json")),
+            blobs: BlobCache(directory: dir.appendingPathComponent("blobs"), kept: dir.appendingPathComponent("kept")))
+        let scroll = ChatScroll(cache: RowHeightCache())
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let view = scroll.make()
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        view.frame = window.bounds
+        host.view.addSubview(view)
+        let started = Int64(Date().timeIntervalSince1970 * 1000) - 65_000
+        let bar = UIHostingController(rootView: VStack(spacing: 0) {
+            WorkingBar(width: 390, started: started) { EmptyView() }
+            // Background work its ended turn left: the line ticks too.
+            WorkingBar(width: 390, background: WireTopicBackground(jobs: 2, since_ms: started)) { EmptyView() }
+        })
+        bar.view.frame = CGRect(x: 0, y: 724, width: 390, height: 120)
+        host.view.addSubview(bar.view)
+        let insets = EdgeInsets(top: 100, leading: 0, bottom: 90, trailing: 0)
+        scroll.holdsRows = true
+        scroll.follow()
+
+        func approval(_ id: String, _ ts: Int64, _ command: String) throws -> Message {
+            var m = Message(id: id, topic: "t-lead", from: .agent, ts: ts, kind: .text, text: "Run \(command)?", format: .plain)
+            m.approval = try JSONDecoder().decode(
+                WireApproval.self, from: Data(#"{"tool": "Bash", "title": "Run the tests", "code": "\#(command)"}"#.utf8))
+            return m
+        }
+        var messages: [Message] = []
+        for i in 0..<12 {
+            messages.append(Message(
+                id: "m\(i)", topic: "t-lead", from: i % 2 == 0 ? .owner : .agent, ts: Int64(100 + i), kind: .text,
+                text: String(repeating: "Line \(i) of a reply about scrolling. ", count: 6), format: .markdown))
+        }
+        // A question its agent takes no answer to from here: its card says why.
+        let asked = try XCTUnwrap(Message(json: [
+            "id": "q1", "topic": "t-lead", "from": "agent", "ts": 150, "kind": "text", "format": "question",
+            "text": "Question 1 of 1\nWhich backend?",
+            "question": [
+                "step": 1, "steps": 1, "review": false, "prompt": "Which backend?", "multi": false, "freeform": false,
+                "options": [["number": 1, "label": "SQLite", "recommended": true, "selected": false, "data": "q:1"]],
+                "actions": [], "extras": [], "submits_on_pick": false,
+                "answerable": ["by": "message", "reason": "exited"],
+            ],
+            "buttons": [[["text": "1", "data": "q:1"]]],
+        ]))
+        messages.append(asked)
+        // A question resolved without an answer from here, as its card shows it.
+        messages.append(try XCTUnwrap(Message(json: [
+            "id": "q2", "topic": "t-lead", "from": "agent", "ts": 160, "kind": "text", "format": "question",
+            "text": "Question 1 of 1\nWhich port?",
+            "question": [
+                "step": 1, "steps": 1, "review": false, "prompt": "Which port?", "multi": false, "freeform": false,
+                "options": [["number": 1, "label": "8080", "recommended": false, "selected": false, "data": "q:1"]],
+                "actions": [], "extras": [], "submits_on_pick": false, "resolved": true,
+            ],
+        ])))
+        // A document, its size beside its name.
+        messages.append(try XCTUnwrap(Message(json: [
+            "id": "d1", "topic": "t-lead", "from": "agent", "ts": 170, "kind": "document", "format": "plain", "text": "",
+            "blobs": [["id": "doc1", "mime": "application/pdf", "size": 30, "file_name": "plan.pdf"]],
+        ])))
+        messages.append(try approval("a1", 200, "cargo test"))
+        messages.append(try approval("a2", 201, "cargo build"))
+        let run: [Message] = (0..<8).map { i in
+            var m = Message(
+                id: "s\(i)", topic: "t-lead", from: .agent, ts: Int64(300 + i), kind: .text,
+                text: "Step \(i): `Read` crates/kit/src/words.rs", format: .progress)
+            m.step = true
+            return m
+        }
+        messages += run
+        var state = ChatState()
+        _ = state.upsert(contentsOf: messages)
+        let looks = state.rows("t-lead", RowsOptions(rows: 10_000, showThinking: true, showToolCalls: true, foldResponses: true, running: true)).looks
+        XCTAssertNotNil(looks["a1"]?.approval, "the approval's card comes with its look")
+        XCTAssertNotNil(looks["s7"]?.latest, "the folded run's newest line comes with its look")
+        XCTAssertNotNil(looks["q1"]?.askedNote, "why a question takes no answer here comes with its look")
+        XCTAssertEqual(looks["q2"]?.kind, .resolved)
+        XCTAssertEqual(looks["d1"]?.sizes["doc1"], "30 bytes", "a document's size comes with its look")
+
+        let rows: [ChatRow] = messages.prefix(17).map { .message($0) } + [.responses(run)]
+        let items = rows.map { row -> ChatItem in
+            var look = ChatView.RowLook(row: ChatView.steady(row))
+            look.first = true
+            look.last = true
+            if case .responses = row { look.active = true }
+            for m in row.messages { look.looks[m.id] = looks[m.id] }
+            return ChatItem(id: row.id, revision: ChatView.revision(row, look), look: .row(look))
+        }
+        func render(_ item: ChatItem) -> AnyView {
+            guard case .row(let look) = item.look else { return AnyView(EmptyView()) }
+            switch look.row {
+            case .message(let message):
+                return AnyView(
+                    MessageRow(
+                        message: message, look: look.looks[message.id]!, latest: false, running: false,
+                        reply: { _ in }, open: { _ in })
+                    .padding(.horizontal, 12)
+                    .environment(model))
+            case .responses(let run):
+                return AnyView(
+                    FoldedResponses(run: run, latest: run.last.flatMap { look.looks[$0.id]?.latest }, active: look.active, open: false) {}
+                        .padding(.horizontal, 12)
+                        .environment(model))
+            default:
+                return AnyView(EmptyView())
+            }
+        }
+        func settle(_ seconds: TimeInterval = 0.02) {
+            view.layoutIfNeeded()
+            bar.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+        }
+        scroll.update(items: items, insets: insets, environment: EnvironmentValues(), render: render)
+        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + ChatScroll.appearRest + 0.03))
+        while scroll.premeasure() {}
+        for _ in 0..<4 { settle() }
+        XCTAssertGreaterThan(view.contentSize.height, view.bounds.height * 2, "the chat scrolls")
+
+        KitCalls.counting = true
+        defer { KitCalls.counting = false }
+        let before = KitCalls.count
+        // Up to the top and back, long enough for the bar's elapsed time to tick.
+        let bottom = view.contentOffset.y
+        for step in 0...40 {
+            view.contentOffset.y = max(-insets.top, bottom - CGFloat(step) * view.bounds.height / 8)
+            settle(0.03)
+        }
+        for step in 0...40 {
+            view.contentOffset.y = min(bottom, -insets.top + CGFloat(step) * view.bounds.height / 8)
+            settle(0.03)
+        }
+        XCTAssertEqual(KitCalls.count - before, 0, "scrolling asked the kit")
+    }
+
     /// A new newest message takes the chat to its end only while it follows, or when this
     /// device sent it; owner messages from elsewhere, as a busy Master chat gets, do not.
     func testOnlyThisDevicesSendTakesAScrolledUpChatToItsEnd() {
@@ -1078,30 +1247,78 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertFalse(chat.scroll.following)
     }
 
+    /// A day header reads and sits the same whichever draws it: UIKit's centred, in SwiftUI's words.
+    func testBothDayHeadersReadTheSame() {
+        let date = Date(timeIntervalSince1970: 1_797_465_600)  // 2026-12-17
+        let text = ChatBubble.dayText(date)
+        XCTAssertEqual(text.string, date.formatted(.dateTime.weekday(.wide).day().month()))
+        XCTAssertEqual(text.string, date.formatted(DayHeader.format))
+        if Locale.current.identifier.hasPrefix("en") { XCTAssertTrue(text.string.contains("Dec"), text.string) }
+        let style = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        XCTAssertEqual(style?.alignment, .center)
+        // SwiftUI's sits centred in a row as wide as the chat, as the rows place it.
+        let width: CGFloat = 390
+        let row = VStack(spacing: 2) {
+            DayHeader(date: date)
+            Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+        }
+        .frame(width: width)
+        .background(Color.white)
+        let host = UIHostingController(rootView: row)
+        host.view.frame = CGRect(x: 0, y: 0, width: width, height: 80)
+        host.view.layoutIfNeeded()
+        let image = UIGraphicsImageRenderer(bounds: host.view.bounds).image { _ in
+            host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+        }
+        let inked = inkedColumns(image)
+        XCTAssertFalse(inked.isEmpty, "the header draws")
+        if let first = inked.first, let last = inked.last {
+            // Within a glyph's side bearings of the middle; left-aligned it would sit far off.
+            XCTAssertEqual((CGFloat(first + last) / 2) / image.scale, width / 2, accuracy: 10)
+        }
+    }
+
+    /// The columns of `image` holding anything darker than its white background.
+    private func inkedColumns(_ image: UIImage) -> [Int] {
+        guard let cg = image.cgImage, let data = cg.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return [] }
+        let step = cg.bitsPerPixel / 8
+        var columns: [Int] = []
+        for x in 0..<cg.width {
+            let dark = (0..<cg.height).contains { y in
+                let at = y * cg.bytesPerRow + x * step
+                return Int(bytes[at]) + Int(bytes[at + 1]) + Int(bytes[at + 2]) < 600
+            }
+            if dark { columns.append(x) }
+        }
+        return columns
+    }
+
     /// `ChatBubble.Row` accepts common text rows (including Markdown tools, tables, cards, and
     /// inactive progress), rejects media and active turns, renders in light and dark, and
     /// re-measures in `ChatScroll` when `hidesToolCalls` toggles without a revision bump.
     func testNativeBubbleRowsEligibilityHidingToolsAndColorScheme() {
         let image = Message(id: "img", topic: "t", from: .agent, ts: 1, kind: .image, text: "")
         XCTAssertNil(ChatBubble.Row(
-            message: image, quote: nil, day: nil, first: true, last: true, collapsed: false, active: false,
+            message: image, look: kitLooks([image])[image.id]!, day: nil, collapsed: false, active: false,
             hidesToolCalls: false, sender: nil))
 
         let progress = Message(id: "prog", topic: "t", from: .agent, ts: 2, kind: .text, text: "Working", format: .progress)
+        let progressLook = kitLooks([progress])[progress.id]!
         XCTAssertNil(ChatBubble.Row(
-            message: progress, quote: nil, day: nil, first: true, last: true, collapsed: false, active: true,
+            message: progress, look: progressLook, day: nil, collapsed: false, active: true,
             hidesToolCalls: false, sender: nil))
         XCTAssertNotNil(ChatBubble.Row(
-            message: progress, quote: nil, day: nil, first: true, last: true, collapsed: false, active: false,
+            message: progress, look: progressLook, day: nil, collapsed: false, active: false,
             hidesToolCalls: false, sender: nil))
 
         let toolText = "Checking\n\n⏺ Read(ios/App/Sources/Views/ChatBubble.swift)\n⏺ Bash(cargo test -p vendetta-kit)\n\n```swift\nlet ok = true\n```"
         let msg = Message(id: "m-tools", topic: "t", from: .agent, ts: 3, kind: .text, text: toolText, format: .markdown)
+        let msgLook = kitLooks([msg])[msg.id]!
         let light = ChatBubble.Row(
-            message: msg, quote: nil, day: nil, first: true, last: true, collapsed: false, active: false,
+            message: msg, look: msgLook, day: nil, collapsed: false, active: false,
             hidesToolCalls: false, dark: false, sender: nil)
         let dark = ChatBubble.Row(
-            message: msg, quote: nil, day: nil, first: true, last: true, collapsed: false, active: false,
+            message: msg, look: msgLook, day: nil, collapsed: false, active: false,
             hidesToolCalls: false, dark: true, sender: nil)
         XCTAssertNotNil(light)
         XCTAssertNotNil(dark)
@@ -1125,6 +1342,7 @@ final class ChatScrollTests: XCTestCase {
         var look = ChatView.RowLook(row: .message(msg))
         look.first = true
         look.last = true
+        look.looks[msg.id] = msgLook
         let items = [ChatItem(id: msg.id, revision: ChatView.revision(.message(msg), look), look: .row(look))]
         var env = EnvironmentValues()
         env.hidesToolCalls = false
@@ -1134,7 +1352,7 @@ final class ChatScrollTests: XCTestCase {
         func native(_ item: ChatItem) -> ChatBubble.Row? {
             guard case .row(let l) = item.look, case .message(let m) = l.row else { return nil }
             return ChatBubble.Row(
-                message: m, quote: nil, day: l.day, first: l.first, last: l.last, collapsed: false,
+                message: m, look: l.looks[m.id]!, day: l.day, collapsed: false,
                 active: false, hidesToolCalls: env.hidesToolCalls, dark: env.colorScheme == .dark, sender: nil)
         }
 
@@ -1212,21 +1430,22 @@ final class ChatScrollTests: XCTestCase {
             reply: { _ in }, read: { _ in }, toggle: { _ in }, think: { _ in },
             listen: { _ in }, open: { _, _ in false }, chat: { _ in }, replyItem: { _ in })
 
+        let looks = kitLooks(messages)
         func makeItems() -> [ChatItem] {
-            messages.enumerated().map { idx, m in
+            messages.map { m in
                 var look = ChatView.RowLook(row: .message(m))
                 look.first = true
                 look.last = true
                 if m.origin != nil && openOrigin.contains(m.id) { look.collapsed.insert(m.id) }
                 if m.origin == nil && collapsed.contains(m.id) { look.collapsed.insert(m.id) }
-                if idx > 0, m.replyTo == messages[idx - 1].id { look.targets[m.id] = messages[idx - 1] }
+                look.looks[m.id] = looks[m.id]
                 return ChatItem(id: m.id, revision: ChatView.revision(.message(m), look), look: .row(look))
             }
         }
         func native(_ item: ChatItem) -> ChatBubble.Row? {
             guard case .row(let l) = item.look, case .message(let m) = l.row else { return nil }
             return ChatBubble.Row(
-                message: m, quote: l.targets[m.id], day: l.day, first: l.first, last: l.last,
+                message: m, look: l.looks[m.id]!, day: l.day,
                 collapsed: l.collapsed.contains(m.id), active: false, hidesToolCalls: env.hidesToolCalls,
                 dark: env.colorScheme == .dark, sender: m.origin?.topic)
         }
@@ -1298,4 +1517,11 @@ private final class ChatScrollTestAsyncBox {
 private struct ChatScrollTestAsyncView: View {
     let box: ChatScrollTestAsyncBox
     var body: some View { Color.blue.frame(height: box.height) }
+}
+
+/// The kit's looks for messages as one chat shows them.
+func kitLooks(_ messages: [Message]) -> [String: MessageLook] {
+    var state = ChatState()
+    _ = state.upsert(contentsOf: messages)
+    return state.rows(messages.first?.topic, RowsOptions(rows: 10_000, showThinking: true, showToolCalls: true, foldResponses: false)).looks
 }

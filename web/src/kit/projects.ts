@@ -1,14 +1,15 @@
 // Per-project agent state counts, home order, and vendetta.toml status.
-import { type ChatState, type Tree, type TreeSection, tree as chatTree, unread } from "./chatState";
+import { type ChatState, type Tree, type TreeSection, tree as chatTree } from "./chatState";
 import type { AgentState } from "./models";
+import { COUNTED_ORDER } from "./rowLook";
 import * as kit from "./rust";
 import { type ProjectFile, fileView } from "./projectFiles";
 import { type HistoryEntry, entryProject } from "./support";
 
 /** The states a project row counts, in the order it shows them: what needs the owner first. */
-export const COUNTED_STATES = ["approval", "question", "running", "starting", "team_working", "limited", "idle", "unknown"] as const satisfies readonly AgentState[];
+export const COUNTED_STATES = COUNTED_ORDER.filter((s) => s !== "exited") as CountedState[];
 
-export type CountedState = (typeof COUNTED_STATES)[number];
+export type CountedState = Exclude<AgentState, "exited">;
 
 export interface ProjectSummary {
   /** The project's name, as the tree titles its section. */
@@ -17,12 +18,10 @@ export interface ProjectSummary {
   section?: TreeSection;
   /** Its live agents by state; a state it has none in is left out. */
   counts: Partial<Record<CountedState, number>>;
-  /** Its exited conversations: exited chats, and history's exited conversations without a chat here. */
+  /** Its exited conversations: exited chats, and history's exited conversations whose chat no list holds. */
   exited: number;
-  /** Unread messages across its chats that are not muted, as Vendetta's own badge counts them. */
-  unread: number;
-  /** Agents waiting on the owner: a question or an approval. */
-  attention: number;
+  /** What a screen reader says of its counts: "2 running, 1 question waiting, 3 exited". */
+  spoken: string;
   /** What its vendetta.toml needs from the owner: trust, a fix, or approving what it added. */
   fileNeed?: FileNeed;
 }
@@ -41,55 +40,42 @@ export const fileNeedTag = (need: FileNeed): string => kit.fileNeedWords(need)[0
 /** What a screen reader says of a need's tag. */
 export const fileNeedSpoken = (need: FileNeed): string => kit.fileNeedWords(need)[1] ?? "";
 
-/** A section's chats counted, with history's exited conversations for the same project that it does not list. */
-export function summarize(state: ChatState, name: string, section: TreeSection | undefined, history: readonly HistoryEntry[] = []): ProjectSummary {
-  const counts: Partial<Record<CountedState, number>> = {};
-  let exited = 0;
-  let unreadCount = 0;
-  const listed = new Set<string>();
-  for (const topic of section?.topics ?? []) {
-    listed.add(topic.id);
-    if (!topic.muted) unreadCount += unread(state, topic.id);
-    if (topic.state === "exited") exited++;
-    else counts[topic.state] = (counts[topic.state] ?? 0) + 1;
-  }
-  for (const entry of history) {
-    if (!entry.exited || entryProject(entry) !== name) continue;
-    // A conversation with a chat counts once, as its chat; a chat listed under a manager elsewhere counts there.
-    if (entry.topic && (listed.has(entry.topic) || state.topics[entry.topic])) continue;
-    exited++;
-  }
-  return { name, ...(section ? { section } : {}), counts, exited, unread: unreadCount, attention: (counts.approval ?? 0) + (counts.question ?? 0) };
-}
+type KitSummary = { counts: [CountedState, number][]; exited: number; spoken: string };
 
 /**
- * Every project, in the tree's order, which is the server's: those only history or a
- * project file knows are sections too. `tree` should list exited chats, so their projects count them.
+ * Every project, in the tree's order, which is the server's, counted by the
+ * kit (`chat_row::summary`): those only history or a project file knows are
+ * sections too. `tree` should list exited chats, so their projects count
+ * them; a conversation whose chat the app holds counts there.
  */
 export function projectSummaries(state: ChatState, tree: Tree, history: readonly HistoryEntry[] = [], files: readonly ProjectFile[] = []): ProjectSummary[] {
-  return tree.sections.map((section) => summarize(state, section.title, section, history)).map((p) => {
-    const need = fileNeed(files, p.name);
-    return need ? { ...p, fileNeed: need } : p;
+  const sections = tree.sections;
+  const kits = JSON.parse(
+    kit.projectSummaries(
+      JSON.stringify({
+        sections: sections.map((s) => [s.title, s.topics.map((t) => t.state)]),
+        ended: history.filter((e) => e.exited).map((e) => ({ project: entryProject(e), topic: e.topic })),
+        held: [...new Set([...sections.flatMap((s) => s.topics.map((t) => t.id)), ...Object.keys(state.topics)])],
+      }),
+    ),
+  ) as KitSummary[];
+  return sections.map((section, i) => {
+    const k = kits[i];
+    const need = fileNeed(files, section.title);
+    return { name: section.title, section, counts: Object.fromEntries(k.counts), exited: k.exited, spoken: k.spoken, ...(need ? { fileNeed: need } : {}) };
   });
 }
 
 /**
  * Every project home lists, in the server's order (docs/app-protocol.md, Chat
- * list), each section with every chat it has, exited ones included.
+ * list), each section with every chat it has, exited ones included, each chat
+ * once across the list.
  */
 export function homeTree(state: ChatState): Tree {
-  return chatTree(state, "", true);
+  return chatTree(state, "", true, { once: true });
 }
 
 /** Whether a name holds the query, any case; an empty query holds every name. */
 export function nameMatches(title: string, query: string): boolean {
   return kit.treeTitleMatches(title, query);
-}
-
-
-/** What a project's counts say, for a screen reader: "2 running, 1 question waiting, 3 exited". */
-export function countsLabel(summary: Pick<ProjectSummary, "counts" | "exited">, labels: Record<AgentState, string>): string {
-  const parts = COUNTED_STATES.filter((s) => summary.counts[s]).map((s) => `${summary.counts[s]} ${labels[s].replace(/…$/, "").toLowerCase()}`);
-  if (summary.exited) parts.push(`${summary.exited} exited`);
-  return parts.join(", ") || "No agents";
 }

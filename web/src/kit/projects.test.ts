@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as chat from "./chatState";
-import { stateLabel } from "./models";
 import { parseProjectFiles } from "./projectFiles";
-import { countsLabel, nameMatches, projectSummaries } from "./projects";
+import { nameMatches, projectSummaries } from "./projects";
 import type { HistoryEntry } from "./support";
 import type * as Wire from "./wire";
 import { served } from "../test/served";
@@ -64,11 +63,9 @@ describe("project summaries", () => {
     expect(vendetta.counts).toEqual({ idle: 1, running: 3, approval: 1 });
     // d's chat and one conversation only history knows.
     expect(vendetta.exited).toBe(2);
-    expect(vendetta.attention).toBe(1);
     const shop = summaries.find((p) => p.name === "shop")!;
     expect(shop.counts).toEqual({ idle: 1, question: 1, running: 1 });
     expect(shop.exited).toBe(0);
-    expect(shop.attention).toBe(1);
   });
 
   it("lists projects in the server's order, those only history knows among them", () => {
@@ -82,7 +79,7 @@ describe("project summaries", () => {
     expect(tree.sections.map((s) => s.title).slice(-2)).toEqual(["attic", "garden"]);
     expect(projectSummaries(state, listed(state, { empty, projects: ["shop"] }), history)[1].name).toBe("shop");
     const garden = projectSummaries(state, tree, history).find((p) => p.name === "garden")!;
-    expect(garden).toMatchObject({ counts: {}, exited: 1, attention: 0 });
+    expect(garden).toMatchObject({ counts: {}, exited: 1 });
     expect(garden.section?.topics).toEqual([]);
     // Never the Master.
     expect(projectSummaries(state, tree, history).some((p) => p.section?.topics.some((t) => t.master))).toBe(false);
@@ -106,19 +103,6 @@ describe("project summaries", () => {
     expect(summaries.find((p) => p.name === "garden")?.fileNeed).toBe("invalid");
   });
 
-  it("counts unread messages of chats that are not muted, as Vendetta's own badge does", () => {
-    const base = world();
-    const message = (id: string, topicId: string): Wire.Message => ({ id, topic: topicId, from: "agent", ts: 1, kind: "text", text: "news", format: "plain" });
-    const [state] = chat.apply(base, { type: "messages", seq: 2, messages: [message("11", "c"), message("12", "a"), message("13", "a"), message("14", "x")] });
-    const [muted] = chat.apply(state, { type: "topic", seq: 3, topic: { ...topic("a", "running", "g1", { managers: ["lead"], created_ms: 10 }), muted: true } });
-    const vendetta = (s: chat.ChatState) => projectSummaries(s, listed(s), history).find((p) => p.name === "vendetta")!;
-    expect(vendetta(state).unread).toBe(3);
-    // a's two still show on its own row, never in its project's.
-    expect(vendetta(muted).unread).toBe(1);
-    expect(chat.unread(muted, "a")).toBe(2);
-    expect(chat.totalUnread(muted)).toBe(2);
-  });
-
   it("keeps a finished task's chat listed and on the badge until its reply is read", () => {
     const message = (id: string, topicId: string): Wire.Message => ({ id, topic: topicId, from: "agent", ts: 1, kind: "text", text: "Done.", format: "markdown" });
     const [replied] = chat.apply(world(), { type: "messages", seq: 2, messages: [message("11", "c")] });
@@ -134,9 +118,8 @@ describe("project summaries", () => {
   it("says what a project header counts", () => {
     const state = world();
     const all = projectSummaries(state, listed(state), history);
-    expect(countsLabel(all.find((p) => p.name === "vendetta")!, stateLabel)).toBe("1 approval required, 3 running, 1 ready, 2 exited");
-    expect(countsLabel({ counts: {}, exited: 0 }, stateLabel)).toBe("No agents");
-    expect(countsLabel({ counts: { starting: 1 }, exited: 0 }, stateLabel)).toBe("1 starting");
+    // The kit's wording (fixtures/kit/chat_row.json).
+    expect(all.find((p) => p.name === "vendetta")!.spoken).toBe("1 approval required, 3 running, 1 ready, 2 exited");
   });
 });
 

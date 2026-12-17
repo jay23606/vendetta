@@ -1,4 +1,5 @@
 import Foundation
+import VendettaKit
 import XCTest
 
 @testable import Vendetta
@@ -49,13 +50,13 @@ final class VoiceTurnTakingTests: XCTestCase {
     /// The level detector, where nothing recognizes speech: a steady room
     /// starts nothing; speech above it starts a turn and a pause ends it.
     func testTheLevelDetectorHearsSpeechAboveTheRoom() {
-        var gate = LevelGate()
+        let gate = LevelGate()
         var time: TimeInterval = 0
-        func feed(_ level: Float, for seconds: TimeInterval) -> [LevelGate.Event] {
-            var events: [LevelGate.Event] = []
+        func feed(_ level: Float, for seconds: TimeInterval) -> [LevelGateEvent?] {
+            var events: [LevelGateEvent?] = []
             let end = time + seconds
             while time < end {
-                events.append(gate.feed(level, at: time))
+                events.append(gate.feed(level: level, time: time))
                 time += 0.1
             }
             return events

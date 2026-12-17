@@ -16,6 +16,9 @@ struct TasksView: View {
     @State private var working: Set<String> = []
     /// Completed here this session, kept visible so they can be reopened.
     @State private var finished: [PersonalTask] = []
+    @State private var sections: [TaskSection] = []
+    /// When a deadline passes or a snooze ends next, to read the sections again then.
+    @State private var boundary: Date?
 
     /// List or calendar, remembered.
     @AppStorage("tasksCalendar") private var calendar = false
@@ -57,6 +60,13 @@ struct TasksView: View {
         }
         .onAppear { model.refreshTasks() }
         .onChange(of: model.tasks?.tasks.map(\.id), initial: true) { openNamedTask() }
+        .onChange(of: model.tasks, initial: true) { readSections() }
+        .onChange(of: finished) { readSections() }
+        .task(id: boundary) {
+            guard let boundary else { return }
+            try? await Task.sleep(for: .seconds(max(0, boundary.timeIntervalSinceNow) + 0.5))
+            if !Task.isCancelled { readSections() }
+        }
     }
 
     private func openNamedTask() {
@@ -109,15 +119,22 @@ struct TasksView: View {
         .accessibilityIdentifier("tasks-list")
     }
 
+    /// The list's sections, read by the kit when the tasks or those done here change, never while drawing.
+    private func readSections() {
+        guard var tasks = shown, tasks.available else {
+            sections = []
+            boundary = nil
+            return
+        }
+        tasks.tasks.removeAll { task in finished.contains { $0.id == task.id } }
+        let now = Date()
+        sections = tasks.sections(byProject: project == nil, at: now)
+        boundary = tasks.nextBoundary(after: now)
+    }
+
     @ViewBuilder
     private func content(_ tasks: TaskList) -> some View {
-        let now = Date()
-        let ordered = tasks.ordered(at: now).filter { task in !finished.contains { $0.id == task.id } }
-        let snoozed = ordered.filter { $0.snoozed(at: now) && !$0.overdue(at: now) }
-        let overdue = ordered.filter { $0.overdue(at: now) }
-        let dated = ordered.filter { !$0.overdue(at: now) && !$0.snoozed(at: now) && ($0.deadline ?? $0.scheduled) != nil }
-        let anytime = ordered.filter { !$0.snoozed(at: now) && $0.deadline == nil && $0.scheduled == nil }
-        if ordered.isEmpty && finished.isEmpty {
+        if sections.isEmpty && finished.isEmpty {
             ContentUnavailableView {
                 Label("All Clear", systemImage: "checkmark.seal")
             } description: {
@@ -126,37 +143,29 @@ struct TasksView: View {
                 Button("New Task") { editing = .new(project) }.buttonStyle(.borderedProminent)
             }
         }
-        if project == nil {
-            // Every task, by project: personal first, snoozed ones apart.
-            let unsnoozed = TaskList(available: true, tasks: ordered.filter { !snoozed.contains($0) }, timezone: tasks.timezone)
-            ForEach(unsnoozed.grouped(at: now), id: \.project) { group in
+        // Every task by project, personal first, snoozed ones apart; or one project's by when.
+        ForEach(sections) { section in
+            if let name = section.project {
                 Section {
-                    if let name = group.project {
-                        Button {
-                            model.push(.projectTasks(name))
-                        } label: {
-                            SectionLabel(title: name) {
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Quiet.faint)
-                            }
-                            .contentShape(Rectangle())
+                    Button {
+                        model.push(.projectTasks(name))
+                    } label: {
+                        SectionLabel(title: name) {
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Quiet.faint)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Shows only this project's tasks")
-                        .quietLabelRow()
-                    } else {
-                        SectionLabel(title: "Personal").quietLabelRow()
+                        .contentShape(Rectangle())
                     }
-                    rows(group.tasks)
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Shows only this project's tasks")
+                    .quietLabelRow()
+                    rows(section.tasks)
                 }
+            } else {
+                labelled(section.title, section.tasks)
             }
-        } else {
-            if !overdue.isEmpty { labelled("Overdue", overdue) }
-            if !dated.isEmpty { labelled(overdue.isEmpty ? "Upcoming" : "Later", dated) }
-            if !anytime.isEmpty { labelled("Anytime", anytime) }
         }
-        if !snoozed.isEmpty { labelled("Snoozed", snoozed) }
         if !finished.isEmpty {
             Section {
                 SectionLabel(title: "Done").quietLabelRow()
@@ -694,18 +703,26 @@ struct TaskEditor: View {
 /// time zone: a week strip of dots on top, then what is overdue and the day's
 /// whole-day items, then the hours on hairlines with timed items as soft blocks.
 struct TaskCalendar: View {
+    @Environment(AppModel.self) private var model
     let tasks: TaskList
     var edit: (PersonalTask) -> Void
     @State private var day = Date()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     static let hourHeight: CGFloat = 56
 
+    /// The shown tasks overdue now, in the order the model read once.
+    private var overdueTasks: [PersonalTask] {
+        let shown = Set(tasks.tasks.map(\.id))
+        let now = Date()
+        return model.tasksOrdered.filter { shown.contains($0.id) && $0.overdue(at: now) }
+    }
+
     var body: some View {
         let calendar = tasks.calendar
         let agenda = tasks.agenda(on: day)
         let allDay = agenda.filter { $0.time == nil }
         let timed = agenda.filter { $0.time != nil }
-        let overdue = calendar.isDateInToday(day) ? tasks.ordered(at: Date()).filter { $0.overdue(at: Date()) } : []
+        let overdue = calendar.isDateInToday(day) ? overdueTasks : []
         VStack(spacing: 0) {
             WeekStrip(tasks: tasks, day: $day)
             Hairline()

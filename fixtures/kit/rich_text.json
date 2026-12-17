@@ -1,0 +1,945 @@
+{
+ "note": "The composers' Markdown (crates/kit/src/rich_text.rs): `cases` read `markdown` into `lines` (style bits: bold 1, italic 2, strike 4, code 8) and write it back as `written`, else as itself; `writes` write `lines`.",
+ "cases": [
+  {
+   "markdown": "a **bold** _it_ ~~gone~~ `x` [site](https://e.x)",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "a ",
+       "style": 0
+      },
+      {
+       "text": "bold",
+       "style": 1
+      },
+      {
+       "text": " ",
+       "style": 0
+      },
+      {
+       "text": "it",
+       "style": 2
+      },
+      {
+       "text": " ",
+       "style": 0
+      },
+      {
+       "text": "gone",
+       "style": 4
+      },
+      {
+       "text": " ",
+       "style": 0
+      },
+      {
+       "text": "x",
+       "style": 8
+      },
+      {
+       "text": " ",
+       "style": 0
+      },
+      {
+       "text": "site",
+       "style": 0,
+       "link": "https://e.x"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "**_both_**",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "both",
+       "style": 3
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "*it*",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "it",
+       "style": 2
+      }
+     ]
+    }
+   ],
+   "written": "_it_"
+  },
+  {
+   "markdown": "[**b** c](u)",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "b",
+       "style": 1,
+       "link": "u"
+      },
+      {
+       "text": " c",
+       "style": 0,
+       "link": "u"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "see [the **docs**](https://x.dev)",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "see ",
+       "style": 0
+      },
+      {
+       "text": "the ",
+       "style": 0,
+       "link": "https://x.dev"
+      },
+      {
+       "text": "docs",
+       "style": 1,
+       "link": "https://x.dev"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "a **bold** and _it_ ~~gone~~ `x*y`",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "a ",
+       "style": 0
+      },
+      {
+       "text": "bold",
+       "style": 1
+      },
+      {
+       "text": " and ",
+       "style": 0
+      },
+      {
+       "text": "it",
+       "style": 2
+      },
+      {
+       "text": " ",
+       "style": 0
+      },
+      {
+       "text": "gone",
+       "style": 4
+      },
+      {
+       "text": " ",
+       "style": 0
+      },
+      {
+       "text": "x*y",
+       "style": 8
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "snake_case_name and 2 * 3 * 4",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "snake_case_name and 2 * 3 * 4",
+       "style": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "a ** b",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "a ** b",
+       "style": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "price: $5_000",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "price: $5_000",
+       "style": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "an *unclosed",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "an *unclosed",
+       "style": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "`open",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "`open",
+       "style": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "[not a link]",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "[not a link]",
+       "style": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "[x](has space)",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "[x](has space)",
+       "style": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "escaped \\*star\\*",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "escaped \\*star\\*",
+       "style": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "~single~",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "~single~",
+       "style": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "2 * 3 = 6, a_b_c",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "2 * 3 = 6, a_b_c",
+       "style": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": []
+    }
+   ]
+  },
+  {
+   "markdown": "> said\n- one\n- **two**\n```swift\nlet a = 1\n\nb()\n```\nend",
+   "lines": [
+    {
+     "block": "quote",
+     "runs": [
+      {
+       "text": "said",
+       "style": 0
+      }
+     ]
+    },
+    {
+     "block": "bullet",
+     "runs": [
+      {
+       "text": "one",
+       "style": 0
+      }
+     ]
+    },
+    {
+     "block": "bullet",
+     "runs": [
+      {
+       "text": "two",
+       "style": 1
+      }
+     ]
+    },
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "let a = 1",
+       "style": 0
+      }
+     ],
+     "fence": "swift"
+    },
+    {
+     "block": "code",
+     "runs": []
+    },
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "b()",
+       "style": 0
+      }
+     ]
+    },
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "end",
+       "style": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "```\n**x**\n```",
+   "lines": [
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "**x**",
+       "style": 0
+      }
+     ],
+     "fence": ""
+    }
+   ]
+  },
+  {
+   "markdown": "```\nx",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "```",
+       "style": 0
+      }
+     ]
+    },
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "x",
+       "style": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "```\n```",
+   "lines": [
+    {
+     "block": "code",
+     "runs": [],
+     "fence": ""
+    }
+   ],
+   "written": "```\n\n```"
+  },
+  {
+   "markdown": "+ plus\n* star\n• dot",
+   "lines": [
+    {
+     "block": "bullet",
+     "runs": [
+      {
+       "text": "plus",
+       "style": 0
+      }
+     ]
+    },
+    {
+     "block": "bullet",
+     "runs": [
+      {
+       "text": "star",
+       "style": 0
+      }
+     ]
+    },
+    {
+     "block": "bullet",
+     "runs": [
+      {
+       "text": "dot",
+       "style": 0
+      }
+     ]
+    }
+   ],
+   "written": "- plus\n- star\n- dot"
+  },
+  {
+   "markdown": ">quote-less",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": ">quote-less",
+       "style": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "markdown": "Hello **world**, _this_ is ~~old~~ `code`."
+  },
+  {
+   "markdown": "**_both_** and [a **link**](https://example.com/a?b=c)"
+  },
+  {
+   "markdown": "> a quote with **bold**\n>\n> more"
+  },
+  {
+   "markdown": "- first\n- second _it_\n\nafter"
+  },
+  {
+   "markdown": "```rust\nfn main() {}\n```\nthen text"
+  },
+  {
+   "markdown": "`` a ` tick ``"
+  },
+  {
+   "markdown": "intra*word*italic"
+  },
+  {
+   "markdown": "plain"
+  },
+  {
+   "markdown": "**all _of_ it**"
+  },
+  {
+   "markdown": "[link](https://example.com) after"
+  },
+  {
+   "markdown": "> a quote\n> two lines"
+  },
+  {
+   "markdown": "- one\n- two\n\nafter a blank"
+  },
+  {
+   "markdown": "```\ncode *not styled*\n```"
+  },
+  {
+   "markdown": "one\r\ntwo\rthree",
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "one",
+       "style": 0
+      }
+     ]
+    },
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "two",
+       "style": 0
+      }
+     ]
+    },
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "three",
+       "style": 0
+      }
+     ]
+    }
+   ],
+   "written": "one\ntwo\nthree"
+  },
+  {
+   "markdown": "```\na\n```\n```\nb\n```",
+   "lines": [
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "a",
+       "style": 0
+      }
+     ],
+     "fence": ""
+    },
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "b",
+       "style": 0
+      }
+     ],
+     "fence": ""
+    }
+   ]
+  },
+  {
+   "markdown": "```\na\n\n```\n```py\nb\n```",
+   "lines": [
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "a",
+       "style": 0
+      }
+     ],
+     "fence": ""
+    },
+    {
+     "block": "code",
+     "runs": []
+    },
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "b",
+       "style": 0
+      }
+     ],
+     "fence": "py"
+    }
+   ]
+  },
+  {
+   "markdown": "  ```js\n  x\n  ```\nafter",
+   "lines": [
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "  x",
+       "style": 0
+      }
+     ],
+     "fence": "js"
+    },
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "after",
+       "style": 0
+      }
+     ]
+    }
+   ],
+   "written": "```js\n  x\n```\nafter"
+  },
+  {
+   "markdown": "\t```\nx\n```",
+   "lines": [
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "x",
+       "style": 0
+      }
+     ],
+     "fence": ""
+    }
+   ],
+   "written": "```\nx\n```"
+  }
+ ],
+ "writes": [
+  {
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "Make ",
+       "style": 0
+      },
+      {
+       "text": "this ",
+       "style": 1
+      },
+      {
+       "text": "bold",
+       "style": 3
+      },
+      {
+       "text": " now",
+       "style": 1
+      },
+      {
+       "text": " and ",
+       "style": 0
+      },
+      {
+       "text": "call()",
+       "style": 8
+      },
+      {
+       "text": " ",
+       "style": 0
+      },
+      {
+       "text": "docs",
+       "style": 0,
+       "link": "https://d.x"
+      }
+     ]
+    }
+   ],
+   "markdown": "Make **this _bold_ now** and `call()` [docs](https://d.x)"
+  },
+  {
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "a",
+       "style": 0
+      },
+      {
+       "text": " b ",
+       "style": 1
+      },
+      {
+       "text": "c",
+       "style": 0
+      }
+     ]
+    }
+   ],
+   "markdown": "a **b** c"
+  },
+  {
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "in",
+       "style": 0
+      },
+      {
+       "text": "word",
+       "style": 2
+      }
+     ]
+    }
+   ],
+   "markdown": "in*word*"
+  },
+  {
+   "lines": [
+    {
+     "block": "bullet",
+     "runs": [
+      {
+       "text": "one",
+       "style": 0
+      }
+     ]
+    },
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "x = 1",
+       "style": 0
+      }
+     ],
+     "fence": "py"
+    },
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "y",
+       "style": 0
+      }
+     ]
+    },
+    {
+     "block": "quote",
+     "runs": [
+      {
+       "text": "q",
+       "style": 2
+      }
+     ]
+    }
+   ],
+   "markdown": "- one\n```py\nx = 1\ny\n```\n> _q_"
+  },
+  {
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "all ",
+       "style": 1
+      },
+      {
+       "text": "of",
+       "style": 3
+      },
+      {
+       "text": " it",
+       "style": 1
+      }
+     ]
+    }
+   ],
+   "markdown": "**all _of_ it**"
+  },
+  {
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "bold ",
+       "style": 1
+      },
+      {
+       "text": "plain",
+       "style": 0
+      }
+     ]
+    }
+   ],
+   "markdown": "**bold** plain"
+  },
+  {
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": " lead",
+       "style": 2
+      }
+     ]
+    }
+   ],
+   "markdown": " _lead_"
+  },
+  {
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "a`b",
+       "style": 8
+      }
+     ]
+    }
+   ],
+   "markdown": "`` a`b ``"
+  },
+  {
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "x",
+       "style": 1,
+       "link": "https://a.b"
+      }
+     ]
+    }
+   ],
+   "markdown": "[**x**](https://a.b)"
+  },
+  {
+   "lines": [
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "a<b",
+       "style": 1
+      }
+     ]
+    },
+    {
+     "block": "plain",
+     "runs": []
+    },
+    {
+     "block": "quote",
+     "runs": [
+      {
+       "text": "q",
+       "style": 0
+      }
+     ]
+    },
+    {
+     "block": "bullet",
+     "runs": [
+      {
+       "text": "x",
+       "style": 0
+      }
+     ]
+    },
+    {
+     "block": "bullet",
+     "runs": [
+      {
+       "text": "y",
+       "style": 0
+      }
+     ]
+    },
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "c",
+       "style": 0
+      }
+     ]
+    }
+   ],
+   "markdown": "**a<b**\n\n> q\n- x\n- y\n```\nc\n```"
+  },
+  {
+   "lines": [
+    {
+     "block": "quote",
+     "runs": []
+    }
+   ],
+   "markdown": ">"
+  },
+  {
+   "lines": [
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "a",
+       "style": 0
+      }
+     ],
+     "fence": ""
+    },
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "b",
+       "style": 0
+      }
+     ],
+     "fence": ""
+    }
+   ],
+   "markdown": "```\na\n```\n```\nb\n```"
+  }
+ ]
+}

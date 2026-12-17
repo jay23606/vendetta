@@ -3,7 +3,6 @@ import * as chat from "../kit/chatState";
 import type { Message } from "../kit/models";
 import type * as Wire from "../kit/wire";
 import { engineState } from "../test/messages";
-import { markdownOf, withoutAgentLines } from "./command";
 import type { VoiceNote } from "./recorder";
 import { type VoiceInput, VoiceMode, type VoiceOptions, type VoiceSpeaker } from "./speech";
 
@@ -85,7 +84,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
  * them: each `frame` applies to the chat, then voice mode reads it, as the
  * store does after every frame.
  */
-function conversation(options: VoiceOptions = {}) {
+function conversation(given: VoiceOptions | ((state: () => chat.ChatState) => VoiceOptions) = {}) {
   const start = Date.now() - 60_000;
   let state = engineState([{ id: "100", topic, from: "agent", ts: start, kind: "text", text: "Good morning.", format: "markdown" } as Wire.Message]);
   let seq = 1;
@@ -107,7 +106,7 @@ function conversation(options: VoiceOptions = {}) {
     },
     speaker,
     input,
-    options,
+    typeof given === "function" ? given(() => state) : given,
   );
   const frame = (event: Record<string, unknown>) => {
     state = chat.apply(state, { ...event, seq: ++seq })[0];
@@ -212,7 +211,7 @@ describe("voice mode", () => {
     await tick();
     const note = await c.speak();
     c.frame({ type: "outcome", topic, id: note.id, outcome: "rejected", reason: "Transcribing your voice note failed." });
-    expect(c.voice.read).toEqual([`voice-refused-${c.voice.turn.note}`]);
+    expect(c.voice.read).toEqual([`voice-refused-${c.voice.noteId}`]);
     c.speaker.done();
     await tick();
     expect(c.voice.phase).toBe("listening");
@@ -220,8 +219,7 @@ describe("voice mode", () => {
   });
 
   it("stops reading when the owner speaks over it, where barge-in is on, and sends what they said", async () => {
-    const c = conversation();
-    c.voice.bargeIn = true;
+    const c = conversation({ bargeIn: true });
     c.voice.start();
     await tick();
     await c.speak();
@@ -271,11 +269,11 @@ describe("voice mode", () => {
 describe("an open line", () => {
   const open = () => {
     const tones: string[] = [];
-    const c = conversation({
+    const c = conversation(() => ({
       continuous: true,
       earcon: async () => void tones.push("tone"),
-      spoken: (message, text) => withoutAgentLines(markdownOf(message), text),
-    });
+      narrows: true,
+    }));
     return { ...c, tones };
   };
 
@@ -298,12 +296,12 @@ describe("an open line", () => {
   /** An open line whose tone plays until `ring()`. */
   const ringing = () => {
     let ring = () => {};
-    const c = conversation({
+    const c = conversation(() => ({
       continuous: true,
       bargeIn: true,
       earcon: () => new Promise<void>((resolve) => (ring = resolve)),
-      spoken: (message, text) => withoutAgentLines(markdownOf(message), text),
-    });
+      narrows: true,
+    }));
     return { ...c, ring: () => ring() };
   };
 
@@ -468,7 +466,7 @@ describe("command mode's line", () => {
     await tick();
     await tick();
     expect(c.intercepted).toEqual(["allow"]);
-    expect(c.voice.turn.note).toBeUndefined();
+    expect(c.voice.noteId).toBeUndefined();
     expect(c.voice.phase).toBe("listening");
     expect(c.input.listening).toBe(true);
   });
@@ -488,12 +486,12 @@ describe("command mode's line", () => {
     expect(c.intercepted).toEqual(["stop"]);
     expect(c.voice.phase).toBe("waiting");
     expect(c.input.listening).toBe(true);
-    const first = c.voice.turn.note;
+    const first = c.voice.noteId;
     c.words.said = "and also check the deploy";
     c.input.say();
     await tick();
     await tick();
-    expect(c.voice.turn.note).not.toBe(first);
+    expect(c.voice.noteId).not.toBe(first);
     expect(c.voice.phase).toBe("waiting");
   });
 
@@ -565,7 +563,7 @@ describe("command mode's line without on-device words", () => {
     await tick();
     expect(transcribed).toEqual(["note"]);
     expect(intercepted).toEqual(["Mute."]);
-    expect(c.voice.turn.note).toBeUndefined();
+    expect(c.voice.noteId).toBeUndefined();
   });
 });
 

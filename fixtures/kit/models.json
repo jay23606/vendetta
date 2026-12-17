@@ -496,7 +496,8 @@
     "160",
     "161",
     "162",
-    "163"
+    "163",
+    "164"
    ],
    "turnStart": 1700000500000,
    "turnStartEarly": 1600000000000
@@ -517,7 +518,8 @@
     "160",
     "161",
     "162",
-    "163"
+    "163",
+    "164"
    ],
    "turnStart": 1700000500000,
    "turnStartEarly": 1600000000000
@@ -529,7 +531,8 @@
     "160",
     "161",
     "162",
-    "163"
+    "163",
+    "164"
    ],
    "turnStart": 1700000500000,
    "turnStartEarly": 1600000000000
@@ -7165,6 +7168,113 @@
      "topic": "7"
     }
    }
+  },
+  {
+   "blobs": [],
+   "displayed": [
+    {
+     "alert": null,
+     "anchor": null,
+     "blobs": 0,
+     "buttonRows": 0,
+     "delivery": "queued",
+     "format": "plain",
+     "from": "owner",
+     "history": null,
+     "id": "164",
+     "interrupted": null,
+     "isThinking": null,
+     "kind": "text",
+     "marked": null,
+     "marks": null,
+     "origin": null,
+     "page": null,
+     "reason": null,
+     "receipt": null,
+     "responses": null,
+     "spoken": null,
+     "step": null,
+     "text": "   \n",
+     "thinking": null,
+     "timer": null,
+     "transcript": null
+    }
+   ],
+   "final": false,
+   "imagesOnly": false,
+   "inBetween": false,
+   "isBlank": true,
+   "isOwn": true,
+   "latestLine": "",
+   "liveAlert": null,
+   "mayBeSpoken": false,
+   "media": [],
+   "message": {
+    "alert": null,
+    "anchor": null,
+    "blobs": 0,
+    "buttonRows": 0,
+    "delivery": "queued",
+    "format": "plain",
+    "from": "owner",
+    "history": null,
+    "id": "164",
+    "interrupted": null,
+    "isThinking": null,
+    "kind": "text",
+    "marked": null,
+    "marks": null,
+    "origin": null,
+    "page": null,
+    "reason": null,
+    "receipt": null,
+    "responses": null,
+    "spoken": null,
+    "step": null,
+    "text": "   \n",
+    "thinking": null,
+    "timer": null,
+    "transcript": null
+   },
+   "offersSendAgain": false,
+   "onlyThought": false,
+   "preview": "",
+   "resendText": null,
+   "rowPreview": {
+    "approval": "",
+    "exited": "",
+    "idle": "",
+    "limited": "",
+    "question": "",
+    "running": "",
+    "starting": "",
+    "team_working": "",
+    "unknown": ""
+   },
+   "spokenText": "",
+   "status": false,
+   "wire": {
+    "format": "plain",
+    "from": "owner",
+    "id": "164",
+    "kind": "text",
+    "rev": 0,
+    "text": "   \n",
+    "ts": 1700002000000
+   }
+  },
+  {
+   "wire": {
+    "alert": "klaxon",
+    "format": "plain",
+    "from": "agent",
+    "id": "165",
+    "kind": "text",
+    "rev": 0,
+    "text": "Ring",
+    "ts": 1700002060000
+   },
+   "message": null
   }
  ],
  "timer": [
@@ -7432,6 +7542,114 @@
     "reload_pending": false,
     "state": "idle",
     "title": "Drawn"
+   }
+  }
+ ],
+ "answered": [
+  {
+   "name": "a blank header goes; the question is trimmed",
+   "wire": {
+    "cancelled": false,
+    "items": [
+     {
+      "header": " ",
+      "question": "  Where first?\n",
+      "choices": [
+       "Staging"
+      ]
+     }
+    ]
+   },
+   "shown": {
+    "cancelled": false,
+    "items": [
+     {
+      "question": "Where first?",
+      "choices": [
+       "Staging"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "an empty choice goes; the rest are trimmed",
+   "wire": {
+    "cancelled": false,
+    "items": [
+     {
+      "header": "Target",
+      "question": "Where?",
+      "choices": [
+       "",
+       " Staging ",
+       "\t"
+      ]
+     }
+    ]
+   },
+   "shown": {
+    "cancelled": false,
+    "items": [
+     {
+      "header": "Target",
+      "question": "Where?",
+      "choices": [
+       "Staging"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a typed answer of only spaces goes, leaving nothing picked",
+   "wire": {
+    "cancelled": false,
+    "items": [
+     {
+      "question": "Why?",
+      "custom": "   ",
+      "note": " because "
+     }
+    ]
+   },
+   "shown": {
+    "cancelled": false,
+    "items": [
+     {
+      "question": "Why?",
+      "note": "because"
+     }
+    ]
+   }
+  },
+  {
+   "name": "cancelled, its typed answer and note go",
+   "wire": {
+    "cancelled": true,
+    "items": [
+     {
+      "header": "Scope",
+      "question": "Which parts?",
+      "choices": [
+       "All"
+      ],
+      "custom": "web only",
+      "note": "soon"
+     }
+    ]
+   },
+   "shown": {
+    "cancelled": true,
+    "items": [
+     {
+      "header": "Scope",
+      "question": "Which parts?",
+      "choices": [
+       "All"
+      ]
+     }
+    ]
    }
   }
  ]

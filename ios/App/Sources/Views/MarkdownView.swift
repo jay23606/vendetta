@@ -8,10 +8,9 @@ import UIKit
 struct MarkdownView: View {
     let text: String
     var dimQuotes = false
-    /// The excerpt length when collapsed; text this short never collapses.
-    var limit: Int? = nil
-    /// Live progress keeps its newest part when collapsed.
-    var tail = false
+    /// Where it cuts collapsed (`MessageLook`): from the start, or for live
+    /// progress from the end; nil, or text too short, never collapses.
+    var cut: Collapse? = nil
     var collapsed = false
     /// Without a toggle the whole text shows and cannot collapse.
     var toggle: (() -> Void)? = nil
@@ -20,11 +19,13 @@ struct MarkdownView: View {
 
     var body: some View {
         let rendered = RenderedMarkdown.of(text)
-        let collapsible = toggle != nil && limit.map { rendered.length > $0 + 200 } == true
-        let shown = rendered.excerpt(limit: collapsible && collapsed ? limit : nil, tail: tail)
+        let range = toggle == nil ? nil : rendered.cut(cut)
+        let collapsible = range != nil
+        let tail = cut == .end
+        let shown = collapsed ? range.map { rendered.blocks[$0] } ?? rendered.blocks[...] : rendered.blocks[...]
         VStack(alignment: .leading, spacing: 8) {
             if collapsible && collapsed && tail { MoreButton(title: "Earlier updates", expand: true, action: toggle) }
-            ForEach(Self.runs(shown.blocks, hidingTools: hidesToolCalls), id: \.first!.id) { run in
+            ForEach(Self.runs(shown, hidingTools: hidesToolCalls), id: \.first!.id) { run in
                 if run.count == 1, !run[0].isTool {
                     view(run[0])
                 } else {
@@ -140,7 +141,6 @@ final class RenderedMarkdown: @unchecked Sendable {
     struct Block: Identifiable {
         let id: Int
         let kind: Kind
-        let length: Int
 
         var isTool: Bool {
             if case .tool = kind { return true }
@@ -166,13 +166,11 @@ final class RenderedMarkdown: @unchecked Sendable {
         var text: AttributedString
     }
 
-    struct Excerpt {
-        var blocks: ArraySlice<Block>
-        var clipped: Bool
-    }
-
     let blocks: [Block]
-    var length: Int { blocks.reduce(0) { $0 + $1.length } }
+    /// The blocks that show collapsed, from the start and from the end
+    /// (`excerpt::cuts`); nil where it is too short to collapse.
+    let start: Range<Int>?
+    let end: Range<Int>?
     private static let cache: NSCache<NSString, RenderedMarkdown> = {
         let cache = NSCache<NSString, RenderedMarkdown>()
         cache.countLimit = 1500
@@ -189,50 +187,40 @@ final class RenderedMarkdown: @unchecked Sendable {
     }
 
     private init(_ text: String) {
-        blocks = Markdown.blocks(text).enumerated().map { index, block in
+        let rendered = Markdown.rendered(text)
+        start = rendered.start
+        end = rendered.end
+        blocks = rendered.blocks.enumerated().map { index, block in
             switch block {
             case .heading(let level, let text):
-                return Block(id: index, kind: .heading(level, Self.inline(text)), length: text.count)
+                return Block(id: index, kind: .heading(level, Self.inline(text)))
             case .paragraph(let text):
-                return Block(id: index, kind: .paragraph(Self.inline(text)), length: text.count)
+                return Block(id: index, kind: .paragraph(Self.inline(text)))
             case .code(let language, let code):
-                return Block(
-                    id: index, kind: .code(language: language, code: code, highlighted: Highlighter.highlight(code, language: language)),
-                    length: code.count)
+                return Block(id: index, kind: .code(language: language, code: code, highlighted: Highlighter.highlight(code, language: language)))
             case .quote(let text):
-                return Block(id: index, kind: .quote(Self.inline(text)), length: text.count)
+                return Block(id: index, kind: .quote(Self.inline(text)))
             case .list(let items):
                 return Block(
                     id: index,
-                    kind: .list(items.map { Item(marker: $0.marker, depth: $0.depth, checked: $0.checked, text: Self.inline($0.text)) }),
-                    length: items.reduce(0) { $0 + $1.text.count })
+                    kind: .list(items.map { Item(marker: $0.marker, depth: $0.depth, checked: $0.checked, text: Self.inline($0.text)) }))
             case .table(let header, let rows):
-                return Block(
-                    id: index,
-                    kind: .table(header: header.map(Self.inline), rows: rows.map { $0.map(Self.inline) }),
-                    length: rows.reduce(header.joined().count) { $0 + $1.joined().count })
+                return Block(id: index, kind: .table(header: header.map(Self.inline), rows: rows.map { $0.map(Self.inline) }))
             case .rule:
-                return Block(id: index, kind: .rule, length: 1)
+                return Block(id: index, kind: .rule)
             case .tool(let name, let detail):
-                return Block(id: index, kind: .tool(name: name, detail: detail), length: name.count + (detail?.count ?? 0))
+                return Block(id: index, kind: .tool(name: name, detail: detail))
             }
         }
     }
 
-    /// Whole blocks from the start (or end) totalling about `limit` characters, at least one.
-    func excerpt(limit: Int?, tail: Bool) -> Excerpt {
-        guard let limit, blocks.reduce(0, { $0 + $1.length }) > limit else {
-            return Excerpt(blocks: blocks[...], clipped: false)
+    /// The blocks that show collapsed where it cuts there.
+    func cut(_ cut: Collapse?) -> Range<Int>? {
+        switch cut {
+        case .start: start
+        case .end: end
+        case nil: nil
         }
-        var total = 0
-        var count = 0
-        for block in tail ? blocks.reversed() : blocks {
-            if count > 0 && total + block.length > limit { break }
-            total += block.length
-            count += 1
-        }
-        let slice = tail ? blocks.suffix(count) : blocks.prefix(count)
-        return Excerpt(blocks: slice, clipped: count < blocks.count)
     }
 
     static func inline(_ text: String) -> AttributedString {
@@ -354,79 +342,21 @@ struct CodeBlock: View {
     }
 }
 
-/// Light keyword, string, number, and comment coloring.
+/// Light keyword, string, number, and comment coloring, as the kit runs it
+/// (`crates/kit/src/highlight.rs`); rendered once per text, off the scroll.
 enum Highlighter {
-    static let keywords: Set<String> = [
-        "fn", "let", "mut", "pub", "impl", "struct", "enum", "match", "if", "else", "for", "while", "loop",
-        "return", "use", "mod", "trait", "const", "static", "async", "await", "func", "var", "class", "import",
-        "def", "self", "Self", "true", "false", "nil", "None", "Some", "Ok", "Err", "in", "where", "type",
-        "function", "export", "interface", "extends", "new", "try", "catch", "throw", "guard", "case", "switch",
-        "break", "continue", "package", "from", "as", "do", "then", "fi", "echo",
-    ]
-
     static func highlight(_ code: String, language: String?) -> AttributedString {
-        guard code.count < 20_000 else { return AttributedString(code) }
         var result = AttributedString()
-        let comment = language.map { ["python", "py", "sh", "bash", "fish", "toml", "yaml", "ruby"].contains($0) } == true ? "#" : "//"
-        for (index, line) in code.components(separatedBy: "\n").enumerated() {
-            if index > 0 { result.append(AttributedString("\n")) }
-            var rest = Substring(line)
-            if let range = line.range(of: comment), !line[..<range.lowerBound].contains("\"") {
-                rest = line[..<range.lowerBound]
-                result.append(tokens(rest))
-                var value = AttributedString(String(line[range.lowerBound...]))
-                value.foregroundColor = .gray
-                result.append(value)
-                continue
+        for token in codeTokens(code: code, language: language) {
+            var value = AttributedString(token.text)
+            switch token.kind {
+            case .plain: break
+            case .keyword: value.foregroundColor = .pink
+            case .string: value.foregroundColor = .green
+            case .number: value.foregroundColor = .orange
+            case .type: value.foregroundColor = .teal
+            case .comment: value.foregroundColor = .gray
             }
-            result.append(tokens(rest))
-        }
-        return result
-    }
-
-    static func tokens(_ line: Substring) -> AttributedString {
-        var result = AttributedString()
-        var word = ""
-        var inString: Character?
-        func flush() {
-            guard !word.isEmpty else { return }
-            var value = AttributedString(word)
-            if keywords.contains(word) {
-                value.foregroundColor = .pink
-            } else if word.first?.isNumber == true {
-                value.foregroundColor = .orange
-            } else if word.first?.isUppercase == true {
-                value.foregroundColor = .teal
-            }
-            result.append(value)
-            word = ""
-        }
-        var string = ""
-        for character in line {
-            if let quote = inString {
-                string.append(character)
-                if character == quote {
-                    var value = AttributedString(string)
-                    value.foregroundColor = .green
-                    result.append(value)
-                    string = ""
-                    inString = nil
-                }
-            } else if character == "\"" || character == "'" && word.isEmpty {
-                flush()
-                inString = character
-                string = String(character)
-            } else if character.isLetter || character.isNumber || character == "_" {
-                word.append(character)
-            } else {
-                flush()
-                result.append(AttributedString(String(character)))
-            }
-        }
-        flush()
-        if !string.isEmpty {
-            var value = AttributedString(string)
-            value.foregroundColor = .green
             result.append(value)
         }
         return result

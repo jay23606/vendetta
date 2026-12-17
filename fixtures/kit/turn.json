@@ -1,0 +1,688 @@
+{
+ "turnStart": [
+  {
+   "case": "the prompt began this turn",
+   "messages": [
+    {
+     "id": "1",
+     "topic": "t",
+     "from": "owner",
+     "ts": 1000,
+     "kind": "text",
+     "format": "plain",
+     "text": "x"
+    }
+   ],
+   "seen": 9000,
+   "started": null,
+   "start": 1000
+  },
+  {
+   "case": "steps after the prompt keep its time",
+   "messages": [
+    {
+     "id": "1",
+     "topic": "t",
+     "from": "owner",
+     "ts": 1000,
+     "kind": "text",
+     "format": "plain",
+     "text": "x"
+    },
+    {
+     "id": "2",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2000,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    }
+   ],
+   "seen": 9000,
+   "started": null,
+   "start": 1000
+  },
+  {
+   "case": "a final reply after the prompt ended its turn: this one began when seen",
+   "messages": [
+    {
+     "id": "1",
+     "topic": "t",
+     "from": "owner",
+     "ts": 1000,
+     "kind": "text",
+     "format": "plain",
+     "text": "x"
+    },
+    {
+     "id": "3",
+     "topic": "t",
+     "from": "agent",
+     "ts": 3000,
+     "kind": "text",
+     "format": "markdown",
+     "text": "x"
+    },
+    {
+     "id": "4",
+     "topic": "t",
+     "from": "agent",
+     "ts": 4000,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    }
+   ],
+   "seen": 9000,
+   "started": null,
+   "start": 9000
+  },
+  {
+   "case": "no prompt: when seen",
+   "messages": [],
+   "seen": 9000,
+   "started": null,
+   "start": 9000
+  },
+  {
+   "case": "never later than first seen running",
+   "messages": [
+    {
+     "id": "1",
+     "topic": "t",
+     "from": "owner",
+     "ts": 20000,
+     "kind": "text",
+     "format": "plain",
+     "text": "x"
+    }
+   ],
+   "seen": 9000,
+   "started": null,
+   "start": 9000
+  },
+  {
+   "case": "the newest prompt after an ended turn",
+   "messages": [
+    {
+     "id": "1",
+     "topic": "t",
+     "from": "owner",
+     "ts": 1000,
+     "kind": "text",
+     "format": "plain",
+     "text": "x"
+    },
+    {
+     "id": "3",
+     "topic": "t",
+     "from": "agent",
+     "ts": 3000,
+     "kind": "text",
+     "format": "markdown",
+     "text": "x"
+    },
+    {
+     "id": "5",
+     "topic": "t",
+     "from": "owner",
+     "ts": 5000,
+     "kind": "text",
+     "format": "plain",
+     "text": "x"
+    },
+    {
+     "id": "6",
+     "topic": "t",
+     "from": "agent",
+     "ts": 6000,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    }
+   ],
+   "seen": 9000,
+   "started": null,
+   "start": 5000
+  },
+  {
+   "case": "the prompt counts however many steps follow it",
+   "messages": [
+    {
+     "id": "1",
+     "topic": "t",
+     "from": "owner",
+     "ts": 1000,
+     "kind": "text",
+     "format": "plain",
+     "text": "x"
+    },
+    {
+     "id": "10",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2000,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "11",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2001,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "12",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2002,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "13",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2003,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "14",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2004,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "15",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2005,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "16",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2006,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "17",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2007,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "18",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2008,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "19",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2009,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "20",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2010,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "21",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2011,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "22",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2012,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "23",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2013,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "24",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2014,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "25",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2015,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "26",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2016,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "27",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2017,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "28",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2018,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "29",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2019,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "30",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2020,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "31",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2021,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "32",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2022,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "33",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2023,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "34",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2024,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "35",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2025,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "36",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2026,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "37",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2027,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "38",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2028,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    },
+    {
+     "id": "39",
+     "topic": "t",
+     "from": "agent",
+     "ts": 2029,
+     "kind": "text",
+     "format": "progress",
+     "text": "x"
+    }
+   ],
+   "seen": 9000,
+   "started": null,
+   "start": 1000
+  },
+  {
+   "case": "the worker's start wins over an ended turn",
+   "messages": [
+    {
+     "id": "1",
+     "topic": "t",
+     "from": "owner",
+     "ts": 1000,
+     "kind": "text",
+     "format": "plain",
+     "text": "x"
+    },
+    {
+     "id": "3",
+     "topic": "t",
+     "from": "agent",
+     "ts": 3000,
+     "kind": "text",
+     "format": "markdown",
+     "text": "x"
+    }
+   ],
+   "seen": 9000,
+   "started": 4000,
+   "start": 4000
+  },
+  {
+   "case": "the worker's start with no messages",
+   "messages": [],
+   "seen": 9000,
+   "started": 4000,
+   "start": 4000
+  },
+  {
+   "case": "the worker's start wins over the prompt",
+   "messages": [
+    {
+     "id": "1",
+     "topic": "t",
+     "from": "owner",
+     "ts": 1000,
+     "kind": "text",
+     "format": "plain",
+     "text": "x"
+    }
+   ],
+   "seen": 9000,
+   "started": 1200,
+   "start": 1200
+  }
+ ],
+ "topicTool": [
+  {
+   "case": "none",
+   "state": "running",
+   "tools": [],
+   "tool": null
+  },
+  {
+   "case": "one in flight",
+   "state": "running",
+   "tools": [
+    {
+     "name": "Bash",
+     "detail": "cargo test"
+    }
+   ],
+   "tool": {
+    "call": {
+     "name": "Bash",
+     "detail": "cargo test"
+    },
+    "others": 0
+   }
+  },
+  {
+   "case": "the newest in flight and how many more",
+   "state": "running",
+   "tools": [
+    {
+     "name": "Bash",
+     "detail": "cargo test"
+    },
+    {
+     "name": "Read",
+     "detail": "src/ui.rs"
+    }
+   ],
+   "tool": {
+    "call": {
+     "name": "Read",
+     "detail": "src/ui.rs"
+    },
+    "others": 1
+   }
+  },
+  {
+   "case": "the turn's last call, done, alone",
+   "state": "running",
+   "tools": [
+    {
+     "name": "Read",
+     "detail": "src/ui.rs",
+     "done": true
+    }
+   ],
+   "tool": {
+    "call": {
+     "name": "Read",
+     "detail": "src/ui.rs",
+     "done": true
+    },
+    "others": 0
+   }
+  },
+  {
+   "case": "a call in flight before a done one",
+   "state": "running",
+   "tools": [
+    {
+     "name": "Bash",
+     "detail": "cargo test"
+    },
+    {
+     "name": "Read",
+     "detail": "src/ui.rs",
+     "done": true
+    }
+   ],
+   "tool": {
+    "call": {
+     "name": "Bash",
+     "detail": "cargo test"
+    },
+    "others": 0
+   }
+  },
+  {
+   "case": "done calls are never counted",
+   "state": "running",
+   "tools": [
+    {
+     "name": "Read",
+     "detail": "src/ui.rs",
+     "done": true
+    },
+    {
+     "name": "Bash",
+     "detail": "cargo test"
+    },
+    {
+     "name": "Read",
+     "detail": "src/ui.rs"
+    }
+   ],
+   "tool": {
+    "call": {
+     "name": "Read",
+     "detail": "src/ui.rs"
+    },
+    "others": 1
+   }
+  },
+  {
+   "case": "none while idle",
+   "state": "idle",
+   "tools": [
+    {
+     "name": "Bash",
+     "detail": "cargo test"
+    }
+   ],
+   "tool": null
+  },
+  {
+   "case": "none while starting",
+   "state": "starting",
+   "tools": [
+    {
+     "name": "Bash",
+     "detail": "cargo test"
+    }
+   ],
+   "tool": null
+  },
+  {
+   "case": "none while waiting on approval",
+   "state": "approval",
+   "tools": [
+    {
+     "name": "Bash",
+     "detail": "cargo test"
+    }
+   ],
+   "tool": null
+  }
+ ],
+ "subagentTool": [
+  {
+   "case": "none",
+   "tools": [],
+   "tool": null
+  },
+  {
+   "case": "its newest in flight",
+   "tools": [
+    {
+     "name": "Bash",
+     "detail": "cargo test"
+    },
+    {
+     "name": "Read",
+     "detail": "src/ui.rs"
+    }
+   ],
+   "tool": {
+    "name": "Read",
+    "detail": "src/ui.rs"
+   }
+  },
+  {
+   "case": "in flight before done",
+   "tools": [
+    {
+     "name": "Bash",
+     "detail": "cargo test"
+    },
+    {
+     "name": "Read",
+     "detail": "src/ui.rs",
+     "done": true
+    }
+   ],
+   "tool": {
+    "name": "Bash",
+    "detail": "cargo test"
+   }
+  },
+  {
+   "case": "its newest, done",
+   "tools": [
+    {
+     "name": "Grep",
+     "done": true
+    }
+   ],
+   "tool": {
+    "name": "Grep",
+    "done": true
+   }
+  }
+ ]
+}

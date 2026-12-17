@@ -1,6 +1,7 @@
 // Voice activity detection on this device: Silero VAD (src/model/vad/) on
 // onnxruntime's WebAssembly backend, loaded only when voice mode starts, and
 // the turn-taking that reads its speech probabilities.
+import * as kit from "../kit/rust";
 import type * as Ort from "onnxruntime-web";
 
 /** Silero's rate and frame: 32 ms. */
@@ -150,8 +151,5 @@ export class Frames {
 
 /** 0 at -50 dB, 1 at 0 dB, for the orb. */
 export function frameLevel(samples: Float32Array): number {
-  let sum = 0;
-  for (const s of samples) sum += s * s;
-  const rms = Math.sqrt(sum / Math.max(1, samples.length));
-  return rms > 0 ? Math.max(0, Math.min(1, (20 * Math.log10(rms) + 50) / 50)) : 0;
+  return kit.frameLevel(samples);
 }

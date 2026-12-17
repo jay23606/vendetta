@@ -8,7 +8,6 @@ import { belowButton } from "../kit/press";
 import { reasonText } from "../kit/projectFiles";
 import { deletesIn, initials, limitResets, staleFor } from "../kit/support";
 import { memberNames, memberSpoken, memberTags, teamSize } from "../kit/teams";
-import { COUNTED_STATES } from "../kit/projects";
 import { testMs } from "../model/words";
 import { PROJECT_COLOR_NAMES, colorsByProject, managerColor, projectColor } from "../kit/colors";
 import { providerName } from "../kit/usage";
@@ -447,11 +446,12 @@ export function LimitedWords({ resetsMs }: { resetsMs?: number }) {
 }
 
 /** Unread messages; a muted chat's own count is drawn quiet, and never joins a total. */
-export function UnreadBadge({ count, muted = false }: { count: number; muted?: boolean }) {
+/** `text` is the count as the kit words a row's (`rowLook`). */
+export function UnreadBadge({ count, muted = false, text }: { count: number; muted?: boolean; text?: string }) {
   if (!count) return null;
   return (
     <span className={cx("badge", muted && "is-muted")} data-count={count} aria-label={`${count} unread${muted ? ", muted" : ""}`}>
-      {count > 99 ? "99+" : count}
+      {text ?? (count > 99 ? "99+" : count)}
     </span>
   );
 }
@@ -1006,21 +1006,12 @@ export interface StateCount {
   count: number;
 }
 
-/** Group agent states into ordered per-state counts matching project header summaries. */
-export function teamStateCounts(states: readonly AgentState[]): StateCount[] {
-  const byState = new Map<AgentState, number>();
-  for (const state of states) byState.set(state, (byState.get(state) ?? 0) + 1);
-  return [...COUNTED_STATES, "exited" as const]
-    .filter((state) => byState.has(state))
-    .map((state) => ({ state, count: byState.get(state)! }));
-}
-
 /** Mono numbers beside their glyphs, both in the state's tone; exited stays grey. */
-export function GlyphCounts({ counts, label }: { counts: StateCount[]; label?: string }) {
+export function GlyphCounts({ counts, label }: { counts: StateCount[]; /** As the kit reads them aloud. */ label: string }) {
   const shown = counts.filter((c) => c.count > 0);
   if (!shown.length) return null;
   return (
-    <span className="q-counts" role="img" aria-label={label ?? shown.map((c) => `${c.count} ${stateLabel[c.state].toLowerCase()}`).join(", ")}>
+    <span className="q-counts" role="img" aria-label={label}>
       {shown.map((c) => (
         <span key={c.state} className={cx("q-counts__item", `tone-${stateTone[c.state]}`)} aria-hidden>
           {c.count}
@@ -1031,12 +1022,11 @@ export function GlyphCounts({ counts, label }: { counts: StateCount[]; label?: s
   );
 }
 
-/** A quiet section heading: room above, a small semibold label, counts and a menu at the end, and a hairline beneath. */
-export function SectionLabel({ title, counts, children, className, as: Tag = "h2" }: { title: ReactNode; counts?: StateCount[]; children?: ReactNode; className?: string; as?: "h2" | "h3" | "div" }) {
+/** A quiet section heading: room above, a small semibold label, a menu at the end, and a hairline beneath. */
+export function SectionLabel({ title, children, className, as: Tag = "h2" }: { title: ReactNode; children?: ReactNode; className?: string; as?: "h2" | "h3" | "div" }) {
   return (
     <div className={cx("q-section", className)}>
       <Tag className="q-section__title">{title}</Tag>
-      {counts && <GlyphCounts counts={counts} />}
       {children && <span className="q-section__end">{children}</span>}
     </div>
   );
@@ -1124,16 +1114,6 @@ export function StepTimeline({ steps, className }: { steps: QuietStep[]; classNa
   );
 }
 
-/** How long ago, as Linear writes it: `now`, `2m`, `3h`, `1d`, `2w`. */
-export function age(at: number, now = Date.now()): string {
-  const s = Math.max(0, (now - at) / 1000);
-  if (s < 60) return "now";
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86_400) return `${Math.floor(s / 3600)}h`;
-  if (s < 604_800) return `${Math.floor(s / 86_400)}d`;
-  return `${Math.floor(s / 604_800)}w`;
-}
-
 /**
  * A chat row's host or sandbox icon at the row's right-most end; named on hover and for assistive tech.
  */
@@ -1190,6 +1170,7 @@ export function RowMark({ state, icon, dim, children, className, plain = false, 
  */
 function RowStatusMark({
   state,
+  tone: given,
   error,
   dim,
   muted,
@@ -1198,6 +1179,7 @@ function RowStatusMark({
   children,
 }: {
   state?: AgentState;
+  tone?: string;
   error?: boolean;
   dim?: boolean;
   muted?: boolean;
@@ -1206,7 +1188,7 @@ function RowStatusMark({
   children: ReactNode;
 }) {
   const effectiveState = state ?? "exited";
-  const tone = error ? "alarm" : stateTone[effectiveState];
+  const tone = error ? "alarm" : (given ?? stateTone[effectiveState]);
   const label = error ? "Failed" : stateLabel[effectiveState];
   const showRing = !!state || !!error;
   const showHarness = !!provider;
@@ -1238,6 +1220,7 @@ function RowStatusMark({
  */
 export function ChatMark({
   state,
+  tone,
   error,
   name,
   master,
@@ -1247,6 +1230,8 @@ export function ChatMark({
   muted,
 }: {
   state?: AgentState;
+  /** Its ring's tone, as the kit's row model says (`RowLook.tone`); else the state's. */
+  tone?: string;
   error?: boolean;
   name?: string;
   master?: boolean;
@@ -1260,7 +1245,7 @@ export function ChatMark({
   const fallback = crown ?? (name ? <span className="avatar__initials">{initials(name)}</span> : undefined);
   const inner = emoji ? <span className="avatar__emoji">{emoji}</span> : avatar && "image" in avatar ? <AvatarImage id={avatar.image} fallback={fallback} /> : fallback;
   return (
-    <RowStatusMark state={state} error={error} dim={dim} muted={muted} provider={provider} className={cx(master && "is-master", avatar && "has-picture")}>
+    <RowStatusMark state={state} tone={tone} error={error} dim={dim} muted={muted} provider={provider} className={cx(master && "is-master", avatar && "has-picture")}>
       {inner}
     </RowStatusMark>
   );

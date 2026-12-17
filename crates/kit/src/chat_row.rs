@@ -1,0 +1,412 @@
+//! What a chat's row shows, decided once for both apps (iOS's rules): the
+//! state its mark draws and its tone, whether it is dimmed, its unread dot
+//! and count, the mark after its title while something is on its way, and
+//! what VoiceOver reads; a manager's team strip; and a project's counts by
+//! state, as its header shows them.
+use crate::models::AgentState;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+/// How a state is coloured: each app maps a tone to its own colours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tone {
+    Live,
+    Ready,
+    Ask,
+    Alarm,
+    Limit,
+    Quiet,
+}
+
+pub fn tone(state: AgentState) -> Tone {
+    match state {
+        AgentState::Running | AgentState::TeamWorking => Tone::Live,
+        AgentState::Idle => Tone::Ready,
+        AgentState::Question => Tone::Ask,
+        AgentState::Approval => Tone::Alarm,
+        AgentState::Limited => Tone::Limit,
+        AgentState::Starting | AgentState::Unknown | AgentState::Exited => Tone::Quiet,
+    }
+}
+
+/// The owner's changes on their way to a chat, as its app holds them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Busy {
+    pub deleting: bool,
+    pub stopping: bool,
+    /// A header names it; a row reads it as stopping.
+    pub force_stopping: bool,
+    pub restarting: bool,
+    /// A header's alone: a row leaves it out.
+    pub interrupting: bool,
+    pub renaming: bool,
+    pub muting: bool,
+    pub keeping: bool,
+}
+
+/// What a row is drawn from.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct RowFacts {
+    pub state: Option<AgentState>,
+    /// Its worker is out of reach.
+    pub away: bool,
+    /// Its sandbox is not running.
+    pub sandbox_down: bool,
+    /// Shared with the owner, and the share is not linked.
+    pub unlinked: bool,
+    pub muted: bool,
+    pub kept: bool,
+    pub unread: u32,
+    /// Its agent is starting: the start mark shows.
+    pub starting: bool,
+    /// Its declared agent failed to start, and why.
+    pub failed: Option<String>,
+    pub busy: Busy,
+    /// Drawn in a chat's header rather than its row.
+    pub header: bool,
+}
+
+/// After the title.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Mark {
+    /// The start mark (`start::view`).
+    Start,
+    /// A warning in alarm: its start failed.
+    Failed { label: String },
+    /// A small spinner, named.
+    Busy { label: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RowLook {
+    /// The state its mark draws: unknown while its worker is out of reach.
+    pub state: AgentState,
+    pub tone: Tone,
+    /// A ring around the picture; none for an unknown state.
+    pub ring: bool,
+    /// The picture dims: out of reach, a sandbox down, a share not linked.
+    pub dimmed: bool,
+    /// The dot before the title, and the title in ink.
+    pub unread: bool,
+    /// The count at the end, from two: one unread is the dot alone.
+    pub count: Option<String>,
+    pub mark: Option<Mark>,
+    /// What VoiceOver reads after the title: "Ready, muted, 3 unread".
+    pub spoken: String,
+}
+
+pub fn look(facts: &RowFacts) -> RowLook {
+    let state = if facts.away {
+        AgentState::Unknown
+    } else {
+        facts.state.unwrap_or(AgentState::Unknown)
+    };
+    let busy = &facts.busy;
+    let mark = if facts.starting {
+        Some(Mark::Start)
+    } else if let Some(failed) = &facts.failed {
+        Some(Mark::Failed {
+            label: format!("Failed to start: {failed}"),
+        })
+    } else {
+        let label = if busy.deleting {
+            Some("Deleting")
+        } else if busy.stopping || busy.force_stopping && !facts.header {
+            Some("Stopping")
+        } else if busy.force_stopping {
+            Some("Force stopping")
+        } else if busy.restarting {
+            Some("Restarting")
+        } else if busy.interrupting && facts.header {
+            Some("Interrupting")
+        } else if busy.renaming {
+            Some("Renaming")
+        } else if busy.muting {
+            Some(if facts.muted { "Unmuting" } else { "Muting" })
+        } else if busy.keeping {
+            Some(if facts.kept {
+                "No longer keeping"
+            } else {
+                "Keeping"
+            })
+        } else {
+            None
+        };
+        label.map(|label| Mark::Busy {
+            label: label.into(),
+        })
+    };
+    let mut spoken = state.label().to_string();
+    if facts.muted {
+        spoken.push_str(", muted");
+    }
+    if facts.unread > 0 {
+        spoken.push_str(&format!(", {} unread", facts.unread));
+    }
+    RowLook {
+        state,
+        tone: tone(state),
+        ring: state != AgentState::Unknown,
+        dimmed: facts.away || facts.sandbox_down || facts.unlinked,
+        unread: facts.unread > 0,
+        count: (facts.unread > 1).then(|| unread_count(facts.unread)),
+        mark,
+        spoken,
+    }
+}
+
+/// An unread count as rows and badges show it: "99+" past 99.
+pub fn unread_count(count: u32) -> String {
+    if count > 99 {
+        "99+".into()
+    } else {
+        count.to_string()
+    }
+}
+
+/// The order counts go in: what needs the owner first, exited last.
+pub const COUNTED: [AgentState; 9] = [
+    AgentState::Approval,
+    AgentState::Question,
+    AgentState::Running,
+    AgentState::Starting,
+    AgentState::TeamWorking,
+    AgentState::Limited,
+    AgentState::Idle,
+    AgentState::Unknown,
+    AgentState::Exited,
+];
+
+/// States counted in `COUNTED`'s order, only those there are.
+pub fn counts(states: impl IntoIterator<Item = AgentState>) -> Vec<(AgentState, u32)> {
+    let mut by = [0u32; 9];
+    for state in states {
+        if let Some(at) = COUNTED.iter().position(|s| *s == state) {
+            by[at] += 1;
+        }
+    }
+    COUNTED
+        .iter()
+        .zip(by)
+        .filter(|(_, n)| *n > 0)
+        .map(|(s, n)| (*s, n))
+        .collect()
+}
+
+/// "2 running, 1 question waiting, 3 exited", or "No agents".
+pub fn spoken(counts: &[(AgentState, u32)]) -> String {
+    let parts: Vec<String> = counts
+        .iter()
+        .map(|(state, n)| format!("{n} {}", state.label().trim_end_matches('…').to_lowercase()))
+        .collect();
+    if parts.is_empty() {
+        "No agents".into()
+    } else {
+        parts.join(", ")
+    }
+}
+
+/// A manager's team strip: `members` each once, at any depth.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TeamFold {
+    /// "3 members", folded "3 members hidden, 1 needs you".
+    pub summary: String,
+    /// "Expand team" while folded, else "Collapse team".
+    pub action: String,
+    /// Folded, its members by state; open, none.
+    pub counts: Vec<(AgentState, u32)>,
+    /// Folded, how many hidden members need the owner.
+    pub waiting: u32,
+    /// Its members by state, read aloud: "2 running, 1 starting".
+    pub spoken: String,
+}
+
+pub fn team_fold(members: &[AgentState], folded: bool) -> TeamFold {
+    let n = members.len();
+    let noun = if n == 1 {
+        "1 member".to_string()
+    } else {
+        format!("{n} members")
+    };
+    let waiting = if folded {
+        members.iter().filter(|s| s.needs_attention()).count() as u32
+    } else {
+        0
+    };
+    let summary = match (folded, waiting) {
+        (false, _) => noun,
+        (true, 0) => format!("{noun} hidden"),
+        (true, w) => format!(
+            "{noun} hidden, {w} need{} you",
+            if w == 1 { "s" } else { "" }
+        ),
+    };
+    TeamFold {
+        summary,
+        action: if folded {
+            "Expand team"
+        } else {
+            "Collapse team"
+        }
+        .into(),
+        counts: if folded {
+            counts(members.iter().copied())
+        } else {
+            Vec::new()
+        },
+        waiting,
+        spoken: spoken(&counts(members.iter().copied())),
+    }
+}
+
+/// An exited conversation history lists.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Ended {
+    /// Its project, as the list titles its section.
+    pub project: String,
+    #[serde(default)]
+    pub topic: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Summary {
+    /// Live agents by state, in `COUNTED`'s order, exited left out.
+    pub counts: Vec<(AgentState, u32)>,
+    /// Exited chats here, and history's exited conversations here whose chat no list holds.
+    pub exited: u32,
+    /// The most urgent state an agent here waits on the owner in.
+    pub attention: Option<AgentState>,
+    /// What VoiceOver reads after the name.
+    pub spoken: String,
+}
+
+/// A project's header counts: `states` are its chats' (each once), `ended`
+/// history's exited conversations, `held` every chat the app holds.
+pub fn summary(
+    name: &str,
+    states: &[AgentState],
+    ended: &[Ended],
+    held: &HashSet<&str>,
+) -> Summary {
+    let counts = counts(states.iter().copied().filter(|s| *s != AgentState::Exited));
+    let exited = states.iter().filter(|s| **s == AgentState::Exited).count()
+        + ended
+            .iter()
+            .filter(|e| e.project == name && !e.topic.as_deref().is_some_and(|t| held.contains(t)))
+            .count();
+    let mut all = counts.clone();
+    if exited > 0 {
+        all.push((AgentState::Exited, exited as u32));
+    }
+    Summary {
+        attention: counts.iter().map(|(s, _)| *s).find(|s| s.needs_attention()),
+        spoken: spoken(&all),
+        counts,
+        exited: exited as u32,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    fn fixture() -> Value {
+        serde_json::from_str(include_str!("../../../fixtures/kit/chat_row.json")).unwrap()
+    }
+
+    fn states(v: &Value) -> Vec<AgentState> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|s| AgentState::parse(s.as_str().unwrap()))
+            .collect()
+    }
+
+    fn counted(counts: &[(AgentState, u32)]) -> Vec<String> {
+        counts
+            .iter()
+            .map(|(s, n)| format!("{n} {}", s.name()))
+            .collect()
+    }
+
+    #[test]
+    fn rows() {
+        for case in fixture()["rows"].as_array().unwrap() {
+            let facts: RowFacts = serde_json::from_value(case["facts"].clone()).unwrap();
+            let got = serde_json::to_value(look(&facts)).unwrap();
+            assert_eq!(got, case["look"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn teams() {
+        for case in fixture()["teams"].as_array().unwrap() {
+            let fold = team_fold(&states(&case["members"]), case["folded"].as_bool().unwrap());
+            assert_eq!(
+                fold.summary,
+                case["summary"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+            assert_eq!(
+                fold.action,
+                case["action"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+            assert_eq!(
+                counted(&fold.counts),
+                case["counts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|c| c.as_str().unwrap().to_string())
+                    .collect::<Vec<_>>()
+            );
+            assert_eq!(
+                fold.spoken,
+                case["spoken"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn summaries() {
+        for case in fixture()["summaries"].as_array().unwrap() {
+            let ended: Vec<Ended> = serde_json::from_value(case["ended"].clone()).unwrap();
+            let held: Vec<String> = serde_json::from_value(case["held"].clone()).unwrap();
+            let held: HashSet<&str> = held.iter().map(String::as_str).collect();
+            let s = summary(
+                case["project"].as_str().unwrap(),
+                &states(&case["states"]),
+                &ended,
+                &held,
+            );
+            let name = &case["name"];
+            assert_eq!(
+                counted(&s.counts),
+                case["counts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|c| c.as_str().unwrap().to_string())
+                    .collect::<Vec<_>>(),
+                "{name}"
+            );
+            assert_eq!(s.exited as u64, case["exited"].as_u64().unwrap(), "{name}");
+            assert_eq!(
+                s.attention.map(|a| a.name()),
+                case["attention"].as_str(),
+                "{name}"
+            );
+            assert_eq!(s.spoken, case["spoken"].as_str().unwrap(), "{name}");
+        }
+    }
+}

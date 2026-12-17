@@ -15,7 +15,6 @@ import {
   awaitsApproval,
   canStart,
   canTrust,
-  declaredTree,
   fileNeedsOwner,
   fileState,
   fileStateLine,
@@ -203,7 +202,7 @@ export function ProjectFileInfo({ file, onClose, onConfirm }: { file: ProjectFil
         <SectionLabel as="h3" title={<>Agents <span className="num">{file.agents.length}</span></>} />
         {file.agents.length ? (
           <ul className="file-info__list">
-            {declaredTree(file.agents).map(({ agent }) => {
+            {file.agents.map((agent) => {
               const why = reasonText(agent.reason);
               return (
                 <li key={agent.id} data-declared={agent.id}>

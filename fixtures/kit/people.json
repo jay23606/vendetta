@@ -105,6 +105,30 @@
    "countdown": "2d 7h",
    "deletes": "Deletes in 2d",
    "delta": 200000000
+  },
+  {
+   "ago": "6d",
+   "countdown": "6d 23h",
+   "deletes": "Deletes in 6d",
+   "delta": 604799000
+  },
+  {
+   "ago": "1w",
+   "countdown": "7d",
+   "deletes": "Deletes in 7d",
+   "delta": 604800000
+  },
+  {
+   "ago": "1w",
+   "countdown": "8d",
+   "deletes": "Deletes in 8d",
+   "delta": 691200000
+  },
+  {
+   "ago": "2w",
+   "countdown": "15d",
+   "deletes": "Deletes in 15d",
+   "delta": 1296000000
   }
  ],
  "tokens": [
@@ -187,6 +211,112 @@
   {
    "count": 123000000,
    "text": "123M"
+  }
+ ],
+ "sizes": [
+  {
+   "bytes": 0,
+   "text": "Zero KB"
+  },
+  {
+   "bytes": 1,
+   "text": "1 byte"
+  },
+  {
+   "bytes": 512,
+   "text": "512 bytes"
+  },
+  {
+   "bytes": 999,
+   "text": "999 bytes"
+  },
+  {
+   "bytes": 1000,
+   "text": "1 KB"
+  },
+  {
+   "bytes": 1500,
+   "text": "2 KB"
+  },
+  {
+   "bytes": 12345,
+   "text": "12 KB"
+  },
+  {
+   "bytes": 999499,
+   "text": "999 KB"
+  },
+  {
+   "bytes": 999500,
+   "text": "1 MB"
+  },
+  {
+   "bytes": 1500000,
+   "text": "1.5 MB"
+  },
+  {
+   "bytes": 2000000,
+   "text": "2 MB"
+  },
+  {
+   "bytes": 3210000000,
+   "text": "3.21 GB"
+  }
+ ],
+ "stale": [
+  {
+   "delta": 0,
+   "text": "Status stale"
+  },
+  {
+   "delta": 59000,
+   "text": "Status stale"
+  },
+  {
+   "delta": 60000,
+   "text": "Status stale for 1m"
+  },
+  {
+   "delta": 7200000,
+   "text": "Status stale for 2h"
+  },
+  {
+   "delta": 691200000,
+   "text": "Status stale for 1w"
+  }
+ ],
+ "elapsed": [
+  {
+   "ms": -5,
+   "text": "0s"
+  },
+  {
+   "ms": 0,
+   "text": "0s"
+  },
+  {
+   "ms": 12400,
+   "text": "12s"
+  },
+  {
+   "ms": 59999,
+   "text": "59s"
+  },
+  {
+   "ms": 60000,
+   "text": "1m 0s"
+  },
+  {
+   "ms": 80000,
+   "text": "1m 20s"
+  },
+  {
+   "ms": 3600000,
+   "text": "1h 0m"
+  },
+  {
+   "ms": 3780000,
+   "text": "1h 3m"
   }
  ]
 }

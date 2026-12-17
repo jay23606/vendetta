@@ -1,0 +1,614 @@
+//! Starting an agent as both apps word and decide it: the places a project's
+//! agent can start on, what `agents create` names for one, the projects a
+//! search finds, a typed model's check, what a model and effort pick keeps
+//! across providers, and what a change or a deletion says. Its cases are
+//! `fixtures/kit/launch.json`.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use vendetta_app_wire::{PlaceKind, ProjectPlace, ProjectRefusal};
+
+/// The worker's own place.
+pub const HOST: &str = "host";
+
+/// A place as a picker names it: on a coordinator a worker by its name and a
+/// sandbox as "build on vm"; on a direct pairing the worker's own as "This host".
+pub fn place_title(place: &str) -> String {
+    if place == HOST {
+        return "This host".into();
+    }
+    match place.split_once('/') {
+        Some((worker, sandbox)) => format!("{sandbox} on {worker}"),
+        None => place.into(),
+    }
+}
+
+fn is_sandbox(place: &ProjectPlace) -> bool {
+    place.kind == Some(PlaceKind::Sandbox)
+}
+
+fn is_new_sandbox(place: &ProjectPlace) -> bool {
+    is_sandbox(place) && place.checkout.is_none()
+}
+
+fn host_name(place: &ProjectPlace) -> &str {
+    place.on.as_deref().unwrap_or("this host")
+}
+
+/// A folder as people read it, with the home folder as `~`.
+pub fn short_path(path: &str) -> String {
+    for home in ["/home/", "/Users/"] {
+        if let Some(rest) = path.strip_prefix(home) {
+            let end = rest.find('/').unwrap_or(rest.len());
+            if end > 0 {
+                return format!("~{}", &rest[end..]);
+            }
+        }
+    }
+    path.into()
+}
+
+/// Whether an agent can start there: in Chats, any place that does not refuse.
+pub fn starts(place: &ProjectPlace, chats: bool) -> bool {
+    place.refused.is_none() && (chats || place.checkout.is_some() || place.clonable)
+}
+
+/// What a start there does, or why it cannot.
+pub fn status(place: &ProjectPlace, chats: bool) -> String {
+    if place.refused.is_none() {
+        if chats {
+            return "In a folder of its own there".into();
+        }
+        if let Some(checkout) = &place.checkout {
+            return format!("In {}", short_path(checkout));
+        }
+        if place.clonable {
+            return if is_sandbox(place) {
+                "Made first, with its own clone"
+            } else {
+                "Clones it there first"
+            }
+            .into();
+        }
+    }
+    if let Some(reason) = place
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+    {
+        return reason.into();
+    }
+    match place.refused {
+        Some(ProjectRefusal::ProjectNoCheckout) => "No checkout there, and it cannot be cloned",
+        Some(ProjectRefusal::ProjectUnreachable) => "Its remote does not answer from there",
+        Some(ProjectRefusal::WorkerUnreachable) => "Not reachable now",
+        Some(ProjectRefusal::PlaceUnknown) => "No such place",
+        Some(ProjectRefusal::ProjectUnknown) => "No such project",
+        None => "No checkout there",
+    }
+    .into()
+}
+
+/// A place as a picker and the new chat show it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct PlaceView {
+    pub place: String,
+    /// The place as a picker titles it (`place_title`).
+    pub title: String,
+    /// Its name in a picker: a host by its title, a sandbox by its own name,
+    /// one not made yet as "New sandbox for vendetta".
+    pub name: String,
+    /// The new chat's chip: "On This host", "In sandbox vendetta", "In a new sandbox".
+    pub chip: String,
+    /// Where a sandbox is, then its system and tags: "Sandbox on mac · Linux".
+    pub detail: String,
+    /// What starting there does, under the new chat's place, or why it cannot.
+    pub note: String,
+    /// What a start there does, or why it cannot, in a picker's row.
+    pub status: String,
+    pub starts: bool,
+    pub sandbox: bool,
+    pub new_sandbox: bool,
+    /// Its icon: `sandbox`, `laptop` (a Mac), or `desktop`.
+    pub glyph: String,
+}
+
+/// How `place` reads for an agent of `project`, Chats when `chats`.
+pub fn place_view(place: &ProjectPlace, project: &str, chats: bool) -> PlaceView {
+    let sandbox = is_sandbox(place);
+    let new_sandbox = is_new_sandbox(place);
+    let name = if !sandbox {
+        place_title(&place.place)
+    } else if new_sandbox {
+        format!("New sandbox for {project}")
+    } else {
+        place
+            .place
+            .rsplit('/')
+            .next()
+            .unwrap_or(&place.place)
+            .into()
+    };
+    let chip = if !sandbox {
+        format!("On {}", place_title(&place.place))
+    } else if new_sandbox {
+        "In a new sandbox".into()
+    } else {
+        format!("In sandbox {name}")
+    };
+    let os = match place.os.as_str() {
+        "" => None,
+        "linux" => Some("Linux".to_owned()),
+        "macos" => Some("macOS".to_owned()),
+        other => Some(other.to_owned()),
+    };
+    let at = sandbox.then(|| {
+        if new_sandbox {
+            format!("On {}", host_name(place))
+        } else {
+            format!("Sandbox on {}", host_name(place))
+        }
+    });
+    let tags = (!place.tags.is_empty()).then(|| place.tags.join(", "));
+    let detail = [at, os, tags]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let starts = starts(place, chats);
+    let status = status(place, chats);
+    let note = if !starts {
+        format!("Can't start here: {status}")
+    } else if chats {
+        status.clone()
+    } else if new_sandbox {
+        format!(
+            "Makes a sandbox for {project} on {} first",
+            host_name(place)
+        )
+    } else if place.checkout.is_none() {
+        format!("Clones {project} there first")
+    } else {
+        status.clone()
+    };
+    let glyph = if sandbox {
+        "sandbox"
+    } else if place.os == "macos" {
+        "laptop"
+    } else {
+        "desktop"
+    };
+    PlaceView {
+        place: place.place.clone(),
+        title: place_title(&place.place),
+        name,
+        chip,
+        detail,
+        note,
+        status,
+        starts,
+        sandbox,
+        new_sandbox,
+        glyph: glyph.into(),
+    }
+}
+
+/// A project a new agent can start in, as much of it as starting needs.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct LaunchProject {
+    pub name: String,
+    #[serde(default)]
+    pub cwd: String,
+    /// Its record's id; none for a shared project and an unlisted sandbox project.
+    #[serde(default)]
+    pub record: Option<String>,
+    /// Another person's project, by its group here.
+    #[serde(default)]
+    pub group: Option<String>,
+    #[serde(default)]
+    pub default_place: String,
+    #[serde(default)]
+    pub places: Vec<ProjectPlace>,
+    /// One's own Chats.
+    #[serde(default)]
+    pub chats: bool,
+}
+
+impl LaunchProject {
+    /// The place a launch on `chosen` runs on: that one when listed, else the
+    /// default; none when the record lists no place.
+    pub fn place(&self, chosen: Option<&str>) -> Option<&ProjectPlace> {
+        chosen
+            .and_then(|name| self.places.iter().find(|p| p.place == name))
+            .or_else(|| self.places.iter().find(|p| p.place == self.default_place))
+            .or_else(|| self.places.first())
+    }
+
+    /// Whether starting here asks where: one's own record with more than one place.
+    pub fn offers_places(&self) -> bool {
+        !self.chats && self.group.is_none() && self.record.is_some() && self.places.len() > 1
+    }
+
+    /// Whether a new agent picks a place: one's own record, or Chats, with more than one.
+    pub fn picks_place(&self) -> bool {
+        (self.chats || (self.group.is_none() && self.record.is_some())) && self.places.len() > 1
+    }
+
+    /// What `create` names for an agent on `chosen`: a shared project its
+    /// name, folder, and group; Chats nothing but another worker's listed
+    /// place; a record its id and, away from the default, the place shown; a
+    /// project with no record its name and folder.
+    pub fn create_args(&self, chosen: Option<&str>) -> Value {
+        if let Some(group) = &self.group {
+            return json!({"project": self.name, "cwd": self.cwd, "group": group});
+        }
+        if self.chats {
+            return match chosen {
+                Some(place) if place != HOST && self.places.iter().any(|p| p.place == place) => {
+                    json!({"project_id": self.record.as_deref().unwrap_or("chats"), "place": place})
+                }
+                _ => json!({}),
+            };
+        }
+        let Some(record) = &self.record else {
+            return json!({"project": self.name, "cwd": self.cwd});
+        };
+        let mut args = Map::new();
+        args.insert("project_id".into(), record.as_str().into());
+        // The place shown, named unless it is the default: a default the
+        // places do not list never runs.
+        if let Some(shown) = self.place(chosen).map(|p| p.place.as_str())
+            && shown != self.default_place
+        {
+            args.insert("place".into(), shown.into());
+        }
+        Value::Object(args)
+    }
+}
+
+/// The projects matching `query` in their name or folder, ignoring case and
+/// accents, by index: names that start with it, then names that contain it,
+/// then folders as people read them (`~` for home) that do, each in the order given.
+/// Without a query, all of them in that order.
+pub fn search(projects: &[(String, String)], query: &str) -> Vec<u32> {
+    let needle = crate::fold::fold(query.trim());
+    if needle.is_empty() {
+        return (0..projects.len() as u32).collect();
+    }
+    let mut ranked: Vec<(u8, u32)> = projects
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (name, cwd))| {
+            let name = crate::fold::fold(name);
+            let rank = if name.starts_with(&needle) {
+                0
+            } else if name.contains(&needle) {
+                1
+            } else if crate::fold::fold(&short_path(cwd)).contains(&needle) {
+                2
+            } else {
+                return None;
+            };
+            Some((rank, index as u32))
+        })
+        .collect();
+    ranked.sort();
+    ranked.into_iter().map(|(_, index)| index).collect()
+}
+
+/// Why the worker would refuse a typed model; none when it takes it (or
+/// nothing is typed): one word, no control characters, not starting with
+/// `-`, at most 256 bytes.
+pub fn model_problem(typed: &str) -> Option<String> {
+    let model = typed.trim();
+    if model.is_empty() {
+        return None;
+    }
+    if model.len() > 256 {
+        return Some("A model name is at most 256 bytes.".into());
+    }
+    if model.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Some("A model name is one word.".into());
+    }
+    if model.starts_with('-') {
+        return Some("A model name cannot start with -.".into());
+    }
+    None
+}
+
+/// A typed model as the worker takes it; none when it is empty or refused.
+pub fn typed_model(typed: &str) -> Option<String> {
+    let model = typed.trim();
+    (!model.is_empty() && model_problem(model).is_none()).then(|| model.to_owned())
+}
+
+/// A model and effort picked; none is the provider's own default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct KitLaunchPick {
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
+}
+
+/// What a pick keeps when the provider changes: everything for the same
+/// provider, else a model the new one suggests and an effort it takes.
+pub fn kept_pick(
+    pick: &KitLaunchPick,
+    same: bool,
+    models: &[String],
+    efforts: &[String],
+) -> KitLaunchPick {
+    if same {
+        return pick.clone();
+    }
+    KitLaunchPick {
+        model: pick.model.clone().filter(|model| models.contains(model)),
+        effort: pick
+            .effort
+            .clone()
+            .filter(|effort| efforts.contains(effort)),
+    }
+}
+
+/// What an unset choice shows: "Default", with the config's fallback when there is one.
+pub fn default_label(fallback: Option<&str>) -> String {
+    match fallback.filter(|f| !f.is_empty()) {
+        Some(fallback) => format!("Default ({fallback})"),
+        None => "Default".into(),
+    }
+}
+
+/// What the owner is told once a running agent took another model or
+/// effort, or will once its turn ends. `model` is as its picker names it.
+pub fn choice_summary(model: Option<&str>, effort: Option<&str>, queued: bool) -> String {
+    let pair = [
+        model.map(str::to_owned),
+        effort.map(|e| format!("{e} effort")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(", ");
+    if queued {
+        format!("Switches to {pair} when this turn ends")
+    } else {
+        format!("Now on {pair}")
+    }
+}
+
+/// What a manager's agents of a provider run on: each chosen part, else the
+/// fallback's marked as the default, else the provider's own.
+pub fn team_summary(pick: &KitLaunchPick, fallback: &KitLaunchPick) -> String {
+    let model = pick
+        .model
+        .clone()
+        .or_else(|| fallback.model.as_ref().map(|m| format!("{m} (default)")))
+        .unwrap_or_else(|| "its default model".into());
+    let effort = pick
+        .effort
+        .as_ref()
+        .map(|e| format!("{e} effort"))
+        .or_else(|| {
+            fallback
+                .effort
+                .as_ref()
+                .map(|e| format!("{e} effort (default)"))
+        })
+        .unwrap_or_else(|| "its default effort".into());
+    format!("{model}, {effort}")
+}
+
+/// Deleting agents' chats, as the confirmation and its toast say it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct DeletionWords {
+    /// "Delete Release?", "Delete 3 Chats?".
+    pub question: String,
+    /// What goes, and what stays.
+    pub message: String,
+}
+
+pub fn deletion_words(titles: &[String]) -> DeletionWords {
+    let question = match titles {
+        [one] => format!("Delete {one}?"),
+        _ => format!("Delete {} Chats?", titles.len()),
+    };
+    let message = if titles.len() > 1 {
+        "This deletes the chats and their history in Vendetta, with their Telegram topics and Discord channels. Files on disk stay."
+    } else {
+        "This deletes the chat and its history in Vendetta, with its Telegram topics and Discord channels. Files on disk stay."
+    };
+    DeletionWords {
+        question,
+        message: message.into(),
+    }
+}
+
+/// What the toast says once deletions are done: those `deleted` of `total`,
+/// and the first refusal when any was refused.
+pub fn deletion_outcome(deleted: &[String], total: u32, error: Option<&str>) -> String {
+    match error {
+        None => match deleted {
+            [one] => format!("Deleted {one}"),
+            _ => format!("Deleted {} chats", deleted.len()),
+        },
+        Some(error) if total == 1 || deleted.is_empty() => error.into(),
+        Some(error) => format!("Deleted {} of {total}; {error}", deleted.len()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Deserialize)]
+    struct PlaceCase {
+        place: ProjectPlace,
+        project: String,
+        #[serde(default)]
+        chats: bool,
+        view: Value,
+    }
+
+    #[derive(Deserialize)]
+    struct ArgsCase {
+        name: String,
+        project: LaunchProject,
+        chosen: Option<String>,
+        args: Value,
+        #[serde(default)]
+        offers: Option<bool>,
+        #[serde(default)]
+        picks: Option<bool>,
+    }
+
+    #[derive(Deserialize)]
+    struct SearchCase {
+        projects: Vec<(String, String)>,
+        query: String,
+        found: Vec<u32>,
+    }
+
+    #[derive(Deserialize)]
+    struct ModelCase {
+        typed: String,
+        problem: Option<String>,
+        model: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    struct DeletionCase {
+        deleted: Vec<String>,
+        total: u32,
+        error: Option<String>,
+        toast: String,
+    }
+
+    #[derive(Deserialize)]
+    struct Fixture {
+        titles: Vec<[String; 2]>,
+        paths: Vec<[String; 2]>,
+        places: Vec<PlaceCase>,
+        args: Vec<ArgsCase>,
+        search: Vec<SearchCase>,
+        models: Vec<ModelCase>,
+        deletions: Vec<DeletionCase>,
+    }
+
+    fn fixture() -> Fixture {
+        serde_json::from_str(include_str!("../../../fixtures/kit/launch.json")).unwrap()
+    }
+
+    #[test]
+    fn places_read_as_the_fixture_says() {
+        let fixture = fixture();
+        for [place, title] in fixture.titles {
+            assert_eq!(place_title(&place), title);
+        }
+        for [path, short] in fixture.paths {
+            assert_eq!(short_path(&path), short);
+        }
+        for case in fixture.places {
+            let got =
+                serde_json::to_value(place_view(&case.place, &case.project, case.chats)).unwrap();
+            for (key, want) in case.view.as_object().unwrap() {
+                assert_eq!(&got[key], want, "{}: {key}", case.place.place);
+            }
+        }
+    }
+
+    #[test]
+    fn create_names_what_the_fixture_says() {
+        for case in fixture().args {
+            assert_eq!(
+                case.project.create_args(case.chosen.as_deref()),
+                case.args,
+                "{}",
+                case.name
+            );
+            if let Some(offers) = case.offers {
+                assert_eq!(case.project.offers_places(), offers, "{}", case.name);
+            }
+            if let Some(picks) = case.picks {
+                assert_eq!(case.project.picks_place(), picks, "{}", case.name);
+            }
+        }
+    }
+
+    #[test]
+    fn search_ranks_as_the_fixture_says() {
+        for case in fixture().search {
+            assert_eq!(
+                search(&case.projects, &case.query),
+                case.found,
+                "{}",
+                case.query
+            );
+        }
+    }
+
+    #[test]
+    fn typed_models_are_checked_as_the_worker_checks_them() {
+        for case in fixture().models {
+            assert_eq!(model_problem(&case.typed), case.problem, "{:?}", case.typed);
+            assert_eq!(typed_model(&case.typed), case.model, "{:?}", case.typed);
+        }
+    }
+
+    #[test]
+    fn deletions_say_what_went() {
+        for case in fixture().deletions {
+            assert_eq!(
+                deletion_outcome(&case.deleted, case.total, case.error.as_deref()),
+                case.toast
+            );
+        }
+        let one = deletion_words(&["Release".into()]);
+        assert_eq!(one.question, "Delete Release?");
+        assert!(one.message.starts_with("This deletes the chat and its"));
+        assert_eq!(
+            deletion_words(&["a".into(), "b".into()]).question,
+            "Delete 2 Chats?"
+        );
+    }
+
+    #[test]
+    fn a_pick_keeps_what_the_new_provider_takes() {
+        let pick = KitLaunchPick {
+            model: Some("opus".into()),
+            effort: Some("high".into()),
+        };
+        assert_eq!(kept_pick(&pick, true, &[], &[]), pick);
+        let kept = kept_pick(&pick, false, &["sonnet".into()], &["high".into()]);
+        assert_eq!(
+            kept,
+            KitLaunchPick {
+                model: None,
+                effort: Some("high".into())
+            }
+        );
+        assert_eq!(
+            choice_summary(Some("Opus"), Some("high"), true),
+            "Switches to Opus, high effort when this turn ends"
+        );
+        assert_eq!(
+            choice_summary(None, Some("low"), false),
+            "Now on low effort"
+        );
+        assert_eq!(default_label(Some("high")), "Default (high)");
+        assert_eq!(default_label(None), "Default");
+        let fallback = KitLaunchPick {
+            model: Some("sonnet".into()),
+            effort: None,
+        };
+        assert_eq!(
+            team_summary(&KitLaunchPick::default(), &fallback),
+            "sonnet (default), its default effort"
+        );
+        assert_eq!(team_summary(&pick, &fallback), "opus, high effort");
+    }
+}

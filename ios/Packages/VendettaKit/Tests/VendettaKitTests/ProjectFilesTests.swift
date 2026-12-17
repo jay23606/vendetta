@@ -117,11 +117,71 @@ final class ProjectFilesTests: XCTestCase {
         XCTAssertEqual(placed.topics.filter { $0.title == "API" }.count, 1)
     }
 
+    /// Replays fixtures/kit/declared.json's placing cases through `placing`,
+    /// as the web does. Rows nest by depth, so a case whose rows start deeper
+    /// than the top is the kit's alone.
+    func testDeclaredAgentsArePlacedAsTheKitPlacesThem() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../../fixtures/kit/declared.json").standardized
+        let fixture = try JSON.parse(String(contentsOf: url, encoding: .utf8))
+        for c in fixture["cases"].array ?? [] {
+            let name = c["name"].string ?? ""
+            func topic(_ row: JSON) -> Topic {
+                var topic = Topic(id: row["id"].string ?? "", title: row["id"].string ?? "", state: .idle)
+                if let folder = row["folder"].string, let id = row["declared"].string {
+                    topic.declared = WireDeclared(folder: folder, id: id, paused: false, idle_stopped: false, failed: nil)
+                }
+                return topic
+            }
+            let rows = c["rows"].array ?? []
+            guard (rows.first?["depth"].int ?? 0) == 0 else { continue }
+            var at = 0
+            func level(_ above: Int) -> [TreeRow] {
+                var found: [TreeRow] = []
+                while at < rows.count, rows[at]["depth"].int ?? 0 > above {
+                    let row = rows[at]
+                    at += 1
+                    found.append(TreeRow(topic: topic(row), team: level(row["depth"].int ?? 0)))
+                }
+                return found
+            }
+            let section = TreeSection(id: "p", title: "p", rows: level(-1))
+            let files = (c["files"].array ?? []).map { file -> JSON in
+                let agents = (file["agents"].array ?? []).map { agent -> JSON in
+                    guard case .object(var fields) = agent else { return agent }
+                    fields["state"] = .string(fields["superseded"]?.bool == true ? "superseded" : "paused")
+                    fields["superseded"] = nil
+                    fields["provider"] = .string("claude")
+                    return .object(fields)
+                }
+                return ["folder": file["folder"], "project": "p", "state": "trusted", "trusted": true, "agents": .array(agents)]
+            }
+            var keys: [String: JSON] = [:]
+            if case .object(let found) = c["keys"] { keys = found }
+            let history = keys.map { key, chat in
+                HistoryEntry(
+                    wire: WireHistoryEntry(
+                        id: key, title: "", provider: "claude", project: "p", state: .running, updated_ms: 0, topic: chat.string,
+                        conversation_key: key, muted: false, kept: false, ephemeral: false, deletes_ms: nil, sandbox: nil, declared: nil,
+                        shared: nil, avatar: nil))
+            }
+            let placed = ProjectFiles(json: ["files": .array(files)]).placing(section, project: "p", history: history)
+            let shape = TreeSection.flat(placed?.rows ?? []).map { row -> String in
+                guard row.topic.isPlaceholder else { return "\(row.topic.id)@\(row.depth)" }
+                let manager = row.topic.managers.first.map { "<" + ($0.split(separator: "#").last.map(String.init) ?? $0) } ?? ""
+                return "+\(row.topic.declared?.id ?? "")@\(row.depth)\(manager)\(row.topic.manager ? "!" : "")"
+            }
+            // Elsewhere chats are the web's: iOS's section already holds the project's exited chats.
+            if c["elsewhere"].array?.isEmpty == false { continue }
+            XCTAssertEqual(shape, (c["placed"].array ?? []).compactMap(\.string), name)
+        }
+    }
+
     /// A declared agent is never renamed or moved between teams here; its stop
     /// is Pause, and Start shows while it is paused or failed.
     func testDeclaredAgentsMenusOfferOnlyWhatTheWorkerTakes() {
-        var topic = Topic(id: "a", title: "API", state: .idle, manager: true, managers: ["lead"])
-        topic.declared = WireDeclared(folder: "/src/shop", id: "api", paused: false, idle_stopped: false, failed: nil)
+        let declared: JSON = ["folder": "/src/shop", "id": "api", "paused": false, "idle_stopped": false]
+        var topic = engineTopic("a", "API", "idle", ["manager": true, "managers": ["lead"], "declared": declared])
         var actions = ChatAction.menu(for: topic, interrupt: false).flatMap { $0 }
         XCTAssertFalse(actions.contains(.rename))
         XCTAssertFalse(actions.contains(.removeFromManager))
@@ -131,14 +191,16 @@ final class ProjectFilesTests: XCTestCase {
         XCTAssertTrue(actions.contains(.pause))
         XCTAssertTrue(actions.contains(.teamChoices))
         XCTAssertTrue(actions.contains(.delete))
-        topic.state = .exited
-        topic.declared = WireDeclared(folder: "/src/shop", id: "api", paused: false, idle_stopped: false, failed: "start_uncertain")
+        topic = engineTopic(
+            "a", "API", "exited",
+            ["manager": true, "managers": ["lead"],
+             "declared": ["folder": "/src/shop", "id": "api", "paused": false, "idle_stopped": false, "failed": "start_uncertain"]])
         actions = ChatAction.menu(for: topic, interrupt: false).flatMap { $0 }
         XCTAssertTrue(actions.contains(.start))
         XCTAssertFalse(actions.contains(.pause))
         XCTAssertEqual(topic.declared?.stateLabel, "Failed · start uncertain")
         XCTAssertEqual(StopWording(topic).verb, "Pause")
-        topic.declared = nil
+        topic = engineTopic("a", "API", "exited", ["manager": true, "managers": ["lead"]])
         XCTAssertEqual(StopWording(topic).button, "Stop Agent")
         XCTAssertTrue(ChatAction.menu(for: topic, interrupt: false).flatMap { $0 }.contains(.rename))
     }

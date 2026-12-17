@@ -1,9 +1,8 @@
 // Local views of the app protocol's generated wire types (wire.ts).
 import type * as Wire from "./wire";
-import { alertSound } from "./alerts";
-import { type Timer, parseTimer } from "./timers";
-import { agentNeedsAttention, blobAspectRatio, elapsedText as kitElapsedText, originLabel as kitOriginLabel, latestLine as kitLatestLine, originTitle as kitOriginTitle, placeFull, placeShort, toolCallLine, toolKind } from "./rust";
-import { type Ref, parseRefs } from "./references";
+import { type Timer } from "./timers";
+import { agentNeedsAttention, agentStateLabel, blobAspectRatio, elapsedText as kitElapsedText, originLabel as kitOriginLabel, latestLine as kitLatestLine, messageFromWire, originTitle as kitOriginTitle, placeFull, placeShort, subagentTool as kitSubagentTool, toolCallLine, toolKind, topicTool } from "./rust";
+import { type Ref } from "./references";
 import { type ShareTo, type SharedFrom } from "./sharing";
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -53,17 +52,8 @@ export function needsAttention(state: AgentState): boolean {
   return agentNeedsAttention(state);
 }
 
-export const stateLabel: Record<AgentState, string> = {
-  running: "Running",
-  idle: "Ready",
-  question: "Question waiting",
-  approval: "Approval required",
-  starting: "Starting…",
-  team_working: "Team working",
-  limited: "Usage limit",
-  unknown: "Unknown",
-  exited: "Exited",
-};
+/** What each agent state reads as, in the kit's words: "Ready", "Question waiting". */
+export const stateLabel = Object.fromEntries(STATES.map((state) => [state, agentStateLabel(state)])) as Record<AgentState, string>;
 
 export interface ProjectGroup {
   id: string;
@@ -221,18 +211,13 @@ export interface ToolCall {
   done?: true;
 }
 
-/** The tool calls a chat's agent has in flight, oldest first, or with none open its
- *  turn's newest, done; none unless it is running. */
-export function inFlight(topic?: Topic): ToolCall[] {
-  return topic?.state === "running" ? (topic.tools ?? []) : [];
-}
-
-/** What the working line shows: the newest call in flight and how many more there are,
- *  or with none open the turn's newest, done, alone. */
-export function currentTool(tools: ToolCall[]): { call: ToolCall; more: number } | undefined {
-  const open = tools.filter((t) => !t.done);
-  const call = open.at(-1) ?? tools.at(-1);
-  return call && { call, more: Math.max(0, open.length - 1) };
+/** What the working line shows while a chat's agent runs, as the kit decides it: the
+ *  newest call in flight and how many others are, or with none open the turn's newest,
+ *  done, alone. Work it out as the chat changes, not on every draw. */
+export function currentTool(topic?: Topic): { call: ToolCall; others: number } | undefined {
+  if (!topic?.tools?.length) return undefined;
+  const current = topicTool(topic.state, JSON.stringify(topic.tools));
+  return current ? (JSON.parse(current) as { call: ToolCall; others: number }) : undefined;
 }
 
 /** A subagent working for a chat's agent, as its harness lists it (`Wire.Subagent`). */
@@ -240,17 +225,14 @@ export type Subagent = Wire.Subagent;
 
 /** What a subagent is doing: its newest call in flight, else its newest, done. */
 export function subagentTool(subagent: Subagent): ToolCall | undefined {
-  return currentTool((subagent.tools ?? []) as ToolCall[])?.call;
+  if (!subagent.tools?.length) return undefined;
+  const call = kitSubagentTool(JSON.stringify(subagent.tools));
+  return call ? (JSON.parse(call) as ToolCall) : undefined;
 }
 
 /** The strip's heading: "1 subagent working", "3 subagents working". */
 export function subagentsLabel(count: number): string {
   return `${count} ${count === 1 ? "subagent" : "subagents"} working`;
-}
-
-/** A subagent's status in words. */
-export function subagentStatus(status: Wire.SubagentStatus): string {
-  return status === "waiting" ? "Waiting" : status === "pending" ? "Pending" : "Running";
 }
 
 /** A subagent's second line: its type, model, and what it is doing, those it has. */
@@ -307,21 +289,6 @@ export interface Blob {
   subtitles?: Wire.Subtitle[];
 }
 
-function fromWireBlob(blob: Wire.BlobRef): Blob {
-  return {
-    id: blob.id,
-    mime: blob.mime,
-    size: blob.size,
-    width: blob.width,
-    height: blob.height,
-    fileName: blob.file_name,
-    duration: blob.duration,
-    durationMs: blob.duration_ms,
-    frameRate: blob.frame_rate,
-    subtitles: blob.subtitles,
-  };
-}
-
 export function aspectRatio(blob: Blob): number | undefined {
   return blobAspectRatio(blob.width, blob.height);
 }
@@ -374,6 +341,9 @@ export interface Message {
   questionRun?: Message[];
   /** How the question of a resolved menu ended, as the messages after it tell. */
   resolution?: Resolution;
+  /** Each question of `questionRun` as last shown, with the owner's replies to it, and what each asked as one line, as the kit chose them. */
+  questionAsked?: { page: Wire.Question; replies: Message[] }[];
+  questionTitles?: string[];
   buttons: Choice[][];
   replyPrompt: boolean;
   replyTo?: string;
@@ -442,6 +412,8 @@ export interface Message {
   isStatus?: boolean;
   /** It may have prose to read aloud; `spokenText` derives it. */
   mayBeSpoken?: boolean;
+  /** A text message without text, media, or buttons; a timer or an alert shows without text. */
+  blank?: boolean;
 }
 
 /** One question of an answer, as asked, with what was picked or typed. */
@@ -451,82 +423,10 @@ export type Answered = Wire.Answered;
 /** How a question menu ended: answered or cancelled here, or resolved otherwise, as in the agent's terminal. */
 export type Resolution = "answered" | "cancelled" | "resolved";
 
-/** An answer card's data; anything malformed is none, and the receipt shows its text. */
-export function parseAnswered(value: unknown): Answered | undefined {
-  const fields = obj(value);
-  const cancelled = bool(fields.cancelled);
-  if (cancelled === undefined || !Array.isArray(fields.items)) return undefined;
-  const items = arr(fields.items).flatMap((entry): AnsweredItem[] => {
-    const f = obj(entry);
-    const question = str(f.question)?.trim();
-    if (!question) return [];
-    const item: AnsweredItem = { question };
-    const header = str(f.header)?.trim();
-    const choices = arr(f.choices).flatMap((c) => (typeof c === "string" && c.trim() ? [c] : []));
-    const custom = str(f.custom);
-    const note = str(f.note);
-    if (header) item.header = header;
-    if (choices.length) item.choices = choices;
-    if (custom?.trim()) item.custom = custom;
-    if (note?.trim()) item.note = note;
-    return [item];
-  });
-  // An answer names its questions; a cancellation may stand alone.
-  if (!items.length && !cancelled) return undefined;
-  return { cancelled, items };
-}
-
-export function fromWire(message: Wire.Message): Message {
-  const history = message.history === true;
-  const answered = parseAnswered(message.answered);
-  const origin = message.from === "owner" ? parseOrigin(message.origin) : undefined;
-  // A prompt someone else sent is not the owner's to track.
-  const own = message.from === "owner" && !history && !origin;
-  return {
-    id: message.id,
-    topic: message.topic,
-    from: message.from,
-    ts: message.ts,
-    kind: message.kind,
-    text: message.text,
-    format: message.format,
-    bold: message.bold ?? [],
-    responses: message.responses,
-    thinking: message.responses && message.thinking?.length ? message.thinking : undefined,
-    ...(message.progress ? { progress: message.progress } : {}),
-    ...(message.progress_update ? { progressUpdate: message.progress_update } : {}),
-    ...(message.progress_item ? { progressItem: message.progress_item } : {}),
-    question: message.question,
-    ...(answered ? { answered } : {}),
-    ...(message.approval ? { approval: message.approval } : {}),
-    ...(message.secret ? { secret: message.secret } : {}),
-    buttons: message.buttons ?? [],
-    replyPrompt: message.reply_prompt ?? false,
-    replyTo: message.reply_to,
-    blobs: (message.blobs ?? []).map(fromWireBlob),
-    clientId: message.client_id,
-    edited: message.edited,
-    delivery: origin ? undefined : (message.outcome ?? (own ? "queued" : undefined)),
-    receipt: own ? message.receipt : undefined,
-    ...(own && message.receipt === "waiting" && message.cancellable ? { cancellable: true } : {}),
-    ...(own && message.outcome === "rejected" && message.reason ? { reason: message.reason } : {}),
-    ...(message.marks?.length ? { marks: message.marks, marked: message.marked ?? [] } : {}),
-    ...(message.spoken?.length ? { spoken: message.spoken } : {}),
-    ...(message.page_marks?.length ? { pageMarks: message.page_marks } : {}),
-    history: history || undefined,
-    quiet: message.quiet || undefined,
-    transcript: message.transcript,
-    ...(message.interrupted ? { interrupted: true } : {}),
-    links: message.links,
-    same: message.same,
-    alert: message.from === "agent" ? alertSound(message.alert) : undefined,
-    page: message.from === "owner" ? message.page || undefined : undefined,
-    timer: message.from === "agent" ? parseTimer(message.timer) : undefined,
-    anchor: message.anchor || undefined,
-    refs: parseRefs(message.refs),
-    ...(origin ? { origin } : {}),
-    ...(message.rev ? { rev: message.rev } : {}),
-  };
+/** A message frame's payload as the kit's engine reads it; none when the kit can't read it (an alert sound it doesn't know), as the engine drops it. */
+export function fromWire(message: Wire.Message): Message | undefined {
+  const read = messageFromWire(JSON.stringify(message));
+  return read === undefined ? undefined : (JSON.parse(read) as Message);
 }
 
 /** Who sent an owner-side message in the owner's place. */
@@ -540,25 +440,6 @@ export interface Origin {
   via?: Wire.OriginVia;
 }
 
-const ORIGIN_KINDS: readonly string[] = ["agent", "worker", "schedule", "dictation", "person", "plugin", "process"] satisfies Wire.OriginKind[];
-const VIA_KINDS: readonly string[] = ["app", "terminal", "agent", "dictation", "schedule"] satisfies Wire.OriginViaKind[];
-
-function parseOrigin(value: unknown): Origin | undefined {
-  const fields = obj(value);
-  const kind = str(fields.kind);
-  if (!kind || !ORIGIN_KINDS.includes(kind)) return undefined;
-  const name = str(fields.name)?.trim();
-  const topic = str(fields.topic);
-  const via = obj(fields.via);
-  const viaKind = kind === "person" ? str(via.kind) : undefined;
-  const viaName = str(via.name)?.trim();
-  return {
-    kind: kind as Wire.OriginKind,
-    ...(name ? { name } : {}),
-    ...(topic ? { topic } : {}),
-    ...(viaKind && VIA_KINDS.includes(viaKind) ? { via: { kind: viaKind as Wire.OriginViaKind, ...(viaName ? { name: viaName } : {}) } } : {}),
-  };
-}
 
 /**
  * An origin card's label: a lead, and the sender's name after it, which links to
@@ -582,16 +463,6 @@ export function sourceLabel(message: Message): string | undefined {
   const origin = message.from === "agent" ? message.origin : undefined;
   if (!origin || (origin.kind !== "process" && origin.kind !== "plugin") || (!message.alert && !message.timer)) return undefined;
   return origin.name ? `From ${origin.name}` : origin.kind === "process" ? "From a process" : "From a plugin";
-}
-
-/** Who wrote a message, in a reply's quote. */
-export function senderName(message: Message): string {
-  if (message.from === "agent") return message.origin?.name ?? "Agent";
-  if (message.origin) {
-    const { lead, name } = originLabel(message.origin);
-    return name && message.origin.kind === "agent" ? name : name ? `${lead} ${name}` : lead;
-  }
-  return message.from === "owner" ? "You" : "Agent";
 }
 
 export function numericId(message: Message): number {
@@ -642,50 +513,8 @@ export function latestLine(message: Message): string {
   return kitLatestLine(message.responses?.at(-1) ?? message.text);
 }
 
-/** A text message without text, media, marks, or buttons. */
-export function isBlank(message: Message): boolean {
-  return (
-    message.kind === "text" &&
-    !message.marks?.length &&
-    !message.pageMarks?.length &&
-    !message.spoken?.length &&
-    !message.text.trim() &&
-    !message.responses?.length &&
-    message.blobs.length === 0 &&
-    message.buttons.length === 0
-  );
-}
-
-/** Consecutive messages from one sender, a few minutes apart, on one day. */
-export function sameRun(a: Message, b: Message): boolean {
-  return (
-    a.from === b.from &&
-    // A prompt someone else sent is its own run.
-    a.origin?.kind === b.origin?.kind &&
-    a.origin?.name === b.origin?.name &&
-    Math.abs(b.ts - a.ts) < 5 * 60 * 1000 &&
-    new Date(a.ts).toDateString() === new Date(b.ts).toDateString() &&
-    a.format !== "progress" &&
-    b.format !== "progress"
-  );
-}
-
-/**
- * When the running turn began, for the working line's elapsed time: the
- * worker's `started` whenever it says, since a turn a manager, a schedule, or
- * background work started has no owner prompt; else the newest owner prompt,
- * unless the agent finished a reply after it (a turn someone else started),
- * else `seen`, when this device first saw it run.
- */
-export function turnStart(messages: readonly Message[], seen: number, started?: number): number {
-  if (started !== undefined) return started;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i];
-    if (isFinal(message)) return seen;
-    if (message.from === "owner") return Math.min(message.ts, seen);
-  }
-  return seen;
-}
+/** A text message without text, media, or buttons, as the kit reads it: a timer or an alert shows without text. */
+export const isBlank = (message: Message): boolean => !!message.blank;
 
 /** A running turn's elapsed time: "12s", "1m 20s", "1h 3m". */
 export function elapsedText(ms: number): string {

@@ -24,12 +24,12 @@ final class NoticeConsistencyTests: XCTestCase {
         let later: [AnyHashable: Any] = ["topic": "t1", "message": "200"]
         let other: [AnyHashable: Any] = ["topic": "t2", "message": "100"]
         let root: [AnyHashable: Any] = ["message": "100"]
-        let read = DeliveredNotices.Clear(topic: "t1", upto: 150)
+        let read = DeliveredNotices.Clear(topic: "t1", upto: "150")
         XCTAssertTrue(DeliveredNotices.matches(reply, read))
         XCTAssertFalse(DeliveredNotices.matches(later, read))
         XCTAssertFalse(DeliveredNotices.matches(other, read))
         XCTAssertFalse(DeliveredNotices.matches(root, read))
-        XCTAssertTrue(DeliveredNotices.matches(root, .init(topic: nil, upto: 150)))
+        XCTAssertTrue(DeliveredNotices.matches(root, .init(topic: nil, upto: "150")))
         let answered = DeliveredNotices.Clear(topic: "t1", message: "200")
         XCTAssertTrue(DeliveredNotices.matches(later, answered))
         XCTAssertFalse(DeliveredNotices.matches(reply, answered))

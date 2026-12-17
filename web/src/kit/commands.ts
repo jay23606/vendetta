@@ -1,6 +1,5 @@
 // The slash commands a chat's agent takes, as Vendetta lists them for the
 // composer's suggestions: what follows the `/`, what it does, and its arguments.
-import { arr, bool, obj, str } from "./models";
 import * as kit from "./rust";
 
 export interface SlashCommand {
@@ -23,32 +22,10 @@ export interface CommandList {
 /** How long a chat's list is reused before it is asked for again. */
 export const COMMANDS_TTL = 10 * 60_000;
 
-function parseCommand(value: unknown): SlashCommand | undefined {
-  const c = obj(value);
-  const name = str(c.name)?.trim().replace(/^\//, "");
-  // A name with a space in it could never be typed as one.
-  if (!name || /\s/.test(name)) return undefined;
-  return {
-    name,
-    description: str(c.description)?.trim() ?? "",
-    hint: str(c.hint)?.trim() || undefined,
-    source: str(c.source)?.trim().toLowerCase() || "builtin",
-  };
-}
-
-/** The `commands` reply; anything that is not an object is not one. Each name once, the first kept. */
+/** The `commands` reply, as the kit reads it: names trimmed and without their `/`, sources lowercased, each name once (the first); anything that is not an object is not one. */
 export function parseCommands(value: unknown): CommandList | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const v = obj(value);
-  const seen = new Set<string>();
-  const commands: SlashCommand[] = [];
-  for (const item of arr(v.commands)) {
-    const command = parseCommand(item);
-    if (!command || seen.has(command.name)) continue;
-    seen.add(command.name);
-    commands.push(command);
-  }
-  return { live: bool(v.live) === true, commands };
+  const json = kit.slashCommandList(JSON.stringify(value ?? null));
+  return json === undefined ? undefined : (JSON.parse(json) as CommandList);
 }
 
 /** The command name being typed: the text is `/` and a name with nothing after it yet. */

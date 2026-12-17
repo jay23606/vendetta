@@ -1,15 +1,18 @@
+import { subagentStatus } from "./words";
 import { describe, expect, it } from "vitest";
 import { EMOJI_SECTIONS, avatarArgs, base64Payload, lastEmoji, squareCrop } from "./avatar";
 import * as chat from "./chatState";
 import { served } from "../test/served";
-import { type Message, currentTool, fromWire, inFlight, isFinal, latestLine, rowMessages, subagentLine, subagentStatus, subagentTool, subagentsLabel, toolText } from "./models";
+import { type Message, type ToolCall, currentTool, fromWire, isFinal, latestLine, rowMessages, subagentLine, subagentTool, subagentsLabel, toolText } from "./models";
+import turn from "../../../fixtures/kit/turn.json";
 import { questionCard } from "./question";
 import { taskDue, when } from "./overview";
+import overviewCases from "../../../fixtures/kit/overview.json";
 import { lastReply, teamBadge, todoShare } from "./ui";
-import { parseRuns, parseStatus, scheduleConfig, target } from "./schedules";
-import { Backoff, RESUME_WAIT, type Resuming, conversationHash, enteredPairing, pairing, parseHistory, parsePairingLink, shownEntry, stillResuming } from "./support";
+import { parseRuns, parseStatus, scheduleConfig, target, targetLabel } from "./schedules";
+import { RESUME_WAIT, type Resuming, conversationHash, enteredPairing, pairing, parseHistory, parsePairingLink, shownEntry, stillResuming } from "./support";
 import { agentMention, insertMention, mentionMatches, mentionRefs, noteForMe, noteHeading, noteWarning, peopleNamed, personMention, taskMention } from "./mentions";
-import { type PersonalTask, agenda, changeArgs, changeDetails, changeSnooze, countIn, grouped, ordered, parseTaskList } from "./tasks";
+import { type PersonalTask, agenda, changeArgs, changeDetails, changeSnooze, countIn, ordered, parseTaskList, taskSections } from "./tasks";
 import type * as Wire from "./wire";
 import { engineTopic } from "../test/topic";
 import { setKnownHarnesses } from "./harnesses";
@@ -40,7 +43,7 @@ const snapshot: Wire.Snapshot & { type: string } = {
 
 function loaded(): chat.ChatState {
   const [state, effects] = chat.apply(chat.emptyState(), snapshot);
-  expect(effects).toEqual([{ type: "resynced" }]);
+  expect(effects).toEqual([{ type: "connected" }, { type: "resynced" }]);
   return state;
 }
 
@@ -173,7 +176,7 @@ describe("chat state", () => {
     const [again] = chat.apply(chat.emptyState(), { ...snapshot, messages: [{ ...sent, outcome: "rejected", reason: "Busy." }] });
     expect(again.messages.t1.at(-1)).toMatchObject({ delivery: "rejected", reason: "Busy." });
     // Only a refusal has one.
-    expect(fromWire({ ...sent, outcome: "accepted", reason: "stale" }).reason).toBeUndefined();
+    expect(fromWire({ ...sent, outcome: "accepted", reason: "stale" })!.reason).toBeUndefined();
   });
 
   it("replaces the placeholder when the echo arrives before sent", () => {
@@ -331,7 +334,7 @@ describe("messages", () => {
       extras: [],
       submits_on_pick: true,
     };
-    const message = fromWire(wire({ id: "1", from: "agent", format: "question", text: "Question 1 of 1", question: card, buttons: [[{ text: "1", data: "q:a:0:pick-0:0" }]] }));
+    const message = fromWire(wire({ id: "1", from: "agent", format: "question", text: "Question 1 of 1", question: card, buttons: [[{ text: "1", data: "q:a:0:pick-0:0" }]] }))!;
     const shown = questionCard(message)!;
     expect(shown.options[0].button).toEqual({ text: "1", data: "q:a:0:pick-0:0" });
     expect(shown.submitsOnPick).toBe(true);
@@ -390,7 +393,7 @@ describe("messages", () => {
     const rows = drawn.rows;
     expect(rows.map((row) => row.id)).toEqual(["1", "responses-2~0", "3", "4", "responses-5"]);
     expect(rowMessages(rows[1]).map((m) => m.text)).toEqual(["First look", "Then a fix"]);
-    expect(latestLine({ ...fromWire(live), text: "Reading the **logs**\n\n> Checking `cache` keys\n>\n" })).toBe("Checking cache keys");
+    expect(latestLine({ ...fromWire(live)!, text: "Reading the **logs**\n\n> Checking `cache` keys\n>\n" })).toBe("Checking cache keys");
   });
 
   it("takes a pairing link or a code in one field, as iOS does", () => {
@@ -413,12 +416,6 @@ describe("messages", () => {
     expect(pairing("arch.example.ts.net:8743", "abcde-fghjk-lmnpq-rstuv")).toEqual({ url: "wss://arch.example.ts.net:8743/v1", code: "ABCDEFGHJKLMNPQRSTUV" });
   });
 
-  it("grows, caps, and resets the backoff", () => {
-    const backoff = new Backoff();
-    expect(Array.from({ length: 9 }, () => backoff.next(1))).toEqual([0.5, 1, 2, 4, 8, 15, 30, 30, 30]);
-    backoff.reset();
-    expect(backoff.next(1)).toBe(0.5);
-  });
 
   it("names a conversation the way notifications do", async () => {
     const [entry] = parseHistory({ entries: [{ id: "h1", title: "Personal coach", provider: "claude", project: "", state: "exited", updated_ms: 0, topic: "t9", conversation_key: "vendetta:conversation:v1/6:claude/3:abc" }] });
@@ -456,6 +453,12 @@ describe("tasks and schedules", () => {
     expect(today[0].carriedFrom).toEqual({ kind: "day", date: "2026-10-20", zone: "Europe/Athens" });
     expect(agenda(list, new Date("2026-10-20T09:00:00Z"), now)).toEqual([]);
     expect(agenda(list, new Date("2026-10-22T09:00:00Z"), now).map((e) => e.id)).toEqual(["c-deadline"]);
+  });
+
+  it("ties a day's entries by title in code-point order, as iOS does", () => {
+    const day = (id: string, title: string) => ({ id, hash: "h", title, status: "open", priority: "normal", deadline: { date: "2026-10-26", zone: "UTC" } });
+    const tied = parseTaskList({ available: true, timezone: "UTC", tasks: [day("1", "beta"), day("2", "Zeta"), day("3", "alpha"), day("4", "Émile"), day("5", "😀 late")] });
+    expect(agenda(tied, new Date("2026-10-26T09:00:00Z"), now).map((e) => e.task.title)).toEqual(["Zeta", "alpha", "beta", "Émile", "😀 late"]);
   });
 
   it("snoozes without touching dates and names the version", () => {
@@ -511,6 +514,8 @@ describe("reusing and on-demand schedules", () => {
     expect(scheduleConfig(standup)).toEqual({ id: "standup", cwd: "/p", tmux_session: "p", prompt: "go", cron: "0 9 * * 1-5", reuse: true, provider: "claude" });
     expect(scheduleConfig(deploy)).toEqual({ id: "deploy", cwd: "/p", tmux_session: "p", prompt: "check", on_demand: true, new: true, provider: "omp" });
     expect(scheduleConfig(exact)).toMatchObject({ cron: "0 3 * * *", provider: "omp", session_id: "omp-1" });
+    // Each target in the kit's words, as iOS reads them; resuming is the kit's `session`.
+    expect((["new", "reuse", "resume"] as const).map(targetLabel)).toEqual(["New each time", "Same agent each time", "Resume one"]);
     expect(scheduleConfig(exact)).not.toHaveProperty("on_demand");
   });
 
@@ -558,7 +563,7 @@ describe("projects and mentions", () => {
 
   it("groups tasks by project with personal first, and counts open ones", () => {
     const list = { available: true, timezone: "UTC", pending: 0, tasks: [task("a", "Leads", ["xdealer"]), task("b", "Milk"), task("c", "Ship", ["vendetta"]), task("d", "Done", ["xdealer"], "done"), task("e", "Ads", ["xdealer"])] };
-    expect(grouped(list).map((g) => g.project)).toEqual([undefined, "vendetta", "xdealer"]);
+    expect(taskSections(list.tasks, true).map((g) => [g.title, g.project, g.personal])).toEqual([["Personal", undefined, true], ["vendetta", "vendetta", false], ["xdealer", "xdealer", false]]);
     expect(countIn(list, "xdealer")).toBe(2);
     expect(countIn(list, "dot")).toBe(0);
     const parsed = parseTaskList({ available: true, timezone: "UTC", tasks: [{ id: "x", hash: "h", title: "Call", project_ids: ["xdealer"] }] });
@@ -628,18 +633,11 @@ describe("overview", () => {
     expect(todoShare({ done: 0, total: 0 })).toBe(0);
   });
 
-  it("reads times briefly in the given zone", () => {
-    const now = Date.parse("2026-10-27T08:00:00Z");
-    expect(when(Date.parse("2026-10-27T09:30:00Z"), now, "UTC")).toBe("09:30 · in 1h");
-    expect(when(Date.parse("2026-10-28T09:30:00Z"), now, "UTC")).toBe("tomorrow 09:30");
-    expect(when(Date.parse("2026-10-30T09:30:00Z"), now, "UTC")).toBe("Fri 09:30");
-    expect(when(Date.parse("2099-01-04T09:30:00Z"), now, "UTC")).toBe("4 Jan 2099 09:30");
-    const task: Wire.OverviewTask = { id: "t", title: "T", all_day: false, deadline: true, overdue: false, due_ms: Date.parse("2026-10-27T14:00:00Z") };
-    expect(taskDue(task, "UTC")).toBe("14:00");
-    expect(taskDue({ ...task, overdue: true }, "UTC")).toBe("overdue");
-    expect(taskDue({ ...task, all_day: true }, "UTC")).toBe("today");
-    const started = { ...task, deadline: false, all_day: true, due_ms: Date.parse("2026-10-22T00:00:00Z") };
-    expect(taskDue(started, "UTC", now)).toBe("since 22 Oct");
+  it("reads times briefly in the given zone, as fixtures/kit/overview.json has them", () => {
+    const H = 3_600_000;
+    const zoneOf = (offset = 0) => (offset === 0 ? "UTC" : offset === 2 * H ? "Africa/Johannesburg" : "America/Bogota");
+    for (const c of overviewCases.when as { ms: number; now: number; offset?: number; text: string }[]) expect(when(c.ms, c.now, zoneOf(c.offset))).toBe(c.text);
+    for (const c of overviewCases.due as { task: Wire.OverviewTask; now: number; offset?: number; text: string }[]) expect(taskDue({ ...c.task, id: "t", title: "T" }, zoneOf(c.offset), c.now)).toBe(c.text);
   });
 });
 
@@ -707,7 +705,7 @@ describe("subagents", () => {
     expect(subagentsLabel(3)).toBe("3 subagents working");
     expect(subagentStatus("running")).toBe("Running");
     expect(subagentStatus("waiting")).toBe("Waiting");
-    expect(subagentStatus("pending")).toBe("Pending");
+    expect(subagentStatus("pending")).toBe("Starting");
     expect(subagentTool(explore)).toEqual({ name: "Read", detail: "web/src/ui/Composer.tsx" });
     expect(subagentTool({ ...explore, tools: [{ name: "Grep", done: true }] })).toEqual({ name: "Grep", done: true });
     expect(subagentTool(waiting)).toBeUndefined();
@@ -736,12 +734,12 @@ describe("tools in flight", () => {
   it("follows a running chat's calls through snapshots and topic events", () => {
     let state = step(chat.emptyState(), { ...snapshot, topics: [{ ...topic("t1", "tests", "running", "g1"), tools: [bash] }, topic("t3", "cart", "idle", "g2")] });
     const messages = state.messages.t1;
-    expect(inFlight(state.topics.t1)).toEqual([bash]);
+    expect(currentTool(state.topics.t1)).toEqual({ call: bash, others: 0 });
     state = step(state, { type: "topic", seq: 6, topic: { ...topic("t1", "tests", "running", "g1"), tools: [bash, read] } });
-    expect(inFlight(state.topics.t1)).toEqual([bash, read]);
+    expect(currentTool(state.topics.t1)).toEqual({ call: read, others: 1 });
     // Each finished, the next topic event has none.
     state = step(state, { type: "topic", seq: 7, topic: topic("t1", "tests", "running", "g1") });
-    expect(inFlight(state.topics.t1)).toEqual([]);
+    expect(currentTool(state.topics.t1)).toBeUndefined();
     expect(state.topics.t1.tools).toBeUndefined();
     // Never messages: calls leave the chat's history as it was.
     expect(state.messages.t1).toBe(messages);
@@ -749,26 +747,20 @@ describe("tools in flight", () => {
 
   it("are none unless the chat is running", () => {
     const state = step(chat.emptyState(), { ...snapshot, topics: [{ ...topic("t1", "tests", "running", "g1"), tools: [bash] }] });
-    expect(inFlight({ ...state.topics.t1, state: "idle" })).toEqual([]);
+    expect(currentTool({ ...state.topics.t1, state: "idle" })).toBeUndefined();
     // A chat read as starting while it resumes shows none.
-    expect(inFlight(chat.starting(state, ["t1"]).topics.t1)).toEqual([]);
-    expect(inFlight(undefined)).toEqual([]);
+    expect(currentTool(chat.starting(state, ["t1"]).topics.t1)).toBeUndefined();
+    expect(currentTool(undefined)).toBeUndefined();
   });
 
-  it("shows the newest call and how many more are in flight", () => {
-    expect(currentTool([])).toBeUndefined();
-    expect(currentTool([bash])).toEqual({ call: bash, more: 0 });
-    expect(currentTool([bash, read])).toEqual({ call: read, more: 1 });
+  it("shows the newest call and how many others are in flight, as fixtures/kit/turn.json says", () => {
+    for (const item of turn.topicTool) {
+      const chatTopic = { ...engineTopic(topic("t1", "tests", item.state as Wire.TopicState, "g1")), tools: item.tools as ToolCall[] };
+      expect(currentTool(chatTopic) ?? null, item.case).toEqual(item.tool);
+    }
+    for (const item of turn.subagentTool) expect(subagentTool({ id: "s1", description: "Look", status: "running", tools: item.tools as Wire.ToolCall[] }) ?? null, item.case).toEqual(item.tool);
     expect(toolText(bash)).toBe("Bash(cargo test)");
     expect(toolText({ name: "Glob" })).toBe("Glob");
-  });
-
-  it("shows the turn's last call, done, alone, and counts only calls in flight", () => {
-    const done = { ...read, done: true as const };
-    expect(currentTool([done])).toEqual({ call: done, more: 0 });
-    // A call in flight always comes first, and a done one is never counted.
-    expect(currentTool([bash, done])).toEqual({ call: bash, more: 0 });
-    expect(currentTool([done, bash, read])).toEqual({ call: read, more: 1 });
   });
 });
 

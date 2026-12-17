@@ -1,0 +1,151 @@
+{
+ "now_ms": 1000,
+ "tasks": [
+  {
+   "id": "late",
+   "deadline_end_ms": 900,
+   "priority": "normal",
+   "title": "Late"
+  },
+  {
+   "id": "soon",
+   "deadline_end_ms": 2000,
+   "priority": "normal",
+   "title": "Soon",
+   "project": "zeta"
+  },
+  {
+   "id": "start",
+   "start_ms": 1500,
+   "priority": "high",
+   "title": "Start",
+   "project": "Alpha"
+  },
+  {
+   "id": "any",
+   "priority": "urgent",
+   "title": "Any"
+  },
+  {
+   "id": "any2",
+   "priority": "low",
+   "title": "any two",
+   "project": "alpha"
+  },
+  {
+   "id": "rest",
+   "snoozed_until_ms": 5000,
+   "priority": "normal",
+   "title": "Rest"
+  },
+  {
+   "id": "late_rest",
+   "deadline_end_ms": 500,
+   "snoozed_until_ms": 5000,
+   "priority": "low",
+   "title": "Late rest"
+  },
+  {
+   "id": "woke",
+   "snoozed_until_ms": 900,
+   "priority": "normal",
+   "title": "Woke"
+  },
+  {
+   "id": "alpha3",
+   "priority": "low",
+   "title": "Third",
+   "project": "alpha",
+   "deadline_end_ms": 1200
+  }
+ ],
+ "cases": [
+  {
+   "why": "every task by project: personal first, then projects by name ignoring case, snoozed apart; an overdue one is never resting; names differing only in case are two sections, each once",
+   "by_project": true,
+   "out": [
+    {
+     "title": "Personal",
+     "personal": true,
+     "tasks": [
+      "late_rest",
+      "late",
+      "any",
+      "woke"
+     ]
+    },
+    {
+     "title": "Alpha",
+     "project": "Alpha",
+     "personal": false,
+     "tasks": [
+      "start"
+     ]
+    },
+    {
+     "title": "alpha",
+     "project": "alpha",
+     "personal": false,
+     "tasks": [
+      "alpha3",
+      "any2"
+     ]
+    },
+    {
+     "title": "zeta",
+     "project": "zeta",
+     "personal": false,
+     "tasks": [
+      "soon"
+     ]
+    },
+    {
+     "title": "Snoozed",
+     "personal": false,
+     "tasks": [
+      "rest"
+     ]
+    }
+   ]
+  },
+  {
+   "why": "one project's view: Overdue, Later after overdue ones, Anytime, Snoozed",
+   "by_project": false,
+   "out": [
+    {
+     "title": "Overdue",
+     "personal": false,
+     "tasks": [
+      "late_rest",
+      "late"
+     ]
+    },
+    {
+     "title": "Later",
+     "personal": false,
+     "tasks": [
+      "alpha3",
+      "start",
+      "soon"
+     ]
+    },
+    {
+     "title": "Anytime",
+     "personal": false,
+     "tasks": [
+      "any",
+      "woke",
+      "any2"
+     ]
+    },
+    {
+     "title": "Snoozed",
+     "personal": false,
+     "tasks": [
+      "rest"
+     ]
+    }
+   ]
+  }
+ ]
+}

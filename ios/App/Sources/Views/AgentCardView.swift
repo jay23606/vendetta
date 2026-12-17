@@ -53,15 +53,12 @@ struct DashboardCardView: View {
     var now: Date
     var actions: CardActions
     var perform: (CardAction) -> Void = { _ in }
-    /// Now, ticking while its agent is stopping, so its menu's Stop counts.
-    @State private var stopNow = Date()
-    /// A Restart the worker refused as busy, asking to force it.
-    @State private var restartAsking: String?
     @State private var replyExpanded = false
     @State private var replying = false
     @State private var replyDraft = ""
-    @State private var renaming = false
     @State private var confirmDelete = false
+    /// The chat menu's choice, carried out as a chat row's is.
+    @State private var request: ChatActionRequest?
 
     private var ended: Bool { agent.state == .exited }
 
@@ -95,10 +92,8 @@ struct DashboardCardView: View {
         .equatable()
         .contentShape(Rectangle())
         .onTapGesture { open(chat: chat) }
-        .contextMenu { menu(chat: chat, pinned: pinned, muted: muted, canExpand: replyInfo.fromMessagesOrPeek || replyInfo.text.count > 80 || replyInfo.text.contains("\n"), deletion: deletion) }
-        .modifier(StopTicker(stoppingMs: chat?.stoppingMs, now: $stopNow))
-        .modifier(RestartConfirmation(topic: $restartAsking))
-        .modifier(RenameAlert(topic: chat?.id ?? "", title: agent.title, isPresented: $renaming))
+        .contextMenu { menu(chat: chat, canExpand: replyInfo.fromMessagesOrPeek || replyInfo.text.count > 80 || replyInfo.text.contains("\n"), deletion: deletion) }
+        .modifier(CardChatActions(chat: chat, title: agent.title, stop: actions.stop, request: $request))
         .alert("Reply to \(agent.title)", isPresented: $replying) {
             TextField("Message", text: $replyDraft)
             Button("Send") {
@@ -134,12 +129,20 @@ struct DashboardCardView: View {
         }
     }
 
-    @ViewBuilder private func menu(chat: Topic?, pinned: Bool, muted: Bool, canExpand: Bool, deletion: AgentDeletion?) -> some View {
+    /// The card's own items, then its chat's menu as the kit gives a chat row's, then its project's: as web's card.
+    @ViewBuilder private func menu(chat: Topic?, canExpand: Bool, deletion: AgentDeletion?) -> some View {
         let away = chat.map { model.unreachableWorker($0) != nil } ?? false
         if let chat {
-            Button { model.push(.topic(chat.id)) } label: { Label("Open", systemImage: "bubble.left") }
+            Button { model.push(.topic(chat.id)) } label: { Label(ChatAction.open.title, systemImage: ChatAction.open.symbol) }
             if chat.state != .exited && chat.access.drives && !away {
                 Button { replying = true } label: { Label("Reply…", systemImage: "arrowshape.turn.up.left") }
+            }
+            // Its turn, interrupted from the card: a card's own item, as the chat row's menu has none.
+            if chat.state == .running && chat.access.drives && !away {
+                Button { Task { await model.interrupt(topic: chat.id) } } label: {
+                    Label(ChatAction.interrupt.title, systemImage: ChatAction.interrupt.symbol)
+                }
+                .disabled(model.interrupting.contains(chat.id))
             }
         }
         if canExpand {
@@ -147,55 +150,18 @@ struct DashboardCardView: View {
                 Label(replyExpanded ? "Hide Full Reply" : "Read Latest Reply", systemImage: replyExpanded ? "chevron.up" : "text.alignleft")
             }
         }
-        if let chat, chat.state == .running && chat.access.drives && !away {
-            Button { Task { await model.interrupt(topic: chat.id) } } label: {
-                Label("Interrupt", systemImage: "hand.raised")
-            }
-            .disabled(model.interrupting.contains(chat.id))
+        if ended, let entry = model.endedEntry(agent) {
+            Button { actions.resume(entry) } label: { Label("Resume", systemImage: "arrow.clockwise") }
         }
         ForEach(pluginActions, id: \.item) { action in
             Button { perform(action) } label: { Label(action.label, systemImage: UiSymbol.system(action.symbol)) }
         }
         if let chat {
+            let menu = model.feed(chat.id).menu
             Divider()
-            if !chat.master && chat.access.manages && !away {
-                Button { Task { await model.setPinned(topic: chat.id, !pinned) } } label: {
-                    Label(pinned ? ChatAction.unpin.title : ChatAction.pin.title, systemImage: pinned ? ChatAction.unpin.symbol : ChatAction.pin.symbol)
-                }
-            }
-            Button { Task { await model.setMuted(topic: chat.id, !muted) } } label: {
-                Label(muted ? "Unmute" : "Mute", systemImage: muted ? "bell" : "bell.slash")
-            }
-            .disabled(model.muting.contains(chat.id))
-            if !chat.master && chat.declared == nil && chat.access.manages && !away {
-                Button { renaming = true } label: { Label("Rename…", systemImage: "pencil") }
-            }
-            if !away {
-                PluginMenuItems(topic: chat.id, live: chat.state != .exited)
-            }
-        }
-        if ended, let entry = model.endedEntry(agent) {
-            Button { actions.resume(entry) } label: { Label("Resume", systemImage: "arrow.clockwise") }
-        } else if let chat, chat.state != .exited {
-            if let declared = chat.declared, declared.startable, !away {
-                Button { Task { await model.startDeclared(folder: declared.folder, id: declared.id) } } label: {
-                    Label(ChatAction.start.title, systemImage: ChatAction.start.symbol)
-                }
-            }
-            if chat.access.manages && !chat.starting && !away {
-                Button { requestRestart(chat.id, asking: $restartAsking, model: model) } label: {
-                    Label(ChatAction.restart.title, systemImage: ChatAction.restart.symbol)
-                }
-                .disabled(model.restarting.contains(chat.id))
-            }
-            let control = stopControl(chat, now: stopNow)
-            if chat.access.manages && !away {
-                Button(role: control.destructive || control.phase == "stop" ? .destructive : nil) { actions.stop(chat) } label: {
-                    control.phase == "stop"
-                        ? Label(StopWording(chat).verb, systemImage: "stop.circle") : Label(control.label, systemImage: StopControlSymbol.of(control))
-                }
-                .disabled(control.action == nil)
-            }
+            ChatMenuSections(
+                topic: chat, sections: menu.sections(under: nil), stopShown: menu.stop, under: nil, row: true,
+                perform: { request = ChatActionRequest(action: $0) })
         }
         if !agent.project.isEmpty {
             Divider()
@@ -205,9 +171,26 @@ struct DashboardCardView: View {
             }
             ProjectColorMenu(project: agent.project)
         }
-        if let deletion, chat?.master != true && (chat == nil || (chat?.access.manages == true && !away)) {
+        // A chat's own menu deletes it; an ended conversation without one here asks here.
+        if chat == nil, let deletion {
             Divider()
             Button(role: .destructive) { confirmDelete = true } label: { Label("Delete…", systemImage: "trash") }
+        }
+    }
+}
+
+/// A card's chat actions, carried out as a chat row's, when it has a chat here.
+private struct CardChatActions: ViewModifier {
+    var chat: Topic?
+    var title: String
+    var stop: (Topic) -> Void
+    @Binding var request: ChatActionRequest?
+
+    func body(content: Content) -> some View {
+        if let chat {
+            content.modifier(ChatActions(topic: chat, title: title, stop: stop, placement: .requests, request: $request))
+        } else {
+            content
         }
     }
 }

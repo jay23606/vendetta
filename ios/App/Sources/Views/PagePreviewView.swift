@@ -88,7 +88,7 @@ struct PagePreviewView: View {
     /// page's current one, and drawn again when it is not.
     private func open() async {
         let dark = scheme == .dark
-        if let image = PreviewPictures.shared.image(page: preview.page, dark: dark) {
+        if let image = PreviewPictures.shared.image(page: preview.page, aspect: preview.aspect, dark: dark) {
             phase = .drawn(image)
             blank = false
         }
@@ -110,7 +110,7 @@ struct PagePreviewView: View {
         switch await model.openPage(named: preview.page) {
         case .success(let opened):
             let ref = PageRef(blob: opened.blob, title: opened.title, page: preview.page)
-            if let image = PreviewPictures.shared.image(blob: ref.blob, dark: dark) {
+            if let image = PreviewPictures.shared.image(blob: ref.blob, aspect: preview.aspect, dark: dark) {
                 phase = .drawn(image)
                 blank = false
                 giveTurn()
@@ -135,7 +135,8 @@ struct PagePreviewView: View {
                 PageWebView(
                     html: html, topic: nil, page: page, preview: true,
                     snapshot: (box: CGSize(width: width, height: width / preview.aspect), taken: { image, complete in
-                        PreviewPictures.shared.took(image, page: preview.page, blob: page.blob, dark: dark, complete: complete)
+                        PreviewPictures.shared.took(
+                            image, page: preview.page, blob: page.blob, aspect: preview.aspect, dark: dark, complete: complete)
                         blank = !complete
                         giveTurn()
                         withAnimation(.easeOut(duration: 0.2)) { phase = .drawn(image) }
@@ -237,15 +238,19 @@ final class PreviewPictures {
         pictures.countLimit = 120
     }
 
-    private func key(_ blob: String, _ dark: Bool) -> NSString { "\(blob)|\(dark ? "dark" : "light")" as NSString }
-
-    /// A picture of the page as last drawn here; the page's blob is checked again when opened.
-    func image(page: String, dark: Bool) -> UIImage? {
-        blobs[page].flatMap { image(blob: $0, dark: dark) }
+    /// A picture is cut to its box's shape: a page shown in boxes of two shapes has two.
+    private func key(_ blob: String, _ aspect: Double, _ dark: Bool) -> NSString {
+        "\(blob)|\(aspect)|\(dark ? "dark" : "light")" as NSString
     }
 
-    func image(blob: String, dark: Bool) -> UIImage? {
-        pictures.object(forKey: key(blob, dark))
+    /// A picture of the page as last drawn here in a box of this shape; the page's blob is
+    /// checked again when opened.
+    func image(page: String, aspect: Double, dark: Bool) -> UIImage? {
+        blobs[page].flatMap { image(blob: $0, aspect: aspect, dark: dark) }
+    }
+
+    func image(blob: String, aspect: Double, dark: Bool) -> UIImage? {
+        pictures.object(forKey: key(blob, aspect, dark))
     }
 
     /// Pictures taken before their pages had their state, by page and mode, this session.
@@ -256,7 +261,7 @@ final class PreviewPictures {
     /// A picture just taken: kept when its page had what it draws. One taken before (the page
     /// asked for its state and had not had it) shows once and is not kept, so the card draws
     /// again the next time it appears.
-    func took(_ image: UIImage, page: String, blob: String, dark: Bool, complete: Bool) {
+    func took(_ image: UIImage, page: String, blob: String, aspect: Double, dark: Bool, complete: Bool) {
         let mode = "\(page)|\(dark)"
         guard complete else {
             blanks[mode, default: 0] += 1
@@ -264,7 +269,7 @@ final class PreviewPictures {
         }
         blanks[mode] = nil
         blobs[page] = blob
-        pictures.setObject(image, forKey: key(blob, dark))
+        pictures.setObject(image, forKey: key(blob, aspect, dark))
     }
 
     /// The page was drawn blank `tries` times this session: its card keeps the icon.

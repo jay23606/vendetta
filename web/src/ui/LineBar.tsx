@@ -5,7 +5,6 @@ import * as chat from "../kit/chatState";
 import { store, useApp } from "../model/store";
 import { Button, cx } from "./common";
 import { isTextField } from "./viewport";
-import { ambiguousText, approvalSubject } from "../model/words";
 
 export function useNow(every: number, on = true): number {
   const [now, setNow] = useState(() => Date.now());
@@ -91,9 +90,8 @@ export function LineBar() {
         const line = store.commandLine;
         if (!line) return;
         event.preventDefault();
-        const subject = approvalSubject(line.approvals(), store.command?.lookingAt?.topic);
-        if (subject.kind === "one") line.answer(subject.card, letter === "a");
-        else store.showToast(subject.kind === "none" ? "No approval waits." : ambiguousText(subject.cards));
+        const text = line.answerLookedAt(letter === "a");
+        if (text) store.showToast(text);
       }
     };
     window.addEventListener("keydown", key);

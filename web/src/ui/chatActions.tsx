@@ -1,17 +1,17 @@
 // What an agent's chat offers wherever it shows (row, chat, overview, canvas): its menu's actions and the confirmations they ask.
 import { AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, Hand, ImageIcon, Gauge, MailOpen, MessageSquareText, Mic, MoreHorizontal, OctagonX, Pencil, Pin, PinOff, Play, RefreshCw, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserRoundMinus, UsersRound } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type ChatAction, RULE, chatMenu } from "../kit/chatMenu";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ChatAction, type ChatMenuItem, chatLeaving, chatMenu } from "../kit/chatMenu";
 import { useChatMenuItems, withPluginItems } from "./plugin/slots";
 import * as chat from "../kit/chatState";
-import { resumeNote } from "../kit/launch";
+import { deletionWords, resumeNote } from "../kit/launch";
 import { type StopControl, stopControl } from "../kit/stop";
 import { forceRestartPrompt, restartOffersForce, updateLabel } from "../kit/restart";
 import { providerName } from "../kit/usage";
-import { type Topic, startable, unreachableWorker } from "../kit/models";
+import { type Topic, unreachableWorker } from "../kit/models";
 import { type HistoryEntry } from "../kit/support";
 import { type DeleteTarget } from "../model/slices/agents";
-import { MEMBER_TAG_LENGTH, clip, count, inTeams, managersOf, memberTags, teamSize } from "../kit/teams";
+import { count, inTeams, managersOf, memberTags, teamSize } from "../kit/teams";
 import { store, useApp } from "../model/store";
 import { type Confirmation, Menu, type MenuItem, TeamTags, cx, separator, useMenu } from "./common";
 import { ChatPictureDialog } from "./ChatPicture";
@@ -19,15 +19,19 @@ import { useHint } from "./shortcuts";
 import { QuickVoiceNote } from "./Composer";
 import { MessageRow } from "./MessageRow";
 import { TeamChoicesDialog } from "./TeamChoices";
-import { type SwipeAction } from "./touch";
+import { type SwipeAction, type SwipeSet } from "./touch";
 import { UsageDialog } from "./Usage";
 import { allows } from "../kit/sharing";
 
 /** The end of a conversation, shown beside a row's menu. */
 function ChatPreview({ topic }: { topic: string }) {
   const messages = useApp((s) => s.state.messages[topic]);
-  // Each resolved question as one message, its pages inside.
-  const shown = useMemo(() => chat.questions(store.state, topic, 12), [messages, topic]);
+  // Each resolved question as one message, its pages inside, and how each row draws: worked out as its messages change.
+  // A running turn's status stays out, as the chat shows it in its bar.
+  const running = useApp((s) => s.state.topics[topic]?.state === "running");
+  const zone = chat.readerZone();
+  const drawn = useMemo(() => chat.rows(store.state, topic, { rows: 12, showThinking: true, showToolCalls: true, foldResponses: false, running }), [messages, topic, running, zone]);
+  const shown = drawn.shown;
   const name = useApp((s) => (s.state.topics[topic]?.master ? "Master" : chat.displayName(s.state, topic)));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -41,9 +45,10 @@ function ChatPreview({ topic }: { topic: string }) {
       </div>
       <div className="preview__body" ref={ref}>
         {shown.length ? (
-          shown.map((m, i) => (
-            <MessageRow key={m.id} message={m} latest={false} running={false} firstInRun={i === 0 || shown[i - 1].from !== m.from} lastInRun={i === shown.length - 1 || shown[i + 1].from !== m.from} gallery={[]} preview />
-          ))
+          shown.map((m) => {
+            const look = drawn.looks.get(m.id);
+            return look && <MessageRow key={m.id} message={m} look={look} latest={false} running={false} gallery={[]} preview />;
+          })
         ) : (
           <p className="muted">No messages yet.</p>
         )}
@@ -97,9 +102,6 @@ export async function restartAgent(topic: string, onConfirm: (c: Confirmation) =
   if (outcome.kind === "failed" && restartOffersForce(outcome.message)) onConfirm(forceRestartConfirmation(topic));
 }
 
-/** Whether a chat's agent is live for Restart: running here, not starting or stopping, and the owner's own. */
-export const restartable = (topic: Topic | undefined, away: boolean): topic is Topic => !!topic && topic.state !== "exited" && !topic.start && !topic.shared && !away && topic.stoppingMs === undefined;
-
 /** "Claude 2.1.330 · update available" while a chat's agent runs an older build of its harness. */
 export function useUpdateLabel(topic: Topic | undefined): string | undefined {
   const build = topic?.staleBuild;
@@ -108,15 +110,6 @@ export function useUpdateLabel(topic: Topic | undefined): string | undefined {
   const provider = topic?.provider ?? historyProvider;
   return provider ? updateLabel(providerName(provider), build.running) : "Update available";
 }
-
-/** The Restart item of a chat's menus; shows update detail when a newer harness build is installed. */
-export const restartItem = (topic: string, restarting: boolean, onConfirm: (c: Confirmation) => void, update?: string): MenuItem => ({
-  label: update ? "Restart · update available" : "Restart agent",
-  icon: <RefreshCw size={15} />,
-  badge: update ? "1" : undefined,
-  disabled: restarting,
-  onSelect: () => void restartAgent(topic, onConfirm),
-});
 
 /** A chat's Stop control now, as the kit words it from `stoppingMs`; drawn again each time its label changes. */
 export function useStopControl(stoppingMs: number | undefined): StopControl {
@@ -140,18 +133,11 @@ export function stopItem(topic: string, control: StopControl, stop: MenuItem, fo
   return { label: control.label, icon: <OctagonX size={15} />, danger: true, disabled: forcing, onSelect: () => onConfirm(forceStopConfirmation(topic)) };
 }
 
-/** What a deletion takes, as iOS says it; for several chats, in the plural. */
-export const DELETE_MESSAGE = "This deletes the chat and its history in Vendetta, with its Telegram topics and Discord channels. Files on disk stay.";
-export const DELETE_SEVERAL_MESSAGE = "This deletes the chats and their history in Vendetta, with their Telegram topics and Discord channels. Files on disk stay.";
-
 /** Asks once, where Delete was chosen, then deletes: no chat opens, nothing is sent into one. */
-export const deleteConfirmation = (targets: DeleteTarget[]): Confirmation => ({
-  title: targets.length === 1 ? `Delete ${targets[0].title}?` : `Delete ${targets.length} Chats?`,
-  message: targets.length === 1 ? DELETE_MESSAGE : DELETE_SEVERAL_MESSAGE,
-  confirm: "Delete",
-  danger: true,
-  onConfirm: () => void store.deleteAgents(targets),
-});
+export const deleteConfirmation = (targets: DeleteTarget[]): Confirmation => {
+  const words = deletionWords(targets.map((t) => t.title));
+  return { title: words.question, message: words.message, confirm: "Delete", danger: true, onConfirm: () => void store.deleteAgents(targets) };
+};
 
 /** A chat as a deletion's target. */
 export const chatTarget = (topic: string): DeleteTarget => ({ topic, title: chat.displayName(store.state, topic) });
@@ -210,6 +196,17 @@ export const resumeConfirmation = (entry: HistoryEntry): Confirmation => ({
 });
 
 
+/** A swipe action's icon, bigger than a menu's. */
+const SWIPE_ICONS: Partial<Record<ChatAction, ReactNode>> = {
+  read: <MailOpen size={18} />,
+  delete: <Trash2 size={18} />,
+  stop: <StopCircle size={18} />,
+  pause: <StopCircle size={18} />,
+  pin: <Pin size={18} />,
+  unpin: <PinOff size={18} />,
+  voiceNote: <Mic size={18} />,
+};
+
 /**
  * A chat's actions wherever it is listed: a voice note button, the actions
  * menu (also on a right-click or a held press), and the note being recorded,
@@ -248,87 +245,152 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
   /** Changing what a manager's agents run on. */
   const [teamChoices, setTeamChoices] = useState(false);
   const closeTeamChoices = useCallback(() => setTeamChoices(false), []);
-  const managers = useApp((s) => managersOf(s.state, topic.id).join("\n"));
-  const managerList = managers ? managers.split("\n") : [];
-  // Beneath one of its managers, a row leaves that one; with one manager, that one; elsewhere, every team.
-  const leaving = under && managerList.includes(under) ? under : managerList.length === 1 ? managerList[0] : undefined;
+  const leaving = useMemo(() => chatLeaving(topic, under), [topic, under]);
   const leavingName = useApp((s) => (leaving ? s.state.topics[leaving]?.title ?? "" : ""));
-  const update = useUpdateLabel(topic);
-  const item = (action: ChatAction): MenuItem => {
+  const icons: Partial<Record<ChatAction, ReactNode>> = {
+    open: <MessageSquareText size={15} />,
+    voiceNote: <Mic size={15} />,
+    interrupt: <Hand size={15} />,
+    read: <MailOpen size={15} />,
+    pin: <Pin size={15} />,
+    unpin: <PinOff size={15} />,
+    mute: <BellOff size={15} />,
+    unmute: <Bell size={15} />,
+    keep: <Bookmark size={15} />,
+    unkeep: <BookmarkOff size={15} />,
+    ephemeral: <Flame size={15} />,
+    notEphemeral: <Lasting size={15} />,
+    usage: <Gauge size={15} />,
+    terminal: <SquareTerminal size={15} />,
+    voiceMode: <AudioLines size={15} />,
+    rename: <Pencil size={15} />,
+    picture: <ImageIcon size={15} />,
+    removeFromManager: <UserRoundMinus size={15} />,
+    managers: <UsersRound size={15} />,
+    teamChoices: <SlidersHorizontal size={15} />,
+    stopManaging: <UsersRound size={15} />,
+    start: <Play size={15} />,
+    retry: <RefreshCw size={15} />,
+    restart: <RefreshCw size={15} />,
+    pause: <StopCircle size={15} />,
+    stop: <StopCircle size={15} />,
+    delete: <Trash2 size={15} />,
+  };
+  const run = (action: ChatAction) => {
     switch (action) {
       case "open":
-        return { label: "Open chat", icon: <MessageSquareText size={15} />, onSelect: open };
-      case "voice":
-        return { label: open ? "Voice note" : "Send voice note", icon: <Mic size={15} />, onSelect: () => setRecording(true) };
-      // Where the agent's terminal shows; it works only mid-turn.
+        return open?.();
+      case "voiceNote":
+        return setRecording(true);
       case "interrupt":
-        return { label: "Interrupt", icon: <Hand size={15} />, disabled: topic.state !== "running" || interrupting, onSelect: () => void store.interruptAgent(topic.id) };
+        return void store.interruptAgent(topic.id);
       case "pin":
-        return { label: pinned ? "Unpin" : "Pin", icon: pinned ? <PinOff size={15} /> : <Pin size={15} />, onSelect: () => void store.pinAgent(topic.id, !pinned) };
+      case "unpin":
+        return void store.pinAgent(topic.id, action === "pin");
       case "mute":
-        return { label: topic.muted ? "Unmute" : "Mute", icon: topic.muted ? <Bell size={15} /> : <BellOff size={15} />, disabled: muting, onSelect: () => void store.muteAgent(topic.id, !topic.muted) };
+      case "unmute":
+        return void store.muteAgent(topic.id, action === "mute");
       case "keep":
-        return { label: topic.kept ? "Don’t keep" : "Keep", icon: topic.kept ? <BookmarkOff size={15} /> : <Bookmark size={15} />, disabled: keeping, onSelect: () => void store.keepAgent({ topic: topic.id }, !topic.kept) };
+      case "unkeep":
+        return void store.keepAgent({ topic: topic.id }, action === "keep");
+      // Ephemeral and kept exclude each other: Vendetta clears the other.
       case "ephemeral":
-        // Ephemeral and kept exclude each other: Vendetta clears the other.
-        return { label: topic.ephemeral ? "Not Ephemeral" : "Make Ephemeral", icon: topic.ephemeral ? <Lasting size={15} /> : <Flame size={15} />, disabled: ephemeraling, onSelect: () => void store.ephemeralAgent({ topic: topic.id }, !topic.ephemeral) };
+      case "notEphemeral":
+        return void store.ephemeralAgent({ topic: topic.id }, action === "ephemeral");
       case "read":
-        // The keys mark the open chat read: the hint shows only in its own menu.
-        return { label: "Mark as read", icon: <MailOpen size={15} />, hint: openHere ? readKeys : undefined, onSelect: () => store.markReadAll({ chats: [topic.id] }) };
+        return store.markReadAll({ chats: [topic.id] });
       case "usage":
-        return { label: "Usage & Context", icon: <Gauge size={15} />, onSelect: () => setUsage(true) };
+        return setUsage(true);
       case "terminal":
-        return { label: "View terminal", icon: <SquareTerminal size={15} />, onSelect: () => store.inspect(topic.id) };
+        return store.inspect(topic.id);
       case "voiceMode":
-        return { label: "Voice mode", icon: <AudioLines size={15} />, onSelect: () => store.startVoiceMode(topic.id) };
+        return store.startVoiceMode(topic.id);
       case "rename":
-        return { label: "Rename", icon: <Pencil size={15} />, onSelect: () => onConfirm(renameConfirmation(topic.id)) };
+        return onConfirm(renameConfirmation(topic.id));
       case "picture":
-        return { label: "Change picture…", icon: <ImageIcon size={15} />, onSelect: () => setPicture(true) };
+        return setPicture(true);
       case "managers":
-        return { label: "Managers…", icon: <UsersRound size={15} />, onSelect: () => store.editManagers(topic.id) };
+        return store.editManagers(topic.id);
       case "removeFromManager":
-        return {
-          label: !leaving ? "Remove from Every Team" : leavingName ? `Remove from ${clip(leavingName, MEMBER_TAG_LENGTH)}’s Team` : "Remove from Manager",
-          icon: <UserRoundMinus size={15} />,
-          onSelect: () => void store.releaseAgents([topic.id], leaving),
-        };
+        return void store.releaseAgents([topic.id], leaving);
       case "teamChoices":
-        return { label: "Team model & effort…", icon: <SlidersHorizontal size={15} />, onSelect: () => setTeamChoices(true) };
+        return setTeamChoices(true);
       case "stopManaging":
-        return { label: "Stop Managing", icon: <UsersRound size={15} />, onSelect: () => onConfirm(stopManagingConfirmation(topic)) };
+        return onConfirm(stopManagingConfirmation(topic));
       case "start":
-        return { label: "Start agent", icon: <Play size={15} />, disabled: starting, onSelect: () => topic.declared && void store.startDeclared(topic.declared.folder, topic.declared.id, title) };
+        return topic.declared && void store.startDeclared(topic.declared.folder, topic.declared.id, title);
+      case "retry":
+        return void store.retryStart(topic.id);
       case "restart":
-        return { ...restartItem(topic.id, restarting, onConfirm, update), disabled: restarting || topic.stoppingMs !== undefined };
+        return void restartAgent(topic.id, onConfirm);
       case "stop":
-        return stopItem(topic.id, control, { label: topic.declared ? "Pause agent" : "Stop agent", icon: <StopCircle size={15} />, danger: true, disabled: stopping, onSelect: () => onConfirm(stopConfirmation(topic)) }, forcing, onConfirm);
+      case "pause":
+        return onConfirm(stopConfirmation(topic));
       case "delete":
-        return { label: "Delete agent and chat", icon: <Trash2 size={15} />, danger: true, disabled: deleting, onSelect: () => onConfirm(deleteConfirmation([chatTarget(topic.id)])) };
+        return onConfirm(deleteConfirmation([chatTarget(topic.id)]));
     }
   };
-  const away = useApp((s) => !!unreachableWorker(topic, s.endpoints));
-  // A finger's swipe on its row, as the iOS chat list: Read to the right; Delete, Stop, and Voice Note to the left.
-  const swipes: { leading: SwipeAction[]; trailing: SwipeAction[] } = {
-    leading: unreadCount > 0 ? [{ label: "Read", icon: <MailOpen size={18} />, onSelect: () => store.markRead(topic.id) }] : [],
-    trailing: [
-      ...(!topic.master && !topic.shared && !away ? [{ label: "Delete", icon: <Trash2 size={18} />, tone: "danger" as const, onSelect: () => !deleting && onConfirm(deleteConfirmation([chatTarget(topic.id)])) }] : []),
-      ...(topic.state !== "exited" && !topic.shared && !topic.start && !away ? [
-            control.phase === "stop"
-              ? { label: topic.declared ? "Pause" : "Stop", icon: <StopCircle size={18} />, onSelect: () => !stopping && onConfirm(stopConfirmation(topic)) }
-              : control.phase === "stopping"
-                ? { label: control.label, icon: <StopCircle size={18} />, onSelect: () => {} }
-                : { label: control.label, icon: <OctagonX size={18} />, tone: "danger" as const, onSelect: () => !forcing && onConfirm(forceStopConfirmation(topic.id)) },
-          ] : []),
-      ...(voiceOn && allows(topic.shared, "send") && !topic.start && !away ? [{ label: "Voice Note", icon: <Mic size={18} />, onSelect: () => setRecording(true) }] : []),
-    ],
+  const item = ({ action, title: label, destructive, enabled, badge }: ChatMenuItem): MenuItem => {
+    const shown: MenuItem = { label, icon: icons[action], danger: destructive, disabled: !enabled, badge: badge ?? undefined, onSelect: () => run(action) };
+    // The keys mark the open chat read: the hint shows only in its own menu.
+    if (action === "read" && openHere) return { ...shown, hint: readKeys };
+    if (action === "stop" || action === "pause") return stopItem(topic.id, control, shown, forcing, onConfirm);
+    return shown;
   };
+  const away = useApp((s) => !!unreachableWorker(topic, s.endpoints));
   const pluginItems = useChatMenuItems(topic.id, topic.state !== "exited");
   const leads = useApp((s) => memberTags(s.state, topic.id, under).map((t) => `${t.id}\t${t.name}`).join("\n"));
-  const actions = chatMenu({ window: !!open, interrupt, unread: unreadCount > 0 || (topic.manager && store.hasUnread({ chats: [topic.id] })), master: topic.master, live: topic.state !== "exited", member: managerList.length > 0, manager: topic.manager, voice: voiceOn, declared: !!topic.declared, startable: startable(topic.declared), shared: topic.shared, starting: !!topic.start, unreachable: away })
-    .map((action) => (action === RULE ? separator : item(action)));
-  // Read-only, its worker out of reach: the kit's menu alone, nothing a plugin or a team adds.
-  const items = away ? actions : withPluginItems(withManagerItems(actions, leads), pluginItems);
+  const pending: ChatAction[] = [
+    ...(interrupting ? (["interrupt"] as const) : []),
+    ...(muting ? (["mute"] as const) : []),
+    ...(keeping ? (["keep"] as const) : []),
+    ...(ephemeraling ? (["ephemeral"] as const) : []),
+    ...(starting ? (["start"] as const) : []),
+    ...(restarting ? (["restart"] as const) : []),
+    ...(stopping ? (["stop"] as const) : []),
+    ...(deleting ? (["delete"] as const) : []),
+  ];
+  const hasOpen = !!open;
+  const controlPhase = control.phase;
+  const controlLabel = control.label;
+  const context = { window: !!open, interrupt, voice: voiceOn, voiceMode: voiceOn, unreachable: away, pinned, under, pending };
+  // Built only when they open: the menu on a click, a right-click or a held press; the swipes when a swipe starts.
+  const items = (): MenuItem[] => {
+    const unread = unreadCount > 0 || (topic.manager && store.hasUnread({ chats: [topic.id] }));
+    const sections = chatMenu(topic, { ...context, unread }, leaving && leavingName ? { [leaving]: leavingName } : {});
+    const actions = sections.flatMap((section, i) => [...(i ? [separator] : []), ...section.map(item)]);
+    // Read-only, its worker out of reach: the kit's menu alone, nothing a plugin or a team adds.
+    return away ? actions : withPluginItems(withManagerItems(actions, leads), pluginItems);
+  };
+  // Called when a swipe action is chosen, as the row is now: kept apart from what the swipes show.
+  const now = useRef({ run, onConfirm });
+  now.current = { run, onConfirm };
+  const pendingKey = pending.join(" ");
+  // A finger's swipe on its row, as the iOS chat list, as the kit lists them: Read to the right; Delete, Stop, Pin, and Voice Note to the left.
+  // A new builder only when what the swipes show changes: an open row builds them again only then.
+  const swipes = useCallback((): SwipeSet => {
+    const confirm = (c: Confirmation) => now.current.onConfirm(c);
+    const swipe = ({ action, title: label, destructive }: ChatMenuItem): SwipeAction => {
+      const icon = SWIPE_ICONS[action];
+      switch (action) {
+        case "read":
+          return { label, icon, onSelect: () => store.markRead(topic.id) };
+        case "stop":
+        case "pause":
+          if (controlPhase === "stopping") return { label: controlLabel, icon, onSelect: () => {} };
+          if (controlPhase !== "stop") return { label: controlLabel, icon: <OctagonX size={18} />, tone: "danger", onSelect: () => !forcing && confirm(forceStopConfirmation(topic.id)) };
+          return { label, icon, onSelect: () => !stopping && confirm(stopConfirmation(topic)) };
+        case "delete":
+          return { label, icon, tone: destructive ? "danger" : undefined, onSelect: () => !deleting && confirm(deleteConfirmation([chatTarget(topic.id)])) };
+        default:
+          return { label, icon, onSelect: () => now.current.run(action) };
+      }
+    };
+    // Read on a swipe marks only this chat read: its own unread decides it, not its team's.
+    const context = { window: hasOpen, interrupt, voice: voiceOn && !!allows(topic.shared, "send"), voiceMode: voiceOn, unreachable: away, pinned, under, pending: pendingKey ? (pendingKey.split(" ") as ChatAction[]) : [], unread: unreadCount > 0 };
+    const [leading, trailing] = chatMenu(topic, context, {}, "swipes");
+    return { leading: leading.map(swipe), trailing: trailing.map(swipe) };
+  }, [topic, controlPhase, controlLabel, forcing, stopping, deleting, hasOpen, interrupt, voiceOn, away, pinned, under, pendingKey, unreadCount]);
   return {
     swipes,
     items,
@@ -358,7 +420,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     ),
     layers: (
       <>
-        {menu.at && <Menu items={items} at={menu.at} onClose={menu.close} side={<ChatPreview topic={topic.id} />} />}
+        {menu.at && <Menu items={items()} at={menu.at} onClose={menu.close} side={<ChatPreview topic={topic.id} />} />}
         {recording && <QuickVoiceNote topic={topic.id} title={title} onClose={closeRecording} />}
         {picture && <ChatPictureDialog topic={topic.id} onClose={closePicture} />}
         {usage && <UsageDialog topic={topic.id} onClose={closeUsage} />}

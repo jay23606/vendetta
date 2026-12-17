@@ -158,7 +158,7 @@ pub fn reason(rules: Rules<'_>, rule: &Rule, harness: &str, place: &Place) -> St
 }
 
 /// A login as messages name it: "its own Claude login", "the coordinator's
-/// ChatGPT login", "omp's own login".
+/// Codex login", "omp's own login".
 fn login_words(harness: &str, provider: LoginProvider, source: Login) -> String {
     if provider == LoginProvider::Native {
         return format!("{harness}'s own login");
@@ -451,7 +451,7 @@ mod tests {
         }
     }
 
-    /// omp: Claude (picked by default) and ChatGPT, both own, and its own.
+    /// omp: Claude (picked by default) and Codex, both own, and its own.
     fn omp() -> Choices {
         Choices {
             defaults: Start {

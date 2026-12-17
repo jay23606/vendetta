@@ -25,6 +25,35 @@ pub struct KitStartView {
     pub queues: bool,
 }
 
+/// The start as both apps show it from `from_ms` on, each view until the next.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct KitTimedStart {
+    pub from_ms: i64,
+    pub view: KitStartView,
+}
+
+/// Every view the start shows as time passes, the first from always: an app
+/// keeps them as the start changes and picks one as its clock ticks.
+pub fn start_views(start: &Start) -> Vec<KitTimedStart> {
+    let first = KitTimedStart {
+        from_ms: i64::MIN,
+        view: start_view(start, start.since_ms),
+    };
+    let slow_at = start.since_ms + SLOW_AFTER_MS;
+    let slow = start_view(start, slow_at);
+    if slow == first.view {
+        return vec![first];
+    }
+    vec![
+        first,
+        KitTimedStart {
+            from_ms: slow_at,
+            view: slow,
+        },
+    ]
+}
+
 /// The start as both apps show it, at `now_ms`.
 pub fn start_view(start: &Start, now_ms: i64) -> KitStartView {
     let who = if start.manager { "manager" } else { "agent" };

@@ -2,52 +2,30 @@ import { describe, expect, it } from "vitest";
 import { END, type Line, START, linesHtml, markdownHtml, parseInline, parseMarkdown, putMarkers, setLink, takeMarkers, toggleCode, toggleCodeBlock, toggleLines, writeInline, writeMarkdown } from "./richText";
 
 describe("rich text", () => {
-  it("reads inline Markdown into styled runs", () => {
-    expect(parseInline("a **bold** and _it_ ~~gone~~ `x*y`")).toEqual([
-      { text: "a ", marks: [] },
-      { text: "bold", marks: ["b"] },
-      { text: " and ", marks: [] },
-      { text: "it", marks: ["i"] },
-      { text: " ", marks: [] },
-      { text: "gone", marks: ["s"] },
-      { text: " ", marks: [] },
-      { text: "x*y", marks: ["code"] },
-    ]);
-    expect(parseInline("see [the **docs**](https://x.dev)")).toEqual([
+  // What is read and written is the kit's (fixtures/kit/rich_text.json); these check web's lines over it.
+  it("reads the kit's runs as marks, and a code block as one line with its language", () => {
+    expect(parseInline("see [the **docs**](https://x.dev) `x*y`")).toEqual([
       { text: "see ", marks: [] },
       { text: "the ", marks: [], href: "https://x.dev" },
       { text: "docs", marks: ["b"], href: "https://x.dev" },
+      { text: " ", marks: [] },
+      { text: "x*y", marks: ["code"] },
     ]);
-    // Lone markers stay text.
-    expect(parseInline("2 * 3 = 6, a_b_c")).toEqual([{ text: "2 * 3 = 6, a_b_c", marks: [] }]);
+    const lines = parseMarkdown("Hi\n> quoted\n• one\n```ts\nlet a = 1;\n\nb\n```\nend");
+    expect(lines.map((l) => l.kind)).toEqual(["p", "quote", "bullet", "code", "p"]);
+    expect(lines[3]).toEqual({ kind: "code", runs: [{ text: "let a = 1;\n\nb", marks: [] }], fence: "ts" });
+    expect(writeMarkdown(lines)).toBe("Hi\n> quoted\n- one\n```ts\nlet a = 1;\n\nb\n```\nend");
+    expect(writeInline([{ text: "in", marks: [] }, { text: "word", marks: ["i"] }])).toBe("in*word*");
   });
 
-  it("writes styles as a stack, with spaces outside markers", () => {
-    expect(writeInline([{ text: "all ", marks: ["b"] }, { text: "of", marks: ["b", "i"] }, { text: " it", marks: ["b"] }])).toBe("**all _of_ it**");
-    expect(writeInline([{ text: "bold ", marks: ["b"] }, { text: "plain", marks: [] }])).toBe("**bold** plain");
-    expect(writeInline([{ text: " lead", marks: ["i"] }])).toBe(" _lead_");
-    expect(writeInline([{ text: "a`b", marks: ["code"] }])).toBe("``a`b``");
-    expect(writeInline([{ text: "x", marks: ["b"], href: "https://a.b" }])).toBe("[**x**](https://a.b)");
-  });
-
-  it("reads blocks: quotes, bullets, and fenced code", () => {
-    const lines = parseMarkdown("Hi\n> quoted\n- one\n- **two**\n```\nlet a = 1;\n\nb\n```\nend");
-    expect(lines.map((l) => l.kind)).toEqual(["p", "quote", "bullet", "bullet", "code", "p"]);
-    expect(lines[4].runs[0].text).toBe("let a = 1;\n\nb");
-  });
-
-  it("keeps the Markdown it can show the same through a round trip", () => {
-    for (const md of [
-      "plain",
-      "**bold** _italic_ ~~strike~~ `code`",
-      "**all _of_ it**",
-      "[link](https://example.com) after",
-      "> a quote\n> two lines",
-      "- one\n- two\n\nafter a blank",
-      "```\ncode *not styled*\n```",
-      "2 * 3 and snake_case_name",
-    ])
-      expect(writeMarkdown(parseMarkdown(md))).toBe(md);
+  it("keeps code blocks in a row apart, with or without a language, and reads indented fences", () => {
+    const two = parseMarkdown("```\na\n```\n```\nb\n```");
+    expect(two).toEqual([
+      { kind: "code", runs: [{ text: "a", marks: [] }] },
+      { kind: "code", runs: [{ text: "b", marks: [] }] },
+    ]);
+    expect(writeMarkdown(two)).toBe("```\na\n```\n```\nb\n```");
+    expect(parseMarkdown("  ```js\nx\n  ```")).toEqual([{ kind: "code", runs: [{ text: "x", marks: [] }], fence: "js" }]);
   });
 
   it("writes the editor's HTML for each kind of line", () => {

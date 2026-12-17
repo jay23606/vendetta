@@ -3,18 +3,9 @@
 import * as kit from "./rust";
 import { type Cue, before, trackTitle } from "./vtt";
 import type * as Wire from "./wire";
+import { fitted, markTime } from "./marks";
 
 export type CueEdit = Wire.CueEdit;
-
-/** A note's or wording's length as Vendetta counts it: Unicode scalars. */
-export function scalars(text: string): number {
-  let count = 0;
-  for (const _ of text) count++;
-  return count;
-}
-
-export const MAX_NOTE = 1000;
-export const MAX_MARKS = 20;
 
 /** Wording as Vendetta compares it: each line trimmed, outer blank lines gone. */
 export function normalized(text: string): string {
@@ -58,20 +49,6 @@ export function cueTable(media: Wire.BlobRef[], loaded: Record<string, Cue[] | u
     }
   }
   return table;
-}
-
-/**
- * One cue mark against its video and that track's cues (undefined while
- * loading). `spoken` is whether it carries a spoken note.
- */
-export function cueProblem(mark: Wire.Mark, blob: Wire.BlobRef | undefined, cues: Cue[] | undefined, spoken = false): string | undefined {
-  if (!blob) return `Mark ${mark.number} is on media that is gone.`;
-  return kit.subtitleCueProblem(JSON.stringify(mark), JSON.stringify(blob), cues && JSON.stringify(cues), spoken);
-}
-
-/** Across the send: one change, remove, or note per video, track and cue, and the size Vendetta takes. */
-export function cueSendProblem(marks: Wire.Mark[], media: Wire.BlobRef[], cues: Record<string, Cue[]>): string | undefined {
-  return kit.subtitleSendProblem(JSON.stringify(marks), JSON.stringify(media), JSON.stringify(cues));
 }
 
 // MARK: The editor's marks
@@ -121,14 +98,7 @@ export function hintText(hint: LengthHint): string {
 
 // MARK: How a sent cue mark reads
 
-/** `0:03.2`, `1:02:03.5`: tenths are enough to read. */
-export function markTime(ms: number): string {
-  const tenths = Math.floor(Math.max(0, ms) / 100);
-  const seconds = Math.floor(tenths / 10);
-  const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`}.${tenths % 10}`;
-}
+export { markTime };
 
 /** "Change narration cue 3", "New narration cue after 3, at 0:11.5", "Note on narration cue 2", then " · Narration". */
 export function cueHeading(mark: Wire.Mark, track: Wire.Subtitle | undefined): string {
@@ -142,11 +112,6 @@ export function cueWords(mark: Wire.Mark, current: string | undefined): string |
 }
 
 // MARK: The edit sheet
-
-/** A note cut to what Vendetta takes, by scalars. */
-export function fitted(note: string): string {
-  return scalars(note) > MAX_NOTE ? [...note].slice(0, MAX_NOTE).join("") : note;
-}
 
 export type CueEditKind = "change" | "remove" | "add" | "note";
 

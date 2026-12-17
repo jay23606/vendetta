@@ -176,7 +176,11 @@ pub(crate) fn open(url: &str) -> std::io::Result<()> {
 
 /// The menu at the bottom of `area`, over the transcript.
 pub(crate) fn draw(frame: &mut Frame, area: Rect, menu: &Menu) {
-    let labels: Vec<&str> = menu.entries.iter().map(|e| e.label.as_str()).collect();
+    let labels: Vec<(&str, bool)> = menu
+        .entries
+        .iter()
+        .map(|e| (e.label.as_str(), true))
+        .collect();
     draw_list(
         frame,
         area,
@@ -186,21 +190,28 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, menu: &Menu) {
     );
 }
 
-/// A numbered menu titled `title` at the bottom of `area`, `at` highlighted.
-pub(crate) fn draw_list(frame: &mut Frame, area: Rect, title: &str, labels: &[&str], at: usize) {
+/// A numbered menu titled `title` at the bottom of `area`, `at` highlighted;
+/// an entry not enabled now is dimmed.
+pub(crate) fn draw_list(
+    frame: &mut Frame,
+    area: Rect,
+    title: &str,
+    labels: &[(&str, bool)],
+    at: usize,
+) {
     let width = usize::from(area.width).saturating_sub(4).max(8);
     let mut lines = vec![Line::styled(title.to_owned(), Style::default().fg(MUTED))];
-    for (index, label) in labels.iter().enumerate() {
+    for (index, &(label, enabled)) in labels.iter().enumerate() {
         let number = if index < 9 {
             format!("{} ", index + 1)
         } else {
             "  ".to_owned()
         };
         let selected = index == at;
-        let style = if selected {
-            Style::default().fg(BLUE).add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(FG)
+        let style = match (selected, enabled) {
+            (_, false) => Style::default().fg(MUTED),
+            (true, true) => Style::default().fg(BLUE).add_modifier(Modifier::BOLD),
+            (false, true) => Style::default().fg(FG),
         };
         lines.push(Line::from(vec![
             Span::styled(if selected { "▌" } else { " " }, Style::default().fg(BLUE)),

@@ -52,7 +52,7 @@ final class LimitedTests: XCTestCase {
     func testItSortsAfterWorkAndBeforeIdle() {
         XCTAssertLessThan(ChatState.priority(.running), ChatState.priority(.limited))
         XCTAssertLessThan(ChatState.priority(.limited), ChatState.priority(.idle))
-        let order = ProjectSummary.order
+        let order = AgentState.counted
         XCTAssertLessThan(order.firstIndex(of: .teamWorking)!, order.firstIndex(of: .limited)!)
         XCTAssertLessThan(order.firstIndex(of: .limited)!, order.firstIndex(of: .idle)!)
     }

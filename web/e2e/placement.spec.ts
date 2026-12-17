@@ -42,7 +42,7 @@ test("the Login chip lists each login omp runs on, its default picked", async ({
   await page.getByRole("menuitemradio", { name: "OMP", exact: true }).click();
   await chat.getByRole("button", { name: "Login: Claude · This worker" }).click();
   const menu = page.getByRole("menu", { name: "Login" });
-  await expect(menu.getByRole("menuitemradio")).toHaveText(["Claude · This worker", "Claude · Coordinator", "ChatGPT · This worker", "ChatGPT · Coordinator", "omp's own login"]);
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["Claude · This worker", "Claude · Coordinator", "Codex · This worker", "Codex · Coordinator", "omp's own login"]);
   await expect(menu.getByRole("menuitemradio", { name: "Claude · This worker" })).toHaveAttribute("aria-checked", "true");
   await menu.getByRole("menuitemradio", { name: "omp's own login" }).click();
   await expect(chat.getByRole("button", { name: "Login: omp's own login" })).toBeVisible();

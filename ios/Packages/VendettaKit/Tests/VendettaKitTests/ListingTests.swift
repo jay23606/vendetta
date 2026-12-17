@@ -6,16 +6,19 @@ final class ListingTests: XCTestCase {
     /// A state with teams, an exited chat, a master, and chats with
     /// messages and creation times.
     func state() -> ChatState {
-        var state = ChatState()
-        state.groups = ["g1": ProjectGroup(id: "g1", name: "vendetta"), "g2": ProjectGroup(id: "g2", name: "shop")]
-        state.topics = [
-            "m": Topic(id: "m", title: "Master", state: .idle, group: "g1", master: true),
-            "a": Topic(id: "a", title: "Lead", state: .running, group: "g1", manager: true, tools: [ToolCall(name: "Bash")]),
-            "b": Topic(id: "b", title: "Member", state: .idle, group: "g2", managers: ["a"]),
-            "c": Topic(id: "c", title: "Cart totals", state: .question, group: "g2"),
-            "d": Topic(id: "d", title: "Old", state: .exited, group: "g2", createdMs: 5),
-            "e": Topic(id: "e", title: "Quiet", state: .idle, group: "g1", createdMs: 9),
-        ]
+        func created(_ topic: JSON, _ ms: Double) -> JSON {
+            guard case .object(var object) = topic else { return topic }
+            object["created_ms"] = .number(ms)
+            return .object(object)
+        }
+        var state = engineState(
+            topics: [
+                topic("m", "Master", "idle", group: "g1", master: true), topic("a", "Lead", "running", group: "g1", manager: true),
+                topic("b", "Member", "idle", group: "g2", managers: ["a"]), topic("c", "Cart totals", "question", group: "g2"),
+                created(topic("d", "Old", "exited", group: "g2"), 5), created(topic("e", "Quiet", "idle", group: "g1"), 9),
+            ],
+            groups: [["id": "g1", "name": "vendetta"], ["id": "g2", "name": "shop"]])
+        state.topics["a"]?.tools = [ToolCall(name: "Bash")]
         state.upsert(contentsOf: [
             Message(id: "1", topic: "a", from: .agent, ts: 100, text: "one"),
             Message(id: "2", topic: "b", from: .agent, ts: 300, text: "two"),
@@ -27,6 +30,34 @@ final class ListingTests: XCTestCase {
             master: "m", [("g1", "vendetta", ["e", "a", " b"]), ("g2", "shop", ["c", "b", "d"])], bands: ["d": .exited],
             away: ["b": "a"], elsewhere: ["b"])
         return state
+    }
+
+    /// A listing is made for every topic event: once warm, making one asks the
+    /// kit nothing however many chats there are, working with tools or not.
+    func testListingsOverTopicEventsAskTheKitNothingOnceWarm() {
+        var state = ChatState()
+        var seq = 0
+        func event(_ topic: JSON) {
+            seq += 1
+            _ = state.apply(["type": "topic", "seq": .number(Double(seq)), "topic": topic])
+        }
+        for index in 0..<60 { event(Bench.topic(index, state: index % 3 == 0 ? "running" : "idle", tools: index % 3 == 0 ? 2 : 0)) }
+        _ = Listing(state)
+        KitCalls.counting = true
+        defer { KitCalls.counting = false }
+        var asked = 0
+        for round in 0..<30 {
+            KitCalls.counting = false
+            let index = round % 60
+            event(Bench.topic(index, state: round % 2 == 0 ? "running" : "idle", tools: round % 2 == 0 ? 3 : 0))
+            KitCalls.counting = true
+            let before = KitCalls.count
+            let listing = Listing(state)
+            asked += KitCalls.count - before
+            XCTAssertEqual(listing.topics.count, 60)
+            XCTAssertTrue(listing.topics.values.allSatisfy { $0.tools.isEmpty && $0.currentTool == nil })
+        }
+        XCTAssertEqual(asked, 0, "a listing asked the kit")
     }
 
     /// A turn's end, a new chat, or one gone has History read again; a
@@ -93,9 +124,9 @@ final class ListingTests: XCTestCase {
             return Tree(
                 master: tree.master.map(strip),
                 sections: tree.sections.map { section in
-                    TreeSection(
-                        id: section.id, title: section.title,
-                        rows: section.rows.map(stripped))
+                    var section = section
+                    section.rows = section.rows.map(stripped)
+                    return section
                 })
         }
         for (filter, exited, starting, project) in [
@@ -144,8 +175,7 @@ final class ListingTests: XCTestCase {
         XCTAssertEqual(summary.unread, state.unread("c"))
         XCTAssertEqual(summary.unread, 1)
         XCTAssertFalse(summary.queued)
-        // Set beside the engine, as this state's chats are.
-        state.topics["c"]?.read = 3
+        state.markRead("c", upto: 3)
         summary = ChatSummary(state, topic: "c")
         XCTAssertEqual(summary.unread, 0)
         state.droppedQueues["c"] = [MessageQueue.Item(id: "q", text: "later")]
@@ -192,10 +222,8 @@ final class FoldedTeamTests: XCTestCase {
         folded.toggle("lead")
         XCTAssertEqual(row.lines(folded: folded, searching: false).map(\.id), ["lead"])
         XCTAssertEqual(row.lines(folded: folded, searching: true).map(\.id), ["lead", "lead/m0", "lead/m1"])
-        XCTAssertNil(row.hidden(folded: false, searching: false))
-        XCTAssertNil(row.hidden(folded: true, searching: true))
-        XCTAssertEqual(row.hidden(folded: true, searching: false), HiddenTeam(count: 2, waiting: 0, attention: nil))
-        XCTAssertNil(TreeRow(topic: Topic(id: "lead", title: "Lead", manager: true)).hidden(folded: true, searching: false))
+        XCTAssertEqual(words(row, folded: false).summary, "2 members")
+        XCTAssertEqual(words(row, folded: true).summary, "2 members hidden")
     }
 
     /// Lead > (Sub > Deep, Solo): each line knows its depth; folding a
@@ -212,25 +240,30 @@ final class FoldedTeamTests: XCTestCase {
         XCTAssertEqual(lines.map(\.depth), [0, 1, 2, 1])
         folded.toggle("sub")
         XCTAssertEqual(lead.lines(folded: folded, searching: false).map(\.id), ["lead", "lead/sub", "lead/solo"])
-        XCTAssertEqual(sub.hidden(folded: true, searching: false), HiddenTeam(count: 1, waiting: 1, attention: .question))
+        XCTAssertEqual(words(sub, folded: true).summary, "1 member hidden, 1 needs you")
         folded.toggle("lead")
         XCTAssertEqual(lead.lines(folded: folded, searching: false).map(\.id), ["lead"])
-        XCTAssertEqual(lead.hidden(folded: true, searching: false), HiddenTeam(count: 3, waiting: 1, attention: .question))
+        XCTAssertEqual(words(lead, folded: true).summary, "3 members hidden, 1 needs you")
         XCTAssertEqual(lead.lines(folded: folded, searching: true).map(\.depth), [0, 1, 2, 1])
         // A project's search keeps a deep match with the managers above it.
         let section = TreeSection(id: "p", title: "p", rows: [lead]).matching("deep")
         XCTAssertEqual(section.topics.map(\.id), ["lead", "sub", "deep"])
+        // Its strips are worded for what it shows.
+        XCTAssertEqual(section.teams["lead"]?(folded: true).summary, "2 members hidden, 1 needs you")
+        XCTAssertEqual(section.teams["sub"]?(folded: false).summary, "1 member")
     }
 
     /// A hidden member waiting on the owner surfaces on its manager, the
     /// most urgent first.
     func testAFoldedTeamSurfacesMembersThatNeedTheOwner() {
-        XCTAssertEqual(
-            team([.idle, .question, .running]).hidden(folded: true, searching: false),
-            HiddenTeam(count: 3, waiting: 1, attention: .question))
-        XCTAssertEqual(
-            team([.question, .approval, .exited]).hidden(folded: true, searching: false),
-            HiddenTeam(count: 3, waiting: 2, attention: .approval))
+        let words = words(team([.question, .approval, .exited]), folded: true)
+        XCTAssertEqual(words.summary, "3 members hidden, 2 need you")
+        XCTAssertEqual(words.counts.map(\.state), [.approval, .question, .exited])
     }
 
+
+    /// A team's strip as its section words it, in one crossing.
+    private func words(_ row: TreeRow, folded: Bool) -> TeamFoldWords {
+        TeamFoldWords.of([[row]])[0][row.id]!(folded: folded)
+    }
 }

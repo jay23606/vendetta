@@ -1,6 +1,9 @@
-//! The chat list as the server orders it: the Master, then each project
-//! (Chats first) with its chats, a manager's team beneath it. Each chat row: its state's glyph, title, what it is doing ("Working ·
-//! 3m", "Background · 2 jobs · 12m", "Usage limit"), unread count, and marks.
+//! The chat list as the server orders it and the kit's `list_view` shows it:
+//! the Master, then each project (Chats first) with its chats, a manager's
+//! team beneath it, each chat once. Each chat row: its state's glyph, title,
+//! the kit's mark (`chat_row::look`: "Failed to start: …", "Muting…") or
+//! what it is doing ("Working · 3m", "Background · 2 jobs · 12m", "Usage
+//! limit"), unread count, and marks.
 use super::model::Model;
 use crate::ui::Shown;
 use ratatui::{
@@ -8,7 +11,8 @@ use ratatui::{
     widgets::{List, ListItem, ListState},
 };
 use vendetta_app_wire::ListBand;
-use vendetta_kit::chat_list::{self, SearchChat};
+use vendetta_kit::chat_row;
+use vendetta_kit::list_view::{self, ViewChat, ViewOptions};
 use vendetta_kit::models::{AgentState, Topic};
 use vendetta_ui_common::icons::{Icon, IconSet};
 
@@ -91,20 +95,44 @@ pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
                 .group
                 .as_ref()
                 .and_then(|id| state.groups.get(id))
-                .map_or("", |g| g.name.as_str());
+                .map_or("Other", |g| g.name.as_str());
             (t, place, group)
         })
         .collect();
-    let chats: Vec<SearchChat> = read
+    let chats: Vec<ViewChat> = read
         .iter()
-        .map(|(t, place, group)| SearchChat {
+        .map(|(t, place, group)| ViewChat {
             topic: &t.id,
             title: &t.title,
             place,
             project: group,
+            group: t.group.as_deref(),
+            exited: t.state == AgentState::Exited,
+            starting: t.start.is_some(),
+            muted: t.muted,
+            unread: model.unread(&t.id),
         })
         .collect();
-    let list = chat_list::search(&state.list, &chats, &filter.query, project.is_none());
+    // A project's page lists its own sections, by title.
+    let entered: Option<Vec<&str>> = project.map(|project| {
+        state
+            .list
+            .sections
+            .iter()
+            .filter(|s| s.title == project)
+            .map(|s| s.id.as_str())
+            .collect()
+    });
+    let searching = !filter.query.trim_matches([' ', '\t']).is_empty();
+    // Every chat, exited too, each once under its manager, as the apps list them.
+    let options = ViewOptions {
+        query: &filter.query,
+        exited: true,
+        sections: entered.as_deref(),
+        once: true,
+        drop_empty: searching,
+    };
+    let list = list_view::view(&state.list, &chats, &options);
     let mut rows = Vec::new();
     if let Some(master) = list
         .master
@@ -122,9 +150,6 @@ pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
     for section in list.sections {
         // The title as given; a shared one's sharer is a mark beside it.
         let title = section.title;
-        if project.is_some_and(|project| project != title) {
-            continue;
-        }
         rows.push(Row::Section {
             id: section.id,
             title,
@@ -249,8 +274,11 @@ const MUTED: Color = crate::dialog::MUTED;
 const FG: Color = crate::dialog::FG;
 const ACCENT: Color = crate::dialog::MAUVE;
 const DRAFT: Color = crate::dialog::PEACH;
+const ALARM: Color = crate::dialog::RED;
 
-/// One chat row's line, `key` its open key.
+/// One chat row's line, `key` its open key, and which of its spans is the
+/// one to cut when the row is narrow: the draft, the kit's mark, or what it
+/// is doing.
 pub(crate) fn chat_line(
     model: &Model,
     topic: &Topic,
@@ -258,7 +286,7 @@ pub(crate) fn chat_line(
     key: Option<&str>,
     icons: &IconSet,
     now_ms: i64,
-) -> Line<'static> {
+) -> (Line<'static>, Option<usize>) {
     let unreachable = model.unreachable(topic).is_some();
     let state = shown(model.state_of(topic));
     let glyph = state.map_or(icons.get(Icon::Exited), |s| s.icon(icons));
@@ -291,22 +319,53 @@ pub(crate) fn chat_line(
                 Some(AgentState::Question | AgentState::Approval)
             )
         });
+    // The kit's mark after the title: a failed start, or what is on its way.
+    let unread = model.unread(&topic.id);
+    let look = chat_row::look(&chat_row::RowFacts {
+        state: model.state_of(topic),
+        away: unreachable,
+        muted: topic.muted,
+        kept: topic.kept,
+        unread: unread.try_into().unwrap_or(u32::MAX),
+        starting: topic.start.is_some(),
+        failed: topic.declared.as_ref().and_then(|d| d.failed.clone()),
+        busy: model.busy(&topic.id),
+        ..chat_row::RowFacts::default()
+    });
+    let mut flexible = None;
     if let Some(draft) = draft {
         spans.push(Span::styled("  Draft: ", Style::default().fg(DRAFT)));
+        flexible = Some(spans.len());
         spans.push(Span::styled(
             crate::dialog::one_line(draft).to_string(),
             Style::default().fg(MUTED),
         ));
+    } else if let Some(chat_row::Mark::Failed { label }) = &look.mark {
+        flexible = Some(spans.len());
+        spans.push(Span::styled(
+            format!("  {label}"),
+            Style::default().fg(ALARM),
+        ));
+    } else if let Some(chat_row::Mark::Busy { label }) = &look.mark {
+        flexible = Some(spans.len());
+        spans.push(Span::styled(
+            format!("  {label}…"),
+            Style::default().fg(MUTED),
+        ));
     } else if let Some(doing) = doing(topic, unreachable, now_ms) {
+        flexible = Some(spans.len());
         spans.push(Span::styled(
             format!("  {doing}"),
             Style::default().fg(MUTED),
         ));
     }
-    let unread = model.unread(&topic.id);
+    // From one: a terminal row has no dot to stand for it. Worded as the apps' count.
     if unread > 0 {
         spans.push(Span::styled(
-            format!("  {unread}"),
+            format!(
+                "  {}",
+                vendetta_kit::chat_row::unread_count(unread.try_into().unwrap_or(u32::MAX))
+            ),
             Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
         ));
     }
@@ -323,7 +382,7 @@ pub(crate) fn chat_line(
             Style::default().fg(MUTED),
         ));
     }
-    Line::from(spans)
+    (Line::from(spans), flexible)
 }
 
 /// A chat's worker at a glance, as the apps draw its icon: the built-in
@@ -409,6 +468,7 @@ fn clip(text: &str, width: usize) -> String {
 /// A chat's row: its line, then its age at the right edge, and its last words, beneath it in `two` lines, else after it where there is room.
 fn chat_item(
     mut line: Line<'static>,
+    flexible: Option<usize>,
     words: Option<String>,
     age: String,
     depth: u32,
@@ -424,6 +484,19 @@ fn chat_item(
         vec![Span::styled(text, muted)]
     };
     let age_width = if age.is_empty() { 0 } else { age.len() + 1 };
+    // The age always shows: a long mark or draft is cut with "…" first.
+    let over = (line.width() + age_width).saturating_sub(width);
+    if over > 0
+        && let Some(span) = flexible.and_then(|at| line.spans.get_mut(at))
+    {
+        let room = span.width().saturating_sub(over);
+        let lead = span.content.len() - span.content.trim_start().len();
+        span.content = if room > lead + 1 {
+            clip(&span.content, room).into()
+        } else {
+            "".into()
+        };
+    }
     let used = line.width();
     if !two && let Some(words) = &words {
         let room = width.saturating_sub(used + 3 + age_width);
@@ -498,9 +571,10 @@ pub(crate) fn draw(
                 chat_index += 1;
                 match model.topic(topic) {
                     Some(chat) => {
-                        let mut line =
+                        let (mut line, mut flexible) =
                             chat_line(model, chat, *depth, key.as_deref(), icons, now_ms);
                         if picked.contains(topic) {
+                            flexible = flexible.map(|at| at + 1);
                             line.spans.insert(
                                 1,
                                 Span::styled(
@@ -514,7 +588,7 @@ pub(crate) fn draw(
                         }
                         let words = subtitle(model, chat);
                         let age = vendetta_kit::words::ago(model.chat.activity(chat), now_ms);
-                        chat_item(line, words, age, *depth, width, two)
+                        chat_item(line, flexible, words, age, *depth, width, two)
                     }
                     None => ListItem::new(""),
                 }

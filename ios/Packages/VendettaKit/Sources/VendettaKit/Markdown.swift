@@ -23,7 +23,18 @@ public enum MarkdownBlock: Equatable, Sendable {
 /// The shared Rust kit splits the blocks; fixtures/kit/markdown.json holds cases.
 public enum Markdown {
     public static func blocks(_ text: String) -> [MarkdownBlock] {
-        markdownBlocks(text: text).map { block in
+        markdownBlocks(text: text).map(block)
+    }
+
+    /// A message's blocks, and the blocks that show collapsed: from the start,
+    /// and for a running turn from the end; nil where it is too short to collapse.
+    public static func rendered(_ text: String) -> (blocks: [MarkdownBlock], start: Range<Int>?, end: Range<Int>?) {
+        let kit = markdownRendered(text: text)
+        func range(_ shown: KitShown) -> Range<Int>? { shown.collapsible ? Int(shown.start)..<Int(shown.end) : nil }
+        return (kit.blocks.map(block), range(kit.start), range(kit.end))
+    }
+
+    private static func block(_ block: Block) -> MarkdownBlock {
             switch block {
             case let .heading(level, text): .heading(level: Int(level), text: text)
             case let .paragraph(text): .paragraph(text)
@@ -35,7 +46,6 @@ public enum Markdown {
             case .rule: .rule
             case let .tool(name, detail): .tool(name: name, detail: detail)
             }
-        }
     }
 }
 

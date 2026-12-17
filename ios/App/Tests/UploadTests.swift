@@ -309,24 +309,19 @@ final class UploadTests: XCTestCase {
         XCTAssertEqual(self.message(model, text)?.mentions?.map(\.link), ["vendetta://photo/2"])
     }
 
-    func testADroppedConnectionFailsItAndSendAgainGoesOnFromWhereItStopped() async throws {
+    func testADroppedConnectionResumesFromWhereItStoppedOnceOneIsBack() async throws {
         let model = await online()
         MockSocket.uploads.dropAt = 4096
         let clip = try video()
         model.send(text: "dropped", topic: "t-running", attachments: [clip])
-        let failed = await wait { self.message(model, "dropped")?.delivery == .failed }
-        XCTAssertTrue(failed)
-        let message = try XCTUnwrap(message(model, "dropped"))
-        XCTAssertNil(model.uploadProgress[message.clientId ?? ""])
-        _ = await wait { model.isOnline && model.synced }
-        model.resend(message)
         let accepted = await wait { self.message(model, "dropped")?.delivery == .accepted }
         XCTAssertTrue(accepted)
-        // The same upload, resumed: nothing sent twice.
+        let message = try XCTUnwrap(message(model, "dropped"))
+        // The same upload, resumed once the connection is back: nothing sent twice.
         XCTAssertEqual(offsets, [0, 4096, 8192])
         let starts = MockSocket.uploads.frames.filter { $0["type"] == "upload_start" }.compactMap { $0["upload"].string }
+        XCTAssertGreaterThan(starts.count, 1, "asked where it stands again")
         XCTAssertEqual(Set(starts), [AppModel.uploadId(try XCTUnwrap(message.clientId), 0)])
-        XCTAssertEqual(self.message(model, "dropped")?.clientId, message.clientId, "sent again under its own ID")
     }
 
     func testStoppingAnUploadKeepsItToSendAgainAndDiscardingLetsGoOfIt() async throws {

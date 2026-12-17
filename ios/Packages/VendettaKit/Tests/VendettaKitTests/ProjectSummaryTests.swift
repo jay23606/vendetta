@@ -31,8 +31,10 @@ final class ProjectSummaryTests: XCTestCase {
         ("project:notes", "notes", []), ("project:Shopfront", "Shopfront", []), ("project:blog", "blog", []),
     ])
 
-    func tree(_ list: KitChatList? = nil, topics: [String: Topic]? = nil) -> Tree {
-        Tree(list: list ?? self.list, topics: topics ?? self.topics, groups: groups, filter: "", exited: true, starting: [], project: nil)
+    func tree(_ list: KitChatList? = nil, topics: [String: Topic]? = nil, once: Bool = false, dropEmpty: Bool = false) -> Tree {
+        Tree(
+            list: list ?? self.list, topics: topics ?? self.topics, groups: groups, filter: "", exited: true, starting: [], project: nil,
+            once: once, dropEmpty: dropEmpty)
     }
 
     /// Each project counts its agents by state, what needs the owner first,
@@ -44,7 +46,7 @@ final class ProjectSummaryTests: XCTestCase {
             entry("h2", project: "vendetta", state: .exited),
             entry("h3", project: "vendetta", state: .running, topic: "a"),
         ]
-        let list = ProjectSummary.list(tree: tree(), history: history)
+        let list = ProjectSummary.list(tree: tree(), history: history, held: held(tree()))
         let mux = try! XCTUnwrap(list.first { $0.name == "vendetta" })
         XCTAssertEqual(mux.counts, [.init(state: .question, count: 1), .init(state: .running, count: 2)])
         XCTAssertEqual(mux.exited, 2)
@@ -58,9 +60,87 @@ final class ProjectSummaryTests: XCTestCase {
         XCTAssertEqual(shop.exited, 0)
     }
 
+    /// Replays fixtures/kit/chat_row.json's rows through `RowLook`, as the web does.
+    func testRowLooksAreTheKits() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../../fixtures/kit/chat_row.json").standardized
+        let fixture = try JSON.parse(String(contentsOf: url, encoding: .utf8))
+        let rows = fixture["rows"].array ?? []
+        var all: [RowLook.Facts] = []
+        for row in rows {
+            let f = row["facts"], busy = f["busy"]
+            var facts = RowLook.Facts(state: f["state"].string.flatMap(AgentState.init(rawValue:)) ?? .unknown)
+            facts.away = f["away"].bool ?? false
+            facts.sandboxDown = f["sandbox_down"].bool ?? false
+            facts.unlinked = f["unlinked"].bool ?? false
+            facts.muted = f["muted"].bool ?? false
+            facts.kept = f["kept"].bool ?? false
+            facts.unread = f["unread"].int ?? 0
+            facts.starting = f["starting"].bool ?? false
+            facts.failed = f["failed"].string
+            facts.deleting = busy["deleting"].bool ?? false
+            facts.stopping = busy["stopping"].bool ?? false
+            facts.forceStopping = busy["force_stopping"].bool ?? false
+            facts.restarting = busy["restarting"].bool ?? false
+            facts.interrupting = busy["interrupting"].bool ?? false
+            facts.renaming = busy["renaming"].bool ?? false
+            facts.muting = busy["muting"].bool ?? false
+            facts.keeping = busy["keeping"].bool ?? false
+            facts.header = f["header"].bool ?? false
+            all.append(facts)
+        }
+        // All of them in one crossing, as the model asks.
+        for (row, look) in zip(rows, RowLook.looks(all)) {
+            let want = row["look"], name = row["name"].string ?? ""
+            XCTAssertEqual(look.state.rawValue, want["state"].string, name)
+            XCTAssertEqual(look.dimmed, want["dimmed"].bool, name)
+            XCTAssertEqual(look.unread, want["unread"].bool, name)
+            XCTAssertEqual(look.count, want["count"].string, name)
+            XCTAssertEqual(look.spoken, want["spoken"].string, name)
+            let mark: RowLook.Mark? =
+                switch want["mark"]["kind"].string {
+                case "start": .start
+                case "failed": .failed(want["mark"]["label"].string ?? "")
+                case "busy": .busy(want["mark"]["label"].string ?? "")
+                default: nil
+                }
+            XCTAssertEqual(look.mark, mark, name)
+        }
+    }
+
+    /// A history entry's and a chat header's marks are worded as a chat row's, by the kit.
+    func testMarksApartFromARowAreTheKits() {
+        XCTAssertEqual(RowLook.words.deleting, "Deleting")
+        XCTAssertEqual(RowLook.words.stopping, "Stopping")
+        XCTAssertEqual(RowLook.words.forceStopping, "Force stopping")
+        XCTAssertEqual(RowLook.words.restarting, "Restarting")
+        XCTAssertEqual(RowLook.words.interrupting, "Interrupting")
+        XCTAssertEqual(RowLook.words.renaming, "Renaming")
+        XCTAssertEqual(RowLook.words.muting(muted: false), "Muting")
+        XCTAssertEqual(RowLook.words.muting(muted: true), "Unmuting")
+        XCTAssertEqual(RowLook.words.keeping(kept: false), "Keeping")
+        XCTAssertEqual(RowLook.words.keeping(kept: true), "No longer keeping")
+    }
+
+    /// A conversation counts as exited only where no chat the app holds shows it,
+    /// listed or not, as on the web: the Master's ended one counts nowhere.
+    func testAConversationOfAHeldChatCountsNowhere() {
+        let history = [entry("h1", project: "vendetta", state: .exited, topic: "m")]
+        let tree = tree()
+        let vendetta = ProjectSummary.list(tree: tree, history: history, held: held(tree)).first { $0.name == "vendetta" }
+        XCTAssertEqual(vendetta?.exited, 1)
+        let unheld = ProjectSummary.list(tree: tree, history: history, held: held(tree).filter { $0 != "m" }).first { $0.name == "vendetta" }
+        XCTAssertEqual(unheld?.exited, 2)
+    }
+
+    /// Every chat a tree holds, the Master's too.
+    private func held(_ tree: Tree) -> [String] {
+        (tree.master.map { [$0.id] } ?? []) + tree.sections.flatMap { $0.topics.map(\.id) }
+    }
+
     /// A project with only exited conversations lists with no live counts.
     func testAProjectOfOnlyExitedConversationsLists() {
-        let list = ProjectSummary.list(tree: tree(), history: [])
+        let list = ProjectSummary.list(tree: tree(), history: [], held: held(tree()))
         let legacy = try! XCTUnwrap(list.first { $0.name == "legacy" })
         XCTAssertEqual(legacy.counts, [])
         XCTAssertEqual(legacy.exited, 1)
@@ -72,10 +152,10 @@ final class ProjectSummaryTests: XCTestCase {
     /// history or a file knows counts its exited conversations.
     func testProjectsAreTheTreesInItsOrder() {
         let history = [entry("h2", project: "notes", state: .exited, ms: 20), entry("h3", project: "notes", state: .exited, ms: 5)]
-        let names = ProjectSummary.list(tree: tree(), history: history).map(\.name)
+        let names = ProjectSummary.list(tree: tree(), history: history, held: held(tree())).map(\.name)
         XCTAssertEqual(names, ["vendetta", "shop", "legacy", "notes", "Shopfront", "blog"])
-        XCTAssertEqual(ProjectSummary.list(tree: tree(), history: history).first { $0.name == "notes" }?.exited, 2)
-        XCTAssertEqual(ProjectSummary.list(tree: tree(), history: history).last?.counts, [])
+        XCTAssertEqual(ProjectSummary.list(tree: tree(), history: history, held: held(tree())).first { $0.name == "notes" }?.exited, 2)
+        XCTAssertEqual(ProjectSummary.list(tree: tree(), history: history, held: held(tree())).last?.counts, [])
     }
 
     /// Inside a project, search finds agents by name, never by the project's:
@@ -109,31 +189,21 @@ final class ProjectSummaryTests: XCTestCase {
             away: ["e": "lead"], elsewhere: ["e"])
         let full = tree(list, topics: topics)
         XCTAssertEqual(full.sections.first { $0.title == "shop" }?.rows.map(\.id), ["e", "f"], "the server's tree has it twice")
-        let once = full.once()
+        let once = tree(list, topics: topics, once: true)
         XCTAssertEqual(once.sections.map(\.title), ["vendetta", "shop", "legacy"])
         XCTAssertEqual(once.sections[0].rows.map(\.id), ["lead", "a"])
         XCTAssertEqual(once.sections[0].topics.map(\.id), ["lead", "e", "s", "a"])
         XCTAssertEqual(once.sections[1].rows.map(\.id), ["f"], "its row, with its team, leaves shop's top level")
         XCTAssertEqual(once.sections[2], full.sections[2])
-        XCTAssertEqual(once.once(), once)
-        let summaries = ProjectSummary.list(tree: full, history: [])
+        let summaries = ProjectSummary.list(tree: once, history: [], held: held(once))
         XCTAssertEqual(summaries.first { $0.name == "vendetta" }?.attention, .approval, "counted with its manager")
         XCTAssertNotEqual(summaries.first { $0.name == "shop" }?.attention, .approval, "and not in shop too")
         XCTAssertEqual(summaries.first { $0.name == "shop" }?.chats, ["f"])
         // A section it empties stays listed, but goes while searching.
         let alone = KitChatList.written(master: "m", [("g1", "vendetta", ["lead", " e"]), ("g2", "shop", ["e"])], away: ["e": "lead"], elsewhere: ["e"])
-        let emptied = tree(alone, topics: topics)
-        XCTAssertEqual(emptied.once().sections.map(\.title), ["vendetta", "shop"])
-        XCTAssertEqual(emptied.once().sections[1].rows, [])
-        XCTAssertEqual(emptied.once(dropEmpty: true).sections.map(\.title), ["vendetta"])
-    }
-}
-
-final class UnreadTotalTests: XCTestCase {
-    /// Totals over several chats leave muted ones out, as the server's badge does.
-    func testTotalsCountOnlyChatsThatAreNotMuted() {
-        XCTAssertEqual(UnreadTotal.of([]), 0)
-        XCTAssertEqual(UnreadTotal.of([(3, false), (120, true), (2, false)]), 5)
-        XCTAssertEqual(UnreadTotal.of([(120, true), (4, true)]), 0)
+        let emptied = tree(alone, topics: topics, once: true)
+        XCTAssertEqual(emptied.sections.map(\.title), ["vendetta", "shop"])
+        XCTAssertEqual(emptied.sections[1].rows, [])
+        XCTAssertEqual(tree(alone, topics: topics, once: true, dropEmpty: true).sections.map(\.title), ["vendetta"])
     }
 }

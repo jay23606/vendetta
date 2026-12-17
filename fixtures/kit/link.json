@@ -1,0 +1,278 @@
+{
+ "servers": [
+  [
+   "arch.example.ts.net:8743",
+   false,
+   "wss://arch.example.ts.net:8743/v1"
+  ],
+  [
+   "  wss://arch.example.ts.net/  ",
+   false,
+   "wss://arch.example.ts.net/v1"
+  ],
+  [
+   "wss://arch.example.ts.net/relay",
+   false,
+   "wss://arch.example.ts.net/relay"
+  ],
+  [
+   "ws://127.0.0.1:8851/v1",
+   false,
+   null
+  ],
+  [
+   "ws://127.0.0.1:8851/v1",
+   true,
+   "ws://127.0.0.1:8851/v1"
+  ],
+  [
+   "ws://127.0.0.1:8851",
+   true,
+   "ws://127.0.0.1:8851/v1"
+  ],
+  [
+   "ws://[::1]:8851",
+   true,
+   "ws://[::1]:8851/v1"
+  ],
+  [
+   "ws://localhost:8851",
+   true,
+   "ws://localhost:8851/v1"
+  ],
+  [
+   "ws://LOCALHOST:8851",
+   true,
+   "ws://LOCALHOST:8851/v1"
+  ],
+  [
+   "ws://arch.example.ts.net:8743",
+   true,
+   null
+  ],
+  [
+   "ws://127.0.0.2:8851",
+   true,
+   null
+  ],
+  [
+   "ws://192.168.1.5",
+   true,
+   null
+  ],
+  [
+   "http://127.0.0.1:8851",
+   true,
+   null
+  ],
+  [
+   "wss://",
+   false,
+   null
+  ],
+  [
+   "wss://a b",
+   false,
+   null
+  ],
+  [
+   "",
+   false,
+   null
+  ]
+ ],
+ "links": [
+  [
+   "vendetta://pair?url=wss%3A%2F%2Farch.example.ts.net%3A8743%2Fv1&code=ABCDEFGHJKLMNPQRSTUV",
+   [
+    "wss://arch.example.ts.net:8743/v1",
+    "ABCDEFGHJKLMNPQRSTUV"
+   ]
+  ],
+  [
+   "vendetta://pair?url=ws%3A%2F%2Fplain&code=ABCDEFGHJKLMNPQRSTUV",
+   null
+  ],
+  [
+   "vendetta://pair?url=wss%3A%2F%2Fa.example.ts.net&code=abcde-fghjk-lmnpq-rstuv",
+   [
+    "wss://a.example.ts.net/v1",
+    "ABCDEFGHJKLMNPQRSTUV"
+   ]
+  ],
+  [
+   "vendetta://pair?url=wss%3A%2F%2Fa.example.ts.net&code=short",
+   null
+  ],
+  [
+   "https://example.com",
+   null
+  ]
+ ],
+ "entered": [
+  [
+   "vendetta://pair?url=wss%3A%2F%2Fvendetta.example.ts.net%2Fv1&code=ABCDEFGHJKLMNPQRSTUV",
+   "other.ts.net",
+   "wss://c.example.ts.net/v1",
+   [
+    "wss://vendetta.example.ts.net/v1",
+    "ABCDEFGHJKLMNPQRSTUV"
+   ]
+  ],
+  [
+   "abcde-fghjk-lmnpq-rstuv",
+   "",
+   "wss://vendetta-ana.example.ts.net/v1",
+   [
+    "wss://vendetta-ana.example.ts.net/v1",
+    "ABCDEFGHJKLMNPQRSTUV"
+   ]
+  ],
+  [
+   "abcde fghjk lmnpq rstuv",
+   "other.ts.net",
+   "wss://c.example.ts.net/v1",
+   [
+    "wss://other.ts.net/v1",
+    "ABCDEFGHJKLMNPQRSTUV"
+   ]
+  ],
+  [
+   "abcde-fghjk-lmnpq-rstuv",
+   "",
+   null,
+   null
+  ],
+  [
+   "short",
+   "",
+   "wss://c.example.ts.net/v1",
+   null
+  ]
+ ],
+ "refusals": [
+  [
+   "pairing",
+   "wss://a.example.ts.net/v1",
+   "wss://a.example.ts.net/v1",
+   "saved_token"
+  ],
+  [
+   "pairing",
+   "wss://a.example.ts.net/v1",
+   "wss://b.example.ts.net/v1",
+   "pair"
+  ],
+  [
+   "pairing",
+   null,
+   "wss://a.example.ts.net/v1",
+   "pair"
+  ],
+  [
+   "unauthorized",
+   null,
+   "wss://a.example.ts.net/v1",
+   "pair"
+  ],
+  [
+   "unauthorized",
+   "wss://a.example.ts.net/v1",
+   "wss://a.example.ts.net/v1",
+   "say"
+  ],
+  [
+   "unauthorized",
+   "wss://a.example.ts.net/v1",
+   "wss://b.example.ts.net/v1",
+   "pair"
+  ]
+ ],
+ "heard": [
+  [
+   {
+    "type": "error",
+    "code": "busy",
+    "message": "Too many connections"
+   },
+   {
+    "busy": true
+   }
+  ],
+  [
+   {
+    "type": "error",
+    "code": "busy",
+    "request": "agents",
+    "id": "r1",
+    "message": "Too many requests at once; try again shortly"
+   },
+   {}
+  ],
+  [
+   {
+    "type": "error",
+    "code": "pairing",
+    "message": "That code is not valid"
+   },
+   {
+    "refused": "pairing",
+    "message": "That code is not valid"
+   }
+  ],
+  [
+   {
+    "type": "error",
+    "code": "unauthorized"
+   },
+   {
+    "refused": "unauthorized",
+    "message": "Refused"
+   }
+  ],
+  [
+   {
+    "type": "error",
+    "code": "request",
+    "id": "r2",
+    "message": "No"
+   },
+   {}
+  ],
+  [
+   {
+    "type": "welcome",
+    "features": {
+     "deflate_stream": true
+    }
+   },
+   {
+    "welcomed": true,
+    "stream": true,
+    "names_workers": true
+   }
+  ],
+  [
+   {
+    "type": "snapshot"
+   },
+   {
+    "welcomed": true,
+    "names_workers": true
+   }
+  ],
+  [
+   {
+    "type": "paired",
+    "token": "t2"
+   },
+   {}
+  ],
+  [
+   {
+    "type": "pong"
+   },
+   {}
+  ]
+ ]
+}

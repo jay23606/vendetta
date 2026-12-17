@@ -1,0 +1,25 @@
+{
+  "topics": [["wt1", "k1"], ["wt2", "k2"], ["solo", null]],
+  "open": [
+    {"topic": "t1", "fleetKey": "k1", "open": {"kind": "open", "topic": "wt1"}},
+    {"topic": "wt2", "fleetKey": "k1", "open": {"kind": "open", "topic": "wt1"}},
+    {"topic": "wt2", "fleetKey": null, "open": {"kind": "open", "topic": "wt2"}},
+    {"topic": "solo", "fleetKey": "k9", "open": {"kind": "open", "topic": "solo"}},
+    {"topic": null, "fleetKey": null, "open": {"kind": "open", "topic": null}},
+    {"topic": "t9", "fleetKey": "k9", "open": {"kind": "wait"}},
+    {"topic": "t9", "fleetKey": null, "open": {"kind": "wait"}},
+    {"topic": "wt2", "fleetKey": "k9", "open": {"kind": "wait"}}
+  ],
+  "cleared": [
+    {"notice": ["t1", "100"], "clear": ["t1", "150", null], "cleared": true},
+    {"notice": ["t1", "200"], "clear": ["t1", "150", null], "cleared": false},
+    {"notice": ["t2", "100"], "clear": ["t1", "150", null], "cleared": false},
+    {"notice": [null, "100"], "clear": [null, "150", null], "cleared": true},
+    {"notice": ["t1", "200"], "clear": ["t1", null, "200"], "cleared": true},
+    {"notice": ["t1", "100"], "clear": ["t1", null, "200"], "cleared": false},
+    {"notice": ["t1", null], "clear": ["t1", "1", null], "cleared": true, "why": "an older notice that names no message goes with its chat"},
+    {"notice": ["t1", "x"], "clear": ["t1", "1", null], "cleared": true, "why": "nor one whose message is no number"},
+    {"notice": ["t1", "1794748660031001"], "clear": ["t1", "1794748660031000", null], "cleared": false, "why": "past 2^53, compared exactly"},
+    {"notice": ["t1", "100"], "clear": ["t1", null, null], "cleared": false}
+  ]
+}

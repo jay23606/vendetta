@@ -91,7 +91,7 @@ pub fn whoami(token: &login::Token) -> String {
 /// in, or the agent starts on its own worker's login.
 pub fn login_unavailable(host: &str) -> String {
     format!(
-        "Vendetta: the owner's Codex login is unavailable on {host}, which serves it; run `codex login` there, or start the agent on its own worker's ChatGPT login"
+        "Vendetta: the owner's Codex login is unavailable on {host}, which serves it; run `codex login` there, or start the agent on its own worker's Codex login"
     )
 }
 

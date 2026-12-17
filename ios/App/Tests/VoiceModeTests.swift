@@ -54,10 +54,10 @@ extension AppModelTests {
     /// The owner speaks; the note is sent and the mock accepts it.
     private func speak(_ model: AppModel, _ voice: VoiceMode, _ input: FakeVoiceInput) async throws -> Message {
         input.say()
-        let accepted = await wait { voice.turn.noteMessage(in: model.state, topic: "t-master")?.delivery == .accepted }
+        let accepted = await wait { voice.noteId.flatMap { model.state.sent(clientId: $0, in: "t-master") }?.delivery == .accepted }
         XCTAssertTrue(accepted)
         XCTAssertEqual(voice.phase, .waiting)
-        return try XCTUnwrap(voice.turn.noteMessage(in: model.state, topic: "t-master"))
+        return try XCTUnwrap(voice.noteId.flatMap { model.state.sent(clientId: $0, in: "t-master") })
     }
 
     /// The Master's state, as the router's rename of its chat brings it.

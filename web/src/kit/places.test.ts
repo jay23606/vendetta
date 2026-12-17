@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { launchProjects, launchWhere } from "./launch";
-import { createArgs, offersPlaces, placeChip, placeDetail, placeGroups, placeName, placeNote, placeOf, placeStarts, placeStatus, placeTitle, placesOf, shownPlace, startsThere, statusThere } from "./places";
+import { createArgs, offersPlaces, placeChip, placeDetail, placeGroups, placeName, placeNote, placeOf, placeTitle, placesOf, shownPlace, startsThere, statusThere } from "./places";
 import { parseProjects } from "./support";
 import type * as Wire from "./wire";
 
@@ -54,15 +54,15 @@ describe("project records", () => {
     expect(placeTitle("host")).toBe("This host");
     expect(placeDetail(shop.places![0])).toBe("Linux · gpu, big");
     expect(placeDetail(notes.places![0])).toBe("");
-    expect(shop.places!.map(placeStatus)).toEqual(["Clones it there first", "In ~/work/shop", "forge.test does not answer from mac"]);
-    expect(placeStatus(notes.places![1])).toBe("No checkout there, and it cannot be cloned");
+    expect(shop.places!.map((p) => statusThere(p, false))).toEqual(["Clones it there first", "In ~/work/shop", "forge.test does not answer from mac"]);
+    expect(statusThere(notes.places![1], false)).toBe("No checkout there, and it cannot be cloned");
     const unlinked: Wire.ProjectPlace = { place: "edge", os: "linux", tags: [], clonable: false, refused: "worker_unreachable" };
-    expect(placeStatus(unlinked)).toBe("Not reachable now");
-    expect(placeStarts(unlinked)).toBe(false);
+    expect(statusThere(unlinked, false)).toBe("Not reachable now");
+    expect(startsThere(unlinked, false)).toBe(false);
     expect(placeDetail({ place: "mac", os: "macos", tags: [], clonable: true })).toBe("macOS");
     const fresh: Wire.ProjectPlace = { place: "shop", kind: "sandbox", os: "linux", tags: [], clonable: true };
     const made: Wire.ProjectPlace = { place: "mac/shop", kind: "sandbox", on: "mac", os: "linux", tags: [], checkout: "/src/shop", clonable: false };
-    expect([placeName(fresh, "shop"), placeChip(fresh, "shop"), placeDetail(fresh), placeStatus(fresh)]).toEqual([
+    expect([placeName(fresh, "shop"), placeChip(fresh, "shop"), placeDetail(fresh), statusThere(fresh, false)]).toEqual([
       "New sandbox for shop",
       "In a new sandbox",
       "On this host · Linux",
@@ -71,7 +71,7 @@ describe("project records", () => {
     expect([placeName(made, "shop"), placeChip(made, "shop"), placeDetail(made)]).toEqual(["shop", "In sandbox shop", "Sandbox on mac · Linux"]);
     expect(placeNote(fresh, "shop", false)).toBe("Makes a sandbox for shop on this host first");
     expect(placeGroups([fresh, unlinked, made]).hosts).toEqual([unlinked]);
-    expect(shop.places!.map(placeStarts)).toEqual([true, true, false]);
+    expect(shop.places!.map((p) => startsThere(p, false))).toEqual([true, true, false]);
     // Only one's own record with more than one place asks where.
     expect([chats, shop, notes].map(offersPlaces)).toEqual([false, true, true]);
     expect(offersPlaces({ name: "soup", cwd: "/p/soup" })).toBe(false);
@@ -91,11 +91,12 @@ describe("project records", () => {
     );
     const [chats] = parseProjects(fleet);
     expect(placesOf(chats).map((p) => p.place)).toEqual(["host", "vm"]);
-    expect(offersPlaces(chats)).toBe(true);
+    // The dialog starts Chats at once on its default; the new chat picks another.
+    expect(offersPlaces(chats)).toBe(false);
     expect(shownPlace(chats)?.place).toBe("host");
     expect(startsThere(placesOf(chats)[1], true)).toBe(true);
-    expect(placeStarts(placesOf(chats)[1])).toBe(false);
-    expect(statusThere(placesOf(chats)[1], true)).toBe("Its own Chats");
+    expect(startsThere(placesOf(chats)[1], false)).toBe(false);
+    expect(statusThere(placesOf(chats)[1], true)).toBe("In a folder of its own there");
     expect(createArgs(chats, "vm")).toEqual({ project_id: "chats", place: "vm" });
     expect(createArgs(chats, "mac")).toEqual({});
     expect(createArgs(chats)).toEqual({});

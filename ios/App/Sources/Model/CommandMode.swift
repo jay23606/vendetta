@@ -4,10 +4,9 @@ import Observation
 import VendettaKit
 
 /// Command mode on this phone: an open line to the Master. It owns the
-/// voice loop on the Master's chat in continuous mode, says what needs the
-/// owner (priority cards) as it arrives, handles the words that always work,
-/// and reads back an approval answered by voice with time to cancel. The
-/// web's `commandLine.ts`.
+/// voice loop on the Master's chat in continuous mode; what the line says,
+/// announces, reads back and presses is the kit's (`KitCommandLine`), and
+/// this runs its timers and does what it says.
 @MainActor
 @Observable
 final class CommandMode {
@@ -15,18 +14,6 @@ final class CommandMode {
     struct LookingAt: Equatable {
         var topic: String
         var hash: String
-    }
-
-    /// An answer by voice on its way: read back, then sent once `left` seconds
-    /// pass while nothing holds it.
-    struct PendingAnswer: Equatable {
-        var card: PriorityCard
-        var allow: Bool
-        var left: TimeInterval
-        var total: TimeInterval
-        /// The read-back is being read: the countdown starts after it.
-        var reading: Bool
-        var readId: String
     }
 
     /// What the line does now, as the call screen and the Live Activity show it.
@@ -61,17 +48,19 @@ final class CommandMode {
     let master: String
     let began = Date()
     private(set) var lookingAt: LookingAt?
+    /// An answer by voice on its way, read back then sent.
     private(set) var pending: PendingAnswer?
     /// Cards waiting now, newest first.
     private(set) var cards: [PriorityCard] = []
-    /// Cards the owner set aside ("Back to call") until another arrives.
-    private(set) var setAside: Set<String> = []
+    /// The card that takes the screen: the newest not set aside.
+    private(set) var shownCard: PriorityCard?
+    /// The Master's last reply with something to show, worked out as frames come.
+    private(set) var reply: Reply?
+    /// The Master's messages `reply` was worked out from.
+    @ObservationIgnored private var replyFrom: [Message]?
     private(set) var voice: VoiceMode!
     @ObservationIgnored private weak var model: AppModel?
-    /// Cards already shown when first seen: spoken only when new.
-    @ObservationIgnored private var announced: Set<String> = []
-    /// Cards older than the newest message when the line opened are shown, never announced.
-    @ObservationIgnored private var since: Int64 = 0
+    @ObservationIgnored private let kit = KitCommandLine(cancelMs: CommandMode.cancelSeconds * 1000)
     @ObservationIgnored private var countdown: Timer?
     @ObservationIgnored private var closed = false
 
@@ -88,29 +77,33 @@ final class CommandMode {
     /// Opens the line: what waits now is shown, never announced.
     func start(input: (any VoiceInput)?, speaker: Speaker) {
         guard let model else { return }
-        for list in model.state.messages.values { for message in list where message.ts > since { since = message.ts } }
+        let newest = model.state.messages.values.lazy.compactMap { $0.map(\.ts).max() }.max() ?? 0
         let options = VoiceOptions(
             continuous: true,
             earcon: { await CommandTone.play() },
-            spoken: { message, text in AgentLines.without(AgentLines.markdown(message), spoken: text) },
+            narrows: true,
             transcribe: { [weak model] note in await model?.transcribe(note) },
             intercept: { [weak self] text in self?.intercept(text) ?? false },
             overhear: true,
             bargeIn: true,
             heardWhileMuted: { [weak self] text in
-                if CommandWord.match(text)?.word == .unmute { self?.setMuted(false) }
+                if commandUnmutes(text: text) { self?.setMuted(false) }
             },
             onPhase: { [weak self] phase in self?.onPhase(phase) },
             onRead: { [weak self] id in self?.onRead(id) })
         voice = VoiceMode(topic: master, model: model, speaker: speaker, input: input, options: options)
-        cards = PriorityCard.all(in: model.state)
-        for card in cards { announced.insert(card.message) }
+        cards = model.state.priorityCards
+        kit.start(newest: newest, cards: cards)
+        shownCard = kit.shownCard()
+        replyFrom = model.state.messages[ChatState.key(master)]
+        reply = lastReply(in: model.state)
         voice.start()
     }
 
     func close() {
         stopTicking()
         closed = true
+        kit.close()
         countdown?.invalidate()
         countdown = nil
         pending = nil
@@ -131,27 +124,23 @@ final class CommandMode {
         }
     }
 
-    /// The card that takes the screen: the newest not set aside.
-    var shownCard: PriorityCard? { cards.first { !setAside.contains($0.message) } }
-
     /// The Master's last reply with something to show.
-    func lastReply(in state: ChatState) -> Reply? {
+    private func lastReply(in state: ChatState) -> Reply? {
         let list = state.messages[ChatState.key(master)] ?? []
         for message in list.reversed() where message.from == .agent {
             switch message.format {
             case .markdown, .plain, .styled: break
             case .question, .progress, .progressCard, .progressUpdate: continue
             }
-            let markdown = AgentLines.markdown(message)
             var rows: [Row] = []
-            for line in AgentLines.lines(markdown) where !rows.contains(where: { $0.hash == line.hash }) {
-                guard let reference = Reference(hash: line.hash),
+            for line in state.agentLines(message) where !rows.contains(where: { $0.hash == line.hash }) {
+                guard let reference = Reference.named(hash: line.hash),
                     let topic = state.topic(for: reference, linkedFrom: message.refs)
                         ?? state.topics.values.first(where: { $0.conversation == line.hash })?.id
                 else { continue }
                 rows.append(Row(topic: topic, hash: line.hash))
             }
-            let text = AgentLines.without(markdown, spoken: state.spokenText(message), only: Set(rows.map(\.hash)))
+            let text = state.commandSpoken(message, only: rows.map(\.hash))
             guard !text.isEmpty || !rows.isEmpty else { continue }
             return Reply(
                 id: message.id, text: text, rows: Array(rows.prefix(Self.rowLimit)),
@@ -165,7 +154,7 @@ final class CommandMode {
     /// The `command` frame for now: on, and the agent open in the sheet.
     var frame: JSON {
         var frame: [String: JSON] = ["type": "command", "on": true]
-        if let lookingAt, Reference(hash: lookingAt.hash) != nil { frame["looking_at"] = .string(lookingAt.hash) }
+        if let lookingAt, Reference.named(hash: lookingAt.hash) != nil { frame["looking_at"] = .string(lookingAt.hash) }
         return .object(frame)
     }
 
@@ -194,52 +183,79 @@ final class CommandMode {
     }
 
     /// After every frame: the voice loop reads, new cards are announced, and
-    /// an answer whose card went (answered elsewhere) is dropped.
-    func update() {
+    /// an answer whose card went (answered elsewhere) is dropped. `topics`: the
+    /// frame added, changed or dropped chats, which the reply's rows resolve to.
+    func update(topics: Bool = false) {
         guard !closed, let model else { return }
         voice?.update()
-        let now = PriorityCard.all(in: model.state)
+        let now = model.state.priorityCards
         if now != cards { cards = now }
-        for card in now.reversed() where !announced.contains(card.message) {
-            announced.insert(card.message)
-            // A card the owner set aside comes back with the next one.
-            setAside = []
-            if card.ts > since { voice?.announce(id: "priority-\(card.message)", text: card.announcement) }
+        run(kit.update(cards: now))
+        let master = model.state.messages[ChatState.key(self.master)] ?? []
+        if master != replyFrom || topics {
+            replyFrom = master
+            let next = lastReply(in: model.state)
+            if next != reply { reply = next }
         }
-        if let pending, !now.contains(where: { $0.message == pending.card.message }) { clearPending() }
+        refresh()
         changed()
     }
 
     /// Back to the call: the cards now waiting stay aside until a new one comes.
     func setCardsAside() {
-        setAside.formUnion(cards.map(\.message))
+        kit.setAside()
+        refresh()
         changed()
+    }
+
+    /// The kit's state, where views read it.
+    private func refresh() {
+        let shown = kit.shownCard()
+        if shown != shownCard { shownCard = shown }
+        let now = kit.pending()
+        if now != pending { pending = now }
+        if pending == nil {
+            countdown?.invalidate()
+            countdown = nil
+        } else if countdown == nil {
+            runCountdown()
+        }
+    }
+
+    /// Does what the line says.
+    private func run(_ actions: [CommandAction]) {
+        for action in actions {
+            switch action {
+            case .announce(let id, let text): voice?.announce(id: id, text: text)
+            case .say(let id, let text): voice?.say(id: id, text: text)
+            case .mute(let on): voice?.setMuted(on)
+            case .`repeat`: voice?.repeatLast()
+            case .stopReading: voice?.stopReading()
+            case .stopMaster:
+                guard let model else { continue }
+                Task { await model.interrupt(topic: master) }
+            case .leave: model?.leaveCommand()
+            case .press(let topic, let message, let button):
+                guard let model, let message = model.state.messages[ChatState.key(topic)]?.first(where: { $0.id == message })
+                else { continue }
+                model.press(button.choice, on: message)
+            case .tick(let on):
+                if on { startTicking() } else { stopTicking() }
+            }
+        }
     }
 
     // MARK: Words
 
     /// A short utterance: true when it was a word that always works, handled here.
     func intercept(_ text: String) -> Bool {
-        guard let heard = CommandWord.match(text) else { return false }
-        handle(heard)
-        return true
-    }
-
-    private func handle(_ heard: CommandWord.Heard) {
-        guard let voice else { return }
-        switch heard.word {
-        case .mute: voice.setMuted(true)
-        case .unmute: voice.setMuted(false)
-        case .repeatLast: voice.repeatLast()
-        case .stop:
-            voice.stopReading()
-            if model?.state.topics[master]?.state == .running || voice.phase == .waiting || voice.phase == .sending { stopMaster() }
-        case .end: model?.leaveCommand()
-        case .cancel:
-            if pending != nil { cancel(spoken: true) } else { voice.say(id: "nothing-to-cancel", text: "Nothing to cancel.") }
-        case .allow, .deny: byVoice(allow: heard.word == .allow, named: heard.rest)
-        }
+        let busy =
+            model?.state.topics[master]?.state == .running || voice?.phase == .waiting || voice?.phase == .sending
+        guard let actions = kit.heard(text: text, lookingAt: lookingAt?.topic, masterBusy: busy) else { return false }
+        run(actions)
+        refresh()
         changed()
+        return true
     }
 
     // MARK: The tick
@@ -248,24 +264,20 @@ final class CommandMode {
     static var tickSeconds: TimeInterval =
         ProcessInfo.processInfo.environment["VENDETTA_TEST_COMMAND_TICK_MS"].flatMap(Double.init).map { $0 / 1000 } ?? 2.5
     @ObservationIgnored private var ticker: Timer?
-    /// Stop silenced the tick until the Master's next turn.
-    @ObservationIgnored private var hushed = false
     /// Ticks played, for tests.
     @ObservationIgnored private(set) var ticks = 0
 
     /// The line's phase: the tick plays while the Master thinks, until the first word is read or Stop.
     private func onPhase(_ phase: VoiceMode.Phase) {
-        if phase == .sending || phase == .waiting {
-            if !hushed, ticker == nil {
-                ticker = Timer.scheduledTimer(withTimeInterval: Self.tickSeconds, repeats: true) { [weak self] _ in
-                    Task { @MainActor in self?.tick() }
-                }
-            }
-        } else {
-            hushed = false
-            stopTicking()
-        }
+        run(kit.phase(phase: phase.kit))
         changed()
+    }
+
+    private func startTicking() {
+        guard ticker == nil else { return }
+        ticker = Timer.scheduledTimer(withTimeInterval: Self.tickSeconds, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
     }
 
     private func tick() {
@@ -281,8 +293,7 @@ final class CommandMode {
 
     /// Ends the Master's turn, as Stop does; the tick stops with it.
     func stopMaster() {
-        hushed = true
-        stopTicking()
+        run(kit.hush())
         guard let model else { return }
         Task { await model.interrupt(topic: master) }
     }
@@ -297,32 +308,10 @@ final class CommandMode {
         changed()
     }
 
-    /// "allow" or "deny": the subject's answer is read back and goes after the
-    /// cancel window; never an ambiguous one.
-    private func byVoice(allow: Bool, named: String) {
-        guard let voice else { return }
-        let approvals = cards.filter { $0.kind == .approval }
-        switch CommandSubject.of(approvals, lookingAt: lookingAt?.topic, named: named) {
-        case .none:
-            voice.say(id: "no-approval", text: "No approval waits.")
-        case .ambiguous(let cards):
-            voice.say(id: "ambiguous-\(UUID().uuidString)", text: CommandSubject.ambiguousText(cards))
-        case .one(let card):
-            guard (allow ? card.allow : card.deny) != nil else {
-                return voice.say(id: "no-answer", text: "\(card.title)'s dialog has no \(allow ? "allow" : "deny") button.")
-            }
-            clearPending()
-            let readId = "readback-\(card.message)-\(UUID().uuidString)"
-            let total = Self.cancelSeconds
-            pending = PendingAnswer(card: card, allow: allow, left: total, total: total, reading: true, readId: readId)
-            voice.say(id: readId, text: card.readBack(allow: allow))
-            runCountdown()
-        }
-    }
-
     /// A reading ended: a read-back's countdown starts.
     private func onRead(_ id: String) {
-        if pending?.readId == id { pending?.reading = false }
+        kit.read(id: id)
+        refresh()
         changed()
     }
 
@@ -343,55 +332,48 @@ final class CommandMode {
     /// The countdown's step: it waits while the read-back is read, and while
     /// the owner speaks or what they said is being matched.
     func tick(_ step: TimeInterval) {
-        guard var pending else {
-            countdown?.invalidate()
-            return
-        }
-        if pending.reading { return }
-        if let voice, voice.phase == .sending || (voice.heard && (voice.phase == .listening || voice.phase == .waiting)) { return }
-        pending.left = max(0, pending.left - step)
-        if pending.left <= 0 {
-            clearPending()
-            _ = answer(pending.card, allow: pending.allow)
-            return
-        }
-        self.pending = pending
+        run(kit.step(ms: step * 1000, phase: voice?.phase.kit ?? .listening, heard: voice?.heard ?? false))
+        refresh()
     }
 
     /// The card's own button, pressed from this phone.
     @discardableResult
     func answer(_ card: PriorityCard, allow: Bool) -> Bool {
-        guard let button = allow ? card.allow : card.deny else { return false }
-        return press(button, card)
+        guard let action = kit.answer(card: card, allow: allow) else { return false }
+        run([action])
+        refresh()
+        return true
     }
 
     /// One of a question's one-press answers, or an approval's button.
-    @discardableResult
-    func press(_ button: Choice, _ card: PriorityCard) -> Bool {
-        guard let model, let message = model.state.messages[ChatState.key(card.topic)]?.first(where: { $0.id == card.message })
-        else { return false }
-        if pending?.card.message == card.message { clearPending() }
-        model.press(button, on: message)
-        return true
+    func press(_ button: CardButton, _ card: PriorityCard) {
+        run([kit.press(card: card, button: button)])
+        refresh()
     }
 
     /// Stops the answer on its way; by voice, it says so.
     func cancel(spoken: Bool = false) {
-        guard let pending else { return }
-        clearPending()
-        if pending.reading { voice?.stopReading() }
-        if spoken { voice?.say(id: "cancelled", text: "Cancelled. \(pending.card.title) still waits.") }
-    }
-
-    private func clearPending() {
-        countdown?.invalidate()
-        countdown = nil
-        guard pending != nil else { return }
-        pending = nil
+        run(kit.cancel(spoken: spoken))
+        refresh()
     }
 
     private func changed() {
         model?.commandChanged()
+    }
+}
+
+extension VoiceMode.Phase {
+    /// As the kit names it.
+    var kit: VoicePhase {
+        switch self {
+        case .listening: .listening
+        case .sending: .sending
+        case .waiting: .waiting
+        case .speaking: .speaking
+        case .paused: .paused
+        case .needsScreen: .needsScreen
+        case .muted: .muted
+        }
     }
 }
 

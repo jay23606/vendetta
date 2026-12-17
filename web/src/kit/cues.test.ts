@@ -1,5 +1,6 @@
+import * as kit from "./rust";
 import { describe, expect, it } from "vitest";
-import { type DraftMark, addedCue, editHint, editText, editTitle, editedMark, addedHint, cueHeading, cueMark, cueProblem, cueSendProblem, cueTable, cueWords, hintText, lengthHint } from "./cues";
+import { type DraftMark, addedCue, editHint, editText, editTitle, editedMark, addedHint, cueHeading, cueMark, cueTable, cueWords, hintText, lengthHint } from "./cues";
 import { type MarkDraft, addMark, cueMark as cueMarkOn, fromWireMark, newDraft, setCue, wireMark } from "./marks";
 import type { Cue } from "./vtt";
 import type * as Wire from "./wire";
@@ -42,13 +43,10 @@ function draft(): MarkDraft {
   return d;
 }
 
-/** The checks the editor makes on a send's cue marks: each cue mark, then across the send. */
+/** The checks the editor makes on a send's cue marks, as the kit's draft makes them. */
 function cueMarksProblem(marks: Wire.Mark[], media: Wire.BlobRef[], table: Record<string, Cue[]>, spoken: number[] = []): string | undefined {
-  for (const mark of marks.filter((m) => m.track !== undefined)) {
-    const problem = cueProblem(mark, media.find((b) => b.id === mark.blob), mark.track ? table[mark.track] : undefined, spoken.includes(mark.number));
-    if (problem) return problem;
-  }
-  return cueSendProblem(marks, media, table);
+  const drafts = marks.map((m, i) => ({ ...m, id: `m${i}`, seq: i + 1, spoken: spoken.includes(m.number) }));
+  return kit.markDraftProblem(JSON.stringify(drafts), JSON.stringify(media), JSON.stringify(table));
 }
 
 const wire = (d: MarkDraft) => d.marks.map(wireMark);
@@ -114,7 +112,7 @@ describe("cue edits into marks", () => {
     const marks = many.map((cue, i): Wire.Mark => ({ number: i + 1, blob: video, note: long, start_ms: cue.startMs, end_ms: cue.endMs, track: narration, cue: cue.number, cue_edit: "change", suggest: long }));
     expect(cueMarksProblem(marks, [wide], { [narration]: many })).toBe("Too much for one message; send fewer marks.");
     // A plain few fit.
-    expect(cueSendProblem(wire(draft()), [blob], cues)).toBeUndefined();
+    expect(kit.subtitleSendProblem(JSON.stringify(wire(draft())), JSON.stringify([blob]), JSON.stringify(cues))).toBeUndefined();
   });
 
   it("keep one mark per cue on the editor's draft, and words edited back are none", () => {

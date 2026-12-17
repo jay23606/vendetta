@@ -96,24 +96,41 @@ final class ChatFeed {
     /// showed, so the hidden list never redraws for other chats' messages.
     private(set) var homeUnread: Int
     private(set) var homeMarkable: Bool
+    /// What its row shows, as the kit decides it (`AppModel.refreshLooks`): its chat as it is now,
+    /// with the unread count the home list shows (`homeUnread`).
+    private(set) var look: RowLook
     private(set) var queue: MessageQueue?
     private(set) var dropped: [MessageQueue.Item]?
     /// The agent's Progress, while it has one, as the strip shows it.
     private(set) var progress: WireProgress?
+    /// Its new agent's start, as the kit words it at each time, while it starts:
+    /// worked out as the start changes, so a tick picks a view without asking the kit.
+    private(set) var start: StartTimeline?
+    @ObservationIgnored private var started: WireStart?
 
-    /// What the chat last drew of its messages, kept until they change: its view
-    /// redraws for much else (its state, its bars), and working the rows out again
-    /// copies every message it shows out of the kit.
-    @ObservationIgnored private var drawn: (options: RowsOptions, rows: ChatRows)?
+    private func keepStart(_ start: WireStart?) {
+        guard start != started || (start != nil && self.start == nil) else { return }
+        started = start
+        let timeline = start.flatMap(StartTimeline.init)
+        if self.start != timeline { self.start = timeline }
+    }
+
+    /// What the chat last drew of its messages, by the options asked, kept until
+    /// they change: its view redraws for much else (its state, its bars), its
+    /// peek in the list asks with options of its own, and working the rows out
+    /// again copies every message it shows out of the kit.
+    @ObservationIgnored private var drawn: [RowsOptions: ChatRows] = [:]
     @ObservationIgnored private var mediaItems: [MediaItem]?
     /// The shown messages already rendered ahead (`Prerender`), until they change.
     @ObservationIgnored var prerendered: Set<String> = []
 
     /// The chat's rows as `make` works them out, again only once its messages or `options` change.
     func rows(_ options: RowsOptions, make: (RowsOptions) -> ChatRows) -> ChatRows {
-        if let drawn, drawn.options == options { return drawn.rows }
+        if let rows = drawn[options] { return rows }
         let rows = make(options)
-        drawn = (options, rows)
+        // A window that grew leaves its smaller self behind: keep a few.
+        if drawn.count >= 4 { drawn.removeAll() }
+        drawn[options] = rows
         return rows
     }
 
@@ -150,9 +167,11 @@ final class ChatFeed {
         markable = marks
         homeUnread = summary.unread
         homeMarkable = marks
+        look = RowLook(state: summary.topic?.state ?? .unknown)
         queue = summary.queue
         dropped = summary.dropped
         progress = id.flatMap { state.progress[$0] }
+        keepStart(topic?.start)
     }
 
     /// Takes this chat's part of `state`, setting only what changed, so views
@@ -162,13 +181,15 @@ final class ChatFeed {
         // The engine says it changed: no list compare, which costs as much as the chat is long.
         if changed {
             messages = state.messages[ChatState.key(id)] ?? []
-            drawn = nil
+            drawn = [:]
             mediaItems = nil
             prerendered = []
+            requote(state)
         }
         let summary = ChatSummary(state, topic: id)
         let (chat, calls, working) = Self.split(summary.topic)
         if topic != chat { topic = chat }
+        keepStart(chat?.start)
         if tools != calls { tools = calls }
         if subagents != working { subagents = working }
         if latest != summary.latest { latest = summary.latest }
@@ -182,11 +203,75 @@ final class ChatFeed {
         if progress != plan { progress = plan }
     }
 
+    func show(_ look: RowLook) {
+        if self.look != look { self.look = look }
+    }
+
+    /// The change on its way to the chat, as its header's spinner names it
+    /// (`chat_row::look`'s mark); nil while none is.
+    private(set) var busy: String?
+
+    func showBusy(_ busy: String?) {
+        if self.busy != busy { self.busy = busy }
+    }
+
+    /// The chat's row menu, swipes and Stop, as the kit lists them: plain values
+    /// its row draws, worked out when the chat or what its menu reads changes.
+    private(set) var menu = RowMenu()
+
+    func show(_ menu: RowMenu) {
+        if self.menu != menu { self.menu = menu }
+    }
+
+    /// The quote of the message the owner replies to in this chat, as the kit
+    /// works it out: again only when that message's revision changes, so the
+    /// composer redraws for nothing else and never looks through the chat.
+    private(set) var replyQuote: QuoteLine?
+    @ObservationIgnored private var replying: String?
+    /// The composer that set `replying`, which alone clears it as it goes: another
+    /// for this chat may already have taken it over.
+    @ObservationIgnored private var replier: UUID?
+    /// The revision `replyQuote` was worked out at; `.max` once the message is gone.
+    @ObservationIgnored private var quotedRevision: UInt64?
+
+    /// The owner replies, in the composer `by`, to the message `id` of this chat, or no longer does.
+    func reply(to id: String?, by composer: UUID, _ state: ChatState) {
+        replier = id == nil ? nil : composer
+        guard replying != id else { return }
+        replying = id
+        quotedRevision = nil
+        requote(state)
+    }
+
+    /// The composer `composer` went: the reply it set no longer quotes, unless another took it over.
+    func composerGone(_ composer: UUID, _ state: ChatState) {
+        guard replier == composer else { return }
+        reply(to: nil, by: composer, state)
+    }
+
+    private func requote(_ state: ChatState) {
+        guard let replying else {
+            if replyQuote != nil { replyQuote = nil }
+            return
+        }
+        let revision = messages.last { $0.id == replying }?.revision ?? .max
+        if quotedRevision == revision { return }
+        quotedRevision = revision
+        let quote = state.quote(id, id: replying).map { QuoteLine(text: $0.text, from: $0.from) }
+        if replyQuote != quote { replyQuote = quote }
+    }
+
     /// The home list shows this chat as it now is.
     func showHome() {
         if homeUnread != unread { homeUnread = unread }
         if homeMarkable != markable { homeMarkable = markable }
     }
+}
+
+/// A message's quote, as a reply shows it, and who wrote it.
+struct QuoteLine: Equatable {
+    var text: String
+    var from: String?
 }
 
 /// An attachment prepared for upload: its bytes, or, for a video or a large
@@ -213,7 +298,7 @@ struct OutgoingAttachment: Equatable {
     var uploads: Bool { file != nil }
 
     /// The most bytes a send's uploads carry together.
-    static let maxUploadBytes = 1024 * 1024 * 1024
+    static let maxUploadBytes = Int(uploadLimits().maxMessageUploads)
 
     /// The bytes these attachments upload together.
     static func uploadBytes(_ attachments: [OutgoingAttachment]) -> Int {
@@ -296,12 +381,31 @@ final class AppModel {
         didSet {
             lateListing = nil
             if !homeCovered && homeListing != listing { homeListing = listing }
+            placeDeclared()
+            // Pins, managers' names and voice are in every row's menu.
+            refreshMenus(feeds.keys)
+            warmRows()
         }
+    }
+
+    /// What a row reads of the kit once for each value, its harness's name and a
+    /// manager's colour, and the listing's tree a manager's header counts its team
+    /// in, asked as the listing, history, harnesses or colours change: never as a
+    /// row first draws.
+    func warmRows() {
+        _ = listing.tree()
+        for topic in listing.topics.values {
+            if let provider = topic.provider { _ = KnownHarnesses.name(provider) }
+            _ = managerColor(topic)
+        }
+        for entry in history { _ = KnownHarnesses.name(entry.provider) }
     }
     /// The home list's snapshot: held still while covered on a phone so background
     /// chat traffic never invalidates the hidden home rows, while `listing` stays live
     /// for pushed screens (`ProjectView`, `ChatTitle`).
-    private(set) var homeListing = Listing()
+    private(set) var homeListing = Listing() {
+        didSet { summarize() }
+    }
     /// A listing that differs from the one shown only in when chats were last active,
     /// as with every new message: shown at most once a second, and not while a chat
     /// covers the home list (`homeCovered`), which alone orders chats by it.
@@ -317,6 +421,7 @@ final class AppModel {
             if homeListing != listing { homeListing = listing }
             if homeLanes != lanes { homeLanes = lanes }
             for feed in feeds.values { feed.showHome() }
+            refreshLooks(feeds.keys)
         }
     }
 
@@ -355,7 +460,12 @@ final class AppModel {
     @ObservationIgnored private var historyRereading: Task<Void, Never>?
     private(set) var link: LinkState = .idle
     /// The worker serving directly while the coordinator does not answer; nil on the paired server.
-    private(set) var direct: KitWorker?
+    private(set) var direct: KitWorker? {
+        didSet {
+            forgetReach()
+            if direct != oldValue { refreshLooks(feeds.keys) }
+        }
+    }
     /// The chats run on more than one worker (one naming none counts as one), as the web
     /// counts them: only then do chats name their worker.
     private(set) var onWorkers = false
@@ -363,15 +473,48 @@ final class AppModel {
     private var knownWorkerNames: [String: String] = [:]
     /// Whether the coordinator hears each of its workers, by id, as its latest list says;
     /// a chat on one it does not hear is out of reach.
-    private(set) var workerLinks: [String: Bool] = [:]
+    private(set) var workerLinks: [String: Bool] = [:] {
+        didSet {
+            forgetReach()
+            if workerLinks != oldValue { refreshLooks(feeds.keys) }
+        }
+    }
     /// The coordinator's workers with their OS and icon, as its latest list gives them, kept
     /// between runs so icons draw before the first snapshot; empty off a coordinator.
     private(set) var workers: [WireWorkerAddress] = AppModel.savedWorkers()
     /// The worker the app is paired with, on a worker's pairing (`self_worker`): it never falls
     /// back, and every other worker's chat is read-only.
-    private(set) var pairedWorker: String?
+    private(set) var pairedWorker: String? {
+        didSet {
+            forgetReach()
+            if pairedWorker != oldValue { refreshLooks(feeds.keys) }
+        }
+    }
     /// The paired server's endpoints, the session's.
-    @ObservationIgnored private var endpoints: KitEndpoints?
+    @ObservationIgnored private var endpoints: KitEndpoints? {
+        didSet {
+            forgetReach()
+            refreshLooks(feeds.keys)
+        }
+    }
+    /// What the endpoints say of the worker serving directly and of each worker's reach, as
+    /// rows ask while they draw: kept until the endpoints, the direct worker, the pairing or
+    /// the coordinator's links change.
+    @ObservationIgnored private var directWorker: String??
+    @ObservationIgnored private var reach: [String: Bool] = [:]
+
+    private func forgetReach() {
+        directWorker = nil
+        reach = [:]
+    }
+
+    /// The worker serving directly, as the endpoints say.
+    private var directId: String? {
+        if let known = directWorker { return known }
+        let id = endpoints?.direct()?.id
+        directWorker = .some(id)
+        return id
+    }
     private(set) var server: URL?
     private(set) var hasCredentials = false
     /// The phone's navigation stack.
@@ -473,7 +616,13 @@ final class AppModel {
             }
         }
     }
-    var tasks: TaskList?
+    var tasks: TaskList? {
+        didSet { if tasks != oldValue { tasksOrdered = tasks?.ordered(at: Date()) ?? [] } }
+    }
+    /// The tasks in list order, read by the kit when they change, never while
+    /// drawing. A task that turns overdue later keeps its place: an overdue one
+    /// is due before any that is not.
+    private(set) var tasksOrdered: [PersonalTask] = []
     var tasksLoading = false
     var history: [HistoryEntry] = [] {
         didSet {
@@ -483,6 +632,9 @@ final class AppModel {
                 if let topic = entry.topic, map[topic] == nil { map[topic] = entry.provider }
             }
             if map != providerByTopic { providerByTopic = map }
+            summarize()
+            placeDeclared()
+            warmRows()
         }
     }
     /// Harness name keyed by topic ID for O(1) lookups during row rendering.
@@ -494,7 +646,9 @@ final class AppModel {
     var historyError: String?
     var historyLoaded = false
     /// Every project colour the server keeps, as `project_colors` last said.
-    var colors: WireProjectColors?
+    var colors: WireProjectColors? {
+        didSet { if colors != oldValue { warmRows() } }
+    }
     /// Needs-you cards answered in place, by card key, until the page moves
     /// them on or the answer turns out not taken.
     var answered: [String: DashboardAnswer] = [:]
@@ -526,7 +680,9 @@ final class AppModel {
     /// When the home list last read its project colours.
     @ObservationIgnored var colorsRead: Date?
     /// Every project's vendetta.toml, as the server last listed or pushed them.
-    var projectFiles = ProjectFiles()
+    var projectFiles = ProjectFiles() {
+        didSet { placeDeclared() }
+    }
     /// Project files and declared agents with a trust, approval, or start on its way.
     var projectBusy: Set<String> = []
     /// Who else sees each shared chat, as `notes people` last listed them: what @ offers first.
@@ -540,32 +696,38 @@ final class AppModel {
     /// Conversations resumed from this device, by conversation key and chat,
     /// shown as starting until the server lists them live or a minute passes.
     var resumingConversations: Set<String> = []
-    var resumingTopics: Set<String> = []
+    var resumingTopics: Set<String> = [] {
+        didSet {
+            summarize()
+            placeDeclared()
+            busyChanged(oldValue, resumingTopics)
+        }
+    }
     /// Agents being deleted, by chat or history entry ID.
-    var deletingAgents: Set<String> = []
+    var deletingAgents: Set<String> = [] { didSet { busyChanged(oldValue, deletingAgents) } }
     /// The chat Create answered with, opened once it is listed: the server
     /// sends it before its answer, so this is only for a frame that lags.
     @ObservationIgnored var opening: String?
     /// Chats whose failed start is being retried, until the server answers.
     var retryingStarts: Set<String> = []
     /// Chats being renamed, until the server answers.
-    var renaming: Set<String> = []
+    var renaming: Set<String> = [] { didSet { busyChanged(oldValue, renaming) } }
     /// Chats whose agent is being stopped, until the server answers.
-    var stopping: Set<String> = []
+    var stopping: Set<String> = [] { didSet { busyChanged(oldValue, stopping) } }
     /// Chats whose agent is being force stopped, until the server answers.
-    var forceStopping: Set<String> = []
+    var forceStopping: Set<String> = [] { didSet { busyChanged(oldValue, forceStopping) } }
     /// Chats whose agent is being restarted, until the server answers.
-    var restarting: Set<String> = []
+    var restarting: Set<String> = [] { didSet { busyChanged(oldValue, restarting) } }
     /// Chats whose agent's turn is being interrupted, until the server answers.
-    var interrupting: Set<String> = []
+    var interrupting: Set<String> = [] { didSet { busyChanged(oldValue, interrupting) } }
     /// Turns this device interrupted, by chat: when. The server adds nothing
     /// to the chat; it shows the mark until a message newer than that comes.
     var interrupted: [String: Date] = [:]
     /// Chats being muted or unmuted, until the server answers.
-    var muting: Set<String> = []
+    var muting: Set<String> = [] { didSet { busyChanged(oldValue, muting) } }
     /// Chats, or history entries without one by conversation key, being kept
     /// or no longer, until the server answers.
-    var keeping: Set<String> = []
+    var keeping: Set<String> = [] { didSet { busyChanged(oldValue, keeping) } }
     /// A reply a reference link opened, for its chat to scroll to and
     /// highlight once.
     var referenceTarget: ReferenceTarget?
@@ -601,7 +763,7 @@ final class AppModel {
     /// A voice call, while it is on.
     private(set) var voiceCall: VoiceCall?
     /// `features.voice_conversation`: voice mode starts a call.
-    private(set) var voiceConversation = false
+    private(set) var voiceConversation = false { didSet { if voiceConversation != oldValue { refreshMenus(feeds.keys) } } }
     /// `features.worker_outdated`: the worker still runs a binary an install
     /// replaced, so every screen asks for a restart.
     private(set) var workerOutdated = false
@@ -624,9 +786,9 @@ final class AppModel {
     /// Each pending fetch's try, so a reply lost to a reconnect fails it, never a later fetch of the same attachment.
     @ObservationIgnored private var fetchTries: [String: Int] = [:]
     /// Attachments a view gave up fetching: offered again after a pause, then on reconnect (or a new blob ID).
-    @ObservationIgnored private var unfetched: Set<String> = []
-    /// Each given-up attachment's pending offer after a pause, and how many it had since the last reconnect.
-    @ObservationIgnored private var fetchLater: [String: (timer: Task<Void, Never>?, offers: Int)] = [:]
+    @ObservationIgnored private let unfetched = KitFetches(firstMs: Int64(AppModel.fetchAgainPause * 1000))
+    /// Each given-up attachment's pause before it is offered again.
+    @ObservationIgnored private var fetchLater: [String: Task<Void, Never>] = [:]
     /// The first pause before a given-up attachment is offered again; the second is four times it.
     static var fetchAgainPause: Double = 30
     /// How often each given-up attachment was offered again: a view showing it fetches once more when this grows.
@@ -636,7 +798,13 @@ final class AppModel {
     @ObservationIgnored private var localUploads: [String: [OutgoingAttachment]] = [:]
     /// Pending `media` requests by blob, and the grants this device holds.
     @ObservationIgnored var mediaWaiters: [String: [CheckedContinuation<MediaGrant, Never>]] = [:]
-    @ObservationIgnored var mediaGrants: [String: MediaGrant] = [:]
+    @ObservationIgnored var mediaGrants = KitMediaGrants()
+    /// The blobs the kit's grants say are gone in the current scope, kept
+    /// here when they change so views look them up without the kit.
+    @ObservationIgnored var goneBlobs: Set<String> = []
+    @ObservationIgnored var goneEpoch = ""
+    /// The scope each media request in flight was asked in.
+    @ObservationIgnored var mediaScopes: [String: String] = [:]
     /// Whole copies of the videos played on this device.
     @ObservationIgnored var videoCache = VideoCache()
     /// Videos' subtitle tracks, and which one shows over each.
@@ -652,7 +820,7 @@ final class AppModel {
     /// Files being prepared to attach: a video converting, a file copying.
     var preparing = 0
     @ObservationIgnored var uploadTasks: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored var uploadWaiters: [String: (ask: Int, continuation: CheckedContinuation<WireUploadStatus?, Never>)] = [:]
+    @ObservationIgnored var uploadWaiters: [String: (ask: Int, continuation: CheckedContinuation<String?, Never>)] = [:]
     @ObservationIgnored var uploadAsks = 0
     /// Sends out, by client ID, each keeping the app running in the background
     /// until Vendetta answers it, so leaving the app right after sending a
@@ -818,15 +986,169 @@ final class AppModel {
         if let feed = feeds[key] { return feed }
         let feed = ChatFeed(topic: topic, state: state)
         feeds[key] = feed
+        refreshLooks([key])
         return feed
+    }
+
+    /// What each row was last drawn from, so only rows whose facts changed go to the kit.
+    @ObservationIgnored private var lookFacts: [String: RowLook.Facts] = [:]
+
+    /// Works out the rows of chats `ids` again, in one crossing for those whose facts changed:
+    /// their chat, the unread count the home list shows, their worker's reach, and the owner's
+    /// changes on their way.
+    private func refreshLooks(_ ids: some Sequence<String>) {
+        let chats = Array(ids)
+        var changed: [(ChatFeed, RowLook.Facts)] = []
+        var headers: [(ChatFeed, RowLook.Facts)] = []
+        for id in chats {
+            guard let feed = feeds[id], let topic = feed.topic else { continue }
+            var facts = RowLook.Facts(topic)
+            // One this device just resumed is starting, as the trees draw it.
+            facts.state = shownState(topic)
+            facts.away = unreachableWorker(topic) != nil
+            facts.unread = feed.homeUnread
+            facts.deleting = deletingAgents.contains(id)
+            facts.stopping = facts.stopping || stopping.contains(id)
+            facts.forceStopping = forceStopping.contains(id)
+            facts.restarting = restarting.contains(id)
+            facts.interrupting = interrupting.contains(id)
+            facts.renaming = renaming.contains(id)
+            facts.muting = muting.contains(id)
+            facts.keeping = keeping.contains(id)
+            // The chat's header: what is on its way alone.
+            var header = facts
+            header.header = true
+            header.starting = false
+            header.failed = nil
+            header.unread = 0
+            if headerFacts[id] != header {
+                headerFacts[id] = header
+                headers.append((feed, header))
+            }
+            guard lookFacts[id] != facts else { continue }
+            lookFacts[id] = facts
+            changed.append((feed, facts))
+        }
+        // One crossing for the rows and headers whose facts changed.
+        let looks = RowLook.looks(changed.map(\.1) + headers.map(\.1))
+        for ((feed, _), look) in zip(changed, looks) { feed.show(look) }
+        for ((feed, _), look) in zip(headers, looks.dropFirst(changed.count)) {
+            if case .busy(let label)? = look.mark { feed.showBusy(label) } else { feed.showBusy(nil) }
+        }
+        refreshMenus(chats)
+    }
+
+    /// What each chat's header mark was last worked out from.
+    @ObservationIgnored private var headerFacts: [String: RowLook.Facts] = [:]
+
+    /// What each row's menu was last worked out from, so only rows whose facts changed go to the kit.
+    @ObservationIgnored private var menuFacts: [String: RowMenu.Facts] = [:]
+
+    /// Works out the menus, swipes and Stop of chats `ids` and their managers
+    /// again, for those whose facts changed: the chat, its unread, its worker's
+    /// reach, its pin, voice, its managers' names, and the owner's changes on
+    /// their way.
+    func refreshMenus(_ ids: some Sequence<String>) {
+        var all = Set(ids)
+        for id in Array(all) { all.formUnion(feeds[id]?.topic?.managers ?? []) }
+        var changed: [(ChatFeed, RowMenu.Facts)] = []
+        for id in all {
+            guard let feed = feeds[id], let topic = feed.topic else { continue }
+            let facts = RowMenu.Facts(
+                topic: topic, unread: feed.homeUnread > 0, marked: hasUnread(chats: [id]),
+                away: unreachableWorker(topic) != nil, pinned: pins.pinned(agent: id), voice: listing.transcription,
+                voiceMode: voiceModeOn,
+                names: Dictionary(
+                    topic.managers.compactMap { manager in listing.topics[manager].map { (manager, $0.title) } },
+                    uniquingKeysWith: { first, _ in first }),
+                pending: (interrupting.contains(id) ? [.interrupt] : []) + (restarting.contains(id) ? [.restart] : []))
+            guard menuFacts[id] != facts else { continue }
+            menuFacts[id] = facts
+            changed.append((feed, facts))
+        }
+        guard !changed.isEmpty else { return }
+        // One crossing for every chat whose facts changed.
+        let menus = Dictionary(
+            chat.rowMenus(changed.map { $0.1.ask }).map { ($0.topic, $0) }, uniquingKeysWith: { first, _ in first })
+        for (feed, facts) in changed {
+            guard let id = feed.id, let kit = menus[id] else { continue }
+            feed.show(RowMenu(kit))
+            tickStop(id, since: facts.topic.stoppingMs)
+        }
+    }
+
+    /// Each stopping chat's ticker, by chat, with the Stop it ticks from.
+    @ObservationIgnored private var stopTicks: [String: (since: Int64, task: Task<Void, Never>)] = [:]
+
+    /// While a chat's agent is stopping, its row's Stop counts ("Stopping 0:07",
+    /// then Force stop): filled from the kit's shapes each time its label
+    /// changes, so no row asks the kit as it draws.
+    private func tickStop(_ id: String, since stoppingMs: Int64?) {
+        guard stopTicks[id]?.since != stoppingMs else { return }
+        stopTicks.removeValue(forKey: id)?.task.cancel()
+        guard let stoppingMs else { return }
+        let task = Task.detached(priority: .utility) { [weak self] in
+            while !Task.isCancelled {
+                let control = Spans.stop(stoppingMs)
+                let shown = StopShown(control)
+                await self?.showStop(shown, for: id)
+                guard let wait = control.redrawInMs else { return }
+                try? await Task.sleep(for: .milliseconds(max(wait, 20)))
+            }
+        }
+        stopTicks[id] = (stoppingMs, task)
+    }
+
+    private func showStop(_ shown: StopShown, for id: String) {
+        guard let feed = feeds[id], feed.topic?.stoppingMs != nil, feed.menu.stop != shown else { return }
+        var menu = feed.menu
+        menu.stop = shown
+        feed.show(menu)
+    }
+
+    /// An owner's change went out or was answered for some chats: their rows' marks.
+    private func busyChanged(_ before: Set<String>, _ after: Set<String>) {
+        if before != after { refreshLooks(before.symmetricDifference(after)) }
+    }
+
+    /// Each project's header counts, as the home list shows them, by name.
+    private(set) var summaries: [String: ProjectSummary] = [:]
+
+    /// Counts the projects again, from the home list's chats and history's ended conversations.
+    private func summarize() {
+        let tree = homeListing.tree(exited: true, starting: resumingTopics, once: true)
+        let next = Dictionary(
+            ProjectSummary.list(tree: tree, history: history, held: Array(homeListing.topics.keys)).map { ($0.name, $0) },
+            uniquingKeysWith: { first, _ in first })
+        if next != summaries { summaries = next }
+    }
+
+    /// Each project with declared agents, by name: its section with them placed among its chats.
+    private(set) var placed: [String: TreeSection] = [:]
+
+    /// Places the declared agents again, in every project that declares some.
+    private func placeDeclared() {
+        var next: [String: TreeSection] = [:]
+        for project in Set(projectFiles.files.filter { !$0.agents.isEmpty }.map(\.project)) {
+            let listed = listing.tree(starting: resumingTopics, project: project).sections.first { $0.title == project }
+            next[project] = projectFiles.placing(listed, project: project, history: history)
+        }
+        if next != placed { placed = next }
     }
 
     /// Changes the state in place, as `body` does through the engine, and
     /// brings up to date only the feeds and listing of what it reports changed.
+    /// `quiet`: the change may be none at all, as a reply's, which tells only
+    /// those reading the whole state, and only when the engine says it changed.
     @discardableResult
-    private func change(_ body: (inout ChatState) -> Changes) -> Changes {
+    private func change(quiet: Bool = false, _ body: (inout ChatState) -> Changes) -> Changes {
         var changes = Changes()
-        withMutation(keyPath: \.state) { changes = body(&chat) }
+        if quiet {
+            changes = body(&chat)
+            if !changes.isEmpty { withMutation(keyPath: \.state) {} }
+        } else {
+            withMutation(keyPath: \.state) { changes = body(&chat) }
+        }
         let settings = chat.personalHub != listing.personalHub || chat.transcription != listing.transcription
             || chat.admin != listing.admin
         // A working agent's tool calls change its chat every few seconds; the
@@ -858,9 +1180,13 @@ final class AppModel {
         for id in chat.topics.keys where feeds[id] == nil { feeds[id] = ChatFeed(topic: id, state: chat) }
         if feeds[ChatState.rootKey] == nil { feeds[ChatState.rootKey] = ChatFeed(topic: nil, state: chat) }
         let every = changes.queues || changes.dropped
+        var updated: [String] = []
         for (key, feed) in feeds where every || changes.chats.contains(key) || changes.topics.contains(key) || key == ChatState.rootKey {
             feed.update(chat, messages: changes.chats.contains(key), home: !homeCovered || isViewing(feed.id))
+            updated.append(key)
         }
+        // Every screen's rows, a pushed project's too: their unread is the home list's (`homeUnread`).
+        refreshLooks(updated)
         if !changes.topics.isEmpty || changes.groups || changes.list { covers = [:] }
         if changed {
             let next = stays ? listing : Listing(chat, list: heldList)
@@ -872,6 +1198,7 @@ final class AppModel {
             if many != onWorkers { onWorkers = many }
         }
         if synced != !chat.epoch.isEmpty { synced = !chat.epoch.isEmpty }
+        if chat.epoch != goneEpoch { refreshGone() }
         // A pushed list replaces the one shown; a read sets it directly.
         if changes.projectFiles { projectFiles = chat.projectFiles }
     }
@@ -900,6 +1227,10 @@ final class AppModel {
 
     func start() {
         paths?.start { [weak self] path in self?.pathChanged(path) }
+        // Rows fill spans of time and colours from the kit's tables as they draw: asked once, here.
+        Spans.warm()
+        ProjectColor.warm()
+        _ = AgentState.counted
         // Sends the agent accepted while the app was away settle from the saved state.
         if !markSends.isEmpty { settleAcceptedMarks() }
         if !VendettaApp.testing { liveActivities.begin { [weak self] in self?.sendLiveActivities() } }
@@ -1027,7 +1358,8 @@ final class AppModel {
         markDrafts = [:]
         markSends = [:]
         UserDefaults.standard.removeObject(forKey: Self.markSendsKey)
-        mediaGrants = [:]
+        mediaGrants.clear()
+        refreshGone()
         takeWorkers(.null)
         knownWorkerNames = [:]
         workerLinks = [:]
@@ -1093,7 +1425,12 @@ final class AppModel {
         _ = pairedWorker
         guard let topic, let worker = worker(of: topic) else { return nil }
         _ = workerLinks[worker.id]
-        guard endpoints?.workerUnreachable(worker: worker.id) == true else { return nil }
+        let unreachable = reach[worker.id] ?? {
+            let unreachable = endpoints?.workerUnreachable(worker: worker.id) == true
+            reach[worker.id] = unreachable
+            return unreachable
+        }()
+        guard unreachable else { return nil }
         return WireTopicWorker(id: worker.id, name: Self.displayName(worker, names: knownWorkerNames))
     }
 
@@ -1102,7 +1439,7 @@ final class AppModel {
     /// not `direct`, which follows a moment later, so the note never words the other cause.
     var unreachableDirect: Bool {
         _ = direct
-        return endpoints?.direct() != nil
+        return directId != nil
     }
 
     /// The note in a read-only chat's composer's place, naming its worker, worded for why
@@ -1187,7 +1524,7 @@ final class AppModel {
     /// The worker `topic` runs on: as its endpoint names it, else, direct to a worker,
     /// the other worker the coordinator named it by (never the direct one, whose own it is).
     func worker(of topic: Topic) -> WireTopicWorker? {
-        Self.worker(of: topic, direct: endpoints?.direct()?.id, fleet: fleetWorkers)
+        Self.worker(of: topic, direct: directId, fleet: fleetWorkers)
     }
 
     static func worker(of topic: Topic, direct: String?, fleet: [String: WireTopicWorker]) -> WireTopicWorker? {
@@ -1197,6 +1534,7 @@ final class AppModel {
     }
 
     private func endpointChanged(_ worker: KitWorker?, _ endpoints: KitEndpoints) {
+        forgetReach()
         UserDefaults.standard.set(endpoints.save(), forKey: Self.endpointsKey)
         guard direct != worker else { return }
         // Each endpoint gives a chat its own id: the chats as they were, until the
@@ -1206,19 +1544,19 @@ final class AppModel {
     }
 
     /// An endpoint switch waiting for the new endpoint's snapshot.
-    @ObservationIgnored private var carry = EndpointCarry()
+    @ObservationIgnored private let carry = EndpointCarry()
 
     /// Once the new endpoint's snapshot is in: each open chat shows its counterpart
     /// there, or the list when it has none, and each draft waits in its counterpart. A chat
     /// the new endpoint names by no `fleet_key` yet, as a coordinator just back does until its
     /// worker lists the chat again, stays open with its draft until it does (`carryNamed`).
     private func carryOver() {
-        guard let moves = carry.landed(on: EndpointCarry.topics(state.topics.values)) else { return }
+        guard let moves = carry.landed(on: EndpointCarry.topics(state.topics.values), drafts: drafts) else { return }
         apply(moves)
         guard carry.isWaiting else { return }
         carryWait?.cancel()
         carryWait = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: Self.carryWaitLimit)
+            try? await Task.sleep(nanoseconds: UInt64(EndpointCarry.waitLimit * 1_000_000_000))
             guard !Task.isCancelled, let self else { return }
             // Still named by none: gone from this endpoint, so the list shows instead.
             let gone = carry.giveUp().filter { self.state.topics[$0] == nil }
@@ -1227,20 +1565,17 @@ final class AppModel {
         }
     }
 
-    /// How long a chat waits for the new endpoint to name it after a switch.
-    static let carryWaitLimit: UInt64 = 60_000_000_000
-
     @ObservationIgnored private var carryWait: Task<Void, Never>?
 
     /// The new endpoint named chats that waited since its snapshot: they move to their counterparts.
     private func carryNamed() {
-        guard carry.isWaiting, let moves = carry.named(on: EndpointCarry.topics(state.topics.values)) else { return }
+        guard carry.isWaiting, let moves = carry.named(on: EndpointCarry.topics(state.topics.values), drafts: drafts) else { return }
         apply(moves)
         if !carry.isWaiting { carryWait?.cancel() }
     }
 
     private func apply(_ moves: EndpointCarry.Moves) {
-        let carried = moves.drafts(drafts)
+        let carried = moves.drafts
         if carried != drafts {
             drafts = carried
             UserDefaults.standard.set(drafts, forKey: Self.draftsKey)
@@ -1306,11 +1641,13 @@ final class AppModel {
             if let pushToken { send(["type": "push_token", "token": .string(pushToken.token), "sandbox": .bool(pushToken.sandbox), "bundle": .string(Bundle.main.bundleIdentifier ?? "")]) }
             sendLiveActivities()
         case .refused(let code, let message):
-            if code == "pairing", hasCredentials, let saved = keychain.load() {
+            let saved = hasCredentials ? keychain.load() : nil
+            let refusal = linkRefusal(code: code, saved: saved?.server.absoluteString, tried: server?.absoluteString ?? "")
+            if refusal == .savedToken, let saved {
                 // A refused code leaves this device's pairing as it was.
                 toast = Toast(text: message, isError: true)
                 connect(url: saved.server, credentials: .token(saved.token))
-            } else if code == "pairing" || !hasCredentials {
+            } else if refusal != .say {
                 pairingError = message
                 session = nil
             } else if toast?.isError != true {
@@ -1337,14 +1674,32 @@ final class AppModel {
         // Applied in place; only what the engine says changed redraws, so a
         // frame that changes nothing, such as a pong, redraws no view.
         let (epoch, seq) = (chat.epoch, chat.seq)
+        // A snapshot, a resumed connection's welcome, and a harnesses event each
+        // list the harnesses, whose efforts and live changes the launch choices
+        // take, and whose names the frame's secret cards say: known before it applies.
+        var reworded = false
+        if let latest = events.last(where: { ["snapshot", "welcome", "harnesses"].contains($0["type"].string ?? "") }) {
+            let listed = VendettaKit.harnesses(latest["harnesses"])
+            if listed != harnesses {
+                harnesses = listed
+                KnownHarnesses.current = listed
+                launchOptions = launchOptions?.with(harnesses: harnesses)
+                reworded = true
+                warmRows()
+            }
+            logos.list(harnesses)
+        }
         var effects: [Effect] = []
-        let changes = change { state in
+        // Replies to requests pass through the engine, all but older messages unchanged:
+        // a read the app keeps apart, such as project files, redraws no view of the state.
+        let replies = events.allSatisfy { $0["type"].string?.hasSuffix("_result") == true }
+        let changes = change(quiet: replies) { state in
             let applied = state.applying(frame, text: text)
             effects = applied.effects
             return applied.changes
         }
-        // A restarted Vendetta forgot every media URL it granted.
-        if !epoch.isEmpty, chat.epoch != epoch { mediaGrants = [:] }
+        // Cards already held, read back or from before, name the new harnesses too.
+        if reworded { change { $0.rewordSecrets() } }
         applySuppression(events)
         if events.contains(where: { $0["type"] == "snapshot" }) {
             carryOver()
@@ -1362,7 +1717,7 @@ final class AppModel {
         // Read here or anywhere, or answered: those notifications are done.
         let clears = events.compactMap { event -> DeliveredNotices.Clear? in
             switch event["type"].string {
-            case "read": DeliveredNotices.Clear(topic: event["topic"].string, upto: event["upto"].string.flatMap(UInt64.init))
+            case "read": DeliveredNotices.Clear(topic: event["topic"].string, upto: event["upto"].string)
             case "buttons_cleared": DeliveredNotices.Clear(topic: event["topic"].string, message: event["id"].string)
             default: nil
             }
@@ -1370,17 +1725,6 @@ final class AppModel {
         if !clears.isEmpty, !VendettaApp.testing { DeliveredNotices.remove(clears) }
         if let registered = events.last(where: { $0["type"] == "live_registered" }) {
             liveRegistration = (registered["start"].bool == true, registered["status"].bool != false)
-        }
-        // A snapshot, a resumed connection's welcome, and a harnesses event each
-        // list the harnesses, whose efforts and live changes the launch choices take.
-        if let latest = events.last(where: { ["snapshot", "welcome", "harnesses"].contains($0["type"].string ?? "") }) {
-            let listed = VendettaKit.harnesses(latest["harnesses"])
-            if listed != harnesses {
-                harnesses = listed
-                KnownHarnesses.current = listed
-                launchOptions = launchOptions?.with(harnesses: harnesses)
-            }
-            logos.list(harnesses)
         }
         if let latest = events.last(where: { ["snapshot", "welcome", "workers"].contains($0["type"].string ?? "") }) {
             // An empty list keeps the links and names known, as the session's endpoints do.
@@ -1410,7 +1754,7 @@ final class AppModel {
         }
         if opening != nil && !changes.topics.isEmpty { openCreated() }
         // What failed while a worker restarted or the relay moved stays failed until a reconnect (or a new blob ID).
-        if !unfetched.isEmpty, events.contains(where: { $0["type"] == "welcome" }) {
+        if events.contains(where: { $0["type"] == "welcome" }) {
             offerFetchesAgain()
         }
         if !markSends.isEmpty, !changes.isEmpty { settleAcceptedMarks() }
@@ -1486,8 +1830,8 @@ final class AppModel {
                 }
             case .blob(let id, let mime, let data, _):
                 let url = blobs.store(id: id, data: data, mime: mime)
-                unfetched.remove(id)
-                forgetFetchLater(id)
+                unfetched.fetched(id: id)
+                fetchLater.removeValue(forKey: id)?.cancel()
                 blobWaiters.removeValue(forKey: id)?.forEach { $0.resume(returning: url) }
             case .tasks(let list):
                 tasks = list
@@ -1554,7 +1898,7 @@ final class AppModel {
         takeLost(events)
         // Voice mode reads the chat as this frame left it.
         voiceMode?.update()
-        command?.update()
+        command?.update(topics: !changes.topics.isEmpty || changes.list || changes.dropped)
         guard !changes.isEmpty || chat.seq != seq else { return }
         updateBadge()
         scheduleSave()
@@ -1667,13 +2011,7 @@ final class AppModel {
         }
     }
 
-    static let droppedReply = "The connection dropped before Vendetta replied."
-
-    /// Requests sent once more after a dropped link, under the same ID:
-    /// Vendetta runs each at most once.
-    static func resentOnReconnect(_ frame: [String: JSON]) -> Bool {
-        frame["type"] == "agents" && ["stop", "interrupt"].contains(frame["action"]?.string ?? "")
-    }
+    static let droppedReply = words.dropped
 
     // MARK: Sending
 
@@ -2429,6 +2767,7 @@ final class AppModel {
             if away > 5, let session {
                 // The coordinator was not tried while away: that is no silence to fall back on.
                 endpoints?.resumed(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+                forgetReach()
                 Task { await session.reconnect() }
             } else {
                 reconnectNow()
@@ -2464,11 +2803,8 @@ final class AppModel {
         send(.object(frame))
     }
 
-    /// Unread across the chats that notify, as `ChatState.totalUnread`
-    /// counts them, from each chat's feed rather than its messages.
-    var unreadCount: Int {
-        UnreadTotal.of(state.topics.values.map { (feed($0.id).unread, $0.muted) })
-    }
+    /// Unread across the chats that notify, as the engine counts them.
+    var unreadCount: Int { state.totalUnread }
 
     private func updateBadge() {
         let count = unreadCount
@@ -2503,7 +2839,8 @@ final class AppModel {
         }
     }
 
-    static let fetchTimeout: UInt64 = 20_000_000_000
+    static let words = requestWords()
+    static let fetchTimeout = UInt64(words.fetchTimeoutMs) * 1_000_000
     static let fetchPrefix = "fetch:"
 
     private func failFetch(_ id: String) {
@@ -2514,33 +2851,22 @@ final class AppModel {
     /// failure on a connection that stays up passes; past those, it stays failed until a reconnect
     /// (or a new blob ID).
     func gaveUpFetch(_ id: String) {
-        unfetched.insert(id)
-        var later = fetchLater[id] ?? (timer: nil, offers: 0)
-        let pauses = [Self.fetchAgainPause, Self.fetchAgainPause * 4]
-        guard later.timer == nil, later.offers < pauses.count else { return }
-        let pause = pauses[later.offers]
-        later.offers += 1
-        later.timer = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
+        guard let pause = unfetched.gaveUp(id: id) else { return }
+        fetchLater[id] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(pause) * 1_000_000)
             guard !Task.isCancelled, let self else { return }
-            self.fetchLater[id]?.timer = nil
-            guard self.unfetched.remove(id) != nil else { return }
+            self.fetchLater[id] = nil
+            guard self.unfetched.pauseEnded(id: id) else { return }
             self.fetchRounds[id, default: 0] += 1
         }
-        fetchLater[id] = later
-    }
-
-    private func forgetFetchLater(_ id: String) {
-        fetchLater.removeValue(forKey: id)?.timer?.cancel()
     }
 
     /// Offers again each attachment given up on before a reconnect, whose pauses start over.
     private func offerFetchesAgain() {
-        for id in unfetched {
-            forgetFetchLater(id)
+        for id in unfetched.welcome() {
+            fetchLater.removeValue(forKey: id)?.cancel()
             fetchRounds[id, default: 0] += 1
         }
-        unfetched.removeAll()
     }
 
     // MARK: Alerts
@@ -2571,7 +2897,7 @@ final class AppModel {
     ) -> UNNotificationPresentationOptions {
         let target = PushTarget(topic: topic, fleetKey: fleetKey)
         // Its chat as listed here, when it is.
-        let topic: String? = if case .open(let id) = target.resolve(state.topics.values) { id } else { topic }
+        let topic: String? = if case .open(let id) = target.resolve(in: state) { id } else { topic }
         if isViewing(topic) { return [] }
         if alert && isOnline { return [] }
         if !alert, let topic, state.topics[topic]?.muted == true { return [] }
@@ -2711,35 +3037,37 @@ final class AppModel {
     /// read the server refused as busy, having run nothing, is asked again
     /// under the same ID after a pause; nothing else is ever resent.
     func request(_ fields: [String: JSON], id: String = UUID().uuidString, timeout: Double = AppModel.requestTimeout) async -> RequestOutcome {
-        var outcome = await requestOnce(fields, id: id, timeout: timeout)
-        guard RequestRetry.isRead(fields) else {
+        let kind = requestKind(kind: fields["type"]?.string ?? "", action: fields["action"]?.string ?? "")
+        var outcome = await requestOnce(fields, id: id, timeout: timeout, resent: kind.resent)
+        guard kind.read else {
             busyRefused.remove(id)
             return outcome
         }
-        for pause in RequestRetry.busyPauses {
-            guard case .failed = outcome, busyRefused.remove(id) != nil else { break }
+        var tries: UInt32 = 0
+        while case .failed = outcome, let pause = requestBusyPause(tries: tries), busyRefused.remove(id) != nil {
+            tries += 1
             refusals.removeValue(forKey: id)
-            try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
-            outcome = await requestOnce(fields, id: id, timeout: timeout)
+            try? await Task.sleep(nanoseconds: UInt64(pause) * 1_000_000)
+            outcome = await requestOnce(fields, id: id, timeout: timeout, resent: kind.resent)
         }
         busyRefused.remove(id)
         return outcome
     }
 
-    private func requestOnce(_ fields: [String: JSON], id: String, timeout: Double) async -> RequestOutcome {
+    private func requestOnce(_ fields: [String: JSON], id: String, timeout: Double, resent: Bool) async -> RequestOutcome {
         var frame = fields
         frame["request"] = .string(id)
         return await withCheckedContinuation { continuation in
             requests[id] = continuation
-            if Self.resentOnReconnect(frame) { unansweredRequests[id] = Unanswered(frame: .object(frame), order: 0) }
+            if resent { unansweredRequests[id] = Unanswered(frame: .object(frame), order: 0) }
             let sent = send(.object(frame))
             Task { [weak self] in
                 guard await sent.value else {
-                    self?.settle(id, .failed("Offline. Nothing was sent."))
+                    self?.settle(id, .failed(Self.words.offline))
                     return
                 }
                 try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                self?.settle(id, .uncertain("Vendetta did not reply in time."))
+                self?.settle(id, .uncertain(Self.words.timedOut))
             }
         }
     }
@@ -2844,7 +3172,7 @@ final class AppModel {
     func openPush(_ target: PushTarget) {
         pendingPush?.expiry.cancel()
         pendingPush = nil
-        if case .open(let topic) = target.resolve(state.topics.values) {
+        if case .open(let topic) = target.resolve(in: state) {
             show(.topic(topic))
             return
         }
@@ -2868,7 +3196,7 @@ final class AppModel {
 
     /// A waiting push's chat is listed now.
     private func openPendingPush() {
-        guard let pending = pendingPush, case .open(let topic) = pending.target.resolve(state.topics.values) else { return }
+        guard let pending = pendingPush, case .open(let topic) = pending.target.resolve(in: state) else { return }
         pending.expiry.cancel()
         pendingPush = nil
         if current == pending.from { show(.topic(topic)) }
@@ -2919,4 +3247,69 @@ final class SystemPathSource: PathSource {
 struct ShownWorker: Equatable {
     var name: String
     var icon: String?
+}
+
+/// A chat row's menu, swipe actions and Stop as the kit lists them, worked out
+/// with the chat's model when what they read changes: the row draws these
+/// values and asks the kit for nothing.
+struct RowMenu: Equatable {
+    /// What the kit decides them from.
+    struct Facts: Equatable {
+        var topic: Topic
+        /// The home list counts it unread: the Read swipe.
+        var unread: Bool
+        /// Mark as Read has something to mark, its team's chats included.
+        var marked: Bool
+        var away: Bool
+        var pinned: Bool
+        var voice: Bool
+        var voiceMode: Bool
+        /// Its managers' titles, by ID.
+        var names: [String: String]
+        var pending: [ChatAction]
+
+        var ask: KitRowMenuAsk {
+            KitRowMenuAsk(
+                topic: topic.id, unread: unread, marked: marked, away: away, pinned: pinned, voice: voice, voiceMode: voiceMode,
+                names: names, pending: pending.map(\.rawValue))
+        }
+    }
+
+    /// Leading, then trailing.
+    var swipes: [[ChatMenuItem]] = [[], []]
+    /// The row's menu in sections, by the manager it is drawn beneath; nil where none.
+    var sections: [String?: [[ChatMenuItem]]] = [:]
+    /// Stop's label and whether it acts, while the agent is stopping; nil reads as Stop.
+    var stop: StopShown?
+
+    init() {}
+
+    /// The kit's row menu, as the row draws it.
+    init(_ kit: KitRowMenu) {
+        let swipes = ChatMenuItem.sections(kit.swipes)
+        self.swipes = swipes.count == 2 ? swipes : [[], []]
+        for menu in kit.menus { sections[menu.under] = ChatMenuItem.sections(menu.sections) }
+        stop = kit.stop.map(StopShown.init)
+    }
+
+    /// The menu of the row drawn beneath `under`.
+    func sections(under: String?) -> [[ChatMenuItem]] { sections[under] ?? sections[nil] ?? [] }
+}
+
+/// The kit's Stop control, as a row draws it.
+struct StopShown: Equatable {
+    /// `stop`, `stopping`, or `force_stop`.
+    var phase: String
+    var label: String
+    var acts: Bool
+    var destructive: Bool
+    var symbol: String
+
+    init(_ control: KitStopControl) {
+        phase = control.phase
+        label = control.label
+        acts = control.action != nil
+        destructive = control.destructive
+        symbol = StopControlSymbol.of(control)
+    }
 }

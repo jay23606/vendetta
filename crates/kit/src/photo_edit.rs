@@ -41,6 +41,31 @@ pub const COLORS: [&str; 6] = [
     "#FF3B30", "#FFCC00", "#34C759", "#0A84FF", "#FFFFFF", "#000000",
 ];
 
+/// What each colour is called, as the editors' buttons read.
+const COLOR_NAMES: [&str; 6] = ["Red", "Yellow", "Green", "Blue", "White", "Black"];
+
+/// A colour's name, or its hex when it has none.
+pub fn color_name(hex: &str) -> String {
+    COLORS
+        .iter()
+        .position(|c| *c == hex)
+        .map_or_else(|| hex.to_owned(), |at| COLOR_NAMES[at].to_owned())
+}
+
+/// A line width's name: the thinnest offered, the thickest, or between.
+pub fn width_name(width: f64) -> &'static str {
+    if width == WIDTHS[0] {
+        "Thin"
+    } else if width == WIDTHS[WIDTHS.len() - 1] {
+        "Thick"
+    } else {
+        "Medium"
+    }
+}
+
+/// How many edits Undo goes back through.
+pub const UNDO_LIMIT: usize = 30;
+
 /// Line widths the editors offer, as a share of the shorter side.
 pub const WIDTHS: [f64; 3] = [0.006, 0.012, 0.024];
 
@@ -224,5 +249,14 @@ mod tests {
         );
         assert_eq!(from_json(&json)[0], text);
         assert!(from_json("nope").is_empty());
+    }
+
+    #[test]
+    fn colours_read_by_name() {
+        assert_eq!(color_name("#FF3B30"), "Red");
+        assert_eq!(color_name("#000000"), "Black");
+        assert_eq!(color_name("#123456"), "#123456");
+        let names: Vec<&str> = WIDTHS.iter().map(|w| width_name(*w)).collect();
+        assert_eq!(names, ["Thin", "Medium", "Thick"]);
     }
 }

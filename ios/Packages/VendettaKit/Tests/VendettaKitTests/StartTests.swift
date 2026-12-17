@@ -75,16 +75,14 @@ final class StartTests: XCTestCase {
     }
 
     func testAStartingChatIsNeitherStoppedInterruptedNorSentAVoiceNoteButCanBeDeleted() {
-        let start = WireStart(phase: .launching, reason: nil, since_ms: 0, retry: nil, manager: nil)
-        let starting = Topic(id: "t", title: "Claude", state: .starting, start: start)
+        let starting = engineTopic("t", "Claude", "starting", ["start": ["phase": "launching", "since_ms": 0]])
         XCTAssertEqual(
             ChatAction.menu(for: starting, interrupt: true),
-            [[.pin, .mute, .keep, .ephemeral, .terminal, .rename, .picture, .managers, .delete]])
-        let failed = Topic(
-            id: "t", title: "Claude", state: .exited,
-            start: WireStart(phase: .failed, reason: "It exited.", since_ms: 0, retry: true, manager: nil))
+            [[.pin, .mute, .keep, .ephemeral, .usage, .terminal, .rename, .picture, .managers, .delete]])
+        let failed = engineTopic(
+            "t", "Claude", "exited", ["start": ["phase": "failed", "reason": "It exited.", "since_ms": 0, "retry": true]])
         XCTAssertEqual(
             ChatAction.menu(for: failed, interrupt: false, open: true),
-            [[.open], [.pin, .mute, .keep, .ephemeral, .terminal, .rename, .picture, .managers, .retry, .delete]])
+            [[.open], [.pin, .mute, .keep, .ephemeral, .usage, .terminal, .rename, .picture, .managers, .retry, .delete]])
     }
 }

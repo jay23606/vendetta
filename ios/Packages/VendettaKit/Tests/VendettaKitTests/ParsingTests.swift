@@ -78,7 +78,6 @@ final class ParsingTests: XCTestCase {
         XCTAssertEqual(turn.shown.map(\.text), ["First look", "Then a fix\n\nwith detail"])
         XCTAssertEqual(turn.shown[0].format, .markdown)
         XCTAssertEqual(turn.status?.id, "9")
-        XCTAssertEqual(progress.preview, "Then a fix")
         var plain = progress
         plain.responses = nil
         plain.text = "No responses"
@@ -148,13 +147,5 @@ final class ParsingTests: XCTestCase {
             "wss://other.ts.net/v1")
         XCTAssertNil(PairingLink.entered(code: "abcde-fghjk-lmnpq-rstuv", server: "", last: nil))
         XCTAssertNil(PairingLink.entered(code: "short", server: "", last: last))
-    }
-
-    func testBackoffGrowsCapsAndResets() {
-        var backoff = Backoff()
-        let delays = (0..<9).map { _ in backoff.next(jitter: 1) }
-        XCTAssertEqual(delays, [0.5, 1, 2, 4, 8, 15, 30, 30, 30])
-        backoff.reset()
-        XCTAssertEqual(backoff.next(jitter: 1), 0.5)
     }
 }

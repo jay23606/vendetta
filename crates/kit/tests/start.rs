@@ -6,7 +6,7 @@ mod common;
 use serde_json::{Value, json};
 use vendetta_app_wire as wire;
 use vendetta_kit::chat::Chat;
-use vendetta_kit::start::start_view;
+use vendetta_kit::start::{start_view, start_views};
 
 fn fixture() -> Value {
     common::kit("fast_create")
@@ -53,8 +53,15 @@ fn scenarios_leave_the_chat_they_name() {
 fn views_word_each_start() {
     for case in fixture()["views"].as_array().unwrap() {
         let start: wire::Start = serde_json::from_value(case["start"].clone()).unwrap();
-        let view = start_view(&start, case["now_ms"].as_i64().unwrap());
+        let now = case["now_ms"].as_i64().unwrap();
+        let view = start_view(&start, now);
         assert_eq!(json!(view), case["view"]);
+        // The view kept for that time, as an app picks it as its clock ticks.
+        let kept = start_views(&start)
+            .into_iter()
+            .rfind(|timed| timed.from_ms <= now)
+            .map(|timed| timed.view);
+        assert_eq!(json!(kept), case["view"]);
     }
 }
 

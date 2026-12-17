@@ -16,6 +16,7 @@ export const connectElevenLabs: Connector = async (url, events) => {
     onModeChange: ({ mode }) => events.speaking(mode === "speaking"),
     onInterruption: () => events.interrupted(),
     onMessage: ({ source, message }) => events.transcript(source === "user" ? "owner" : "voice", message),
+    onVadScore: ({ vadScore }) => events.vad(vadScore),
     onDisconnect: () => events.closed(),
   });
   const socket: Socket = {

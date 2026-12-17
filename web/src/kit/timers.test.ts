@@ -29,8 +29,7 @@ describe("timers", () => {
     expect(parseTimer({ id: "a1", ends_ms: 1000, state: "paused" })).toBeUndefined();
     expect(parseTimer({ ends_ms: 1000, state: "done" })).toBeUndefined();
     expect(parseTimer(null)).toBeUndefined();
-    expect(fromWire(timer("running", 5000)).timer).toEqual({ id: "alert-7", endsMs: 5000, state: "running" });
-    expect(fromWire({ ...timer("running", 5000), from: "owner" }).timer).toBeUndefined();
+    expect(fromWire(timer("running", 5000))!.timer).toEqual({ id: "alert-7", endsMs: 5000, state: "running" });
   });
 
   it("counts down in m:ss, h:mm:ss from an hour, rounding up to the end", () => {
@@ -72,12 +71,12 @@ describe("timers", () => {
   it("measures a timer's minute from when it was due, and never rings from a snapshot", () => {
     const now = Date.now();
     // Set long ago, due just now: it sounds.
-    const fresh = fromWire(timer("done", now - 5_000, { alert: "bell", ts: now - 3_600_000 }));
+    const fresh = fromWire(timer("done", now - 5_000, { alert: "bell", ts: now - 3_600_000 }))!;
     expect(soundFor(fresh, now)).toBe("bell");
     // Due two minutes ago, as after the phone slept: it does not.
     expect(soundFor({ ...fresh, timer: { ...fresh.timer!, endsMs: now - 120_000 } }, now)).toBeUndefined();
     const [, effects] = chat.apply(chat.emptyState(), { type: "snapshot", epoch: "e", seq: 1, device: "d", features, groups: [], topics: [topic], messages: [timer("done", now, { alert: "bell" })], root_read: "0", queues: [] });
-    expect(effects).toEqual([{ type: "resynced" }]);
+    expect(effects).toEqual([{ type: "connected" }, { type: "resynced" }]);
   });
 
   it("answers a cancel with whether it took", () => {

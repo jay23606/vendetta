@@ -9,23 +9,23 @@ import UIKit
 
 extension AppModel {
     static let mediaPrefix = "media:"
-    /// A grant is asked for again this long before it expires.
-    static let mediaMargin: TimeInterval = 300
 
     /// A URL to stream a video from: the one this device holds while it has
     /// five minutes left, else a new one. `fresh` asks again regardless, as
-    /// after a refused request.
+    /// after a refused request. Which grants are kept is the kit's.
     func media(_ blob: String, fresh: Bool = false) async -> MediaGrant {
-        switch mediaGrants[blob] {
-        case .gone(let message)?: return .gone(message)
-        case .url(_, let expires)? where !fresh && expires.timeIntervalSinceNow > Self.mediaMargin: return mediaGrants[blob]!
-        default: break
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let need = mediaGrants.need(endpoint: server?.absoluteString ?? "", epoch: state.epoch, blob: blob, renew: fresh, nowMs: now)
+        guard case .ask(let scope) = need else {
+            if case .have(let grant) = need { return MediaGrant(grant) }
+            return .refused("Offline")
         }
         guard isOnline else { return .refused("Offline") }
         return await withCheckedContinuation { continuation in
             let first = mediaWaiters[blob] == nil
             mediaWaiters[blob, default: []].append(continuation)
             guard first else { return }
+            mediaScopes[blob] = scope
             let task = send(["type": "media", "request": .string(Self.mediaPrefix + blob), "blob": .string(blob)])
             Task { [weak self] in
                 if await task.value == false {
@@ -42,11 +42,19 @@ extension AppModel {
         guard request.hasPrefix(Self.mediaPrefix) else { return }
         let blob = String(request.dropFirst(Self.mediaPrefix.count))
         guard let waiters = mediaWaiters.removeValue(forKey: blob) else { return }
-        switch grant {
-        case .url, .gone: mediaGrants[blob] = grant
-        case .refused: mediaGrants[blob] = nil
-        }
+        mediaGrants.settle(scope: mediaScopes.removeValue(forKey: blob) ?? "", blob: blob, grant: grant.kit)
+        refreshGone()
         waiters.forEach { $0.resume(returning: grant) }
+    }
+
+    /// Whether Vendetta said a blob's copy was removed: it never comes back.
+    func mediaGone(_ blob: String) -> Bool { goneBlobs.contains(blob) }
+
+    /// Reads which blobs are gone from the kit, for the current server and lifetime.
+    func refreshGone() {
+        goneEpoch = state.epoch
+        let now = Set(mediaGrants.gone(endpoint: server?.absoluteString ?? "", epoch: goneEpoch))
+        if now != goneBlobs { goneBlobs = now }
     }
 
     func failMedia() {
@@ -67,7 +75,7 @@ extension AppModel {
 
     /// Forgets a grant the server no longer honors (a 404), so the next ask is fresh.
     func dropGrant(_ blob: String) {
-        if case .url? = mediaGrants[blob] { mediaGrants[blob] = nil }
+        mediaGrants.dropUrl(blob: blob)
     }
 
     // MARK: Mark drafts
@@ -425,7 +433,8 @@ final class VideoPlayback {
 
     private func scheduleRefresh(_ expires: Date) {
         refresh?.cancel()
-        let wait = max(1, expires.timeIntervalSinceNow - AppModel.mediaMargin)
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let wait = Double(mediaRefreshDelay(expiresMs: Int64(expires.timeIntervalSince1970 * 1000), nowMs: now)) / 1000
         refresh = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             guard !Task.isCancelled, let self else { return }
@@ -601,6 +610,8 @@ final class EditorPlayer {
 @Observable
 final class SubtitleStore {
     private(set) var cues: [String: [Cue]] = [:]
+    /// What each loaded track shows over its video, by track.
+    private(set) var captions: [String: [CaptionSpan]] = [:]
     private(set) var choices: [String: String]
     @ObservationIgnored private var loading: [String: Task<[Cue]?, Never>] = [:]
     @ObservationIgnored let directory: URL
@@ -660,12 +671,16 @@ final class SubtitleStore {
         loading[track.id] = task
         let result = await task.value
         loading[track.id] = nil
-        if let result { cues[track.id] = result }
+        if let result {
+            captions[track.id] = WebVTT.captions(result)
+            cues[track.id] = result
+        }
         return result
     }
 
     func clear() {
         cues = [:]
+        captions = [:]
         choices = [:]
         defaults.removeObject(forKey: Self.choicesKey)
         try? FileManager.default.removeItem(at: directory)

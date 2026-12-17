@@ -349,11 +349,19 @@ describe("desktop", () => {
     await waitFor(() => expect(card("Checkout copy")).toBeNull());
     await user.click(mutedToggle().getByRole("radio", { name: "Show muted" }));
     await waitFor(() => expect(card("Checkout copy")).not.toBeNull());
-    await user.click(within(await openMenu("Checkout copy")).getByRole("menuitem", { name: "Unmute" }));
+    // Unmute is disabled until the server answers the Mute, as for the owner.
+    const menu = await openMenu("Checkout copy");
+    const unmute = await waitFor(() => {
+      const item = within(menu).getByRole("menuitem", { name: "Unmute" });
+      expect(item).not.toHaveAttribute("aria-disabled", "true");
+      expect(item).not.toBeDisabled();
+      return item;
+    });
+    await user.click(unmute);
     await waitFor(() => expect(cardEl("Checkout copy").querySelector('[aria-label="Muted"]')).toBeNull());
 
     // Rename dialog opens from card menu.
-    await user.click(within(await openMenu("Checkout copy")).getByRole("menuitem", { name: "Rename" }));
+    await user.click(within(await openMenu("Checkout copy")).getByRole("menuitem", { name: "Rename…" }));
     await screen.findByRole("dialog", { name: "Rename agent" });
     await user.keyboard("{Escape}");
 

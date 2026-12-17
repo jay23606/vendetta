@@ -1,0 +1,488 @@
+{
+ "pins": [
+  {
+   "name": "an agent pins at the end",
+   "from": {
+    "agents": [
+     "t1"
+    ],
+    "projects": []
+   },
+   "change": {
+    "agent": "t2",
+    "pinned": true
+   },
+   "to": {
+    "agents": [
+     "t1",
+     "t2"
+    ],
+    "projects": []
+   }
+  },
+  {
+   "name": "a pinned agent pinned again stays where it is, as the server keeps it",
+   "from": {
+    "agents": [
+     "t1",
+     "t2"
+    ],
+    "projects": []
+   },
+   "change": {
+    "agent": "t1",
+    "pinned": true
+   },
+   "to": {
+    "agents": [
+     "t1",
+     "t2"
+    ],
+    "projects": []
+   }
+  },
+  {
+   "name": "unpinning drops it",
+   "from": {
+    "agents": [
+     "t1",
+     "t2"
+    ],
+    "projects": []
+   },
+   "change": {
+    "agent": "t1",
+    "pinned": false
+   },
+   "to": {
+    "agents": [
+     "t2"
+    ],
+    "projects": []
+   }
+  },
+  {
+   "name": "unpinning one not pinned changes nothing",
+   "from": {
+    "agents": [],
+    "projects": []
+   },
+   "change": {
+    "agent": "t9",
+    "pinned": false
+   },
+   "to": {
+    "agents": [],
+    "projects": []
+   }
+  },
+  {
+   "name": "a project before another",
+   "from": {
+    "agents": [],
+    "projects": [
+     "a",
+     "b"
+    ]
+   },
+   "change": {
+    "project": "c",
+    "pinned": true,
+    "before": "a"
+   },
+   "to": {
+    "agents": [],
+    "projects": [
+     "c",
+     "a",
+     "b"
+    ]
+   }
+  },
+  {
+   "name": "a project at the end",
+   "from": {
+    "agents": [],
+    "projects": [
+     "a",
+     "b"
+    ]
+   },
+   "change": {
+    "project": "c",
+    "pinned": true
+   },
+   "to": {
+    "agents": [],
+    "projects": [
+     "a",
+     "b",
+     "c"
+    ]
+   }
+  },
+  {
+   "name": "a pinned project named again without before stays",
+   "from": {
+    "agents": [],
+    "projects": [
+     "a",
+     "b"
+    ]
+   },
+   "change": {
+    "project": "a",
+    "pinned": true
+   },
+   "to": {
+    "agents": [],
+    "projects": [
+     "a",
+     "b"
+    ]
+   }
+  },
+  {
+   "name": "its own name moves it to the end",
+   "from": {
+    "agents": [],
+    "projects": [
+     "a",
+     "b"
+    ]
+   },
+   "change": {
+    "project": "a",
+    "pinned": true,
+    "before": "a"
+   },
+   "to": {
+    "agents": [],
+    "projects": [
+     "b",
+     "a"
+    ]
+   }
+  },
+  {
+   "name": "before another moves it there",
+   "from": {
+    "agents": [],
+    "projects": [
+     "a",
+     "b"
+    ]
+   },
+   "change": {
+    "project": "b",
+    "pinned": true,
+    "before": "a"
+   },
+   "to": {
+    "agents": [],
+    "projects": [
+     "b",
+     "a"
+    ]
+   }
+  },
+  {
+   "name": "a before not pinned is the end",
+   "from": {
+    "agents": [],
+    "projects": [
+     "a",
+     "b"
+    ]
+   },
+   "change": {
+    "project": "a",
+    "pinned": true,
+    "before": "zz"
+   },
+   "to": {
+    "agents": [],
+    "projects": [
+     "b",
+     "a"
+    ]
+   }
+  },
+  {
+   "name": "unpinning a project",
+   "from": {
+    "agents": [],
+    "projects": [
+     "a",
+     "b"
+    ]
+   },
+   "change": {
+    "project": "a",
+    "pinned": false
+   },
+   "to": {
+    "agents": [],
+    "projects": [
+     "b"
+    ]
+   }
+  }
+ ],
+ "moved": [
+  {
+   "name": "pinned, it follows its level's pinned rows",
+   "list": {
+    "sections": [
+     {
+      "id": "g1",
+      "title": "vendetta",
+      "rows": [
+       {
+        "topic": "busy",
+        "depth": 0,
+        "band": "pinned"
+       },
+       {
+        "topic": "lead",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "fresh",
+        "depth": 1,
+        "band": "live"
+       },
+       {
+        "topic": "ended",
+        "depth": 0,
+        "band": "exited"
+       }
+      ]
+     }
+    ]
+   },
+   "topic": "ended",
+   "pinned": true,
+   "band": "exited",
+   "shown": {
+    "sections": [
+     {
+      "id": "g1",
+      "title": "vendetta",
+      "rows": [
+       {
+        "topic": "busy",
+        "depth": 0,
+        "band": "pinned"
+       },
+       {
+        "topic": "ended",
+        "depth": 0,
+        "band": "pinned"
+       },
+       {
+        "topic": "lead",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "fresh",
+        "depth": 1,
+        "band": "live"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "unpinned, it leads the rest, read as its band",
+   "list": {
+    "sections": [
+     {
+      "id": "g1",
+      "title": "vendetta",
+      "rows": [
+       {
+        "topic": "busy",
+        "depth": 0,
+        "band": "pinned"
+       },
+       {
+        "topic": "lead",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "fresh",
+        "depth": 1,
+        "band": "live"
+       },
+       {
+        "topic": "ended",
+        "depth": 0,
+        "band": "exited"
+       }
+      ]
+     }
+    ]
+   },
+   "topic": "busy",
+   "pinned": false,
+   "band": "live",
+   "shown": {
+    "sections": [
+     {
+      "id": "g1",
+      "title": "vendetta",
+      "rows": [
+       {
+        "topic": "busy",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "lead",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "fresh",
+        "depth": 1,
+        "band": "live"
+       },
+       {
+        "topic": "ended",
+        "depth": 0,
+        "band": "exited"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a member moves among its manager's members",
+   "list": {
+    "sections": [
+     {
+      "id": "g1",
+      "title": "vendetta",
+      "rows": [
+       {
+        "topic": "lead",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "a",
+        "depth": 1,
+        "band": "live"
+       },
+       {
+        "topic": "b",
+        "depth": 1,
+        "band": "live"
+       }
+      ]
+     }
+    ]
+   },
+   "topic": "b",
+   "pinned": true,
+   "band": "live",
+   "shown": {
+    "sections": [
+     {
+      "id": "g1",
+      "title": "vendetta",
+      "rows": [
+       {
+        "topic": "lead",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "b",
+        "depth": 1,
+        "band": "pinned"
+       },
+       {
+        "topic": "a",
+        "depth": 1,
+        "band": "live"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a chat in no row leaves the list as it was",
+   "list": {
+    "sections": [
+     {
+      "id": "g1",
+      "title": "vendetta",
+      "rows": [
+       {
+        "topic": "busy",
+        "depth": 0,
+        "band": "pinned"
+       },
+       {
+        "topic": "lead",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "fresh",
+        "depth": 1,
+        "band": "live"
+       },
+       {
+        "topic": "ended",
+        "depth": 0,
+        "band": "exited"
+       }
+      ]
+     }
+    ]
+   },
+   "topic": "gone",
+   "pinned": true,
+   "band": "live",
+   "shown": {
+    "sections": [
+     {
+      "id": "g1",
+      "title": "vendetta",
+      "rows": [
+       {
+        "topic": "busy",
+        "depth": 0,
+        "band": "pinned"
+       },
+       {
+        "topic": "lead",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "fresh",
+        "depth": 1,
+        "band": "live"
+       },
+       {
+        "topic": "ended",
+        "depth": 0,
+        "band": "exited"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

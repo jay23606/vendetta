@@ -1,7 +1,7 @@
 ---
 title: "Coordinator"
 description: "A coordinator links your workers: one per host, each running its own agents."
-lastUpdated: 2026-12-15
+lastUpdated: 2026-12-17
 lead: false
 ---
 
@@ -290,7 +290,7 @@ logins = { claude = "own", codex = "coordinator" }  # own or coordinator, by cla
 ```
 
 A login a harness doesn't use is a config error. A new agent starts on one login: New Agent in
-the apps has a Login row ("Claude · This worker", "ChatGPT · Coordinator", "omp's own
+the apps has a Login row ("Claude · This worker", "Codex · Coordinator", "omp's own
 login"), and `vendetta agent create --login codex=coordinator` does the same (`--login codex`
 takes Codex from its configured source). `[harnesses.ID] login = "codex"` sets the default,
 else the first the harness runs on; the harness's other logins stay routed as configured.

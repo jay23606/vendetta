@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import * as chat from "../kit/chatState";
 import { displayName } from "../kit/chatState";
 import type * as Wire from "../kit/wire";
-import { type Blob as WireBlob, type Choice, type Message, type MessageKind, fromWire, isBlank, isFinal, notifies, sourceLabel } from "../kit/models";
+import { type Blob as WireBlob, type Choice, type Message, type MessageKind, fromWire, isBlank, notifies, sourceLabel } from "../kit/models";
 import { type SchedulerStatus } from "../kit/schedules";
 import {
   type HistoryEntry,
@@ -27,7 +27,7 @@ import { type CommandList } from "../kit/commands";
 import { type AlertSound, soundFor } from "../kit/alerts";
 import * as webPush from "./push";
 import { type OpenedPage, linkedPageName } from "../kit/pages";
-import { type Ref, type Reference, anchored, linkedReference, parseReference, refTopic, replyAnchor, withoutReferenceLink } from "../kit/references";
+import { type Ref, type Reference, linkedReference, parseReference, withoutReferenceLink } from "../kit/references";
 import { AlertPlayer } from "./alerts";
 import { closeMedia } from "./viewer";
 import { keptMedia } from "./kept";
@@ -35,12 +35,13 @@ import { MediaGrants } from "./media";
 import { MarkStore } from "./marks";
 import type { VoiceNote } from "./recorder";
 import { type Credentials, type LinkState, type NetworkPath, type SendDelivery, Session, pathReconnects } from "./session";
-import { carryOver, type CarryTopic, Endpoints, type WorkerAddress } from "../kit/connect";
+import { type CarryTopic, Endpoints, type WorkerAddress } from "../kit/connect";
+import * as kit from "../kit/rust";
 import { workerIcon } from "../kit/workers";
 import { Speaker, VoiceMode } from "./speech";
 import { type TransportModule, VoiceCall } from "./voice/call";
 import { elevenLabs } from "./voice/elevenlabs";
-import { commandFrame, earcon, markdownOf, withoutAgentLines } from "./command";
+import { commandFrame, earcon } from "./command";
 import { CommandLine } from "./commandLine";
 import { testMs } from "./words";
 import { VadListener } from "./vadListener";
@@ -49,7 +50,6 @@ import { BlobCache, base64ToBlob, blobToBase64, credentials, draftAttachments, d
 import { Subtitles } from "./subtitles";
 import { UploadFailed, UploadStopped, VideoUploads, uploads as uploaded } from "./upload";
 import { type KeptVoice, boundKept } from "../kit/voice";
-import { BUSY_RETRY_MS, isRead } from "../kit/retry";
 import { AgentsSlice } from "./slices/agents";
 import { PagesSlice } from "./slices/pages";
 import { SchedulesSlice } from "./slices/schedules";
@@ -59,6 +59,8 @@ import { draftAfter } from "../kit/forward";
 import { type UiContribution, pageLink } from "../kit/ui";
 
 const FETCH_PREFIX = "fetch:";
+/** What a request without a reply says, and how long a fetch waits (the kit's `requests`). */
+const REQUESTS = JSON.parse(kit.requestWords()) as { offline: string; timedOut: string; dropped: string; fetchTimeoutMs: number };
 
 /** Hears a page's new saved value. */
 export type PageStateListener = (value: unknown) => void;
@@ -541,9 +543,9 @@ export class AppStore {
   /** Each pending fetch's deadline: a reply lost to a reconnect fails it, never a later fetch of the same attachment. */
   private blobDeadlines = new Map<string, ReturnType<typeof setTimeout>>();
   /** Attachments a view gave up fetching: offered again after a pause, then on reconnect (or a new blob ID). */
-  private unfetched = new Set<string>();
-  /** Each given-up attachment's pending offer after a pause, and how many it had since the last reconnect. */
-  private fetchLater = new Map<string, { timer?: ReturnType<typeof setTimeout>; offers: number }>();
+  private unfetched = new kit.KitFetches(testMs("FETCH_AGAIN", 30_000));
+  /** Each given-up attachment's pause before it is offered again. */
+  private fetchLater = new Map<string, ReturnType<typeof setTimeout>>();
   /** How often each given-up attachment was offered again: a view showing it fetches once more when this grows. */
   readonly fetchRounds = new Map<string, number>();
   private localUploads = new Map<string, Outgoing[]>();
@@ -705,7 +707,7 @@ export class AppStore {
    */
   openPush(target: webPush.PushTarget) {
     this.pendingPush = undefined;
-    const resolved = webPush.resolvePush(target, this.state.topics);
+    const resolved = chat.pushOpen(this.state, target.topic, target.fleetKey);
     if (resolved !== "wait") return this.show({ kind: "topic", topic: resolved.topic });
     const pending = { target, from: location.hash };
     this.pendingPush = pending;
@@ -721,7 +723,7 @@ export class AppStore {
   private openPendingPush() {
     const pending = this.pendingPush;
     if (!pending) return;
-    const resolved = webPush.resolvePush(pending.target, this.state.topics);
+    const resolved = chat.pushOpen(this.state, pending.target.topic, pending.target.fleetKey);
     if (resolved === "wait") return;
     this.pendingPush = undefined;
     if (location.hash === pending.from) this.show({ kind: "topic", topic: resolved.topic });
@@ -739,25 +741,14 @@ export class AppStore {
   /** A `vendetta://conversation/…` link a message holds: the chat its `refs` give, else the one history names. */
   openReference(link: string, refs?: Ref[]) {
     const reference = parseReference(link);
-    if (reference) void this.openReferenced(reference, refTopic(refs, link));
+    if (reference) void this.openReferenced(reference, chat.referenceTopic(this.state, reference.hash, refs));
   }
 
-  /** Opens the chat a reference names, at its reply when it names one: `topic` when the server gave it, else one another reference gave, else the one history names. */
+  /** Opens the chat a reference names, at its reply when it names one: `topic` when the tapped message named it, else one held here, else the one history names. */
   async openReferenced(reference: Reference, topic?: string) {
-    const known = topic && this.state.topics[topic] ? topic : this.referencedTopic(reference.hash);
+    const known = topic ?? chat.referenceTopic(this.state, reference.hash);
     if (known) return this.focusChat(known, reference.anchor);
     await this.openConversation(reference.hash, reference.anchor);
-  }
-
-  /** The chat another message's reference already named for this conversation. */
-  private referencedTopic(hash: string): string | undefined {
-    for (const topic of Object.values(this.state.topics)) if (topic.conversation === hash) return topic.id;
-    for (const list of Object.values(this.state.messages)) {
-      for (const message of list) {
-        for (const ref of message.refs ?? []) if (ref.topic && this.state.topics[ref.topic] && parseReference(ref.link)?.hash === hash) return ref.topic;
-      }
-    }
-    return undefined;
   }
 
   /** Opens a chat at one of its replies, or at its end. */
@@ -773,17 +764,9 @@ export class AppStore {
     this.focus = undefined;
   }
 
-  /** The newest message of a chat a reply's anchor names; replies kept from before anchors came are found by their text. */
-  async findReply(topic: string, anchor: string): Promise<string | undefined> {
-    const list = this.state.messages[chat.key(topic)] ?? [];
-    const found = anchored(list, anchor);
-    if (found) return found.id;
-    for (let i = list.length - 1; i >= 0; i--) {
-      const message = list[i];
-      if (message.anchor || !isFinal(message) || !message.text.trim()) continue;
-      if ((await replyAnchor(message.text)) === anchor) return message.id;
-    }
-    return undefined;
+  /** The message of a chat a reply's anchor names. */
+  findReply(topic: string, anchor: string): string | undefined {
+    return chat.referenceReply(this.state, topic, anchor);
   }
 
   async openConversation(hash: string, anchor?: string) {
@@ -883,35 +866,44 @@ export class AppStore {
     return listed ? workerIcon(listed) : undefined;
   }
 
-  /** The chats of the endpoint switched away from, until the new one's snapshot is in. */
-  private carryFrom?: CarryTopic[];
+  /** An endpoint switch: the old endpoint's chats, until the new one's snapshot moves them (`carry_switch`). */
+  private carrySwitch = new kit.CarrySwitch();
+  private carryTimer?: ReturnType<typeof setTimeout>;
+  /** A switch waits for the new endpoint's snapshot. */
+  private switching = false;
+  /** The old chats the new endpoint names by no `fleet_key` yet. */
+  private carryWaiting = new Set<string>();
 
   private carryTopics(): CarryTopic[] {
     return Object.values(this.state.topics).map((topic) => ({ id: topic.id, fleet_key: topic.fleetKey }));
   }
 
-  /** When the open chat stops waiting for the new endpoint to name it. */
-  private carryUntil = 0;
-
   /** Whether chat `topic` is open and waits for the new endpoint to name it. */
   carrying(topic: string | undefined): boolean {
-    return !!this.carryFrom && this.route.kind === "topic" && this.route.topic === topic;
+    return this.route.kind === "topic" && this.route.topic === topic && (this.switching || this.carryWaiting.has(topic ?? ""));
   }
 
   /** Moves the open chat and the drafts to the new endpoint's chats of the same conversations.
-   *  A just-started endpoint may name the open chat only after its snapshot: the chat stays
-   *  open, its draft kept, until a later change names it, and closes after `CARRY_MS`. */
-  private carry(before: CarryTopic[]) {
-    const open = this.route.kind === "topic" ? this.route.topic : undefined;
-    const carried = carryOver(open, this.drafts, before, this.carryTopics());
-    if (JSON.stringify(carried.drafts) !== JSON.stringify(this.drafts)) {
-      this.drafts = carried.drafts;
-      writeLocal("drafts", carried.drafts);
+   *  A just-started endpoint may name a chat only after its snapshot: it stays open, its draft
+   *  kept, until a later change names it, and closes after the kit's `carryWaitMs`. */
+  private carry(moves: string | undefined) {
+    if (!moves) return;
+    const { opens, waiting, drafts } = JSON.parse(moves) as { opens: Record<string, string | null>; waiting: string[]; drafts: Record<string, string> };
+    this.carryWaiting = new Set(waiting);
+    if (JSON.stringify(drafts) !== JSON.stringify(this.drafts)) {
+      this.drafts = drafts;
+      writeLocal("drafts", drafts);
     }
-    const waiting = !!open && !carried.open && !this.state.topics[open];
-    if (waiting && Date.now() < this.carryUntil) return;
-    this.carryFrom = undefined;
-    if (open && carried.open !== open) this.show(carried.open ? { kind: "topic", topic: carried.open } : { kind: "home" }, true);
+    const open = this.route.kind === "topic" ? this.route.topic : undefined;
+    if (open && open in opens && opens[open] !== open) this.show(opens[open] ? { kind: "topic", topic: opens[open] } : { kind: "home" }, true);
+    this.changed();
+  }
+
+  /** The wait for chats the new endpoint did not name ran out: those still unnamed close. */
+  private carryGiveUp() {
+    const gone = this.carrySwitch.giveUp().filter((id) => !this.state.topics[id]);
+    this.carryWaiting = new Set();
+    if (this.route.kind === "topic" && this.route.topic !== undefined && gone.includes(this.route.topic)) this.show({ kind: "home" }, true);
     this.changed();
   }
 
@@ -963,7 +955,7 @@ export class AppStore {
       const topics = [...this.resuming.values()].flatMap((r) => (r.topic ? [r.topic] : []));
       const view = chat.starting(this.state, topics);
       const list = this.moves.reduce((list, move) => move(list), this.state.list);
-      this.shown = { state: this.state, resuming: this.resuming, moves: this.moves, view: list === view.list ? view : { ...view, list } };
+      this.shown = { state: this.state, resuming: this.resuming, moves: this.moves, view: list === view.list ? view : chat.viewing(view, { list }) };
     }
     return this.shown.view;
   }
@@ -1029,8 +1021,8 @@ export class AppStore {
         if (direct?.id === this.direct?.id && coordinator === this.coordinator && paired === this.pairedWorker) return;
         // Another endpoint: its snapshot names the same chats by other ids.
         if (direct?.id !== this.direct?.id) {
-          this.carryFrom = this.carryTopics();
-          this.carryUntil = 0;
+          this.carrySwitch.switched(JSON.stringify(this.carryTopics()));
+          this.switching = true;
         }
         // A worker that names no `self_worker` any more left its coordinator: its fleet goes.
         if (this.pairedWorker && !paired) this.takeWorkers([]);
@@ -1195,7 +1187,7 @@ export class AppStore {
       // Replies to fetches and requests on the old connection will not arrive.
       for (const id of [...this.blobWaiters.keys()]) this.failFetch(id);
       // A stop or an interrupt goes again once on the next, as a send does.
-      for (const [id, pending] of [...this.requests]) if (!pending.again || pending.again.sent) this.settle(id, { kind: "uncertain", message: "The connection dropped before Vendetta replied." });
+      for (const [id, pending] of [...this.requests]) if (!pending.again || pending.again.sent) this.settle(id, { kind: "uncertain", message: REQUESTS.dropped });
       for (const id of [...this.pageSends.keys()]) this.settlePageSend(id, { kind: "uncertain", message: "The connection dropped before Vendetta replied; check the chat before sending again." });
       // Uploads resume from what Vendetta holds once a connection is back.
       this.videoUploads.dropped();
@@ -1224,11 +1216,17 @@ export class AppStore {
       this.reopenUiPages();
     }
     if (state.kind === "refused") {
-      if (state.code === "pairing" || !this.hasCredentials) {
+      const saved = this.hasCredentials ? credentials.load() : undefined;
+      const refusal = kit.linkRefusal(state.code, saved?.server, this.server ?? "");
+      if (refusal === "saved_token" && saved) {
+        // A refused code leaves this browser's pairing as it was.
+        this.showToast(state.message, true);
+        this.connect(saved.server, { kind: "token", token: saved.token });
+      } else if (refusal === "say") {
+        this.showToast(state.message, true);
+      } else {
         this.pairingError = state.message;
         this.session = undefined;
-      } else {
-        this.showToast(state.message, true);
       }
     }
     this.changed();
@@ -1252,7 +1250,7 @@ export class AppStore {
     for (const [id, pending] of [...this.requests]) {
       if (!pending.again || pending.again.sent) continue;
       pending.again.sent = true;
-      if (!this.sendFrame(pending.again.frame)) this.settle(id, { kind: "uncertain", message: "The connection dropped before Vendetta replied." });
+      if (!this.sendFrame(pending.again.frame)) this.settle(id, { kind: "uncertain", message: REQUESTS.dropped });
     }
   }
 
@@ -1300,21 +1298,20 @@ export class AppStore {
     const topicsBefore = this.state.topics;
     const [next, effects] = chat.apply(this.state, frame, text);
     this.state = next;
-    if (this.carryFrom && (frame.type === "snapshot" || (this.carryUntil && this.state.topics !== topicsBefore))) {
-      if (frame.type === "snapshot") {
-        this.carryUntil = Date.now() + testMs("CARRY", 30_000);
-        const from = this.carryFrom;
-        setTimeout(() => this.carryFrom === from && this.carry(from), testMs("CARRY", 30_000) + 1);
+    if (frame.type === "snapshot" && this.switching) {
+      this.switching = false;
+      this.carry(this.carrySwitch.landed(JSON.stringify(this.carryTopics()), JSON.stringify(this.drafts)));
+      if (this.carrySwitch.isWaiting()) {
+        clearTimeout(this.carryTimer);
+        this.carryTimer = setTimeout(() => this.carryGiveUp(), testMs("CARRY", kit.carryWaitMs()));
       }
-      this.carry(this.carryFrom);
+    } else if (this.carryWaiting.size && this.state.topics !== topicsBefore) {
+      this.carry(this.carrySwitch.named(JSON.stringify(this.carryTopics()), JSON.stringify(this.drafts)));
+      if (!this.carrySwitch.isWaiting()) clearTimeout(this.carryTimer);
     }
     if (this.state.topics !== topicsBefore) this.openPendingPush();
-    // What failed while a worker restarted or the relay moved stays failed until a reconnect (or a new blob ID).
-    if (this.unfetched.size && frame.type === "welcome") this.fetchAgain();
     if (this.history && historyMoved(topicsBefore, this.state.topics)) this.historySoon();
     this.applySuppression();
-    // Each connection names this browser's subscription again, as the iPhone app sends its token.
-    if (frame.type === "welcome" || frame.type === "snapshot") void this.syncPush();
     for (const event of events) {
       if (this.takeUi(event)) continue;
       if (event.type === "page_state") {
@@ -1372,12 +1369,18 @@ export class AppStore {
       const message = chat.findLocal(this.state, client);
       if (message && PASSED_ON.has(message.delivery ?? "")) this.letGo(client, message.blobs.length);
     }
+    // What failed while a worker restarted or the relay moved stays failed until a reconnect (or a new blob ID).
+    if (frame.type === "welcome") this.fetchAgain();
     this.reconcileKept();
     this.marks.settle();
     if (frame.type === "snapshot") this.marks.prune();
     this.rememberVoiceLimit();
     for (const effect of effects) {
       switch (effect.type) {
+        case "connected":
+          // Each connection names this browser's subscription again, as the iPhone app sends its token.
+          void this.syncPush();
+          break;
         case "resynced":
           for (const done of this.refreshing.splice(0)) done(true);
           break;
@@ -1427,8 +1430,9 @@ export class AppStore {
           const url = this.blobs.store(effect.id, base64ToBlob(effect.data, effect.mime));
           clearTimeout(this.blobDeadlines.get(effect.id));
           this.blobDeadlines.delete(effect.id);
-          this.unfetched.delete(effect.id);
-          this.forgetFetchLater(effect.id);
+          this.unfetched.fetched(effect.id);
+          clearTimeout(this.fetchLater.get(effect.id));
+          this.fetchLater.delete(effect.id);
           this.blobWaiters.get(effect.id)?.forEach((resolve) => resolve(url));
           this.blobWaiters.delete(effect.id);
           break;
@@ -1452,6 +1456,14 @@ export class AppStore {
           // Only once read: a screen that offers projects reads them when it opens.
           if (this.projects) void this.refreshProjects();
           break;
+        case "unshared": {
+          // Its chat is gone: never left open with a composer that would send elsewhere.
+          if (this.route.kind === "topic" && this.route.topic === effect.topic) this.show({ kind: "home" });
+          // One notice for a project's chats going together.
+          const text = `${effect.by} no longer shares ${effect.project} with you`;
+          if (this.toast?.text !== text) this.showWarning(text);
+          break;
+        }
         case "narrationPart":
           this.requests.get(effect.request)?.part?.(effect);
           break;
@@ -2011,8 +2023,9 @@ export class AppStore {
     } else if (frame.type === "send_failed" && frame.client_id === request.clientId) {
       this.inspection = { ...request, failed: typeof frame.message === "string" ? frame.message : "Not sent" };
     } else if (frame.type === "message" && request.command) {
+      if (!frame.message) return;
       const message = fromWire(frame.message as Wire.Message);
-      if (message.from !== "agent" || message.topic !== request.topic || Number(message.id) <= request.command || isBlank(message)) return;
+      if (!message || message.from !== "agent" || message.topic !== request.topic || Number(message.id) <= request.command || isBlank(message)) return;
       // Only the exact snapshot reply; anything else stays an ordinary message.
       if (!message.text.startsWith(TERMINAL_PREFIX)) return;
       this.suppressed.add(message.id);
@@ -2301,7 +2314,15 @@ export class AppStore {
 
   /** Whether Mark as Read for these would mark anything. */
   hasUnread(targets: { chats?: string[]; projects?: string[] }): boolean {
-    return chat.readCovers(this.state, targets.chats, targets.projects).some((topic) => chat.unreadUpto(this.state, topic) !== undefined);
+    const key = `${targets.chats?.join("\n") ?? ""}\t${targets.projects?.join("\n") ?? ""}`;
+    let known = unreadFor.get(this.state);
+    if (!known) unreadFor.set(this.state, (known = new Map()));
+    let has = known.get(key);
+    if (has === undefined) {
+      has = chat.markable(this.state, chat.readCovers(this.state, targets.chats, targets.projects)).length > 0;
+      known.set(key, has);
+    }
+    return has;
   }
 
   /**
@@ -2315,7 +2336,9 @@ export class AppStore {
 
   /** How many chats have anything unread: what Mark all as read would mark. */
   unreadChats(): number {
-    return Object.keys(this.state.topics).filter((topic) => chat.unreadUpto(this.state, topic) !== undefined).length;
+    let count = unreadChatsOf.get(this.state);
+    if (count === undefined) unreadChatsOf.set(this.state, (count = chat.markable(this.state).length));
+    return count;
   }
 
   /** Mark all as read: every chat with anything unread, teams and shared chats included, in one `read`. */
@@ -2603,7 +2626,7 @@ export class AppStore {
         return;
       }
       // A reply lost to a reconnect must not leave a spinner forever.
-      this.blobDeadlines.set(id, setTimeout(() => this.failFetch(id), 20_000));
+      this.blobDeadlines.set(id, setTimeout(() => this.failFetch(id), REQUESTS.fetchTimeoutMs));
     });
   }
 
@@ -2612,31 +2635,24 @@ export class AppStore {
    * on a connection that stays up passes; past those, it stays failed until a reconnect (or a new blob ID).
    */
   gaveUpFetch(id: string) {
-    this.unfetched.add(id);
-    const later = this.fetchLater.get(id) ?? { offers: 0 };
-    const first = testMs("FETCH_AGAIN", 30_000);
-    const pause = [first, first * 4][later.offers];
-    if (later.timer || pause === undefined) return;
-    later.offers += 1;
-    later.timer = setTimeout(() => {
-      later.timer = undefined;
-      if (!this.unfetched.delete(id)) return;
-      this.fetchRounds.set(id, (this.fetchRounds.get(id) ?? 0) + 1);
-      this.changed();
-    }, pause);
-    this.fetchLater.set(id, later);
-  }
-
-  private forgetFetchLater(id: string) {
-    clearTimeout(this.fetchLater.get(id)?.timer);
-    this.fetchLater.delete(id);
+    const pause = this.unfetched.gaveUp(id);
+    if (pause === undefined) return;
+    this.fetchLater.set(
+      id,
+      setTimeout(() => {
+        this.fetchLater.delete(id);
+        if (!this.unfetched.pauseEnded(id)) return;
+        this.fetchRounds.set(id, (this.fetchRounds.get(id) ?? 0) + 1);
+        this.changed();
+      }, pause),
+    );
   }
 
   /** Offers again each attachment given up on before a reconnect, whose pauses start over. */
   private fetchAgain() {
-    for (const id of [...this.unfetched]) {
-      this.unfetched.delete(id);
-      this.forgetFetchLater(id);
+    for (const id of this.unfetched.welcome()) {
+      clearTimeout(this.fetchLater.get(id));
+      this.fetchLater.delete(id);
       this.fetchRounds.set(id, (this.fetchRounds.get(id) ?? 0) + 1);
     }
   }
@@ -2662,34 +2678,35 @@ export class AppStore {
 
   /**
    * Sends a frame under a fresh request ID and waits for its own reply; `part` gets a narration's pieces before it.
-   * A read the server refused as busy, having run nothing, is asked again after a pause; nothing else is ever resent.
+   * A read the server refused as busy, having run nothing, is asked again under the same ID after a pause; a stop or an
+   * interrupt written and unanswered when its connection drops goes once more on the next; nothing else is ever resent.
    */
-  async request(fields: Record<string, unknown>, timeout = 45, part?: (part: NarrationPart) => void, again = false): Promise<RequestOutcome> {
-    const read = isRead(String(fields.type), typeof fields.action === "string" ? fields.action : "");
-    let outcome = await this.requestOnce(fields, timeout, part, again);
-    for (const pause of BUSY_RETRY_MS) {
-      if (!read || outcome.kind !== "failed" || !outcome.busy) break;
+  async request(fields: Record<string, unknown>, timeout = 45, part?: (part: NarrationPart) => void): Promise<RequestOutcome> {
+    const [read, again] = kit.requestKind(String(fields.type), typeof fields.action === "string" ? fields.action : "");
+    const id = crypto.randomUUID();
+    let outcome = await this.requestOnce(id, fields, timeout, part, !!again);
+    for (let tries = 0; read && outcome.kind === "failed" && outcome.busy; tries++) {
+      const pause = kit.requestBusyPause(tries);
+      if (pause === undefined) break;
       await new Promise((resolve) => setTimeout(resolve, pause));
-      outcome = await this.requestOnce(fields, timeout, part);
+      outcome = await this.requestOnce(id, fields, timeout, part);
     }
     return outcome;
   }
 
-  /** `again`: written and unanswered when its connection drops, it goes once more on the next, under the same ID. */
-  private requestOnce(fields: Record<string, unknown>, timeout: number, part?: (part: NarrationPart) => void, again = false): Promise<RequestOutcome> {
-    const id = crypto.randomUUID();
+  private requestOnce(id: string, fields: Record<string, unknown>, timeout: number, part?: (part: NarrationPart) => void, again = false): Promise<RequestOutcome> {
     const frame = { ...fields, request: id };
     return new Promise((resolve) => {
-      const timer = setTimeout(() => this.settle(id, { kind: "uncertain", message: "Vendetta did not reply in time." }), timeout * 1000);
+      const timer = setTimeout(() => this.settle(id, { kind: "uncertain", message: REQUESTS.timedOut }), timeout * 1000);
       this.requests.set(id, { resolve, timer, part, ...(again ? { again: { frame, sent: false } } : {}) });
-      if (!this.sendFrame(frame)) this.settle(id, { kind: "failed", message: "Offline. Nothing was sent." });
+      if (!this.sendFrame(frame)) this.settle(id, { kind: "failed", message: REQUESTS.offline });
     });
   }
 
-  call(kind: string, action: string, args?: unknown, timeout = 45, again = false): Promise<RequestOutcome> {
+  call(kind: string, action: string, args?: unknown, timeout = 45): Promise<RequestOutcome> {
     const frame: Record<string, unknown> = { type: kind, action };
     if (args !== undefined) frame.args = args;
-    return this.request(frame, timeout, undefined, again);
+    return this.request(frame, timeout);
   }
 
   private settle(id: string, outcome: RequestOutcome) {
@@ -2815,7 +2832,7 @@ export class AppStore {
     this.startVoiceMode(master, {
       continuous: true,
       earcon,
-      spoken: (message, text) => withoutAgentLines(markdownOf(message), text),
+      narrows: true,
       bargeIn: true,
       overhear: true,
       words: line.words,
@@ -2867,10 +2884,7 @@ export class AppStore {
 
   /** The chat a conversation hash names: the one a message's `refs` give, else one another reference gave. */
   topicOfHash(hash: string, refs?: Ref[]): string | undefined {
-    const link = `vendetta://conversation/${hash}`;
-    const given = refTopic(refs, link);
-    if (given && this.state.topics[given]) return given;
-    return this.referencedTopic(hash);
+    return chat.referenceTopic(this.state, hash, refs);
   }
 
   /** Master's chat: the newest live Master topic. */
@@ -2907,6 +2921,10 @@ for (const slice of [AgentsSlice, PagesSlice, SchedulesSlice, SharingSlice, UiSl
     if (name !== "constructor") Object.defineProperty(AppStore.prototype, name, Object.getOwnPropertyDescriptor(slice.prototype, name)!);
   }
 }
+
+/** What Mark as Read would mark, by state: menus and buttons ask on every render. */
+const unreadFor = new WeakMap<chat.ChatState, Map<string, boolean>>();
+const unreadChatsOf = new WeakMap<chat.ChatState, number>();
 
 export const store = new AppStore();
 

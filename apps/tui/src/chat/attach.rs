@@ -97,13 +97,13 @@ impl Attachment {
         })
     }
 
-    /// "shot.png · PNG · 240 KB"
+    /// "shot.png · PNG · 240 KB", its size in the kit's words.
     pub(crate) fn chip(&self) -> String {
         format!(
             "{} · {} · {}",
             self.name,
             type_label(&self.name, &self.mime),
-            size_text(self.size)
+            vendetta_kit::words::file_size(self.size)
         )
     }
 
@@ -254,17 +254,6 @@ pub(crate) fn type_label(name: &str, mime: &str) -> String {
             sub.to_ascii_uppercase()
         }
         _ => "File".into(),
-    }
-}
-
-/// "812 B", "240 KB", "3.4 MB"
-pub(crate) fn size_text(bytes: u64) -> String {
-    if bytes < 1024 {
-        format!("{bytes} B")
-    } else if bytes < MIB {
-        format!("{} KB", (bytes + 512) / 1024)
-    } else {
-        format!("{:.1} MB", bytes as f64 / MIB as f64)
     }
 }
 

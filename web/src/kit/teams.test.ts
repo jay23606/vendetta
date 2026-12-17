@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import * as chat from "./chatState";
-import { RULE, chatMenu } from "./chatMenu";
 import { MEMBER_TAG_LENGTH, above, between, clip, foldTeams, inTeams, isManager, managerChoices, memberTags, teamSize, toggleFold } from "./teams";
 import type * as Wire from "./wire";
 import { engineTopic } from "../test/topic";
@@ -169,28 +168,28 @@ describe("folding a team", () => {
   it("lists every member while no team is folded, and knows each listed manager's team", () => {
     const { rows: shown, teams } = foldTeams(vendetta(), []);
     expect(ids(shown)).toEqual(["lead", "  x", "  b", "  a", "c"]);
-    expect([...teams]).toEqual([["lead", { members: 3, states: ["idle", "approval", "running"], folded: false, attention: 0 }]]);
+    expect([...teams]).toEqual([["lead", { members: 3, states: ["idle", "approval", "running"], folded: false }]]);
   });
 
-  it("hides a folded team's members, counting them and the most urgent among those needing the owner", () => {
+  it("hides a folded team's members, counting them", () => {
     const { rows: shown, teams } = foldTeams(vendetta(), ["lead"]);
     expect(ids(shown)).toEqual(["lead", "c"]);
-    expect(teams.get("lead")).toEqual({ members: 3, states: ["idle", "approval", "running"], folded: true, attention: 1, urgent: "approval" });
+    expect(teams.get("lead")).toEqual({ members: 3, states: ["idle", "approval", "running"], folded: true });
     const asking = sectionOf(chat.tree(world((topics) => topics.map((t) => (t.id === "a" ? { ...t, state: "question" } : t.id === "b" ? { ...t, state: "idle" } : t)))), "vendetta")!.rows;
-    expect(foldTeams(asking, ["lead"]).teams.get("lead")).toEqual({ members: 3, states: ["idle", "idle", "question"], folded: true, attention: 1, urgent: "question" });
+    expect(foldTeams(asking, ["lead"]).teams.get("lead")).toEqual({ members: 3, states: ["idle", "idle", "question"], folded: true });
   });
 
   it("hides a whole subtree beneath a folded manager, and only a sub-manager's own team beneath it", () => {
     const section = sectionOf(chat.tree(nested()), "vendetta")!.rows;
     const all = foldTeams(section, []);
-    expect(all.teams.get("boss")).toEqual({ members: 5, states: ["idle", "idle", "approval", "running", "idle"], folded: false, attention: 0 });
-    expect(all.teams.get("lead")).toEqual({ members: 3, states: ["idle", "approval", "running"], folded: false, attention: 0 });
+    expect(all.teams.get("boss")).toEqual({ members: 5, states: ["idle", "idle", "approval", "running", "idle"], folded: false });
+    expect(all.teams.get("lead")).toEqual({ members: 3, states: ["idle", "approval", "running"], folded: false });
     const top = foldTeams(section, ["boss"]);
     expect(ids(top.rows)).toEqual(["boss", "c"]);
-    expect(top.teams.get("boss")).toEqual({ members: 5, states: ["idle", "idle", "approval", "running", "idle"], folded: true, attention: 1, urgent: "approval" });
+    expect(top.teams.get("boss")).toEqual({ members: 5, states: ["idle", "idle", "approval", "running", "idle"], folded: true });
     const sub = foldTeams(section, ["lead"]);
     expect(ids(sub.rows)).toEqual(["boss", "  lead", "  w", "c"]);
-    expect(sub.teams.get("lead")).toMatchObject({ members: 3, folded: true, attention: 1 });
+    expect(sub.teams.get("lead")).toMatchObject({ members: 3, folded: true });
   });
 
   it("has nothing to fold for a manager without members beneath it, or a chat that is no manager", () => {
@@ -291,13 +290,6 @@ describe("selecting agents for teams", () => {
     expect(between(order, "x", "b")).toEqual(["b", "a", "x"]);
     expect(between(order, undefined, "b")).toEqual(["b"]);
     expect(between(order, "gone", "b")).toEqual(["b"]);
-  });
-
-  it("offers a member Remove from Manager and a manager Stop Managing, never the Master", () => {
-    expect(chatMenu({ member: true })).toEqual(["voice", "pin", "mute", "keep", "ephemeral", RULE, "usage", "terminal", "voiceMode", "rename", "picture", "managers", RULE, "removeFromManager", RULE, "restart", "stop", "delete"]);
-    expect(chatMenu({ manager: true })).toContain("stopManaging");
-    expect(chatMenu({ master: true, member: true, manager: true })).not.toContain("stopManaging");
-    expect(chatMenu({ master: true, member: true })).not.toContain("removeFromManager");
   });
 });
 

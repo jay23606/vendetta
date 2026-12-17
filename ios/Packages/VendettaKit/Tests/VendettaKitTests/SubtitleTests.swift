@@ -29,7 +29,7 @@ final class WebVTTTests: XCTestCase {
             Cue(number: 2, startMs: 300, endMs: 650, text: "Scroll the comments\non any post."),
             Cue(number: 3, startMs: 650, endMs: 1000, text: "Tom & Jerry <3"),
         ])
-        XCTAssertEqual(WebVTT.showing(cues, at: 300).map(\.number), [2])
+        XCTAssertEqual(WebVTT.captions(cues).at(300)?.numbers, [2])
         XCTAssertEqual(WebVTT.before(cues, at: 700), 3)
         XCTAssertEqual(WebVTT.before(cues, at: 0), 1)
     }
@@ -45,7 +45,7 @@ final class WebVTTTests: XCTestCase {
         XCTAssertEqual(cues[0].endMs, 400)
         XCTAssertEqual(cues[2].startMs, 700)
         // Overlapping cues both show.
-        XCTAssertEqual(WebVTT.showing(cues, at: 300).map(\.number), [1, 2])
+        XCTAssertEqual(WebVTT.captions(cues).at(300)?.numbers, [1, 2])
     }
 
     func testNotWebVTTIsNothing() {

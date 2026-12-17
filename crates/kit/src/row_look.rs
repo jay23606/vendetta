@@ -1,0 +1,413 @@
+//! What each shown message's row shows, decided once for iOS and web: which
+//! card or bubble it is, the day and run it heads or ends, the quote of the
+//! message it replies to, how its text collapses, and its footer. Worked out
+//! with the chat's rows (`rows::chat_rows`), when its messages change; the
+//! apps draw it.
+use crate::approval::ApprovalCard;
+use crate::excerpt;
+use crate::models::{Delivery, Format, Message, Sender, origin_label};
+use crate::rows::{ChatRows, is_resolved_question, same_run};
+use serde::Serialize;
+use std::collections::HashMap;
+use vendetta_app_wire as wire;
+
+/// Which card or bubble a message's row draws, in the order it is chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+#[serde(rename_all = "camelCase")]
+pub enum RowKind {
+    Note,
+    /// A prompt the owner's agent, a schedule, a plugin or Vendetta sent in the owner's place.
+    Origin,
+    Thinking,
+    Timer,
+    Alert,
+    Answered,
+    /// A question that takes no more answers.
+    Resolved,
+    ProgressCard,
+    ProgressUpdate,
+    Secret,
+    Approval,
+    /// Text and media; a question's card under it, when it has one.
+    Bubble,
+}
+
+/// How a long message's text collapses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+#[serde(rename_all = "camelCase")]
+pub enum Collapse {
+    /// Markdown: whole blocks from the start ([`excerpt::LIMIT`]).
+    Start,
+    /// A running turn's Markdown: whole blocks from the end ([`excerpt::PROGRESS_LIMIT`]).
+    End,
+}
+
+/// One shown message's row.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(rename_all = "camelCase")]
+pub struct MessageLook {
+    pub kind: RowKind,
+    /// It starts or ends a run of one sender's messages.
+    pub first: bool,
+    pub last: bool,
+    /// The one-line preview of the message it replies to, when the chat holds
+    /// it ("Message" when that has none), and who wrote that.
+    pub quote: Option<String>,
+    pub quote_from: Option<String>,
+    pub collapse: Option<Collapse>,
+    /// Its text other than Markdown, or a voice message's or spoken reply's transcript, as it
+    /// shows collapsed, when it is long enough to collapse.
+    pub short: Option<String>,
+    /// Its time, delivery and receipt show under it.
+    pub footer: bool,
+    /// "edited" shows in its footer.
+    pub edited: bool,
+    /// A permission dialog's card (`approval::card`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval: Option<ApprovalCard>,
+    /// The newest line of the folded run it ends, as the run's row shows it while the turn works.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latest: Option<LatestLine>,
+    /// A question that takes no more answers: what it asked (`asked::title`),
+    /// for its card when no thread stands for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asked: Option<String>,
+    /// A question's: how it can still be answered or why not, once it takes
+    /// no answer from here (`approval::answerable_note`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asked_note: Option<String>,
+    /// Its buttons show, to whom `sharing::allows` lets take this action
+    /// (`approve` or `answer`): none when it has none or takes no answer from
+    /// here now (`question::shows_buttons`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub buttons: Option<String>,
+    /// Each of its files' sizes, by blob id, as its row shows them beside
+    /// their names (`words::file_size`).
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub sizes: HashMap<String, String>,
+}
+
+/// A folded run's newest line: a tool call as its tool and what it was given.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(rename_all = "camelCase")]
+pub struct LatestLine {
+    pub text: String,
+    pub tool: Option<String>,
+    pub detail: Option<String>,
+}
+
+impl LatestLine {
+    pub fn of(message: &Message) -> LatestLine {
+        let text = crate::models::latest_line(
+            message
+                .responses
+                .as_ref()
+                .and_then(|r| r.last())
+                .unwrap_or(&message.text),
+        );
+        let call = text
+            .contains('\u{23FA}')
+            .then(|| crate::markdown::tool_call(&text))
+            .flatten();
+        let (tool, detail) = match call {
+            Some((name, detail)) => (Some(name), detail),
+            None => (None, None),
+        };
+        LatestLine { text, tool, detail }
+    }
+}
+
+/// A time's day, by the reader's local day starts (ms, ascending), as the
+/// app's calendar works them out for the chat's messages: how many start at
+/// or before it. Calendar days and time zones stay with the app.
+pub fn day_of(starts: &[i64]) -> impl Fn(i64) -> i64 + '_ {
+    move |ts| starts.partition_point(|&start| start <= ts) as i64
+}
+
+/// What a row shows of the day: it starts one, the row before it ending on another.
+pub fn days(drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Vec<bool> {
+    let mut before: Option<i64> = None;
+    drawn
+        .rows
+        .iter()
+        .map(|row| {
+            let first = day(drawn.shown[row.messages[0]].ts);
+            let starts = before != Some(first);
+            before = Some(day(drawn.shown[row.messages[row.messages.len() - 1]].ts));
+            starts
+        })
+        .collect()
+}
+
+/// Each shown message's row, in `drawn.shown`'s order. `list` is the chat's
+/// whole list, where replies find what they quote; `day` a time's calendar
+/// day in the reader's zone ([`day_of`]).
+pub fn looks(list: &[Message], drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Vec<MessageLook> {
+    let mut runs = vec![(false, false); drawn.shown.len()];
+    for (index, row) in drawn.rows.iter().enumerate() {
+        if row.folded {
+            // An opened run's messages head nothing; each ends its run as it goes.
+            for (offset, &at) in row.messages.iter().enumerate() {
+                let next = row.messages.get(offset + 1).map(|&n| &drawn.shown[n]);
+                runs[at] = (
+                    false,
+                    next.is_none_or(|n| !same_run(&drawn.shown[at], n, &day)),
+                );
+            }
+            continue;
+        }
+        let at = row.messages[0];
+        let message = &drawn.shown[at];
+        let single = |row: Option<&crate::rows::Row>| {
+            row.filter(|r| !r.folded)
+                .map(|r| &drawn.shown[r.messages[0]])
+        };
+        let before = index.checked_sub(1).and_then(|i| single(drawn.rows.get(i)));
+        let after = single(drawn.rows.get(index + 1));
+        runs[at] = (
+            before.is_none_or(|b| !same_run(b, message, &day)),
+            after.is_none_or(|a| !same_run(message, a, &day)),
+        );
+    }
+    let mut ids: Option<HashMap<&str, &Message>> = None;
+    let mut looks: Vec<MessageLook> = drawn
+        .shown
+        .iter()
+        .zip(runs)
+        .map(|(message, (first, last))| {
+            let target = message.reply_to.as_deref().and_then(|id| {
+                ids.get_or_insert_with(|| list.iter().map(|m| (m.id.as_str(), m)).collect())
+                    .get(id)
+                    .copied()
+            });
+            look(message, target, first, last)
+        })
+        .collect();
+    for row in drawn.rows.iter().filter(|row| row.folded) {
+        if let Some(&at) = row.messages.last() {
+            looks[at].latest = Some(LatestLine::of(&drawn.shown[at]));
+        }
+    }
+    looks
+}
+
+/// The action a message's buttons take, while they show to someone.
+fn buttons(message: &Message) -> Option<String> {
+    let approval = message.approval.is_some();
+    let answerable = if approval {
+        message
+            .approval
+            .as_ref()
+            .and_then(|a| a.answerable.as_ref())
+    } else {
+        message
+            .question
+            .as_ref()
+            .and_then(|q| q.answerable.as_ref())
+    };
+    let action = if approval { "approve" } else { "answer" };
+    // Shown to the owner in their own chat; `sharing::allows` says who else.
+    crate::question::shows_buttons(!message.buttons.is_empty(), answerable, None, approval)
+        .then(|| action.to_owned())
+}
+
+/// A question's note: how it can still be answered or why not, once it
+/// takes no answer from here (`MessageLook::asked_note`).
+pub fn asked_note(message: &Message) -> Option<String> {
+    message
+        .question
+        .as_ref()
+        .and_then(|q| crate::approval::answerable_note(q.answerable.as_ref()))
+}
+
+/// One message's row, `target` the message it replies to.
+pub fn look(message: &Message, target: Option<&Message>, first: bool, last: bool) -> MessageLook {
+    let owner = message.from == Sender::Owner;
+    let kind = kind(message);
+    let resolved = (kind == RowKind::Resolved)
+        .then_some(message.question.as_ref())
+        .flatten();
+    MessageLook {
+        kind,
+        approval: message.approval.as_ref().map(crate::approval::card),
+        latest: None,
+        asked: resolved.map(crate::asked::title),
+        asked_note: asked_note(message),
+        buttons: buttons(message),
+        sizes: message
+            .blobs
+            .iter()
+            .map(|blob| (blob.id.clone(), crate::words::file_size(blob.size.into())))
+            .collect(),
+        first,
+        last,
+        quote: target.map(quote),
+        quote_from: target.map(sender_name),
+        collapse: match message.format {
+            Format::Markdown => Some(Collapse::Start),
+            Format::Progress => Some(Collapse::End),
+            _ => None,
+        },
+        short: match message.format {
+            _ if matches!(message.kind, wire::Kind::Voice | wire::Kind::Speech) => {
+                message.transcript.as_deref().and_then(|t| {
+                    excerpt::short(t, excerpt::TRANSCRIPT_LIMIT, excerpt::TRANSCRIPT_SLACK)
+                })
+            }
+            // Markdown cuts at its blocks (`excerpt::cuts`).
+            Format::Markdown | Format::Progress => None,
+            _ => excerpt::short(&message.text, excerpt::LIMIT, excerpt::SLACK),
+        },
+        // A prompt that needs the owner, or that the owner took back, shows
+        // its mark wherever it is in a run.
+        footer: last
+            || matches!(
+                message.receipt,
+                Some(wire::Receipt::Dropped | wire::Receipt::Cancelled)
+            )
+            || (owner
+                && matches!(
+                    message.delivery,
+                    Some(Delivery::Failed | Delivery::Rejected)
+                )),
+        edited: message.edited.is_some()
+            && !matches!(
+                message.format,
+                Format::Progress | Format::ProgressUpdate | Format::ProgressCard
+            )
+            && message.timer.is_none(),
+    }
+}
+
+/// Which card or bubble it draws, as iOS chose it.
+pub fn kind(message: &Message) -> RowKind {
+    let owner = message.from == Sender::Owner;
+    if message.note.is_some() {
+        RowKind::Note
+    } else if message.origin.is_some() && owner {
+        RowKind::Origin
+    } else if message.is_thinking {
+        RowKind::Thinking
+    } else if message.timer.is_some() && !owner {
+        RowKind::Timer
+    } else if message.alert.is_some() && !owner {
+        RowKind::Alert
+    } else if message.answered.is_some() {
+        RowKind::Answered
+    } else if is_resolved_question(message) {
+        RowKind::Resolved
+    } else if message.format == Format::ProgressCard && message.progress.is_some() {
+        RowKind::ProgressCard
+    } else if message.format == Format::ProgressUpdate && message.progress_update.is_some() {
+        RowKind::ProgressUpdate
+    } else if message.secret.is_some() {
+        RowKind::Secret
+    } else if message.approval.is_some() {
+        RowKind::Approval
+    } else {
+        RowKind::Bubble
+    }
+}
+
+/// What a reply's quote shows of the message it replies to: its preview,
+/// "Message" when it has none.
+pub fn quote(target: &Message) -> String {
+    let preview = target.preview();
+    if preview.is_empty() {
+        "Message".to_owned()
+    } else {
+        preview
+    }
+}
+
+/// Who wrote a message, as a reply's quote names it.
+pub fn sender_name(message: &Message) -> String {
+    if message.from == Sender::Agent {
+        return message
+            .origin
+            .as_ref()
+            .and_then(|o| o.name.clone())
+            .unwrap_or_else(|| "Agent".to_owned());
+    }
+    match &message.origin {
+        Some(origin) => {
+            let label = origin_label(origin);
+            match label.name {
+                Some(name) if origin.kind == wire::OriginKind::Agent => name,
+                Some(name) => format!("{} {name}", label.lead),
+                None => label.lead,
+            }
+        }
+        None if message.from == Sender::Owner => "You".to_owned(),
+        None => "Agent".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn message(fields: Value) -> Message {
+        let mut wire = json!({"id": "1", "from": "owner", "ts": 1_000, "kind": "text", "text": "Hi", "format": "plain"});
+        wire.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        Message::from_json(wire).unwrap()
+    }
+
+    #[test]
+    fn a_live_question_that_takes_no_answer_here_says_why() {
+        let page = |answerable: Value| {
+            json!({"from": "agent", "format": "question", "text": "Which?", "question": {
+                "step": 1, "steps": 1, "review": false, "prompt": "Which?", "multi": false, "freeform": false,
+                "options": [], "actions": [], "extras": [], "submits_on_pick": false, "answerable": answerable,
+            }})
+        };
+        let note = |fields| look(&message(fields), None, true, true).asked_note;
+        assert_eq!(
+            note(page(json!({"by": "message", "reason": "exited"}))).as_deref(),
+            Some("The agent exited. Send a message to continue its conversation.")
+        );
+        assert_eq!(note(page(json!({"by": "now"}))), None);
+        assert_eq!(note(json!({})), None);
+    }
+
+    #[test]
+    fn a_quote_names_who_wrote_it() {
+        let name = |fields| sender_name(&message(fields));
+        assert_eq!(name(json!({})), "You");
+        assert_eq!(
+            name(json!({"origin": {"kind": "agent", "name": "Review agent"}})),
+            "Review agent"
+        );
+        assert_eq!(
+            name(json!({"origin": {"kind": "schedule", "name": "daily-seo"}})),
+            "Schedule daily-seo"
+        );
+        assert_eq!(
+            name(json!({"origin": {"kind": "worker", "name": "Team update"}})),
+            "Team update"
+        );
+        assert_eq!(name(json!({"from": "agent"})), "Agent");
+        assert_eq!(quote(&message(json!({"text": ""}))), "Message");
+    }
+
+    #[test]
+    fn a_prompt_someone_else_sent_is_its_own_run() {
+        let day = |ts: i64| ts.div_euclid(86_400_000);
+        let mine = message(json!({}));
+        let update = message(
+            json!({"id": "2", "ts": 2_000, "origin": {"kind": "worker", "name": "Team update"}}),
+        );
+        let another = message(
+            json!({"id": "3", "ts": 3_000, "origin": {"kind": "worker", "name": "Team update"}}),
+        );
+        assert!(!same_run(&mine, &update, day));
+        assert!(same_run(&update, &another, day));
+    }
+}

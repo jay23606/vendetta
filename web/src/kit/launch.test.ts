@@ -95,7 +95,8 @@ describe("launch options", () => {
     expect(modelProblem("claude-opus-4-1")).toBeUndefined();
     expect(modelProblem("two words")).toBe("A model name is one word.");
     expect(modelProblem("--yolo")).toBe("A model name cannot start with -.");
-    expect(modelProblem("x".repeat(257))).toBe("A model name is at most 256 characters.");
+    expect(modelProblem("x".repeat(257))).toBe("A model name is at most 256 bytes.");
+    expect(modelProblem("bell\u0007")).toBe("A model name is one word.");
   });
 
   it("labels a default with the config's fallback when it has one", () => {
@@ -140,7 +141,7 @@ describe("a new agent's logins", () => {
     expect(omp[1].logins).toEqual([]);
   });
   it("says where a running agent takes them", () => {
-    expect(loginsLine([{ provider: "claude", source: "coordinator" }, { provider: "codex", source: "own" }])).toBe("Claude: Coordinator · ChatGPT: This worker");
+    expect(loginsLine([{ provider: "claude", source: "coordinator" }, { provider: "codex", source: "own" }])).toBe("Claude: Coordinator · Codex: This worker");
     expect(loginsLine([])).toBeUndefined();
   });
 });
@@ -284,7 +285,7 @@ describe("the new chat screen", () => {
   it("says how long an ephemeral chat may stay idle", () => {
     expect(idleWords(30 * 60_000)).toBe("30 min");
     expect(idleWords(2 * 3_600_000)).toBe("2 h");
-    expect(idleWords(90 * 60_000)).toBe("1.5 h");
+    expect(idleWords(90 * 60_000)).toBe("90 min");
     expect(idleWords(2 * 86_400_000)).toBe("2 d");
   });
 });

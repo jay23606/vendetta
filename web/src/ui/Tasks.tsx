@@ -12,13 +12,13 @@ import {
   type TaskChange,
   type TaskList,
   type TaskPriority,
+  type TaskSection,
   type TaskStatus,
   agenda,
   changeDetails,
   changePriority,
   changeSnooze,
   changeStatus,
-  grouped,
   hubStart,
   load,
   ordered,
@@ -26,8 +26,9 @@ import {
   priorityRank,
   sameHubTime,
   snoozeDate,
-  snoozed,
   statusLabel,
+  taskSections,
+  nextBoundary,
 } from "../kit/tasks";
 import { addDays, dayString, formatDay, formatMoment, formatTime, localZone, sameDay, startOfDay, startOfWeek, validZone, zonedInstant, zonedParts } from "../kit/time";
 import { readLocal, writeLocal } from "../model/storage";
@@ -528,29 +529,20 @@ export function Tasks({ project, open }: { project?: string; open?: string }) {
     if (await store.changeTask(changeStatus(task, "open"))) setFinished((f) => f.filter((t) => t.id !== task.id));
     busy(task.id, false);
   };
-  const sections = useMemo((): { title: string; project?: string; personal?: boolean; tasks: PersonalTask[] }[] => {
-    if (!tasks?.available) return [];
+  // Read again when a deadline passes or a snooze ends.
+  const [tick, setTick] = useState(0);
+  const { sections, boundary } = useMemo(() => {
+    if (!tasks?.available) return { sections: [] as TaskSection[], boundary: undefined };
+    const open = tasks.tasks.filter((t) => !finished.some((f) => f.id === t.id));
     const now = new Date();
-    const list = ordered(tasks, now).filter((t) => !finished.some((f) => f.id === t.id));
-    const late = list.filter((t) => overdue(t, now));
-    const resting = list.filter((t) => snoozed(t, now) && !overdue(t, now));
-    const dated = list.filter((t) => !overdue(t, now) && !snoozed(t, now) && (t.deadline ?? t.scheduled));
-    const anytime = list.filter((t) => !snoozed(t, now) && !t.deadline && !t.scheduled);
-    if (project === undefined) {
-      // Every task, by project: personal first, snoozed ones apart.
-      const awake = list.filter((t) => !resting.includes(t));
-      return [
-        ...grouped({ ...tasks, tasks: awake }, now).map((g) => ({ title: g.project ?? "Personal", project: g.project, personal: !g.project, tasks: g.tasks })),
-        ...(resting.length ? [{ title: "Snoozed", tasks: resting }] : []),
-      ];
-    }
-    return [
-      { title: "Overdue", tasks: late },
-      { title: late.length ? "Later" : "Upcoming", tasks: dated },
-      { title: "Anytime", tasks: anytime },
-      { title: "Snoozed", tasks: resting },
-    ].filter((s) => s.tasks.length);
-  }, [tasks, finished, project]);
+    return { sections: taskSections(open, project === undefined, now), boundary: nextBoundary(open, now) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks, finished, project, tick]);
+  useEffect(() => {
+    if (!boundary) return;
+    const timer = setTimeout(() => setTick((t) => t + 1), Math.min(2 ** 31 - 1, Math.max(0, boundary.getTime() - Date.now()) + 500));
+    return () => clearTimeout(timer);
+  }, [boundary]);
 
   return (
     <main className="screen screen--tasks" aria-label="Tasks">

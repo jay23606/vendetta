@@ -11,5 +11,5 @@ export function served(state: chat.ChatState, inputs: { order?: string[]; pinned
   const chatsId = own?.id ?? "chats";
   const empty = [[chatsId, CHATS], ...(inputs.empty ?? [])];
   const list = JSON.parse(kit.listOrder(JSON.stringify({ chats, groups, order: inputs.order ?? [], pinned: inputs.pinned ?? state.pinned.agents, projects: inputs.projects ?? state.pinned.projects, empty, chatsId }))) as chat.ChatState["list"];
-  return { ...state, list };
+  return chat.viewing(state, { list });
 }

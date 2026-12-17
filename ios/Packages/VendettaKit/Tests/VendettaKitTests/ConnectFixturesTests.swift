@@ -116,7 +116,7 @@ actor CarriedChat {
     var open: String?
     var drafts: [String: String]
     var opened: [String?] = []
-    private var carry = EndpointCarry()
+    private let carry = EndpointCarry()
     private var direct: String?
 
     init(open: String, drafts: [String: String]) {
@@ -133,9 +133,9 @@ actor CarriedChat {
     func frame(_ frame: JSON) {
         guard frame["type"] == "snapshot" else { return }
         topics = (frame["topics"].array ?? []).map { KitCarryTopic(id: $0["id"].string ?? "", fleetKey: $0["fleet_key"].string) }
-        guard let moves = carry.landed(on: topics) else { return }
+        guard let moves = carry.landed(on: topics, drafts: drafts) else { return }
         open = open.flatMap(moves.open)
-        drafts = moves.drafts(drafts)
+        drafts = moves.drafts
         opened.append(open)
     }
 }

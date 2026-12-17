@@ -3,11 +3,12 @@ import { ArrowUp, AudioLines, Camera, ChevronLeft, ChevronUp, CircleUser, FileTe
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pasteReaches, readPaste } from "../kit/clipboard";
 import { type SlashCommand, matchCommands, slashQuery } from "../kit/commands";
-import { displayName, key as chatKey } from "../kit/chatState";
+import { displayName, key as chatKey, quote } from "../kit/chatState";
 import { type Mention, insertMention, mentionMatches, mentionRefs, noteWarning, peopleNamed, personMention, photoMention, photoNumbers, photoRefs, photoRemoved, typingMention } from "../kit/mentions";
 import type { Message } from "../kit/models";
 import type { NotePerson } from "../kit/wire";
 import { clock } from "../kit/time";
+import { leftLabel } from "../kit/voice";
 import { Recorder, type VoiceNote } from "../model/recorder";
 import { type Outgoing, type ProgressReply, type ReplyTarget, store, useApp, voiceModeOn } from "../model/store";
 import { MAX_MESSAGE_UPLOADS, MAX_UPLOAD, uploads, videoMime } from "../model/upload";
@@ -323,7 +324,7 @@ function TimeLeft({ recorder }: { recorder: Recorder }) {
   if (left === undefined) return null;
   return (
     <span className="recording__left num" role="timer" aria-label={`${left} ${left === 1 ? "second" : "seconds"} left`} title="Sent when the time runs out">
-      {clock(left)} left
+      {leftLabel(left)}
     </span>
   );
 }
@@ -718,6 +719,8 @@ export function Composer({
 
   const placeholder = replyTo?.replyPrompt || replyTo?.question ? "Your answer" : queuing ? "Queue a message" : topic ? "Message" : "Message Vendetta";
 
+  // What the reply quotes, worked out as the message it replies to changes.
+  const quoted = useMemo(() => replyTo && quote(store.state, replyTo), [replyTo]);
   return (
     <div className={cx("composer", expanded && "composer--expanded")} role={expanded ? "dialog" : undefined} aria-label={expanded ? "Full-screen editor" : undefined}>
       {expanded && (
@@ -728,7 +731,7 @@ export function Composer({
       {!expanded && selected && <FormatBar field={field} className="composer__format" />}
       {(replyTo || progressReply) && (
         <div className="composer__reply">
-          {replyTo ? <ReplyQuote message={replyTo} /> : progressReply && <ProgressItemQuote item={progressReply} />}
+          {replyTo && quoted ? <ReplyQuote text={quoted.quote} from={quoted.quoteFrom} /> : progressReply && <ProgressItemQuote item={progressReply} />}
           <Button variant="ghost" size="sm" label="Cancel reply" icon={<X size={15} />} onClick={clearReply} />
         </div>
       )}

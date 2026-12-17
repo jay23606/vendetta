@@ -9,7 +9,13 @@ const team = ["Docs lead", "Changelog sweep", "API reference lead", "Endpoint ex
 
 /** The first chat-list row titled exactly `title`. */
 const titledRow = (title: string) => all(".sidebar .row").find((r) => r.querySelector(".row__title")?.textContent === title)!;
-const unreadIn = (titles: string[]) => titles.map((t) => all(".badge", titledRow(t)).map((b) => b.textContent).join(""));
+// One unread is the row's dot alone; from two its count shows (fixtures/kit/chat_row.json).
+const unreadIn = (titles: string[]) =>
+  titles.map((t) => {
+    const row = titledRow(t);
+    const count = all(".badge", row).map((b) => b.textContent).join("");
+    return count || (row?.classList.contains("is-unread") ? "1" : "");
+  });
 const toast = () => document.querySelector(".toast");
 const project = () => all(".project").find((el) => el.textContent?.includes("docs-site"))!;
 
@@ -29,7 +35,7 @@ test("a project's Mark as read marks every chat it shows, its manager's team els
 test("a manager's Mark as read marks its team at any depth, each chat once", async () => {
   const { user } = await openApp("#/");
   await user.pointer({ keys: "[MouseRight]", target: titledRow("Docs lead") });
-  await user.click(await screen.findByRole("menuitem", { name: "Mark as read" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Mark as Read" }));
   await waitFor(() => expect(toast()).toHaveTextContent(/^Marked 5 chats as read$/));
   await waitFor(() => expect(unreadIn(team)).toEqual(["", "", "", "", ""]));
 });

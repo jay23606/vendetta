@@ -1,217 +1,589 @@
-//! What a chat's actions menu lists, in order, as the web's `kit/chatMenu.ts`
-//! and iOS's `ChatMenu`: on a chat row, in the overview, on the board (its
-//! window's menu puts the chat and a voice note first), and in the chooser's
-//! Alt+. menu.
-use crate::sharing;
+//! What a chat's actions menus list, in sections, each item with its title
+//! and whether it is destructive or can be chosen now: on a chat row, in the
+//! overview, on the board (its window's menu puts the chat and a voice note
+//! first), and in the chooser's Alt+. menu ([`menu`]); in the open chat's bar
+//! ([`bar`]); and as a row's swipe actions ([`swipes`]). The apps map each
+//! action to their glyph and handler, draw a rule between sections, and leave
+//! out what they cannot do.
+use crate::models::{AgentState, Topic};
+use crate::team;
+use serde::{Deserialize, Serialize};
 
-/// A rule between groups of actions.
-pub const RULE: &str = "-";
-
-/// What the chat is, for its menu.
-#[derive(Clone, Debug, Default)]
-pub struct Options {
-    /// On the board: Open chat and a voice note first.
+/// Where the menu shows and what the app knows beyond the chat's topic.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Context {
+    /// On the board: Open Chat and a voice note first.
     pub window: bool,
-    /// Interrupt, which ends the turn where the agent's terminal shows.
+    /// Interrupt, which ends the turn, where the agent's terminal shows.
     pub interrupt: bool,
-    /// Whether the chat has unread messages to mark as read.
-    pub unread: bool,
-    /// Master's chat, which is never renamed, kept, or deleted.
-    pub master: bool,
-    /// Whether the agent is still there to stop.
-    pub live: bool,
-    /// In a manager's team, which it can leave.
-    pub member: bool,
-    /// Manages a team: what its agents run on can change, and, in no team
-    /// itself, it can stop managing.
-    pub manager: bool,
-    /// Vendetta transcribes voice, so voice notes and voice mode are offered.
+    /// Vendetta transcribes voice, so voice notes are offered.
     pub voice: bool,
+    /// Voice mode can talk with the chat.
+    pub voice_mode: bool,
+    /// The chat, or a manager's team at any depth, has something unread.
+    pub unread: bool,
+    /// Its worker is out of reach: the chat is read-only.
+    pub unreachable: bool,
+    /// The owner pinned its agent.
+    pub pinned: bool,
+    /// The row's manager, beneath whom it is drawn: Remove from Manager leaves that one's team.
+    pub under: Option<String>,
+    /// Actions on their way to the server, chosen again only once answered.
+    pub pending: Vec<String>,
+    /// The bar's chat is the root chat, with no agent of its own.
+    pub root: bool,
+    /// The chat folds in-between responses away.
+    pub folds: bool,
+}
+
+/// What the menu reads of the chat itself.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Chat {
+    pub master: bool,
+    pub manager: bool,
+    /// Its managers' chats.
+    pub managers: Vec<String>,
+    pub muted: bool,
+    pub kept: bool,
+    pub ephemeral: bool,
     /// Its project's vendetta.toml declares it.
     pub declared: bool,
-    /// A declared agent paused or failed, which Start starts again.
+    /// A declared agent paused, idle-stopped, or failed, which Start starts again.
     pub startable: bool,
-    /// Another person shares it, and whether their Vendetta is linked.
-    pub shared: Option<bool>,
-    /// A new agent starts: it takes nothing yet and cannot be stopped.
+    /// A new agent starts (`Topic.start`).
     pub starting: bool,
-    /// Its worker is out of reach: the chat is read-only, and nothing changes it.
-    pub unreachable: bool,
+    /// Its start failed and can run again.
+    pub retry: bool,
+    /// Its agent works a turn.
+    pub running: bool,
+    /// Its agent is gone.
+    pub exited: bool,
+    /// Another person shares it, and whether their Vendetta answers.
+    pub shared: Option<bool>,
+    /// The owner's Stop reached it, while it runs on.
+    pub stopping: bool,
+    /// It runs an older build of its harness than a launch starts now.
+    pub update: bool,
 }
 
-/// What a shared chat's menu keeps: reading it, this person's own mute, and
-/// what a Collaborator may do.
-fn shared_need(action: &str) -> Option<&'static str> {
+impl Chat {
+    pub fn of(topic: &Topic) -> Chat {
+        let declared = topic.declared.as_ref();
+        Chat {
+            master: topic.master,
+            manager: topic.manager,
+            managers: topic.managers.clone(),
+            muted: topic.muted,
+            kept: topic.kept,
+            ephemeral: topic.ephemeral,
+            declared: declared.is_some(),
+            startable: declared.is_some_and(|d| d.paused || d.idle_stopped || d.failed.is_some()),
+            starting: topic.start.is_some(),
+            retry: topic
+                .start
+                .as_ref()
+                .is_some_and(|s| s.phase == vendetta_app_wire::StartPhase::Failed && s.retry),
+            running: topic.state == AgentState::Running,
+            exited: topic.state == AgentState::Exited,
+            shared: topic
+                .shared
+                .as_ref()
+                .map(|s| s.state == vendetta_app_wire::PeerState::Linked),
+            stopping: topic.stopping_ms.is_some(),
+            update: topic.stale_build.is_some(),
+        }
+    }
+}
+
+/// One item of the menu.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    /// What it does: `open`, `voiceNote`, `interrupt`, `read`, `pin`, `unpin`,
+    /// `mute`, `unmute`, `keep`, `unkeep`, `ephemeral`, `notEphemeral`,
+    /// `usage`, `terminal`, `voiceMode`, `rename`, `picture`,
+    /// `removeFromManager`, `managers`, `teamChoices`, `stopManaging`,
+    /// `start`, `retry`, `restart`, `pause`, `stop`, `delete`.
+    pub action: &'static str,
+    pub title: String,
+    /// Stopping and deleting end the agent; both ask first.
+    pub destructive: bool,
+    pub enabled: bool,
+    /// Counted on the menu's button: a waiting update for Restart.
+    pub badge: Option<String>,
+    /// A toggle's state: Show In-Between Responses.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checked: Option<bool>,
+}
+
+/// What a chat offers none of while its agent starts.
+const STARTING_HIDDEN: &[&str] = &[
+    "interrupt",
+    "voiceNote",
+    "voiceMode",
+    "restart",
+    "stop",
+    "pause",
+];
+/// What a read-only chat keeps while its worker is out of reach: reading it,
+/// and the owner's own mute and read marker.
+const UNREACHABLE_KEPT: &[&str] = &["open", "read", "mute", "unmute"];
+
+/// The base action a pending entry names for a toggled one.
+fn base(action: &str) -> &str {
     match action {
-        "open" | "mute" | "read" | "usage" | "terminal" => Some("always"),
-        "voice" | "voiceMode" => Some("send"),
-        "interrupt" => Some("interrupt"),
-        _ => None,
+        "unpin" => "pin",
+        "unmute" => "mute",
+        "unkeep" => "keep",
+        "notEphemeral" => "ephemeral",
+        "pause" => "stop",
+        other => other,
     }
 }
 
-const STARTING_HIDDEN: &[&str] = &["interrupt", "voice", "restart", "stop"];
-/// What a read-only chat's menu keeps (docs/app-protocol.md, "Workers"):
-/// reading it, and the owner's own mute and read marker.
-const UNREACHABLE_KEPT: &[&str] = &["open", "mute", "read", "usage"];
+/// What a chat's menus call an action.
+pub fn title(action: &str) -> &'static str {
+    match action {
+        "open" => "Open Chat",
+        "interrupt" => "Interrupt",
+        "voiceNote" => "Send Voice Note",
+        "read" => "Mark as Read",
+        "pin" => "Pin",
+        "unpin" => "Unpin",
+        "mute" => "Mute",
+        "unmute" => "Unmute",
+        "keep" => "Keep",
+        "unkeep" => "Don’t Keep",
+        "ephemeral" => "Make Ephemeral",
+        "notEphemeral" => "Not Ephemeral",
+        "usage" => "Usage & Context",
+        "terminal" => "View Terminal",
+        "voiceMode" => "Voice Mode",
+        "rename" => "Rename…",
+        "picture" => "Change Picture…",
+        "removeFromManager" => "Remove from Manager",
+        "managers" => "Managers…",
+        "teamChoices" => "Team Model & Effort…",
+        "stopManaging" => "Stop Managing…",
+        "retry" => "Retry Start",
+        "start" => "Start",
+        "restart" => "Restart",
+        "pause" => "Pause Agent",
+        "stop" => "Stop Agent",
+        "delete" => "Delete Agent…",
+        "photos" => "Photos and Videos",
+        "refresh" => "Refresh",
+        "search" => "Search in Chat",
+        "inBetween" => "Show In-Between Responses",
+        "agents" => "Agents",
+        "newInTeam" => "New Agent in Team…",
+        _ => "",
+    }
+}
 
-/// Rules only between what is left, none first or last or twice.
-fn tidy(actions: Vec<&'static str>) -> Vec<&'static str> {
-    let mut kept: Vec<&'static str> = Vec::new();
-    for action in actions {
-        if action == RULE && kept.last().is_none_or(|last| *last == RULE) {
-            continue;
+/// The manager whose team Remove from Manager leaves: the one it is drawn
+/// beneath, else its only one; none for every team.
+pub fn leaving<'a>(topic: &'a Chat, under: Option<&str>) -> Option<&'a str> {
+    under
+        .and_then(|under| topic.managers.iter().find(|m| *m == under))
+        .or_else(|| (topic.managers.len() == 1).then(|| &topic.managers[0]))
+        .map(String::as_str)
+}
+
+/// The actions of a chat's menu in sections: Open Chat and a voice note
+/// where nothing else opens it, Interrupt where the agent's terminal shows,
+/// then the rest. The Master is never renamed, kept, or deleted, and an
+/// exited agent is not stopped. A declared agent is named and teamed by its
+/// file; its stop is Pause, and Start shows while it is paused or failed. A
+/// chat another person shares keeps reading it, its mute, and, while the
+/// sharer answers, what drives it. While its agent starts it is neither
+/// interrupted, stopped, nor talked to; while its worker is out of reach it
+/// keeps only opening it, its mute, and its read marker.
+pub fn actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
+    let drives = topic.shared.unwrap_or(true);
+    let manages = topic.shared.is_none();
+    let voice = c.voice && drives;
+    let mut rest: Vec<&'static str> = Vec::new();
+    if !c.window && voice {
+        rest.push("voiceNote");
+    }
+    if c.unread {
+        rest.push("read");
+    }
+    let mute = if topic.muted { "unmute" } else { "mute" };
+    let declared = topic.declared;
+    if !manages {
+        rest.extend([mute, "usage", "terminal"]);
+        if c.voice_mode && drives {
+            rest.push("voiceMode");
         }
-        kept.push(action);
-    }
-    while kept.last() == Some(&RULE) {
-        kept.pop();
-    }
-    kept
-}
-
-/// The chat's actions in its menu's order, with rules between their groups;
-/// each action once.
-pub fn actions(options: &Options) -> Vec<&'static str> {
-    let mut actions = menu_actions(options);
-    if !options.voice {
-        actions.retain(|action| *action != "voice" && *action != "voiceMode");
-    }
-    if let Some(linked) = options.shared {
-        actions.retain(|action| {
-            *action == RULE
-                || match shared_need(action) {
-                    Some("always") => true,
-                    Some(need) => sharing::allows(Some(linked), need),
-                    None => false,
-                }
-        });
-    }
-    if options.starting {
-        actions.retain(|action| *action == RULE || !STARTING_HIDDEN.contains(action));
-    }
-    if options.unreachable {
-        actions.retain(|action| *action == RULE || UNREACHABLE_KEPT.contains(action));
-    }
-    tidy(actions)
-}
-
-fn menu_actions(o: &Options) -> Vec<&'static str> {
-    // The Master is never in a team; a declared agent's team is its file's.
-    let mut team: Vec<&'static str> = Vec::new();
-    if !o.master {
-        if o.member && !o.declared {
-            team.push("removeFromManager");
+    } else {
+        // Pins are the owner's own agents': never a shared chat's or the Master's.
+        if !topic.master {
+            rest.push(if c.pinned { "unpin" } else { "pin" });
         }
-        if o.manager {
-            team.push("teamChoices");
-            if !(o.member || o.declared) {
-                team.push("stopManaging");
+        rest.push(mute);
+        // Auto-delete never removes the Master, so it is never kept.
+        if !topic.master {
+            rest.push(if topic.kept { "unkeep" } else { "keep" });
+            if !declared {
+                rest.push(if topic.ephemeral {
+                    "notEphemeral"
+                } else {
+                    "ephemeral"
+                });
             }
         }
+        rest.extend(["usage", "terminal"]);
+        if c.voice_mode {
+            rest.push("voiceMode");
+        }
+        let teamed = !topic.master && !declared;
+        if teamed {
+            rest.push("rename");
+        }
+        rest.push("picture");
+        if teamed && !topic.managers.is_empty() {
+            rest.push("removeFromManager");
+        }
+        if teamed {
+            rest.push("managers");
+        }
+        if !topic.master && topic.manager {
+            rest.push("teamChoices");
+            if topic.managers.is_empty() && !declared {
+                rest.push("stopManaging");
+            }
+        }
+        if declared && topic.startable {
+            rest.push("start");
+        }
+        if topic.retry {
+            rest.push("retry");
+        }
+        if !topic.exited {
+            rest.extend(["restart", if declared { "pause" } else { "stop" }]);
+        }
+        if !topic.master {
+            rest.push("delete");
+        }
     }
-    if !team.is_empty() {
-        team.insert(0, RULE);
+    let first = if !c.window {
+        vec![]
+    } else if voice {
+        vec!["open", "voiceNote"]
+    } else {
+        vec!["open"]
+    };
+    let interrupt = if c.interrupt && drives {
+        vec!["interrupt"]
+    } else {
+        vec![]
+    };
+    let mut sections = vec![first, interrupt, rest];
+    for section in &mut sections {
+        if topic.starting {
+            section.retain(|a| !STARTING_HIDDEN.contains(a));
+        }
+        if c.unreachable {
+            section.retain(|a| UNREACHABLE_KEPT.contains(a));
+        }
     }
-    let mut out: Vec<&'static str> = Vec::new();
-    if o.window {
-        out.extend(["open", "voice", RULE]);
+    sections.retain(|s| !s.is_empty());
+    sections
+}
+
+/// The chat's menu as it shows now; `title_of` names another chat, for
+/// Remove from Manager.
+pub fn menu(
+    topic: &Chat,
+    c: &Context,
+    title_of: &dyn Fn(&str) -> Option<String>,
+) -> Vec<Vec<Item>> {
+    actions(topic, c)
+        .into_iter()
+        .map(|section| {
+            section
+                .into_iter()
+                .map(|action| item(topic, c, title_of, action))
+                .collect()
+        })
+        .collect()
+}
+
+fn item(
+    topic: &Chat,
+    c: &Context,
+    title_of: &dyn Fn(&str) -> Option<String>,
+    action: &'static str,
+) -> Item {
+    let pending = c.pending.iter().any(|p| p == base(action));
+    let enabled = !pending
+        && match action {
+            // Only a running turn can end.
+            "interrupt" => topic.running,
+            // Not while its Stop is on its way.
+            "restart" => !topic.stopping,
+            // An exited agent has nothing left to stop.
+            "stop" | "pause" => !topic.exited,
+            _ => true,
+        };
+    let update = action == "restart" && topic.update;
+    let title = match action {
+        "removeFromManager" => match leaving(topic, c.under.as_deref()) {
+            None => "Remove from Every Team".to_owned(),
+            Some(from) => match title_of(from) {
+                Some(name) => format!(
+                    "Remove from {}’s Team",
+                    team::shortened(&name, team::NAME_LIMIT)
+                ),
+                None => title(action).to_owned(),
+            },
+        },
+        "restart" if update => "Restart · Update Available".to_owned(),
+        _ => title(action).to_owned(),
+    };
+    Item {
+        action,
+        title,
+        destructive: matches!(action, "stop" | "pause" | "delete"),
+        enabled,
+        badge: update.then(|| "1".to_owned()),
+        checked: (action == "inBetween").then_some(!c.folds),
     }
-    if o.interrupt {
-        out.extend(["interrupt", RULE]);
+}
+
+/// Whether an agent's chat can restart it: the owner's own, live, in reach, not starting.
+fn restartable(topic: &Chat, unreachable: bool) -> bool {
+    !topic.exited && !topic.starting && topic.shared.is_none() && !unreachable
+}
+
+/// Whether the open chat's bar offers Restart, enabled, for an agent's chat,
+/// without building the menu.
+pub fn restart_offered(topic: &Chat, unreachable: bool) -> bool {
+    restartable(topic, unreachable) && !topic.stopping
+}
+
+/// The open chat's bar menu: a waiting update's Restart first; then what
+/// reads and drives it; then its pin, mute, and the plugins' items
+/// (`plugins`); then, for the owner's own chat in reach, what changes or
+/// ends it.
+pub fn bar_actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
+    let drives = topic.shared.unwrap_or(true);
+    let manages = topic.shared.is_none();
+    let away = c.unreachable;
+    let agent = !c.root;
+    let restartable = agent && restartable(topic, away);
+    let mut update = vec![];
+    if restartable && topic.update {
+        update.push("restart");
     }
-    if !o.window {
-        out.push("voice");
+    let mut reads = vec![];
+    // Always first in an agent's chat, so it never moves.
+    if agent && drives && !away {
+        reads.push("interrupt");
     }
-    // Pinned first in its project, on every device; the Master is always first.
-    if !o.master {
-        out.push("pin");
+    if c.voice_mode && drives && !away {
+        reads.push("voiceMode");
     }
-    out.push("mute");
-    // Auto-delete never removes the Master, so it is never kept.
-    if !o.master {
-        out.push("keep");
+    if agent && !away {
+        reads.push("terminal");
     }
-    // Ephemeral goes once idle; never the Master or a declared agent.
-    if !(o.master || o.declared) {
-        out.push("ephemeral");
+    reads.extend(["photos", "refresh", "search"]);
+    if agent {
+        reads.push("usage");
     }
-    if o.unread {
-        out.push("read");
+    reads.push("inBetween");
+    if c.root {
+        reads.push("agents");
     }
-    out.extend([RULE, "usage", "terminal", "voiceMode"]);
-    if !(o.master || o.declared) {
-        out.push("rename");
+    let mut own = vec![];
+    let mut changes = vec![];
+    if agent {
+        if !topic.master && manages && !away {
+            own.push(if c.pinned { "unpin" } else { "pin" });
+        }
+        own.push(if topic.muted { "unmute" } else { "mute" });
+        if away {
+            if c.unread {
+                own.push("read");
+            }
+        } else {
+            own.push("plugins");
+        }
+        if manages && !away {
+            let declared = topic.declared;
+            if !topic.master {
+                changes.push(if topic.kept { "unkeep" } else { "keep" });
+                if !declared {
+                    changes.push(if topic.ephemeral {
+                        "notEphemeral"
+                    } else {
+                        "ephemeral"
+                    });
+                    changes.extend(["rename", "managers"]);
+                }
+            }
+            if c.unread {
+                changes.push("read");
+            }
+            if topic.manager && !topic.master {
+                changes.extend(["teamChoices", "newInTeam"]);
+            }
+            changes.push("picture");
+            if declared && topic.startable {
+                changes.push("start");
+            }
+            if restartable && !topic.update {
+                changes.push("restart");
+            }
+            if !(topic.exited && declared) {
+                changes.push(if declared { "pause" } else { "stop" });
+            }
+            changes.push("delete");
+        }
     }
-    out.push("picture");
-    if !(o.master || o.declared) {
-        out.push("managers");
+    let mut sections = vec![update, reads, own, changes];
+    sections.retain(|s| !s.is_empty());
+    sections
+}
+
+/// [`bar_actions`] as it shows now.
+pub fn bar(topic: &Chat, c: &Context) -> Vec<Vec<Item>> {
+    bar_actions(topic, c)
+        .into_iter()
+        .map(|section| {
+            section
+                .into_iter()
+                .map(|action| {
+                    let mut item = item(topic, c, &|_| None, action);
+                    item.title = match action {
+                        "pause" => "Pause agent".to_owned(),
+                        "stop" => "Stop agent".to_owned(),
+                        "delete" => "Delete agent and chat…".to_owned(),
+                        _ => item.title,
+                    };
+                    // Keeping and making ephemeral clear each other: one at a time.
+                    if action == "ephemeral" || action == "notEphemeral" {
+                        item.enabled &= !c.pending.iter().any(|p| p == "keep");
+                    }
+                    item
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// A row's swipe actions: Read toward the leading edge while it has
+/// something unread; Delete, Stop or Pause, Pin or Unpin, and a voice note
+/// toward the trailing one. A shared chat keeps only its voice note while the
+/// sharer answers; a read-only one, only Read. The apps word Stop by its
+/// stop control while a stop is on its way.
+pub fn swipes(topic: &Chat, c: &Context) -> [Vec<Item>; 2] {
+    let drives = topic.shared.unwrap_or(true);
+    let manages = topic.shared.is_none();
+    let away = c.unreachable;
+    let leading = if c.unread { vec!["read"] } else { vec![] };
+    let mut trailing = vec![];
+    if !away {
+        if manages && !topic.master {
+            trailing.push("delete");
+        }
+        if manages && !topic.exited && !topic.starting {
+            trailing.push(if topic.declared { "pause" } else { "stop" });
+        }
+        if manages && !topic.master {
+            trailing.push(if c.pinned { "unpin" } else { "pin" });
+        }
+        if drives && c.voice && !topic.starting {
+            trailing.push("voiceNote");
+        }
     }
-    out.extend(team);
-    out.push(RULE);
-    if o.declared && o.startable {
-        out.push("start");
-    }
-    // Restart resumes the conversation on the harness build a launch starts now.
-    if o.live {
-        out.extend(["restart", "stop"]);
-    }
-    if !o.master {
-        out.push("delete");
-    }
-    out
+    [leading, trailing].map(|side| {
+        side.into_iter()
+            .map(|action| {
+                let mut item = item(topic, c, &|_| None, action);
+                item.title = match action {
+                    "read" => "Read",
+                    "delete" => "Delete",
+                    "stop" => "Stop",
+                    "pause" => "Pause",
+                    "voiceNote" => "Voice Note",
+                    other => title(other),
+                }
+                .to_owned();
+                item
+            })
+            .collect()
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
 
-    fn live() -> Options {
-        Options {
-            live: true,
-            voice: true,
-            ..Options::default()
-        }
-    }
-
-    /// The web's menu for every case in the shared fixture, which
-    /// web/scripts/chat-menu-fixture.ts writes from web's chatMenu.
+    /// Every case in `fixtures/kit/chat_menu.json`: the chat, the
+    /// app's context, and the sections its menu lists.
     #[test]
-    fn every_case_lists_what_the_web_lists() {
+    fn every_case_lists_its_sections() {
         let path = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
             .join("../../fixtures/kit/chat_menu.json");
-        let fixture: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        let cases = fixture["cases"].as_array().unwrap();
-        assert!(cases.len() > 200);
+        let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let mut wrong = Vec::new();
-        for case in cases {
-            let o = &case["options"];
-            let flag = |name: &str| o[name].as_bool().unwrap();
-            let options = Options {
-                window: flag("window"),
-                interrupt: flag("interrupt"),
-                unread: flag("unread"),
-                master: flag("master"),
-                live: flag("live"),
-                member: flag("member"),
-                manager: flag("manager"),
-                voice: flag("voice"),
-                declared: flag("declared"),
-                startable: flag("startable"),
-                shared: o["shared"].as_str().map(|state| state == "linked"),
-                starting: flag("starting"),
-                unreachable: flag("unreachable"),
+        for case in fixture["cases"].as_array().unwrap() {
+            let t: Chat = serde_json::from_value(case["chat"].clone()).unwrap();
+            let c: Context = serde_json::from_value(case["context"].clone()).unwrap();
+            let titles = |id: &str| case["titles"][id].as_str().map(str::to_owned);
+            let shown = match case["menu"].as_str() {
+                Some("bar") => bar(&t, &c),
+                Some("swipes") => swipes(&t, &c).into(),
+                _ => menu(&t, &c, &titles),
             };
-            let expected: Vec<&str> = case["actions"]
-                .as_array()
-                .unwrap()
+            let got: Vec<Vec<String>> = shown
                 .iter()
-                .map(|a| a.as_str().unwrap())
+                .map(|s| s.iter().map(|i| i.action.to_owned()).collect())
                 .collect();
-            let got = actions(&options);
+            let expected: Vec<Vec<String>> =
+                serde_json::from_value(case["sections"].clone()).unwrap();
+            // The bar's one flag agrees with the bar it stands for.
+            if case["menu"].as_str() == Some("bar")
+                && !c.root
+                && !c.pending.iter().any(|p| p == "restart")
+            {
+                let offered = shown
+                    .iter()
+                    .flatten()
+                    .any(|i| i.action == "restart" && i.enabled);
+                if restart_offered(&t, c.unreachable) != offered {
+                    wrong.push(format!(
+                        "{}: restart_offered is not {offered}",
+                        case["name"]
+                    ));
+                }
+            }
             if got != expected {
-                wrong.push(format!("{o}\n  web:  {expected:?}\n  kit:  {got:?}"));
+                wrong.push(format!(
+                    "{}\n  want: {expected:?}\n  got:  {got:?}",
+                    case["name"]
+                ));
+            }
+            for (action, want) in case["items"].as_object().into_iter().flatten() {
+                let Some(item) = shown.iter().flatten().find(|i| i.action == action) else {
+                    wrong.push(format!("{}: no {action}", case["name"]));
+                    continue;
+                };
+                let got = serde_json::to_value(item).unwrap();
+                for (k, v) in want.as_object().unwrap() {
+                    if got[k] != *v {
+                        wrong.push(format!(
+                            "{}: {action}.{k} is {}, not {v}",
+                            case["name"], got[k]
+                        ));
+                    }
+                }
             }
         }
         assert!(
@@ -220,107 +592,5 @@ mod tests {
             wrong.len(),
             wrong.join("\n")
         );
-    }
-
-    #[test]
-    fn an_agents_chat_lists_its_actions_in_groups() {
-        assert_eq!(
-            actions(&Options {
-                interrupt: true,
-                unread: true,
-                ..live()
-            }),
-            [
-                "interrupt",
-                RULE,
-                "voice",
-                "pin",
-                "mute",
-                "keep",
-                "ephemeral",
-                "read",
-                RULE,
-                "usage",
-                "terminal",
-                "voiceMode",
-                "rename",
-                "picture",
-                "managers",
-                RULE,
-                "restart",
-                "stop",
-                "delete"
-            ]
-        );
-    }
-
-    #[test]
-    fn the_master_and_a_manager_and_a_member() {
-        let master = actions(&Options {
-            master: true,
-            manager: true,
-            ..live()
-        });
-        for never in [
-            "keep",
-            "ephemeral",
-            "rename",
-            "managers",
-            "teamChoices",
-            "delete",
-        ] {
-            assert!(!master.contains(&never), "{never}: {master:?}");
-        }
-        let manager = actions(&Options {
-            manager: true,
-            ..live()
-        });
-        assert!(manager.ends_with(&[
-            "managers",
-            RULE,
-            "teamChoices",
-            "stopManaging",
-            RULE,
-            "restart",
-            "stop",
-            "delete"
-        ]));
-        let member = actions(&Options {
-            member: true,
-            manager: true,
-            ..live()
-        });
-        assert!(member.contains(&"removeFromManager") && !member.contains(&"stopManaging"));
-    }
-
-    #[test]
-    fn shared_starting_and_unreachable_keep_less() {
-        let shared = actions(&Options {
-            shared: Some(false),
-            interrupt: true,
-            ..live()
-        });
-        assert_eq!(shared, ["mute", RULE, "usage", "terminal"]);
-        let starting = actions(&Options {
-            starting: true,
-            interrupt: true,
-            ..live()
-        });
-        assert!(!starting.iter().any(|a| STARTING_HIDDEN.contains(a)));
-        assert_eq!(starting.first(), Some(&"pin"));
-        // A read-only chat: reading it, mute, and nothing that changes it.
-        let away = actions(&Options {
-            unreachable: true,
-            unread: true,
-            interrupt: true,
-            ..live()
-        });
-        assert_eq!(away, ["mute", "read", RULE, "usage"]);
-        // Never two rules together, nor one at either end.
-        for list in [&shared, &starting, &away] {
-            assert_ne!(list.first(), Some(&RULE));
-            assert_ne!(list.last(), Some(&RULE));
-            assert!(!list.windows(2).any(|w| w == [RULE, RULE]));
-        }
     }
 }

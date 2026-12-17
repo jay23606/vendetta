@@ -1,0 +1,47 @@
+//! The lists' exports both apps call alike (`exports.rs`'s pattern): project
+//! and manager colours, the accent taken from them, and the order states count in.
+use crate::colors::{self, Rgb};
+#[cfg(feature = "wasm")]
+use wasm_bindgen::prelude::wasm_bindgen;
+
+fn unpacked(rgb: u32) -> Rgb {
+    Rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+}
+
+/// A project colour in the light or dark theme, `0xrrggbb`.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = projectColorRgb))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn project_color_rgb(color: u32, dark: bool) -> u32 {
+    colors::project_rgb(color, dark).packed()
+}
+
+/// Board colour `index` as the app's accent in the light or dark theme, `0xrrggbb`.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = contextAccentRgb))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn context_accent_rgb(index: u32, dark: bool) -> u32 {
+    colors::context_accent(index, dark).packed()
+}
+
+/// White or black, whichever reads better on `rgb` (`0xrrggbb`).
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = accentForegroundRgb))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn accent_foreground_rgb(rgb: u32) -> u32 {
+    colors::accent_foreground(unpacked(rgb)).packed()
+}
+
+/// A manager's colour index, from its chat id, apart from its project's colour.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = managerColor))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn manager_color(chat: &str, project: Option<u32>) -> u32 {
+    colors::manager_color(chat, project)
+}
+
+/// The order states are counted in, by wire name: what needs the owner first, exited last.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = countedStates))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn counted_states() -> Vec<String> {
+    crate::chat_row::COUNTED
+        .iter()
+        .map(|s| s.name().to_string())
+        .collect()
+}

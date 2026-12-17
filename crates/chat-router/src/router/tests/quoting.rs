@@ -68,6 +68,7 @@ fn a_voice_note_replying_to_text_carries_the_quote_and_its_transcript() {
     });
     router.tick().unwrap();
     router.tick().unwrap();
+    settle_voice(&mut router).unwrap();
     let sent = mutations(&harness);
     assert_eq!(sent.len(), 1);
     assert_eq!(

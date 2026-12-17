@@ -563,7 +563,7 @@ describe("managers and their teams", () => {
     expect(sent[0]).toMatchObject({ type: "agents", action: "assign", args: { manager: "lead", members: ["c"] } });
     receive({ type: "agents_result", request: sent[0].request, action: "assign", ok: true, value: { manager: "k-lead", members: ["k-c"], notified: true } });
     expect(await added).toMatchObject({ kind: "done" });
-    expect(store.toast).toMatchObject({ text: "Added 1 agent to Lead", error: false });
+    expect(store.toast).toMatchObject({ text: "Added to Lead's team", error: false });
     const untold = store.assignAgents("lead", ["c"]);
     receive({ type: "agents_result", request: sent[1].request, action: "assign", ok: true, value: { manager: "k-lead", members: ["k-c"], notified: false, notice_error: "Lead is waiting on an approval" } });
     await untold;
@@ -958,7 +958,8 @@ describe("a request refused as busy", () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(sent).toHaveLength(2);
     expect(sent[1]).toMatchObject({ type: "schedule", action: "list" });
-    expect(sent[1].request).not.toBe(sent[0].request);
+    // Under the same ID: Vendetta ran nothing of the first.
+    expect(sent[1].request).toBe(sent[0].request);
     receive({ type: "schedule_result", request: sent[1].request, action: "list", ok: true, value: { schedules: [] } });
     expect(await listed).toMatchObject({ kind: "done", value: { schedules: [] } });
     vi.useRealTimers();
@@ -1253,7 +1254,7 @@ describe("plugin pages", () => {
 });
 
 describe("restarting an agent", () => {
-  it("sends restart, reading as busy until the reply, and says Restarted", async () => {
+  it("sends restart, reading as busy until the reply, and says Restarted with its name", async () => {
     const { store, sent, receive } = connected();
     const done = store.restartAgent("t1");
     expect(store.restarting.has("t1")).toBe(true);
@@ -1262,7 +1263,7 @@ describe("restarting an agent", () => {
     receive({ type: "agents_result", request: sent[0].request, action: "restart", ok: true, value: { resending: 1 } });
     expect(await done).toEqual({ kind: "done", value: { resending: 1 } });
     expect(store.restarting.size).toBe(0);
-    expect(store.toast).toMatchObject({ text: "Restarted", error: false });
+    expect(store.toast).toMatchObject({ text: "Restarted Vendetta", error: false });
   });
 
   it("leaves a busy refusal to the caller to ask about, and shows any other", async () => {
@@ -1384,5 +1385,15 @@ describe("persistence scheduling", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("reading a chat's terminal", () => {
+  it("skips a message frame without its message while it waits for the reply", () => {
+    const { store, receive } = connected();
+    store.inspect("t1");
+    receive({ type: "sent", client_id: store.inspection!.clientId, id: 5 });
+    expect(() => receive({ type: "message", seq: 2, topic: "t1" })).not.toThrow();
+    expect(store.inspection?.reply).toBeUndefined();
   });
 });

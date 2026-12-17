@@ -1,6 +1,7 @@
 // Plugin UI (docs/dev/plugin-ui.md): the slots' contributions, plugin pages as
 // keyed nodes, their patches and filters (through the shared kit), and what
 // the renderer needs to know about each kind, route, and icon.
+import { type Meter, type Spark, type Table } from "./figures";
 import { type OverviewAgent } from "./overview";
 import * as kit from "./rust";
 import type * as Wire from "./wire";
@@ -10,31 +11,40 @@ export type UiRoute = Record<string, Record<string, unknown>>;
 /** What a click does. */
 export type UiOn = { page: string } | { navigate: UiRoute } | { action: string } | { filter: Record<string, string[]> } | { url: string } | { copy: string };
 
+/** An icon as a plugin gives it: a symbol, and a PNG or SVG data URL picture. */
+export interface UiIcon {
+  symbol?: string;
+  image?: string;
+}
+
+/** A button a plugin put into one of the app's slots, read by the kit. */
 export interface UiContribution {
   plugin: string;
   id: string;
   slot: string;
   label: string;
-  icon?: { symbol?: string };
-  badge?: number;
+  icon: UiIcon;
+  badge: number;
   /** `nav`: a short figure drawn where the count goes, in its tone; the badge is then left out. */
   status?: UiStatus;
   /** `nav`: the letter its plugin asks for. */
   key?: string;
   /** `nav`: a page's letter, the worker's, the same in every client. */
   letter?: string;
-  home?: boolean;
-  order?: number;
-  when?: { live?: boolean };
+  home: boolean;
+  order: number;
+  /** `when.live`: only chats whose agent is live (true) or gone (false). */
+  live?: boolean;
   /** `people`: its page drawn in each person's card rather than a row opening it. */
-  inline?: boolean;
+  inline: boolean;
   on: UiOn;
 }
 
-/** A `nav` entry's `status`: at most 12 characters, in a tone. */
+/** A `nav` entry's `status`: trimmed, at most 12 characters, in a tone; `dot` for `ask` and `alarm`. */
 export interface UiStatus {
   text: string;
   tone?: string;
+  dot: boolean;
 }
 
 /** One keyed node; layouts name their children's keys. */
@@ -73,44 +83,6 @@ export interface UiFilter {
 
 export const NO_UI_FILTER: UiFilter = { facets: {}, query: "" };
 
-/** Every kind this client draws; any other is skipped with its subtree. */
-export const UI_KINDS: ReadonlySet<string> = new Set([
-  "page_preview",
-  "stack",
-  "lanes",
-  "lane",
-  "list",
-  "grid",
-  "sections",
-  "section",
-  "tabs",
-  "tab",
-  "header",
-  "text",
-  "badge",
-  "button",
-  "row",
-  "notice",
-  "filter_bar",
-  "empty",
-  "agent",
-  "usage",
-  "segmented",
-  "picker",
-  "file_tree",
-  "diff_file",
-  "diff_hunk",
-  "thread",
-  "provider",
-  "toggle_row",
-  "meter",
-  "sparkline",
-  "table",
-]);
-
-/** The app pages a `navigate` names. */
-export const UI_ROUTES: ReadonlySet<string> = new Set(["chat", "terminal", "new_agent", "forward", "schedules", "schedule", "tasks", "task", "project", "settings", "home", "page_view", "plugin_page"]);
-
 /** Whether a plugin page opens the pages-folder page `name` in the viewer, from a node or one of its actions: an app's instance. */
 export function opensPageView(page: UiPage, name: string): boolean {
   const opens = (on: unknown) => {
@@ -135,13 +107,6 @@ export interface PreviewNode {
   aspect: number;
 }
 
-/** A `page_preview` node's page and box, through the shared kit; nothing for any other node. */
-export function previewOf(node: unknown): PreviewNode | undefined {
-  if (!node || typeof node !== "object") return undefined;
-  const parsed = JSON.parse(kit.uiPagePreview(JSON.stringify(node))) as PreviewNode | null;
-  return parsed ?? undefined;
-}
-
 /** The icons a contribution or button names, besides the providers' symbols; any other is drawn as `box`. */
 export const UI_SYMBOLS = ["code", "git", "cloud", "key", "mic", "sparkles", "server", "person", "crown", "box", "grid", "plus", "team", "list", "bell", "check", "image", "table", "form", "chart", "cards", "calendar", "columns", "utensils", "calculator", "pin", "undo"] as const;
 export type UiSymbol = (typeof UI_SYMBOLS)[number];
@@ -153,77 +118,9 @@ export function uiSymbol(symbol: unknown): UiSymbol {
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
-/** The longest web link an `on` may open. */
-export const URL_MAX = 2000;
-
-/** Whether a web link may be opened from a page: https, at most URL_MAX characters. */
-export function webUrl(value: unknown): value is string {
-  if (typeof value !== "string" || value.length > URL_MAX) return false;
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
-/** The most a `copy` may put on the clipboard, in bytes. */
-export const COPY_MAX = 4096;
-
-/** Whether `copy` text may go on the clipboard: 1 byte to COPY_MAX. */
-export function copyText(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && new TextEncoder().encode(value).length <= COPY_MAX;
-}
-
-/** A click's `on` this client can follow; nothing for an unknown kind or route. */
-export function knownOn(value: unknown): UiOn | undefined {
-  const on = obj(value);
-  if (typeof on.page === "string") return { page: on.page };
-  if ("url" in on) return webUrl(on.url) ? { url: on.url } : undefined;
-  if ("copy" in on) return copyText(on.copy) ? { copy: on.copy } : undefined;
-  if (typeof on.action === "string") return { action: on.action };
-  if (on.filter && typeof on.filter === "object") {
-    const facets: Record<string, string[]> = {};
-    for (const [facet, values] of Object.entries(obj(on.filter))) facets[facet] = strings(values);
-    return { filter: facets };
-  }
-  const navigate = obj(on.navigate);
-  const names = Object.keys(navigate);
-  if (names.length === 1 && UI_ROUTES.has(names[0])) return { navigate: { [names[0]]: obj(navigate[names[0]]) } };
-  return undefined;
-}
-
-/** The contributions of a `ui` frame this client can draw. */
+/** The contributions of a `ui` frame this client can draw, read by the kit. */
 export function parseContributions(value: unknown): UiContribution[] {
-  const list: UiContribution[] = [];
-  for (const item of Array.isArray(value) ? value : []) {
-    const c = obj(item);
-    const on = knownOn(c.on);
-    if (typeof c.plugin !== "string" || typeof c.id !== "string" || typeof c.slot !== "string" || typeof c.label !== "string" || !on) continue;
-    list.push({
-      plugin: c.plugin,
-      id: c.id,
-      slot: c.slot,
-      label: c.label,
-      on,
-      ...(c.icon && typeof c.icon === "object" ? { icon: { symbol: typeof obj(c.icon).symbol === "string" ? (obj(c.icon).symbol as string) : undefined } } : {}),
-      ...(typeof c.badge === "number" && c.badge > 0 ? { badge: c.badge } : {}),
-      ...statusOf(c.status),
-      ...(typeof c.key === "string" && /^[a-z]$/.test(c.key) ? { key: c.key } : {}),
-      ...(typeof c.letter === "string" && /^[a-z]$/.test(c.letter) ? { letter: c.letter } : {}),
-      ...(c.home === true ? { home: true } : {}),
-      ...(c.inline === true ? { inline: true } : {}),
-      ...(typeof c.order === "number" ? { order: c.order } : {}),
-      ...(c.when && typeof c.when === "object" ? { when: { ...(typeof obj(c.when).live === "boolean" ? { live: obj(c.when).live as boolean } : {}) } } : {}),
-    });
-  }
-  return list;
-}
-
-/** A contribution's `status`, when it reads: text of 1 to 12 characters, a tone if it names one. */
-function statusOf(value: unknown): { status?: UiStatus } {
-  const s = obj(value);
-  if (typeof s.text !== "string" || !s.text || [...s.text].length > 12) return {};
-  return { status: { text: s.text, ...(typeof s.tone === "string" && s.tone ? { tone: s.tone } : {}) } };
+  return JSON.parse(kit.uiContributions(JSON.stringify(value ?? null))) as UiContribution[];
 }
 
 /** A slot's contributions, by `order`, then id. */
@@ -240,12 +137,13 @@ export function homeOf(list: readonly UiContribution[]): (UiContribution & { on:
 
 /** A chat-menu contribution's `when` against a chat: `live` narrows to chats whose agent is there or gone. */
 export function showsFor(c: UiContribution, live: boolean): boolean {
-  return c.when?.live === undefined || c.when.live === live;
+  return c.live === undefined || c.live === live;
 }
 
 /** A page as `ui_page` sends it; nothing when it does not read. */
 export function parsePage(frame: Record<string, unknown>): UiPage | undefined {
   if (typeof frame.root !== "string" || !frame.nodes || typeof frame.nodes !== "object") return undefined;
+  readNodes(Object.values(frame.nodes as Record<string, UiNode>));
   return { rev: Number(frame.rev) || 0, title: typeof frame.title === "string" ? frame.title : "", root: frame.root, nodes: frame.nodes as Record<string, UiNode> };
 }
 
@@ -268,6 +166,7 @@ export function applyPatch(page: UiPage, patch: UiPatch): UiPage {
     if (key in next.nodes) nodes[key] = next.nodes[key];
     else delete nodes[key];
   }
+  readNodes(Object.keys(set).map((key) => nodes[key]));
   return { ...next, nodes };
 }
 
@@ -285,34 +184,78 @@ export interface Visible {
   trees?: Readonly<Record<string, TeamTree>>;
 }
 
+/** A layout's children that show, by field. */
+export interface Shown {
+  children?: string[];
+  footer?: string[];
+  trailing?: string[];
+}
+
+/** A page as it draws through a filter at a width, from the kit: what it hides and counts, each layout's children that show, what does not show, what draws nothing, and the first header, lanes, and filter bar. */
+export interface PageLayout extends Visible {
+  shown: Readonly<Record<string, Shown>>;
+  unshown: ReadonlySet<string>;
+  blank: ReadonlySet<string>;
+  header?: string;
+  lanes?: string;
+  filterBar?: string;
+  needsUpdate: boolean;
+}
+
+export const NO_LAYOUT: PageLayout = { hidden: new Set(), counts: {}, trees: {}, shown: {}, unshown: new Set(), blank: new Set(), needsUpdate: false };
+
+const LAYOUT_FIELDS = ["on", "show", "back", "subtitle", "required", "children", "footer", "trailing"] as const;
+
 /**
- * What the kit's filter reads of a page: each node's facets and search texts, and
- * the children of those that count them. Everything else (a hunk's lines, a
- * tree's entries) stays here, so a big page is not copied through it.
+ * What the kit's layout reads of a page: what decides whether each node draws
+ * and passes the filter. Everything else (a hunk's lines, a tree's entries)
+ * stays here, so a big page is not copied through it.
  */
 export function filtered(page: UiPage): UiPage {
   const nodes: Record<string, UiNode> = {};
   for (const [key, node] of Object.entries(page.nodes)) {
     const kept: UiNode = { kind: node.kind };
+    for (const field of LAYOUT_FIELDS) if (node[field] !== undefined) (kept as Record<string, unknown>)[field] = node[field];
     if (node.facets !== undefined) kept.facets = node.facets;
     if (node.search !== undefined) kept.search = node.search;
     if (node.only !== undefined) kept.only = node.only;
     // A tree's counts read its members' states.
     if (node.team !== undefined) kept.team = node.team;
     if (node.kind === "agent" && node.agent && typeof node.agent === "object") kept.agent = { state: (node.agent as { state?: unknown }).state };
-    if (node.count !== undefined) {
-      kept.count = node.count;
-      kept.children = node.children;
-    }
+    if (node.count !== undefined) kept.count = node.count;
     nodes[key] = kept;
   }
   return { ...page, nodes };
 }
 
-export function visible(page: UiPage, filter: UiFilter): Visible {
-  const read = JSON.parse(kit.uiVisible(JSON.stringify(filtered(page)), JSON.stringify(filter))) as { hidden?: string[]; counts?: Record<string, number>; trees?: Record<string, TeamTree> };
-  return { hidden: new Set(read.hidden ?? []), counts: read.counts ?? {}, trees: read.trees ?? {} };
+/** The page's layout through a filter at a width, from the kit; a `back` button shows, the web having no way back of its own to a page opened from a link. */
+export function layoutOf(page: UiPage, filter: UiFilter, narrow: boolean): PageLayout {
+  const read = JSON.parse(kit.uiLayout(JSON.stringify(filtered(page)), JSON.stringify(filter), !narrow, false)) as {
+    hidden: string[];
+    counts: Record<string, number>;
+    trees: Record<string, TeamTree>;
+    shown: Record<string, Shown>;
+    unshown: string[];
+    blank: string[];
+    header?: string;
+    lanes?: string;
+    filter_bar?: string;
+    needs_update: boolean;
+  };
+  return {
+    hidden: new Set(read.hidden),
+    counts: read.counts,
+    trees: read.trees,
+    shown: read.shown,
+    unshown: new Set(read.unshown),
+    blank: new Set(read.blank),
+    ...(read.header ? { header: read.header } : {}),
+    ...(read.lanes ? { lanes: read.lanes } : {}),
+    ...(read.filter_bar ? { filterBar: read.filter_bar } : {}),
+    needsUpdate: read.needs_update,
+  };
 }
+
 
 /** Whether a filter narrows anything. */
 export const narrows = (f: UiFilter) => Object.values(f.facets).some((v) => v.length > 0) || !!f.query.trim();
@@ -376,141 +319,93 @@ export function withTrees(page: UiPage, keys: readonly string[], open: ReadonlyS
   return out;
 }
 
-/** A node's kind and its click are drawable here. */
-export function drawable(node: UiNode | undefined): node is UiNode {
-  return !!node && UI_KINDS.has(node.kind) && (node.on === undefined || !!knownOn(node.on));
-}
-
-/**
- * Whether the page needs a newer app: a node reached from the root that this
- * client skips (an unknown kind or route) and is marked `required`.
- */
-export function needsUpdate(page: UiPage): boolean {
-  const seen = new Set<string>();
-  const walk = (key: string): boolean => {
-    if (seen.has(key)) return false;
-    seen.add(key);
-    const node = page.nodes[key];
-    if (!node) return false;
-    if (!drawable(node)) return (node as UiNode).required === true;
-    const keys = [...strings(node.children), ...strings(node.footer), ...strings(node.trailing)];
-    return keys.some(walk);
-  };
-  return walk(page.root);
-}
-
 /** A choice of an `ask`, with its index in the plugin's `choices` (what `ui_action`'s `choice` names). */
 export interface UiChoice {
   index: number;
   label: string;
   style?: string;
+  destructive: boolean;
   on?: UiOn;
 }
 
-/** A question asked before a click acts: its text, a note, Cancel, and each choice. */
-export interface UiAsk {
-  title?: string;
-  text: string;
-  note?: string;
-  cancel: string;
-  choices: UiChoice[];
-  /** Fields above the choices; a choice sends what was typed, or a switch's "true" or "false", as `context.fields`. */
-  fields?: UiField[];
-  /** A field of a kind this client does not know: the ask shows its words and Cancel alone. */
-  unknown?: true;
-}
-
+/** A field above an ask's choices: one line of text, text with its newlines (`multiline`), or a switch (`toggle`, starting at `value`). */
 export interface UiField {
   id: string;
   label: string;
   placeholder?: string;
-  /** `toggle`: a switch, off unless `value`, sent as "true" or "false"; `multiline`: text with its newlines; else one line of text. */
-  kind?: "toggle" | "multiline";
-  value?: boolean;
-  /** The text a field starts with. */
-  text?: string;
+  toggle: boolean;
+  value: boolean;
+  multiline: boolean;
+  /** The text it starts with. */
+  text: string;
+  /** The most it takes. */
+  max: number;
 }
 
-/** The most an `ask` has, and the longest text a field sends, or a `multiline` one. */
-export const ASK_FIELDS = 4;
-export const FIELD_MAX = 2000;
-export const MULTILINE_MAX = 16384;
-
-/** An `ask` this client can show; nothing without text or a choice. A choice whose `on` this client cannot follow is left out. */
-export function askOf(value: unknown): UiAsk | undefined {
-  const ask = obj(value);
-  if (typeof ask.text !== "string" || !ask.text) return undefined;
-  const choices = (Array.isArray(ask.choices) ? ask.choices : []).flatMap((c, index): UiChoice[] => {
-    const choice = obj(c);
-    if (typeof choice.label !== "string" || !choice.label) return [];
-    const on = choice.on === undefined || choice.on === null ? undefined : knownOn(choice.on);
-    if (choice.on !== undefined && choice.on !== null && !on) return [];
-    return [{ index, label: choice.label, ...(typeof choice.style === "string" ? { style: choice.style } : {}), ...(on ? { on } : {}) }];
-  });
-  if (!choices.length) return undefined;
-  const given = (Array.isArray(ask.fields) ? ask.fields : []).map(obj);
-  // A kind this client cannot draw would send the wrong text: no choice runs.
-  const unknown = given.some((field) => field.kind !== undefined && field.kind !== null && field.kind !== "toggle" && field.kind !== "multiline");
-  const fields = given.flatMap((field): UiField[] => {
-    if (typeof field.id !== "string" || !/^[a-z][a-z0-9_-]{0,63}$/.test(field.id) || typeof field.label !== "string" || !field.label) return [];
-    if (field.kind === "toggle") return [{ id: field.id, label: field.label, kind: "toggle", value: field.value === true }];
-    const multiline = field.kind === "multiline";
-    const text = typeof field.value === "string" ? field.value.slice(0, multiline ? MULTILINE_MAX : FIELD_MAX) : "";
-    return [{ id: field.id, label: field.label, ...(multiline ? { kind: "multiline" as const } : {}), ...(typeof field.placeholder === "string" && field.placeholder ? { placeholder: field.placeholder } : {}), ...(text ? { text } : {}) }];
-  }).slice(0, ASK_FIELDS);
-  return {
-    ...(fields.length && !unknown ? { fields } : {}),
-    ...(unknown ? { unknown: true as const } : {}),
-    ...(typeof ask.title === "string" && ask.title ? { title: ask.title } : {}),
-    text: ask.text,
-    ...(typeof ask.note === "string" && ask.note ? { note: ask.note } : {}),
-    cancel: typeof ask.cancel === "string" && ask.cancel ? ask.cancel : "Cancel",
-    choices: unknown ? [] : choices,
-  };
+/** A question asked before a click acts, read by the kit: its text, a note, Cancel, and each choice. */
+export interface UiAsk {
+  title: string;
+  text: string;
+  note?: string;
+  cancel: string;
+  choices: UiChoice[];
+  fields: UiField[];
+  /** A field of a kind this client does not know: the ask shows its words and Cancel alone. */
+  unknown: boolean;
+  message: string;
 }
 
-/** The keys a layout draws, in order, that exist. */
-export const childrenOf = (page: UiPage, node: UiNode | undefined, field: "children" | "footer" | "trailing" = "children"): string[] => strings(node?.[field]).filter((k) => !!page.nodes[k]);
+/** What a choice sends of an ask's fields, by the kit: each one's text, one line trimmed, a multiline one's with its newlines, a switch's "true" or "false"; nothing without fields. */
+export function askFields(ask: UiAsk, typed: Record<string, string>, switches: Record<string, boolean>): Record<string, string> | undefined {
+  const sent = JSON.parse(kit.uiAskContext(JSON.stringify(ask.fields), JSON.stringify(typed), JSON.stringify(switches))) as { fields: Record<string, string> } | null;
+  return sent?.fields;
+}
 
-/** Whether a node shows at this width. */
-export const showsAt = (node: UiNode, narrow: boolean) => node.show === undefined || node.show === (narrow ? "narrow" : "wide");
+/** One of a node's `actions` this client can follow, with its index, the `item` a call names. */
+export interface NodeAction {
+  item: number;
+  label: string;
+  on: UiOn;
+  icon?: UiIcon;
+  pressed: boolean;
+  /** Its accessible name, when its label alone does not say it. */
+  aria?: string;
+  ask?: UiAsk;
+}
+
+/** A `toggle_row` as it draws, read by the kit. */
+export interface ToggleRowRead {
+  title: string;
+  detail?: string;
+  status?: string;
+  tone?: string;
+  value: boolean;
+  /** Its switch's click; no switch without it. */
+  on?: UiOn;
+  locked: boolean;
+  busy: boolean;
+  ask?: UiAsk;
+  confirm_off?: string;
+  /** "From coordinator", "Set here"; nothing for the default. */
+  source?: string;
+  actions: NodeAction[];
+}
 
 /** One of a `segmented` node's options: this page's (`selected`, nothing to follow), or another view to open. */
 export interface SegmentOption {
-  /** Its index in the node's options, the `item` an action names. */
   item: number;
   label: string;
-  /** The label where room is short, such as a phone. */
   short?: string;
   count?: number;
   selected: boolean;
   on?: UiOn;
-}
-
-/** A `segmented` node's options this client can draw: the selected one, and those whose `on` it can follow. */
-export function segmentOptions(node: UiNode): SegmentOption[] {
-  return (Array.isArray(node.options) ? node.options : []).flatMap((o, item): SegmentOption[] => {
-    const option = obj(o);
-    if (typeof option.label !== "string") return [];
-    const selected = option.selected === true;
-    const on = selected ? undefined : knownOn(option.on);
-    if (!selected && !on) return [];
-    return [
-      {
-        item,
-        label: option.label,
-        ...(typeof option.short === "string" && option.short && option.short !== option.label ? { short: option.short } : {}),
-        selected,
-        ...(typeof option.count === "number" && Number.isFinite(option.count) && option.count >= 0 ? { count: Math.floor(option.count) } : {}),
-        ...(on ? { on } : {}),
-      },
-    ];
-  });
+  /** What it reads as, with its count; `narrow_title` where room is short. */
+  title: string;
+  narrow_title: string;
 }
 
 /** One of a `picker` node's options: the one shown (`selected`), or another of the same view to open in its place. */
 export interface PickerOption {
-  /** Its index in the node's options, the `item` an action names. */
   item: number;
   label: string;
   /** Its quiet line: the row spans its row would show. */
@@ -519,40 +414,60 @@ export interface PickerOption {
   on?: UiOn;
 }
 
-/** A `picker` node's options this client can draw, as `segmentOptions` reads a segmented control's. */
-export function pickerOptions(node: UiNode): PickerOption[] {
-  return (Array.isArray(node.options) ? node.options : []).flatMap((o, item): PickerOption[] => {
-    const option = obj(o);
-    if (typeof option.label !== "string" || !option.label) return [];
-    const selected = option.selected === true;
-    const on = selected ? undefined : knownOn(option.on);
-    if (!selected && !on) return [];
-    const spans = Array.isArray(option.spans) ? option.spans.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x)) : [];
-    return [{ item, label: option.label, spans, selected, ...(on ? { on } : {}) }];
-  });
-}
-
-/** A node's `actions` (a diff element's, a `row`'s) this client can follow, each with its index, the `item` a call names. */
-export interface NodeAction {
-  label: string;
-  on: UiOn;
-  item: number;
+/** A node read by the kit for drawing, once as it arrives. */
+export interface NodeRead {
+  drawable: boolean;
+  on?: UiOn;
   ask?: UiAsk;
-  icon?: { symbol?: string };
-  /** Its accessible name, when its label alone does not say it. */
-  aria?: string;
+  actions?: NodeAction[];
+  toggle_row?: ToggleRowRead;
+  segments?: SegmentOption[];
+  options?: PickerOption[];
+  meter?: Meter;
+  sparkline?: Spark;
+  table?: Table;
+  narrow_table?: Table;
+  preview?: PreviewNode;
 }
 
-export function nodeActions(node: UiNode | undefined): NodeAction[] {
-  return (Array.isArray(node?.actions) ? node.actions : []).flatMap((a, item): NodeAction[] => {
-    const action = obj(a);
-    const on = knownOn(action.on);
-    if (typeof action.label !== "string" || !action.label || !on) return [];
-    const icon = obj(action.icon);
-    const ask = askOf(action.ask);
-    return [{ label: action.label, on, item, ...(ask ? { ask } : {}), ...(typeof icon.symbol === "string" ? { icon: { symbol: icon.symbol } } : {}), ...(typeof action.aria === "string" && action.aria ? { aria: action.aria } : {}) }];
-  });
+const reads = new WeakMap<UiNode, NodeRead>();
+const UNDRAWN: NodeRead = { drawable: false };
+/** The kinds whose read takes more than their click, ask, and actions. */
+const READ_WHOLE: ReadonlySet<string> = new Set(["toggle_row", "segmented", "picker", "meter", "sparkline", "table", "page_preview"]);
+const readable = (node: UiNode): UiNode => (READ_WHOLE.has(node.kind) ? node : { kind: node.kind, on: node.on, ask: node.ask, actions: node.actions });
+
+/** Reads these nodes through the kit at once, those not read yet; a page does it as it arrives and as patches touch it. */
+export function readNodes(nodes: Iterable<UiNode | null | undefined>) {
+  const pending: Record<string, UiNode> = {};
+  const held: UiNode[] = [];
+  for (const node of nodes) {
+    if (!node || typeof node !== "object" || reads.has(node)) continue;
+    pending[held.length] = readable(node);
+    held.push(node);
+  }
+  if (!held.length) return;
+  const read = JSON.parse(kit.uiReadNodes(JSON.stringify(pending))) as Record<string, NodeRead>;
+  held.forEach((node, i) => reads.set(node, read[i] ?? UNDRAWN));
 }
+
+/** A node as the kit read it for drawing. */
+export function readOf(node: UiNode | undefined): NodeRead {
+  if (!node) return UNDRAWN;
+  if (!reads.has(node)) readNodes([node]);
+  return reads.get(node) ?? UNDRAWN;
+}
+
+/** The keys a layout draws, in order, that exist. */
+export const childrenOf = (page: UiPage, node: UiNode | undefined, field: "children" | "footer" | "trailing" = "children"): string[] => strings(node?.[field]).filter((k) => !!page.nodes[k]);
+
+/** A `segmented` node's options this client can draw. */
+export const segmentOptions = (node: UiNode): SegmentOption[] => readOf(node).segments ?? [];
+
+/** A `picker` node's options this client can draw. */
+export const pickerOptions = (node: UiNode): PickerOption[] => readOf(node).options ?? [];
+
+/** A node's `actions` this client can follow; one it can't is left out, keeping the others' items. */
+export const nodeActions = (node: UiNode | undefined): NodeAction[] => readOf(node).actions ?? [];
 
 // MARK: The agent card's words
 
@@ -584,32 +499,11 @@ export interface DiffLine {
   text: string;
   old?: number;
   new?: number;
+  /** Its label in its node's `mark` (`line N` when the plugin gives none); none when the node takes no marks. */
+  label?: string;
 }
 
-const OPS: ReadonlySet<string> = new Set([" ", "+", "-"]);
 const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
-
-/** Where a hunk's numbers start: its own, else on from where the one before it ended. */
-export interface HunkStart {
-  old: number;
-  new: number;
-}
-
-/** A hunk's lines, numbered from its starts (or `from`, for a part that continues one), and where the next part would start. */
-export function hunkLines(node: UiNode, from?: HunkStart): { lines: DiffLine[]; next: HunkStart } {
-  let old = typeof node.old_start === "number" ? count(node.old_start) : (from?.old ?? 1);
-  let now = typeof node.new_start === "number" ? count(node.new_start) : (from?.new ?? 1);
-  const lines: DiffLine[] = [];
-  (Array.isArray(node.lines) ? node.lines : []).forEach((entry, index) => {
-    if (!Array.isArray(entry) || !OPS.has(entry[0]) || typeof entry[1] !== "string") return;
-    const op = entry[0] as DiffOp;
-    const line: DiffLine = { index, op, text: entry[1] };
-    if (op !== "+") line.old = old++;
-    if (op !== "-") line.new = now++;
-    lines.push(line);
-  });
-  return { lines, next: { old, new: now } };
-}
 
 /** One row of a side-by-side hunk: the old line on the left, the new on the right. */
 export interface SplitRow {
@@ -617,22 +511,26 @@ export interface SplitRow {
   right?: DiffLine;
 }
 
-/** A hunk side by side: context on both sides, each run of removals paired with the additions after it. */
-export function splitRows(lines: readonly DiffLine[]): SplitRow[] {
-  const rows: SplitRow[] = [];
-  for (let i = 0; i < lines.length; ) {
-    if (lines[i].op === " ") {
-      rows.push({ left: lines[i], right: lines[i] });
-      i++;
-      continue;
-    }
-    const removed: DiffLine[] = [];
-    const added: DiffLine[] = [];
-    while (i < lines.length && lines[i].op === "-") removed.push(lines[i++]);
-    while (i < lines.length && lines[i].op === "+") added.push(lines[i++]);
-    for (let k = 0; k < Math.max(removed.length, added.length); k++) rows.push({ ...(removed[k] ? { left: removed[k] } : {}), ...(added[k] ? { right: added[k] } : {}) });
-  }
-  return rows;
+/** A hunk as it draws: its lines numbered, and side by side. */
+export interface HunkRead {
+  lines: DiffLine[];
+  split: SplitRow[];
+}
+
+/**
+ * A file's `diff_hunk` nodes read by the kit in one call, each numbered on from
+ * the one before. `held` is the last read: a hunk whose node and those before it
+ * are the same keeps its read, so it does not draw again.
+ */
+export function readHunks(nodes: readonly UiNode[], held?: { nodes: readonly UiNode[]; reads: HunkRead[] }): HunkRead[] {
+  if (held && held.nodes.length === nodes.length && held.nodes.every((n, i) => n === nodes[i])) return held.reads;
+  const read = JSON.parse(kit.uiHunks(JSON.stringify(nodes.map((n) => ({ old_start: n.old_start, new_start: n.new_start, lines: n.lines, mark: n.mark }))))) as { lines: DiffLine[]; split: [number | null, number | null][] }[];
+  let same = !!held;
+  return read.map((hunk, i) => {
+    same = same && held!.nodes[i] === nodes[i];
+    if (same) return held!.reads[i];
+    return { lines: hunk.lines, split: hunk.split.map(([l, r]) => ({ ...(l !== null ? { left: hunk.lines[l] } : {}), ...(r !== null ? { right: hunk.lines[r] } : {}) })) };
+  });
 }
 
 /** A file a `file_tree` lists. */
@@ -669,50 +567,10 @@ export function treeEntries(page: UiPage, node: UiNode): unknown[] {
 /** A `diff_file` whose hunks are not on the page yet: they come when its first action is called. */
 export const isLazy = (node: UiNode) => node.lazy === true;
 
-export function treeFiles(value: unknown): TreeFile[] {
-  return (Array.isArray(value) ? value : []).flatMap((e): TreeFile[] => {
-    const f = obj(e);
-    if (typeof f.path !== "string" || !f.path) return [];
-    return [{ path: f.path, status: typeof f.status === "string" ? f.status : "modified", add: count(f.add), del: count(f.del), ...(typeof f.node === "string" ? { node: f.node } : {}) }];
-  });
-}
-
-interface Folder {
-  folders: Map<string, Folder>;
-  files: { name: string; file: TreeFile }[];
-}
-
-export function treeRows(files: readonly TreeFile[]): TreeRow[] {
-  const root: Folder = { folders: new Map(), files: [] };
-  for (const file of files) {
-    const parts = file.path.split("/").filter(Boolean);
-    let at = root;
-    for (const part of parts.slice(0, -1)) {
-      let next = at.folders.get(part);
-      if (!next) at.folders.set(part, (next = { folders: new Map(), files: [] }));
-      at = next;
-    }
-    at.files.push({ name: parts.at(-1) ?? file.path, file });
-  }
-  const rows: TreeRow[] = [];
-  const walk = (folder: Folder, depth: number, prefix: string) => {
-    for (const [name, child] of [...folder.folders].sort(([a], [b]) => (a < b ? -1 : 1))) {
-      // A folder holding only one folder folds into it: `src/kit` rather than `src`, then `kit`.
-      let label = name;
-      let inner = child;
-      while (!inner.files.length && inner.folders.size === 1) {
-        const [[more, next]] = [...inner.folders];
-        label += `/${more}`;
-        inner = next;
-      }
-      const key = `${prefix}${label}/`;
-      rows.push({ kind: "folder", key, name: label, depth });
-      walk(inner, depth + 1, key);
-    }
-    for (const { name, file } of folder.files) rows.push({ kind: "file", key: file.path, name, depth, file });
-  };
-  walk(root, 0, "");
-  return rows;
+/** A `file_tree`'s entries as rows, read by the kit: folders folded to their common path and sorted, then their files in order. */
+export function treeRows(entries: unknown[]): TreeRow[] {
+  const read = JSON.parse(kit.uiFileTree(JSON.stringify(entries))) as { files: TreeFile[]; rows: { key: string; name: string; depth: number; file?: number }[] };
+  return read.rows.map((row) => (row.file === undefined ? { kind: "folder", key: row.key, name: row.name, depth: row.depth } : { kind: "file", key: row.key, name: row.name, depth: row.depth, file: read.files[row.file] }));
 }
 
 // MARK: Marks on page nodes
@@ -728,18 +586,14 @@ export function markOf(node: UiNode | undefined): UiMark | undefined {
   return typeof mark.item === "string" ? { item: mark.item, labels: strings(mark.labels) } : undefined;
 }
 
-/** A range's lines past its first, at most. */
-export const MARK_SPAN = 50;
-export const PAGE_MARKS_MAX = 20;
 export const PAGE_NOTE_MAX = 1000;
 
-/** Where a mark is, in its node's labels: `new 42`, `new 42 to new 44`; nothing for the node itself. */
-export function markWhere(mark: UiMark, line?: number, endLine?: number): string | undefined {
-  if (line === undefined) return undefined;
-  const first = mark.labels[line] ?? `line ${line + 1}`;
-  if (endLine === undefined || endLine === line) return first;
-  return `${first} to ${mark.labels[endLine] ?? `line ${endLine + 1}`}`;
-}
+/** Where a mark is in its node's labels: `new 42`, `new 42 to new 44` (an empty label is `line N`); nothing for the node itself. */
+export const markWhere = (node: UiNode, line?: number, endLine?: number): string | undefined => kit.uiMarkWhere(JSON.stringify(node.mark === undefined ? {} : { mark: node.mark }), line, endLine);
+
+/** A draft's place in words: its file's path (else its node's item), then its lines, else "Whole file". */
+export const markPlace = (node: UiNode | undefined, key: string, file: UiNode | undefined, line?: number, endLine?: number): string =>
+  kit.uiMarkPlace(JSON.stringify(node?.mark === undefined ? {} : { mark: node.mark }), key, JSON.stringify(file ? { path: file.path } : null), line, endLine);
 
 /** A page mark as the owner drafts it on this device. */
 export interface PageMarkDraft {
@@ -750,22 +604,33 @@ export interface PageMarkDraft {
   note: string;
 }
 
-/** A range the owner picked, first line first, within MARK_SPAN of where it began. */
-export function markRange(from: number, to: number): { line: number; endLine?: number } {
-  const end = to > from ? Math.min(to, from + MARK_SPAN) : Math.max(to, from - MARK_SPAN);
-  const [line, last] = from <= end ? [from, end] : [end, from];
-  return last === line ? { line } : { line, endLine: last };
+/** The place being marked: a node, a line or range of it, and the draft it is. */
+export interface MarkPlace {
+  node: string;
+  line?: number;
+  endLine?: number;
+  id?: string;
 }
 
-/** Why these drafts can't go yet, else nothing: the server's limits. */
-export function pageMarksProblem(drafts: readonly PageMarkDraft[]): string | undefined {
-  if (!drafts.length) return "Mark a line first";
-  if (drafts.length > PAGE_MARKS_MAX) return `At most ${PAGE_MARKS_MAX} marks in one send`;
-  const empty = drafts.findIndex((d) => !d.note.trim());
-  if (empty >= 0) return `Write a note for mark ${empty + 1}`;
-  if (drafts.some((d) => [...d.note.trim()].length > PAGE_NOTE_MAX)) return `A note is at most ${PAGE_NOTE_MAX} characters`;
-  return undefined;
+/**
+ * What a gesture on a line does, shared with iOS: `tap` (a second tap in the node
+ * makes a range, the same line again picks nothing), `press` (the line alone, or
+ * the draft starting there), `extend` (shift: the range from the line picked), or
+ * `drag` from `from`, at most 50 lines.
+ */
+export function pickMark(editing: MarkPlace | undefined, drafts: readonly PageMarkDraft[], node: string, line: number, gesture: "tap" | "press" | "extend" | "drag", from?: number): { place: MarkPlace } | { edit: string } | "clear" {
+  const place = editing && { node: editing.node, line: editing.line, end_line: editing.endLine, id: editing.id };
+  const held = drafts.map((d) => ({ id: d.id, node: d.node, line: d.line }));
+  const got = JSON.parse(kit.uiMarkPick(JSON.stringify(place ?? null), JSON.stringify(held), node, line, gesture, from)) as { place: { node: string; line?: number; end_line?: number } } | { edit: string } | "clear";
+  if (got === "clear" || "edit" in got) return got;
+  return { place: { node: got.place.node, line: got.place.line, ...(got.place.end_line !== undefined ? { endLine: got.place.end_line } : {}) } };
 }
+
+/** A note as a mark keeps it: trimmed, at most 1,000 characters; nothing when blank. */
+export const markNote = (text: string): string | undefined => kit.uiMarkNote(text);
+
+/** Why these drafts can't go yet, else nothing: the server's limits. */
+export const pageMarksProblem = (drafts: readonly PageMarkDraft[]): string | undefined => kit.uiMarksProblem(JSON.stringify(drafts.map((d) => ({ node: d.node, note: d.note }))));
 
 /** The `page_marks` of a send, numbered 1 to N in the order drafted. */
 export function pageMarksOf(plugin: string, page: string, drafts: readonly PageMarkDraft[]): Wire.PageMark[] {
@@ -801,17 +666,4 @@ export function chatOf(page: UiPage): string | undefined {
 }
 
 /** The plugin page a `vendetta://page/PLUGIN/PAGE` link names. */
-export function pageLink(href: string): { plugin: string; page: string } | undefined {
-  const match = /^vendetta:\/\/page\/([^/?#\s]+)\/([^/?#\s]+)$/i.exec(href.trim());
-  if (!match) return undefined;
-  try {
-    return { plugin: decodeURIComponent(match[1]), page: decodeURIComponent(match[2]) };
-  } catch {
-    return undefined;
-  }
-}
-
-/** Where a settings row's value comes from, as its row says it: "From coordinator", "Set here"; nothing for the default or a value this app does not know. */
-export function settingSourceLabel(source: unknown): string | undefined {
-  return source === "coordinator" ? "From coordinator" : source === "here" ? "Set here" : undefined;
-}
+export const pageLink = (href: string): { plugin: string; page: string } | undefined => (JSON.parse(kit.uiPageLink(href)) as { plugin: string; page: string } | null) ?? undefined;

@@ -45,8 +45,6 @@ public struct MarkRect: Equatable, Sendable, Codable {
         return MarkRect(x: rect.x, y: rect.y, w: rect.w, h: rect.h)
     }
 
-    public var isValid: Bool { markRectValid(rect: kit) }
-
     var kit: KitRect { KitRect(x: x, y: y, w: w, h: h) }
 }
 
@@ -75,8 +73,6 @@ public struct MarkStroke: Equatable, Sendable, Codable {
     public func bounds(aspect: Double = 1) -> MarkRect {
         KitC.strokeBounds(width: width, points: points, aspect: aspect)
     }
-
-    public var isValid: Bool { KitC.strokeValid(width: width, points: points) }
 }
 
 /// Where on a picture a mark is.
@@ -88,13 +84,6 @@ public enum MarkRegion: Equatable, Sendable, Codable {
         switch self {
         case .rect(let rect): rect
         case .stroke(let stroke): stroke.bounds(aspect: aspect)
-        }
-    }
-
-    public var isValid: Bool {
-        switch self {
-        case .rect(let rect): rect.isValid
-        case .stroke(let stroke): stroke.isValid
         }
     }
 }
@@ -129,7 +118,7 @@ public struct Mark: Equatable, Sendable, Codable, Identifiable {
     /// On a subtitle cue: which, and what the owner suggests.
     public var cue: CueMark?
 
-    public static let maxNote = 1_000
+    public static let maxNote = Int(markDraftLimits()[2])
 
     /// A note's length as Vendetta counts it: Unicode scalars, not characters.
     public static func noteLength(_ note: String) -> Int { Int(markNoteLength(note: note)) }
@@ -243,7 +232,7 @@ public struct Spoken: Equatable, Sendable, Codable {
 }
 
 /// One picture sent with marks: a photo, or one video frame, and the numbers it shows.
-public struct MarkPicture: Equatable, Sendable {
+public struct MarkPicture: Codable, Equatable, Sendable {
     public var blob: String
     /// The frame, for a video.
     public var timeMs: Int?
@@ -282,8 +271,21 @@ public struct MarkDraft: Equatable, Sendable, Codable {
             seconds: clips.map { Int64($0.duration ?? 0) }, bytes: clips.map { Int64($0.size) }, maxSeconds: Int64(maxSeconds))
     }
 
-    public static let maxMarks = 20
-    public static let maxPictures = 10
+    private static let limits = markDraftLimits()
+    public static let maxMarks = Int(limits[0])
+    public static let maxPictures = Int(limits[1])
+
+    /// The marks as the kit's draft takes them: the wire's fields, the
+    /// handle, when made, and whether spoken.
+    static func kitJSON(_ marks: [Mark]) -> String {
+        JSON.array(marks.map { mark in
+            guard case .object(var object) = mark.json else { return mark.json }
+            object["id"] = .string(mark.id)
+            object["seq"] = .number(Double(mark.seq))
+            object["spoken"] = .bool(mark.voice != nil)
+            return .object(object)
+        }).serialized()
+    }
 
     public init(message: String, topic: String?, blobs: [String]) {
         self.message = message
@@ -356,97 +358,33 @@ public struct MarkDraft: Equatable, Sendable, Codable {
     /// Numbered across the message: by media in the order shown, then time,
     /// then creation; a video's cue marks after its other marks, as made.
     mutating func renumber() {
-        let order = Dictionary(blobs.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
-        marks.sort { a, b in
-            let (ia, ib) = (order[a.blob] ?? .max, order[b.blob] ?? .max)
-            if ia != ib { return ia < ib }
-            // A video's cue suggestions follow its frame marks, in the order made.
-            if (a.cue == nil) != (b.cue == nil) { return a.cue == nil }
-            if a.cue != nil { return a.seq < b.seq }
-            let (ta, tb) = (a.time?.frameMs ?? 0, b.time?.frameMs ?? 0)
-            if ta != tb { return ta < tb }
-            return a.seq < b.seq
+        let order = markDraftOrder(blobs: blobs, marks: Self.kitJSON(marks))
+        if order.count == marks.count {
+            let byId = Dictionary(marks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            marks = order.compactMap { byId[$0] }
         }
         for index in marks.indices { marks[index].number = index + 1 }
     }
 
     /// The pictures to send: one per photo with marks, and one per video
     /// frame with a region or a frame mark. A segment without a region joins
-    /// its first frame's picture when there is one.
-    public var pictures: [MarkPicture] {
-        var pictures: [MarkPicture] = []
-        func key(_ mark: Mark) -> Int? { mark.time?.frameMs }
-        // Cue marks go as words and audio marks as times, never on a picture.
-        let audio = Set(audio ?? [])
-        let marks = marks.filter { $0.cue == nil && !audio.contains($0.blob) }
-        for mark in marks {
-            let wantsOwn: Bool
-            switch (mark.time, mark.region) {
-            case (_, .some): wantsOwn = true
-            case (.at, nil): wantsOwn = true
-            default: wantsOwn = false
-            }
-            if let index = pictures.firstIndex(where: { $0.blob == mark.blob && $0.timeMs == key(mark) }) {
-                pictures[index].numbers.append(mark.number)
-            } else if wantsOwn {
-                pictures.append(MarkPicture(blob: mark.blob, timeMs: key(mark), numbers: [mark.number]))
-            }
+    /// its first frame's picture when there is one. Cue and audio marks have none.
+    public var pictures: [MarkPicture] { Self.pictures(marks, audio: audio ?? []) }
+
+    /// The pictures numbered `marks` show, none for marks on `audio`.
+    static func pictures(_ marks: [Mark], audio: [String]) -> [MarkPicture] {
+        markDraftPictures(marks: JSON.array(marks.map(\.json)).serialized(), audio: audio).map {
+            MarkPicture(blob: $0.blob, timeMs: $0.timeMs.map(Int.init), numbers: $0.numbers.map(Int.init))
         }
-        // A segment counted before its frame's picture appeared.
-        for mark in marks where mark.region == nil {
-            if case .segment = mark.time,
-                let index = pictures.firstIndex(where: { $0.blob == mark.blob && $0.timeMs == key(mark) }),
-                !pictures[index].numbers.contains(mark.number)
-            {
-                pictures[index].numbers.append(mark.number)
-                pictures[index].numbers.sort()
-            }
-        }
-        // Over the bound, frame marks without a region go without a picture first.
-        while pictures.count > Self.maxPictures,
-            let index = pictures.lastIndex(where: { picture in
-                marks.filter { picture.numbers.contains($0.number) }.allSatisfy { $0.region == nil }
-            })
-        {
-            pictures.remove(at: index)
-        }
-        return pictures
     }
 
     /// Why the marks can't be sent as they are, else nil. `media` are the
-    /// message's blobs.
+    /// message's blobs, `cues` their tracks' loaded cues. A video or sound
+    /// Vendetta gave no length takes any time.
     public func problem(media: [Blob], cues: [String: [Cue]] = [:]) -> String? {
-        if marks.isEmpty { return "Add a mark first." }
-        if marks.count > Self.maxMarks { return "At most \(Self.maxMarks) marks." }
-        for mark in marks {
-            guard let blob = media.first(where: { $0.id == mark.blob }) else { return "Mark \(mark.number) is on media that is gone." }
-            if Mark.noteLength(mark.note) > Mark.maxNote { return "Mark \(mark.number)'s note is longer than \(Mark.maxNote) characters." }
-            if Mark.hasControl(mark.note) { return "Mark \(mark.number)'s note has a control character." }
-            if let region = mark.region, !region.isValid { return "Mark \(mark.number) is outside the picture." }
-            if let cue = mark.cue {
-                if let problem = CueMarks.problem(mark, cue, on: blob, cues: cues[cue.track]) { return problem }
-                continue
-            }
-            if blob.isVideo || blob.isAudioFile {
-                if blob.isAudioFile, mark.region != nil { return "Mark \(mark.number): an audio mark is a time or a segment." }
-                guard let time = mark.time else { return "Mark \(mark.number) needs a time." }
-                let duration = blob.durationMs ?? .max
-                switch time {
-                case .at(let ms) where ms < 0 || ms > duration: return "Mark \(mark.number) is past the video's end."
-                case .segment(let start, let end) where start < 0 || end > duration || start >= end:
-                    return "Mark \(mark.number)'s segment must end after it starts."
-                default: break
-                }
-            } else {
-                if mark.time != nil { return "Mark \(mark.number) can't have a time on a photo." }
-                if mark.region == nil { return "Mark \(mark.number) needs a place on the photo." }
-            }
-        }
-        if pictures.count > Self.maxPictures {
-            return "At most \(Self.maxPictures) marked pictures: mark fewer frames."
-        }
-        if let problem = CueMarks.problem(marks, media: media, cues: cues) { return problem }
-        return nil
+        let table = JSON.object(cues.mapValues { .array($0.map(\.json)) })
+        return markDraftProblem(
+            marks: Self.kitJSON(marks), media: JSON.array(media.map(\.wire)).serialized(), cues: table.serialized())
     }
 }
 
@@ -555,23 +493,13 @@ public enum MarkGroups {
     /// else starts the next group: a message with text (progress, another
     /// reply), another sender, or a history copy, which holds its own media.
     public static func groups(_ messages: [Message]) -> [String: String] {
-        var groups: [String: String] = [:]
-        var group: String?
-        var sender: Sender?
-        var open = false
-        for message in messages {
-            // A media message: its text, if any, is only a link's label (an audio file's).
-            let mediaAlone = !message.isHistory && message.blobs.contains(where: \.isMarkable)
-                && (message.kind == .audio || [.image, .video, .album].contains(message.kind)
-                    && message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            if group == nil || !open || !mediaAlone || message.from != sender {
-                group = message.id
-                sender = message.from
-            }
-            groups[message.id] = group
-            // A history copy holds its reply whole: nothing after joins it.
-            open = !message.isHistory
+        let input = messages.map { message in
+            GroupMessage(
+                id: message.id, from: message.from.rawValue, history: message.isHistory, kind: message.kind.rawValue,
+                text: message.text, markable: message.blobs.contains(where: \.isMarkable))
         }
+        var groups: [String: String] = [:]
+        for (message, group) in zip(messages, markGroups(messages: input)) { groups[message.id] = group }
         return groups
     }
 }

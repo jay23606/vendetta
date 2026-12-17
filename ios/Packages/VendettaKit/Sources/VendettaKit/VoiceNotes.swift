@@ -5,25 +5,20 @@ import Foundation
 public enum VoiceLimit {
     /// The limit before the server says one.
     public static let standard = Int(Kit.constants.voiceSeconds)
-    /// The time left shows once this little remains.
-    public static let warning: TimeInterval = 60
 
     /// The seconds left, rounded up, once a minute or less remains; nil before.
     public static func remaining(elapsed: TimeInterval, limit: TimeInterval) -> Int? {
-        let left = max(0, limit - elapsed)
-        guard left <= warning else { return nil }
-        return Int(left.rounded(.up))
+        voiceTimeLeft(elapsed: elapsed, limit: limit).map(Int.init)
     }
 
     /// The limit a recording takes: the server's last word, else the standard.
     public static func seconds(server: Int?) -> Int {
-        guard let server, server > 0 else { return standard }
-        return server
+        Int(voiceLimit(server: server.map(Double.init)))
     }
 
     /// `0:42 left`, as the recorder shows it.
     public static func label(_ seconds: Int) -> String {
-        "\(seconds / 60):\(String(format: "%02d", seconds % 60)) left"
+        voiceLeftLabel(seconds: UInt32(max(0, seconds)))
     }
 }
 
@@ -31,15 +26,13 @@ public enum VoiceLimit {
 /// outside the caches, which the system may clear, so Send again finds them
 /// after a failure, bounded to the newest few, kept a week at most.
 public enum KeptVoice {
-    public static let newest = 20
-    public static let age: TimeInterval = 7 * 24 * 3600
-
-    /// Which kept notes go: all but the newest `newest`, and any older than `age`.
+    /// Which kept notes go: all but the newest 20, and any older than a week.
+    /// The kit takes them in the order kept, so they go to it by when each was
+    /// saved, to the file system's precision, and as given where that ties.
     public static func expired(_ notes: [(id: String, saved: Date)], now: Date) -> [String] {
-        let ordered = notes.sorted { $0.saved != $1.saved ? $0.saved > $1.saved : $0.id < $1.id }
-        return ordered.enumerated().compactMap { index, note in
-            index >= newest || now.timeIntervalSince(note.saved) > age ? note.id : nil
-        }
+        let ms = { (date: Date) in Int64((date.timeIntervalSince1970 * 1000).rounded()) }
+        let kept = notes.enumerated().sorted { ($0.element.saved, $0.offset) < ($1.element.saved, $1.offset) }
+        return keptVoiceExpired(notes: kept.map { KeptVoiceNote(id: $0.element.id, atMs: ms($0.element.saved)) }, nowMs: ms(now))
     }
 
     /// The blobs of owner voice notes that `events` settled, as `state` has

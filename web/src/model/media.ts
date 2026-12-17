@@ -1,6 +1,7 @@
 // Streamed videos and audio files: the URLs `media` grants, one per blob and
 // reused until near expiry, the players that stream from them, and posters.
-import { type MediaGrant, NO_LONGER_KEPT, frameStep, grantFresh, parseMediaResult, refreshDelay, streamFailure } from "../kit/media";
+import { type MediaGrant, NO_LONGER_KEPT, frameStep, parseMediaResult, refreshDelay, streamFailure } from "../kit/media";
+import * as kit from "../kit/rust";
 import type { Blob } from "../kit/models";
 
 /** What a request to Vendetta came to, as the store's `request` says. */
@@ -22,9 +23,9 @@ export interface GrantSource {
  * than five minutes left, else a new one. A blob Vendetta says is gone stays gone.
  */
 export class MediaGrants {
-  private grants = new Map<string, MediaGrant>();
+  /** Which grants are kept, and for which server and lifetime: the kit's. */
+  private grants = new kit.MediaGrants();
   private waiting = new Map<string, Promise<MediaGrant>>();
-  private scope = "";
   /** How many `media` requests went out: tests read it. */
   asked = 0;
 
@@ -34,44 +35,28 @@ export class MediaGrants {
     return this.source.now?.() ?? Date.now();
   }
 
-  /** Another server or another lifetime of it: no URL it granted is good now. */
-  private checkScope() {
-    const scope = `${this.source.endpoint() ?? ""}\n${this.source.epoch()}`;
-    if (scope !== this.scope) {
-      this.scope = scope;
-      this.grants.clear();
-    }
-  }
-
   /** The grant held for a blob, without asking. */
   held(blob: string): MediaGrant | undefined {
-    this.checkScope();
-    const grant = this.grants.get(blob);
-    if (grant?.kind === "url" && !grantFresh(grant, this.now())) return undefined;
-    return grant;
+    const json = this.grants.held(this.source.endpoint() ?? "", this.source.epoch(), blob, this.now());
+    return json === undefined ? undefined : (JSON.parse(json) as MediaGrant);
   }
 
   /** A URL to stream a blob from; `fresh` asks again regardless, as after a refused URL. */
   grant(blob: string, fresh = false): Promise<MediaGrant> {
-    this.checkScope();
-    const held = this.grants.get(blob);
-    if (held?.kind === "gone") return Promise.resolve(held);
-    if (!fresh && held && grantFresh(held, this.now())) return Promise.resolve(held);
+    const need = JSON.parse(this.grants.need(this.source.endpoint() ?? "", this.source.epoch(), blob, fresh, this.now())) as { have?: MediaGrant; ask?: string };
+    if (need.have) return Promise.resolve(need.have);
+    const scope = need.ask ?? "";
     // Asked already, for this player or another: join it, never ask twice.
     const pending = this.waiting.get(blob);
     if (pending) return pending;
     if (!this.source.online()) return Promise.resolve({ kind: "refused", message: "Offline" });
-    const scope = this.scope;
     const asking = (async (): Promise<MediaGrant> => {
       this.asked += 1;
       const outcome = await this.source.ask(blob);
       if (outcome.kind !== "done") return { kind: "refused", message: outcome.kind === "uncertain" ? "Vendetta didn't answer." : outcome.message };
       const grant = parseMediaResult(outcome.value, this.source.endpoint(), this.now()) ?? { kind: "refused", message: "This video can't be played." };
       // Granted by a server since replaced: handed to whoever asked, never kept.
-      if (scope === this.scope) {
-        if (grant.kind === "refused") this.grants.delete(blob);
-        else this.grants.set(blob, grant);
-      }
+      this.grants.settle(scope, blob, JSON.stringify(grant));
       return grant;
     })().finally(() => this.waiting.delete(blob));
     this.waiting.set(blob, asking);
@@ -80,14 +65,13 @@ export class MediaGrants {
 
   /** Forgets a URL the server no longer honours (a 404), so the next ask is fresh. */
   drop(blob: string) {
-    if (this.grants.get(blob)?.kind === "url") this.grants.delete(blob);
+    this.grants.dropUrl(blob);
   }
 
   /** Unpaired: nothing granted before is kept. */
   clear() {
     this.grants.clear();
     this.waiting.clear();
-    this.scope = "";
   }
 }
 

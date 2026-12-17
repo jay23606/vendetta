@@ -1,0 +1,419 @@
+//! What the open chat and its menus show, for the iOS kit through UniFFI:
+//! the chat menu ([`crate::chat_menu`]), a message read from its wire JSON,
+//! agent states' labels, the running turn's start, and the current tool.
+use crate::ffi_chat::{ChatEngine, KitTool};
+use crate::{chat_menu, rich_text};
+use std::collections::HashMap;
+
+/// [`chat_menu::Chat`], as the kit reads it of a chat ([`chat_menu::Chat::of`]).
+#[derive(uniffi::Record)]
+pub struct KitMenuChat {
+    pub master: bool,
+    pub manager: bool,
+    pub managers: Vec<String>,
+    pub muted: bool,
+    pub kept: bool,
+    pub ephemeral: bool,
+    pub declared: bool,
+    pub startable: bool,
+    pub starting: bool,
+    pub retry: bool,
+    pub running: bool,
+    pub exited: bool,
+    pub shared: Option<bool>,
+    pub stopping: bool,
+    pub update: bool,
+}
+
+/// [`chat_menu::Context`].
+#[derive(uniffi::Record)]
+pub struct KitMenuContext {
+    pub window: bool,
+    pub interrupt: bool,
+    pub voice: bool,
+    pub voice_mode: bool,
+    pub unread: bool,
+    pub unreachable: bool,
+    pub pinned: bool,
+    pub under: Option<String>,
+    pub pending: Vec<String>,
+    pub root: bool,
+    pub folds: bool,
+}
+
+/// Which of a chat's menus.
+#[derive(uniffi::Enum)]
+pub enum KitMenuKind {
+    /// A row's, the overview's, or a board window's ([`chat_menu::menu`]).
+    Row,
+    /// The open chat's bar ([`chat_menu::bar`]).
+    Bar,
+    /// A row's swipe actions, leading then trailing ([`chat_menu::swipes`]).
+    Swipes,
+}
+
+/// [`chat_menu::Item`].
+#[derive(uniffi::Record)]
+pub struct KitMenuItem {
+    pub action: String,
+    pub title: String,
+    pub destructive: bool,
+    pub enabled: bool,
+    pub badge: Option<String>,
+    pub checked: Option<bool>,
+}
+
+/// A chat's menu in sections; `names` holds its managers' titles by chat.
+#[uniffi::export]
+pub fn chat_menu(
+    kind: KitMenuKind,
+    chat: KitMenuChat,
+    context: KitMenuContext,
+    names: HashMap<String, String>,
+) -> Vec<Vec<KitMenuItem>> {
+    let chat = chat_menu::Chat {
+        master: chat.master,
+        manager: chat.manager,
+        managers: chat.managers,
+        muted: chat.muted,
+        kept: chat.kept,
+        ephemeral: chat.ephemeral,
+        declared: chat.declared,
+        startable: chat.startable,
+        starting: chat.starting,
+        retry: chat.retry,
+        running: chat.running,
+        exited: chat.exited,
+        shared: chat.shared,
+        stopping: chat.stopping,
+        update: chat.update,
+    };
+    let context = chat_menu::Context {
+        window: context.window,
+        interrupt: context.interrupt,
+        voice: context.voice,
+        voice_mode: context.voice_mode,
+        unread: context.unread,
+        unreachable: context.unreachable,
+        pinned: context.pinned,
+        under: context.under,
+        pending: context.pending,
+        root: context.root,
+        folds: context.folds,
+    };
+    let sections = match kind {
+        KitMenuKind::Row => chat_menu::menu(&chat, &context, &|id| names.get(id).cloned()),
+        KitMenuKind::Bar => chat_menu::bar(&chat, &context),
+        KitMenuKind::Swipes => chat_menu::swipes(&chat, &context).into(),
+    };
+    items(sections)
+}
+
+/// The kit's sections as UniFFI items.
+pub(crate) fn items(sections: Vec<Vec<chat_menu::Item>>) -> Vec<Vec<KitMenuItem>> {
+    sections
+        .into_iter()
+        .map(|section| {
+            section
+                .into_iter()
+                .map(|item| KitMenuItem {
+                    action: item.action.to_owned(),
+                    title: item.title,
+                    destructive: item.destructive,
+                    enabled: item.enabled,
+                    badge: item.badge,
+                    checked: item.checked,
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// A message frame's payload, as the engine reads it, packed as the engine's
+/// reports pack messages; none when it is not one.
+#[uniffi::export]
+pub fn message_from_json(json: String) -> Option<Vec<u8>> {
+    // A null field is read as an absent one, as the engine reads frames.
+    let mut value = serde_json::from_str(&json).ok()?;
+    crate::chat::strip_nulls(&mut value);
+    crate::models::Message::from_json(value).map(|m| crate::ffi_chat::pack([&m]))
+}
+
+/// What a chat's menus call an action (`chat_menu::title`).
+#[uniffi::export]
+pub fn chat_action_title(action: String) -> String {
+    crate::chat_menu::title(&action).to_owned()
+}
+
+/// A wire message's one-line preview; none when it doesn't parse.
+#[uniffi::export]
+pub fn message_preview(json: String) -> Option<String> {
+    let mut value = serde_json::from_str(&json).ok()?;
+    crate::chat::strip_nulls(&mut value);
+    crate::models::Message::from_json(value).map(|m| m.preview())
+}
+
+/// What an agent state reads as: "Ready", "Question waiting".
+#[uniffi::export]
+pub fn agent_state_label(state: String) -> String {
+    crate::models::AgentState::parse(&state).label().to_owned()
+}
+
+/// [`rich_text::Run`]: `style` holds bold 1, italic 2, strike 4, code 8.
+#[derive(uniffi::Record)]
+pub struct KitRichRun {
+    pub text: String,
+    pub style: u8,
+    pub link: Option<String>,
+}
+
+/// [`rich_text::Paragraph`]: `block` is `plain`, `quote`, `bullet`, or `code`.
+#[derive(uniffi::Record)]
+pub struct KitRichParagraph {
+    pub block: String,
+    pub runs: Vec<KitRichRun>,
+    pub fence: Option<String>,
+}
+
+fn run_out(run: rich_text::Run) -> KitRichRun {
+    KitRichRun {
+        text: run.text,
+        style: run.style,
+        link: run.link,
+    }
+}
+
+fn run_in(run: KitRichRun) -> rich_text::Run {
+    rich_text::Run {
+        text: run.text,
+        style: run.style,
+        link: run.link,
+    }
+}
+
+fn block_name(block: rich_text::Block) -> &'static str {
+    match block {
+        rich_text::Block::Plain => "plain",
+        rich_text::Block::Quote => "quote",
+        rich_text::Block::Bullet => "bullet",
+        rich_text::Block::Code => "code",
+    }
+}
+
+fn block_of(name: &str) -> rich_text::Block {
+    match name {
+        "quote" => rich_text::Block::Quote,
+        "bullet" => rich_text::Block::Bullet,
+        "code" => rich_text::Block::Code,
+        _ => rich_text::Block::Plain,
+    }
+}
+
+/// A composer's Markdown as styled lines.
+#[uniffi::export]
+pub fn rich_parse(markdown: String) -> Vec<KitRichParagraph> {
+    rich_text::parse(&markdown)
+        .into_iter()
+        .map(|p| KitRichParagraph {
+            block: block_name(p.block).to_owned(),
+            runs: p.runs.into_iter().map(run_out).collect(),
+            fence: p.fence,
+        })
+        .collect()
+}
+
+/// Styled lines as the Markdown a composer sends.
+#[uniffi::export]
+pub fn rich_write(paragraphs: Vec<KitRichParagraph>) -> String {
+    let paragraphs: Vec<rich_text::Paragraph> = paragraphs
+        .into_iter()
+        .map(|p| rich_text::Paragraph {
+            block: block_of(&p.block),
+            runs: p.runs.into_iter().map(run_in).collect(),
+            fence: p.fence,
+        })
+        .collect();
+    rich_text::write(&paragraphs)
+}
+
+/// One line's inline Markdown as runs.
+#[uniffi::export]
+pub fn rich_inline(text: String) -> Vec<KitRichRun> {
+    rich_text::inline(&text).into_iter().map(run_out).collect()
+}
+
+/// One line's runs as inline Markdown.
+#[uniffi::export]
+pub fn rich_inline_markdown(runs: Vec<KitRichRun>) -> String {
+    rich_text::inline_markdown(&runs.into_iter().map(run_in).collect::<Vec<_>>())
+}
+
+/// Neighbouring runs in the same style and link as one; empty ones gone.
+#[uniffi::export]
+pub fn rich_merge(runs: Vec<KitRichRun>) -> Vec<KitRichRun> {
+    rich_text::merge(runs.into_iter().map(run_in).collect())
+        .into_iter()
+        .map(run_out)
+        .collect()
+}
+
+/// A code block's colored runs (`crate::highlight`).
+#[uniffi::export]
+pub fn code_tokens(code: String, language: Option<String>) -> Vec<crate::highlight::CodeToken> {
+    crate::highlight::highlight(&code, language.as_deref())
+}
+
+/// The reference a `vendetta://conversation/…` link names (`crate::references`).
+#[uniffi::export]
+pub fn reference_parse(link: String) -> Option<crate::references::Reference> {
+    crate::references::parse(&link)
+}
+
+/// A reference from a hash and maybe an anchor; none without a valid hash.
+#[uniffi::export]
+pub fn reference_of_parts(
+    hash: String,
+    anchor: Option<String>,
+) -> Option<crate::references::Reference> {
+    crate::references::of_parts(&hash, anchor.as_deref())
+}
+
+/// The link naming a reference.
+#[uniffi::export]
+pub fn reference_link(reference: crate::references::Reference) -> String {
+    crate::references::link(&reference)
+}
+
+/// The hash naming a conversation by its key.
+#[uniffi::export]
+pub fn conversation_hash(key: String) -> String {
+    crate::references::conversation_hash(&key)
+}
+
+fn tools_in(tools: Vec<KitTool>) -> Vec<crate::models::ToolCall> {
+    tools
+        .into_iter()
+        .map(|t| crate::models::ToolCall {
+            name: t.name,
+            detail: t.detail,
+            done: t.done,
+        })
+        .collect()
+}
+
+fn tool_out(call: crate::models::ToolCall) -> KitTool {
+    KitTool {
+        name: call.name,
+        detail: call.detail,
+        done: call.done,
+    }
+}
+
+/// [`crate::models::CurrentTool`].
+#[derive(uniffi::Record)]
+pub struct KitCurrentTool {
+    pub call: KitTool,
+    pub others: u32,
+}
+
+/// A chat's current tool while its agent, in `state`, runs
+/// (`models::topic_tool`).
+#[uniffi::export]
+pub fn topic_tool(state: String, tools: Vec<KitTool>) -> Option<KitCurrentTool> {
+    let state = crate::models::AgentState::parse(&state);
+    crate::models::topic_tool(state, &tools_in(tools)).map(|current| KitCurrentTool {
+        call: tool_out(current.call),
+        others: current.others as u32,
+    })
+}
+
+/// What a subagent is doing (`models::subagent_tool`).
+#[uniffi::export]
+pub fn subagent_tool(tools: Vec<KitTool>) -> Option<KitTool> {
+    crate::models::subagent_tool(&tools_in(tools)).map(tool_out)
+}
+
+#[uniffi::export]
+impl ChatEngine {
+    /// When a chat's running turn began, in milliseconds, over every message
+    /// held: the worker's `started`, else the owner's prompt, never after
+    /// `seen_ms` (`models::turn_start`).
+    pub fn turn_start(&self, topic: Option<String>, started: Option<i64>, seen_ms: i64) -> i64 {
+        self.with(|chat| chat.turn_start(topic.as_deref(), started, seen_ms))
+    }
+
+    /// The chat held here a conversation hash names, `linked` the tapped
+    /// message's refs as JSON (`references::topic_of`).
+    pub fn reference_topic(&self, hash: String, linked: Option<String>) -> Option<String> {
+        let linked: Vec<vendetta_app_wire::Ref> = linked
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default();
+        self.with(|chat| crate::references::topic_of(&chat.state, &hash, &linked))
+    }
+
+    /// The message a reply's anchor names in a chat (`references::reply`).
+    pub fn reference_reply(&self, topic: Option<String>, anchor: String) -> Option<String> {
+        self.with(|chat| crate::references::reply(&chat.state, topic.as_deref(), &anchor))
+    }
+
+    /// A shown message's one-line preview, as a quote or a notification shows it.
+    pub fn preview(&self, topic: Option<String>, id: String) -> Option<String> {
+        self.with(|chat| chat.shown(topic.as_deref(), &id).map(|m| m.preview()))
+    }
+
+    /// What a reply's quote shows of a shown message, and who wrote it
+    /// (`row_look::quote`, `row_look::sender_name`).
+    pub fn quote(&self, topic: Option<String>, id: String) -> Option<KitQuote> {
+        self.with(|chat| {
+            chat.shown(topic.as_deref(), &id).map(|m| KitQuote {
+                text: crate::row_look::quote(&m),
+                from: crate::row_look::sender_name(&m),
+            })
+        })
+    }
+}
+
+/// A reply's quote: what it shows of the message, and who wrote it.
+#[derive(uniffi::Record)]
+pub struct KitQuote {
+    pub text: String,
+    pub from: String,
+}
+
+/// Where a message's Markdown cuts collapsed (`excerpt::Cuts`).
+#[derive(uniffi::Record)]
+pub struct KitShown {
+    pub start: u32,
+    pub end: u32,
+    pub collapsible: bool,
+}
+
+impl From<crate::excerpt::Shown> for KitShown {
+    fn from(s: crate::excerpt::Shown) -> Self {
+        KitShown {
+            start: s.start as u32,
+            end: s.end as u32,
+            collapsible: s.collapsible,
+        }
+    }
+}
+
+/// A message's Markdown blocks, and where they cut collapsed: from the
+/// start, and for a running turn from the end.
+#[derive(uniffi::Record)]
+pub struct KitMarkdown {
+    pub blocks: Vec<crate::markdown::Block>,
+    pub start: KitShown,
+    pub end: KitShown,
+}
+
+/// A message's Markdown as it draws, parsed once.
+#[uniffi::export]
+pub fn markdown_rendered(text: String) -> KitMarkdown {
+    let rendered = crate::excerpt::rendered(&text);
+    KitMarkdown {
+        blocks: rendered.blocks,
+        start: rendered.cuts.start.into(),
+        end: rendered.cuts.end.into(),
+    }
+}

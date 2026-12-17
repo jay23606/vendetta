@@ -710,7 +710,7 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
              ],
              "default_login": ["provider": "claude", "source": "own"]],
             ["provider": "codex", "models": [], "team": ["effort": "medium"],
-             "logins": [["provider": "codex", "source": "own", "label": "ChatGPT · This worker"]],
+             "logins": [["provider": "codex", "source": "own", "label": "Codex · This worker"]],
              "default_login": ["provider": "codex", "source": "own"]],
             ["provider": "omp", "models": [
                 ["id": "anthropic/claude-opus-5-5", "name": "Opus 5.5", "login": "claude"],
@@ -721,7 +721,7 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
              "logins": [
                 ["provider": "claude", "source": "own", "label": "Claude · This worker"],
                 ["provider": "claude", "source": "coordinator", "label": "Claude · Coordinator"],
-                ["provider": "codex", "source": "coordinator", "label": "ChatGPT · Coordinator"],
+                ["provider": "codex", "source": "coordinator", "label": "Codex · Coordinator"],
                 ["provider": "native", "source": "own", "label": "omp's own login"],
              ],
              "default_login": ["provider": "claude", "source": "own"]],
@@ -2036,8 +2036,8 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
             if let login, let refused = rules["logins"].array?.first(where: {
                 $0["provider"] == login["provider"] && $0["source"] == login["source"]
             }) {
-                // As the server's refusal names it: "omp's own Claude login", "omp's coordinator ChatGPT login".
-                let label = ["claude": "Claude", "codex": "ChatGPT", "google": "Google"][login["provider"].string ?? ""]
+                // As the server's refusal names it: "omp's own Claude login", "omp's coordinator Codex login".
+                let label = ["claude": "Claude", "codex": "Codex", "google": "Google"][login["provider"].string ?? ""]
                 let whose = login["source"].string == "coordinator" ? "coordinator" : "own"
                 let what = label.map { "\(harness)'s \(whose) \($0) login" } ?? "\(harness)'s own login"
                 return refuse("login_denied: \(what) may not be used on \(at): \(refused["reason"].string ?? "")")

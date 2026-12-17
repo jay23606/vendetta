@@ -182,11 +182,11 @@ test("Chats offers each place of the fleet that does not refuse, and starts ther
   const places = sheet.getAllByRole("option");
   expect(places[0]).toHaveTextContent("This host");
   expect(places[1]).toHaveTextContent("vm");
-  expect(places[1]).toHaveTextContent("Its own Chats");
+  expect(places[1]).toHaveTextContent("In a folder of its own there");
   expect(places[1]).toBeEnabled();
   await user.click(places[1]);
   await chat.findByRole("button", { name: "Place: vm" });
-  expect(placeNote()).toHaveTextContent("Its own Chats");
+  expect(placeNote()).toHaveTextContent("In a folder of its own there");
   await user.type(chat.getByRole("textbox", { name: "First message" }), "Hello vm");
   await user.click(chat.getByRole("button", { name: "Start in Chats" }));
   await poll(launched, (l) => expect(l).toEqual([expect.objectContaining({ project_id: "chats", place: "vm", prompt: "Hello vm" })]));
@@ -216,14 +216,14 @@ test("a place's rules gray a denied harness and login with the reason, and a pla
   await user.click(await screen.findByRole("menuitemradio", { name: "OMP" }));
   await user.click(await chat.findByRole("button", { name: "Login: Claude · This worker" }));
   const logins = await screen.findAllByRole("menuitemradio");
-  expect(logins.map((l) => l.textContent)).toEqual(["Claude · This worker", "Claude · Coordinator", "ChatGPT · This worker", "ChatGPT · Coordinator", "omp's own login"]);
+  expect(logins.map((l) => l.textContent)).toEqual(["Claude · This worker", "Claude · Coordinator", "Codex · This worker", "Codex · Coordinator", "omp's own login"]);
   expect(logins.every((l) => !(l as HTMLButtonElement).disabled)).toBe(true);
-  await user.click(screen.getByRole("menuitemradio", { name: "ChatGPT · This worker" }));
+  await user.click(screen.getByRole("menuitemradio", { name: "Codex · This worker" }));
   await user.click(chat.getByRole("button", { name: /^Model and effort: / }));
   const models = within(await screen.findByRole("dialog", { name: "Model and effort" }));
   expect(within(models.getByRole("radiogroup", { name: "Model" })).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Default", "openai-codex/gpt-5.5", "Other…"]);
   await user.click(models.getByRole("button", { name: "Done" }));
-  await user.click(chat.getByRole("button", { name: "Login: ChatGPT · This worker" }));
+  await user.click(chat.getByRole("button", { name: "Login: Codex · This worker" }));
   await user.click(await screen.findByRole("menuitemradio", { name: "Claude · This worker" }));
   // The Mac denies omp Claude from this worker: the pick moves to its default there, the denied login grayed with why.
   await user.click(chat.getByRole("button", { name: "Place: gpu-rig" }));
@@ -276,11 +276,11 @@ test("a login the new place refuses gives way to the preselected one, and stays 
   // The chip names it after a muted "Login".
   expect(await chat.findByRole("button", { name: "Login: Claude · This worker" })).toHaveTextContent(/^Login Claude · This worker/);
   await user.click(chat.getByRole("button", { name: "Login: Claude · This worker" }));
-  await user.click(await screen.findByRole("menuitemradio", { name: "ChatGPT · Coordinator" }));
+  await user.click(await screen.findByRole("menuitemradio", { name: "Codex · Coordinator" }));
   // Another harness starts on its own default login.
   await user.click(chat.getByRole("button", { name: /^Provider: / }));
   await user.click(await screen.findByRole("menuitemradio", { name: "Codex" }));
-  await chat.findByRole("button", { name: "Login: ChatGPT · This worker" });
+  await chat.findByRole("button", { name: "Login: Codex · This worker" });
   await user.click(chat.getByRole("button", { name: /^Provider: / }));
   await user.click(await screen.findByRole("menuitemradio", { name: "OMP" }));
   await chat.findByRole("button", { name: "Login: Claude · This worker" });
@@ -312,7 +312,8 @@ test("a denied login is named the server's way, and only refusal codes are remov
   await project("acme-art.shop");
   await mock("/fleet-places");
   const { store } = await import("../model/store");
-  const { withoutRefusalCode } = await import("../model/slices/agents");
+  const { agentToast } = await import("../kit/agentToasts");
+  const withoutRefusalCode = (message: string) => agentToast("create", "failed", message)?.text;
   const outcome = await store.createAgent({ project_id: recordId("acme-art.shop"), place: "mac", provider: "omp", login: { provider: "claude", source: "own" }, prompt: "Hi" });
   expect(outcome).toMatchObject({ kind: "failed", message: "omp's own Claude login may not be used on mac: The Mac uses the coordinator's Claude" });
   expect(withoutRefusalCode("login_sandbox: a sandbox's agents take the logins its Sharing grants")).toBe("a sandbox's agents take the logins its Sharing grants");

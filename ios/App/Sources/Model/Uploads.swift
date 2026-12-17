@@ -55,7 +55,7 @@ enum Staging {
 /// inline up to 20 MB and uploaded up to 256 MB.
 enum FilePreparation {
     /// What an upload may be (docs/app-protocol.md, Uploads).
-    static let maxBytes = 256 * 1024 * 1024
+    static let maxBytes = Int(AppModel.uploadLimits.maxUpload)
 
     /// `owned` files (a copy made for this) are moved, never copied.
     static func attachment(at url: URL, owned: Bool = false) async throws -> OutgoingAttachment {
@@ -164,11 +164,11 @@ enum VideoPreparation {
 
     static let tooLong = "This video is too long to send: even made smaller, it would be over 256 MB."
 
+    /// A video's type as the server takes it, by the kit (`upload::video_mime`): from its
+    /// type's MIME type, else its usual extension; nil for one that goes as a file.
     static func mime(_ type: UTType?) -> String? {
         guard let type else { return nil }
-        if type.conforms(to: .quickTimeMovie) { return "video/quicktime" }
-        if type.conforms(to: .mpeg4Movie) || type == UTType("com.apple.m4v-video") { return "video/mp4" }
-        return nil
+        return uploadVideoMime(name: type.preferredFilenameExtension.map { "video.\($0)" } ?? "", mime: type.preferredMIMEType ?? "")
     }
 
     static func plan(_ facts: Facts) -> Plan {
@@ -433,11 +433,10 @@ extension AppModel {
         for index in 0..<held.count { blobs.release("local-\(client)-\(index)") }
         saveHeldSends()
     }
+    /// What uploads may be, and how long they wait: the kit's.
+    static let uploadLimits = VendettaKit.uploadLimits()
     /// How long one piece's answer may take.
-    static let uploadTimeout: UInt64 = 120_000_000_000
-    /// The most a piece may carry.
-    static let chunkLimit = 4 * 1024 * 1024
-    static let uploadDropped = "The connection dropped while it uploaded. Send it again to go on from there."
+    static let uploadTimeout = UInt64(uploadLimits.replyMs) * 1_000_000
     static let uploadCancelled = "Upload cancelled."
 
     static func loadUploadSends() -> [String: UploadSend] {
@@ -497,6 +496,8 @@ extension AppModel {
     }
 
     /// One file's upload, from what Vendetta holds of it; nil once complete.
+    /// Its course is the kit's `KitUpload`: this sends, reads the file, and
+    /// waits for a connection when one drops.
     func upload(_ attachment: OutgoingAttachment, progress: @MainActor (Int) -> Void) async -> String? {
         guard let id = attachment.upload, let url = attachment.file, let handle = try? FileHandle(forReadingFrom: url) else {
             return "Its file is no longer on this iPhone."
@@ -504,52 +505,51 @@ extension AppModel {
         defer { try? handle.close() }
         let size = attachment.size
         guard size > 0 else { return MediaError.unreadable.localizedDescription }
-        var start: [String: JSON] = [
-            "type": "upload_start", "upload": .string(id), "kind": .string(attachment.kind.rawValue),
-            "mime": .string(attachment.mime), "size": .number(Double(size)),
-        ]
-        if let name = attachment.fileName { start["file_name"] = .string(name) }
-        var restarted = false
-        // The answer is to the piece that ended it, so a refusal is the server's check.
-        var last = false
-        var stalled = 0
-        var held = -1
-        var status = await uploadRequest(id, .object(start))
+        let course = KitUpload(
+            id: id, kind: attachment.kind.rawValue, mime: attachment.mime, size: Int64(size), fileName: attachment.fileName,
+            nowMs: Self.nowMs())
+        var step = course.first()
         while true {
             if Task.isCancelled { return Self.uploadCancelled }
-            guard let current = status else { return Self.uploadDropped }
-            if let message = current.message {
-                if last || restarted { return message }
-                // The server no longer holds it: once more from the start.
-                restarted = true
-                last = false
-                status = await uploadRequest(id, .object(start))
-                continue
+            switch step {
+            case .send(let frame):
+                let status = await uploadRequest(id, (try? JSON.parse(frame)) ?? .null)
+                step = course.status(frame: status, nowMs: Self.nowMs())
+                if case .reconnect = step { continue }
+                progress(Int(course.received()))
+            case .read(let offset, let length):
+                guard (try? handle.seek(toOffset: UInt64(offset))) != nil, let piece = try? handle.read(upToCount: Int(length)),
+                    piece.count == Int(length)
+                else { return MediaError.unreadable.localizedDescription }
+                step = course.piece(offset: offset, length: length, data: piece.base64EncodedString())
+            case .reconnect:
+                guard await waitOnline(seconds: Double(Self.uploadLimits.reconnectMs) / 1000) else {
+                    return Task.isCancelled ? Self.uploadCancelled : Self.uploadLimits.dropped
+                }
+                step = course.resume()
+            case .done:
+                return nil
+            case .failed(let message):
+                return message
             }
-            let received = Int(current.received)
-            progress(min(received, size))
-            if current.complete == true { return nil }
-            guard received < size, Int(current.size) == size else { return "Vendetta didn't take the file." }
-            stalled = received == held ? stalled + 1 : 0
-            held = received
-            if stalled >= 3 { return "Vendetta didn't take the file." }
-            let length = min(current.chunk > 0 ? Int(current.chunk) : Self.chunkLimit, Self.chunkLimit, size - received)
-            guard (try? handle.seek(toOffset: UInt64(received))) != nil, let piece = try? handle.read(upToCount: length),
-                piece.count == length
-            else { return MediaError.unreadable.localizedDescription }
-            last = received + length == size
-            status = await uploadRequest(
-                id,
-                [
-                    "type": "upload_chunk", "upload": .string(id), "offset": .number(Double(received)),
-                    "data": .string(piece.base64EncodedString()),
-                ])
         }
+    }
+
+    private static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    /// Waits up to `seconds` for a connection; false when none came, or the upload was stopped.
+    private func waitOnline(seconds: Double) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while !isOnline {
+            if Task.isCancelled || Date() >= end { return false }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        return true
     }
 
     /// Sends an upload's request and waits for its `upload_status`; nil when
     /// none came: offline, the connection dropped, or too slow.
-    private func uploadRequest(_ id: String, _ frame: JSON) async -> WireUploadStatus? {
+    private func uploadRequest(_ id: String, _ frame: JSON) async -> String? {
         uploadAsks += 1
         let ask = uploadAsks
         return await withCheckedContinuation { continuation in
@@ -567,7 +567,7 @@ extension AppModel {
         }
     }
 
-    func settleUpload(_ id: String, _ status: WireUploadStatus?, ask: Int? = nil) {
+    func settleUpload(_ id: String, _ status: String?, ask: Int? = nil) {
         guard let waiter = uploadWaiters[id], ask == nil || waiter.ask == ask else { return }
         uploadWaiters[id] = nil
         waiter.continuation.resume(returning: status)
@@ -580,8 +580,8 @@ extension AppModel {
 
     /// An `upload_status` frame, to whichever upload waits for it.
     func receiveUploadStatus(_ event: JSON) {
-        guard event["type"] == "upload_status", let status = try? event.decode(WireUploadStatus.self) else { return }
-        settleUpload(status.upload, status)
+        guard event["type"] == "upload_status", let id = event["upload"].string else { return }
+        settleUpload(id, event.serialized())
     }
 
     /// The owner stopped a message's upload: it waits as failed, to send
@@ -602,7 +602,7 @@ extension AppModel {
     }
 
     func cancelUploads(_ ids: [String]) {
-        for id in ids { send(["type": "upload_cancel", "upload": .string(id)]) }
+        for id in ids { if let frame = try? JSON.parse(uploadCancelFrame(id: id)) { send(frame) } }
     }
 
     /// Lets go of uploads whose message was accepted, and of sends kept past

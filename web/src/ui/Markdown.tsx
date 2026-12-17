@@ -4,46 +4,18 @@ import { agentLine, agentLineLabel } from "../model/command";
 import { AgentRow, UnknownAgentRow, useAgentRow, useInCommand } from "./AgentRow";
 import { Check, ChevronDown, ChevronUp, Copy, FilePen, FileText, Globe, ListChecks, Search, SquareTerminal, Users, Wrench } from "lucide-react";
 import { Fragment, type ReactNode, memo, useMemo, useState } from "react";
-import { type MarkdownBlock, blocks, excerpt, totalLength } from "../kit/markdown";
+import { type MarkdownBlock, type Rendered, rendered } from "../kit/markdown";
+import { codeTokens } from "../kit/rust";
 import { photoLink } from "../kit/mentions";
 import { type MentionLink, type ToolKind, kindOf } from "../kit/models";
 import { parseReference, webLink } from "../kit/references";
 import { appLink, store, useApp } from "../model/store";
 import { cx } from "./common";
 
-const KEYWORDS = new Set(
-  "fn let mut pub impl struct enum match if else for while loop return use mod trait const static async await func var class import def self Self true false nil None Some Ok Err in where type function export interface extends new try catch throw guard case switch break continue package from as do then fi echo".split(
-    " ",
-  ),
-);
-
+// The kit colors code (crates/kit/src/highlight.rs, fixtures/kit/highlight.json).
 function highlight(code: string, language?: string): ReactNode[] {
-  if (code.length > 20_000) return [code];
-  const hash = ["python", "py", "sh", "bash", "fish", "toml", "yaml", "yml", "ruby", "zsh"].includes(language ?? "");
-  const comment = hash ? "#" : "//";
-  const out: ReactNode[] = [];
-  let k = 0;
-  code.split("\n").forEach((line, index) => {
-    if (index > 0) out.push("\n");
-    let rest = line;
-    let tail: string | undefined;
-    const at = line.indexOf(comment);
-    if (at >= 0 && !line.slice(0, at).includes('"') && !line.slice(0, at).includes("'")) {
-      rest = line.slice(0, at);
-      tail = line.slice(at);
-    }
-    const pattern = /("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|`[^`]*`?)|([A-Za-z_][A-Za-z0-9_]*)|(\d[\d_.]*)|([^A-Za-z0-9_"'`]+)/g;
-    for (const match of rest.matchAll(pattern)) {
-      const [text, string, word, number] = match;
-      if (string) out.push(<span key={k++} className="tok-string">{text}</span>);
-      else if (word && KEYWORDS.has(word)) out.push(<span key={k++} className="tok-keyword">{text}</span>);
-      else if (word && /^[A-Z]/.test(word)) out.push(<span key={k++} className="tok-type">{text}</span>);
-      else if (number) out.push(<span key={k++} className="tok-number">{text}</span>);
-      else out.push(text);
-    }
-    if (tail) out.push(<span key={k++} className="tok-comment">{tail}</span>);
-  });
-  return out;
+  const tokens = JSON.parse(codeTokens(code, language)) as { text: string; kind: string }[];
+  return tokens.map((token, k) => (token.kind === "plain" ? token.text : <span key={k} className={`tok-${token.kind}`}>{token.text}</span>));
 }
 
 export type LinkHandler = (href: string, event: React.MouseEvent) => boolean;
@@ -342,38 +314,39 @@ export function MoreButton({ expand, onClick, children }: { expand: boolean; onC
   );
 }
 
-const cache = new Map<string, MarkdownBlock[]>();
-function parsed(text: string): MarkdownBlock[] {
+const cache = new Map<string, Rendered>();
+function parsed(text: string): Rendered {
   let value = cache.get(text);
   if (!value) {
-    value = blocks(text);
+    value = rendered(text);
     cache.set(text, value);
     if (cache.size > 600) cache.delete(cache.keys().next().value as string);
   }
   return value;
 }
 
-/** Long messages can collapse to an excerpt; without a toggle the whole text shows. */
+/** Long messages can collapse where the kit cuts them; without a toggle the whole text shows. */
 export const Markdown = memo(function Markdown({
   text,
   dimQuotes,
-  limit,
-  tail,
+  cut,
   collapsed,
   onToggle,
   onLink,
 }: {
   text: string;
   dimQuotes?: boolean;
-  limit?: number;
-  tail?: boolean;
+  /** Where it cuts collapsed: from the start, or for live progress from the end. */
+  cut?: "start" | "end" | null;
   collapsed?: boolean;
   onToggle?: () => void;
   onLink?: LinkHandler;
 }) {
-  const all = parsed(text);
-  const collapsible = !!onToggle && limit !== undefined && totalLength(all) > limit + 200;
-  const shown = collapsible && collapsed ? excerpt(all, limit, !!tail) : all;
+  const { blocks: all, ...cuts } = parsed(text);
+  const range = onToggle && cut ? cuts[cut] : undefined;
+  const collapsible = !!range?.collapsible;
+  const tail = cut === "end";
+  const shown = collapsible && collapsed ? all.slice(range!.start, range!.end) : all;
   return (
     <div className="md">
       {collapsible && collapsed && tail && (

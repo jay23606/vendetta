@@ -22,13 +22,12 @@ func largeState(chats: Int = 200, messages: Int = 500, accented: Int = 50) -> Ch
         let text = (0..<count).map { _ in words[next() % words.count] }.joined(separator: " ")
         return accents ? text + " café résumé naïve" : text
     }
-    var state = ChatState()
-    for g in 0..<20 { state.groups["g\(g)"] = ProjectGroup(id: "g\(g)", name: "project-\(g)") }
-    state.list = .spread(chats: chats)
+    var topics: [JSON] = []
+    var held: [Message] = []
     var ts: Int64 = 1
     for c in 0..<chats {
         let id = "t\(c)"
-        state.topics[id] = Topic(id: id, title: "Agent \(c) \(sentence(3))", state: .idle, group: "g\(c % 20)")
+        topics.append(topic(id, "Agent \(c) \(sentence(3))", "idle", group: "g\(c % 20)"))
         var list: [Message] = []
         list.reserveCapacity(messages)
         for m in 0..<messages {
@@ -48,8 +47,21 @@ func largeState(chats: Int = 200, messages: Int = 500, accented: Int = 50) -> Ch
                 list.append(message)
             }
         }
-        state.messages[id] = list
+        held += list
     }
+    var state = engineState(topics: topics, groups: (0..<20).map { ["id": .string("g\($0)"), "name": .string("project-\($0)")] })
+    state.list = .spread(chats: chats)
+    state.upsert(contentsOf: held)
+    return state
+}
+
+/// A state whose engine holds these chats, as a snapshot brings them.
+func engineState(topics: [JSON], groups: [JSON] = []) -> ChatState {
+    var state = ChatState()
+    state.apply([
+        "type": "snapshot", "epoch": "e1", "seq": 1, "device": "d1", "features": ["personal_hub": false],
+        "groups": .array(groups), "topics": .array(topics), "messages": [], "root_read": "0", "queues": [],
+    ])
     return state
 }
 
@@ -64,7 +76,7 @@ func referenceSearch(_ state: ChatState, _ query: String, limit: Int = 50) -> [S
         where ([message.text, message.transcript ?? ""] + (message.responses ?? [])).joined(separator: "\n").range(
             of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
         {
-            hits.append(SearchHit(topic: key.isEmpty ? nil : key, message: message))
+            hits.append(SearchHit(topic: key.isEmpty ? nil : key, message: message, snippet: ""))
         }
     }
     hits.sort { $0.message.ts > $1.message.ts }
@@ -88,28 +100,28 @@ final class SearchTests: XCTestCase {
         // Titles alone never wait or scan, however long the pause would be.
         let clock = ContinuousClock()
         let start = clock.now
-        let titles = await state.messageResults("deploy", scope: .titles, delay: .seconds(60))
+        let titles = await state.messageSearch.results("deploy", scope: .titles, delay: .seconds(60))
         XCTAssertEqual(titles, MessageResults())
         XCTAssertLessThan(clock.now - start, .seconds(1))
         for scope in [SearchScope.messages, .all] {
-            let found = await state.messageResults("deploy", scope: scope, delay: .zero)
+            let found = await state.messageSearch.results("deploy", scope: scope, delay: .zero)
             XCTAssertEqual(found?.query, "deploy")
             XCTAssertEqual(found?.hits, state.search("deploy"))
         }
         // Too short to search: nothing, at once.
-        let short = await state.messageResults("d", scope: .messages, delay: .seconds(60))
+        let short = await state.messageSearch.results("d", scope: .messages, delay: .seconds(60))
         XCTAssertEqual(short, MessageResults())
     }
 
     func testANewerQueryCancelsTheWaitingScan() async {
         let state = largeState(chats: 4, messages: 30)
-        let scan = Task { await state.messageResults("deploy", scope: .messages, delay: .seconds(60)) }
+        let scan = Task { await state.messageSearch.results("deploy", scope: .messages, delay: .seconds(60)) }
         scan.cancel()
         let result = await scan.value
         XCTAssertNil(result)
     }
 
-    func testTheByteMatcherAgreesWithFoundation() {
+    func testTheKitsMatcherAgreesWithFoundation() {
         let texts = [
             "Fix the CHECKOUT flow", "checkout", "check out", "Café au lait", "cafe\u{301} au lait", "CAFE\u{301}S",
             "naïve résumé", "Straße", "STRASSE", "ﬁle ﬂow", "file flow", "Kelvin \u{212A}elvin", "İstanbul",
@@ -119,10 +131,9 @@ final class SearchTests: XCTestCase {
         let queries = ["fix", "FiX", "checkout", "cafe", "café", "cafes", "strasse", "ss", "file", "fi", "kelvin",
             "istanbul", "software", "zerowidth", "ab", "a`b", "a^b", "1 one", "日本", "résumé", "resume", "naive"]
         for query in queries {
-            let matcher = TextMatcher(query)
             for text in texts {
                 let expected = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-                XCTAssertEqual(matcher.matches(text), expected, "\(query) in \(text)")
+                XCTAssertEqual(foldMatches(query: query, text: text), expected, "\(query) in \(text)")
             }
         }
     }
@@ -130,7 +141,7 @@ final class SearchTests: XCTestCase {
     func testSearchFindsWhatTheReferenceFinds() {
         let state = largeState(chats: 30, messages: 60, accented: 3)
         for query in ["checkout", "CAFE", "café", "resume", "schema migration", "zebra-unfound", "the", "ux"] {
-            XCTAssertEqual(state.search(query), referenceSearch(state, query), query)
+            XCTAssertEqual(state.search(query).map(\.id), referenceSearch(state, query).map(\.id), query)
         }
     }
 
@@ -178,11 +189,9 @@ final class SearchTests: XCTestCase {
 /// finds (owner, 2026-12-08), in the kit's order.
 final class MutedLastTests: XCTestCase {
     func testMessagesInMutedChatsComeAfterTheRestEachNewestFirst() {
-        var state = ChatState()
-        state.topics["t1"] = Topic(id: "t1", title: "Lead", state: .idle, group: "g")
-        state.topics["t2"] = Topic(id: "t2", title: "Member", state: .idle, group: "g", muted: true)
-        state.messages["t1"] = [1, 2].map { Message(id: "a\($0)", topic: "t1", from: .agent, ts: $0, text: "fix \($0)") }
-        state.messages["t2"] = [3, 4].map { Message(id: "b\($0)", topic: "t2", from: .agent, ts: $0, text: "fix \($0)") }
+        var state = engineState(topics: [topic("t1", "Lead", "idle", group: "g"), topic("t2", "Member", "idle", group: "g", muted: true)])
+        state.upsert(contentsOf: [1, 2].map { Message(id: "a\($0)", topic: "t1", from: .agent, ts: $0, text: "fix \($0)") })
+        state.upsert(contentsOf: [3, 4].map { Message(id: "b\($0)", topic: "t2", from: .agent, ts: $0, text: "fix \($0)") })
         XCTAssertEqual(state.search("fix").map(\.id), ["a2", "a1", "b4", "b3"])
         XCTAssertEqual(state.search("fix", limit: 3).map(\.id), ["a2", "a1", "b4"])
     }

@@ -12,10 +12,10 @@ final class DiffUITests: XCTestCase {
         XCTAssertNil(UiOn(["url": "javascript:alert(1)"]))
         XCTAssertNil(UiOn(["url": .string("https://x.example/" + String(repeating: "a", count: 2000))]), "at most 2,000 characters")
         XCTAssertNil(UiOn(["url": 4]))
-        XCTAssertTrue(UiPage.drawable(["kind": "button", "on": ["url": "https://git.example"]]))
-        XCTAssertFalse(UiPage.drawable(["kind": "button", "on": ["url": "ftp://git.example"]]), "a link it can't open skips the node")
+        XCTAssertTrue(UiRead(["kind": "button", "on": ["url": "https://git.example"]]).drawable)
+        XCTAssertFalse(UiRead(["kind": "button", "on": ["url": "ftp://git.example"]]).drawable, "a link it can't open skips the node")
         for kind in ["segmented", "file_tree", "diff_file", "diff_hunk", "thread"] {
-            XCTAssertTrue(UiPage.drawable(.object(["kind": .string(kind)])), kind)
+            XCTAssertTrue(UiRead(.object(["kind": .string(kind)])).drawable, kind)
         }
     }
 
@@ -29,7 +29,7 @@ final class DiffUITests: XCTestCase {
                 ["label": "Uncommitted", "count": 2, "on": ["page": "work-c1"]],
             ],
         ]
-        let options = UiSegment.options(node)
+        let options = UiRead(node).segments
         XCTAssertEqual(options.map(\.label), ["Branch vs main", "Commits", "Uncommitted"])
         XCTAssertEqual(options.map(\.item), [0, 1, 3], "each keeps its index")
         XCTAssertTrue(options[0].selected)
@@ -38,7 +38,7 @@ final class DiffUITests: XCTestCase {
         XCTAssertEqual(options[2].on, .page("work-c1"))
         XCTAssertEqual(options.map { $0.title(narrow: true) }, ["Branch", "Commits 3", "Uncommitted 2"], "the short label where room is short")
         XCTAssertEqual(options[0].title(narrow: false), "Branch vs main")
-        let actions = UiNodeAction.of(["actions": [["label": "Load diff", "on": ["action": "load"]], ["label": "Odd"]]])
+        let actions = readActions(["actions": [["label": "Load diff", "on": ["action": "load"]], ["label": "Odd"]]])
         XCTAssertEqual(actions, [UiNodeAction(item: 0, label: "Load diff", on: .action("load"))])
     }
 
@@ -53,13 +53,13 @@ final class DiffUITests: XCTestCase {
                 ["label": "Revision 1", "on": ["page": "change-c1-r1"]],
             ],
         ]
-        let options = UiPickOption.options(node)
+        let options = UiRead(node).options
         XCTAssertEqual(options.map(\.label), ["Revision 3 · latest", "Revision 2", "Revision 1"])
         XCTAssertEqual(options.map(\.item), [0, 1, 4])
         XCTAssertTrue(options[0].selected)
         XCTAssertEqual(options[0].spans.count, 1)
         XCTAssertEqual(options[2].on, .page("change-c1-r1"))
-        XCTAssertTrue(UiPage.kinds.contains("picker"))
+        XCTAssertTrue(UiRead(["kind": "picker"]).drawable)
     }
 
     func testHunksNumberEachSideAndAPartWithoutStartsContinues() {
@@ -67,24 +67,23 @@ final class DiffUITests: XCTestCase {
             "kind": "diff_hunk", "header": "@@ -40,4 +40,5 @@", "old_start": 40, "new_start": 40,
             "lines": [[" ", "a"], ["-", "b"], ["+", "c"], ["+", "d"], [" ", "e"], ["?", "skipped"]],
         ]
-        let (lines, next) = DiffHunk.lines(hunk)
+        // A later part of a split hunk with no starts goes on from there; its own starts win.
+        let part: JSON = ["kind": "diff_hunk", "lines": [["+", "f"], [" ", "g"]]]
+        let started: JSON = ["kind": "diff_hunk", "old_start": 7, "new_start": 9, "lines": [[" ", "h"]]]
+        let read = DiffHunk.read([hunk, part, started])
+        let lines = read[0].lines
         XCTAssertEqual(lines.map(\.op), [.context, .removed, .added, .added, .context])
         XCTAssertEqual(lines.map(\.old), [40, 41, nil, nil, 42])
         XCTAssertEqual(lines.map(\.new), [40, nil, 41, 42, 43])
-        XCTAssertEqual(next, HunkStart(old: 43, new: 44))
-        // A later part of a split hunk with no starts goes on from there; its own starts win.
-        let part: JSON = ["kind": "diff_hunk", "lines": [["+", "f"], [" ", "g"]]]
-        XCTAssertEqual(DiffHunk.lines(part, from: next).lines.map(\.new), [44, 45])
-        XCTAssertEqual(DiffHunk.lines(part, from: next).lines.map(\.old), [nil, 43])
-        let started: JSON = ["kind": "diff_hunk", "old_start": 7, "new_start": 9, "lines": [[" ", "h"]]]
-        XCTAssertEqual(DiffHunk.lines(started, from: next).lines.first?.new, 9)
+        XCTAssertEqual(read[1].lines.map(\.new), [44, 45])
+        XCTAssertEqual(read[1].lines.map(\.old), [nil, 43])
+        XCTAssertEqual(read[2].lines.first?.new, 9)
     }
 
     func testSideBySidePairsRemovalsWithTheAdditionsAfterThem() {
-        let lines = DiffHunk.lines([
-            "old_start": 1, "new_start": 1, "lines": [[" ", "a"], ["-", "b"], ["-", "c"], ["+", "d"], [" ", "e"], ["+", "f"]],
-        ]).lines
-        let rows = DiffHunk.split(lines)
+        let rows = DiffHunk.read([
+            ["old_start": 1, "new_start": 1, "lines": [[" ", "a"], ["-", "b"], ["-", "c"], ["+", "d"], [" ", "e"], ["+", "f"]]]
+        ])[0].split
         XCTAssertEqual(rows.map { $0.left?.text }, ["a", "b", "c", "e", nil])
         XCTAssertEqual(rows.map { $0.right?.text }, ["a", "d", nil, "e", "f"])
     }
@@ -104,10 +103,9 @@ final class DiffUITests: XCTestCase {
                     "tree:1": ["kind": "file_tree", "entries": [["path": "README.md", "status": "untracked"], ["path": ""]]],
                 ],
             ]))
-        let files = FileTree.files(page, page.nodes["tree"]!)
-        XCTAssertEqual(files.map(\.path), ["src/kit/a.rs", "src/kit/b.rs", "README.md"])
-        XCTAssertEqual(files[1].del, 0)
-        let rows = FileTree.rows(files)
+        let rows = FileTree.rows(FileTree.entries(page, page.nodes["tree"]!))
+        XCTAssertEqual(rows.compactMap(\.file?.path), ["src/kit/a.rs", "src/kit/b.rs", "README.md"])
+        XCTAssertEqual(rows[2].file?.del, 0)
         XCTAssertEqual(rows.map(\.name), ["src/kit", "a.rs", "b.rs", "README.md"], "src holds only kit: one folder")
         XCTAssertEqual(rows.map(\.depth), [0, 1, 1, 0])
         XCTAssertNil(rows[0].file)
@@ -123,14 +121,22 @@ final class DiffUITests: XCTestCase {
         XCTAssertEqual(mark.place(line: 6, endLine: nil), "line 7", "a line without a label is its place")
         XCTAssertEqual(UiMark(["mark": ["item": "f"]] as JSON)?.labels, [])
         XCTAssertNil(UiMark(["mark": ["labels": ["x"]]] as JSON))
+        XCTAssertEqual(mark.words(key: "h", path: "src/auth.rs", line: 0, endLine: 1), "src/auth.rs · new 42 to old 17")
+        XCTAssertEqual(mark.words(key: "h", path: nil, line: nil, endLine: nil), "change c1 · src/auth.rs · Whole file")
     }
 
-    func testARangeRunsForwardWithinItsSpan() {
-        XCTAssertTrue(PageMarks.range(from: 4, to: 6) == (4, 6))
-        XCTAssertTrue(PageMarks.range(from: 6, to: 4) == (4, 6), "picked upwards, it still starts first")
-        XCTAssertTrue(PageMarks.range(from: 4, to: 4) == (4, nil))
-        XCTAssertTrue(PageMarks.range(from: 0, to: 80) == (0, 50), "at most 50 past its first line")
-        XCTAssertTrue(PageMarks.range(from: 80, to: 0) == (30, 80))
+    func testATapPicksALineThenARangeAndTheSameLineAgainClears() {
+        let tap = { (editing: MarkPlace?, line: Int) in PageMarks.pick(editing, [], node: "h", line: line, gesture: .tap) }
+        XCTAssertEqual(tap(nil, 4), .place(MarkPlace(node: "h", line: 4)))
+        XCTAssertEqual(tap(MarkPlace(node: "h", line: 6), 4), .place(MarkPlace(node: "h", line: 4, endLine: 6)), "picked upwards, it still starts first")
+        XCTAssertEqual(tap(MarkPlace(node: "h", line: 4), 4), .clear)
+        XCTAssertEqual(tap(MarkPlace(node: "h", line: 0), 80), .place(MarkPlace(node: "h", line: 0, endLine: 50)), "at most 50 past its first line")
+        XCTAssertEqual(tap(MarkPlace(node: "g", line: 0), 3), .place(MarkPlace(node: "h", line: 3)), "another node starts afresh")
+        let draft = PageMarkDraft(id: "d", node: "h", line: 5, note: "x")
+        XCTAssertEqual(PageMarks.pick(nil, [draft], node: "h", line: 5, gesture: .tap), .edit("d"))
+        XCTAssertEqual(PageMarks.note("  fix it \n"), "fix it")
+        XCTAssertNil(PageMarks.note(" "))
+        XCTAssertEqual(PageMarks.note(String(repeating: "é", count: 1200))?.unicodeScalars.count, 1000)
     }
 
     func testDraftsGoAsNumberedPageMarksWithTheServersLimits() throws {
@@ -210,7 +216,7 @@ final class DiffUITests: XCTestCase {
         let message = try XCTUnwrap(state.messages["42"]?.first)
         XCTAssertEqual(message.pageMarks?.map(\.number), [1, 2])
         XCTAssertEqual(message.pageMarks?.first?.where, "new 42 to new 44")
-        XCTAssertEqual(message.preview, "2 marks")
+        XCTAssertEqual(state.preview("42", id: "m1"), "2 marks")
         XCTAssertFalse(message.isBlank)
         // The app's own placeholder carries them too, until Vendetta's copy replaces it.
         _ = state.addOutgoing(clientId: "c-1", topic: "42", text: "Look", pageMarks: message.pageMarks)

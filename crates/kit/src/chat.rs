@@ -217,7 +217,7 @@ impl Changes {
 }
 
 /// What a frame asks of the app.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
     /// A frame or event that carries no chat state, for the app to read
     /// itself: the event's index in an `events` batch, else the frame.
@@ -270,6 +270,65 @@ pub enum Effect {
     },
     /// The project files, pushed whole: the event's index, as `Pass`.
     ProjectFiles(Option<usize>),
+    // What a passed frame asks, read by `crate::passed::expand` for the apps.
+    /// The server refused this connection or a frame: `unauthorized` and `pairing` need a new pairing.
+    Rejected {
+        code: String,
+        message: String,
+    },
+    /// `warning`: the press it answers did nothing, or its outcome is unknown.
+    Toast {
+        text: String,
+        warning: bool,
+    },
+    /// A fetched blob, its data in base64.
+    Blob {
+        id: String,
+        mime: String,
+        data: String,
+        file_name: Option<String>,
+    },
+    /// The task list, pushed whole: the event's index, as `Pass`.
+    Tasks(Option<usize>),
+    /// A request the server could not read failed.
+    RequestFailed {
+        request: String,
+        message: String,
+    },
+    /// The reply to a request.
+    Result(RequestResult),
+    /// One piece of a narration's audio, in base64, with the server's
+    /// estimate of the whole reading's seconds at 1×; its result follows the last.
+    NarrationPart {
+        request: String,
+        index: u32,
+        mime: String,
+        data: String,
+        length: Option<f64>,
+    },
+    PushRegistered,
+    WebPushRegistered,
+    WebPushUnregistered,
+    /// A project record changed: the projects are read again.
+    Projects,
+}
+
+/// The reply to a request, as both apps settle it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RequestResult {
+    pub request: String,
+    pub ok: bool,
+    /// Why it failed.
+    pub message: Option<String>,
+    /// It reached Vendetta but nobody knows whether it took effect.
+    pub uncertain: bool,
+    /// Refused because too many requests already wait: it ran nothing.
+    pub busy: bool,
+    /// The worker refused it for a project sandbox (`Refusal`'s code): nothing reached it.
+    pub reason: Option<String>,
+    /// What it answered: its `value`, a page's `data`, or for narration,
+    /// transcription, queue, and media results the frame whole.
+    pub value: Value,
 }
 
 fn text(frame: &Value, field: &str) -> Option<String> {
@@ -320,7 +379,7 @@ fn has_null(value: &Value) -> bool {
     }
 }
 
-fn strip_nulls(value: &mut Value) {
+pub(crate) fn strip_nulls(value: &mut Value) {
     match value {
         Value::Object(map) => {
             map.retain(|_, v| !v.is_null());
@@ -1225,6 +1284,12 @@ impl Chat {
     /// `state`, from its newest message; none while it has none.
     pub fn row_preview(&self, topic: Option<&str>, state: AgentState) -> Option<String> {
         self.list(&key(topic)).last().map(|m| m.row_preview(state))
+    }
+
+    /// When a chat's running turn began, over every message it holds
+    /// (`models::turn_start`).
+    pub fn turn_start(&self, topic: Option<&str>, started: Option<i64>, seen_ms: i64) -> i64 {
+        crate::models::turn_start(self.list(&key(topic)), started, seen_ms)
     }
 
     /// A message as the chat shows it: a held one, or by `id~index` one of

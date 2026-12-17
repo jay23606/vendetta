@@ -174,6 +174,13 @@ struct WebMessage<'a> {
     /// A response that is the agent's thinking.
     #[serde(skip_serializing_if = "skip")]
     thought: bool,
+    /// A text message without text, media, or buttons; a timer or an alert shows without text.
+    #[serde(skip_serializing_if = "skip")]
+    blank: bool,
+    /// A question menu's title (`asked::title`), as a lone menu's card shows it;
+    /// a resolved thread's carry every question's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    question_titles: Option<Vec<String>>,
 }
 
 /// The media marks name, as the wire has them.
@@ -252,7 +259,18 @@ fn message(m: &Message) -> WebMessage<'_> {
         may_be_spoken: m.may_be_spoken(),
         step: m.step,
         thought: m.is_thinking,
+        blank: m.is_blank(),
+        question_titles: m
+            .question
+            .as_ref()
+            .map(crate::asked::title)
+            .map(|t| if t.is_empty() { vec![] } else { vec![t] }),
     }
+}
+
+/// A message frame's payload as the engine reads it, as the web's `Message` JSON; none when it is not one.
+pub(crate) fn message_json(m: &Message) -> String {
+    serde_json::to_string(&message(m)).unwrap_or_default()
 }
 
 fn topic(t: &Topic) -> Value {
@@ -328,41 +346,7 @@ fn topic(t: &Topic) -> Value {
 }
 
 fn effect(e: Effect) -> Value {
-    match e {
-        Effect::Pass(index) => json!({ "kind": "pass", "index": index }),
-        Effect::ProjectFiles(index) => json!({ "kind": "project_files", "index": index }),
-        Effect::Paired { device, token } => {
-            json!({ "kind": "paired", "device": device, "token": token })
-        }
-        Effect::Connected => json!({ "kind": "connected" }),
-        Effect::Resynced => json!({ "kind": "resynced" }),
-        Effect::Sent { client_id, id } => {
-            json!({ "kind": "sent", "clientId": client_id, "id": id })
-        }
-        Effect::SendFailed {
-            client_id,
-            message,
-            reason,
-        } => {
-            let mut effect =
-                json!({ "kind": "send_failed", "clientId": client_id, "message": message });
-            if let Some(reason) = reason {
-                effect["reason"] = json!(reason);
-            }
-            effect
-        }
-        Effect::Incoming { topic, id } => json!({ "kind": "incoming", "topic": topic, "id": id }),
-        Effect::Alerted { topic, id } => json!({ "kind": "alerted", "topic": topic, "id": id }),
-        Effect::GetMessage { topic, id } => {
-            json!({ "kind": "get_message", "topic": topic, "id": id })
-        }
-        Effect::Older { topic, before } => {
-            json!({ "kind": "older", "topic": topic, "id": before })
-        }
-        Effect::Unshared { topic, project, by } => {
-            json!({ "kind": "unshared", "topic": topic, "project": project, "by": by })
-        }
-    }
+    crate::passed::json_of(e)
 }
 
 fn report(
@@ -480,6 +464,15 @@ struct WebThread<'a> {
     id: &'a str,
     run: Vec<WebMessage<'a>>,
     ending: rows::Ending,
+    /// Each question as last shown, with the ids of the owner's replies to it (`asked`).
+    asked: Vec<WebAsked<'a>>,
+    titles: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct WebAsked<'a> {
+    question: &'a wire::Question,
+    replies: Vec<&'a str>,
 }
 
 fn threads(list: &[rows::QuestionThread]) -> Vec<WebThread<'_>> {
@@ -488,6 +481,15 @@ fn threads(list: &[rows::QuestionThread]) -> Vec<WebThread<'_>> {
             id: &t.id,
             run: t.run.iter().map(message).collect(),
             ending: t.ending,
+            asked: t
+                .asked()
+                .into_iter()
+                .map(|a| WebAsked {
+                    question: a.question,
+                    replies: a.replies.iter().map(|r| r.id.as_str()).collect(),
+                })
+                .collect(),
+            titles: t.titles(),
         })
         .collect()
 }
@@ -497,15 +499,20 @@ struct WebRow<'a> {
     id: &'a str,
     folded: bool,
     messages: &'a [usize],
+    /// It starts a day, the row before it ending on another.
+    day: bool,
 }
 
 /// What a chat draws (`rows::ChatRows`), in the web's shapes.
-fn rows_json(drawn: &rows::ChatRows) -> String {
+fn rows_json(list: &[Message], day_starts: &[i64], drawn: &rows::ChatRows) -> String {
+    let day = crate::row_look::day_of(day_starts);
+    let days = crate::row_look::days(drawn, &day);
     let out = json!({
         "start": drawn.start,
         "earlier": drawn.earlier,
         "shown": drawn.shown.iter().map(message).collect::<Vec<_>>(),
-        "rows": drawn.rows.iter().map(|r| WebRow { id: &r.id, folded: r.folded, messages: &r.messages }).collect::<Vec<_>>(),
+        "looks": crate::row_look::looks(list, drawn, &day),
+        "rows": drawn.rows.iter().zip(days).map(|(r, day)| WebRow { id: &r.id, folded: r.folded, messages: &r.messages, day }).collect::<Vec<_>>(),
         "status": drawn.status.as_ref().map(message),
         "threads": threads(&drawn.threads),
         "interrupted": drawn.interrupted,
@@ -519,7 +526,7 @@ fn rows_json(drawn: &rows::ChatRows) -> String {
 /// chats: [{key, gone?, order?, changed, updated?, appended?}]}`.
 #[wasm_bindgen(js_name = ChatEngine)]
 pub struct WebChatEngine {
-    chat: Chat,
+    pub(crate) chat: Chat,
 }
 
 impl Default for WebChatEngine {
@@ -538,7 +545,7 @@ impl WebChatEngine {
     /// Applies a frame as the server sent it, in JSON.
     pub fn apply(&mut self, frame: &str) -> String {
         let value: Value = serde_json::from_str(frame).unwrap_or_default();
-        let effects = self.chat.apply(&value);
+        let effects = crate::passed::expand(self.chat.apply(&value), &value);
         report(&mut self.chat, effects, false, Map::new())
     }
 
@@ -659,9 +666,21 @@ impl WebChatEngine {
         self.chat.shown(topic.as_deref(), id).map(|m| m.preview())
     }
 
+    /// What a reply's quote shows of a shown message, as JSON `{quote, quoteFrom}`
+    /// (`row_look::quote`, `row_look::sender_name`).
+    pub fn quote(&self, topic: Option<String>, id: &str) -> Option<String> {
+        let message = self.chat.shown(topic.as_deref(), id)?;
+        let quote = serde_json::json!({
+            "quote": crate::row_look::quote(&message),
+            "quoteFrom": crate::row_look::sender_name(&message),
+        });
+        Some(quote.to_string())
+    }
+
     /// What a chat draws of its messages, as JSON: `{start, earlier, shown,
     /// rows: [{id, folded, messages}], status, threads: [{id, run, ending}],
-    /// interrupted, working}`, as `rows::chat_rows` works it out.
+    /// interrupted, working}`, as `rows::chat_rows` works it out; days by the
+    /// reader's local `day_starts` (`row_look::day_of`).
     pub fn rows(
         &self,
         topic: Option<String>,
@@ -670,6 +689,7 @@ impl WebChatEngine {
         show_tool_calls: bool,
         fold_responses: bool,
         running: bool,
+        day_starts: Vec<f64>,
     ) -> String {
         let options = rows::RowsOptions {
             rows: rows as usize,
@@ -679,7 +699,8 @@ impl WebChatEngine {
             running,
         };
         let list = self.chat.list(&chat::key(topic.as_deref()));
-        rows_json(&rows::chat_rows(list, &options))
+        let starts: Vec<i64> = day_starts.into_iter().map(|start| start as i64).collect();
+        rows_json(list, &starts, &rows::chat_rows(list, &options))
     }
 
     /// How many rows a chat's messages from `from` on draw.

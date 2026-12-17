@@ -3,18 +3,17 @@ import Foundation
 /// How long the agent's running turn has taken, as the working line says it.
 public enum Elapsed {
     /// "12s", "1m 20s", "1h 3m".
-    public static func text(_ seconds: TimeInterval) -> String { elapsedText(seconds: seconds) }
+    public static func text(_ seconds: TimeInterval) -> String { Spans.elapsed(seconds) }
+}
 
-    /// When the running turn began: the worker's `started` (milliseconds),
-    /// whenever it says, since a turn a manager, a schedule, or background
-    /// work started has no owner message; else the newest owner message, when
-    /// no final reply came after it (else it began an earlier turn), never
-    /// after the moment the app first saw the agent running; else that moment.
-    public static func turnStart(_ messages: [Message], seen: Date, started: Int64? = nil) -> Date {
-        if let started { return Date(timeIntervalSince1970: TimeInterval(started) / 1000) }
-        guard let owner = messages.lastIndex(where: { $0.from == .owner }),
-            !messages[(owner + 1)...].contains(where: \.isFinal)
-        else { return seen }
-        return min(messages[owner].date, seen)
+extension ChatState {
+    /// When a chat's running turn began, as the kit works it out over every
+    /// message it holds: the worker's `started` (milliseconds) whenever it
+    /// says; else the owner's prompt unless a final reply came after it, never
+    /// after `seen`, when the app first saw the agent running; else `seen`.
+    /// Worked out as the chat changes, never each time the elapsed time is drawn.
+    public func turnStart(_ topic: String?, seen: Date, started: Int64? = nil) -> Date {
+        let ms = engine.engine.turnStart(topic: topic, started: started, seenMs: Int64(seen.timeIntervalSince1970 * 1000))
+        return Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
     }
 }

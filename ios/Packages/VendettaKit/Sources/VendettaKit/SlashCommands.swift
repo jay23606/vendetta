@@ -2,7 +2,7 @@ import Foundation
 
 /// A slash command the agent behind a chat runs when it is sent as a message:
 /// the agent's own, or one Vendetta handles itself (`source` "vendetta").
-public struct SlashCommand: Decodable, Hashable, Sendable, Identifiable {
+public struct SlashCommand: Hashable, Sendable, Identifiable {
     /// What follows the `/`, e.g. `compact` or `marketing-skills:copywriting`.
     public var name: String
     public var description: String
@@ -18,16 +18,6 @@ public struct SlashCommand: Decodable, Hashable, Sendable, Identifiable {
         self.description = description
         self.hint = hint
         self.source = source
-    }
-
-    enum CodingKeys: String, CodingKey { case name, description, hint, source }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        name = try container.decode(String.self, forKey: .name)
-        description = try container.decodeIfPresent(String.self, forKey: .description) ?? ""
-        hint = try container.decodeIfPresent(String.self, forKey: .hint).flatMap { $0.isEmpty ? nil : $0 }
-        source = try container.decodeIfPresent(String.self, forKey: .source) ?? "builtin"
     }
 
     /// The command name being typed: the text is `/` and a name with nothing
@@ -61,7 +51,7 @@ public struct SlashCommand: Decodable, Hashable, Sendable, Identifiable {
 }
 
 /// A chat's slash commands, as `agents commands` answers.
-public struct SlashCommandList: Decodable, Equatable, Sendable {
+public struct SlashCommandList: Equatable, Sendable {
     /// From the running agent itself rather than its provider's known list.
     public var live: Bool
     public var commands: [SlashCommand]
@@ -71,17 +61,13 @@ public struct SlashCommandList: Decodable, Equatable, Sendable {
         self.commands = commands
     }
 
-    enum CodingKeys: String, CodingKey { case live, commands }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        live = try container.decodeIfPresent(Bool.self, forKey: .live) ?? false
-        // One unreadable entry leaves out only itself.
-        commands = try container.decodeIfPresent([Lossy].self, forKey: .commands)?.compactMap(\.command) ?? []
-    }
-
-    private struct Lossy: Decodable {
-        var command: SlashCommand?
-        init(from decoder: Decoder) throws { command = try? SlashCommand(from: decoder) }
+    /// The reply, as the kit reads it: names trimmed and without their `/`,
+    /// sources lowercased, each name once; nil when it is not an object.
+    public init?(json: JSON) {
+        guard let list = slashCommandList(json: json.serialized()) else { return nil }
+        live = list.live
+        commands = list.commands.map {
+            SlashCommand(name: $0.name, description: $0.description, hint: $0.hint, source: $0.source)
+        }
     }
 }

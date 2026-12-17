@@ -163,7 +163,7 @@ struct ChatView: View {
                     ChatApprovalBanner(
                         info: info,
                         answerable: model.unreachableWorker(info) == nil
-                            && messages.contains { $0.approval != nil && $0.approval?.decision == nil && $0.showsButtons(shared: info.shared) })
+                            && messages.contains { $0.approval != nil && $0.approval?.decision == nil && drawn.looks[$0.id]?.showsButtons(shared: info.shared) == true })
                 }
                 if let topic, let pins = info?.pins, !pins.isEmpty {
                     PinnedPagesBar(
@@ -213,7 +213,9 @@ struct ChatView: View {
                 if running || feed.progress != nil {
                     WorkingBar(
                         working: running, progress: feed.progress, width: chatWidth,
-                        queued: feed.queued && (running) ? topic : nil, turn: { feed.messages },
+                        queued: feed.queued && (running) ? topic : nil,
+                        turn: { [feed] in TurnMark(feed.messages) },
+                        turnStart: { [model] in model.state.turnStart(topic, seen: $0, started: $1) },
                         label: running ? "Working" : AgentState.starting.label,
                         background: running ? info?.background : nil,
                         started: running ? info?.turnStartedMs : nil
@@ -241,7 +243,7 @@ struct ChatView: View {
                 } else {
                     Composer(
                         topic: topic, replyTo: $replyTo, replyItem: $replyItem, running: running,
-                        queues: info?.startView()?.queues == true, showsModes: !running && !starting,
+                        queues: feed.start?.view().queues == true, showsModes: !running && !starting,
                         ruled: ruled)
                 }
             }
@@ -388,8 +390,8 @@ struct ChatView: View {
         var latest: String?
         /// The agent works: its newest message shows so.
         var running = false
-        /// The messages the row's messages reply to, by replying message.
-        var targets: [String: Message] = [:]
+        /// How its messages draw, by message, as the kit decides it.
+        var looks: [String: MessageLook] = [:]
         var thread: QuestionThread?
         var place: GroupPlace = .none
         /// Its messages collapsed.
@@ -440,13 +442,7 @@ struct ChatView: View {
             layout(of: message, into: &hasher)
             hasher.combine(look.collapsed.contains(message.id))
             hasher.combine(message.progress == nil ? [] : look.replies.sorted())
-            if let target = look.targets[message.id] {
-                hasher.combine(target.id)
-                hasher.combine(target.revision)
-                layout(of: target, into: &hasher)
-            } else {
-                hasher.combine(0)
-            }
+            hasher.combine(look.looks[message.id])
         }
         hasher.combine(look.day)
         hasher.combine(look.first)
@@ -563,6 +559,8 @@ struct ChatView: View {
             hasher.combine(secret.save != nil)
             hasher.combine(secret.ask != nil)
             hasher.combine(secret.confirm != nil)
+            // Its words as stored: asked again as the harnesses change, they may wrap anew.
+            hasher.combine(message.secretWords.words)
         } else {
             hasher.combine(0)
         }
@@ -606,7 +604,6 @@ struct ChatView: View {
         if messages.isEmpty, let empty = emptyKind(away: away, starting: starting) {
             items.append(ChatItem(id: "~empty", look: .line(empty)))
         }
-        let byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // Approvals in a row share one panel.
         let places = Approvals.places(rows.map { row in
             if case .message(let message) = row { message.approval != nil } else { false }
@@ -621,13 +618,11 @@ struct ChatView: View {
         for (index, row) in rows.enumerated() {
             let start = row.messages[0]
             var look = RowLook(row: Self.steady(row))
-            if index == 0 || !Calendar.current.isDate(rows[index - 1].messages.last!.date, inSameDayAs: start.date) {
-                look.day = start.date
-            }
+            if drawn.days[index] { look.day = start.date }
             let ids = row.messages.map(\.id)
             if case .message = row {
-                look.first = index == 0 || !Self.sameRun(rows[index - 1], row)
-                look.last = index == rows.count - 1 || !Self.sameRun(row, rows[index + 1])
+                look.first = drawn.looks[start.id]?.first ?? true
+                look.last = drawn.looks[start.id]?.last ?? true
                 look.thread = drawn.threads[start.id]
                 look.place = places[index]
             } else {
@@ -639,7 +634,7 @@ struct ChatView: View {
                 look.running = running
             }
             for message in row.messages {
-                if let reply = message.replyTo, let target = byId[reply] { look.targets[message.id] = target }
+                look.looks[message.id] = drawn.looks[message.id]
                 if collapsed.contains(message.id) { look.collapsed.insert(message.id) }
                 if let progress = message.progress, let plan, plan.id == progress.id {
                     for phase in progress.phases {
@@ -741,10 +736,10 @@ struct ChatView: View {
             if let day = look.day { DayHeader(date: day) }
             switch look.row {
             case .message(let message):
-                messageRow(message, look, first: look.first, last: look.last)
+                messageRow(message, look, first: look.first)
             case .responses(let run):
                 let id = look.row.id
-                FoldedResponses(run: run, active: look.active, open: look.open) {
+                FoldedResponses(run: run, latest: run.last.flatMap { look.looks[$0.id]?.latest }, active: look.active, open: look.open) {
                     puller.holdPlace()
                     withAnimation(.quietMotion) {
                         if unfolded.contains(id) { unfolded.remove(id) } else { unfolded.insert(id) }
@@ -753,8 +748,7 @@ struct ChatView: View {
                 .padding(.top, 8)
                 if look.open {
                     ForEach(Array(run.enumerated()), id: \.element.id) { offset, message in
-                        let last = offset == run.count - 1 || !Self.sameRun(message, run[offset + 1])
-                        messageRow(message, look, first: false, last: last)
+                        messageRow(message, look, first: false)
                     }
                 }
             }
@@ -763,11 +757,15 @@ struct ChatView: View {
         }
     }
 
-    private func messageRow(_ message: Message, _ look: RowLook, first: Bool, last: Bool) -> some View {
+    @ViewBuilder private func messageRow(_ message: Message, _ look: RowLook, first: Bool) -> some View {
+        if let drawn = look.looks[message.id] { messageRow(message, drawn, look, first: first) }
+    }
+
+    private func messageRow(_ message: Message, _ drawn: MessageLook, _ look: RowLook, first: Bool) -> some View {
         MessageRow(
-            message: message, target: look.targets[message.id],
+            message: message, look: drawn,
             latest: message.id == look.latest, running: message.id == look.latest && look.running,
-            lastInRun: last, reply: { replyTo = $0 }, open: { reading = $0 },
+            reply: { replyTo = $0 }, open: { reading = $0 },
             toggle: { toggleCollapsed(message.id) }, thread: look.thread, place: look.place,
             collapsed: look.collapsed.contains(message.id), shared: look.shared,
             readOnly: look.readOnly, speaking: look.speaking == message.id
@@ -801,11 +799,12 @@ struct ChatView: View {
     /// a reference, or the speaker, with no question thread around it.
     func native(_ item: ChatItem) -> ChatBubble.Row? {
         guard case .row(let look) = item.look, case .message(let message) = look.row, look.match != message.id,
-            look.highlighted != message.id, !look.marked, look.speaking != message.id, look.thread == nil
+            look.highlighted != message.id, !look.marked, look.speaking != message.id, look.thread == nil,
+            let drawn = look.looks[message.id]
         else { return nil }
         let sender = message.origin?.topic.flatMap { model.listing.topics[$0] != nil ? $0 : nil }
         return ChatBubble.Row(
-            message: message, quote: look.targets[message.id], day: look.day, first: look.first, last: look.last,
+            message: message, look: drawn, day: look.day,
             collapsed: look.collapsed.contains(message.id), active: message.id == look.latest && look.running,
             hidesToolCalls: !showToolCalls, dark: colorScheme == .dark, sender: sender, replies: look.replies, names: names(message))
     }
@@ -834,7 +833,7 @@ struct ChatView: View {
             },
             listen: { [model, showToolCalls] message in
                 let text = model.state.spokenText(message, toolCalls: showToolCalls)
-                if !model.speaker.speak(message, text: text) { model.toast = .init(text: "Nothing to read aloud") }
+                if !model.speaker.speak(message, text: text, server: model.state.narrationText(message)) { model.toast = .init(text: "Nothing to read aloud") }
             },
             open: { [model, topic] url, refs in
                 if let link = PageMarks.link(url) {
@@ -889,147 +888,12 @@ struct ChatMenu: View {
 
     var body: some View {
         Menu {
-            let access = info?.access ?? ChatAccess(nil)
-            // Its worker out of reach: read-only, its menu keeps what reads it, and the owner's mute and read marker.
-            let away = model.unreachableWorker(info) != nil
-            // A waiting update, which the ⋯ button counts, leads the menu with the same count.
-            if let topic, let info, restartable(info), model.updateLine(info) != nil {
-                restartButton(topic, update: true)
-                Divider()
-            }
-            // Always first in an agent's chat, so it never moves; only a running turn can end.
-            if let topic, access.drives, !away {
-                Button { Task { await model.interrupt(topic: topic) } } label: {
-                    Label("Interrupt", systemImage: "hand.raised")
-                }
-                .disabled(!running || model.interrupting.contains(topic))
-            }
-            if model.voiceModeOn && access.drives && !away {
-                Button { model.startVoiceMode(topic: topic) } label: {
-                    Label("Voice Mode", systemImage: "waveform")
-                }
-            }
-            if !away {
-                QuickActions(topic: topic, state: info?.state ?? .unknown)
-            }
-            Button { photos = true } label: { Label("Photos and Videos", systemImage: "photo.on.rectangle") }
-            Button { refreshes += 1 } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-            Button { finding = "" } label: { Label("Search in Chat", systemImage: "magnifyingglass") }
-            if topic != nil {
-                Button { inspecting = true } label: { Label("Usage & Context", systemImage: "gauge.with.dots.needle.50percent") }
-            }
-            // Stored as folding, which Off here turns on.
-            Toggle(isOn: Binding(get: { !foldSetting }, set: { foldSetting = !$0 })) {
-                Label("Show In-Between Responses", systemImage: "rectangle.expand.vertical")
-            }
-            if topic == nil {
-                Button { model.send(text: "/agents", topic: nil) } label: { Label("Agents", systemImage: "person.3") }
-            }
-            if let topic {
-                Divider()
-                // The Master is always first; a shared or read-only chat has none.
-                if info?.master != true && access.manages && !away {
-                    let action: ChatAction = model.pins.pinned(agent: topic) ? .unpin : .pin
-                    Button { Task { await model.setPinned(topic: topic, action == .pin) } } label: {
-                        Label(action.title, systemImage: action.symbol)
-                    }
-                    .accessibilityIdentifier(action == .pin ? "chat-pin" : "chat-unpin")
-                }
-                let muted = info?.muted == true
-                Button { Task { await model.setMuted(topic: topic, !muted) } } label: {
-                    Label(muted ? "Unmute" : "Mute", systemImage: muted ? "bell" : "bell.slash")
-                }
-                .disabled(model.muting.contains(topic))
-                .accessibilityIdentifier(muted ? "chat-unmute" : "chat-mute")
-                if away {
-                    if model.hasUnread(chats: [topic]) {
-                        Button { model.markRead(chats: [topic]) } label: {
-                            Label(ChatAction.read.title, systemImage: ChatAction.read.symbol)
-                        }
-                        .accessibilityIdentifier("chat-read")
-                    }
-                } else {
-                    PluginMenuItems(topic: topic, live: (info?.state ?? .unknown) != .exited)
-                }
-            }
-            if let topic, access.manages, !away {
-                // Auto-delete never removes the Master, so it is never kept.
-                if let info, !info.master {
-                    Button { Task { await model.setKept(topic: topic, !info.kept) } } label: {
-                        Label(info.kept ? "Don’t Keep" : "Keep", systemImage: info.kept ? "bookmark.slash" : "bookmark")
-                    }
-                    .disabled(model.keeping.contains(topic))
-                    .accessibilityIdentifier(info.kept ? "chat-unkeep" : "chat-keep")
-                }
-                // An ephemeral chat goes once idle; keeping it ends that, and back.
-                if let info, !info.master, info.declared == nil {
-                    let action: ChatAction = info.ephemeral ? .notEphemeral : .ephemeral
-                    Button { Task { await model.setEphemeral(topic: topic, !info.ephemeral) } } label: {
-                        Label(action.title, systemImage: action.symbol)
-                    }
-                    .disabled(model.keeping.contains(topic))
-                    .accessibilityIdentifier(info.ephemeral ? "chat-not-ephemeral" : "chat-ephemeral")
-                }
-                // A declared agent is named in its file.
-                if info?.master != true && info?.declared == nil {
-                    Button { renaming = true } label: { Label("Rename…", systemImage: "pencil") }
-                }
-                if let info, !info.master, info.declared == nil {
-                    Button { choosingManagers = true } label: {
-                        Label(ChatAction.managers.title, systemImage: ChatAction.managers.symbol)
-                    }
-                    .accessibilityIdentifier("chat-managers")
-                }
-                // A manager's team may still hold unread chats while its own is open.
-                if model.hasUnread(chats: [topic]) {
-                    Button { model.markRead(chats: [topic]) } label: {
-                        Label(ChatAction.read.title, systemImage: ChatAction.read.symbol)
-                    }
-                    .accessibilityIdentifier("chat-read")
-                }
-                if let info, info.manager, !info.master {
-                    Button { choosingTeam = true } label: {
-                        Label(ChatAction.teamChoices.title, systemImage: ChatAction.teamChoices.symbol)
-                    }
-                    .accessibilityIdentifier("chat-team-choices")
-                    Button { addingToTeam = true } label: {
-                        Label("New Agent in Team…", systemImage: "person.badge.plus")
-                    }
-                    .accessibilityIdentifier("chat-new-in-team")
-                }
-                Button { picturing = true } label: { Label("Change Picture…", systemImage: "face.smiling") }
-                if let declared = info?.declared, declared.startable {
-                    Button {
-                        Task { await model.startDeclared(folder: declared.folder, id: declared.id) }
-                    } label: {
-                        Label(ChatAction.start.title, systemImage: ChatAction.start.symbol)
-                    }
-                    .accessibilityIdentifier("chat-start-declared")
-                }
-                // Restart: it stops and resumes its conversation on the newest build.
-                if let info, restartable(info), model.updateLine(info) == nil {
-                    restartButton(topic, update: false)
-                }
-                if model.unreachableWorker(info) == nil, info?.state != .exited || info?.declared == nil {
-                    let control = stopControl(info, now: stopNow)
-                    if control.phase == "stop" {
-                        Button(role: .destructive) { confirmStop = true } label: {
-                            info?.declared != nil
-                                ? Label("Pause agent", systemImage: "pause.circle") : Label("Stop agent", systemImage: "stop.circle")
-                        }
-                    } else {
-                        // Stopping counts, then Force stop, which asks first.
-                        Button(role: control.destructive ? .destructive : nil) { confirmForceStop = true } label: {
-                            Label(control.label, systemImage: StopControlSymbol.of(control))
-                        }
-                        .disabled(control.action == nil)
-                        .accessibilityIdentifier("chat-force-stop")
-                    }
-                }
-                Button(role: .destructive) { confirmDelete = true } label: {
-                    Label("Delete agent and chat…", systemImage: "trash")
-                }
-            }
+            ChatBarMenuItems(
+                topic: topic, stopNow: stopNow, photos: $photos, refreshes: $refreshes, finding: $finding,
+                inspecting: $inspecting, renaming: $renaming, choosingManagers: $choosingManagers,
+                choosingTeam: $choosingTeam, addingToTeam: $addingToTeam, picturing: $picturing,
+                confirmStop: $confirmStop, confirmForceStop: $confirmForceStop, restartAsking: $restartAsking,
+                confirmDelete: $confirmDelete)
         } label: {
             let updateBadge = info.map { restartable($0) && model.updateLine($0) != nil } ?? false
             ZStack(alignment: .topTrailing) {
@@ -1054,16 +918,6 @@ extension ChatMenu {
     /// Whether this chat's agent can restart from its menu: live, not starting, managed, in reach.
     private func restartable(_ info: Topic) -> Bool {
         info.state != .exited && !info.starting && info.access.manages && model.unreachableWorker(info) == nil
-    }
-
-    /// Restart, or with `update` the waiting update's restart, its icon the ⋯ button's "1":
-    /// a menu item draws no badge of its own.
-    private func restartButton(_ topic: String, update: Bool) -> some View {
-        Button { requestRestart(topic, asking: $restartAsking, model: model) } label: {
-            Label(update ? "Restart · Update Available" : ChatAction.restart.title, systemImage: update ? "1.circle.fill" : ChatAction.restart.symbol)
-        }
-        .disabled(model.restarting.contains(topic))
-        .accessibilityIdentifier("chat-restart")
     }
 }
 
@@ -1097,6 +951,7 @@ struct ChatTitle: View {
             .accessibilityIdentifier("chat-title")
     }
 
+
     /// The chat's avatar as its row draws it (state ring, harness chip, dimmed while muted),
     /// its name, and its host; below, its state, and a manager's team by state.
     @ViewBuilder
@@ -1116,14 +971,7 @@ struct ChatTitle: View {
                     // Beside the name only at accessibility sizes, which have no line below.
                     if typeSize.isAccessibilitySize { SharedMark(shared: info.shared) }
                 }
-                if let topic, let busy = model.stopping.contains(topic) || info?.stoppingMs != nil ? "Stopping"
-                    : model.forceStopping.contains(topic) ? "Force stopping"
-                    : model.restarting.contains(topic) ? "Restarting"
-                    : model.interrupting.contains(topic) ? "Interrupting"
-                    : model.renaming.contains(topic) ? "Renaming"
-                    : model.muting.contains(topic) ? (info?.muted == true ? "Unmuting" : "Muting")
-                    : model.keeping.contains(topic) ? (info?.kept == true ? "No longer keeping" : "Keeping") : nil
-                {
+                if let busy = model.feed(topic).busy {
                     Spinner(color: .secondary, lineWidth: 1.5).frame(width: 11, height: 11)
                         .accessibilityLabel(busy)
                 }
@@ -1187,7 +1035,7 @@ struct ChatTitle: View {
             if model.unreachableWorker(info) != nil {
                 // Out of reach: its last state is no longer known.
                 if label { Text("Unreachable").accessibilityIdentifier("chat-unreachable") }
-            } else if let start = info.startView() {
+            } else if let start = model.feed(info.id).start?.view() {
                 StartMark(view: start, size: 8)
                 if label { Text(start.title).foregroundStyle(start.tone == .quiet ? Quiet.muted : start.tone.ink) }
             } else if !quiet {
@@ -1205,12 +1053,13 @@ struct ChatTitle: View {
                 Text("·")
                 SandboxMark(sandbox: sandbox, name: false)
             }
+            let sharing = model.listing.sharing[info.id]
             if let shared = info.shared {
                 Text("·")
-                Text(shared.stateNote == nil ? shared.label : "\(shared.by) · not reachable")
-                    .accessibilityLabel(shared.accessibilityLabel)
+                Text(sharing?.note == nil ? shared.label : "\(shared.by) · not reachable")
+                    .accessibilityLabel(sharing?.spoken ?? shared.label)
                     .accessibilityIdentifier("chat-shared-by")
-            } else if let line = sharedWith(info.shares) {
+            } else if let line = sharing?.with {
                 Text("·")
                 Text(line).accessibilityIdentifier("chat-shared-with")
             }
@@ -1340,32 +1189,20 @@ extension ChatView {
         withTransaction(transaction) { shown = total + Self.page }
         model.loadOlder(topic)
     }
-    /// A folded run stands alone.
-    static func sameRun(_ a: ChatRow, _ b: ChatRow) -> Bool {
-        guard case .message(let a) = a, case .message(let b) = b else { return false }
-        return sameRun(a, b)
-    }
-
-    /// Consecutive messages from one sender, a few minutes apart, on one day.
-    static func sameRun(_ a: Message, _ b: Message) -> Bool {
-        // A prompt someone else sent starts its own run, apart from the owner's;
-        // a note is apart from both, and from notes by someone else.
-        a.from == b.from && a.origin == b.origin && a.note?.by == b.note?.by && abs(b.ts - a.ts) < 5 * 60 * 1000
-            && Calendar.current.isDate(a.date, inSameDayAs: b.date)
-            && a.format != .progress && b.format != .progress
-    }
 }
 
 /// A run of in-between responses as one row. While the turn works, it shows
 /// the newest line; tapping opens or folds the run.
 struct FoldedResponses: View {
     var run: [Message]
+    /// Its newest line, as the kit worked it out with the chat's rows.
+    var latest: LatestLine?
     var active: Bool
     var open: Bool
     var toggle: () -> Void
 
     var body: some View {
-        let line = active ? run.last?.latestLine ?? "" : ""
+        let line = active ? latest?.text ?? "" : ""
         Button {
             Haptics.select()
             toggle()
@@ -1379,8 +1216,8 @@ struct FoldedResponses: View {
                             .foregroundStyle(active ? Quiet.ink2 : Quiet.muted)
                     }
                     // A tool call shows as one, with its icon, never as its line's mark.
-                    if !open, let call = ToolCalls.parse(line) {
-                        ToolCallLine(name: call.name, detail: call.detail)
+                    if !open, active, let tool = latest?.tool {
+                        ToolCallLine(name: tool, detail: latest?.detail)
                     } else if !open, !line.isEmpty {
                         Text(line)
                             .font(.footnote)
@@ -1409,9 +1246,11 @@ struct FoldedResponses: View {
 
 struct DayHeader: View {
     var date: Date
+    /// "Thursday, Dec 17"; `ChatBubble` draws its days in the same words.
+    static let format = Date.FormatStyle.dateTime.weekday(.wide).day().month()
 
     var body: some View {
-        Text(date, format: .dateTime.weekday(.wide).day().month())
+        Text(date, format: Self.format)
             .font(Quiet.Fonts.meta.weight(.medium))
             .foregroundStyle(Quiet.muted)
             .padding(.top, 16)
@@ -1764,6 +1603,36 @@ struct UpdateBar: View {
 /// long the turn has taken; while it has a Progress, its counts and the item
 /// in progress, opening to every item by phase. What is queued and the
 /// accessory sit on the right. The choice to open it is remembered.
+/// What the working bar watches of a chat's messages: its count, so older
+/// ones loading count, and its newest.
+struct TurnMark: Equatable {
+    var count: Int
+    var newest: String?
+
+    init(_ messages: [Message]) {
+        count = messages.count
+        newest = messages.last?.id
+    }
+}
+
+/// Works the turn's start out again as the chat's messages or the worker's
+/// start change: it alone reads the messages, so the bar never redraws for them.
+private struct TurnWatch: View {
+    let turn: () -> TurnMark
+    let started: Int64?
+    let changed: () -> Void
+
+    private struct Key: Equatable {
+        var mark: TurnMark
+        var started: Int64?
+    }
+
+    var body: some View {
+        Color.clear.frame(width: 0, height: 0)
+            .onChange(of: Key(mark: turn(), started: started), initial: true) { changed() }
+    }
+}
+
 struct WorkingBar<Accessory: View>: View {
     /// The agent works, or its conversation resumes: the dot, the label, and the time.
     var working = true
@@ -1773,8 +1642,12 @@ struct WorkingBar<Accessory: View>: View {
     var width: CGFloat = 0
     /// The chat whose queue the line counts, when anything is queued.
     var queued: String? = nil
-    /// The chat's messages, read as the elapsed time is drawn: the owner's prompt starts the turn.
-    var turn: () -> [Message] = { [] }
+    /// What changes as the chat's messages do, read apart from the bar.
+    var turn: () -> TurnMark = { TurnMark([]) }
+    /// When the turn began, given when this device first saw it and the
+    /// worker's start: the kit's, worked out again only as `turn` or `started`
+    /// changes, never each second.
+    var turnStart: (Date, Int64?) -> Date = { seen, _ in seen }
     /// What the line says while working: "Starting…" while a conversation resumes.
     var label = "Working"
     /// Running only for background work its ended turn left: the line says so,
@@ -1788,6 +1661,8 @@ struct WorkingBar<Accessory: View>: View {
     @AppStorage("progressExpanded") private var expanded = false
     /// When this device first saw the turn running, the bar appearing with it.
     @State private var seen = Date()
+    /// When the turn began, as `turnStart` last said.
+    @State private var start: Date?
     @State private var queueOpen = false
     /// What the accessory, the queue count, and the lead (working, time, or
     /// the word) take of the bar: none depends on the item's text, so
@@ -1858,10 +1733,11 @@ struct WorkingBar<Accessory: View>: View {
                                 separator
                                 // How long the turn has taken, each second.
                                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                                    Text(Elapsed.text(context.date.timeIntervalSince(Elapsed.turnStart(turn(), seen: seen, started: started))))
+                                    Text(Elapsed.text(context.date.timeIntervalSince(start ?? seen)))
                                         .font(Quiet.Fonts.time).monospacedDigit().foregroundStyle(Quiet.muted)
                                         .fixedSize()
                                 }
+                                .background(TurnWatch(turn: turn, started: started) { start = turnStart(seen, started) })
                                 .accessibilityIdentifier("working-elapsed")
                             }
                             if progress != nil { separator }
@@ -2413,7 +2289,7 @@ struct AgentInfoSheet: View {
     /// A model or effort change is out.
     @State private var changing = false
     @State private var typingModel = false
-    @State private var typedModel = ""
+    @State private var typedModel = TypedModel()
 
     static let rereadNanoseconds: UInt64 = 10_000_000_000
 
@@ -2460,13 +2336,13 @@ struct AgentInfoSheet: View {
             }
             .refreshable { await read(asked: true) }
             .alert("Other Model", isPresented: $typingModel) {
-                TextField("Model", text: $typedModel)
+                TextField("Model", text: $typedModel.text)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                 Button("Use") {
-                    if let typed = LaunchPick.model(typedModel) { change(LaunchPick(model: typed)) }
+                    if let typed = typedModel.model { change(LaunchPick(model: typed)) }
                 }
-                .disabled(LaunchPick.model(typedModel) == nil)
+                .disabled(typedModel.model == nil)
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Any model \(info?.providerName ?? "the agent") takes: one word, as its --model flag names it.")
@@ -2613,7 +2489,7 @@ struct AgentInfoSheet: View {
                     Button(offered.name) { change(LaunchPick(model: offered.id), choices) }
                 }
                 Button {
-                    typedModel = ""
+                    typedModel.text = ""
                     typingModel = true
                 } label: {
                     Label("Other…", systemImage: "keyboard")
@@ -2833,7 +2709,8 @@ private struct ChatDialogs: ViewModifier {
                 Text(StopWording.forceMessage)
             }
             .confirmationDialog(
-                AgentDeletion.question([.chat(topic ?? "", title: title)]), isPresented: $confirmDelete, titleVisibility: .visible
+                confirmDelete ? AgentDeletion.question([.chat(topic ?? "", title: title)]) : "", isPresented: $confirmDelete,
+                titleVisibility: .visible
             ) {
                 Button("Delete", role: .destructive) {
                     if let topic { Task { await model.delete([.chat(topic, title: title)]) } }

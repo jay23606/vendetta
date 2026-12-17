@@ -26,7 +26,7 @@ final class KeepTests: XCTestCase {
         return try! JSON.object(entry).decode(WireHistoryEntry.self)
     }
 
-    func chat(_ fields: [String: JSON] = [:]) -> Topic { Topic(wire: try! topic(fields).decode(WireTopic.self)) }
+    func chat(_ fields: [String: JSON] = [:]) -> Topic { engineTopic(topic(fields)) }
 
     func testAChatCarriesItsKeepAndWhenAStoppedOneIsDeleted() throws {
         let going = chat(["deletes_ms": .number(Double(nowMs + 50 * hour))])
@@ -129,6 +129,23 @@ final class KeepTests: XCTestCase {
         XCTAssertEqual(stopControl(nil, now: now).action, "stop")
     }
 
+    /// Stop's control fills from the kit's shapes as the kit words it, asking it nothing per tick.
+    func testStopsTicksFillAsTheKitWordsThemAndAskItNothing() {
+        Spans.warm()
+        let since = nowMs - 70_000
+        for offset in stride(from: Int64(-1_000), through: 125_000, by: 450) {
+            // A tenth of a millisecond on: the clock's milliseconds round down.
+            let at = Date(timeIntervalSince1970: (TimeInterval(since + offset) + 0.1) / 1000)
+            let kit = stopControl(stoppingMs: since, nowMs: since + offset)
+            XCTAssertEqual(Spans.stop(since, now: at), kit, "\(offset)")
+        }
+        KitCalls.counting = true
+        defer { KitCalls.counting = false }
+        let before = KitCalls.count
+        for tick in 0..<240 { _ = Spans.stop(since, now: Date(timeIntervalSince1970: TimeInterval(since + Int64(tick) * 500) / 1000)) }
+        XCTAssertEqual(KitCalls.count - before, 0)
+    }
+
     /// An agent on an older build: its chat carries both builds, worded with Restart beside it.
     func testAnOlderBuildIsCarriedAndWordedForRestart() throws {
         let build: JSON = ["running": "2.1.330", "installed": "2.1.331"]
@@ -169,7 +186,7 @@ final class KeepTests: XCTestCase {
         let kept = ChatAction.menu(for: chat(["kept": true, "ephemeral": false]), interrupt: false).joined()
         XCTAssertTrue(kept.contains(.unkeep))
         XCTAssertFalse(kept.contains(.keep))
-        let master = Topic(id: "m", title: "Master", state: .idle, master: true)
+        let master = engineTopic("m", "Master", "idle", ["master": true])
         let actions = ChatAction.menu(for: master, interrupt: true).joined()
         XCTAssertFalse(actions.contains(.keep) || actions.contains(.unkeep))
         // Right after Mute, as on the web.

@@ -14,7 +14,16 @@ struct Composer: View {
     /// save per keystroke would redraw them all.
     @State private var drafting: Task<Void, Never>?
     @State private var attachments: [OutgoingAttachment] = []
+    /// This composer, as its chat's feed knows who set its reply (`ChatFeed.reply`).
+    @State private var me = UUID()
     static let expandWidth: CGFloat = 32
+
+    /// The quoted message's quote and who wrote it, as its chat keeps them
+    /// (`ChatFeed.replyQuote`): an edit or a growing turn while the owner
+    /// writes quotes it again.
+    private var replyQuote: QuoteLine {
+        replyTo.flatMap { model.feed($0.topic).replyQuote } ?? QuoteLine(text: "Message", from: nil)
+    }
     /// The text takes more than one line: the expand button shows.
     @State private var multiline = false
     @State private var expanded = false
@@ -77,7 +86,7 @@ struct Composer: View {
             if ruled { Hairline() }
             if let replyTo {
                 HStack {
-                    ReplyQuote(message: replyTo)
+                    ReplyQuote(text: replyQuote.text, from: replyQuote.from)
                     Spacer()
                     Button {
                         self.replyTo = nil
@@ -214,6 +223,10 @@ struct Composer: View {
             .environment(model)
         }
         .onChange(of: replyTo?.id) { _, id in if id != nil { focused = true } }
+        .onChange(of: [replyTo?.topic, replyTo?.id], initial: true) { old, new in
+            if old[0] != new[0] || new[1] == nil { model.feed(old[0]).composerGone(me, model.state) }
+            if let id = new[1] { model.feed(new[0]).reply(to: id, by: me, model.state) }
+        }
         .onChange(of: replyItem) { _, item in if item != nil { focused = true } }
         .onAppear {
             if text.isEmpty { text = model.draft(topic) }
@@ -239,6 +252,8 @@ struct Composer: View {
         .onDisappear {
             drafting?.cancel()
             model.setDraft(text, for: topic)
+            // A reply left pending stops its chat quoting once no composer shows it.
+            model.feed(replyTo?.topic).composerGone(me, model.state)
         }
     }
 

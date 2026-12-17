@@ -557,3 +557,63 @@ pub fn read_send(marks: &str, media: &str, cues: &str) -> Option<Send> {
         serde_json::from_str(cues).ok()?,
     ))
 }
+
+/// A stretch of a video over which the same caption shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct CaptionSpan {
+    pub start_ms: i64,
+    pub end_ms: i64,
+    /// The cues showing, by number, in order.
+    pub numbers: Vec<u32>,
+    pub text: String,
+}
+
+/// What a track shows over the whole video, worked out once when it loads:
+/// each stretch `[start, end)` with its cues and caption (`caption` at any time in
+/// it), in order; nothing shows between them. A player looks up the one at
+/// its time.
+pub fn caption_spans(cues: &[KitCue]) -> Vec<CaptionSpan> {
+    let mut order: Vec<usize> = (0..cues.len())
+        .filter(|at| cues[*at].start_ms < cues[*at].end_ms)
+        .collect();
+    let mut points: Vec<i64> = order
+        .iter()
+        .flat_map(|at| [cues[*at].start_ms, cues[*at].end_ms])
+        .collect();
+    points.sort_unstable();
+    points.dedup();
+    order.sort_by_key(|at| cues[*at].start_ms);
+    let (mut next, mut active) = (0, Vec::<usize>::new());
+    let mut out: Vec<CaptionSpan> = Vec::new();
+    for pair in points.windows(2) {
+        let (start, end) = (pair[0], pair[1]);
+        while next < order.len() && cues[order[next]].start_ms <= start {
+            active.push(order[next]);
+            next += 1;
+        }
+        active.retain(|at| cues[*at].end_ms > start);
+        if active.is_empty() {
+            continue;
+        }
+        let mut lines = active.clone();
+        lines.sort_unstable();
+        let text = lines
+            .iter()
+            .map(|at| cues[*at].text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let numbers: Vec<u32> = lines.iter().map(|at| cues[*at].number).collect();
+        match out.last_mut() {
+            Some(last) if last.end_ms == start && last.numbers == numbers => last.end_ms = end,
+            _ => out.push(CaptionSpan {
+                start_ms: start,
+                end_ms: end,
+                numbers,
+                text,
+            }),
+        }
+    }
+    out
+}

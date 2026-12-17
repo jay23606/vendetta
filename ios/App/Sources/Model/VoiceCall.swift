@@ -74,28 +74,48 @@ final class VoiceCall: VoiceCallView {
     /// What the screen shows: the server's phase, with what this device hears and plays over it.
     enum Phase: Equatable {
         case starting, connecting, listening, hearing, thinking, speaking, muted, ended
+
+        init(_ stage: VoiceCallStage) {
+            switch stage {
+            case .starting: self = .starting
+            case .connecting: self = .connecting
+            case .listening: self = .listening
+            case .hearing: self = .hearing
+            case .thinking: self = .thinking
+            case .speaking: self = .speaking
+            case .muted: self = .muted
+            case .ended: self = .ended
+            }
+        }
     }
 
     /// The server's reasons, and `failed`: it never started or never connected.
     enum EndReason: Equatable {
         case server(WireVoiceCallEnd)
         case failed
+
+        init(_ name: String) {
+            self = WireVoiceCallEnd(rawValue: name).map { .server($0) } ?? .failed
+        }
     }
 
     /// When the transport closes, the server's reason may follow this late; shorter in tests.
-    @ObservationIgnored var closeGrace: TimeInterval = 1
-    static let tickInterval: TimeInterval = 0.1
+    @ObservationIgnored var closeGrace: TimeInterval = VoiceCall.constants.closeGrace
+    static var tickInterval: TimeInterval { constants.tick }
+    /// Voice's times, as the kit has them: asked once.
+    static let constants = voiceConstants()
 
+    private(set) var phase: Phase = .starting
     private(set) var session: String?
     /// The agent talked to; nil for the Master.
     private(set) var topic: String?
     /// That agent's state, as the server last said.
     private(set) var agent: AgentState?
-    private(set) var server: WireVoiceCallPhase = .connecting
     /// Audio is playing.
     private(set) var playing = false
     /// The owner is speaking.
     private(set) var hearing = false
+    private(set) var thinking = false
     private(set) var muted = false
     private(set) var ending: EndReason?
     /// The owner's last words, as the provider heard them.
@@ -111,14 +131,11 @@ final class VoiceCall: VoiceCallView {
     @ObservationIgnored private let modules: [any VoiceTransportModule]
     @ObservationIgnored private let clock: () -> TimeInterval
     @ObservationIgnored private let ticks: Bool
+    @ObservationIgnored private let call: VoiceCallSession
     @ObservationIgnored private(set) var link: (any VoiceTransport)?
-    @ObservationIgnored private var early: [Early] = []
     @ObservationIgnored private var timer: Timer?
-
-    private enum Early {
-        case voice(WireVoiceCall)
-        case provider([String: JSON])
-    }
+    /// The request, then the transport's opening, for `start` to wait on.
+    @ObservationIgnored private var settling: Task<Void, Never>?
 
     /// `clock` and `ticks: false` stand in for tests, which call `tick()` themselves.
     init(
@@ -130,187 +147,160 @@ final class VoiceCall: VoiceCallView {
         self.modules = modules
         self.clock = clock
         self.ticks = ticks
+        call = VoiceCallSession(topic: topic, transports: modules.map(\.kind))
     }
 
-    var phase: Phase {
-        if ending != nil { return .ended }
-        guard session != nil else { return .starting }
-        if link == nil || server == .connecting { return .connecting }
-        if playing { return .speaking }
-        if muted { return .muted }
-        if hearing { return .hearing }
-        if server == .thinking { return .thinking }
-        return .listening
-    }
-
-    var thinking: Bool { server == .thinking }
     var ended: Bool { ending != nil }
 
     func start() async {
-        var fields: [String: JSON] = ["type": "voice_start", "transports": .array(modules.map { .string($0.kind) })]
-        if let topic { fields["topic"] = .string(topic) }
-        let outcome = await host.request(fields)
-        guard ending == nil else { return }
-        let reply: WireVoiceCallStarted
-        switch outcome {
-        case .done(let json):
-            guard let started = try? json.decode(WireVoiceCallStarted.self) else {
-                return finish(.failed, "Vendetta didn't start the conversation.")
-            }
-            reply = started
-        case .failed(let message), .uncertain(let message):
-            return finish(.failed, message)
+        run(call.start())
+        while let settling {
+            self.settling = nil
+            await settling.value
         }
-        guard let session = reply.session, let fields = reply.transport,
-            let module = modules.first(where: { $0.kind == fields["kind"]?.string })
-        else { return finish(.failed, "Vendetta didn't start the conversation.") }
-        self.session = session
-        // Provider events stay held until the transport is open.
-        let held = early
-        early = held.filter { if case .provider = $0 { true } else { false } }
-        for case .voice(let event) in held { voice(event) }
-        guard ending == nil else { return }
-        do {
-            let link = try await module.open(fields, events: events(session))
-            guard ending == nil else { return link.end() }
-            self.link = link
-            link.setMuted(muted)
-            for case .provider(let event) in early { link.event(event) }
-            early = []
-            if ticks {
-                timer = Timer.scheduledTimer(withTimeInterval: Self.tickInterval, repeats: true) { [weak self] _ in
-                    Task { @MainActor in self?.tick() }
-                }
-            }
-        } catch {
-            guard ending == nil else { return }
-            send("voice_stop", ["session": .string(session)])
-            finish(.failed, "The voice conversation didn't connect.")
-        }
-    }
-
-    private func events(_ session: String) -> VoiceTransportEvents {
-        VoiceTransportEvents(
-            speaking: { [weak self] on in self?.playing = on },
-            interrupted: { [weak self] in
-                self?.interruptions += 1
-                self?.playing = false
-            },
-            transcript: { [weak self] owner, text in
-                if owner { self?.said = text } else { self?.spoken = text }
-            },
-            closed: { [weak self] in
-                // The server's `voice` event says why, when it ended the call itself.
-                Task { @MainActor [weak self] in
-                    guard let grace = self?.closeGrace else { return }
-                    try? await Task.sleep(nanoseconds: UInt64(grace * 1e9))
-                    guard let self, self.ending == nil else { return }
-                    self.send("voice_stop", ["session": .string(session)])
-                    self.finish(.server(.connection))
-                }
-            },
-            failed: { [weak self] message in
-                guard let self, self.ending == nil else { return }
-                self.send("voice_stop", ["session": .string(session)])
-                self.finish(.failed, message)
-            },
-            send: { [weak self] event in
-                guard let self, self.ending == nil else { return }
-                self.send("voice_provider", ["session": .string(session), "event": .object(event)])
-            },
-            changed: {})
     }
 
     /// A `voice` event; another session's is ignored. The first may be any phase.
     func voice(_ event: WireVoiceCall) {
-        guard ending == nil else { return }
-        guard let session else { return early.append(.voice(event)) }
-        guard event.session == session else { return }
-        if event.phase == .ended { return finish(.server(event.reason ?? .stopped)) }
-        server = event.phase
-        topic = event.topic.flatMap { $0.isEmpty ? nil : $0 }
-        agent = event.agent.map(AgentState.init)
-        link?.tick(self)
+        guard let json = try? JSONEncoder().encode(event) else { return }
+        run(call.voice(event: String(decoding: json, as: UTF8.self)))
     }
 
     /// A `voice_provider` event, for the transport.
     func provider(_ event: WireVoiceCallProvider) {
-        guard ending == nil else { return }
-        guard let session else { return early.append(.provider(event.event)) }
-        guard event.session == session else { return }
-        guard let link else { return early.append(.provider(event.event)) }
-        link.event(event.event)
+        run(call.provider(session: event.session, event: JSON.object(event.event).serialized()))
     }
 
     /// Follows the levels, then lets the transport act on them.
     func tick() {
-        guard ending == nil, let link else { return }
-        let now = clock()
-        let level = playing ? link.outputLevel : muted ? 0 : link.inputLevel
-        if abs(level - self.level) > 0.02 { self.level = level }
-        let hearing = !muted && link.ownerSpeaking(at: now)
-        if hearing != self.hearing { self.hearing = hearing }
-        link.tick(self)
+        guard let link else { return }
+        run(call.tick(input: link.inputLevel, output: link.outputLevel, speaking: link.ownerSpeaking(at: clock())))
     }
 
     /// Talks about another agent, or the Master for nil.
-    func focus(_ topic: String?) {
-        guard let session, ending == nil else { return }
-        var fields: [String: JSON] = ["session": .string(session)]
-        if let topic { fields["topic"] = .string(topic) }
-        send("voice_focus", fields)
-    }
+    func focus(_ topic: String?) { run(call.focus(topic: topic)) }
 
     /// Muted, the provider hears nothing; the voice still speaks.
-    func setMuted(_ on: Bool) {
-        muted = on
-        link?.setMuted(on)
-        if on { hearing = false }
-    }
+    func setMuted(_ on: Bool) { run(call.setMuted(on: on)) }
 
     /// The owner ends it.
-    func stop() {
-        guard ending == nil else { return }
-        if let session { send("voice_stop", ["session": .string(session)]) }
-        finish(.server(.stopped))
-    }
+    func stop() { run(call.stop()) }
 
     /// The app's connection dropped, which ended the call on the server.
-    func dropped() {
-        if session != nil { finish(.server(.connection)) }
-    }
+    func dropped() { run(call.dropped()) }
 
     /// What ending this way says; nil for an ending the owner chose or heard.
     static func ending(_ reason: EndReason) -> String? {
         switch reason {
-        case .failed, .server(.stopped), .server(.hangup): nil
-        case .server(.limit): "The conversation reached its time limit."
-        case .server(.connection): "The conversation's connection dropped."
-        case .server(.provider): "The voice service ended the conversation."
-        case .server(.brain): "The conversation's model stopped."
-        case .server(.refused): "Vendetta refused the conversation."
-        case .server(.replaced): "A new conversation took over."
+        case .failed: nil
+        case .server(let end): voiceCallEnding(reason: end.rawValue)
         }
     }
 
-    private func send(_ type: String, _ fields: [String: JSON]) {
-        var frame = fields
-        frame["type"] = .string(type)
-        host.send(.object(frame))
+    // MARK: What the kit asks
+
+    private func run(_ actions: [VoiceCallAction]) {
+        let screen = call.view()
+        let phase = Phase(screen.phase)
+        if self.phase != phase { self.phase = phase }
+        if session != screen.session { session = screen.session }
+        if topic != screen.topic { topic = screen.topic }
+        let agent = screen.agent.map(AgentState.init(rawValue:)) ?? nil
+        if self.agent != agent { self.agent = agent }
+        if playing != screen.playing { playing = screen.playing }
+        if hearing != screen.hearing { hearing = screen.hearing }
+        if thinking != screen.thinking { thinking = screen.thinking }
+        if muted != screen.muted { muted = screen.muted }
+        let ending = screen.ending.map(EndReason.init)
+        if self.ending != ending { self.ending = ending }
+        if said != screen.said { said = screen.said }
+        if spoken != screen.spoken { spoken = screen.spoken }
+        if interruptions != Int(screen.interruptions) { interruptions = Int(screen.interruptions) }
+        if level != screen.level { level = screen.level }
+        for action in actions { act(action) }
     }
 
-    private func finish(_ reason: EndReason, _ message: String? = nil) {
-        guard ending == nil else { return }
-        ending = reason
-        timer?.invalidate()
-        timer = nil
-        playing = false
-        hearing = false
-        level = 0
-        let link = link
-        self.link = nil
-        link?.end()
-        if let text = message ?? Self.ending(reason) { host.toast(text, reason != .server(.limit)) }
-        host.ended(self)
+    private func act(_ action: VoiceCallAction) {
+        switch action {
+        case .request(let fields):
+            let fields = (try? JSON.parse(fields))?.fields ?? [:]
+            settling = Task {
+                switch await host.request(fields) {
+                case .done(let json): run(call.started(reply: json.serialized(), failure: nil))
+                case .failed(let message), .uncertain(let message): run(call.started(reply: nil, failure: message))
+                }
+            }
+        case .open(let kind, let fields):
+            let fields = (try? JSON.parse(fields))?.fields ?? [:]
+            settling = Task { await open(kind, fields) }
+        case .send(let frame):
+            if let frame = try? JSON.parse(frame) { host.send(frame) }
+        case .provider(let event):
+            if let event = (try? JSON.parse(event))?.fields { link?.event(event) }
+        case .mute(let on):
+            link?.setMuted(on)
+        case .tickLink:
+            link?.tick(self)
+        case .startTicks:
+            guard ticks else { return }
+            timer = Timer.scheduledTimer(withTimeInterval: Self.tickInterval, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.tick() }
+            }
+        case .closeLater:
+            Task { [weak self] in
+                guard let grace = self?.closeGrace else { return }
+                try? await Task.sleep(nanoseconds: UInt64(grace * 1e9))
+                guard let self else { return }
+                run(call.closeGrace())
+            }
+        case .endLink:
+            timer?.invalidate()
+            timer = nil
+            let link = link
+            self.link = nil
+            link?.end()
+        case .toast(let text, let error):
+            host.toast(text, error)
+        case .ended:
+            timer?.invalidate()
+            timer = nil
+            host.ended(self)
+        case .changed:
+            break
+        }
+    }
+
+    private func open(_ kind: String, _ fields: [String: JSON]) async {
+        guard let module = modules.first(where: { $0.kind == kind }) else { return run(call.opened(ok: false)) }
+        do {
+            let link = try await module.open(fields, events: events())
+            if ending != nil {
+                link.end()
+                return run(call.opened(ok: true))
+            }
+            self.link = link
+            run(call.opened(ok: true))
+        } catch {
+            run(call.opened(ok: false))
+        }
+    }
+
+    private func events() -> VoiceTransportEvents {
+        VoiceTransportEvents(
+            speaking: { [weak self] on in self.map { $0.run($0.call.speaking(on: on)) } },
+            interrupted: { [weak self] in self.map { $0.run($0.call.interrupted()) } },
+            transcript: { [weak self] owner, text in self.map { $0.run($0.call.transcript(owner: owner, text: text)) } },
+            closed: { [weak self] in self.map { $0.run($0.call.closed()) } },
+            failed: { [weak self] message in self.map { $0.run($0.call.failed(message: message)) } },
+            send: { [weak self] event in self.map { $0.run($0.call.sendProvider(event: JSON.object(event).serialized())) } },
+            changed: {})
+    }
+}
+
+extension JSON {
+    /// An object's fields; nil for anything else.
+    fileprivate var fields: [String: JSON]? {
+        if case .object(let fields) = self { return fields }
+        return nil
     }
 }

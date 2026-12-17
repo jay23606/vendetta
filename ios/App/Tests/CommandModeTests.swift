@@ -4,49 +4,9 @@ import XCTest
 
 @testable import Vendetta
 
-/// Command mode's rules on their own: the words that always work, which
-/// approval "allow" answers, a reply's agent lines, and the feed's cover.
+/// Command mode's rules through the kit (its cases: `fixtures/kit/command.json`):
+/// a reply's agent lines, as the call screen and speech read them.
 final class CommandWordTests: XCTestCase {
-    func testWordsMatchOnlyAWholeShortUtterance() {
-        XCTAssertEqual(CommandWord.match("Mute.")?.word, .mute)
-        XCTAssertEqual(CommandWord.match("ok, stop please")?.word, .stop)
-        XCTAssertEqual(CommandWord.match("Unmute")?.word, .unmute)
-        XCTAssertEqual(CommandWord.match("say that again")?.word, .repeatLast)
-        XCTAssertEqual(CommandWord.match("hang up")?.word, .end)
-        XCTAssertEqual(CommandWord.match("Never mind")?.word, .cancel)
-        XCTAssertEqual(CommandWord.match("don’t")?.word, .cancel)
-        XCTAssertEqual(CommandWord.match("Allow once")?.word, .allow)
-        XCTAssertEqual(CommandWord.match("allow release notes"), .init(word: .allow, rest: "release notes"))
-        XCTAssertEqual(CommandWord.match("Deny for deploy staging."), .init(word: .deny, rest: "deploy staging"))
-        // "What's new" and anything longer go to the Master.
-        XCTAssertNil(CommandWord.match("what's new"))
-        XCTAssertNil(CommandWord.match("mute the release notes agent for now please"))
-        XCTAssertNil(CommandWord.match("stop the deploy"))
-        XCTAssertNil(CommandWord.match("please"))
-        XCTAssertNil(CommandWord.match(""))
-    }
-
-    struct Card: CommandWaiting {
-        var topic: String
-        var message: String
-        var title: String
-    }
-
-    func testAllowAnswersTheNamedTheOpenOrTheOnlyApprovalElseNone() {
-        let notes = Card(topic: "t-notes", message: "m1", title: "Release notes")
-        let deploy = Card(topic: "t-deploy", message: "m2", title: "Deploy staging")
-        XCTAssertEqual(CommandSubject.of([Card](), lookingAt: nil), .none)
-        XCTAssertEqual(CommandSubject.of([notes], lookingAt: nil), .one(notes))
-        XCTAssertEqual(CommandSubject.of([notes, deploy], lookingAt: nil), .ambiguous([notes, deploy]))
-        XCTAssertEqual(CommandSubject.of([notes, deploy], lookingAt: "t-deploy"), .one(deploy))
-        XCTAssertEqual(CommandSubject.of([notes, deploy], lookingAt: nil, named: "release"), .one(notes))
-        XCTAssertEqual(CommandSubject.of([notes, deploy], lookingAt: "t-deploy", named: "Release Notes!"), .one(notes))
-        XCTAssertEqual(CommandSubject.of([notes, deploy], lookingAt: nil, named: "the docs"), .ambiguous([notes, deploy]))
-        XCTAssertEqual(
-            CommandSubject.ambiguousText([notes, deploy]),
-            "2 approvals wait: Release notes and Deploy staging. Say allow or deny with the agent's name, or open its chat.")
-    }
-
     func testAReplyLineThatIsOneChatLinkIsAnAgentLine() {
         let a = String(repeating: "a", count: 32)
         let b = String(repeating: "b", count: 32)
@@ -63,29 +23,16 @@ final class CommandWordTests: XCTestCase {
 
             [Its reply](vendetta://conversation/\(a)/reply/0123abcd)
             """
-        XCTAssertEqual(AgentLines.lines(markdown).map(\.hash), [a, b, c])
-        XCTAssertEqual(AgentLines.lines(markdown).first?.label, "Deploy")
-        XCTAssertNil(AgentLines.hash("See vendetta://conversation/\(a)"))
+        XCTAssertEqual(commandAgentLines(markdown: markdown).map(\.hash), [a, b, c])
+        XCTAssertEqual(commandAgentLines(markdown: markdown).first?.label, "Deploy")
+        XCTAssertNil(commandAgentLine(text: "See vendetta://conversation/\(a)"))
         // Speech, as the chat reads it, without the lines that show as rows.
         let spoken = "Two agents are working; Deploy waits on you. Deploy. vendetta://conversation/\(b). Docs. see Docs too. Its reply."
-        XCTAssertEqual(AgentLines.without(markdown, spoken: spoken), "Two agents are working; Deploy waits on you. see Docs too. Its reply.")
+        XCTAssertEqual(commandWithoutAgentLines(markdown: markdown, spoken: spoken, only: nil), "Two agents are working; Deploy waits on you. see Docs too. Its reply.")
         // Lines the phone cannot show as rows stay.
         XCTAssertEqual(
-            AgentLines.without(markdown, spoken: spoken, only: [a]),
+            commandWithoutAgentLines(markdown: markdown, spoken: spoken, only: [a]),
             "Two agents are working; Deploy waits on you. vendetta://conversation/\(b). Docs. see Docs too. Its reply.")
-    }
-
-    func testTheFeedCoversTopLevelQuestionsAndEveryApprovalNeverTheMaster() {
-        let lone = Topic(id: "t-1", title: "Lone", state: .question)
-        let member = Topic(id: "t-2", title: "Member", state: .question, managers: ["t-3"])
-        let manager = Topic(id: "t-3", title: "Lead", state: .question, manager: true, managers: ["t-4"])
-        let master = Topic(id: "t-m", title: "Master", state: .approval, master: true)
-        XCTAssertTrue(PriorityCard.covered(lone, .question))
-        XCTAssertFalse(PriorityCard.covered(member, .question))
-        XCTAssertTrue(PriorityCard.covered(member, .approval))
-        XCTAssertTrue(PriorityCard.covered(manager, .question))
-        XCTAssertFalse(PriorityCard.covered(master, .approval))
-        XCTAssertEqual(PriorityCard.clip("Run the whole release pipeline now", 20), "Run the whole…")
     }
 }
 
@@ -182,9 +129,9 @@ extension AppModelTests {
         let (model, command, _) = try await commandLine(reply: true)
         XCTAssertEqual(MockSocket.commandFrames.first, ["type": "command", "on": true])
         // The Master's reply names four agents: three rows and one more, its sentence large.
-        let replied = await wait { command.lastReply(in: model.state)?.rows.isEmpty == false }
+        let replied = await wait { command.reply?.rows.isEmpty == false }
         XCTAssertTrue(replied)
-        let reply = try XCTUnwrap(command.lastReply(in: model.state))
+        let reply = try XCTUnwrap(command.reply)
         XCTAssertEqual(reply.text, "Two agents are working; Deploy waits on your approval.")
         XCTAssertEqual(reply.rows.map(\.topic), ["t-approval", "t-running", "t-question"])
         XCTAssertEqual(reply.more, 1)
@@ -277,7 +224,7 @@ extension AppModelTests {
         XCTAssertTrue(listening)
         input.say("what's new")
         // Not a word: it goes to the Master as the owner's words.
-        let sent = await wait { command.voice.turn.note != nil && input.listening }
+        let sent = await wait { command.voice.noteId != nil && input.listening }
         XCTAssertTrue(sent, "sent, and overheard while the Master works")
         input.say("end")
         XCTAssertNil(model.command)
@@ -339,11 +286,29 @@ extension AppModelTests {
         XCTAssertTrue(listening, "muted, the phone still recognizes words")
         input.say("tell the deploy agent to wait")
         XCTAssertEqual(command.voice.phase, .muted)
-        XCTAssertNil(command.voice.turn.note, "nothing is sent")
+        XCTAssertNil(command.voice.noteId, "nothing is sent")
         let again = await wait { input.listening }
         XCTAssertTrue(again)
         input.say("unmute")
         XCTAssertNotEqual(command.voice.phase, .muted)
+        endCommand(model)
+    }
+
+    /// The Master names an agent whose chat comes a moment later: its row shows once the chat does.
+    func testAReplysAgentRowShowsOnceItsChatArrives() async throws {
+        let (model, command, _) = try await commandLine()
+        let socket = try XCTUnwrap(MockSocket.live)
+        let link = "vendetta://conversation/\(MockSocket.conversationHash("t-later"))"
+        socket.emitMessage(
+            topic: "t-master", from: "agent", text: "Started one more.\n\n[Docs](\(link))",
+            extra: ["format": "markdown", "refs": [["link": .string(link), "topic": "t-later"]]])
+        let replied = await wait { command.reply?.text.hasPrefix("Started one more") == true }
+        XCTAssertTrue(replied)
+        XCTAssertEqual(command.reply?.rows.map(\.topic), [])
+        socket.event(["type": "topic", "topic": MockSocket.topic("t-later", "Docs", "running", group: "g-mux")])
+        let row = await wait { command.reply?.rows.map(\.topic) == ["t-later"] }
+        XCTAssertTrue(row)
+        XCTAssertEqual(command.reply?.text, "Started one more.")
         endCommand(model)
     }
 

@@ -92,7 +92,8 @@ enum Dialog {
         body: String,
         action: &'static str,
         args: serde_json::Value,
-        done: String,
+        /// What its toast names.
+        subject: vendetta_kit::agent_toasts::ToastSubject,
     },
 }
 
@@ -497,13 +498,21 @@ impl ChatView {
         }
         // A restart refused as busy asks before forcing it, as Ctrl+r does.
         if let Some(topic) = self.model.force_restart.take() {
+            let subject = vendetta_kit::agent_toasts::ToastSubject {
+                name: self
+                    .model
+                    .topic(&topic)
+                    .map(|t| t.title.clone())
+                    .unwrap_or_default(),
+                ..Default::default()
+            };
             self.dialog = Some(Dialog::Confirm {
                 args: serde_json::json!({"topic": topic, "force": true}),
                 topic,
                 title: "Force restart?".into(),
                 body: vendetta_kit::restart::FORCE_RESTART_PROMPT.into(),
                 action: "restart",
-                done: "Restarted".into(),
+                subject,
             });
         }
         // A note arrives as a message: its draft goes, wherever it was typed.
@@ -2078,12 +2087,8 @@ impl ChatView {
                     match chat_actions::picture_args(&topic, &input) {
                         Ok(args) => {
                             self.dialog = None;
-                            let done = if input.trim().is_empty() {
-                                "Picture removed"
-                            } else {
-                                "Picture changed"
-                            };
-                            self.model.agent_action(&topic, "avatar", args, done);
+                            self.model
+                                .agent_action(&topic, "avatar", args, Default::default());
                         }
                         Err(error) => self.model.toast = Some((error, true)),
                     }
@@ -2100,12 +2105,12 @@ impl ChatView {
             Dialog::Managers(managers) => {
                 if let Some(save) = managers.key(key, &self.model) {
                     self.dialog = None;
-                    let (topic, picked, done) = save;
+                    let (topic, picked, subject) = save;
                     self.model.agent_action(
                         &topic,
                         "managers",
                         serde_json::json!({"topic": topic, "managers": picked}),
-                        &done,
+                        subject,
                     );
                 }
             }
@@ -2127,11 +2132,11 @@ impl ChatView {
                     topic,
                     action,
                     args,
-                    done,
+                    subject,
                     ..
                 }) = self.dialog.take()
                 {
-                    self.model.agent_action(&topic, action, args, &done);
+                    self.model.agent_action(&topic, action, args, subject);
                 }
             }
             _ => {}

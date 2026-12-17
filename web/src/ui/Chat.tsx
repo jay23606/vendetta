@@ -1,10 +1,11 @@
 // One conversation: its messages, the bars beneath them, and the composer.
 import { above, isManager } from "../kit/teams";
-import { ArrowDown, ArrowUpRight, AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, ChevronDown, UnfoldVertical, Gauge, Hand, ImageIcon, Images, MessageSquareText, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Search, Server, Share, Square, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserPlus, Users, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type RowFacts, rowLook, teamWords } from "../kit/rowLook";
+import { MailOpen, Pin as PinIcon, PinOff, UsersRound, ArrowDown, ArrowUpRight, AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, ChevronDown, UnfoldVertical, Gauge, Hand, ImageIcon, Images, MessageSquareText, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Search, Server, Share, Square, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserPlus, Users, X } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { displayName, unread } from "../kit/chatState";
-import { type ChatRow, type Message, type Pin, latestLine, sandboxDown, parseToolLine, rowMessages, sameRun, startable, stateLabel, topicPlace, turnStart, unreachableWorker } from "../kit/models";
+import { type Message, type Pin, latestLine, sandboxDown, parseToolLine, rowMessages, startable, stateLabel, topicPlace, unreachableWorker } from "../kit/models";
 import { isResolvedMenu, showsButtons } from "../kit/question";
 import type * as Wire from "../kit/wire";
 import { groupPlaces } from "../kit/approval";
@@ -13,7 +14,7 @@ import { store, useApp, voiceModeOn, type Outgoing } from "../model/store";
 import { ApprovalBanner, ConnectionBanner, Dots, FindBar, ListenBar, QueueBar, WorkingBar } from "./Bars";
 import { belowButton } from "../kit/press";
 import { useShortcut } from "./shortcuts";
-import { Button, ChatMark, Chip, GlyphCounts, LimitedWords, type Confirmation, ConfirmDialog, DeclaredMark, DeletesIn, Dialog, Empty, MutedMark, Menu, RowHost, RELOAD_WORDS, Spinner, StaleFor, UnreadBadge, TeamTags, cx, separator, teamStateCounts, useMenu } from "./common";
+import { Button, ChatMark, Chip, GlyphCounts, LimitedWords, type Confirmation, ConfirmDialog, type MenuItem, DeclaredMark, DeletesIn, Dialog, Empty, MutedMark, Menu, RowHost, RELOAD_WORDS, Spinner, StaleFor, UnreadBadge, TeamTags, cx, separator, useMenu } from "./common";
 import { Composer, ComposerModes, prepareFiles } from "./Composer";
 import { Markdown, StyledText, ToolLine } from "./Markdown";
 import { ChatPictureDialog } from "./ChatPicture";
@@ -24,7 +25,8 @@ import { GROWING_TEXT, OPENING_TEXT, filling } from "./opening";
 import { PageViewer } from "./Pages";
 import { PinnedStrip } from "./Pins";
 import { SubagentStrip } from "./Subagents";
-import { chatTarget, deleteConfirmation, renameConfirmation, restartItem, restartable, stopConfirmation, stopItem, useStopControl, useUpdateLabel } from "./chatActions";
+import { chatTarget, deleteConfirmation, renameConfirmation, restartAgent, stopConfirmation, stopItem, useStopControl, useUpdateLabel } from "./chatActions";
+import { type ChatAction, type ChatMenuItem, chatMenu } from "../kit/chatMenu";
 import { NewChat } from "./NewChat";
 import { TeamChoicesDialog } from "./TeamChoices";
 import { UsageDialog } from "./Usage";
@@ -33,7 +35,7 @@ import { VoicePanel, VoicePill } from "./Voice";
 import { type ChatAction as ShareAction, allows, inputBlocked, sharedWith } from "../kit/sharing";
 import { SharedInputLine, SharedMark } from "./Sharing";
 import { usePullUpToRefresh } from "./touch";
-import { useChatMenuItems, withPluginItems } from "./plugin/slots";
+import { useChatMenuItems } from "./plugin/slots";
 
 const PAGE = 60;
 
@@ -41,10 +43,6 @@ let dayFormat: Intl.DateTimeFormat | undefined;
 function dayLabel(ts: number): string {
   dayFormat ??= new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" });
   return dayFormat.format(new Date(ts));
-}
-
-function single(row?: ChatRow): Message | undefined {
-  return row && "message" in row ? row.message : undefined;
 }
 
 /** A run of in-between responses as one row. While the turn works, it shows the newest line. */
@@ -142,8 +140,26 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     const declared = topic ? s.state.topics[topic]?.declared : undefined;
     return !!declared && s.fileBusy.has(`${declared.folder} agent:${declared.id}`);
   });
-  // A Stop the agent outlived reads as stopping too, until it exits.
-  const busy = useApp((s) => (!topic ? undefined : s.stopping.has(topic) || s.forceStopping.has(topic) || s.state.topics[topic]?.stoppingMs !== undefined ? "Stopping" : s.restarting.has(topic) ? "Restarting" : s.interrupting.has(topic) ? "Interrupting" : s.renaming.has(topic) ? "Renaming" : s.muting.has(topic) ? (s.state.topics[topic]?.muted ? "Unmuting" : "Muting") : s.keeping.has(topic) ? (s.state.topics[topic]?.kept ? "No longer keeping" : "Keeping") : undefined));
+  // What is on its way, as the kit marks it in a header; a Stop the agent outlived reads as stopping too, until it exits.
+  const busyFacts = useApp((s) => {
+    const info = topic ? s.state.topics[topic] : undefined;
+    if (!topic || !info) return "";
+    const busy = {
+      deleting: s.deleting.has(topic),
+      stopping: s.stopping.has(topic) || info.stoppingMs !== undefined,
+      force_stopping: s.forceStopping.has(topic),
+      restarting: s.restarting.has(topic),
+      interrupting: s.interrupting.has(topic),
+      renaming: s.renaming.has(topic),
+      muting: s.muting.has(topic),
+      keeping: s.keeping.has(topic),
+    };
+    return JSON.stringify({ state: "idle", header: true, muted: !!info.muted, kept: !!info.kept, busy });
+  });
+  const busyMark = busyFacts ? rowLook(JSON.parse(busyFacts) as RowFacts).mark : null;
+  const busy = busyMark?.kind === "busy" ? busyMark.label : undefined;
+  const mutingThis = useApp((s) => !!topic && s.muting.has(topic));
+  const keepingThis = useApp((s) => !!topic && s.keeping.has(topic));
   const ephemeraling = useApp((s) => !!topic && s.ephemeraling.has(topic));
   const interrupting = useApp((s) => !!topic && s.interrupting.has(topic));
   const stopRequested = useApp((s) => !!topic && s.stopping.has(topic));
@@ -172,13 +188,16 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const voiceTopic = useApp((s) => (s.voiceMode ? s.voiceMode.topic ?? "" : s.voiceCall ? s.voiceCallTopic ?? "" : null));
   const speakingHere = useApp((s) => !!s.speaker.current && s.speaker.current.topic === topic);
   const foldResponses = useApp((s) => s.foldResponses);
-  const teamCounts = useMemo(() => {
-    if (!topic || !info || !isManager(info)) return [];
-    return teamStateCounts(
+  // Its team's members by state, counted and read aloud by the kit as the team strip reads them.
+  const team = useMemo(() => {
+    if (!topic || !info || !isManager(info)) return undefined;
+    const words = teamWords(
       Object.values(state.topics)
         .filter((t) => t.id !== topic && above(state, t.id).includes(topic))
         .map((t) => t.state),
+      true,
     );
+    return { counts: words.counts.map(([state, count]) => ({ state, count })), label: words.spoken };
   }, [topic, info, state]);
   const showThinking = useApp((s) => s.showThinking);
   const showToolCalls = useApp((s) => s.showToolCalls);
@@ -268,28 +287,33 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   // Each response on its own, albums, a resolved question's pages and typed replies
   // as one, folded runs, and the running turn's status, which lives in a bar above
   // the composer, not in the list: as the kit works them out, again only as they change.
+  // Days follow the reader's calendar: a new zone works them out again.
+  const zone = chat.readerZone();
   const drawn = useMemo(
     () => chat.rows(store.state, topic, { rows: shown, showThinking, showToolCalls, foldResponses: folding, running }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, topic, shown, showThinking, showToolCalls, folding, running],
+    [list, topic, shown, showThinking, showToolCalls, folding, running, zone],
   );
   const { start, rows, working } = drawn;
   const messages = drawn.shown;
   /** How the window counts rows, for a jump to an older reply. */
   const counting = useRef({ showThinking, showToolCalls, foldResponses: folding });
   counting.current = { showThinking, showToolCalls, foldResponses: folding };
-  // What the window holds of the chat's messages.
-  const windowed = useMemo(() => list.slice(start), [list, start]);
   // When this device first saw the turn run, for the working line's elapsed time.
   const [seen, setSeen] = useState(() => Date.now());
   useEffect(() => {
     if (running) setSeen(Date.now());
   }, [running, topic]);
-  const since = running ? turnStart(windowed, seen, info?.turnStartedMs) : undefined;
+  // The kit works it out over all the chat's messages, not only the window's, as they change.
+  const started = info?.turnStartedMs;
+  const since = useMemo(
+    () => (running ? chat.turnStart(store.state, topic, seen, started) : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [list, topic, seen, started, running],
+  );
   // Running only for background work its ended turn left: no turn's timer, the worker's time since it ended.
   const background = running && info?.backgroundJobs !== undefined ? { jobs: info.backgroundJobs, sinceMs: info.backgroundSinceMs } : undefined;
   const gallery = useMemo(() => chatMedia(list, topic), [list, topic]);
-  const byId = useMemo(() => new Map(drawn.quotable.map((m) => [m.id, m])), [drawn]);
   const found = useMemo(() => {
     const q = finding?.trim().toLowerCase();
     if (!q || q.length < 2) return [];
@@ -507,90 +531,131 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const closeTeamChoices = useCallback(() => setTeamChoices(false), []);
 
   const pluginItems = useChatMenuItems(topic, info ? info.state !== "exited" : true);
-  const allMenuItems = [
-    // An update waiting, which the ⋯ button counts, leads the menu with the same count.
-    ...(topic && updateLabel && restartable(info, !!away) ? [restartItem(topic, restarting, setConfirm, updateLabel), separator] : []),
-    // First in an agent's chat and always there, so its place never moves; it works only mid-turn.
-    ...(topic && can("interrupt") && !info?.start && !away ? [{ label: "Interrupt", icon: <Hand size={15} />, disabled: !running || interrupting, onSelect: () => void store.interruptAgent(topic) }, separator] : []),
-    ...(voiceOn && can("send") && !away ? [{ label: "Voice mode", icon: <AudioLines size={15} />, onSelect: () => store.startVoiceMode(topic) }] : []),
-    { label: "Search in chat", icon: <Search size={15} />, onSelect: () => setFinding("") },
-    { label: "Photos and Videos", icon: <Images size={15} />, onSelect: () => setPhotos(true) },
-    { label: "Refresh", icon: <RotateCw size={15} />, onSelect: () => refreshPull.trigger() },
-    { label: "Show in-between responses", icon: <UnfoldVertical size={15} />, checked: !foldResponses, onSelect: () => store.setFoldResponses(!foldResponses) },
-    ...(topic
-      ? [
-          { label: "Usage & Context", icon: <Gauge size={15} />, onSelect: () => setUsage(true) },
-          ...(away ? [] : [{ label: "View terminal", icon: <SquareTerminal size={15} />, onSelect: () => store.inspect(topic) }]),
-          // A declared agent's file names it.
-          ...(info?.master || info?.declared || shared || away ? [] : [{ label: "Rename", icon: <Pencil size={15} />, onSelect: () => setConfirm(renameConfirmation(topic)) }]),
-          ...(shared || away ? [] : [{ label: "Change picture…", icon: <ImageIcon size={15} />, onSelect: () => setPicture(true) }]),
-          // What the agents a manager starts run on.
-          ...(info?.manager && !info.master && !shared && !away ? [{ label: "Team model & effort…", icon: <SlidersHorizontal size={15} />, onSelect: () => setTeamChoices(true) }] : []),
-          ...(info?.manager && !info.master && !shared && !away ? [{ label: "New agent in team…", icon: <UserPlus size={15} />, onSelect: () => setAddingToTeam(true) }] : []),
-          {
-            label: info?.muted ? "Unmute" : "Mute",
-            icon: info?.muted ? <Bell size={15} /> : <BellOff size={15} />,
-            disabled: busy === "Muting" || busy === "Unmuting",
-            onSelect: () => void store.muteAgent(topic, !info?.muted),
-          },
-          // Auto-delete never removes the Master; a shared chat's keeping is its sharer's. Read-only, its
-          // worker out of reach: nothing below changes it.
-          ...(info?.master || shared || away
-            ? []
-            : [
-                {
-                  label: info?.kept ? "Don’t keep" : "Keep",
-                  icon: info?.kept ? <BookmarkOff size={15} /> : <Bookmark size={15} />,
-                  disabled: busy === "Keeping" || busy === "No longer keeping",
-                  onSelect: () => void store.keepAgent({ topic }, !info?.kept),
-                },
-                // Ephemeral and kept exclude each other: Vendetta clears the other.
-                ...(info?.declared
-                  ? []
-                  : [
-                      {
-                        label: info?.ephemeral ? "Not Ephemeral" : "Make Ephemeral",
-                        icon: info?.ephemeral ? <Lasting size={15} /> : <Flame size={15} />,
-                        disabled: ephemeraling,
-                        onSelect: () => void store.ephemeralAgent({ topic }, !info?.ephemeral),
-                      },
-                    ]),
-              ]),
-          // Stopping and deleting stay with the sharer.
-          ...(away || shared
-            ? []
-            : [
-          separator,
-          ...(info?.declared && startable(info.declared) ? [{ label: "Start agent", icon: <Play size={15} />, disabled: starting, onSelect: () => void store.startDeclared(info.declared!.folder, info.declared!.id, name) }] : []),
-          // On the harness build a launch starts now.
-          ...(restartable(info, !!away) && !updateLabel ? [restartItem(topic, restarting, setConfirm)] : []),
-          // A starting agent cannot be stopped: Delete ends its start.
-          ...(info?.start || away ? [] : [stopItem(topic, stopControl, {
-            label: info?.declared ? "Pause agent" : "Stop agent",
-            icon: <StopCircle size={15} />,
-            danger: true,
-            disabled: info?.state === "exited" || stopRequested,
-            onSelect: () =>
-              info?.declared ? setConfirm(stopConfirmation(info)) : setConfirm({
-                title: "Stop this agent?",
-                message: "The agent process exits; its conversation is kept and resumes with your next prompt or from History.",
-                confirm: "Stop agent",
-                danger: true,
-                onConfirm: () => void store.stopAgent(topic),
-              }),
-          }, forcing, setConfirm)]),
-          {
-            label: "Delete agent and chat",
-            icon: <Trash2 size={15} />,
-            danger: true,
-            disabled: deletingThis,
-            onSelect: () => setConfirm(deleteConfirmation([chatTarget(topic)])),
-          },
-            ]),
-        ]
-      : [{ label: "Agents", icon: <Users size={15} />, onSelect: () => store.send("/agents") }]),
+  // The bar's menu, as the kit lists it (crates/kit/src/chat_menu.rs `bar`); web draws no quick actions.
+  const barIcons: Partial<Record<ChatAction, ReactNode>> = {
+    interrupt: <Hand size={15} />,
+    voiceMode: <AudioLines size={15} />,
+    photos: <Images size={15} />,
+    refresh: <RotateCw size={15} />,
+    search: <Search size={15} />,
+    usage: <Gauge size={15} />,
+    terminal: <SquareTerminal size={15} />,
+    inBetween: <UnfoldVertical size={15} />,
+    agents: <Users size={15} />,
+    pin: <PinIcon size={15} />,
+    unpin: <PinOff size={15} />,
+    mute: <BellOff size={15} />,
+    unmute: <Bell size={15} />,
+    read: <MailOpen size={15} />,
+    keep: <Bookmark size={15} />,
+    unkeep: <BookmarkOff size={15} />,
+    ephemeral: <Flame size={15} />,
+    notEphemeral: <Lasting size={15} />,
+    rename: <Pencil size={15} />,
+    managers: <UsersRound size={15} />,
+    teamChoices: <SlidersHorizontal size={15} />,
+    newInTeam: <UserPlus size={15} />,
+    picture: <ImageIcon size={15} />,
+    start: <Play size={15} />,
+    restart: <RefreshCw size={15} />,
+    pause: <StopCircle size={15} />,
+    stop: <StopCircle size={15} />,
+    delete: <Trash2 size={15} />,
+  };
+  const barRun = (action: ChatAction) => {
+    switch (action) {
+      case "interrupt":
+        return topic && void store.interruptAgent(topic);
+      case "voiceMode":
+        return store.startVoiceMode(topic);
+      case "photos":
+        return setPhotos(true);
+      case "refresh":
+        return refreshPull.trigger();
+      case "search":
+        return setFinding("");
+      case "usage":
+        return setUsage(true);
+      case "terminal":
+        return topic && store.inspect(topic);
+      case "inBetween":
+        return store.setFoldResponses(!foldResponses);
+      case "agents":
+        return store.send("/agents");
+    }
+    if (!topic) return;
+    switch (action) {
+      case "pin":
+      case "unpin":
+        return void store.pinAgent(topic, action === "pin");
+      case "mute":
+      case "unmute":
+        return void store.muteAgent(topic, action === "mute");
+      case "read":
+        return store.markReadAll({ chats: [topic] });
+      case "keep":
+      case "unkeep":
+        return void store.keepAgent({ topic }, action === "keep");
+      // Ephemeral and kept exclude each other: Vendetta clears the other.
+      case "ephemeral":
+      case "notEphemeral":
+        return void store.ephemeralAgent({ topic }, action === "ephemeral");
+      case "rename":
+        return setConfirm(renameConfirmation(topic));
+      case "managers":
+        return store.editManagers(topic);
+      case "teamChoices":
+        return setTeamChoices(true);
+      case "newInTeam":
+        return setAddingToTeam(true);
+      case "picture":
+        return setPicture(true);
+      case "start":
+        return info?.declared && void store.startDeclared(info.declared.folder, info.declared.id, name);
+      case "restart":
+        return void restartAgent(topic, setConfirm);
+      case "pause":
+        return info && setConfirm(stopConfirmation(info));
+      case "stop":
+        return setConfirm({
+          title: "Stop this agent?",
+          message: "The agent process exits; its conversation is kept and resumes with your next prompt or from History.",
+          confirm: "Stop agent",
+          danger: true,
+          onConfirm: () => void store.stopAgent(topic),
+        });
+      case "delete":
+        return setConfirm(deleteConfirmation([chatTarget(topic)]));
+    }
+  };
+  const agentPinned = useApp((s) => !!topic && s.state.pinned.agents.includes(topic));
+  const barPending: ChatAction[] = [
+    ...(interrupting ? (["interrupt"] as const) : []),
+    ...(mutingThis ? (["mute"] as const) : []),
+    ...(keepingThis ? (["keep"] as const) : []),
+    ...(ephemeraling ? (["ephemeral"] as const) : []),
+    ...(starting ? (["start"] as const) : []),
+    ...(restarting ? (["restart"] as const) : []),
+    ...(stopRequested ? (["stop"] as const) : []),
+    ...(deletingThis ? (["delete"] as const) : []),
   ];
-  const menuItems = withPluginItems(allMenuItems, pluginItems);
+  // A manager's team counts too: asked again only as the chats change.
+  const barUnread = useMemo(() => unreadCount > 0 || (!!topic && !!info?.manager && store.hasUnread({ chats: [topic] })), [unreadCount, topic, info?.manager, state]);
+  const barPendingKey = barPending.join(" ");
+  // Worked out again only when what it reads changes, not on each frame that redraws the chat.
+  const barSections = useMemo(
+    () => chatMenu(info, { voiceMode: voiceOn, unread: barUnread, unreachable: !!away, pinned: agentPinned, root: !topic, folds: foldResponses, pending: barPendingKey ? (barPendingKey.split(" ") as ChatAction[]) : [] }, {}, "bar"),
+    [info, voiceOn, barUnread, away, agentPinned, topic, foldResponses, barPendingKey],
+  );
+  // A waiting update, which leads the menu, is counted on its button.
+  const barBadge = barSections.some((section) => section.some((item) => item.badge));
+  const barItem = ({ action, title: label, destructive, enabled, badge, checked }: ChatMenuItem): MenuItem[] => {
+    if (action === "plugins") return pluginItems;
+    const item: MenuItem = { label, icon: barIcons[action], danger: destructive, disabled: !enabled, badge: badge ?? undefined, checked, onSelect: () => barRun(action) };
+    if ((action === "stop" || action === "pause") && topic) return [stopItem(topic, stopControl, item, forcing, setConfirm)];
+    return [item];
+  };
+  const menuItems = barSections.flatMap((section, i) => [...(i ? [separator] : []), ...section.flatMap(barItem)]);
 
   if (topic && !info) {
     return (
@@ -676,7 +741,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                 )}
                 <StaleFor staleMs={info.staleMs} className="chat__stale" />
                 {!info.start && <DeletesIn deletesMs={info.deletesMs} className="chat__deletes" />}
-                {teamCounts.length > 0 && <GlyphCounts counts={teamCounts} />}
+                {team && team.counts.length > 0 && <GlyphCounts counts={team.counts} label={team.label} />}
                 {shared ? <span className="chat__shared">Shared by {shared.by}</span> : sharedWith(info.shares) && <span className="chat__shared">{sharedWith(info.shares)}</span>}
               </>
             ) : (
@@ -727,8 +792,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
             />
           )}
           <span className="chat__more-wrap">
-            <Button variant="ghost" label={updateLabel && topic && restartable(info, !!away) ? "More (1 update available)" : "More"} icon={<MoreHorizontal size={18} />} onClick={menu.fromButton} />
-            {updateLabel && topic && restartable(info, !!away) && (
+            <Button variant="ghost" label={barBadge ? "More (1 update available)" : "More"} icon={<MoreHorizontal size={18} />} onClick={menu.fromButton} />
+            {barBadge && (
               <span className="more-badge" title={updateLabel} aria-hidden>1</span>
             )}
           </span>
@@ -805,20 +870,16 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
           {rows.map((row, index) => {
             const place = places[index] ?? "none";
             const first = rowMessages(row)[0];
-            const before = rows[index - 1] && rowMessages(rows[index - 1]);
-            const newDay = !before || new Date(before[before.length - 1].ts).toDateString() !== new Date(first.ts).toDateString();
-            // A folded run stands alone.
-            const previous = single(rows[index - 1]);
-            const following = single(rows[index + 1]);
-            const render = (message: Message, firstInRun: boolean, lastInRun: boolean) => (
+            const newDay = drawn.days[index];
+            const render = (message: Message) => {
+              const look = drawn.looks.get(message.id);
+              return look && (
               <MessageRow
                 key={message.id}
                 message={message}
-                target={message.replyTo ? byId.get(message.replyTo) : undefined}
+                look={look}
                 latest={message.id === lastId}
                 running={running}
-                firstInRun={firstInRun}
-                lastInRun={lastInRun}
                 gallery={gallery}
                 highlighted={found[match] === message.id}
                 referenced={flash === message.id}
@@ -828,7 +889,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                 place={"message" in row && row.message === message ? place : "none"}
                 shared={shared}
               />
-            );
+              );
+            };
             const toggle = () =>
               setUnfolded((set) => {
                 const next = new Set(set);
@@ -843,15 +905,12 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                   </div>
                 )}
                 {"message" in row ? (
-                  render(row.message, !previous || newDay || !sameRun(previous, row.message), !following || !sameRun(row.message, following))
+                  render(row.message)
                 ) : (
                   <>
                     <FoldedResponses run={row.responses} active={index === working} open={unfolded.has(row.id)} onToggle={toggle} />
                     {unfolded.has(row.id) &&
-                      row.responses.map((message, offset) => {
-                        const next = row.responses[offset + 1];
-                        return render(message, offset === 0 || !sameRun(row.responses[offset - 1], message), !next || !sameRun(message, next));
-                      })}
+                      row.responses.map(render)}
                   </>
                 )}
                 {rowMessages(row).some((m) => marked.has(m.id)) && <InterruptedMark />}

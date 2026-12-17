@@ -65,8 +65,8 @@ pub fn answerable_note(answerable: &str) -> Option<String> {
 /// Whether a question's or approval's buttons show, from its wire `answerable`
 /// JSON (none when it has none) and the chat's share: `linked` in another
 /// person's chat, none in one's own.
-#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = questionShowsButtons))]
-#[cfg_attr(feature = "ffi", uniffi::export)]
+#[cfg(feature = "wasm")]
+#[wasm_bindgen(js_name = questionShowsButtons)]
 pub fn question_shows_buttons(
     has_buttons: bool,
     answerable: Option<String>,
@@ -232,6 +232,14 @@ pub fn schedule_target_providers(harnesses: &str, target: &str) -> Vec<String> {
     crate::schedules::target_providers(&crate::harnesses::read(harnesses), target)
 }
 
+/// Whom each run of a target (`new`, `reuse`, `session`) prompts, in words;
+/// iOS's is `ffi::schedule_target_label`.
+#[cfg(feature = "wasm")]
+#[wasm_bindgen(js_name = scheduleTargetLabel)]
+pub fn schedule_target_label(target: &str) -> String {
+    crate::schedules::target_label(target).to_owned()
+}
+
 /// `schedules` `list` read: whether the scheduler runs, and its schedules
 /// (`schedules::Schedule`s) as JSON, by title.
 #[cfg_attr(feature = "wasm", wasm_bindgen(js_name = schedulesRead))]
@@ -299,6 +307,24 @@ pub fn photo_edit_colors() -> Vec<String> {
         .iter()
         .map(|c| (*c).to_owned())
         .collect()
+}
+
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = photoEditColorName))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn photo_edit_color_name(hex: &str) -> String {
+    crate::photo_edit::color_name(hex)
+}
+
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = photoEditWidthName))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn photo_edit_width_name(width: f64) -> String {
+    crate::photo_edit::width_name(width).to_owned()
+}
+
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = photoEditUndoLimit))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn photo_edit_undo_limit() -> u32 {
+    crate::photo_edit::UNDO_LIMIT as u32
 }
 
 #[cfg_attr(feature = "wasm", wasm_bindgen(js_name = photoEditWidths))]
