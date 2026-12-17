@@ -610,13 +610,13 @@ export function readAll(state: ChatState): string[] {
   return kit.listReadAll(JSON.stringify({ list: state.list, everyone: Object.keys(state.topics).sort() }));
 }
 
-/** The agent's live messages past the read marker, as the engine counts them. */
 /** Every chat with unread messages and how many, in one call. */
 export function unreadCounts(state: ChatState): Record<string, number> {
   const engine = engines.get(state);
   return engine ? (JSON.parse(engine.unreadCounts()) as Record<string, number>) : {};
 }
 
+/** The agent's live messages past the read marker, as the engine counts them. */
 export function unread(state: ChatState, topic?: string): number {
   return engines.get(state)?.unread(topic) ?? 0;
 }
