@@ -1053,6 +1053,9 @@ fn ensure_attach(
     links: &Links,
     link: &Link,
 ) -> Result<(vendetta_agents::terminals::terminal::Pane, bool)> {
+    // As the host shows it now: a scan reused from before could still hold
+    // an attach pane since closed.
+    control.forget_scan();
     if let Some(pane) = attach_pane(control, link) {
         return Ok((pane, false));
     }
