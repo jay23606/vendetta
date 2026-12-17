@@ -17,12 +17,22 @@ export function usePriorityCards(): PriorityCard[] {
 export function PriorityCards() {
   const cards = usePriorityCards();
   const approvals = cards.filter((c) => c.kind === "approval").length;
-  if (!cards.length) return null;
+  const onCall = useApp((s) => !!s.commandLine);
+  // Set aside for the call, as iOS's Back to call: they show again when a new one comes.
+  const aside = useApp((s) => !!s.commandLine && s.commandLine.shownCard === undefined);
+  if (!cards.length || aside) return null;
   return (
     <section className="priority" aria-label="Needs you">
-      <h2 className="priority__head">
-        {cards.length} need{cards.length === 1 ? "s" : ""} you
-      </h2>
+      <div className="priority__top">
+        <h2 className="priority__head">
+          {cards.length} need{cards.length === 1 ? "s" : ""} you
+        </h2>
+        {onCall && (
+          <button type="button" className="priority__aside" onClick={() => store.commandLine?.setAside()}>
+            Back to call
+          </button>
+        )}
+      </div>
       {cards.map((card) => (
         <Card key={card.message} card={card} keys={approvals === 1 && card.kind === "approval"} />
       ))}
