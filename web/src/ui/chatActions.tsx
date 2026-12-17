@@ -27,7 +27,9 @@ import { allows } from "../kit/sharing";
 function ChatPreview({ topic }: { topic: string }) {
   const messages = useApp((s) => s.state.messages[topic]);
   // Each resolved question as one message, its pages inside, and how each row draws: worked out as its messages change.
-  const drawn = useMemo(() => chat.rows(store.state, topic, { rows: 12, showThinking: true, showToolCalls: true, foldResponses: false, running: false }), [messages, topic]);
+  // A running turn's status stays out, as the chat shows it in its bar.
+  const running = useApp((s) => s.state.topics[topic]?.state === "running");
+  const drawn = useMemo(() => chat.rows(store.state, topic, { rows: 12, showThinking: true, showToolCalls: true, foldResponses: false, running }), [messages, topic, running]);
   const shown = drawn.shown;
   const name = useApp((s) => (s.state.topics[topic]?.master ? "Master" : chat.displayName(s.state, topic)));
   const ref = useRef<HTMLDivElement>(null);
