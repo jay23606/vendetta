@@ -268,4 +268,18 @@ mod tests {
         assert_eq!(name(json!({"from": "agent"})), "Agent");
         assert_eq!(quote(&message(json!({"text": ""}))), "Message");
     }
+
+    #[test]
+    fn a_prompt_someone_else_sent_is_its_own_run() {
+        let day = |ts: i64| ts.div_euclid(86_400_000);
+        let mine = message(json!({}));
+        let update = message(
+            json!({"id": "2", "ts": 2_000, "origin": {"kind": "worker", "name": "Team update"}}),
+        );
+        let another = message(
+            json!({"id": "3", "ts": 3_000, "origin": {"kind": "worker", "name": "Team update"}}),
+        );
+        assert!(!same_run(&mine, &update, day));
+        assert!(same_run(&update, &another, day));
+    }
 }

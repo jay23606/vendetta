@@ -85,8 +85,19 @@ extension ChatAction {
     public var title: String { Self.titles[self] ?? "" }
     private static let titles = Dictionary(uniqueKeysWithValues: allCases.map { ($0, chatActionTitle(action: $0.rawValue)) })
 
-    /// How many menus `items` has worked out: rows hold to none as they draw.
+    /// How many menus `items` asked the kit for: a row drawn again asks for none.
     nonisolated(unsafe) public static var worked = 0
+
+    /// Menus by what decides them: SwiftUI builds a row's swipes and menu with the
+    /// row, so each is asked of the kit only when its chat or context changes.
+    private struct MenuKey: Hashable {
+        let kind: KitMenuKind
+        let chat: KitMenuChat
+        let context: KitMenuContext
+        let names: [String: String]
+    }
+    nonisolated(unsafe) private static var menus: [MenuKey: [[ChatMenuItem]]] = [:]
+    private static let menusLock = NSLock()
 
     /// A chat's menu in sections, as the kit decides it. `open` puts Open Chat
     /// and a voice note first, where nothing else opens the chat; `interrupt`
@@ -100,7 +111,6 @@ extension ChatAction {
         voiceMode: Bool = false, unread: Bool = false, unreachable: Bool = false, pinned: Bool = false, under: String? = nil,
         names: [String: String] = [:], pending: [ChatAction] = [], folds: Bool = false
     ) -> [[ChatMenuItem]] {
-        worked += 1
         let chat = topic.map { topic in KitMenuChat(
             master: topic.master, manager: topic.manager, managers: topic.managers, muted: topic.muted,
             kept: topic.kept, ephemeral: topic.ephemeral, declared: topic.declared != nil,
@@ -117,7 +127,12 @@ extension ChatAction {
             window: open, interrupt: interrupt, voice: voice, voiceMode: voiceMode, unread: unread,
             unreachable: unreachable, pinned: pinned, under: under, pending: pending.map(\.rawValue), root: topic == nil,
             folds: folds)
-        return chatMenu(kind: kind.kit, chat: chat, context: context, names: names).map { section in
+        let key = MenuKey(kind: kind.kit, chat: chat, context: context, names: names)
+        menusLock.lock()
+        defer { menusLock.unlock() }
+        if let menu = menus[key] { return menu }
+        worked += 1
+        let menu = chatMenu(kind: kind.kit, chat: chat, context: context, names: names).map { section in
             section.compactMap { item in
                 ChatAction(rawValue: item.action).map {
                     ChatMenuItem(
@@ -126,6 +141,10 @@ extension ChatAction {
                 }
             }
         }
+        // Chats and their states come and go: start over well before it grows.
+        if menus.count > 2_000 { menus.removeAll() }
+        menus[key] = menu
+        return menu
     }
 
     /// The actions of `items`, in its sections.
