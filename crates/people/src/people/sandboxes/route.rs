@@ -28,7 +28,6 @@ pub trait Handle: crate::people::handle::Handle {
     fn creator(&mut self) -> Option<String>;
     fn team_creator(&mut self) -> Option<String>;
     fn tell_new_member(&mut self, manager: &str, key: &str, caller: Option<&str>);
-    fn forget_scan(&mut self);
     fn host_panes(&mut self) -> Result<Vec<vendetta_agents::terminals::terminal::Pane>>;
     fn scanned_processes(&self) -> Option<Arc<std::collections::HashMap<u32, (u32, String)>>>;
     fn is_sandboxes_only(&self) -> bool;
@@ -1047,15 +1046,13 @@ fn reap(control: &mut dyn Handle, link: &Link) {
     let _ = link.op(super::report::Op::Reap { keep });
 }
 
-/// Makes sure the host project's Agents window has an attach pane.
+/// Makes sure the host project's Agents window has an attach pane, as the host
+/// shows it now: a write's scans are always fresh.
 fn ensure_attach(
     control: &mut dyn Handle,
     links: &Links,
     link: &Link,
 ) -> Result<(vendetta_agents::terminals::terminal::Pane, bool)> {
-    // As the host shows it now: a scan reused from before could still hold
-    // an attach pane since closed.
-    control.forget_scan();
     if let Some(pane) = attach_pane(control, link) {
         return Ok((pane, false));
     }
@@ -1087,7 +1084,6 @@ fn ensure_attach(
     control.place_attach(&state.display().to_string(), &name, &arguments)?;
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
-        control.forget_scan();
         if let Some(pane) = attach_pane(control, link) {
             return Ok((pane, true));
         }
