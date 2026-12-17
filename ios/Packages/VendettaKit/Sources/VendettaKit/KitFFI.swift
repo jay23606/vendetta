@@ -14291,6 +14291,97 @@ public func FfiConverterTypeKitStopControl_lower(_ value: KitStopControl) -> Rus
 }
 
 
+/**
+ * The Stop control's shapes, for an app to fill as its clock ticks: Stop;
+ * Stopping, its label a template (`{m}` whole minutes, `{ss}` the seconds
+ * past them, two digits); and Force stop from `force_after_ms` on.
+ */
+public struct KitStopShapes {
+    public var stop: KitStopControl
+    public var stopping: KitStopControl
+    public var force: KitStopControl
+    public var forceAfterMs: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(stop: KitStopControl, stopping: KitStopControl, force: KitStopControl, forceAfterMs: Int64) {
+        self.stop = stop
+        self.stopping = stopping
+        self.force = force
+        self.forceAfterMs = forceAfterMs
+    }
+}
+
+#if compiler(>=6)
+extension KitStopShapes: Sendable {}
+#endif
+
+
+extension KitStopShapes: Equatable, Hashable {
+    public static func ==(lhs: KitStopShapes, rhs: KitStopShapes) -> Bool {
+        if lhs.stop != rhs.stop {
+            return false
+        }
+        if lhs.stopping != rhs.stopping {
+            return false
+        }
+        if lhs.force != rhs.force {
+            return false
+        }
+        if lhs.forceAfterMs != rhs.forceAfterMs {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(stop)
+        hasher.combine(stopping)
+        hasher.combine(force)
+        hasher.combine(forceAfterMs)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitStopShapes: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitStopShapes {
+        return
+            try KitStopShapes(
+                stop: FfiConverterTypeKitStopControl.read(from: &buf), 
+                stopping: FfiConverterTypeKitStopControl.read(from: &buf), 
+                force: FfiConverterTypeKitStopControl.read(from: &buf), 
+                forceAfterMs: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitStopShapes, into buf: inout [UInt8]) {
+        FfiConverterTypeKitStopControl.write(value.stop, into: &buf)
+        FfiConverterTypeKitStopControl.write(value.stopping, into: &buf)
+        FfiConverterTypeKitStopControl.write(value.force, into: &buf)
+        FfiConverterInt64.write(value.forceAfterMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitStopShapes_lift(_ buf: RustBuffer) throws -> KitStopShapes {
+    return try FfiConverterTypeKitStopShapes.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitStopShapes_lower(_ value: KitStopShapes) -> RustBuffer {
+    return FfiConverterTypeKitStopShapes.lower(value)
+}
+
+
 public struct KitSummary {
     public var counts: [KitStateCount]
     public var exited: UInt32
@@ -18087,6 +18178,10 @@ public struct SpanShapes {
      * Background work's heads by its count of jobs (`background_heads`).
      */
     public var backgroundHeads: [String]
+    /**
+     * A chat's Stop control as it counts (`stop::stop_shapes`).
+     */
+    public var stop: KitStopShapes
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -18096,13 +18191,17 @@ public struct SpanShapes {
          */background: [SpanShape], 
         /**
          * Background work's heads by its count of jobs (`background_heads`).
-         */backgroundHeads: [String]) {
+         */backgroundHeads: [String], 
+        /**
+         * A chat's Stop control as it counts (`stop::stop_shapes`).
+         */stop: KitStopShapes) {
         self.ago = ago
         self.deletesIn = deletesIn
         self.staleFor = staleFor
         self.elapsed = elapsed
         self.background = background
         self.backgroundHeads = backgroundHeads
+        self.stop = stop
     }
 }
 
@@ -18131,6 +18230,9 @@ extension SpanShapes: Equatable, Hashable {
         if lhs.backgroundHeads != rhs.backgroundHeads {
             return false
         }
+        if lhs.stop != rhs.stop {
+            return false
+        }
         return true
     }
 
@@ -18141,6 +18243,7 @@ extension SpanShapes: Equatable, Hashable {
         hasher.combine(elapsed)
         hasher.combine(background)
         hasher.combine(backgroundHeads)
+        hasher.combine(stop)
     }
 }
 
@@ -18158,7 +18261,8 @@ public struct FfiConverterTypeSpanShapes: FfiConverterRustBuffer {
                 staleFor: FfiConverterSequenceTypeSpanShape.read(from: &buf), 
                 elapsed: FfiConverterSequenceTypeSpanShape.read(from: &buf), 
                 background: FfiConverterSequenceTypeSpanShape.read(from: &buf), 
-                backgroundHeads: FfiConverterSequenceString.read(from: &buf)
+                backgroundHeads: FfiConverterSequenceString.read(from: &buf), 
+                stop: FfiConverterTypeKitStopShapes.read(from: &buf)
         )
     }
 
@@ -18169,6 +18273,7 @@ public struct FfiConverterTypeSpanShapes: FfiConverterRustBuffer {
         FfiConverterSequenceTypeSpanShape.write(value.elapsed, into: &buf)
         FfiConverterSequenceTypeSpanShape.write(value.background, into: &buf)
         FfiConverterSequenceString.write(value.backgroundHeads, into: &buf)
+        FfiConverterTypeKitStopShapes.write(value.stop, into: &buf)
     }
 }
 
