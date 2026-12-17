@@ -120,6 +120,9 @@ pub struct HistoryContent {
     pub responses: bool,
     /// Readable thinking and reasoning summaries.
     pub reasoning: bool,
+    /// The owner's input it shows no prompt for, as entries with no text.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 /// A conversation's newest few messages, as of its transcript's size and time.

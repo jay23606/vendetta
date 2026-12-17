@@ -22,9 +22,10 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_harness::{
-    Command, MAX_IMAGE_BASE64_BYTES, MAX_IMAGE_BYTES, MAX_IMAGES, Message, ParseContext, Plugin,
-    ProgressBlocks, Reported, ResumeTarget, SessionLayout, TurnEvent, Unattended, UsageRecords,
-    complete_line, header_identity, owned, resume_from_file, session_metadata, wire::AccountLimits,
+    Command, HiddenInput, MAX_IMAGE_BASE64_BYTES, MAX_IMAGE_BYTES, MAX_IMAGES, Message,
+    ParseContext, Plugin, ProgressBlocks, Reported, ResumeTarget, SessionLayout, TurnEvent,
+    Unattended, UsageRecords, complete_line, header_identity, owned, resume_from_file,
+    session_metadata, wire::AccountLimits,
 };
 use vendetta_protocol::{
     Capability, Declaration, Detect, HarnessIcon, Logo, MAX_MESSAGE_ID_BYTES, MessageImage,
@@ -422,6 +423,13 @@ impl Plugin for Claude {
 
     fn reminder_content<'v>(&self, value: &'v Value) -> Option<&'v Value> {
         reminder_content(value)
+    }
+
+    fn hidden_input(&self, value: &Value) -> Option<HiddenInput> {
+        if slash_command(value) {
+            return Some(HiddenInput::Owner);
+        }
+        task_notification(value).map(HiddenInput::FollowUp)
     }
 
     fn is_final_record(&self, value: &Value) -> bool {
@@ -835,6 +843,32 @@ fn read_image(block: &Value) -> Result<MessageImage> {
 }
 
 /// The user-input content of a record, for reminder association.
+/// A slash command the owner typed: Claude logs it as tags, `<command-name>/review</command-name>`.
+fn slash_command(value: &Value) -> bool {
+    reminder_content(value)
+        .and_then(Value::as_str)
+        .map(str::trim_start)
+        .is_some_and(|text| {
+            text.starts_with("<command-")
+                && text
+                    .split_once("<command-name>/")
+                    .is_some_and(|(_, rest)| rest.contains("</command-name>"))
+        })
+}
+
+/// A finished background task's notification, which opens a turn of its own: the ID of
+/// the tool call that started the task, where it names one (a monitor's events don't).
+fn task_notification(value: &Value) -> Option<Option<String>> {
+    let text = reminder_content(value)?.as_str()?.trim_start();
+    let body = text.strip_prefix("<task-notification>")?;
+    Some(
+        body.split_once("<tool-use-id>")
+            .and_then(|(_, rest)| rest.split_once("</tool-use-id>"))
+            .map(|(id, _)| id.trim().to_owned())
+            .filter(|id| !id.is_empty()),
+    )
+}
+
 fn reminder_content(value: &Value) -> Option<&Value> {
     user(value).then(|| &value["message"]["content"])
 }

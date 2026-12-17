@@ -321,6 +321,7 @@ pub(crate) fn peek(
         HistoryContent {
             responses: true,
             reasoning: false,
+            hidden: false,
         },
         &PEEK_SCAN_BYTES,
     )?
@@ -349,9 +350,11 @@ fn scan_history(
         let mut partial = Vec::new();
         start += reader.read_until(b'\n', &mut partial)? as u64;
     }
-    let mut entries = Vec::new();
+    let mut entries: Vec<HistoryEntry> = Vec::new();
     // Entries before this are already bounded.
     let mut kept = 0;
+    // Tool calls made since the last prompt shown: a follow-up of one continues its turn.
+    let mut calls_since_prompt = std::collections::HashSet::new();
     let mut line = Vec::new();
     let mut offset = start;
     loop {
@@ -385,6 +388,7 @@ fn scan_history(
                     response: true,
                     thinking: true,
                     anchor: None,
+                    hidden: false,
                 });
             }
         }
@@ -398,6 +402,7 @@ fn scan_history(
                 response: false,
                 thinking: false,
                 anchor: None,
+                hidden: false,
             });
         }
         let entry = if let Some(text) = history_prompt(provider, &value) {
@@ -409,7 +414,27 @@ fn scan_history(
                 response: false,
                 thinking: false,
                 anchor: None,
+                hidden: false,
             })
+        } else if content.hidden
+            && provider.is_logged_prompt(&value)
+            && let Some(input) = provider.hidden_input(&value)
+        {
+            match input {
+                crate::HiddenInput::FollowUp(Some(call)) if calls_since_prompt.contains(&call) => {
+                    None
+                }
+                _ => Some(HistoryEntry {
+                    owner: true,
+                    text: String::new(),
+                    ts_ms,
+                    key,
+                    response: false,
+                    thinking: false,
+                    anchor: None,
+                    hidden: true,
+                }),
+            }
         } else if provider.is_final_record(&value)
             && !(provider.is_transient_error(&value)
                 && continued(reader.get_ref().get_ref(), provider, offset, end)? == Some(true))
@@ -435,6 +460,7 @@ fn scan_history(
                     key,
                     response: false,
                     thinking: false,
+                    hidden: false,
                 })
         } else if content.responses {
             history_response(provider, &value).map(|text| HistoryEntry {
@@ -445,11 +471,24 @@ fn scan_history(
                 response: true,
                 thinking: false,
                 anchor: None,
+                hidden: false,
             })
         } else {
             None
         };
         entries.extend(entry);
+        if entries[kept..]
+            .iter()
+            .any(|entry| entry.owner && !entry.response)
+        {
+            calls_since_prompt.clear();
+        }
+        calls_since_prompt.extend(
+            provider
+                .calls(&value)
+                .into_iter()
+                .filter_map(|(id, _, _)| id.map(str::to_owned)),
+        );
         for entry in &mut entries[kept..] {
             truncate_history(&mut entry.text);
         }

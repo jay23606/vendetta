@@ -768,6 +768,7 @@ both! {
         HistoryContent {
             responses: true,
             reasoning: true,
+            hidden: false,
         },
     )
     .unwrap()

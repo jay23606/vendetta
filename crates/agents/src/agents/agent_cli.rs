@@ -746,6 +746,7 @@ fn run(client: &Client, command: Command) -> Result<Value> {
                 limit,
                 responses,
                 reasoning,
+                hidden: false,
             })?
         }
         Command::Progress {

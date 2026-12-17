@@ -31,6 +31,43 @@ pub struct PersistedTurn {
     pub started_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_since_ms: Option<u64>,
+    /// `prompt_hash`es of the group's prompt: hashes, never its text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prompt_hashes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_before: Option<PromptBefore>,
+    #[serde(default)]
+    pub listed: Listed,
+}
+
+/// The group's prompt in the worker's `prompts` listing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Listed {
+    /// Its id, when the worker follows its delivery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The newest id listed just before it was sent; none when that wasn't read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<ListedBefore>,
+}
+
+/// The newest prompt the worker listed for a conversation just before the group's was sent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ListedBefore {
+    /// It listed none.
+    None,
+    Id(String),
+}
+
+/// The newest prompt a transcript showed just before the group's prompt was sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PromptBefore {
+    /// It showed no prompt at all.
+    None,
+    /// The history entry `key` of that prompt.
+    Key(u64),
 }
 
 /// Non-sensitive persistent metadata stored on disk.

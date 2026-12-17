@@ -290,6 +290,7 @@ fn transcript_entries_carry_the_time_agy_wrote_them() {
         vendetta_harness::wire::HistoryContent {
             responses: false,
             reasoning: false,
+            hidden: false,
         },
     )
     .unwrap()
@@ -418,6 +419,7 @@ fn planner_responses_carry_thinking_and_interim_commentary_in_history_and_peek()
             vendetta_harness::wire::HistoryContent {
                 responses: true,
                 reasoning,
+                hidden: false,
             },
         )
         .unwrap()

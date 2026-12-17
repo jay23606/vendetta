@@ -34,6 +34,7 @@ fn entry(text: &str) -> HistoryEntry {
         response: false,
         thinking: true,
         anchor: Some("a".into()),
+        hidden: false,
     }
 }
 
@@ -329,6 +330,7 @@ fn every_call_answers_over_the_socket_as_in_process() {
         content: HistoryContent {
             responses: true,
             reasoning: false,
+            hidden: false,
         },
     };
     let titles = [TitleQuery {

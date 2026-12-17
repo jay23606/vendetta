@@ -62,6 +62,7 @@ fn read_agent_history(control: &mut Control, _name: &str, arguments: Value) -> R
         transcripts::HistoryContent {
             responses: args.responses,
             reasoning: args.reasoning,
+            hidden: args.hidden,
         },
     )?;
     control.read_by_manager(
