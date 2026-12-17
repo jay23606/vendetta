@@ -298,8 +298,36 @@ text.
 
 - A whole `list_history` (~245 KB after fleet and people merges) was rebuilt as values and
   serialized on every call. A connection keeps the text it sent for 2 s while no listing event,
-  state change, or scan says otherwise (`Control::read_wire`): subscribed, 4 reads/s, 6.2–8.6 →
-  0.8–1.1 ms a call, worker 4.8–5.5 → 2.7–3.2% of a core idle (`server_bench --history-readers 4`).
+  state change, or scan says otherwise (`Control::read_wire`), and lets it go once idle a minute:
+  subscribed, 4 reads/s, 6.2–8.6 → 0.8–1.1 ms a call, worker 4.8–5.5 → 2.7–3.2% of a core idle
+  (`server_bench --history-readers 4`).
+
+## Keep little per connection
+
+Twelve arenas made the live worker's anonymous memory 60 → 110–125 MB (11 arena heaps of 3–13 MB;
+it settles there, trims each minute drop it ~30 MB and it is back within seconds). The heap in use
+did not grow: each arena keeps the holes around what it holds, and what a connection keeps after a
+history listing left the most: its reply buffer grown to the listing (~390 KB), the listing's text
+(~250 KB, `read_wire`), and its handles' copies of every entry. Now the reply buffer shrinks back
+past 16 KiB (`conduit::keep_small`), the text goes once the connection idles a minute, and the
+handles share the listing's entries (`Arc<Entry>`). Three interleaved runs each, `server_bench
+--history 1100 --processes 1500 --claude-records 12 --live-mix --listers 10 --readers 30
+--history-readers 4 --probe 6 --futex --seconds 120 --settle 90`, worker before the change (four
+arenas) / with twelve / after:
+
+- Anon PSS with 5 running, mean of each second: 66.3/63.1/64.6 / 76.1/75.5/77.5 /
+  61.5/61.7/60.0 MB; 90 s after the load: 47.8/53.9/46.4 / 49.5/45.4/48.8 / 35.9/35.5/32.9 MB;
+  heap in use 21.8–23.9 / 25.5–28.2 / 20.7–21.5 MB.
+- Against twelve arenas: worker CPU idle 19.9–25.6 / 19.8–22.4%, with 5 running 30.3–33.1 /
+  28.5–30.0%; futex calls 0.17–0.24 / 0.12–0.23 M a window; `list_history` p99 12.2–15.4 /
+  11.6–13.2 ms (four arenas: 62–65%, 16–28 M, 37.5–39.0 ms).
+- 60 more connections that list agents and history once (`--connections 60
+  --connections-history`): 915–948 / 1173–1240 / 661–734 KB each; idle past a minute 851–888 /
+  730–1062 / 100–486 KB; worker PSS once they closed 99.7–101.6 / 108.9–133.2 / 56.7–101.2 MB.
+- Tried: eight arenas held 5–10 MB less than twelve and made 1.4–1.5 M futex calls a window,
+  `list_history` p99 13–19 ms; four, 15 MB less and 7–10 M, 24–38 ms. Trimming every 10 s instead
+  of 60 s saved nothing that lasted. Mapping the worker's blocks from 64 KiB on their own saved
+  another 6 MB and cost 3 points of idle CPU (page faults).
 
 ## Spawn and connect less
 
