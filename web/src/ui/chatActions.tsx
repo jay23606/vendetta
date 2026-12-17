@@ -26,8 +26,9 @@ import { allows } from "../kit/sharing";
 /** The end of a conversation, shown beside a row's menu. */
 function ChatPreview({ topic }: { topic: string }) {
   const messages = useApp((s) => s.state.messages[topic]);
-  // Each resolved question as one message, its pages inside.
-  const shown = useMemo(() => chat.questions(store.state, topic, 12), [messages, topic]);
+  // Each resolved question as one message, its pages inside, and how each row draws: worked out as its messages change.
+  const drawn = useMemo(() => chat.rows(store.state, topic, { rows: 12, showThinking: true, showToolCalls: true, foldResponses: false, running: false }), [messages, topic]);
+  const shown = drawn.shown;
   const name = useApp((s) => (s.state.topics[topic]?.master ? "Master" : chat.displayName(s.state, topic)));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -41,9 +42,10 @@ function ChatPreview({ topic }: { topic: string }) {
       </div>
       <div className="preview__body" ref={ref}>
         {shown.length ? (
-          shown.map((m, i) => (
-            <MessageRow key={m.id} message={m} latest={false} running={false} firstInRun={i === 0 || shown[i - 1].from !== m.from} lastInRun={i === shown.length - 1 || shown[i + 1].from !== m.from} gallery={[]} preview />
-          ))
+          shown.map((m) => {
+            const look = drawn.looks.get(m.id);
+            return look && <MessageRow key={m.id} message={m} look={look} latest={false} running={false} gallery={[]} preview />;
+          })
         ) : (
           <p className="muted">No messages yet.</p>
         )}

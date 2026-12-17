@@ -15,13 +15,13 @@ test("code shows the kit's runs, colored by kind, joined back to the code", () =
 });
 
 test("a long message collapses to the kit's blocks, from the end for progress", () => {
-  const text = ["a".repeat(300), "b".repeat(200), "c".repeat(100)].join("\n\n");
+  const text = ["a".repeat(1000), "b".repeat(300), "c".repeat(200)].join("\n\n");
   const paragraphs = (el: HTMLElement) => [...el.querySelectorAll("p")].map((p) => p.textContent?.[0]);
-  const head = render(<Markdown text={text} limit={300} collapsed onToggle={() => {}} />);
+  const head = render(<Markdown text={text} cut="start" collapsed onToggle={() => {}} />);
   expect(paragraphs(head.container)).toEqual(["a"]);
   expect(head.getByRole("button", { name: /Show more/ })).toBeTruthy();
-  const tail = render(<Markdown text={text} limit={300} tail collapsed onToggle={() => {}} />);
+  const tail = render(<Markdown text={text} cut="end" collapsed onToggle={() => {}} />);
   expect(paragraphs(tail.container)).toEqual(["b", "c"]);
-  const short = render(<Markdown text={text} limit={500} collapsed onToggle={() => {}} />);
-  expect(paragraphs(short.container)).toEqual(["a", "b", "c"]);
+  const short = render(<Markdown text={["a".repeat(300), "b".repeat(200)].join("\n\n")} cut="start" collapsed onToggle={() => {}} />);
+  expect(paragraphs(short.container)).toEqual(["a", "b"]);
 });

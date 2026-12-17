@@ -658,6 +658,17 @@ impl WebChatEngine {
         self.chat.shown(topic.as_deref(), id).map(|m| m.preview())
     }
 
+    /// What a reply's quote shows of a shown message, as JSON `{quote, quoteFrom}`
+    /// (`row_look::quote`, `row_look::sender_name`).
+    pub fn quote(&self, topic: Option<String>, id: &str) -> Option<String> {
+        let message = self.chat.shown(topic.as_deref(), id)?;
+        let quote = serde_json::json!({
+            "quote": crate::row_look::quote(&message),
+            "quoteFrom": crate::row_look::sender_name(&message),
+        });
+        Some(quote.to_string())
+    }
+
     /// What a chat draws of its messages, as JSON: `{start, earlier, shown,
     /// rows: [{id, folded, messages}], status, threads: [{id, run, ending}],
     /// interrupted, working}`, as `rows::chat_rows` works it out.

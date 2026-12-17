@@ -1,5 +1,5 @@
 // Block structure of agent Markdown, from the shared kit (crates/kit).
-import { markdownBlocks } from "./rust";
+import { markdownBlocks, markdownRendered } from "./rust";
 
 export interface ListItem {
   marker: string;
@@ -18,6 +18,25 @@ export type MarkdownBlock =
   | { type: "rule" }
   /** A tool call, as a terminal agent shows it: `⏺ Bash(cargo test)`. */
   | { type: "tool"; name: string; detail?: string };
+
+/** The blocks that show collapsed, `start..end`; collapsible once the text is long enough. */
+export interface Cut {
+  start: number;
+  end: number;
+  collapsible: boolean;
+}
+
+/** A message's blocks and where they cut collapsed: from the start, and for live progress from the end. */
+export interface Rendered {
+  blocks: MarkdownBlock[];
+  start: Cut;
+  end: Cut;
+}
+
+/** A message's Markdown parsed once, with its cuts (`excerpt::rendered`). */
+export function rendered(text: string): Rendered {
+  return JSON.parse(markdownRendered(text)) as Rendered;
+}
 
 /** The blocks of a message's Markdown, from the shared kit. */
 export function blocks(text: string): MarkdownBlock[] {

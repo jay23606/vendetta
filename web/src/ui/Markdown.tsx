@@ -4,8 +4,8 @@ import { agentLine, agentLineLabel } from "../model/command";
 import { AgentRow, UnknownAgentRow, useAgentRow, useInCommand } from "./AgentRow";
 import { Check, ChevronDown, ChevronUp, Copy, FilePen, FileText, Globe, ListChecks, Search, SquareTerminal, Users, Wrench } from "lucide-react";
 import { Fragment, type ReactNode, memo, useMemo, useState } from "react";
-import { type MarkdownBlock, blocks } from "../kit/markdown";
-import { codeTokens, markdownShown } from "../kit/rust";
+import { type MarkdownBlock, type Rendered, rendered } from "../kit/markdown";
+import { codeTokens } from "../kit/rust";
 import { photoLink } from "../kit/mentions";
 import { type MentionLink, type ToolKind, kindOf } from "../kit/models";
 import { parseReference, webLink } from "../kit/references";
@@ -314,44 +314,39 @@ export function MoreButton({ expand, onClick, children }: { expand: boolean; onC
   );
 }
 
-const cache = new Map<string, MarkdownBlock[]>();
-function parsed(text: string): MarkdownBlock[] {
+const cache = new Map<string, Rendered>();
+function parsed(text: string): Rendered {
   let value = cache.get(text);
   if (!value) {
-    value = blocks(text);
+    value = rendered(text);
     cache.set(text, value);
     if (cache.size > 600) cache.delete(cache.keys().next().value as string);
   }
   return value;
 }
 
-/** Long messages can collapse to an excerpt; without a toggle the whole text shows. */
+/** Long messages can collapse where the kit cuts them; without a toggle the whole text shows. */
 export const Markdown = memo(function Markdown({
   text,
   dimQuotes,
-  limit,
-  tail,
+  cut,
   collapsed,
   onToggle,
   onLink,
 }: {
   text: string;
   dimQuotes?: boolean;
-  limit?: number;
-  tail?: boolean;
+  /** Where it cuts collapsed: from the start, or for live progress from the end. */
+  cut?: "start" | "end" | null;
   collapsed?: boolean;
   onToggle?: () => void;
   onLink?: LinkHandler;
 }) {
-  const all = parsed(text);
-  const toggle = !!onToggle;
-  // Without a toggle or a limit everything shows (the kit's `excerpt::shown`): the kit, which reads the text again, is asked only when it could collapse.
-  const view = useMemo(
-    () => (toggle && limit !== undefined ? (JSON.parse(markdownShown(text, limit, !!tail, !!collapsed, toggle)) as { start: number; end: number; collapsible: boolean }) : { start: 0, end: all.length, collapsible: false }),
-    [text, limit, tail, collapsed, toggle, all.length],
-  );
-  const collapsible = view.collapsible;
-  const shown = all.slice(view.start, view.end);
+  const { blocks: all, ...cuts } = parsed(text);
+  const range = onToggle && cut ? cuts[cut] : undefined;
+  const collapsible = !!range?.collapsible;
+  const tail = cut === "end";
+  const shown = collapsible && collapsed ? all.slice(range!.start, range!.end) : all;
   return (
     <div className="md">
       {collapsible && collapsed && tail && (

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import * as chat from "./chatState";
-import { fromWire, originLabel, sameRun, senderName, sourceLabel } from "./models";
+import { fromWire, originLabel, sourceLabel } from "./models";
 import type * as Wire from "./wire";
 
 const owner = (fields: Partial<Wire.Message> = {}): Wire.Message => ({ id: "1", topic: "t2", from: "owner", ts: 1_000, kind: "text", text: "Hello", format: "markdown", ...fields }) as Wire.Message;
@@ -32,17 +32,6 @@ describe("prompts the owner did not send", () => {
     expect(originLabel({ kind: "schedule", name: "daily-seo" })).toEqual({ lead: "Schedule", name: "daily-seo" });
     expect(originLabel({ kind: "dictation" })).toEqual({ lead: "Dictation" });
     expect(originLabel({ kind: "plugin", name: "Changes" })).toEqual({ lead: "Changes" });
-    expect(senderName(fromWire(owner({ origin: { kind: "agent", name: "Review agent" } }))!)).toBe("Review agent");
-    expect(senderName(fromWire(owner({ origin: { kind: "schedule", name: "daily-seo" } }))!)).toBe("Schedule daily-seo");
-    expect(senderName(fromWire(owner())!)).toBe("You");
-  });
-
-  test("start their own run, apart from the owner's prompts", () => {
-    const mine = fromWire(owner())!;
-    const update = fromWire(owner({ id: "2", ts: 2_000, origin: { kind: "worker", name: "Team update" } }))!;
-    const another = fromWire(owner({ id: "3", ts: 3_000, origin: { kind: "worker", name: "Team update" } }))!;
-    expect(sameRun(mine, update)).toBe(false);
-    expect(sameRun(update, another)).toBe(true);
   });
 });
 
@@ -66,13 +55,13 @@ describe("what sounded a root-chat alert or timer", () => {
     expect(sourceLabel(shown("2"))).toBe("From webhooks");
     expect(sourceLabel(shown("3"))).toBe("From dryer-timer");
     expect(sourceLabel(shown("4"))).toBe("From a process");
-    expect(senderName(shown("1"))).toBe("bambu-watch-p1p");
+    expect(chat.quote(state, shown("1")).quoteFrom).toBe("bambu-watch-p1p");
   });
 
   test("is nothing on a plain reply, or on an agent's own alert in its chat", () => {
     expect(sourceLabel(shown("5"))).toBeUndefined();
     expect(shown("6", "t1").origin).toBeUndefined();
     expect(sourceLabel(shown("6", "t1"))).toBeUndefined();
-    expect(senderName(shown("6", "t1"))).toBe("Agent");
+    expect(chat.quote(state, shown("6", "t1")).quoteFrom).toBe("Agent");
   });
 });

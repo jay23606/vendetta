@@ -387,12 +387,10 @@ pub struct KitMarkdown {
 /// A message's Markdown as it draws, parsed once.
 #[uniffi::export]
 pub fn markdown_rendered(text: String) -> KitMarkdown {
-    let blocks = crate::markdown::blocks(&text);
-    let lengths: Vec<usize> = blocks.iter().map(crate::excerpt::length).collect();
-    let cuts = crate::excerpt::cuts(&lengths);
+    let rendered = crate::excerpt::rendered(&text);
     KitMarkdown {
-        blocks,
-        start: cuts.start.into(),
-        end: cuts.end.into(),
+        blocks: rendered.blocks,
+        start: rendered.cuts.start.into(),
+        end: rendered.cuts.end.into(),
     }
 }

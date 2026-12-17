@@ -134,14 +134,7 @@ pub fn look(message: &Message, target: Option<&Message>, first: bool, last: bool
         kind: kind(message),
         first,
         last,
-        quote: target.map(|t| {
-            let preview = t.preview();
-            if preview.is_empty() {
-                "Message".to_owned()
-            } else {
-                preview
-            }
-        }),
+        quote: target.map(quote),
         quote_from: target.map(sender_name),
         collapse: match message.format {
             Format::Markdown => Some(Collapse::Start),
@@ -209,6 +202,17 @@ pub fn kind(message: &Message) -> RowKind {
     }
 }
 
+/// What a reply's quote shows of the message it replies to: its preview,
+/// "Message" when it has none.
+pub fn quote(target: &Message) -> String {
+    let preview = target.preview();
+    if preview.is_empty() {
+        "Message".to_owned()
+    } else {
+        preview
+    }
+}
+
 /// Who wrote a message, as a reply's quote names it.
 pub fn sender_name(message: &Message) -> String {
     if message.from == Sender::Agent {
@@ -229,5 +233,39 @@ pub fn sender_name(message: &Message) -> String {
         }
         None if message.from == Sender::Owner => "You".to_owned(),
         None => "Agent".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn message(fields: Value) -> Message {
+        let mut wire = json!({"id": "1", "from": "owner", "ts": 1_000, "kind": "text", "text": "Hi", "format": "plain"});
+        wire.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        Message::from_json(wire).unwrap()
+    }
+
+    #[test]
+    fn a_quote_names_who_wrote_it() {
+        let name = |fields| sender_name(&message(fields));
+        assert_eq!(name(json!({})), "You");
+        assert_eq!(
+            name(json!({"origin": {"kind": "agent", "name": "Review agent"}})),
+            "Review agent"
+        );
+        assert_eq!(
+            name(json!({"origin": {"kind": "schedule", "name": "daily-seo"}})),
+            "Schedule daily-seo"
+        );
+        assert_eq!(
+            name(json!({"origin": {"kind": "worker", "name": "Team update"}})),
+            "Team update"
+        );
+        assert_eq!(name(json!({"from": "agent"})), "Agent");
+        assert_eq!(quote(&message(json!({"text": ""}))), "Message");
     }
 }

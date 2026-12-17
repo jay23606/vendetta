@@ -5,7 +5,7 @@ import { MailOpen, Pin as PinIcon, PinOff, UsersRound, ArrowDown, ArrowUpRight, 
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { displayName, unread } from "../kit/chatState";
-import { type ChatRow, type Message, type Pin, latestLine, sandboxDown, parseToolLine, rowMessages, sameRun, startable, stateLabel, topicPlace, unreachableWorker } from "../kit/models";
+import { type Message, type Pin, latestLine, sandboxDown, parseToolLine, rowMessages, startable, stateLabel, topicPlace, unreachableWorker } from "../kit/models";
 import { isResolvedMenu, showsButtons } from "../kit/question";
 import type * as Wire from "../kit/wire";
 import { groupPlaces } from "../kit/approval";
@@ -43,10 +43,6 @@ let dayFormat: Intl.DateTimeFormat | undefined;
 function dayLabel(ts: number): string {
   dayFormat ??= new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" });
   return dayFormat.format(new Date(ts));
-}
-
-function single(row?: ChatRow): Message | undefined {
-  return row && "message" in row ? row.message : undefined;
 }
 
 /** A run of in-between responses as one row. While the turn works, it shows the newest line. */
@@ -296,7 +292,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   // Running only for background work its ended turn left: no turn's timer, the worker's time since it ended.
   const background = running && info?.backgroundJobs !== undefined ? { jobs: info.backgroundJobs, sinceMs: info.backgroundSinceMs } : undefined;
   const gallery = useMemo(() => chatMedia(list, topic), [list, topic]);
-  const byId = useMemo(() => new Map(drawn.quotable.map((m) => [m.id, m])), [drawn]);
   const found = useMemo(() => {
     const q = finding?.trim().toLowerCase();
     if (!q || q.length < 2) return [];
@@ -851,20 +846,16 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
           {rows.map((row, index) => {
             const place = places[index] ?? "none";
             const first = rowMessages(row)[0];
-            const before = rows[index - 1] && rowMessages(rows[index - 1]);
-            const newDay = !before || new Date(before[before.length - 1].ts).toDateString() !== new Date(first.ts).toDateString();
-            // A folded run stands alone.
-            const previous = single(rows[index - 1]);
-            const following = single(rows[index + 1]);
-            const render = (message: Message, firstInRun: boolean, lastInRun: boolean) => (
+            const newDay = drawn.days[index];
+            const render = (message: Message) => {
+              const look = drawn.looks.get(message.id);
+              return look && (
               <MessageRow
                 key={message.id}
                 message={message}
-                target={message.replyTo ? byId.get(message.replyTo) : undefined}
+                look={look}
                 latest={message.id === lastId}
                 running={running}
-                firstInRun={firstInRun}
-                lastInRun={lastInRun}
                 gallery={gallery}
                 highlighted={found[match] === message.id}
                 referenced={flash === message.id}
@@ -874,7 +865,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                 place={"message" in row && row.message === message ? place : "none"}
                 shared={shared}
               />
-            );
+              );
+            };
             const toggle = () =>
               setUnfolded((set) => {
                 const next = new Set(set);
@@ -889,15 +881,12 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                   </div>
                 )}
                 {"message" in row ? (
-                  render(row.message, !previous || newDay || !sameRun(previous, row.message), !following || !sameRun(row.message, following))
+                  render(row.message)
                 ) : (
                   <>
                     <FoldedResponses run={row.responses} active={index === working} open={unfolded.has(row.id)} onToggle={toggle} />
                     {unfolded.has(row.id) &&
-                      row.responses.map((message, offset) => {
-                        const next = row.responses[offset + 1];
-                        return render(message, offset === 0 || !sameRun(row.responses[offset - 1], message), !next || !sameRun(message, next));
-                      })}
+                      row.responses.map(render)}
                   </>
                 )}
                 {rowMessages(row).some((m) => marked.has(m.id)) && <InterruptedMark />}

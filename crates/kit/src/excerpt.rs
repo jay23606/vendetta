@@ -124,16 +124,22 @@ pub fn shown(
     }
 }
 
-/// [`shown`] for a message's Markdown.
-pub fn of_markdown(
-    text: &str,
-    limit: Option<usize>,
-    tail: bool,
-    collapsed: bool,
-    toggle: bool,
-) -> Shown {
-    let lengths: Vec<usize> = crate::markdown::blocks(text).iter().map(length).collect();
-    shown(&lengths, limit, tail, collapsed, toggle)
+/// A message's Markdown blocks and where they cut collapsed, parsed once.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Rendered {
+    pub blocks: Vec<Block>,
+    #[serde(flatten)]
+    pub cuts: Cuts,
+}
+
+/// [`Rendered`] of a message's text.
+pub fn rendered(text: &str) -> Rendered {
+    let blocks = crate::markdown::blocks(text);
+    let lengths: Vec<usize> = blocks.iter().map(length).collect();
+    Rendered {
+        cuts: cuts(&lengths),
+        blocks,
+    }
 }
 
 #[cfg(test)]

@@ -123,19 +123,12 @@ pub fn code_tokens(code: &str, language: Option<String>) -> String {
         .unwrap_or_default()
 }
 
-/// Which of a message's Markdown blocks show, as JSON `{start, end,
-/// collapsible}` (`crate::excerpt`).
-#[wasm_bindgen(js_name = markdownShown)]
-pub fn markdown_shown(
-    text: &str,
-    limit: Option<u32>,
-    tail: bool,
-    collapsed: bool,
-    toggle: bool,
-) -> String {
-    let shown =
-        crate::excerpt::of_markdown(text, limit.map(|l| l as usize), tail, collapsed, toggle);
-    serde_json::to_string(&shown).unwrap_or_default()
+/// A message's Markdown blocks and the blocks that show collapsed, from the
+/// start and from the end, as JSON `{blocks, start: {start, end,
+/// collapsible}, end}` (`excerpt::rendered`).
+#[wasm_bindgen(js_name = markdownRendered)]
+pub fn markdown_rendered(text: &str) -> String {
+    serde_json::to_string(&crate::excerpt::rendered(text)).unwrap_or_default()
 }
 
 /// The reference a link names, as JSON `{hash, anchor?}` (`crate::references`).

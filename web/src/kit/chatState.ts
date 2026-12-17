@@ -642,6 +642,12 @@ export function preview(state: ChatState, message: Message): string {
   return engines.get(state)?.preview(message.topic, message.id) ?? "";
 }
 
+/** What a reply's quote shows of a message the chat shows: its preview and who wrote it. */
+export function quote(state: ChatState, message: Message): { quote: string; quoteFrom: string } {
+  const json = engines.get(state)?.quote(message.topic, message.id);
+  return json ? (JSON.parse(json) as { quote: string; quoteFrom: string }) : { quote: "Message", quoteFrom: "" };
+}
+
 /** The prose a message the chat shows reads aloud: a running turn's response without its tool lines while the chat hides them. */
 export function spokenText(state: ChatState, message: Message, toolCalls = true): string {
   return engines.get(state)?.spokenText(message.topic, message.id, toolCalls) ?? "";
@@ -685,6 +691,27 @@ export interface RowsOptions {
 }
 
 /** What a chat draws of its messages, as the kit works it out (`crates/kit/src/rows.rs`). */
+/** Which card or bubble a message's row draws (`row_look::RowKind`). */
+export type RowKind = "note" | "origin" | "thinking" | "timer" | "alert" | "answered" | "resolved" | "progressCard" | "progressUpdate" | "secret" | "approval" | "bubble";
+
+/** How one shown message's row draws, as the kit decides it with the chat's rows (`row_look::MessageLook`). */
+export interface MessageLook {
+  kind: RowKind;
+  /** It starts or ends a run of one sender's messages. */
+  first: boolean;
+  last: boolean;
+  /** The one-line preview of the message it replies to, while the chat holds it, and who wrote that. */
+  quote: string | null;
+  quoteFrom: string | null;
+  /** Where its Markdown cuts collapsed: from the start, or for live progress from the end. */
+  collapse: "start" | "end" | null;
+  /** Its other text, or a transcript, as it shows collapsed, when it is long enough to collapse. */
+  short: string | null;
+  /** Its time, delivery and receipt show under it. */
+  footer: boolean;
+  edited: boolean;
+}
+
 export interface ChatRows {
   /** Where the window starts among the chat's messages. */
   start: number;
@@ -699,8 +726,10 @@ export interface ChatRows {
   interrupted: Set<string>;
   /** The running turn's folded run's row; -1 for none. */
   working: number;
-  /** Every message in the window a reply can quote: the shown ones and those inside question threads. */
-  quotable: Message[];
+  /** How each shown message's row draws, by message, as the kit decides it. */
+  looks: Map<string, MessageLook>;
+  /** Each row starts a day: the row before it ends on another. */
+  days: boolean[];
 }
 
 type KitThread = { id: string; run: Message[]; ending: Resolution; asked: { question: Wire.Question; replies: string[] }[]; titles: string[] };
@@ -718,17 +747,20 @@ function threaded(shown: Message[], threads: KitThread[]): Message[] {
   });
 }
 
-const NO_ROWS: ChatRows = { start: 0, earlier: false, shown: [], rows: [], interrupted: new Set(), working: -1, quotable: [] };
+const NO_ROWS: ChatRows = { start: 0, earlier: false, shown: [], rows: [], interrupted: new Set(), working: -1, looks: new Map(), days: [] };
 
 /** What a chat draws: the window of its newest `options.rows` rows, each running turn's responses on their own, albums, question threads, folded runs, the running turn's status and working row, and where "Interrupted" marks go. */
 export function rows(state: ChatState, topic: string | undefined, options: RowsOptions): ChatRows {
   const engine = engines.get(state);
   if (!engine) return NO_ROWS;
-  const drawn = JSON.parse(engine.rows(topic, options.rows, options.showThinking, options.showToolCalls, options.foldResponses, options.running)) as {
+  // Days start at the reader's midnight.
+  const dayOffsetMs = -new Date().getTimezoneOffset() * 60_000;
+  const drawn = JSON.parse(engine.rows(topic, options.rows, options.showThinking, options.showToolCalls, options.foldResponses, options.running, dayOffsetMs)) as {
     start: number;
     earlier: boolean;
     shown: Message[];
-    rows: { id: string; folded: boolean; messages: number[] }[];
+    looks: MessageLook[];
+    rows: { id: string; folded: boolean; messages: number[]; day: boolean }[];
     status: Message | null;
     threads: KitThread[];
     interrupted: string[];
@@ -743,7 +775,8 @@ export function rows(state: ChatState, topic: string | undefined, options: RowsO
     status: drawn.status ?? undefined,
     interrupted: new Set(drawn.interrupted),
     working: drawn.working ?? -1,
-    quotable: drawn.threads.length ? [...shown, ...drawn.threads.flatMap((t) => t.run)] : shown,
+    looks: new Map(shown.map((m, i) => [m.id, drawn.looks[i]])),
+    days: drawn.rows.map((row) => row.day),
   };
 }
 

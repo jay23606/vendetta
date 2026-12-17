@@ -470,16 +470,6 @@ export function sourceLabel(message: Message): string | undefined {
   return origin.name ? `From ${origin.name}` : origin.kind === "process" ? "From a process" : "From a plugin";
 }
 
-/** Who wrote a message, in a reply's quote. */
-export function senderName(message: Message): string {
-  if (message.from === "agent") return message.origin?.name ?? "Agent";
-  if (message.origin) {
-    const { lead, name } = originLabel(message.origin);
-    return name && message.origin.kind === "agent" ? name : name ? `${lead} ${name}` : lead;
-  }
-  return message.from === "owner" ? "You" : "Agent";
-}
-
 export function numericId(message: Message): number {
   return /^\d+$/.test(message.id) ? Number(message.id) : 0;
 }
@@ -530,20 +520,6 @@ export function latestLine(message: Message): string {
 
 /** A text message without text, media, or buttons, as the kit reads it: a timer or an alert shows without text. */
 export const isBlank = (message: Message): boolean => !!message.blank;
-
-/** Consecutive messages from one sender, a few minutes apart, on one day. */
-export function sameRun(a: Message, b: Message): boolean {
-  return (
-    a.from === b.from &&
-    // A prompt someone else sent is its own run.
-    a.origin?.kind === b.origin?.kind &&
-    a.origin?.name === b.origin?.name &&
-    Math.abs(b.ts - a.ts) < 5 * 60 * 1000 &&
-    new Date(a.ts).toDateString() === new Date(b.ts).toDateString() &&
-    a.format !== "progress" &&
-    b.format !== "progress"
-  );
-}
 
 /** A running turn's elapsed time: "12s", "1m 20s", "1h 3m". */
 export function elapsedText(ms: number): string {

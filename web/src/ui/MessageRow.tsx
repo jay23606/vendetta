@@ -2,17 +2,18 @@
 import { AlertCircle, AppWindow, Highlighter, BellRing, Bot, Brain, CalendarClock, Clock, Mic, UsersRound, Link, Loader2, Check, CheckCheck, CircleCheck, CircleX, Copy, CornerUpLeft, History, MoreHorizontal, RotateCw, ScrollText, Share, Trash2, User, Volume2, Puzzle, Terminal } from "lucide-react";
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { type AlertSound, alertLabel } from "../kit/alerts";
-import { type Blob, type Message, type Origin, isFinal, originLabel, originTitle, senderName, sourceLabel, takesInput, unreachableWorker } from "../kit/models";
+import { type Blob, type Message, type Origin, isFinal, originLabel, originTitle, sourceLabel, takesInput, unreachableWorker } from "../kit/models";
 import { isVideo, isVisual } from "../kit/media";
 import { noteForMe, noteHeading, photoLink } from "../kit/mentions";
 import type { Note, SharedFrom } from "../kit/wire";
 import { type ViewerItem, openMedia } from "../model/viewer";
 import { pageLinkTarget, pageName } from "../kit/pages";
 import { isReference, linkedReference } from "../kit/references";
-import { isResolvedMenu, questionCard, showsButtons } from "../kit/question";
+import { questionCard, showsButtons } from "../kit/question";
 import { formatTime } from "../kit/time";
 import { UNCONFIRMED, store, useApp } from "../model/store";
 import * as chat from "../kit/chatState";
+import type { MessageLook } from "../kit/chatState";
 import { type MenuItem, Button, Dialog, Menu, cx, separator, useMenu } from "./common";
 import { type LinkHandler, linkified, Markdown, mentionLinked, mentionMarkdown, MoreButton, StyledText } from "./Markdown";
 import { AudioBubble, AudioFile, DocumentBubble, ImageGrid, UploadProgress } from "./Media";
@@ -30,8 +31,6 @@ import { type GroupPlace, cardOf } from "../kit/approval";
 import { canShare, shareText } from "./share";
 
 /** Collapsed long messages show about this much; they start expanded. */
-export const EXCERPT = 1200;
-const PROGRESS_EXCERPT = 500;
 
 function isPage(blob: Blob) {
   return blob.mime === "text/html";
@@ -315,31 +314,31 @@ function FailedMark({ message }: { message: Message }) {
   );
 }
 
-export function ReplyQuote({ message, onClick }: { message: Message; onClick?: () => void }) {
-  const short = useApp((s) => chat.preview(s.state, message)) || "Message";
+/** The message a reply quotes: its preview and who wrote it, as the kit works them out. */
+export function ReplyQuote({ text, from, onClick }: { text: string; from?: string | null; onClick?: () => void }) {
   return (
     <button type="button" className="reply-quote" onClick={onClick} disabled={!onClick}>
-      <span className="reply-quote__who">{senderName(message)}</span>
-      <span className="reply-quote__text">{short}</span>
+      {from && <span className="reply-quote__who">{from}</span>}
+      <span className="reply-quote__text">{text}</span>
     </button>
   );
 }
 
 /** A running turn's live commentary and reasoning, its Activity; the agent's Progress shows above the composer and as its own messages. */
-function ProgressContent({ message, active, collapsed, onToggle, onLink }: { message: Message; active: boolean; collapsed: boolean; onToggle?: () => void; onLink?: LinkHandler }) {
+function ProgressContent({ message, active, collapsed, cut, onToggle, onLink }: { message: Message; active: boolean; collapsed: boolean; cut?: "start" | "end" | null; onToggle?: () => void; onLink?: LinkHandler }) {
   return (
     <div className="progress">
       <span className={cx("progress__label", active && "is-active")}>{active ? "Working" : "Activity"}</span>
-      {message.text && <Markdown text={message.text} dimQuotes limit={PROGRESS_EXCERPT} tail collapsed={collapsed} onToggle={onToggle} onLink={onLink} />}
+      {message.text && <Markdown text={message.text} dimQuotes cut={cut} collapsed={collapsed} onToggle={onToggle} onLink={onLink} />}
     </div>
   );
 }
 
-function Long({ text, collapsed, onToggle, children }: { text: string; collapsed: boolean; onToggle?: () => void; children: (text: string) => React.ReactNode }) {
-  if (!onToggle || text.length <= EXCERPT + 200) return <>{children(text)}</>;
+function Long({ text, short, collapsed, onToggle, children }: { text: string; short?: string | null; collapsed: boolean; onToggle?: () => void; children: (text: string) => React.ReactNode }) {
+  if (!onToggle || !short) return <>{children(text)}</>;
   return (
     <>
-      {children(collapsed ? text.slice(0, EXCERPT) + "…" : text)}
+      {children(collapsed ? short : text)}
       <MoreButton expand={collapsed} onClick={onToggle}>
         {collapsed ? "Show more" : "Show less"}
       </MoreButton>
@@ -382,11 +381,11 @@ function Thinking({ text, onLink }: { text: string; onLink?: LinkHandler }) {
   );
 }
 
-function VoiceTranscript({ text, collapsed, onToggle }: { text: string; collapsed: boolean; onToggle?: () => void }) {
-  const long = !!onToggle && text.length > 340;
+function VoiceTranscript({ text, short, collapsed, onToggle }: { text: string; short?: string | null; collapsed: boolean; onToggle?: () => void }) {
+  const long = !!onToggle && !!short;
   return (
     <div className="transcript" aria-label={`Transcription: ${text}`}>
-      <p>{long && collapsed ? text.slice(0, 280) + "…" : text}</p>
+      <p>{long && collapsed ? short : text}</p>
       {long && (
         <MoreButton expand={collapsed} onClick={onToggle!}>
           {collapsed ? "Show more" : "Show less"}
@@ -396,7 +395,8 @@ function VoiceTranscript({ text, collapsed, onToggle }: { text: string; collapse
   );
 }
 
-export function MessageContent({ message, active, collapsed, onToggle, gallery, onLink }: { message: Message; active: boolean; collapsed: boolean; onToggle?: () => void; gallery: ViewerItem[]; onLink?: LinkHandler }) {
+export function MessageContent({ message, look, active, collapsed, onToggle, gallery, onLink }: { message: Message; look?: MessageLook; active: boolean; collapsed: boolean; onToggle?: () => void; gallery: ViewerItem[]; onLink?: LinkHandler }) {
+  const short = look?.short;
   const pages = message.blobs.filter(isPage);
   const files = message.blobs.filter((b) => !isPage(b) && !isVisual(b));
   // Each agent or task an owner message names opens that chat or task.
@@ -404,17 +404,18 @@ export function MessageContent({ message, active, collapsed, onToggle, gallery, 
   const text = () => {
     switch (message.format) {
       case "markdown":
-        return <Markdown text={message.text} limit={EXCERPT} collapsed={collapsed} onToggle={onToggle} onLink={onLink} />;
+        return <Markdown text={message.text} cut={look?.collapse} collapsed={collapsed} onToggle={onToggle} onLink={onLink} />;
       case "progress":
-        return <ProgressContent message={message} active={active} collapsed={collapsed} onToggle={onToggle} onLink={onLink} />;
+        return <ProgressContent message={message} active={active} collapsed={collapsed} cut={look?.collapse} onToggle={onToggle} onLink={onLink} />;
       case "styled":
-        return <Long text={message.text} collapsed={collapsed} onToggle={onToggle}>{(t) => <p className="plain"><StyledText text={t} bold={message.bold} /></p>}</Long>;
+        return <Long text={message.text} short={short} collapsed={collapsed} onToggle={onToggle}>{(t) => <p className="plain"><StyledText text={t} bold={message.bold} /></p>}</Long>;
       case "question":
-        return questionCard(message) ? null : <Long text={message.text} collapsed={collapsed} onToggle={onToggle}>{(t) => <p className="plain">{linkified(t, onLink)}</p>}</Long>;
+        return questionCard(message) ? null : <Long text={message.text} short={short} collapsed={collapsed} onToggle={onToggle}>{(t) => <p className="plain">{linkified(t, onLink)}</p>}</Long>;
       default:
         // The owner writes rich text, sent as Markdown: it shows styled as written, each agent or task it names a link. What a page sent is the page's.
-        if (message.from === "owner" && !message.page) return <Markdown text={message.mentions?.length ? mentionMarkdown(message.text, message.mentions) : message.text} limit={EXCERPT} collapsed={collapsed} onToggle={onToggle} onLink={onLink} />;
-        return <Long text={message.text} collapsed={collapsed} onToggle={onToggle}>{(t) => <p className="plain">{linked(t)}</p>}</Long>;
+        // Drawn as Markdown, it cuts at its blocks.
+        if (message.from === "owner" && !message.page) return <Markdown text={message.mentions?.length ? mentionMarkdown(message.text, message.mentions) : message.text} cut="start" collapsed={collapsed} onToggle={onToggle} onLink={onLink} />;
+        return <Long text={message.text} short={short} collapsed={collapsed} onToggle={onToggle}>{(t) => <p className="plain">{linked(t)}</p>}</Long>;
     }
   };
   return (
@@ -422,7 +423,7 @@ export function MessageContent({ message, active, collapsed, onToggle, gallery, 
       {(message.kind === "image" || message.kind === "video" || message.kind === "album") && <ImageGrid blobs={message.blobs} gallery={gallery} message={message} />}
       {(message.kind === "speech" || message.kind === "voice") && message.blobs[0] && <AudioBubble blob={message.blobs[0]} owner={message.from === "owner"} />}
       {message.kind === "audio" && message.blobs[0] && <AudioFile blob={message.blobs[0]} topic={message.topic} />}
-      {message.transcript && <VoiceTranscript text={message.transcript} collapsed={collapsed} onToggle={onToggle} />}
+      {message.transcript && <VoiceTranscript text={message.transcript} short={short} collapsed={collapsed} onToggle={onToggle} />}
       {message.kind === "document" && message.blobs[0] && !isPage(message.blobs[0]) && <DocumentBubble blob={message.blobs[0]} />}
       {message.kind === "album" && files.map((b, i) => <DocumentBubble key={`${i}-${b.id}`} blob={b} />)}
       {message.from === "owner" && message.delivery === "sending" && <UploadProgress message={message} />}
@@ -542,11 +543,9 @@ function NoteCard({ message, note, gallery, onLink, highlighted }: { message: Me
 
 export const MessageRow = memo(function MessageRow({
   message,
-  target,
+  look,
   latest,
   running,
-  lastInRun,
-  firstInRun,
   gallery,
   highlighted,
   referenced,
@@ -558,11 +557,10 @@ export const MessageRow = memo(function MessageRow({
   shared,
 }: {
   message: Message;
-  target?: Message;
+  /** How it draws, as the kit decides it with the chat's rows. */
+  look: MessageLook;
   latest: boolean;
   running: boolean;
-  lastInRun: boolean;
-  firstInRun: boolean;
   gallery: ViewerItem[];
   highlighted?: boolean;
   /** The reply a reference just opened, highlighted a moment. */
@@ -595,7 +593,7 @@ export const MessageRow = memo(function MessageRow({
   const origin = message.from === "owner" ? message.origin : undefined;
   const owner = !!message.isOwn;
   const card = message.format === "question" ? questionCard(message) : undefined;
-  const approval = owner ? undefined : cardOf(message.approval);
+  const approval = cardOf(message.approval);
   const buttons = showsButtons(message, shared) && !readOnly;
   const imagesOnly = (message.kind === "image" || message.kind === "video" || message.kind === "album") && !message.text && message.blobs.every(isVisual);
   const canListen = !!message.mayBeSpoken;
@@ -665,21 +663,46 @@ export const MessageRow = memo(function MessageRow({
         : []),
   ];
 
+  const { first: firstInRun, last: lastInRun } = look;
   let bubble = null;
-  if (note) bubble = <NoteCard message={message} note={note} gallery={gallery} onLink={onLink} highlighted={highlighted} />;
-  else if (origin) bubble = <OriginCard message={message} origin={origin} onLink={onLink} gallery={gallery} highlighted={highlighted} preview={preview} />;
-  else if (message.thought) bubble = <Thinking text={message.text} onLink={onLink} />;
-  else if (message.timer && !owner) bubble = <TimerCard message={message} timer={message.timer} highlighted={highlighted} />;
-  else if (message.alert && !owner) bubble = <AlertBubble message={message} sound={message.alert} onLink={onLink} highlighted={highlighted} />;
-  // A question that takes no more answers is a quiet line, never its text; the answer the agent took, a card.
-  else if (!owner && isResolvedMenu(message)) bubble = <ResolvedQuestion message={message} highlighted={highlighted} />;
-  else if (!owner && message.answered) bubble = <AnsweredCard answered={message.answered} pages={preview ? undefined : message.questionAsked} highlighted={highlighted} />;
-  else if (approval) bubble = <ApprovalCard card={approval} message={message} place={place} buttons={buttons} />;
-  else if (!owner && message.secret) bubble = <SecretCard card={message.secret} message={message} />;
-  else if (!owner && message.format === "progress_card" && message.progress && message.topic) bubble = <ProgressCard progress={message.progress} topic={message.topic} highlighted={highlighted} />;
-  else if (!owner && message.format === "progress_update" && message.progressUpdate) bubble = <ProgressUpdateLine update={message.progressUpdate} highlighted={highlighted} />;
-  else if (!card) {
-    const content = <MessageContent message={message} active={latest && running} collapsed={collapsed} onToggle={toggle} gallery={gallery} onLink={onLink} />;
+  switch (look.kind) {
+    case "note":
+      if (note) bubble = <NoteCard message={message} note={note} gallery={gallery} onLink={onLink} highlighted={highlighted} />;
+      break;
+    case "origin":
+      if (origin) bubble = <OriginCard message={message} origin={origin} onLink={onLink} gallery={gallery} highlighted={highlighted} preview={preview} />;
+      break;
+    case "thinking":
+      bubble = <Thinking text={message.text} onLink={onLink} />;
+      break;
+    case "timer":
+      if (message.timer) bubble = <TimerCard message={message} timer={message.timer} highlighted={highlighted} />;
+      break;
+    case "alert":
+      if (message.alert) bubble = <AlertBubble message={message} sound={message.alert} onLink={onLink} highlighted={highlighted} />;
+      break;
+    // The answer the agent took is a card; a question that takes no more answers a quiet line, never its text.
+    case "answered":
+      if (message.answered) bubble = <AnsweredCard answered={message.answered} pages={preview ? undefined : message.questionAsked} highlighted={highlighted} />;
+      break;
+    case "resolved":
+      bubble = <ResolvedQuestion message={message} highlighted={highlighted} />;
+      break;
+    case "progressCard":
+      if (message.progress && message.topic) bubble = <ProgressCard progress={message.progress} topic={message.topic} highlighted={highlighted} />;
+      break;
+    case "progressUpdate":
+      if (message.progressUpdate) bubble = <ProgressUpdateLine update={message.progressUpdate} highlighted={highlighted} />;
+      break;
+    case "secret":
+      if (message.secret) bubble = <SecretCard card={message.secret} message={message} />;
+      break;
+    case "approval":
+      if (approval) bubble = <ApprovalCard card={approval} message={message} place={place} buttons={buttons} />;
+      break;
+  }
+  if (look.kind === "bubble" && !card) {
+    const content = <MessageContent message={message} look={look} active={latest && running} collapsed={collapsed} onToggle={toggle} gallery={gallery} onLink={onLink} />;
     bubble = imagesOnly ? (
       <div className="bubble bubble--bare">{content}</div>
     ) : (
@@ -702,8 +725,8 @@ export const MessageRow = memo(function MessageRow({
       }}
     >
       <div className="message__stack">
-        {target && <ReplyQuote message={target} onClick={onJump ? () => onJump(target.id) : undefined} />}
-        {!target && message.progressItem && <ProgressItemQuote item={message.progressItem} />}
+        {look.quote !== null && <ReplyQuote text={look.quote} from={look.quoteFrom} onClick={onJump && message.replyTo ? () => onJump(message.replyTo!) : undefined} />}
+        {look.quote === null && message.progressItem && <ProgressItemQuote item={message.progressItem} />}
         {owner && message.page && (
           <span className="from-page">
             <AppWindow size={12} aria-hidden /> from {message.page}
@@ -717,10 +740,10 @@ export const MessageRow = memo(function MessageRow({
           </button>
         )}
         {/* A prompt that did not get through says so even within a run. */}
-        {!note && (lastInRun || (owner && (message.receipt === "dropped" || message.receipt === "cancelled" || message.delivery === "failed" || message.delivery === "rejected"))) && (
+        {look.footer && (
           <div className="message__meta">
             {message.history && <History size={12} aria-label="From the transcript" />}
-            {message.edited !== undefined && !["progress", "progress_card", "progress_update"].includes(message.format) && !message.timer && <span>edited</span>}
+            {look.edited && <span>edited</span>}
             <time className="num" dateTime={new Date(message.ts).toISOString()}>
               {formatTime(new Date(message.ts))}
             </time>
