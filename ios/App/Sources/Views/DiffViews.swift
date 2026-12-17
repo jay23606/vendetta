@@ -21,13 +21,16 @@ final class DiffDocument {
 
     let plugin: String
     let pageID: String
-    var page: UiPage
+    /// A new revision reads the place being marked again, as its lines' labels may have moved.
+    var page: UiPage {
+        didSet { if page.rev != oldValue.rev { fresh() } }
+    }
     var toggled: [String: Bool] = [:]
     var editing: MarkPlace? {
         // Its lines in words, read by the kit when the place changes, never while drawing.
         didSet {
             guard editing != oldValue else { return }
-            editingWhere = editing.flatMap { place in UiMark(page.nodes[place.node])?.place(line: place.line, endLine: place.endLine) }
+            readEditingWhere()
         }
     }
     /// Where the place being marked is: `new 42 to new 44`; nil for a whole node.
@@ -57,6 +60,11 @@ final class DiffDocument {
         treeCache = [:]
         placeCache = [:]
         threadCache = [:]
+        if editing != nil { readEditingWhere() }
+    }
+
+    private func readEditingWhere() {
+        editingWhere = editing.flatMap { place in UiMark(page.nodes[place.node])?.place(line: place.line, endLine: place.endLine) }
     }
 
     // MARK: Files
@@ -1047,7 +1055,6 @@ private struct Gutter: View {
 
     var body: some View {
         let state = LineMarks(doc: doc, model: model, hunk: hunk, index: line.index)
-        let mark = marks ? UiMark(doc.page.nodes[hunk]) : nil
         let digits = HStack(spacing: 0) {
             ForEach(Array(numbers.enumerated()), id: \.offset) { _, number in
                 Text(number.map(String.init) ?? "").frame(width: 34, alignment: .trailing)
@@ -1060,14 +1067,15 @@ private struct Gutter: View {
         .overlay(alignment: .leading) {
             if let pin = state.pin { NumberBadge(number: pin).scaleEffect(0.8).offset(x: -2) }
         }
-        if let mark {
+        // The kit labels a line only when its hunk takes marks.
+        if marks, let label = line.label {
             Button {
                 doc.pick(hunk, line.index, model: model)
             } label: {
                 digits.frame(maxHeight: .infinity, alignment: .top).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Mark \(line.label ?? "line \(line.index + 1)")\(state.pin.map { ", mark \($0)" } ?? "")")
+            .accessibilityLabel("Mark \(label)\(state.pin.map { ", mark \($0)" } ?? "")")
             .accessibilityAddTraits(state.selected ? .isSelected : [])
             .accessibilityIdentifier("diff-line-\(hunk)-\(line.index)")
         } else {
