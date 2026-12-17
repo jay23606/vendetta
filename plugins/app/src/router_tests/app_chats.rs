@@ -199,6 +199,53 @@ fn app_quiet_turns_push_nothing_for_their_reply_but_do_for_their_question() {
 }
 
 #[test]
+fn app_flagged_team_update_and_owner_prompt_push_while_foreground_home_suppresses() {
+    let (_directory, harness, hub, mut router) = app_fixture("idle");
+    let (sender, receiver) = std::sync::mpsc::sync_channel(8);
+    hub.lock().push = vec![sender];
+    router.tick().unwrap();
+
+    // Case 1: team-update turn starts quiet, then manager flags it (`vendetta agent notify`),
+    // so `quiet` becomes false before the turn's reply is read and pushed.
+    harness.lock().agents[0]["quiet"] = json!(true);
+    router.tick().unwrap();
+    harness.lock().agents[0]["quiet"] = json!(false);
+    harness.lock().batches.insert(
+        Some("baseline".into()),
+        batch("c1", &[("m1", "Flagged manager reply.")], false),
+    );
+    router.tick().unwrap();
+    let push = receiver
+        .try_recv()
+        .expect("flagged team-update reply pushes");
+    assert_eq!(push.body, "Flagged manager reply.");
+
+    // Case 3: any connected device on Home (`foreground` -> `None`) suppresses pushes.
+    hub.lock().foreground.insert(1, None);
+    harness.lock().batches.insert(
+        Some("c1".into()),
+        batch("c2", &[("m2", "Suppressed while Home foreground.")], false),
+    );
+    router.tick().unwrap();
+    assert!(
+        receiver.try_recv().is_err(),
+        "foreground Home connection suppresses push"
+    );
+    hub.lock().foreground.remove(&1);
+
+    // Case 2: once foreground clears, an unquieted reply pushes again.
+    harness.lock().batches.insert(
+        Some("c2".into()),
+        batch("c3", &[("m3", "After foreground leaves.")], false),
+    );
+    router.tick().unwrap();
+    let push = receiver
+        .try_recv()
+        .expect("reply pushes when no device is foreground");
+    assert_eq!(push.body, "After foreground leaves.");
+}
+
+#[test]
 fn auto_delete_removes_the_app_chat_as_a_manual_delete_does() {
     let (_directory, harness, hub, mut router) = app_fixture("idle");
     router.tick().unwrap();

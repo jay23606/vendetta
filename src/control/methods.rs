@@ -2802,20 +2802,29 @@ impl Control {
         let live = self.listed_with_fleet("list_agents", json!({}))?;
         let history = self.listed_with_fleet("list_history", json!({"limit": 2000}))?;
         let mut conversations: Vec<String> = Vec::new();
+        let mut unmute_extra: Vec<String> = Vec::new();
         for key in keys {
             let conversation = conversation_of(key, &live["agents"])
                 .or_else(|| conversation_of(key, &history["entries"]))
                 .transpose()?
                 .with_context(|| format!("Unknown agent {key}"))?;
             if !conversations.contains(&conversation) {
-                conversations.push(conversation);
+                conversations.push(conversation.clone());
+            }
+            if !muted {
+                for extra in Self::unmute_keys_for(key, &conversation, &live["agents"]) {
+                    if !unmute_extra.contains(&extra) {
+                        unmute_extra.push(extra);
+                    }
+                }
             }
         }
         if let Some(caller) = self.launcher().filter(|_| !self.supervised_caller()) {
             let teams = vendetta_agents::agents::teams::current();
-            for key in &conversations {
+            for (index, key) in conversations.iter().enumerate() {
+                let raw = keys.get(index).map(String::as_str);
                 ensure!(
-                    teams.manages(&caller, key),
+                    teams.manages(&caller, key) || raw.is_some_and(|k| teams.manages(&caller, k)),
                     "An agent may mute or unmute only members of its own team"
                 );
             }
@@ -2823,7 +2832,15 @@ impl Control {
             self.require_owner_or_worker("mute_agents")?;
         }
         vendetta_agents::agents::mutes::update(|mutes| {
-            vendetta_agents::agents::mutes::set(mutes, &conversations, muted)
+            let mut to_set = conversations.clone();
+            if !muted {
+                for key in &unmute_extra {
+                    if !to_set.contains(key) {
+                        to_set.push(key.clone());
+                    }
+                }
+            }
+            vendetta_agents::agents::mutes::set(mutes, &to_set, muted)
         })?;
         Ok(serde_json::to_value(
             vendetta_protocol::rpc::teams::Muted {
@@ -2831,6 +2848,27 @@ impl Control {
                 muted,
             },
         )?)
+    }
+
+    /// Keys to clear when unmuting `key` (resolved to `conversation`): both the
+    /// conversation key and any matching process key still held in `mutes`.
+    fn unmute_keys_for(key: &str, conversation: &str, live_agents: &Value) -> Vec<String> {
+        let mut out = vec![conversation.to_owned()];
+        if !out.iter().any(|existing| existing == key) {
+            out.push(key.to_owned());
+        }
+        if let Some(agents) = live_agents.as_array() {
+            for agent in agents {
+                if (agent["conversation_key"].as_str() == Some(conversation)
+                    || agent["process_key"].as_str() == Some(key))
+                    && let Some(process) = agent["process_key"].as_str()
+                    && !out.iter().any(|existing| existing == process)
+                {
+                    out.push(process.to_owned());
+                }
+            }
+        }
+        out
     }
 
     /// Sets the relative manual order of sibling agents (conversation or
