@@ -59,6 +59,8 @@ struct PoolState {
     /// the next job queued rather than a new thread.
     finishing: usize,
     threads: Vec<JoinHandle<()>>,
+    /// When [`Pool::grow`] last started a thread.
+    grown: Option<Instant>,
     /// A thread could not be started: none is tried again until then.
     no_threads_until: Option<Instant>,
     stop: bool,
@@ -127,30 +129,27 @@ impl Pool {
         }
     }
 
-    /// Starts a thread for each job that waited `grow_after` with every
-    /// thread busy: a long call never holds up the jobs behind it. When to
-    /// look again, while any job waits.
+    /// Starts a thread while a job has waited `grow_after` with every
+    /// thread busy, one each `grow_after`: a long call never holds up the
+    /// jobs behind it for long, and a burst of quick ones starts few. When
+    /// to look again, while any job waits.
     pub(super) fn grow(self: &Arc<Self>) -> Option<Instant> {
         let mut state = self.state.lock().unwrap();
         let now = Instant::now();
         let free = state.idle + state.finishing;
-        let stuck = state
-            .jobs
-            .iter()
-            .skip(free)
-            .filter(|(_, queued)| now >= *queued + self.grow_after)
-            .count();
-        let mut started = 0;
-        while started < stuck && self.spawn(&mut state) {
-            started += 1;
+        let waiting = state.jobs.iter().nth(free).map(|(_, queued)| *queued)?;
+        let due = (waiting + self.grow_after)
+            .max(state.grown.map_or(now, |at| at + self.grow_after))
+            .max(state.no_threads_until.unwrap_or(now));
+        if now < due {
+            return Some(due);
         }
-        state
-            .jobs
-            .iter()
-            .skip(free + started)
-            .map(|(_, queued)| (*queued + self.grow_after).max(now))
-            .map(|at| state.no_threads_until.map_or(at, |until| at.max(until)))
-            .min()
+        if self.spawn(&mut state) {
+            state.grown = Some(now);
+        }
+        // Looked at again once the new thread could have taken a job.
+        let next = now + self.grow_after;
+        Some(state.no_threads_until.map_or(next, |until| next.max(until)))
     }
 
     fn work(&self) {
