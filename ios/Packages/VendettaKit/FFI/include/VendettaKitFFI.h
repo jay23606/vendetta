@@ -402,6 +402,11 @@ RustBuffer uniffi_vendetta_kit_fn_method_chatengine_remove(void*_Nonnull ptr, Ru
 uint32_t uniffi_vendetta_kit_fn_method_chatengine_row_count(void*_Nonnull ptr, RustBuffer topic, uint32_t from, RustBuffer options, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_CHATENGINE_ROW_MENUS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_CHATENGINE_ROW_MENUS
+RustBuffer uniffi_vendetta_kit_fn_method_chatengine_row_menus(void*_Nonnull ptr, RustBuffer asks, int64_t now_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_CHATENGINE_ROW_PREVIEW
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_CHATENGINE_ROW_PREVIEW
 RustBuffer uniffi_vendetta_kit_fn_method_chatengine_row_preview(void*_Nonnull ptr, RustBuffer topic, RustBuffer state, RustCallStatus *_Nonnull out_status
@@ -1414,6 +1419,11 @@ int64_t uniffi_vendetta_kit_fn_func_carry_wait_ms(RustCallStatus *_Nonnull out_s
 RustBuffer uniffi_vendetta_kit_fn_func_chat_action_title(RustBuffer action, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CHAT_LEAVING
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CHAT_LEAVING
+RustBuffer uniffi_vendetta_kit_fn_func_chat_leaving(RustBuffer managers, RustBuffer under, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CHAT_MENU
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CHAT_MENU
 RustBuffer uniffi_vendetta_kit_fn_func_chat_menu(RustBuffer kind, RustBuffer chat, RustBuffer context, RustBuffer names, RustCallStatus *_Nonnull out_status
@@ -1635,7 +1645,7 @@ RustBuffer uniffi_vendetta_kit_fn_func_launch_search(RustBuffer names, RustBuffe
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LAUNCH_SESSION_VIEW
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LAUNCH_SESSION_VIEW
-RustBuffer uniffi_vendetta_kit_fn_func_launch_session_view(RustBuffer cwd, RustBuffer places, RustBuffer project, int8_t chats, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vendetta_kit_fn_func_launch_session_view(RustBuffer project, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LAUNCH_SHORT_PATH
@@ -2277,6 +2287,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_secret_time_left(int64_t expires_ms, int6
 RustBuffer uniffi_vendetta_kit_fn_func_sharing_accessibility(RustBuffer by, int8_t linked, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SHARING_ALLOWS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SHARING_ALLOWS
+int8_t uniffi_vendetta_kit_fn_func_sharing_allows(RustBuffer shared, RustBuffer action, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SHARING_COMPOSER_NOTE
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SHARING_COMPOSER_NOTE
 RustBuffer uniffi_vendetta_kit_fn_func_sharing_composer_note(RustBuffer by, int8_t linked, RustCallStatus *_Nonnull out_status
@@ -2320,6 +2335,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_slash_typing(RustBuffer text, RustCallSta
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_START_VIEW
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_START_VIEW
 RustBuffer uniffi_vendetta_kit_fn_func_start_view(RustBuffer start, int64_t now_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_START_VIEWS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_START_VIEWS
+RustBuffer uniffi_vendetta_kit_fn_func_start_views(RustBuffer start, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_STOP_CONTROL
@@ -2619,6 +2639,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_upload_limits(RustCallStatus *_Nonnull ou
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UPLOAD_VIDEO_MIME
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UPLOAD_VIDEO_MIME
+RustBuffer uniffi_vendetta_kit_fn_func_upload_video_mime(RustBuffer name, RustBuffer mime, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_VIDEO_FRAME_ATTEMPTS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_VIDEO_FRAME_ATTEMPTS
 RustBuffer uniffi_vendetta_kit_fn_func_video_frame_attempts(double time, double fps, uint32_t tries, RustCallStatus *_Nonnull out_status
@@ -2657,6 +2682,12 @@ double uniffi_vendetta_kit_fn_func_video_frame_play_start(double time, double du
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_VOICE_CALL_ENDING
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_VOICE_CALL_ENDING
 RustBuffer uniffi_vendetta_kit_fn_func_voice_call_ending(RustBuffer reason, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_VOICE_CONSTANTS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_VOICE_CONSTANTS
+RustBuffer uniffi_vendetta_kit_fn_func_voice_constants(RustCallStatus *_Nonnull out_status
+    
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_VOICE_LEFT_LABEL
@@ -2705,9 +2736,24 @@ RustBuffer uniffi_vendetta_kit_fn_func_words_countdown(int64_t at_ms, int64_t no
 RustBuffer uniffi_vendetta_kit_fn_func_words_deletes_in(int64_t deletes_ms, int64_t now_ms, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_FILE_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_FILE_SIZE
+RustBuffer uniffi_vendetta_kit_fn_func_words_file_size(uint64_t bytes, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_LIMIT_RESETS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_LIMIT_RESETS
 RustBuffer uniffi_vendetta_kit_fn_func_words_limit_resets(RustBuffer resets_ms, int64_t now_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_LOGIN_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_LOGIN_NAME
+RustBuffer uniffi_vendetta_kit_fn_func_words_login_name(RustBuffer provider, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_LOGIN_SOURCE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_LOGIN_SOURCE
+RustBuffer uniffi_vendetta_kit_fn_func_words_login_source(RustBuffer source, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_PLAN_NAME
@@ -2720,9 +2766,20 @@ RustBuffer uniffi_vendetta_kit_fn_func_words_plan_name(RustBuffer plan, RustCall
 RustBuffer uniffi_vendetta_kit_fn_func_words_provider_name(RustBuffer harnesses, RustBuffer provider, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_SPAN_SHAPES
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_SPAN_SHAPES
+RustBuffer uniffi_vendetta_kit_fn_func_words_span_shapes(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_STALE_FOR
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_STALE_FOR
 RustBuffer uniffi_vendetta_kit_fn_func_words_stale_for(int64_t stale_ms, int64_t now_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_SUBAGENT_STATUS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_SUBAGENT_STATUS
+RustBuffer uniffi_vendetta_kit_fn_func_words_subagent_status(RustBuffer status, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_TOKENS
@@ -3107,6 +3164,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_carry_wait_ms(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CHAT_ACTION_TITLE
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CHAT_ACTION_TITLE
 uint16_t uniffi_vendetta_kit_checksum_func_chat_action_title(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CHAT_LEAVING
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CHAT_LEAVING
+uint16_t uniffi_vendetta_kit_checksum_func_chat_leaving(void
     
 );
 #endif
@@ -4130,6 +4193,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_sharing_accessibility(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SHARING_ALLOWS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SHARING_ALLOWS
+uint16_t uniffi_vendetta_kit_checksum_func_sharing_allows(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SHARING_COMPOSER_NOTE
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SHARING_COMPOSER_NOTE
 uint16_t uniffi_vendetta_kit_checksum_func_sharing_composer_note(void
@@ -4181,6 +4250,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_slash_typing(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_START_VIEW
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_START_VIEW
 uint16_t uniffi_vendetta_kit_checksum_func_start_view(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_START_VIEWS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_START_VIEWS
+uint16_t uniffi_vendetta_kit_checksum_func_start_views(void
     
 );
 #endif
@@ -4538,6 +4613,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_upload_limits(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UPLOAD_VIDEO_MIME
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UPLOAD_VIDEO_MIME
+uint16_t uniffi_vendetta_kit_checksum_func_upload_video_mime(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_VIDEO_FRAME_ATTEMPTS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_VIDEO_FRAME_ATTEMPTS
 uint16_t uniffi_vendetta_kit_checksum_func_video_frame_attempts(void
@@ -4583,6 +4664,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_video_frame_play_start(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_VOICE_CALL_ENDING
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_VOICE_CALL_ENDING
 uint16_t uniffi_vendetta_kit_checksum_func_voice_call_ending(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_VOICE_CONSTANTS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_VOICE_CONSTANTS
+uint16_t uniffi_vendetta_kit_checksum_func_voice_constants(void
     
 );
 #endif
@@ -4640,9 +4727,27 @@ uint16_t uniffi_vendetta_kit_checksum_func_words_deletes_in(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_FILE_SIZE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_FILE_SIZE
+uint16_t uniffi_vendetta_kit_checksum_func_words_file_size(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_LIMIT_RESETS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_LIMIT_RESETS
 uint16_t uniffi_vendetta_kit_checksum_func_words_limit_resets(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_LOGIN_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_LOGIN_NAME
+uint16_t uniffi_vendetta_kit_checksum_func_words_login_name(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_LOGIN_SOURCE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_LOGIN_SOURCE
+uint16_t uniffi_vendetta_kit_checksum_func_words_login_source(void
     
 );
 #endif
@@ -4658,9 +4763,21 @@ uint16_t uniffi_vendetta_kit_checksum_func_words_provider_name(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_SPAN_SHAPES
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_SPAN_SHAPES
+uint16_t uniffi_vendetta_kit_checksum_func_words_span_shapes(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_STALE_FOR
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_STALE_FOR
 uint16_t uniffi_vendetta_kit_checksum_func_words_stale_for(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_SUBAGENT_STATUS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_SUBAGENT_STATUS
+uint16_t uniffi_vendetta_kit_checksum_func_words_subagent_status(void
     
 );
 #endif
@@ -4841,6 +4958,12 @@ uint16_t uniffi_vendetta_kit_checksum_method_chatengine_remove(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_CHATENGINE_ROW_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_CHATENGINE_ROW_COUNT
 uint16_t uniffi_vendetta_kit_checksum_method_chatengine_row_count(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_CHATENGINE_ROW_MENUS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_CHATENGINE_ROW_MENUS
+uint16_t uniffi_vendetta_kit_checksum_method_chatengine_row_menus(void
     
 );
 #endif
