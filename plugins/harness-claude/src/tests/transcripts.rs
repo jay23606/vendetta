@@ -171,6 +171,88 @@ both! {
 }
 
 both! {
+    fn a_task_notification_after_a_slash_command_is_hidden_input() {
+        let dir = tempdir();
+        let (path, mut file) = claude_file(dir.path());
+        let records = [
+            claude_record(dir.path(), "first", "user", "", json!("start the job")),
+            claude_record(
+                dir.path(),
+                "call",
+                "assistant",
+                "tool_use",
+                json!([{"type": "tool_use", "id": "toolu_job", "name": "Bash",
+                        "input": {"command": "job", "run_in_background": true}}]),
+            ),
+            claude_record(
+                dir.path(),
+                "started",
+                "assistant",
+                "end_turn",
+                json!([{"type": "text", "text": "Started."}]),
+            ),
+            claude_record(
+                dir.path(),
+                "command",
+                "user",
+                "",
+                json!("<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args></command-args>"),
+            ),
+            claude_record(
+                dir.path(),
+                "done",
+                "user",
+                "",
+                json!("<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>toolu_job</tool-use-id>\n<status>completed</status>\n</task-notification>"),
+            ),
+            claude_record(
+                dir.path(),
+                "done-reply",
+                "assistant",
+                "end_turn",
+                json!([{"type": "text", "text": "The job finished."}]),
+            ),
+        ];
+        for record in &records {
+            writeln!(file, "{record}").unwrap();
+        }
+        let entries = history_of(
+            "claude",
+            CLAUDE_SESSION,
+            Some(&path),
+            20,
+            HistoryContent {
+                responses: false,
+                reasoning: false,
+                hidden: true,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        let order: Vec<_> = entries
+            .iter()
+            .map(|entry| match (entry.owner, entry.hidden) {
+                (true, true) => "hidden".to_owned(),
+                (true, false) => format!("prompt {}", entry.text),
+                (false, _) => entry.text.clone(),
+            })
+            .collect();
+        // After the file's own first prompt: the command, then the notification, each a turn
+        // of its own.
+        assert_eq!(
+            order[1..],
+            [
+                "prompt start the job",
+                "Started.",
+                "hidden",
+                "hidden",
+                "The job finished.",
+            ]
+        );
+    }
+}
+
+both! {
     fn history_lists_prompts_and_finals_without_tool_text_or_wrappers() {
         let dir = tempdir();
         let (path, mut file) = claude_file(dir.path());
