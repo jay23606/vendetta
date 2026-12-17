@@ -84,7 +84,7 @@ fn headings_and_labels() {
     assert_eq!(rows::folded_label(1), "1 in-between response");
     assert_eq!(rows::folded_label(3), "3 in-between responses");
     assert_eq!(rows::Ending::Cancelled.name(), "cancelled");
-    assert_eq!(words::file_size(512), "512 B");
-    assert_eq!(words::file_size(1536), "1.5 KB");
-    assert_eq!(words::file_size(3 * 1024 * 1024 + 300_000), "3.3 MB");
+    assert_eq!(words::file_size(512), "512 bytes");
+    assert_eq!(words::file_size(1536), "2 KB");
+    assert_eq!(words::file_size(3_450_000), "3.5 MB");
 }
