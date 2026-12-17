@@ -276,7 +276,9 @@ const ACCENT: Color = crate::dialog::MAUVE;
 const DRAFT: Color = crate::dialog::PEACH;
 const ALARM: Color = crate::dialog::RED;
 
-/// One chat row's line, `key` its open key.
+/// One chat row's line, `key` its open key, and which of its spans is the
+/// one to cut when the row is narrow: the draft, the kit's mark, or what it
+/// is doing.
 pub(crate) fn chat_line(
     model: &Model,
     topic: &Topic,
@@ -284,7 +286,7 @@ pub(crate) fn chat_line(
     key: Option<&str>,
     icons: &IconSet,
     now_ms: i64,
-) -> Line<'static> {
+) -> (Line<'static>, Option<usize>) {
     let unreachable = model.unreachable(topic).is_some();
     let state = shown(model.state_of(topic));
     let glyph = state.map_or(icons.get(Icon::Exited), |s| s.icon(icons));
@@ -330,23 +332,28 @@ pub(crate) fn chat_line(
         busy: model.busy(&topic.id),
         ..chat_row::RowFacts::default()
     });
+    let mut flexible = None;
     if let Some(draft) = draft {
         spans.push(Span::styled("  Draft: ", Style::default().fg(DRAFT)));
+        flexible = Some(spans.len());
         spans.push(Span::styled(
             crate::dialog::one_line(draft).to_string(),
             Style::default().fg(MUTED),
         ));
     } else if let Some(chat_row::Mark::Failed { label }) = &look.mark {
+        flexible = Some(spans.len());
         spans.push(Span::styled(
             format!("  {label}"),
             Style::default().fg(ALARM),
         ));
     } else if let Some(chat_row::Mark::Busy { label }) = &look.mark {
+        flexible = Some(spans.len());
         spans.push(Span::styled(
             format!("  {label}…"),
             Style::default().fg(MUTED),
         ));
     } else if let Some(doing) = doing(topic, unreachable, now_ms) {
+        flexible = Some(spans.len());
         spans.push(Span::styled(
             format!("  {doing}"),
             Style::default().fg(MUTED),
@@ -375,7 +382,7 @@ pub(crate) fn chat_line(
             Style::default().fg(MUTED),
         ));
     }
-    Line::from(spans)
+    (Line::from(spans), flexible)
 }
 
 /// A chat's worker at a glance, as the apps draw its icon: the built-in
@@ -461,6 +468,7 @@ fn clip(text: &str, width: usize) -> String {
 /// A chat's row: its line, then its age at the right edge, and its last words, beneath it in `two` lines, else after it where there is room.
 fn chat_item(
     mut line: Line<'static>,
+    flexible: Option<usize>,
     words: Option<String>,
     age: String,
     depth: u32,
@@ -476,6 +484,19 @@ fn chat_item(
         vec![Span::styled(text, muted)]
     };
     let age_width = if age.is_empty() { 0 } else { age.len() + 1 };
+    // The age always shows: a long mark or draft is cut with "…" first.
+    let over = (line.width() + age_width).saturating_sub(width);
+    if over > 0
+        && let Some(span) = flexible.and_then(|at| line.spans.get_mut(at))
+    {
+        let room = span.width().saturating_sub(over);
+        let lead = span.content.len() - span.content.trim_start().len();
+        span.content = if room > lead + 1 {
+            clip(&span.content, room).into()
+        } else {
+            "".into()
+        };
+    }
     let used = line.width();
     if !two && let Some(words) = &words {
         let room = width.saturating_sub(used + 3 + age_width);
@@ -550,9 +571,10 @@ pub(crate) fn draw(
                 chat_index += 1;
                 match model.topic(topic) {
                     Some(chat) => {
-                        let mut line =
+                        let (mut line, mut flexible) =
                             chat_line(model, chat, *depth, key.as_deref(), icons, now_ms);
                         if picked.contains(topic) {
+                            flexible = flexible.map(|at| at + 1);
                             line.spans.insert(
                                 1,
                                 Span::styled(
@@ -566,7 +588,7 @@ pub(crate) fn draw(
                         }
                         let words = subtitle(model, chat);
                         let age = vendetta_kit::words::ago(model.chat.activity(chat), now_ms);
-                        chat_item(line, words, age, *depth, width, two)
+                        chat_item(line, flexible, words, age, *depth, width, two)
                     }
                     None => ListItem::new(""),
                 }

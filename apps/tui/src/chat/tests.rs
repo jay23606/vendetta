@@ -1555,7 +1555,8 @@ fn rows_say_a_chats_last_words_beneath_it_and_beside_it_when_crowded() {
         .iter()
         .position(|line| line.contains("Review"))
         .unwrap();
-    assert!(tall[at].contains("Draft: check the tests"), "{tall:#?}");
+    // Cut so the row's age still shows.
+    assert!(tall[at].contains("Draft: check the…"), "{tall:#?}");
     assert!(!tall[at + 1].contains("Reviewed"), "{tall:#?}");
 }
 
@@ -2489,10 +2490,7 @@ fn rows_show_the_kits_mark_a_failed_start_and_what_is_on_its_way() {
             .unwrap()
     };
     let failing = row(&mut view, "Failing");
-    assert!(
-        failing.contains("Failing  Failed to start: crash"),
-        "{failing}"
-    );
+    assert!(failing.contains("Failing  Failed to start…"), "{failing}");
     open_row(&mut view, "t3");
     pick(&mut view, "Mute");
     let loose = row(&mut view, "Loose");
@@ -2503,4 +2501,21 @@ fn rows_show_the_kits_mark_a_failed_start_and_what_is_on_its_way() {
     assert!(row(&mut view, "Loose").contains("Loose  Renaming…"));
     view.model.delete("t3");
     assert!(row(&mut view, "Loose").contains("Loose  Deleting…"));
+}
+
+#[test]
+fn a_long_mark_is_cut_so_the_rows_age_shows_in_a_narrow_list() {
+    let mut view = view(&[teams()]);
+    let failing = view.model.topic("t4").unwrap().clone();
+    let age = vendetta_kit::words::ago(view.model.chat.activity(&failing), super::now_ms());
+    for width in [60, 100] {
+        let row = drawn(&mut view, width, 24)
+            .into_iter()
+            .map(|r| r.chars().take(36).collect::<String>())
+            .find(|r| r.contains(" Failing "))
+            .unwrap();
+        assert!(row.contains("Failing  F"), "{row}");
+        assert!(row.contains("…"), "{row}");
+        assert!(row.trim_end().ends_with(&format!(" {age}")), "{row}");
+    }
 }
