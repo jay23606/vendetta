@@ -3,7 +3,7 @@
 // on iOS; this is the copy the views read, brought up to date from the
 // engine's report of what each call changed.
 import * as kit from "./rust";
-import { type AgentState, type ChatRow, type Message, type ProjectGroup, type Resolution, type Topic, arr, bool, num, obj, parseRefusal, str, topicPlace } from "./models";
+import { type AgentState, type ChatRow, type Message, type ProjectGroup, type Resolution, type Topic, arr, obj, parseRefusal, str, topicPlace } from "./models";
 import { groupTitle } from "./sharing";
 import { type TaskList, parseTaskList } from "./tasks";
 import type * as Wire from "./wire";
