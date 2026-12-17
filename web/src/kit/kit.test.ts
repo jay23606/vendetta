@@ -42,7 +42,7 @@ const snapshot: Wire.Snapshot & { type: string } = {
 
 function loaded(): chat.ChatState {
   const [state, effects] = chat.apply(chat.emptyState(), snapshot);
-  expect(effects).toEqual([{ type: "resynced" }]);
+  expect(effects).toEqual([{ type: "connected" }, { type: "resynced" }]);
   return state;
 }
 

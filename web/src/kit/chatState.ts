@@ -330,6 +330,8 @@ export type Effect =
   | { type: "pushRegistered" }
   | { type: "webPushRegistered" }
   | { type: "webPushUnregistered" }
+  /** A connection came online, with a `welcome` or a `snapshot`. */
+  | { type: "connected" }
   | { type: "resynced" }
   /** A `progress` event did not apply to the held copy: ask for the message (`get_message`). */
   | { type: "getMessage"; topic?: string; id: string }
@@ -360,8 +362,9 @@ export function apply(state: ChatState, frame: unknown, text?: string): [ChatSta
       case "paired":
         effects.push({ type: "paired", device: effect.device, token: effect.token });
         break;
+      case "connected":
       case "resynced":
-        effects.push({ type: "resynced" });
+        effects.push({ type: effect.kind });
         break;
       case "sent":
         effects.push({ type: "sent", clientId: effect.clientId, id: effect.id });

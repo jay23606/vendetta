@@ -1299,12 +1299,8 @@ export class AppStore {
       if (!this.carrySwitch.isWaiting()) clearTimeout(this.carryTimer);
     }
     if (this.state.topics !== topicsBefore) this.openPendingPush();
-    // What failed while a worker restarted or the relay moved stays failed until a reconnect (or a new blob ID).
-    if (frame.type === "welcome") this.fetchAgain();
     if (this.history && historyMoved(topicsBefore, this.state.topics)) this.historySoon();
     this.applySuppression();
-    // Each connection names this browser's subscription again, as the iPhone app sends its token.
-    if (frame.type === "welcome" || frame.type === "snapshot") void this.syncPush();
     for (const event of events) {
       if (this.takeUi(event)) continue;
       if (event.type === "page_state") {
@@ -1368,6 +1364,12 @@ export class AppStore {
     this.rememberVoiceLimit();
     for (const effect of effects) {
       switch (effect.type) {
+        case "connected":
+          // What failed while a worker restarted or the relay moved stays failed until a reconnect (or a new blob ID).
+          this.fetchAgain();
+          // Each connection names this browser's subscription again, as the iPhone app sends its token.
+          void this.syncPush();
+          break;
         case "resynced":
           for (const done of this.refreshing.splice(0)) done(true);
           break;

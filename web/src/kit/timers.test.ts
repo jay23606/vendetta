@@ -76,7 +76,7 @@ describe("timers", () => {
     // Due two minutes ago, as after the phone slept: it does not.
     expect(soundFor({ ...fresh, timer: { ...fresh.timer!, endsMs: now - 120_000 } }, now)).toBeUndefined();
     const [, effects] = chat.apply(chat.emptyState(), { type: "snapshot", epoch: "e", seq: 1, device: "d", features, groups: [], topics: [topic], messages: [timer("done", now, { alert: "bell" })], root_read: "0", queues: [] });
-    expect(effects).toEqual([{ type: "resynced" }]);
+    expect(effects).toEqual([{ type: "connected" }, { type: "resynced" }]);
   });
 
   it("answers a cancel with whether it took", () => {
