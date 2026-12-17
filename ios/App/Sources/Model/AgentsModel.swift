@@ -566,10 +566,6 @@ extension AppModel {
         value["notified"].bool == false ? value["notice_error"].string ?? "it did not take the message" : nil
     }
 
-    /// A refusal's words without the leading code the server gives some, as
-    /// in "busy: It is in a turn".
-    static func refusalWords(_ message: String) -> String { agentRefusalWords(message: message) }
-
     /// What a chat whose agent runs an older build of its harness says, such
     /// as "Claude 2.1.330 · update available"; nil while it runs the newest.
     func updateLine(_ topic: Topic?) -> String? {

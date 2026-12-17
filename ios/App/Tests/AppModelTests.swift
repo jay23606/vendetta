@@ -2590,8 +2590,8 @@ final class AppModelTests: XCTestCase {
         _ = await model.restart(topic: "t-docs")
         XCTAssertEqual(model.toast?.isError, true)
         XCTAssertEqual(model.toast?.text, "It is no longer running. Nothing was restarted.")
-        XCTAssertEqual(AppModel.refusalWords("busy: It is in a turn."), "It is in a turn.")
-        XCTAssertEqual(AppModel.refusalWords("Offline. Nothing was sent."), "Offline. Nothing was sent.")
+        XCTAssertEqual(agentRefusalWords(message: "busy: It is in a turn."), "It is in a turn.")
+        XCTAssertEqual(agentRefusalWords(message: "Offline. Nothing was sent."), "Offline. Nothing was sent.")
     }
 
     func testTeamsNestAndChangeThroughTheWorker() async throws {
