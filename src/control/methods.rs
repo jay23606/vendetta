@@ -145,6 +145,9 @@ struct Scan {
     generation: u64,
     /// The [`LAUNCHES`] generation it was taken in.
     launches: u64,
+    /// The names it titled agents with: a rename, the owner's or a project
+    /// file's, makes it stale at once, before the watcher sees the change.
+    names: Arc<std::collections::BTreeMap<String, String>>,
 }
 
 fn collect_pid_info(panes: &[Pane], unplaced: &[Discovered]) -> HashMap<u32, (String, PathBuf)> {
@@ -1414,6 +1417,7 @@ impl Control {
         };
         // Of the generation it starts in: a change while it runs makes it stale.
         let (generation, launches) = (scan_generation(), launch_generation());
+        let names = vendetta_agents::agents::names::current();
         let mut panes = self.terminals.panes()?;
         self.unplaced = Arc::new(self.monitor.refresh(&mut panes));
         self.terminals.observe_master_start(&server, &panes);
@@ -1439,6 +1443,7 @@ impl Control {
             pid_info: Arc::new(pid_info),
             generation,
             launches,
+            names,
         });
         if let Some(shared) = &self.shared {
             shared.offer(&scan);
@@ -3915,7 +3920,9 @@ impl Control {
     /// whatever but a launch changed since.
     fn usable_scan(&self, scan: &Scan, age: std::time::Duration) -> bool {
         let age_of = scan.at.elapsed();
-        (age_of < age && scan.generation == scan_generation())
+        (age_of < age
+            && scan.generation == scan_generation()
+            && Arc::ptr_eq(&scan.names, &vendetta_agents::agents::names::current()))
             || (self.coordinator_link
                 && age_of < age.min(RELAYED_READ)
                 && scan.launches == launch_generation())
@@ -5027,27 +5034,40 @@ impl Control {
     /// The conversation of the agent calling, as the nearest agent among
     /// the caller's ancestors: the agent whose command asks.
     fn launcher(&mut self) -> Option<String> {
-        let caller = self.caller();
-        let listing = self.call("list_agents", json!({})).ok()?;
-        crate::worker::alerts::caller(
-            caller,
-            &ancestors(caller),
-            listing["agents"].as_array()?,
-            discovery::process_start,
-        )
+        self.calling_agent()?["conversation_key"]
+            .as_str()
+            .filter(|key| !key.is_empty())
+            .map(str::to_owned)
     }
 
     /// The calling agent's `list_agents` entry, as [`Self::launcher`] finds it.
+    /// A caller newer than the scan the listing reused, such as an agent that
+    /// calls as it starts, is looked for once more in a fresh scan.
     pub(crate) fn calling_agent(&mut self) -> Option<Value> {
         let caller = self.caller();
+        let chain = ancestors(caller);
+        let find = |listing: &Value| {
+            crate::worker::alerts::caller_entry(
+                caller,
+                &chain,
+                listing["agents"].as_array()?,
+                discovery::process_start,
+            )
+            .cloned()
+        };
         let listing = self.call("list_agents", json!({})).ok()?;
-        crate::worker::alerts::caller_entry(
-            caller,
-            &ancestors(caller),
-            listing["agents"].as_array()?,
-            discovery::process_start,
-        )
-        .cloned()
+        if let Some(entry) = find(&listing) {
+            return Some(entry);
+        }
+        let scanned = self.scanned_processes()?;
+        let parent =
+            |table: &HashMap<u32, (u32, String)>| table.get(&caller).map(|(parent, _)| *parent);
+        if parent(&scanned) == parent(&chain) {
+            return None;
+        }
+        self.forget_scan();
+        let listing = self.call("list_agents", json!({})).ok()?;
+        find(&listing)
     }
 
     /// The real project session and the Master's folder, never title inference.

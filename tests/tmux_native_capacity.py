@@ -5,12 +5,17 @@ Run: python3 tests/tmux_native_capacity.py --binary target/itest/vendetta
 This checks native tmux geometry, not OMP scrolling (see tmux_native.py).
 """
 import argparse
+import fcntl
 import json
 import os
 from pathlib import Path
+import pty
+import struct
 import subprocess
 import sys
 import tempfile
+import termios
+import threading
 import time
 
 import tmux_control
@@ -70,11 +75,43 @@ def main():
             assert tmux('display-message', '-p', '-t', receipt['pane'], '#{window_index}') == '0'
             return receipt
 
+        clients = []
+
+        def attach(session):
+            """An 80x24 client on `session`: a detached project's Agents tab grows before it splits,
+            one a client shows keeps its size."""
+            master, slave = pty.openpty()
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
+
+            def controlling_terminal():
+                os.setsid()
+                fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+            clients.append(subprocess.Popen(prefix + ['attach-session', '-t', '=' + session], env=env,
+                                            stdin=slave, stdout=slave, stderr=slave,
+                                            preexec_fn=controlling_terminal))
+            os.close(slave)
+
+            def drain():
+                try:
+                    while os.read(master, 65536):
+                        pass
+                except OSError:
+                    pass
+                os.close(master)
+            threading.Thread(target=drain, daemon=True).start()
+            deadline = time.monotonic() + 10
+            while tmux('display-message', '-p', '-t', '=' + session, '#{session_attached}') == '0':
+                assert time.monotonic() < deadline, f'no client attached to {session}'
+                time.sleep(.03)
+
         try:
             ordinary = tmux('-f', '/dev/null', 'new-session', '-d', '-s', 'capacity', '-n', 'editor',
                             '-x', '80', '-y', '24', '-P', '-F', '#{pane_id}', '/bin/sleep', '600')
             original = tmux('display-message', '-p', '-t', ordinary, '#{window_id}:#{pane_pid}')
             tmux('new-session', '-d', '-s', 'no-room', '/bin/sleep', '600')
+            attach('capacity')
+            attach('no-room')
             literal = "OWNED_SECRET_CANARY quoted ' value\nsecond line #{pane_id} $(false)"
             tmux('set-environment', '-g', 'OWNED_CAPACITY_LITERAL', 'global-default')
             tmux('set-environment', '-g', 'OWNED_CAPACITY_UNSET', 'global-present')
@@ -96,7 +133,8 @@ def main():
                 assert receipt['window'] == first['window']
                 assert tmux('display-message', '-p', '-t', first['window'], '#{pane_id}:#{window_zoomed_flag}') == first['pane'] + ':1', \
                     'Background capacity launch changed selection or exposed split panes'
-                assert tmux('display-message', '-p', '-t', first['window'], '#{window_width}x#{window_height}') == '80x24'
+                size = tmux('display-message', '-p', '-t', first['window'], '#{window_width}x#{window_height}')
+                assert size == '80x24', (count, size)
             assert len(tmux('list-panes', '-t', first['window'], '-F', '#{pane_id}').splitlines()) == 32
             assert tmux('display-message', '-p', '-t', ordinary, '#{window_id}:#{pane_pid}') == original
             for record in records():
@@ -142,6 +180,8 @@ def main():
             if rpc is not None:
                 rpc.close()
             tmux_control.cleanup_servers(socket, env)
+            for client in clients:
+                client.wait(timeout=10)
 
 
 if __name__ == '__main__':

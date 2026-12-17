@@ -93,9 +93,10 @@ def main():
         worker_config.write_text(owned_worker.tmux_table(socket) + '[harnesses]\ndefault = "omp"\n'
                                  '[plugins.dashboard]\n')
 
+        # In the temporary folder: a session started from this repository would list its own vendetta.toml.
         def tmux(*args):
             return subprocess.check_output(['tmux', '-S', socket, *args], env=env, text=True,
-                                           timeout=5).rstrip('\n')
+                                           timeout=5, cwd=temp).rstrip('\n')
 
         def drain():
             while select.select([master], [], [], 0)[0]:

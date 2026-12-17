@@ -166,6 +166,7 @@ fn scan_at(at: std::time::Instant, server: &str) -> Arc<Scan> {
         pid_info: Arc::new(HashMap::new()),
         generation: scan_generation(),
         launches: launch_generation(),
+        names: vendetta_agents::agents::names::current(),
     })
 }
 
@@ -214,6 +215,12 @@ fn reads_reuse_the_workers_newest_scan_while_it_is_recent() {
         .offer(&scan_at(std::time::Instant::now(), "before"));
     assert_eq!(fresh.recent_scan(recent_read()).unwrap().server, "before");
     invalidate_scans();
+    assert!(fresh.recent_scan(recent_read()).is_none());
+    // So does a name, which a scan titles agents with, before the watcher sees it.
+    let shared = fresh.shared.clone().unwrap();
+    shared.offer(&scan_at(std::time::Instant::now(), "unnamed"));
+    assert_eq!(fresh.recent_scan(recent_read()).unwrap().server, "unnamed");
+    vendetta_agents::agents::names::set("vendetta:conversation:v1/5:codex/1:x", "Renamed").unwrap();
     assert!(fresh.recent_scan(recent_read()).is_none());
 }
 
