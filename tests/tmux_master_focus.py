@@ -249,6 +249,9 @@ with tempfile.TemporaryDirectory(prefix="vt-mf-") as temporary:
         tmux("new-session", "-d", "-s", "worker", "-n", "shell", "-c", str(own("worker")), "sleep 300")
         worker = tmux("new-window", "-d", "-t", "=worker:", "-n", "Worker agent",
                       "-P", "-F", "#{pane_id}", f"python3 {shlex.quote(str(agent))}")
+        # M-D names only agents the worker has found.
+        plain_terminal_control.wait_for(lambda: any(agent["pane"] == worker for agent in rpc.call("list_agents")["agents"]),
+                                        "the worker's agent was not listed")
         tmux("switch-client", "-c", first_client, "-t", worker)
         tmux("switch-client", "-c", first_client, "-t", target)
         tmux("switch-client", "-c", first_client, "-t", "=alpha")
