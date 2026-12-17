@@ -153,7 +153,7 @@ struct DashboardCardView: View {
             let menu = model.feed(chat.id).menu
             Divider()
             ChatMenuSections(
-                topic: chat, sections: menu.sections(under: nil), stopShown: menu.stop, under: nil, row: false,
+                topic: chat, sections: menu.sections(under: nil), stopShown: menu.stop, under: nil, row: true,
                 perform: { request = ChatActionRequest(action: $0) })
         }
         if !agent.project.isEmpty {
