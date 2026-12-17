@@ -9,10 +9,12 @@ describe("references", () => {
     expect(parseReference(`vendetta://conversation/${hash}`)).toEqual({ hash });
     expect(parseReference(`vendetta://conversation/${hash}/reply/${anchor}`)).toEqual({ hash, anchor });
     expect(parseReference(` VENDETTA://Conversation/${hash.toUpperCase()}/reply/${anchor} `)).toEqual({ hash, anchor });
+    // A trailing slash and a query are read past.
+    expect(parseReference(`vendetta://conversation/${hash}/`)).toEqual({ hash });
+    expect(parseReference(`vendetta://conversation/${hash}/reply/${anchor}/?from=share`)).toEqual({ hash, anchor });
     for (const bad of [
       `vendetta://conversation/${hash.slice(1)}`,
       `vendetta://conversation/${hash}0`,
-      `vendetta://conversation/${hash}/`,
       `vendetta://conversation/${hash}/reply/${anchor.slice(1)}`,
       `vendetta://conversation/${hash}/answer/${anchor}`,
       `https://example.com/?conversation=${hash}`,

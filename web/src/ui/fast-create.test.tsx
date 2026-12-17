@@ -166,10 +166,11 @@ test("Delete removes a starting chat at once, and its first message never goes",
   await create(user);
   await phase("waiting");
   const topic = location.hash.split("/").pop()!;
-  // No Stop or Interrupt while it starts; Delete ends it.
+  // Interrupt stays first, unavailable while it starts, and Stop stays; Delete ends it.
   await user.click(within(chatEl().querySelector<HTMLElement>(".chat__head")!).getByRole("button", { name: "More" }));
   const remove = await screen.findByRole("menuitem", { name: "Delete agent and chat…" });
-  expect(screen.queryByRole("menuitem", { name: /^(Stop agent|Interrupt)$/ })).toBeNull();
+  expect(screen.getByRole("menuitem", { name: "Interrupt" })).toBeDisabled();
+  expect(screen.getByRole("menuitem", { name: "Stop agent" })).toBeInTheDocument();
   await user.click(remove);
   await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /^Delete/ }));
   await poll(async () => (JSON.parse(await mock("/deletes")) as { topic?: string }[]).map((d) => d.topic), (d) => expect(d).toContain(topic));
