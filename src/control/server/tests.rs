@@ -1939,9 +1939,11 @@ fn an_owner_call_from_a_pane_no_one_shows_is_refused_once_its_terminal_starts() 
         libc::openpty(
             &mut main,
             &mut side,
+            // Mutable pointers: Linux takes const ones for the terminal's
+            // settings and size, macOS mutable ones.
             std::ptr::null_mut(),
-            std::ptr::null(),
-            std::ptr::null(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
         )
     };
     assert_eq!(opened, 0, "{}", std::io::Error::last_os_error());
@@ -1959,7 +1961,7 @@ fn an_owner_call_from_a_pane_no_one_shows_is_refused_once_its_terminal_starts() 
     unsafe {
         use std::os::unix::process::CommandExt;
         command.pre_exec(move || {
-            if libc::setsid() < 0 || libc::ioctl(side_fd, libc::TIOCSCTTY, 0) < 0 {
+            if libc::setsid() < 0 || libc::ioctl(side_fd, libc::TIOCSCTTY as _, 0) < 0 {
                 return Err(std::io::Error::last_os_error());
             }
             Ok(())
