@@ -100,8 +100,10 @@ final class VoiceCall: VoiceCallView {
     }
 
     /// When the transport closes, the server's reason may follow this late; shorter in tests.
-    @ObservationIgnored var closeGrace: TimeInterval = 1
-    static let tickInterval: TimeInterval = 0.1
+    @ObservationIgnored var closeGrace: TimeInterval = VoiceCall.constants.closeGrace
+    static var tickInterval: TimeInterval { constants.tick }
+    /// Voice's times, as the kit has them: asked once.
+    static let constants = voiceConstants()
 
     private(set) var phase: Phase = .starting
     private(set) var session: String?

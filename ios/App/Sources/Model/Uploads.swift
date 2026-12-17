@@ -164,11 +164,11 @@ enum VideoPreparation {
 
     static let tooLong = "This video is too long to send: even made smaller, it would be over 256 MB."
 
+    /// A video's type as the server takes it, by the kit (`upload::video_mime`): from its
+    /// type's MIME type, else its usual extension; nil for one that goes as a file.
     static func mime(_ type: UTType?) -> String? {
         guard let type else { return nil }
-        if type.conforms(to: .quickTimeMovie) { return "video/quicktime" }
-        if type.conforms(to: .mpeg4Movie) || type == UTType("com.apple.m4v-video") { return "video/mp4" }
-        return nil
+        return uploadVideoMime(name: type.preferredFilenameExtension.map { "video.\($0)" } ?? "", mime: type.preferredMIMEType ?? "")
     }
 
     static func plan(_ facts: Facts) -> Plan {

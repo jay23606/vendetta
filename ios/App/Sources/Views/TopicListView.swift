@@ -1575,7 +1575,7 @@ struct ChatActions: ViewModifier {
         case .picture: modals?.sheet = .picture(topic.id)
         case .removeFromManager:
             // Beneath one of its managers, that one's team; elsewhere, its only one's or every team.
-            let from = under.flatMap { topic.managers.contains($0) ? $0 : nil } ?? (topic.managers.count == 1 ? topic.managers[0] : nil)
+            let from = chatLeaving(managers: topic.managers, under: under)
             Task { await model.release([topic.id], from: from) }
         case .managers: modals?.sheet = .managers(topic.id)
         case .teamChoices: modals?.sheet = .team(topic.id)

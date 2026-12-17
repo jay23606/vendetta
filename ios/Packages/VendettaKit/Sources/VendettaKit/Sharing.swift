@@ -20,9 +20,26 @@ public struct ChatAccess: Equatable, Sendable {
 
     /// Prompts, images, page sends, answers, interrupts, slash commands, `/photo`,
     /// and resuming the conversation: anyone's while the sharer answers.
-    public var drives: Bool { reachable }
+    public var drives: Bool { allows("send") }
     /// Stop, delete, rename, keep, a picture, teams, and approvals: the sharer's.
-    public var manages: Bool { own }
+    public var manages: Bool { allows("stop") }
+
+    /// Whether this person may do `action` here, as the kit decides it
+    /// (`sharing::allows`): asked once for each share state and action, as
+    /// rows read it as they draw.
+    public func allows(_ action: String) -> Bool {
+        let linked = shared.map { $0.state == .linked }
+        let key = "\(linked.map { $0 ? "linked" : "down" } ?? "own") \(action)"
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        if let known = Self.known[key] { return known }
+        let allowed = sharingAllows(shared: linked, action: action)
+        Self.known[key] = allowed
+        return allowed
+    }
+
+    nonisolated(unsafe) private static var known: [String: Bool] = [:]
+    private static let lock = NSLock()
 
     /// Why there is no composer, in place of it; nil when there is one.
     public var composerNote: String? {
