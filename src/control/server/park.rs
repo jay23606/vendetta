@@ -137,7 +137,7 @@ impl Pool {
         let mut state = self.state.lock().unwrap();
         let now = Instant::now();
         let free = state.idle + state.finishing;
-        let waiting = state.jobs.iter().nth(free).map(|(_, queued)| *queued)?;
+        let waiting = state.jobs.get(free).map(|(_, queued)| *queued)?;
         let due = (waiting + self.grow_after)
             .max(state.grown.map_or(now, |at| at + self.grow_after))
             .max(state.no_threads_until.unwrap_or(now));
