@@ -675,7 +675,7 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     public private(set) var secretWords = SecretWordsKept(nil)
 
     /// Asks the kit for its card's words again, as the harnesses they name change.
-    mutating func rewordSecret() {
+    public mutating func rewordSecret() {
         if secret != nil { secretWords = SecretWordsKept(secret) }
     }
     /// Web links in the text.

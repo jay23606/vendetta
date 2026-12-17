@@ -563,6 +563,8 @@ struct ChatView: View {
             hasher.combine(secret.save != nil)
             hasher.combine(secret.ask != nil)
             hasher.combine(secret.confirm != nil)
+            // Its words as stored: asked again as the harnesses change, they may wrap anew.
+            hasher.combine(message.secretWords.words)
         } else {
             hasher.combine(0)
         }

@@ -707,6 +707,29 @@ final class ChatScrollTests: XCTestCase {
         }
     }
 
+    /// A secret card asked again for its words, as the harnesses they name changed,
+    /// changes its row's revision, so its height is measured again.
+    func testARewordedSecretCardChangesItsRowsRevision() throws {
+        let known = KnownHarnesses.current
+        defer { KnownHarnesses.current = known }
+        KnownHarnesses.current = []
+        let card = try JSONDecoder().decode(WireSecretCard.self, from: Data("""
+            {"request": "r", "access": "read", "expires_ms": 1, "requester": {"name": "Release", "provider": "omp"},
+             "choices": [], "deny": "d", "items": [{"reference": "pass://Agents/PAT/password", "provider": "Proton Pass",
+             "vault": "Agents", "title": "PAT", "kind": "login", "field": "password"}]}
+            """.utf8))
+        var message = Message(id: "1", topic: "t", from: .agent, ts: 1, text: "")
+        message.secret = card
+        let look = ChatView.RowLook(row: .message(message))
+        let base = ChatView.revision(.message(message), look)
+        XCTAssertEqual(ChatView.revision(.message(message), look), base)
+        KnownHarnesses.current = try JSONDecoder().decode([WireHarness].self, from: Data("""
+            [{"id": "omp", "name": "OMP Agent with a much longer name", "capabilities": [], "efforts": [], "launchable": true, "running": true}]
+            """.utf8))
+        message.rewordSecret()
+        XCTAssertNotEqual(ChatView.revision(.message(message), look), base)
+    }
+
     /// Scrolled up, rows above are measured ahead off screen: what shows stays where it is
     /// meanwhile, and the rows within the look-ahead window show without being measured in cells.
     func testRowsAboveAreMeasuredAheadAndShowWithoutMeasuring() {
