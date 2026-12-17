@@ -232,6 +232,14 @@ pub fn schedule_target_providers(harnesses: &str, target: &str) -> Vec<String> {
     crate::schedules::target_providers(&crate::harnesses::read(harnesses), target)
 }
 
+/// Whom each run of a target (`new`, `reuse`, `session`) prompts, in words;
+/// iOS's is `ffi::schedule_target_label`.
+#[cfg(feature = "wasm")]
+#[wasm_bindgen(js_name = scheduleTargetLabel)]
+pub fn schedule_target_label(target: &str) -> String {
+    crate::schedules::target_label(target).to_owned()
+}
+
 /// `schedules` `list` read: whether the scheduler runs, and its schedules
 /// (`schedules::Schedule`s) as JSON, by title.
 #[cfg_attr(feature = "wasm", wasm_bindgen(js_name = schedulesRead))]
