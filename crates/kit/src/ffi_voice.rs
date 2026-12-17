@@ -4,9 +4,8 @@
 //! them from the main actor.
 use crate::chat::Chat;
 use crate::ffi_chat::ChatEngine;
-use crate::models::{AgentState, Message};
 use crate::voice::call::{VoiceCallAction, VoiceCallScreen, VoiceNudgeTick};
-use crate::voice::mode::{VoiceChat, VoiceModeAction, VoiceModeOptions, VoiceModeView};
+use crate::voice::mode::{VoiceModeAction, VoiceModeOptions, VoiceModeView};
 use crate::voice::read::{ReadPosition, ReadStep};
 use crate::voice::{call, level, mode, notes, read};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -15,59 +14,20 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// What a conversation reads of a reply, narrowed from the chat's spoken text.
-#[uniffi::export(with_foreign)]
-pub trait VoiceNarrowing: Send + Sync {
-    fn narrow(&self, topic: Option<String>, id: String, spoken: String) -> String;
-}
-
-struct Reader<'a> {
-    chat: &'a Chat,
-    narrow: Option<&'a Arc<dyn VoiceNarrowing>>,
-}
-
-impl VoiceChat for Reader<'_> {
-    fn messages(&self, topic: Option<&str>) -> &[Message] {
-        VoiceChat::messages(self.chat, topic)
-    }
-
-    fn agent(&self, topic: &str) -> Option<AgentState> {
-        VoiceChat::agent(self.chat, topic)
-    }
-
-    fn spoken(&self, message: &Message) -> String {
-        VoiceChat::spoken(self.chat, message)
-    }
-
-    fn narrow(&self, message: &Message, spoken: String) -> String {
-        match self.narrow {
-            Some(hook) => hook.narrow(message.topic.clone(), message.id.clone(), spoken),
-            None => spoken,
-        }
-    }
-}
-
 /// Voice mode's decisions; each call answers with the actions to do, in order.
 #[derive(uniffi::Object)]
 pub struct VoiceModeEngine {
     mode: Mutex<mode::VoiceMode>,
-    narrow: Option<Arc<dyn VoiceNarrowing>>,
 }
 
 impl VoiceModeEngine {
     fn read(
         &self,
         chat: &ChatEngine,
-        call: impl FnOnce(&mut mode::VoiceMode, &Reader) -> Vec<VoiceModeAction>,
+        call: impl FnOnce(&mut mode::VoiceMode, &Chat) -> Vec<VoiceModeAction>,
     ) -> Vec<VoiceModeAction> {
         let mut mode = lock(&self.mode);
-        chat.with(|chat| {
-            let reader = Reader {
-                chat,
-                narrow: self.narrow.as_ref(),
-            };
-            call(&mut mode, &reader)
-        })
+        chat.with(|chat| call(&mut mode, chat))
     }
 
     fn own(
@@ -81,14 +41,9 @@ impl VoiceModeEngine {
 #[uniffi::export]
 impl VoiceModeEngine {
     #[uniffi::constructor]
-    pub fn new(
-        topic: Option<String>,
-        options: VoiceModeOptions,
-        narrow: Option<Arc<dyn VoiceNarrowing>>,
-    ) -> Arc<Self> {
+    pub fn new(topic: Option<String>, options: VoiceModeOptions) -> Arc<Self> {
         Arc::new(VoiceModeEngine {
             mode: Mutex::new(mode::VoiceMode::new(topic, options)),
-            narrow,
         })
     }
 

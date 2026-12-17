@@ -2,7 +2,6 @@
 //! timeline, voice calls and their nudges, the level detector, and voice
 //! notes. Structured values go out as JSON text; times are seconds.
 use crate::chat::Chat;
-use crate::models::{AgentState, Message};
 use crate::voice::{call, level, mode, notes, read};
 use crate::wasm_chat::WebChatEngine;
 use wasm_bindgen::prelude::*;
@@ -11,70 +10,29 @@ fn json<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_default()
 }
 
-#[wasm_bindgen]
-extern "C" {
-    /// What a conversation reads of a reply: `narrow(topic, id, spoken)`.
-    pub type VoiceNarrow;
-    #[wasm_bindgen(method)]
-    fn narrow(this: &VoiceNarrow, topic: Option<String>, id: &str, spoken: &str) -> String;
-}
-
-/// The chat as voice mode reads it, narrowed as the conversation asks.
-struct Reader<'a> {
-    chat: &'a Chat,
-    narrow: Option<&'a VoiceNarrow>,
-}
-
-impl mode::VoiceChat for Reader<'_> {
-    fn messages(&self, topic: Option<&str>) -> &[Message] {
-        mode::VoiceChat::messages(self.chat, topic)
-    }
-
-    fn agent(&self, topic: &str) -> Option<AgentState> {
-        mode::VoiceChat::agent(self.chat, topic)
-    }
-
-    fn spoken(&self, message: &Message) -> String {
-        mode::VoiceChat::spoken(self.chat, message)
-    }
-
-    fn narrow(&self, message: &Message, spoken: String) -> String {
-        match self.narrow {
-            Some(hook) => hook.narrow(message.topic.clone(), &message.id, &spoken),
-            None => spoken,
-        }
-    }
-}
-
 /// Voice mode's decisions; each call answers with the actions to do, in order, as JSON.
 #[wasm_bindgen(js_name = VoiceModeEngine)]
 pub struct WebVoiceMode {
     mode: mode::VoiceMode,
-    narrow: Option<VoiceNarrow>,
 }
 
 #[wasm_bindgen(js_class = VoiceModeEngine)]
 impl WebVoiceMode {
     /// `options`: `VoiceModeOptions` as JSON.
     #[wasm_bindgen(constructor)]
-    pub fn new(topic: Option<String>, options: &str, narrow: Option<VoiceNarrow>) -> WebVoiceMode {
+    pub fn new(topic: Option<String>, options: &str) -> WebVoiceMode {
         let options = serde_json::from_str(options).unwrap_or_default();
         WebVoiceMode {
             mode: mode::VoiceMode::new(topic, options),
-            narrow,
         }
     }
 
     fn with(
         &mut self,
         chat: &WebChatEngine,
-        call: impl FnOnce(&mut mode::VoiceMode, &Reader) -> Vec<mode::VoiceModeAction>,
+        call: impl FnOnce(&mut mode::VoiceMode, &Chat) -> Vec<mode::VoiceModeAction>,
     ) -> String {
-        let reader = Reader {
-            chat: &chat.chat,
-            narrow: self.narrow.as_ref(),
-        };
-        json(&call(&mut self.mode, &reader))
+        json(&call(&mut self.mode, &chat.chat))
     }
 
     pub fn view(&self) -> String {

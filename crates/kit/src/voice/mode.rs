@@ -24,10 +24,6 @@ pub trait VoiceChat {
     fn agent(&self, topic: &str) -> Option<AgentState>;
     /// What the chat reads aloud of a message.
     fn spoken(&self, message: &Message) -> String;
-    /// What of a reply is read, narrowed from `spoken`: the conversation's own choice.
-    fn narrow(&self, _message: &Message, spoken: String) -> String {
-        spoken
-    }
 }
 
 impl VoiceChat for Chat {
@@ -156,7 +152,7 @@ pub struct VoiceModeOptions {
     pub barge_in: bool,
     /// A tone comes before a reply the owner did not prompt and an agent that needs them.
     pub earcon: bool,
-    /// The conversation narrows what of a reply is read (`VoiceChat::narrow`).
+    /// Command mode: a reply is read without the agent lines that show as its rows.
     pub narrows: bool,
     /// Vendetta transcribes a short note where the device hears no words.
     pub transcribe: bool,
@@ -1123,7 +1119,8 @@ impl VoiceMode {
                     };
                     let spoken = chat.spoken(message);
                     let (text, server) = if self.options.narrows {
-                        let text = chat.narrow(message, spoken);
+                        let markdown = crate::command::markdown_of(message);
+                        let text = crate::command::without_agent_lines(&markdown, &spoken, None);
                         (text.clone(), text)
                     } else {
                         (spoken, narration_text(message))

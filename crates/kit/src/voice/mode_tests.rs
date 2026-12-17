@@ -500,3 +500,26 @@ fn a_stale_start_leaves_a_newer_pending_one_to_settle_the_microphone() {
     assert!(voice.mic_started(first, true, true).is_empty());
     assert!(voice.mic_started(second, true, true).is_empty());
 }
+
+#[test]
+fn command_mode_reads_a_reply_without_the_agent_lines_that_show_as_rows() {
+    let mut line = Line::new(VoiceModeOptions {
+        continuous: true,
+        narrows: true,
+        ..Default::default()
+    });
+    let a = "a".repeat(32);
+    line.reply(&format!(
+        "Two agents are working; Deploy waits on you.\n\n[Deploy](vendetta://conversation/{a})"
+    ));
+    let spoken = line.spoken_text.clone().unwrap_or_default();
+    assert!(spoken.contains("Deploy waits on you."), "{spoken}");
+    assert!(
+        !spoken.contains("Deploy. "),
+        "the row's line is not read: {spoken}"
+    );
+    assert!(
+        !spoken.ends_with("Deploy."),
+        "the row's line is not read: {spoken}"
+    );
+}
