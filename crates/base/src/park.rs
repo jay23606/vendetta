@@ -22,6 +22,16 @@ pub trait Connection: Send + 'static {
     fn serve(&mut self) -> bool;
     /// It waited `idle` with no request: it lets go of what it kept.
     fn idle(&mut self);
+    /// Whether [`Self::quick`] is asked before a ready connection is handed
+    /// to a pool thread.
+    const QUICK: bool = false;
+    /// On the poller's thread, when its descriptor is ready: does what
+    /// takes no time and waits on nothing, such as sending what is queued,
+    /// and says whether it is still open; none hands it to a pool thread.
+    /// Asked only when [`Self::QUICK`].
+    fn quick(&mut self) -> Option<bool> {
+        None
+    }
     /// When it is served again though nothing came: a connection with work
     /// of its own on a clock (pings, what changed since it last looked).
     fn due(&self) -> Option<Instant> {
@@ -418,12 +428,17 @@ impl<C: Connection> Park<C> {
             if parked.closed {
                 break;
             }
+            let mut ready = Vec::new();
             for event in events.iter() {
                 let key = event.key as u64;
                 // Gone: out being let go of; it is armed again once back.
                 if let Some(slot) = parked.waiting.remove(&key) {
                     parked.out.insert(key);
-                    self.dispatch(key, slot, true);
+                    if C::QUICK {
+                        ready.push((key, slot));
+                    } else {
+                        self.dispatch(key, slot, true);
+                    }
                 }
             }
             let now = Instant::now();
@@ -466,6 +481,14 @@ impl<C: Connection> Park<C> {
                 if let Some(slot) = parked.waiting.remove(&key) {
                     parked.out.insert(key);
                     self.dispatch(key, slot, false);
+                }
+            }
+            drop(parked);
+            // What takes no time is done here, saving a hand-off.
+            for (key, mut slot) in ready {
+                match slot.connection.quick() {
+                    Some(open) => self.back(key, slot, open),
+                    None => self.dispatch(key, slot, true),
                 }
             }
         }

@@ -552,12 +552,8 @@ impl StandIn {
                 false,
             )
         };
-        let calls = vendetta_base::link::Calls::start(
-            "stand-in calls",
-            pool("stand-in read"),
-            pool("stand-in call"),
-        )
-        .unwrap();
+        let calls =
+            vendetta_base::link::Calls::start("stand-in calls", pool("stand-in call")).unwrap();
         let accept = Box::new({
             let calls = calls.clone();
             move || {

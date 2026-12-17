@@ -5,7 +5,7 @@
 //! is removed. Everything a connection says is untrusted until its token checks.
 //! No connection holds a thread while it waits: clients, links, and the
 //! channels workers open are parked in pollers and served from two pools,
-//! one for links and the channels' reads, one, capped, for calls.
+//! one for links, one, capped, for clients and the channels' calls.
 
 use super::{
     Line, Own,
@@ -182,7 +182,7 @@ pub fn serve() -> Result<()> {
         )
     };
     let (links_pool, calls_pool) = (pool("coord-link", usize::MAX), pool("coord-call", CALLS));
-    let calls = Calls::start("coord-poll-fleet", links_pool.clone(), calls_pool.clone())?;
+    let calls = Calls::start("coord-poll-fleet", calls_pool.clone())?;
     let coordinator = Arc::new(Coordinator {
         registry: Registry::open(
             state.join("workers.json"),

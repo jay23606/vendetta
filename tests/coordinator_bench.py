@@ -159,11 +159,21 @@ def main():
         pid = coordinator.pid
         control = controls[0]
         cpu = cpu_seconds(pid)
+        phase = cpu
         for method in ('list_agents', 'list_history', 'list_projects', 'alerts', 'live'):
             control.call(method)
             print(line(method, timed(lambda: control.call(method), args.calls)))
+        print(f'coordinator CPU under the worker reads {cpu_seconds(pid) - phase:.2f} s')
+        phase, threads_before = cpu_seconds(pid), per_thread(pid)
         hub.call('list_workers')
         print(line('list_workers', timed(lambda: hub.call('list_workers'), args.calls)))
+        print(f'coordinator CPU under list_workers {cpu_seconds(pid) - phase:.2f} s')
+        threads_after = per_thread(pid)
+        print('  by thread: ' + ', '.join(
+            f'{name} {(threads_after[name][0] - threads_before[name][0]) / 1e6:.1f} ms '
+            f'{threads_after[name][1] - threads_before[name][1]} wakes'
+            for name in sorted(threads_after, key=lambda name: threads_before[name][0] - threads_after[name][0])
+            if threads_after[name][1] > threads_before[name][1]))
         burst_clients = [Hub(coordinator_env, 'coordinator-bench-burst') for _ in range(args.burst)]
 
         def burst():

@@ -847,35 +847,7 @@ impl Driver {
             return Ok(Pass::Ended);
         }
         ensure!(!link.closed(), "The link was closed");
-        // Queue more only while the socket takes what is queued: a
-        // peer slow to read holds its lines here, where the queue's
-        // bound applies, never blocking this loop's reads.
-        if self.stalled.is_none() {
-            while let Some(line) = lines.try_recv() {
-                match socket.write(Message::text(String::from_utf8(line)?)) {
-                    Ok(()) => {}
-                    Err(tungstenite::Error::Io(error)) if waits(&error) => {
-                        // Kept in the socket's buffer, sent by a later flush.
-                        self.stalled.get_or_insert_with(Instant::now);
-                        break;
-                    }
-                    Err(error) => return Err(error.into()),
-                }
-            }
-        }
-        match socket.flush() {
-            Ok(()) => self.stalled = None,
-            Err(tungstenite::Error::Io(error)) if waits(&error) => {
-                self.stalled.get_or_insert_with(Instant::now);
-            }
-            Err(error) => return Err(error.into()),
-        }
-        ensure!(
-            self.stalled
-                .is_none_or(|since| since.elapsed() < vendetta_link::WRITE_DEADLINE),
-            "The other side read nothing for {} s",
-            vendetta_link::WRITE_DEADLINE.as_secs()
-        );
+        self.write(socket, lines)?;
         let mut busy = false;
         if readable {
             match socket.read() {
@@ -921,6 +893,60 @@ impl Driver {
             }
         })
     }
+
+    /// Lines queued for the peer, without reading: what a pass does first,
+    /// and all a turn does that only has lines to send. Whether the socket
+    /// waits for its peer to read ([`Pass::Wait`]'s `write`); none when the
+    /// link is ending, for [`Self::pass`] to end it.
+    pub fn send<S: Read + Write>(
+        &mut self,
+        socket: &mut WebSocket<S>,
+        link: &Arc<Link>,
+        lines: &Lines,
+    ) -> Result<Option<bool>> {
+        if link.closed() {
+            return Ok(None);
+        }
+        while (&link.wake.0)
+            .read(&mut [0; 256])
+            .is_ok_and(|read| read > 0)
+        {}
+        self.write(socket, lines)?;
+        Ok(Some(self.stalled.is_some()))
+    }
+
+    fn write<S: Read + Write>(&mut self, socket: &mut WebSocket<S>, lines: &Lines) -> Result<()> {
+        // Queue more only while the socket takes what is queued: a
+        // peer slow to read holds its lines here, where the queue's
+        // bound applies, never blocking this loop's reads.
+        if self.stalled.is_none() {
+            while let Some(line) = lines.try_recv() {
+                match socket.write(Message::text(String::from_utf8(line)?)) {
+                    Ok(()) => {}
+                    Err(tungstenite::Error::Io(error)) if waits(&error) => {
+                        // Kept in the socket's buffer, sent by a later flush.
+                        self.stalled.get_or_insert_with(Instant::now);
+                        break;
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+        match socket.flush() {
+            Ok(()) => self.stalled = None,
+            Err(tungstenite::Error::Io(error)) if waits(&error) => {
+                self.stalled.get_or_insert_with(Instant::now);
+            }
+            Err(error) => return Err(error.into()),
+        }
+        ensure!(
+            self.stalled
+                .is_none_or(|since| since.elapsed() < vendetta_link::WRITE_DEADLINE),
+            "The other side read nothing for {} s",
+            vendetta_link::WRITE_DEADLINE.as_secs()
+        );
+        Ok(())
+    }
 }
 
 /// What answers a channel's requests in-process: a method and its params.
@@ -929,29 +955,25 @@ pub type Handler = dyn Fn(&str, Value) -> Result<Value> + Send + Sync;
 /// Channels the peer opened that this end answers in-process, as a control
 /// socket would: each the far end of what [`Accept`] returns. A channel
 /// waits for its next request in one poller, holding no thread; each
-/// request is answered on its own on the `answering` pool, so a slow
-/// fan-out holds up nothing behind it.
+/// request is answered on its own thread of the pool, so a slow fan-out
+/// holds up nothing behind it.
 pub struct Calls {
     park: Arc<Park<Served>>,
-    answering: Arc<Pool>,
+    pool: Arc<Pool>,
 }
 
 impl Calls {
-    /// Starts the poller, a thread named `name`; `reading` reads the
-    /// channels' requests, which `answering` answers.
-    pub fn start(
-        name: &str,
-        reading: Arc<Pool>,
-        answering: Arc<Pool>,
-    ) -> std::io::Result<Arc<Self>> {
-        let park = Park::new(reading, NEVER_IDLE)?;
+    /// Starts the poller, a thread named `name`, whose channels `pool`
+    /// reads and answers.
+    pub fn start(name: &str, pool: Arc<Pool>) -> std::io::Result<Arc<Self>> {
+        let park = Park::new(pool.clone(), NEVER_IDLE)?;
         {
             let park = park.clone();
             vendetta_instance::Builder::new()
                 .name(name.into())
                 .spawn(move || park.run())?;
         }
-        Ok(Arc::new(Self { park, answering }))
+        Ok(Arc::new(Self { park, pool }))
     }
 
     /// Answers `stream`'s requests with `handle` until it ends.
@@ -964,7 +986,7 @@ impl Calls {
             writer: Arc::new(Mutex::new(stream.try_clone()?)),
             reader: BufReader::new(stream),
             handle,
-            answering: self.answering.clone(),
+            pool: self.pool.clone(),
         });
         Ok(())
     }
@@ -992,8 +1014,10 @@ struct Served {
     reader: BufReader<UnixStream>,
     writer: Arc<Mutex<UnixStream>>,
     handle: Arc<Handler>,
-    answering: Arc<Pool>,
+    pool: Arc<Pool>,
 }
+
+type Job = Box<dyn FnOnce() + Send>;
 
 impl park::Connection for Served {
     fn fd(&self) -> std::os::fd::BorrowedFd<'_> {
@@ -1001,16 +1025,18 @@ impl park::Connection for Served {
         self.reader.get_ref().as_fd()
     }
 
-    /// Reads what it has, handing each request to the answering pool.
+    /// Reads what it has: the last request it answers itself, each one
+    /// before it on a thread of the pool's, so none waits on another.
     fn serve(&mut self) -> bool {
-        loop {
+        let mut last: Option<Job> = None;
+        let open = loop {
             let frame = match vendetta_protocol::read_frame(&mut self.reader) {
                 Ok(Some(frame)) => frame,
-                Ok(None) | Err(_) => return false,
+                Ok(None) | Err(_) => break false,
             };
             if let Frame::Request { id, method, params } = frame {
                 let (handle, writer) = (self.handle.clone(), self.writer.clone());
-                self.answering.run(Box::new(move || {
+                let answer: Job = Box::new(move || {
                     let result = if method == "hello" {
                         Ok(json!({"protocol": vendetta_protocol::PROTOCOL, "tmux_socket": ""}))
                     } else {
@@ -1018,12 +1044,19 @@ impl park::Connection for Served {
                     };
                     let frame = Frame::response(id, result, "The answer is too large");
                     let _ = vendetta_protocol::write_frame(&mut *writer.lock().unwrap(), &frame);
-                }));
+                });
+                if let Some(earlier) = last.replace(answer) {
+                    self.pool.run(earlier);
+                }
             }
             if self.reader.buffer().is_empty() && !park::readable_now(self.fd()) {
-                return true;
+                break true;
             }
+        };
+        if let Some(answer) = last {
+            answer();
         }
+        open
     }
 
     fn idle(&mut self) {}
@@ -1117,7 +1150,7 @@ mod tests {
                 false,
             )
         };
-        Calls::start("test calls", pool("test reading"), pool("test answering")).unwrap()
+        Calls::start("test calls", pool("test answering")).unwrap()
     }
 
     fn end(side: Side, name: &'static str, events: SyncSender<Event>) -> (Arc<Link>, Lines) {
@@ -1197,7 +1230,7 @@ mod tests {
         assert_eq!(answer(&mut channels[0]), (2, json!("slow")));
         assert_eq!(answer(&mut channels[1]), (2, json!("slow")));
         // 50 idle channels: the poller and a few threads, never one each.
-        let threads = threads_named("test reading") + threads_named("test answering");
+        let threads = threads_named("test answering");
         assert!(threads <= 8, "{threads} threads for 50 idle channels");
         assert_eq!(calls.len(), 50);
         drop(channels);

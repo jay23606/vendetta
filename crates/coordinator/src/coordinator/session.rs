@@ -218,8 +218,11 @@ impl Session {
             open,
         };
         // From here its end ([`Connection::end`]) undoes what it started.
+        // Never blocking: a pass reads until the socket has no more and
+        // waits on nothing, as a write the worker does not read yet waits in
+        // the socket's buffer for room ([`Pass::Wait`]'s `write`).
         let watched = prepare(session.socket.get_ref())
-            .map_err(anyhow::Error::from)
+            .and_then(|()| Ok(session.socket.get_ref().set_nonblocking(true)?))
             .and_then(|()| {
                 session.inner.add(
                     session.socket.get_ref(),
@@ -239,6 +242,30 @@ impl Session {
             return None;
         }
         Some(session)
+    }
+}
+
+impl Session {
+    /// Watches the socket for room to write while `write`; false when it
+    /// could not.
+    fn watch_write(&mut self, write: bool) -> bool {
+        if write == self.writing {
+            return true;
+        }
+        let interest = if write {
+            Interest::all(SOCKET)
+        } else {
+            Interest::readable(SOCKET)
+        };
+        if let Err(error) = self
+            .inner
+            .modify(self.socket.get_ref(), interest, PollMode::Level)
+        {
+            self.result = Err(error.into());
+            return false;
+        }
+        self.writing = write;
+        true
     }
 }
 
@@ -275,22 +302,7 @@ impl Connection for Session {
                 Ok(Pass::Wait { write }) => {
                     self.busy = false;
                     self.next = next_tick();
-                    if write != self.writing {
-                        let interest = if write {
-                            Interest::all(SOCKET)
-                        } else {
-                            Interest::readable(SOCKET)
-                        };
-                        if let Err(error) =
-                            self.inner
-                                .modify(socket.get_ref(), interest, PollMode::Level)
-                        {
-                            self.result = Err(error.into());
-                            return false;
-                        }
-                        self.writing = write;
-                    }
-                    return true;
+                    return self.watch_write(write);
                 }
                 Ok(Pass::Ended) => return false,
                 Err(error) => {
@@ -303,6 +315,28 @@ impl Connection for Session {
     }
 
     fn idle(&mut self) {}
+
+    const QUICK: bool = true;
+
+    /// Lines queued for the worker, while it sent nothing and no tick is
+    /// due, go out on the poller: a fan-out's requests cost no hand-off.
+    /// Its socket never blocks.
+    fn quick(&mut self) -> Option<bool> {
+        if self.busy
+            || Instant::now() >= self.next
+            || park::readable_now(self.socket.get_ref().as_fd())
+        {
+            return None;
+        }
+        match self.driver.send(&mut self.socket, &self.link, &self.lines) {
+            Ok(Some(write)) => Some(self.watch_write(write)),
+            Ok(None) => None,
+            Err(error) => {
+                self.result = Err(error);
+                Some(false)
+            }
+        }
+    }
 
     fn due(&self) -> Option<Instant> {
         Some(if self.busy { Instant::now() } else { self.next })
@@ -319,6 +353,8 @@ impl Connection for Session {
             ..
         } = self;
         inner.delete(socket.get_ref());
+        // Its last words wait, briefly, as the link's writes did ([`prepare`]).
+        let _ = socket.get_ref().set_nonblocking(false);
         inner.delete(&link.wake_fd());
         let suspended = link.suspend();
         let At {
