@@ -97,23 +97,23 @@ export interface Topic {
   ephemeral: boolean;
   /** Its session reloads for new tools the admin shared once it is idle: live state, never a state of its own. */
   reloadPending: boolean;
-  /** When its status was last reported, while it reports no more (its native bridge stopped): live state, never saved. */
+  /** When its status was last reported, while it reports no more (its native bridge stopped). */
   staleMs?: number;
-  /** While limited: when its provider's usage limit resets, where that is known: live state, never saved. */
+  /** While limited: when its provider's usage limit resets, where that is known. */
   limitResetsMs?: number;
-  /** While running only for background work its ended turn left: how many jobs (servers aside). Live state, never saved. */
+  /** While running only for background work its ended turn left: how many jobs (servers aside).. */
   backgroundJobs?: number;
-  /** While running only for background work: when its turn ended, by the worker. Live state, never saved. */
+  /** While running only for background work: when its turn ended, by the worker.. */
   backgroundSinceMs?: number;
-  /** While running a turn: when it began, by the worker, for its elapsed time. Live state, never saved. */
+  /** While running a turn: when it began, by the worker, for its elapsed time.. */
   turnStartedMs?: number;
-  /** When the owner's Stop reached its agent, while that process runs on: Stopping, then Force stop. Live state, never saved. */
+  /** When the owner's Stop reached its agent, while that process runs on: Stopping, then Force stop.. */
   stoppingMs?: number;
-  /** Its agent runs an older build of its harness than a launch starts now, with each version where known: Restart moves it. Live state, never saved. */
+  /** Its agent runs an older build of its harness than a launch starts now, with each version where known: Restart moves it.. */
   staleBuild?: Wire.StaleBuild;
-  /** Its history could not be read (`failed`: "Couldn't load this chat's history" with Retry), or is read again (`retrying`). Live state, never saved. */
+  /** Its history could not be read (`failed`: "Couldn't load this chat's history" with Retry), or is read again (`retrying`).. */
   history?: Wire.TopicHistory;
-  /** Its exited conversation can't continue: why, shown with Delete in place of the composer. Live state, never saved. */
+  /** Its exited conversation can't continue: why, shown with Delete in place of the composer.. */
   ended?: string;
   /** Its conversation's hash, as `vendetta://conversation/HASH` names it, while it has one. */
   conversation?: string;

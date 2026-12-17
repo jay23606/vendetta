@@ -1685,26 +1685,13 @@ impl Chat {
 
     // MARK: Saving
 
-    /// Everything but the messages, as saved: live state (tool calls, pending
-    /// reloads, admin) is never saved.
+    /// Everything but the messages, as saved, with the cursor it is current
+    /// to: a resumed connection sends only what changed after it, so every
+    /// topic field the worker sent is kept. Admin is this device's alone.
     pub fn save_meta(&self) -> String {
         let mut state = self.state.clone();
         state.format = FORMAT;
         state.features.admin = false;
-        for topic in state.topics.values_mut() {
-            topic.tools.clear();
-            topic.subagents.clear();
-            topic.reload_pending = false;
-            topic.stale_ms = None;
-            topic.limit_resets_ms = None;
-            topic.background_jobs = None;
-            topic.background_since_ms = None;
-            topic.turn_started_ms = None;
-            topic.stopping_ms = None;
-            topic.stale_build = None;
-            topic.history = None;
-            topic.ended = None;
-        }
         serde_json::to_string(&state).unwrap_or_default()
     }
 
