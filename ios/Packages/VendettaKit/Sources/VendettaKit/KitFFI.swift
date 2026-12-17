@@ -18083,18 +18083,26 @@ public struct SpanShapes {
      * The time since background work's turn ended, after `background_head`.
      */
     public var background: [SpanShape]
+    /**
+     * Background work's heads by its count of jobs (`background_heads`).
+     */
+    public var backgroundHeads: [String]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(ago: [SpanShape], deletesIn: [SpanShape], staleFor: [SpanShape], elapsed: [SpanShape], 
         /**
          * The time since background work's turn ended, after `background_head`.
-         */background: [SpanShape]) {
+         */background: [SpanShape], 
+        /**
+         * Background work's heads by its count of jobs (`background_heads`).
+         */backgroundHeads: [String]) {
         self.ago = ago
         self.deletesIn = deletesIn
         self.staleFor = staleFor
         self.elapsed = elapsed
         self.background = background
+        self.backgroundHeads = backgroundHeads
     }
 }
 
@@ -18120,6 +18128,9 @@ extension SpanShapes: Equatable, Hashable {
         if lhs.background != rhs.background {
             return false
         }
+        if lhs.backgroundHeads != rhs.backgroundHeads {
+            return false
+        }
         return true
     }
 
@@ -18129,6 +18140,7 @@ extension SpanShapes: Equatable, Hashable {
         hasher.combine(staleFor)
         hasher.combine(elapsed)
         hasher.combine(background)
+        hasher.combine(backgroundHeads)
     }
 }
 
@@ -18145,7 +18157,8 @@ public struct FfiConverterTypeSpanShapes: FfiConverterRustBuffer {
                 deletesIn: FfiConverterSequenceTypeSpanShape.read(from: &buf), 
                 staleFor: FfiConverterSequenceTypeSpanShape.read(from: &buf), 
                 elapsed: FfiConverterSequenceTypeSpanShape.read(from: &buf), 
-                background: FfiConverterSequenceTypeSpanShape.read(from: &buf)
+                background: FfiConverterSequenceTypeSpanShape.read(from: &buf), 
+                backgroundHeads: FfiConverterSequenceString.read(from: &buf)
         )
     }
 
@@ -18155,6 +18168,7 @@ public struct FfiConverterTypeSpanShapes: FfiConverterRustBuffer {
         FfiConverterSequenceTypeSpanShape.write(value.staleFor, into: &buf)
         FfiConverterSequenceTypeSpanShape.write(value.elapsed, into: &buf)
         FfiConverterSequenceTypeSpanShape.write(value.background, into: &buf)
+        FfiConverterSequenceString.write(value.backgroundHeads, into: &buf)
     }
 }
 
@@ -28121,16 +28135,6 @@ public func withoutToolCalls(text: String) -> String  {
 })
 }
 /**
- * Background work's line before its time: "Background · 2 jobs".
- */
-public func wordsBackgroundHead(jobs: UInt32) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_words_background_head(
-        FfiConverterUInt32.lower(jobs),$0
-    )
-})
-}
-/**
  * How long until a time: "2h 14m", "3d 4h", "12m", or "now" within a minute.
  */
 public func wordsCountdown(atMs: Int64, nowMs: Int64) -> String  {
@@ -29066,9 +29070,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_without_tool_calls() != 48362) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_words_background_head() != 23785) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_words_countdown() != 46240) {
