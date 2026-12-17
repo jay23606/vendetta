@@ -3515,8 +3515,10 @@ extension AppModelTests {
         let cleared = await wait { model.state.find("t-question", id: menu.id)?.buttons.isEmpty == true }
         XCTAssertTrue(cleared)
         let closed = try XCTUnwrap(model.state.find("t-question", id: menu.id))
-        XCTAssertEqual(
-            Approvals.note(closed.question?.answerable), "The agent exited. Send a message to continue its conversation.")
+        // Its thread's note, as its last menu's look says it.
+        let rows = model.state.rows("t-question", RowsOptions(rows: 10_000, showThinking: true, showToolCalls: true, foldResponses: true, running: false))
+        let note = rows.threads.values.first { $0.menus.contains { $0.id == menu.id } }?.note ?? rows.looks[menu.id]?.askedNote
+        XCTAssertEqual(note, "The agent exited. Send a message to continue its conversation.")
         XCTAssertNil(QuestionCard(message: closed)?.actions.first { $0.text == "Cancel" })
         MockSocket.unanswerable = "restarted"
         let open = try XCTUnwrap(model.state.messages["t-approval"]?.last { $0.approval != nil })
@@ -3525,7 +3527,7 @@ extension AppModelTests {
         let refused = await wait { model.state.find("t-approval", id: open.id)?.buttons.isEmpty == true }
         XCTAssertTrue(refused)
         let now = try XCTUnwrap(model.state.find("t-approval", id: open.id))
-        XCTAssertEqual(Approvals.note(now.approval?.answerable), "No longer answerable: the agent restarted.")
+        XCTAssertEqual(Approvals.card(now)?.note, "No longer answerable: the agent restarted.")
     }
 
     /// The composer's buttons: a running turn with text typed shows Queue beside Send, and
