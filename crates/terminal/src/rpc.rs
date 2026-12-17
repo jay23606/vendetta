@@ -348,6 +348,43 @@ fn file_of(path: &Path) -> Option<(u64, u64)> {
     fs::metadata(path).ok().map(|meta| (meta.dev(), meta.ino()))
 }
 
+/// What one discovery found: each terminal, with whether it is new, and
+/// whether every socket answered or refused in time.
+pub struct Discovered {
+    pub terminals: Vec<(Arc<Remote>, bool)>,
+    pub complete: bool,
+}
+
+impl Discovered {
+    /// No terminal to find, every socket answered: none there.
+    fn nothing() -> Self {
+        Self {
+            terminals: Vec::new(),
+            complete: true,
+        }
+    }
+}
+
+/// One socket's terminal, if any, with whether it is new; and whether it
+/// answered or refused in time.
+type Found = (Option<(Arc<Remote>, bool)>, bool);
+
+/// The most sockets one discovery asks at once, each on a thread.
+const DISCOVERED_MOST: usize = 16;
+
+/// Whether `error` says nothing listens at the socket: its file gone, or
+/// refused.
+fn not_listening(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause.downcast_ref::<std::io::Error>().is_some_and(|error| {
+            matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            )
+        })
+    })
+}
+
 /// How long a connection to a terminal is kept between calls.
 const KEPT: Duration = Duration::from_secs(20);
 /// The most connections kept to one terminal.
@@ -385,25 +422,28 @@ impl Remote {
         self.idle.len()
     }
 
-    /// The terminals serving this user's directory. A socket no one answers is a
+    /// The terminals serving this user's directory, and whether every socket
+    /// was answered or refused by `deadline`. A socket no one listens on is a
     /// terminal that is not running. One of `known` at the same socket whose
     /// kept connection still stands is the same process serving it: it is
-    /// kept, not asked its hello again. The others are new, with `fresh` true;
-    /// one whose hello is not answered by `deadline` is not found this time.
-    pub fn discover(known: &[Arc<Self>], deadline: Instant) -> Vec<(Arc<Self>, bool)> {
+    /// kept, not asked its hello again; so is one whose new hello is not
+    /// answered in time. The others are new, with `fresh` true. Each socket is
+    /// asked on a thread of its own, known ones first, so one that never
+    /// answers holds up no other.
+    pub fn discover(known: &[Arc<Self>], deadline: Instant) -> Discovered {
         let (Ok(directory), Ok(control)) =
             (terminals_directory(), vendetta_protocol::socket_path())
         else {
-            return Vec::new();
+            return Discovered::nothing();
         };
         let prefix = control
             .file_stem()
             .map(|name| format!("{}-", name.to_string_lossy()))
             .unwrap_or_default();
         let Ok(entries) = fs::read_dir(directory) else {
-            return Vec::new();
+            return Discovered::nothing();
         };
-        let mut terminals: Vec<_> = entries
+        let mut paths: Vec<PathBuf> = entries
             .flatten()
             .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
             .map(|entry| entry.path())
@@ -411,24 +451,59 @@ impl Remote {
                 path.extension()
                     .is_some_and(|extension| extension == "sock")
             })
-            .filter_map(|path| {
-                if let Some(kept) = known
-                    .iter()
-                    .find(|remote| remote.path == path && remote.standing())
-                {
-                    return Some((kept.clone(), false));
-                }
-                let left = deadline.saturating_duration_since(Instant::now());
-                if left.is_zero() {
-                    return None;
-                }
-                Self::connect_within(&path, left)
-                    .ok()
-                    .map(|remote| (Arc::new(remote), true))
-            })
             .collect();
+        let known_at = |path: &Path| known.iter().find(|remote| remote.path == path);
+        paths.sort_by_key(|path| known_at(path).is_none());
+        let mut complete = paths.len() <= DISCOVERED_MOST;
+        // Past the most asked at once, a known terminal stays as it was.
+        let mut terminals: Vec<(Arc<Self>, bool)> = paths
+            .iter()
+            .skip(DISCOVERED_MOST)
+            .filter_map(|path| Some((known_at(path)?.clone(), false)))
+            .collect();
+        let answers: Vec<Found> = std::thread::scope(|scope| {
+            let asked: Vec<_> = paths
+                .iter()
+                .take(DISCOVERED_MOST)
+                .map(|path| {
+                    let known = known_at(path);
+                    vendetta_instance::scoped(scope, move || Self::found(path, known, deadline))
+                })
+                .collect();
+            asked
+                .into_iter()
+                .map(|thread| thread.join().unwrap_or((None, false)))
+                .collect()
+        });
+        for (found, answered) in answers {
+            complete &= answered;
+            terminals.extend(found);
+        }
         terminals.sort_by(|left, right| left.0.hello.kind.cmp(&right.0.hello.kind));
-        terminals
+        Discovered {
+            terminals,
+            complete,
+        }
+    }
+
+    /// What one socket is: `known`, still standing or not answering in time;
+    /// a new terminal; or none, nothing listening. With whether it answered or
+    /// refused by `deadline`.
+    fn found(path: &Path, known: Option<&Arc<Self>>, deadline: Instant) -> Found {
+        if let Some(kept) = known.filter(|remote| remote.standing()) {
+            return (Some((kept.clone(), false)), true);
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        let answer = if left.is_zero() {
+            Err(anyhow!("The terminal was not asked in time"))
+        } else {
+            Self::connect_within(path, left)
+        };
+        match answer {
+            Ok(remote) => (Some((Arc::new(remote), true)), true),
+            Err(error) if not_listening(&error) => (None, true),
+            Err(_) => (known.map(|kept| (kept.clone(), false)), false),
+        }
     }
 
     /// Whether the process that answered its hello serves its socket still:
@@ -849,6 +924,83 @@ mod tests {
         assert_eq!(accepted.load(Ordering::SeqCst), 1);
         assert_eq!(remote.kept(), 1);
         assert!(remote.standing());
+    }
+
+    /// An instance whose terminals directory is in `directory`, and the
+    /// socket a terminal of `kind` serves there.
+    fn terminals_in(directory: &Path) -> Arc<vendetta_instance::Instance> {
+        use std::os::unix::fs::DirBuilderExt;
+        let instance = vendetta_instance::Instance::new("discovery");
+        for (variable, folder) in [("XDG_RUNTIME_DIR", "run"), ("XDG_STATE_HOME", "state")] {
+            let folder = directory.join(folder);
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .recursive(true)
+                .create(&folder)
+                .unwrap();
+            instance.set_var(variable, folder);
+        }
+        instance
+    }
+
+    fn socket_of(kind: &str) -> PathBuf {
+        use std::os::unix::fs::DirBuilderExt;
+        let socket = shared_socket(kind).unwrap();
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(socket.parent().unwrap())
+            .unwrap();
+        socket
+    }
+
+    #[test]
+    fn a_socket_that_never_answers_neither_starves_nor_drops_a_known_terminal() {
+        let directory = tempfile::tempdir().unwrap();
+        let _entered = terminals_in(directory.path()).enter();
+        // Accepts into its backlog, never reads: its hello waits out the deadline.
+        let _hung = UnixListener::bind(socket_of("hung")).unwrap();
+        // Kitty, known from an earlier discovery, idle past KEPT: no longer standing.
+        let kitty = socket_of("kitty");
+        let _kitty = terminal(&kitty);
+        let known = Arc::new(Remote::connect(&kitty).unwrap());
+        drop(known.idle.take());
+        *known.answered.lock().unwrap() = Instant::now() - KEPT * 2;
+        assert!(!known.standing());
+
+        let discovered = Remote::discover(std::slice::from_ref(&known), Instant::now() + WAIT);
+        assert!(
+            !discovered.complete,
+            "the hung socket did not answer in time"
+        );
+        let found: Vec<_> = discovered
+            .terminals
+            .iter()
+            .map(|(remote, _)| remote.path.clone())
+            .collect();
+        assert_eq!(
+            found,
+            std::slice::from_ref(&kitty),
+            "Kitty found, the hung socket not"
+        );
+
+        // Kitty itself no longer answering in time: kept as it was, not dropped.
+        fs::remove_file(&kitty).unwrap();
+        let _stalled = UnixListener::bind(&kitty).unwrap();
+        let discovered = Remote::discover(std::slice::from_ref(&known), Instant::now() + WAIT);
+        assert!(!discovered.complete);
+        assert!(
+            discovered
+                .terminals
+                .iter()
+                .any(|(remote, fresh)| Arc::ptr_eq(remote, &known) && !fresh)
+        );
+
+        // Nothing listening there any more: gone.
+        drop(_stalled);
+        fs::remove_file(&kitty).unwrap();
+        let discovered = Remote::discover(&[known], Instant::now() + WAIT);
+        assert!(discovered.terminals.is_empty());
     }
 
     #[test]

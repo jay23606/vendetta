@@ -163,7 +163,7 @@ fn shared_inventory(socket: &Path) -> (Arc<Mutex<Inventory>>, Arc<Discovery>) {
 }
 
 /// One discovery at a time of a shared inventory, held while it runs, with
-/// when the last one finished started.
+/// when the last complete one, every socket answered in time, started.
 #[derive(Default)]
 struct Discovery(Mutex<Option<Instant>>);
 
@@ -264,8 +264,8 @@ impl Terminals {
         backends
     }
 
-    /// Finds the running terminals again unless a discovery started at or
-    /// after `since` has finished, waiting for one under way: the inventory is
+    /// Finds the running terminals again unless a complete discovery started
+    /// at or after `since` has finished, waiting for one under way: the inventory is
     /// shared, so one found before a terminal started would otherwise miss it,
     /// and its panes, for up to [`discovery_every`]. For what must judge a terminal
     /// as it is now, such as who the owner is. Takes [`discovery_by`] at most,
@@ -288,22 +288,26 @@ impl Terminals {
         let started = Instant::now();
         let deadline = started + discovery_by();
         // A unit test must never reach the terminals the owner is running.
-        let found: Vec<_> = if self.settings.discover {
+        let (found, complete): (Vec<_>, bool) = if self.settings.discover {
             let known = self
                 .inventory
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .remotes
                 .clone();
-            crate::rpc::Remote::discover(&known, deadline)
+            let discovered = crate::rpc::Remote::discover(&known, deadline);
+            let found = discovered
+                .terminals
                 .into_iter()
                 .filter(|(remote, fresh)| {
                     !fresh || remote.kind() != crate::TMUX || serves(remote, &self.socket, deadline)
                 })
                 .map(|(remote, _)| remote)
-                .collect()
+                .collect();
+            // A new tmux terminal not asked its server in time is not found either.
+            (found, discovered.complete && Instant::now() < deadline)
         } else {
-            Vec::new()
+            (Vec::new(), true)
         };
         let mut inventory = self
             .inventory
@@ -312,7 +316,9 @@ impl Terminals {
         inventory.remotes = found;
         inventory.checked = Some(started);
         inventory.server_key = None;
-        *last = Some(started);
+        if complete {
+            *last = Some(started);
+        }
     }
 
     fn default_kind(&self) -> String {
@@ -885,7 +891,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_terminal_that_never_answers_holds_one_discovery_and_no_reader() {
+    fn a_terminal_that_never_answers_holds_no_reader_and_no_rediscovery_skips_on_its_account() {
         use std::{fs, os::unix::fs::DirBuilderExt};
         let directory = tempfile::tempdir().unwrap();
         let instance = vendetta_instance::Instance::new("hung terminal");
@@ -957,13 +963,22 @@ mod tests {
             "the read waited for the discovery"
         );
         other.join().unwrap();
-        // It ran, and a check begun before it skips after it.
-        let ran = last().unwrap();
-        assert!(ran >= began);
-        assert_eq!(checked(), Some(ran));
+        // Cut short by the hung socket: it ran, and counts for no skip.
+        assert!(checked().is_some_and(|at| at >= began));
+        assert!(last().is_some_and(|at| at < began));
+        let asked = Instant::now();
         terminals.rediscover_since(began);
-        assert_eq!(checked(), Some(ran), "skipped");
+        assert!(checked().is_some_and(|at| at >= asked), "it ran again");
+
+        // Gone: the next is complete, and a check begun before it skips after it.
         drop(hung);
+        fs::remove_file(&socket).unwrap();
+        let since = Instant::now();
+        terminals.rediscover_since(since);
+        let complete = last().unwrap();
+        assert!(complete >= since);
+        terminals.rediscover_since(since);
+        assert_eq!(checked(), Some(complete), "skipped");
     }
 
     #[test]

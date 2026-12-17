@@ -32,6 +32,14 @@ pub fn configure_plugins(plugins: &vendetta_plugins::Plugins) {
     );
 }
 
+/// The kinds of terminal whose plugin the config runs.
+pub fn plugin_kinds() -> Vec<String> {
+    PLUGINS
+        .get()
+        .map(|kinds| kinds.to_vec())
+        .unwrap_or_default()
+}
+
 /// Whether the config runs a terminal of `kind`, so a launch waits while it starts.
 pub fn expected(kind: &str) -> bool {
     PLUGINS
