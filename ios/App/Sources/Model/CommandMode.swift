@@ -81,7 +81,7 @@ final class CommandMode {
         let options = VoiceOptions(
             continuous: true,
             earcon: { await CommandTone.play() },
-            spoken: { [weak model] message, text in model?.state.commandSpoken(message, spoken: text) ?? text },
+            narrows: true,
             transcribe: { [weak model] note in await model?.transcribe(note) },
             intercept: { [weak self] text in self?.intercept(text) ?? false },
             overhear: true,

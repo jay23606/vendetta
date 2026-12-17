@@ -377,8 +377,8 @@ export interface VoiceOptions {
   continuous?: boolean;
   /** Played before a reply the owner did not prompt; resolves when done. */
   earcon?: () => Promise<void>;
-  /** What of a reply is read: the chat's speakable text, narrowed. */
-  spoken?: (message: Message, text: string) => string;
+  /** Command mode: a reply is read without the agent lines that show as its rows. */
+  narrows?: boolean;
   /** Barge-in when `vendetta.voiceBargeIn` is not set. */
   bargeIn?: boolean;
   /** Hears words on this device, for `intercept`. */
@@ -452,24 +452,17 @@ export class VoiceMode {
     this.input.onBargeIn = () => this.run(this.engine.bargedIn());
     const set = readLocal<boolean | null>("voiceBargeIn", null);
     this.bargeIn = typeof set === "boolean" ? set : options.bargeIn === true;
-    const spoken = options.spoken;
-    const narrow = spoken && {
-      narrow: (topic: string | undefined, id: string, text: string) => {
-        const message = chat.find(this.host.state(), topic, id);
-        return message ? spoken(message, text) : text;
-      },
-    };
     const flags = {
       continuous: !!options.continuous,
       overhear: !!options.overhear,
       bargeIn: this.bargeIn,
       earcon: !!options.earcon,
-      narrows: !!spoken,
+      narrows: !!options.narrows,
       transcribe: !!options.transcribe,
       intercept: !!options.intercept,
       listenMuted: false,
     };
-    this.engine = new kit.VoiceModeEngine(topic, JSON.stringify(flags), narrow);
+    this.engine = new kit.VoiceModeEngine(topic, JSON.stringify(flags));
     this.shown = JSON.parse(this.engine.view()) as VoiceView;
   }
 

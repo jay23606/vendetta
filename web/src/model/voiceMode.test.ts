@@ -269,10 +269,10 @@ describe("voice mode", () => {
 describe("an open line", () => {
   const open = () => {
     const tones: string[] = [];
-    const c = conversation((state) => ({
+    const c = conversation(() => ({
       continuous: true,
       earcon: async () => void tones.push("tone"),
-      spoken: (message, text) => chat.commandSpoken(state(), message, text),
+      narrows: true,
     }));
     return { ...c, tones };
   };
@@ -296,11 +296,11 @@ describe("an open line", () => {
   /** An open line whose tone plays until `ring()`. */
   const ringing = () => {
     let ring = () => {};
-    const c = conversation((state) => ({
+    const c = conversation(() => ({
       continuous: true,
       bargeIn: true,
       earcon: () => new Promise<void>((resolve) => (ring = resolve)),
-      spoken: (message, text) => chat.commandSpoken(state(), message, text),
+      narrows: true,
     }));
     return { ...c, ring: () => ring() };
   };

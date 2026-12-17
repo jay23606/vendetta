@@ -2784,7 +2784,7 @@ export class AppStore {
     this.startVoiceMode(master, {
       continuous: true,
       earcon,
-      spoken: (message, text) => chat.commandSpoken(this.state, message, text),
+      narrows: true,
       bargeIn: true,
       overhear: true,
       words: line.words,

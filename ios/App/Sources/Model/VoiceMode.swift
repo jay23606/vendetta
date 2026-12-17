@@ -54,8 +54,8 @@ struct VoiceOptions {
     /// Played before a reply the owner did not prompt and before an agent
     /// that needs them; returns when done.
     var earcon: (@MainActor () async -> Void)?
-    /// What of a reply is read: the chat's speakable text, narrowed.
-    var spoken: (@MainActor (Message, String) -> String)?
+    /// Command mode: a reply is read without the agent lines that show as its rows.
+    var narrows = false
     /// Where the phone recognizes no words itself: Vendetta transcribes a
     /// short note, so it can be matched; nil when it could not.
     var transcribe: (@MainActor (OutgoingAttachment) async -> String?)?
@@ -72,25 +72,6 @@ struct VoiceOptions {
     var onPhase: (@MainActor (VoiceMode.Phase) -> Void)?
     /// A reading ended, read through or stopped.
     var onRead: (@MainActor (String) -> Void)?
-}
-
-/// A conversation's narrowing of what is read, as the kit asks for it: on
-/// the main actor, where voice mode calls the kit.
-private final class VoiceNarrow: VoiceNarrowing, @unchecked Sendable {
-    let spoken: @MainActor (Message, String) -> String
-    weak var model: AppModel?
-
-    init(_ spoken: @escaping @MainActor (Message, String) -> String, model: AppModel) {
-        self.spoken = spoken
-        self.model = model
-    }
-
-    func narrow(topic: String?, id: String, spoken text: String) -> String {
-        MainActor.assumeIsolated {
-            guard let message = model?.state.find(topic, id: id) else { return text }
-            return spoken(message, text)
-        }
-    }
 }
 
 /// Hands-free conversation with one agent: listen, send what was said as a
@@ -160,9 +141,9 @@ final class VoiceMode {
         self.input = input
         let flags = VoiceModeOptions(
             continuous: options.continuous, overhear: options.overhear, bargeIn: bargeIn, earcon: options.earcon != nil,
-            narrows: options.spoken != nil, transcribe: options.transcribe != nil, intercept: options.intercept != nil,
+            narrows: options.narrows, transcribe: options.transcribe != nil, intercept: options.intercept != nil,
             listenMuted: options.heardWhileMuted != nil)
-        engine = VoiceModeEngine(topic: topic, options: flags, narrow: options.spoken.map { VoiceNarrow($0, model: model) })
+        engine = VoiceModeEngine(topic: topic, options: flags)
     }
 
     /// The last note's client ID.
