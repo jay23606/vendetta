@@ -1,6 +1,6 @@
 // Chat rows ask the kit nothing as they draw: what they show is worked out once per state, and a
 // row's menu and swipes only when they open (as iOS's testListedChatsAskTheKitNothingAsTheyDraw).
-import { render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { all, openApp, waitFor } from "../test/app";
 
@@ -60,5 +60,35 @@ test("listed chats ask the kit nothing as they draw again, and build no menu unt
   store.changed();
   kit.on = false;
   expect(kit.calls).toEqual([]);
+  view.unmount();
+});
+
+test("a row swiped open builds its swipes as the swipe starts, never as the finger moves, and not again while it rests open", async () => {
+  const { store } = await openApp("#/");
+  await waitFor(() => expect(all(".sidebar .row--chat").length).toBeGreaterThan(3));
+  const page: Page = { store, TopicRow: (await import("./TopicRow")).TopicRow };
+  const view = render(<List round={0} page={page} />);
+  const row = view.container.querySelector<HTMLElement>(".row--chat")!;
+  const menus = () => kit.calls.filter((name) => name === "chatMenu").length;
+  const at = { pointerId: 7, isPrimary: true, pointerType: "touch", clientY: 20 };
+  kit.calls.length = 0;
+  kit.on = true;
+  act(() => void fireEvent.pointerDown(row, { ...at, clientX: 300 }));
+  // Built once, as the finger lands.
+  expect(menus()).toBe(1);
+  kit.calls.length = 0;
+  for (const x of [280, 240, 200, 160, 140]) act(() => void window.dispatchEvent(new PointerEvent("pointermove", { ...at, clientX: x })));
+  expect(row).toHaveClass("is-dragging");
+  expect(menus()).toBe(0);
+  act(() => void window.dispatchEvent(new PointerEvent("pointerup", { ...at, clientX: 140 })));
+  expect(row).toHaveClass("is-open");
+  kit.calls.length = 0;
+  // Resting open, it draws again with what it has.
+  view.rerender(<List round={1} page={page} />);
+  store.changed();
+  view.rerender(<List round={2} page={page} />);
+  kit.on = false;
+  expect(row).toHaveClass("is-open");
+  expect(menus()).toBe(0);
   view.unmount();
 });

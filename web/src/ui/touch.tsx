@@ -3,7 +3,7 @@
 // drag to reorder. Each answers touch only; a mouse and the keyboard keep the
 // menus, buttons, and keys every row already has.
 import { ArrowDown, CircleAlert, CircleCheck, RotateCw } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { slop } from "../kit/press";
 import {
   ACTION_WIDTH,
@@ -130,7 +130,7 @@ export interface SwipeSet {
 
 const FULL = { leading: true, trailing: true };
 
-/** `actions`, or what builds them: built when a swipe starts and while the row is open, never otherwise as it draws. */
+/** `actions`, or what builds them: built when a swipe starts, and while the row rests open each time a new builder comes; never as it draws otherwise. */
 export function useSwipeActions(given: SwipeSet | (() => SwipeSet)) {
   const root = useRef<HTMLElement | null>(null);
   const [offset, setOffset] = useState(0);
@@ -142,12 +142,13 @@ export function useSwipeActions(given: SwipeSet | (() => SwipeSet)) {
     const set = typeof source.current === "function" ? source.current() : source.current;
     return { leading: set.leading ?? [], trailing: set.trailing ?? [], full: set.full ?? FULL };
   }, []);
-  // What a swipe under way acts on: built as it starts.
+  // What a swipe under way acts on and draws: built as it starts.
   const latest = useRef<ReturnType<typeof build>>({ leading: [], trailing: [], full: FULL });
-  // Open or moving, the row shows its actions as they are now.
-  const now = offset !== 0 || dragging ? build() : undefined;
+  // Open and at rest, its actions are built again only when what builds them changes; never while a finger moves it.
+  const open = offset !== 0;
+  const now = useMemo(() => (open && !dragging ? build() : undefined), [open, dragging, given, build]);
   if (now) latest.current = now;
-  const { leading, trailing, full } = now ?? latest.current;
+  const { leading, trailing, full } = latest.current;
   const close = useCallback(() => {
     rest.current = 0;
     setOffset(0);
