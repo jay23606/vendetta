@@ -11340,6 +11340,10 @@ public struct KitQuestionThread {
      */
     public var asked: [KitAsked]
     public var titles: [String]
+    /**
+     * Its last menu's note, as its look says it (`row_look::asked_note`).
+     */
+    public var note: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -11350,7 +11354,10 @@ public struct KitQuestionThread {
         /**
          * Each question as last shown, by its menu's place in `menus`, with the
          * owner's typed replies to it (`asked`).
-         */asked: [KitAsked], titles: [String]) {
+         */asked: [KitAsked], titles: [String], 
+        /**
+         * Its last menu's note, as its look says it (`row_look::asked_note`).
+         */note: String?) {
         self.id = id
         self.menus = menus
         self.replies = replies
@@ -11358,6 +11365,7 @@ public struct KitQuestionThread {
         self.receipt = receipt
         self.asked = asked
         self.titles = titles
+        self.note = note
     }
 }
 
@@ -11389,6 +11397,9 @@ extension KitQuestionThread: Equatable, Hashable {
         if lhs.titles != rhs.titles {
             return false
         }
+        if lhs.note != rhs.note {
+            return false
+        }
         return true
     }
 
@@ -11400,6 +11411,7 @@ extension KitQuestionThread: Equatable, Hashable {
         hasher.combine(receipt)
         hasher.combine(asked)
         hasher.combine(titles)
+        hasher.combine(note)
     }
 }
 
@@ -11418,7 +11430,8 @@ public struct FfiConverterTypeKitQuestionThread: FfiConverterRustBuffer {
                 ending: FfiConverterString.read(from: &buf), 
                 receipt: FfiConverterOptionData.read(from: &buf), 
                 asked: FfiConverterSequenceTypeKitAsked.read(from: &buf), 
-                titles: FfiConverterSequenceString.read(from: &buf)
+                titles: FfiConverterSequenceString.read(from: &buf), 
+                note: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -11430,6 +11443,7 @@ public struct FfiConverterTypeKitQuestionThread: FfiConverterRustBuffer {
         FfiConverterOptionData.write(value.receipt, into: &buf)
         FfiConverterSequenceTypeKitAsked.write(value.asked, into: &buf)
         FfiConverterSequenceString.write(value.titles, into: &buf)
+        FfiConverterOptionString.write(value.note, into: &buf)
     }
 }
 
