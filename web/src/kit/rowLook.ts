@@ -93,6 +93,8 @@ export interface TeamWords {
   /** Folded, its members by state in the counts' order. */
   counts: [AgentState, number][];
   waiting: number;
+  /** Its members by state, read aloud: "2 running, 1 starting". */
+  spoken: string;
 }
 
 /** Kept by their input, as rows' looks are: strips redraw often with few combinations. */

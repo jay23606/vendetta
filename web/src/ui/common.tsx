@@ -8,7 +8,6 @@ import { belowButton } from "../kit/press";
 import { reasonText } from "../kit/projectFiles";
 import { deletesIn, initials, limitResets, staleFor } from "../kit/support";
 import { memberNames, memberSpoken, memberTags, teamSize } from "../kit/teams";
-import { COUNTED_ORDER } from "../kit/rowLook";
 import { testMs } from "../model/words";
 import { PROJECT_COLOR_NAMES, colorsByProject, managerColor, projectColor } from "../kit/colors";
 import { providerName } from "../kit/usage";
@@ -1007,20 +1006,12 @@ export interface StateCount {
   count: number;
 }
 
-/** Group agent states into ordered per-state counts matching project header summaries. */
-export function teamStateCounts(states: readonly AgentState[]): StateCount[] {
-  const byState = new Map<AgentState, number>();
-  for (const state of states) byState.set(state, (byState.get(state) ?? 0) + 1);
-  return COUNTED_ORDER.filter((state) => byState.has(state))
-    .map((state) => ({ state, count: byState.get(state)! }));
-}
-
 /** Mono numbers beside their glyphs, both in the state's tone; exited stays grey. */
-export function GlyphCounts({ counts, label }: { counts: StateCount[]; label?: string }) {
+export function GlyphCounts({ counts, label }: { counts: StateCount[]; /** As the kit reads them aloud. */ label: string }) {
   const shown = counts.filter((c) => c.count > 0);
   if (!shown.length) return null;
   return (
-    <span className="q-counts" role="img" aria-label={label ?? shown.map((c) => `${c.count} ${stateLabel[c.state].toLowerCase()}`).join(", ")}>
+    <span className="q-counts" role="img" aria-label={label}>
       {shown.map((c) => (
         <span key={c.state} className={cx("q-counts__item", `tone-${stateTone[c.state]}`)} aria-hidden>
           {c.count}
@@ -1031,12 +1022,11 @@ export function GlyphCounts({ counts, label }: { counts: StateCount[]; label?: s
   );
 }
 
-/** A quiet section heading: room above, a small semibold label, counts and a menu at the end, and a hairline beneath. */
-export function SectionLabel({ title, counts, children, className, as: Tag = "h2" }: { title: ReactNode; counts?: StateCount[]; children?: ReactNode; className?: string; as?: "h2" | "h3" | "div" }) {
+/** A quiet section heading: room above, a small semibold label, a menu at the end, and a hairline beneath. */
+export function SectionLabel({ title, children, className, as: Tag = "h2" }: { title: ReactNode; children?: ReactNode; className?: string; as?: "h2" | "h3" | "div" }) {
   return (
     <div className={cx("q-section", className)}>
       <Tag className="q-section__title">{title}</Tag>
-      {counts && <GlyphCounts counts={counts} />}
       {children && <span className="q-section__end">{children}</span>}
     </div>
   );

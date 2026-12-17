@@ -1,6 +1,6 @@
 // One conversation: its messages, the bars beneath them, and the composer.
 import { above, isManager } from "../kit/teams";
-import { busyWords } from "../kit/rowLook";
+import { busyWords, teamWords } from "../kit/rowLook";
 import { MailOpen, Pin as PinIcon, PinOff, UsersRound, ArrowDown, ArrowUpRight, AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, ChevronDown, UnfoldVertical, Gauge, Hand, ImageIcon, Images, MessageSquareText, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Search, Server, Share, Square, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserPlus, Users, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
@@ -14,7 +14,7 @@ import { store, useApp, voiceModeOn, type Outgoing } from "../model/store";
 import { ApprovalBanner, ConnectionBanner, Dots, FindBar, ListenBar, QueueBar, WorkingBar } from "./Bars";
 import { belowButton } from "../kit/press";
 import { useShortcut } from "./shortcuts";
-import { Button, ChatMark, Chip, GlyphCounts, LimitedWords, type Confirmation, ConfirmDialog, type MenuItem, DeclaredMark, DeletesIn, Dialog, Empty, MutedMark, Menu, RowHost, RELOAD_WORDS, Spinner, StaleFor, UnreadBadge, TeamTags, cx, separator, teamStateCounts, useMenu } from "./common";
+import { Button, ChatMark, Chip, GlyphCounts, LimitedWords, type Confirmation, ConfirmDialog, type MenuItem, DeclaredMark, DeletesIn, Dialog, Empty, MutedMark, Menu, RowHost, RELOAD_WORDS, Spinner, StaleFor, UnreadBadge, TeamTags, cx, separator, useMenu } from "./common";
 import { Composer, ComposerModes, prepareFiles } from "./Composer";
 import { Markdown, StyledText, ToolLine } from "./Markdown";
 import { ChatPictureDialog } from "./ChatPicture";
@@ -171,13 +171,16 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const voiceTopic = useApp((s) => (s.voiceMode ? s.voiceMode.topic ?? "" : s.voiceCall ? s.voiceCallTopic ?? "" : null));
   const speakingHere = useApp((s) => !!s.speaker.current && s.speaker.current.topic === topic);
   const foldResponses = useApp((s) => s.foldResponses);
-  const teamCounts = useMemo(() => {
-    if (!topic || !info || !isManager(info)) return [];
-    return teamStateCounts(
+  // Its team's members by state, counted and read aloud by the kit as the team strip reads them.
+  const team = useMemo(() => {
+    if (!topic || !info || !isManager(info)) return undefined;
+    const words = teamWords(
       Object.values(state.topics)
         .filter((t) => t.id !== topic && above(state, t.id).includes(topic))
         .map((t) => t.state),
+      true,
     );
+    return { counts: words.counts.map(([state, count]) => ({ state, count })), label: words.spoken };
   }, [topic, info, state]);
   const showThinking = useApp((s) => s.showThinking);
   const showToolCalls = useApp((s) => s.showToolCalls);
@@ -721,7 +724,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                 )}
                 <StaleFor staleMs={info.staleMs} className="chat__stale" />
                 {!info.start && <DeletesIn deletesMs={info.deletesMs} className="chat__deletes" />}
-                {teamCounts.length > 0 && <GlyphCounts counts={teamCounts} />}
+                {team && team.counts.length > 0 && <GlyphCounts counts={team.counts} label={team.label} />}
                 {shared ? <span className="chat__shared">Shared by {shared.by}</span> : sharedWith(info.shares) && <span className="chat__shared">{sharedWith(info.shares)}</span>}
               </>
             ) : (
