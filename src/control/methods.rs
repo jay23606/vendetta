@@ -145,6 +145,9 @@ struct Scan {
     generation: u64,
     /// The [`LAUNCHES`] generation it was taken in.
     launches: u64,
+    /// The names it titled agents with: a rename, the owner's or a project
+    /// file's, makes it stale at once, before the watcher sees the change.
+    names: Arc<std::collections::BTreeMap<String, String>>,
 }
 
 fn collect_pid_info(panes: &[Pane], unplaced: &[Discovered]) -> HashMap<u32, (String, PathBuf)> {
@@ -1414,6 +1417,7 @@ impl Control {
         };
         // Of the generation it starts in: a change while it runs makes it stale.
         let (generation, launches) = (scan_generation(), launch_generation());
+        let names = vendetta_agents::agents::names::current();
         let mut panes = self.terminals.panes()?;
         self.unplaced = Arc::new(self.monitor.refresh(&mut panes));
         self.terminals.observe_master_start(&server, &panes);
@@ -1439,6 +1443,7 @@ impl Control {
             pid_info: Arc::new(pid_info),
             generation,
             launches,
+            names,
         });
         if let Some(shared) = &self.shared {
             shared.offer(&scan);
@@ -3912,7 +3917,9 @@ impl Control {
     /// whatever but a launch changed since.
     fn usable_scan(&self, scan: &Scan, age: std::time::Duration) -> bool {
         let age_of = scan.at.elapsed();
-        (age_of < age && scan.generation == scan_generation())
+        (age_of < age
+            && scan.generation == scan_generation()
+            && Arc::ptr_eq(&scan.names, &vendetta_agents::agents::names::current()))
             || (self.coordinator_link
                 && age_of < age.min(RELAYED_READ)
                 && scan.launches == launch_generation())
