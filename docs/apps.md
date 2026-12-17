@@ -132,7 +132,7 @@ with photos, files, videos, or a voice note. At the top, the project (Chats by d
 or the project you came from), its place ([places](projects.md#starting-an-agent)), and
 the flame that makes the chat [ephemeral](agents.md#ephemeral-chats). The chips beside
 Send pick Agent or Manager, the provider, the login it runs on ("Claude · This worker",
-"ChatGPT · Coordinator", "omp's own login"), the model (those of that login), and the
+"Codex · Coordinator", "omp's own login"), the model (those of that login), and the
 effort. A provider or login the place's [placement rules](configuration.md#placement) refuse shows
 grayed, and a line under the place says why ("Codex can't start here: …"); picking another
 place moves off a refused one. **To Master** sends
