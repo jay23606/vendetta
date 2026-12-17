@@ -336,10 +336,11 @@ def footprint(pid):
     return len(tasks), rss, pss(pid), switches
 
 
-def connections_cost(pid, env, count, settle=10):
+def connections_cost(pid, env, count, settle=10, history=False, heap=None):
     """Opens `count` connections that subscribe to agents and history and list
-    agents once, as the apps' do, and prints what they cost the worker while
-    they sit idle: threads, memory, and context switches a second."""
+    agents once, as the apps' do, and with `history` the history too, and prints
+    what they cost the worker while they sit idle: threads, memory, and context
+    switches a second; with `history`, again once they idled past a minute."""
     def idle_switches():
         start = footprint(pid)
         time.sleep(settle)  # sleep-ok: the idle window measured
@@ -351,11 +352,20 @@ def connections_cost(pid, env, count, settle=10):
         client = owned_worker.Control(env, f'bench-connection-{index}')
         client.call('subscribe', {'topics': ['agents', 'history']})
         client.call('list_agents')
+        if history:
+            client.call('list_history')
         clients.append(client)
     after, rate_after = idle_switches()
     print(f'{count} connections: threads {before[0]} -> {after[0]}, RSS {before[1]:.1f} -> {after[1]:.1f} MB, '
           f'PSS {before[2]:.1f} -> {after[2]:.1f} MB ({(after[2] - before[2]) * 1024 / count:.0f} KB each), '
           f'context switches {rate_before:.0f} -> {rate_after:.0f}/s')
+    if heap:
+        heap_report(clients[0], heap.with_suffix('.connections.json'))
+    if history:
+        time.sleep(65)  # sleep-ok: past the worker's one minute before an idle connection lets go
+        idled = footprint(pid)
+        print(f'{count} connections idle past a minute: RSS {idled[1]:.1f} MB, PSS {idled[2]:.1f} MB '
+              f'({(idled[2] - before[2]) * 1024 / count:.0f} KB each)')
     for client in clients:
         client.socket.close()
     closed, _ = idle_switches()
@@ -774,6 +784,8 @@ def main():
                         help='reproduce the live worker concurrent plugin/coordinator read mix')
     parser.add_argument('--connections', type=int, default=0, metavar='N',
                         help="what N more subscribed control connections cost the worker, idle")
+    parser.add_argument('--connections-history', action='store_true',
+                        help='the --connections list the history too')
     parser.add_argument('--probe', type=int, default=0, metavar='N',
                         help='N connections timing list_agents, list_history and teams, 10 a second each, in every window')
     parser.add_argument('--dir', type=Path, metavar='PATH',
@@ -1286,7 +1298,7 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
         print('load calls/s: ' + '  '.join(f'{k}={v / args.seconds:.2f}' for k, v in sorted(calls.items())))
         calls.clear()
     if args.connections:
-        connections_cost(worker.pid, env, args.connections)
+        connections_cost(worker.pid, env, args.connections, history=args.connections_history, heap=args.heap)
     idle.close()
 
     def run():

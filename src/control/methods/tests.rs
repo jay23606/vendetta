@@ -849,7 +849,7 @@ fn agent_info_reads_an_exact_listed_conversation() {
     entry.session_id = id.into();
     entry.session_file = transcript.to_string_lossy().into_owned();
     let key = vendetta_agents::agents::lifecycle::conversation(&entry);
-    control.archives.insert("history-1".into(), entry);
+    control.archives.insert("history-1".into(), Arc::new(entry));
     let info = control
         .call("agent_info", json!({"id":"history-1"}))
         .unwrap();
@@ -883,7 +883,7 @@ fn agent_commands_lists_a_recorded_conversations_provider_commands() {
     let mut entry = crate::test_support::exited_entry(dir.path());
     entry.provider = "fixture".into();
     let key = vendetta_agents::agents::lifecycle::conversation(&entry);
-    control.archives.insert("history-1".into(), entry);
+    control.archives.insert("history-1".into(), Arc::new(entry));
     let listed = control
         .call("agent_commands", json!({"id":"history-1"}))
         .unwrap();

@@ -381,6 +381,18 @@ fn unread(error: anyhow::Error) -> anyhow::Error {
     }
 }
 
+/// The most a connection's reply buffer keeps between its answers: one
+/// answer as long as a whole history listing's (~250 KB) would otherwise stay
+/// with each connection that ever read one.
+const REPLY_KEPT: usize = 16 * 1024;
+
+/// Lets go of a buffer a long answer grew.
+fn keep_small(buf: &mut Vec<u8>) {
+    if buf.capacity() > REPLY_KEPT {
+        *buf = Vec::with_capacity(4096);
+    }
+}
+
 /// One answer, serialized into `buf` and written whole.
 pub fn respond(
     conduit: &Arc<Conduit>,
@@ -388,7 +400,7 @@ pub fn respond(
     id: u64,
     result: Result<Value>,
 ) -> Result<()> {
-    conduit.answer(|stream| {
+    let written = conduit.answer(|stream| {
         vendetta_protocol::write_response(
             stream,
             buf,
@@ -396,7 +408,9 @@ pub fn respond(
             result,
             "Control response exceeds the frame limit",
         )
-    })
+    });
+    keep_small(buf);
+    written
 }
 
 /// One answer whose result is already JSON text.
@@ -406,7 +420,7 @@ pub fn respond_raw(
     id: u64,
     raw_result: &str,
 ) -> Result<()> {
-    conduit.answer(|stream| {
+    let written = conduit.answer(|stream| {
         vendetta_protocol::write_raw_response(
             stream,
             buf,
@@ -414,5 +428,7 @@ pub fn respond_raw(
             raw_result,
             "Control response exceeds the frame limit",
         )
-    })
+    });
+    keep_small(buf);
+    written
 }

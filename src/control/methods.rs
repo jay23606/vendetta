@@ -480,7 +480,9 @@ pub(crate) struct Control {
     /// Each agent's handle by its identity: [`Self::agents`] the other way.
     agent_ids: HashMap<Identity, String>,
     tmux_sessions: HashMap<String, SessionIdentity>,
-    archives: HashMap<String, history::Entry>,
+    /// The entries its history listings named, by their handles: shared
+    /// with the listing kept for other connections.
+    archives: HashMap<String, Arc<history::Entry>>,
     /// Each archive's handle by its process and conversation.
     archive_ids: HashMap<ArchiveKey, String>,
     transcript_paths: HashMap<String, PathBuf>,
@@ -1034,12 +1036,14 @@ impl Control {
     }
 
     /// Lets go of what only serves reads in the next moments, the last scan,
-    /// its process table, and the panes kept with it, once the connection
-    /// has been idle past every window that reuses them.
+    /// its process table, the panes kept with it, and the history listing's
+    /// text, once the connection has been idle past every window that reuses
+    /// them.
     pub(crate) fn release_idle(&mut self) {
         if self.scope.is_none() {
             self.recent = None;
         }
+        self.history_reply = None;
         self.monitor.forget_table();
         self.terminals.forget_old_panes();
     }
