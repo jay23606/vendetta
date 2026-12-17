@@ -95,9 +95,19 @@ export interface TeamWords {
   waiting: number;
 }
 
+/** Kept by their input, as rows' looks are: strips redraw often with few combinations. */
+const teams = new Map<string, TeamWords>();
+
 /** A manager's team strip: `members` each once, at any depth. */
 export function teamWords(members: readonly AgentState[], folded: boolean): TeamWords {
-  return JSON.parse(kit.teamFold([...members], folded)) as TeamWords;
+  const key = `${members.join(",")}|${folded}`;
+  let words = teams.get(key);
+  if (!words) {
+    if (teams.size >= 1024) teams.clear();
+    words = JSON.parse(kit.teamFold([...members], folded)) as TeamWords;
+    teams.set(key, words);
+  }
+  return words;
 }
 
 /** The order states are counted in: what needs the owner first, exited last. */
