@@ -48,22 +48,24 @@ jobs:
           dnf -y -q install git gcc gcc-c++ clang pkgconf-pkg-config gtk4-devel gtk4-layer-shell-devel \
             alsa-lib-devel pipewire-devel tmux bubblewrap python3 procps-ng util-linux util-linux-script which xz \
             openssl e2fsprogs libarchive-devel make qemu-img
-          # mke2fs with tar input (-d FILE.tar) for the VM crate's tests: Fedora builds it without libarchive.
-          curl -fsSL -o /tmp/e2fsprogs.tar.gz \
-            https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.2/e2fsprogs-1.47.2.tar.gz
-          echo '7a959221c1b1cc6e28b7d7a4e204a2ffd8ec6d8a2de4461c482b64c5f4463cca  /tmp/e2fsprogs.tar.gz' | sha256sum -c
-          tar xzf /tmp/e2fsprogs.tar.gz -C /tmp
-          (cd /tmp/e2fsprogs-1.47.2 && ./configure -q --disable-nls >/dev/null && make -s -j4 >/dev/null 2>&1)
-          install -m 755 /tmp/e2fsprogs-1.47.2/misc/mke2fs /tmp/e2fsprogs-1.47.2/debugfs/debugfs /usr/local/bin/
+          # Every later curl retries a dropped or refused connection.
+          printf 'retry = 5\nretry-connrefused\nconnect-timeout = 30\n' > "$HOME/.curlrc"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # mke2fs with tar input (-d FILE.tar) for the VM crate's tests: Fedora builds it without libarchive.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /opt/e2fsprogs
+          key: fedora43 ${{ hashFiles('.github/scripts/mke2fs.sh') }}
+      - name: mke2fs
+        run: .github/scripts/mke2fs.sh /opt/e2fsprogs
       - name: Rust
         run: |
-          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -c rustfmt,clippy
+          .github/scripts/retry sh -c 'curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -c rustfmt,clippy'
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           mkdir -p "$HOME/.cargo/bin"
-          curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C "$HOME/.cargo/bin"
+          .github/scripts/retry sh -c 'curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C "$HOME/.cargo/bin"'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: nightly-rust
@@ -106,9 +108,17 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h /
+          # Every later curl retries a dropped or refused connection.
+          printf 'retry = 5\nretry-connrefused\nconnect-timeout = 30\n' > "$HOME/.curlrc"
+      # Whole history: an install's commit, and a sandbox image built from it, are checked out again.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - name: System packages
         run: |
-          sudo apt-get update -q
+          retry=.github/scripts/retry
+          $retry sudo apt-get update -q
           sudo apt-get install -yq tmux strace bubblewrap clang pkg-config libasound2-dev libpipewire-0.3-dev \
             imagemagick openssh-server jq xvfb libgl1-mesa-dri dbus-user-session ffmpeg \
             qemu-system-x86 qemu-utils xorriso libvirt-daemon libvirt-clients passt uidmap \
@@ -118,7 +128,7 @@ jobs:
           # tmux 3.8a, as the owner's host runs; Ubuntu 24.04 has 3.4.
           # Into /usr: in a stand-in sandbox /usr/local/bin is the image's.
           sudo apt-get install -yq libevent-dev libncurses-dev bison
-          curl -fsSL -o /tmp/tmux.tar.gz https://github.com/tmux/tmux/releases/download/3.8a/tmux-3.8a.tar.gz
+          $retry curl -fsSL -o /tmp/tmux.tar.gz https://github.com/tmux/tmux/releases/download/3.8a/tmux-3.8a.tar.gz
           echo 'fabf29af2d69e2760f3d07aed912f281907290a25ec4459e31e4b8cff154d0c9  /tmp/tmux.tar.gz' | sha256sum -c
           tar xzf /tmp/tmux.tar.gz -C /tmp
           (cd /tmp/tmux-3.8a && ./configure -q --prefix=/usr >/dev/null && make -s -j4 >/dev/null 2>&1)
@@ -126,7 +136,7 @@ jobs:
           hash -r; tmux -V
           # bwrap 0.11 for --overlay-src (the stand-in provisioner's layers); Ubuntu 24.04 has 0.9.
           sudo apt-get install -yq meson libcap-dev
-          git clone -q --depth 1 -b v0.11.0 https://github.com/containers/bubblewrap /tmp/bubblewrap
+          $retry git clone -q --depth 1 -b v0.11.0 https://github.com/containers/bubblewrap /tmp/bubblewrap
           meson setup /tmp/bubblewrap/build /tmp/bubblewrap --prefix=/usr/local -Dman=disabled -Dtests=false >/dev/null
           ninja -C /tmp/bubblewrap/build >/dev/null && sudo ninja -C /tmp/bubblewrap/build install >/dev/null
           /usr/local/bin/bwrap --version
@@ -150,7 +160,8 @@ jobs:
           sudo udevadm trigger --name-match=vhost-vsock || true
           # passt with vhost-user (micro VMs' network), the owner's version; Ubuntu 24.04's is from
           # early 2024. Into /usr, where Ubuntu's passt is.
-          git clone -q --depth 1 -b 2026_10_02.cba3570 https://passt.top/passt /tmp/passt
+          retry=.github/scripts/retry
+          $retry sh -c 'rm -rf /tmp/passt && git clone -q --depth 1 -b 2026_10_02.cba3570 https://passt.top/passt /tmp/passt'
           test "$(git -C /tmp/passt rev-parse HEAD)" = cba357068dc586e7540971eb40bb56c5e62c4de1
           make -s -C /tmp/passt -j4 >/dev/null
           sudo make -s -C /tmp/passt install prefix=/usr >/dev/null
@@ -162,36 +173,32 @@ jobs:
             sudo ln -sf /etc/apparmor.d/usr.bin.passt /etc/apparmor.d/disable/
           fi
           mkdir -p "$HOME/.local/bin"
-          gh release download --repo cloud-hypervisor/cloud-hypervisor -D "$HOME/.local/bin" \
+          $retry gh release download --clobber --repo cloud-hypervisor/cloud-hypervisor -D "$HOME/.local/bin" \
             -p cloud-hypervisor-static -p ch-remote-static
           chmod 755 "$HOME/.local/bin/cloud-hypervisor-static" "$HOME/.local/bin/ch-remote-static"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          # mke2fs 1.47.1+ makes a VM's disk from its image's tar; Ubuntu 24.04 has 1.47.0.
+          # mke2fs 1.47.1+ makes a VM's disk from its image's tar (libarchive); Ubuntu 24.04 has 1.47.0.
           sudo apt-get install -yq libarchive-dev
-          curl -fsSL -o /tmp/e2fsprogs.tar.gz \
-            https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.2/e2fsprogs-1.47.2.tar.gz
-          echo '7a959221c1b1cc6e28b7d7a4e204a2ffd8ec6d8a2de4461c482b64c5f4463cca  /tmp/e2fsprogs.tar.gz' | sha256sum -c
-          tar xzf /tmp/e2fsprogs.tar.gz -C /tmp
-          (cd /tmp/e2fsprogs-1.47.2 && ./configure -q --disable-nls >/dev/null && make -s -j4 >/dev/null 2>&1)
-          sudo install -m 755 /tmp/e2fsprogs-1.47.2/misc/mke2fs /tmp/e2fsprogs-1.47.2/debugfs/debugfs /usr/local/bin/
-          mke2fs -V
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.group == 'vm'
+        with:
+          path: ~/e2fsprogs
+          key: ubuntu24.04 ${{ hashFiles('.github/scripts/mke2fs.sh') }}
+      - name: mke2fs
+        if: matrix.group == 'vm'
+        run: .github/scripts/mke2fs.sh ~/e2fsprogs
       - name: Kitty and PipeWire
         if: matrix.group == 'desktop'
         run: |
           # Kitty's X11 libraries, which its bundle leaves to the system.
           sudo apt-get install -yq libxcb-xkb1 libxkbcommon-x11-0 libxcursor1 libxrandr2 libxi6 libxinerama1
-          curl -fsSL https://sw.kovidgoyal.net/kitty/installer.sh | sh /dev/stdin launch=n
+          .github/scripts/retry sh -c 'curl -fsSL https://sw.kovidgoyal.net/kitty/installer.sh | sh /dev/stdin launch=n'
           mkdir -p "$HOME/.local/bin"
           ln -sf "$HOME/.local/kitty.app/bin/kitty" "$HOME/.local/kitty.app/bin/kitten" "$HOME/.local/bin/"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           systemctl --user start pipewire.socket pipewire.service wireplumber.service
           # Kitty's own word on starting under Xvfb, for when the tests' Kitty does not listen.
           timeout 20 xvfb-run -a -s '-screen 0 1920x1080x24' kitty --start-as=hidden sh -c 'echo kitty ran' || true
-      # Whole history: an install's commit, and a sandbox image built from it, are checked out again.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -204,19 +211,20 @@ jobs:
           bin="$HOME/.local/bin"
           mkdir -p "$bin"
           echo "$bin" >> "$GITHUB_PATH"
-          curl -fsSL https://claude.ai/install.sh | bash -s 2.1.346  # the owner's; the image pins its own
-          curl -fsSL -o "$bin/omp" "https://github.com/can1357/oh-my-pi/releases/download/v$(pin OMP_VERSION)/omp-linux-x64"
+          .github/scripts/retry sh -c 'curl -fsSL https://claude.ai/install.sh | bash -s 2.1.346'  # the owner's; the image pins its own
+          retry=.github/scripts/retry
+          $retry curl -fsSL -o "$bin/omp" "https://github.com/can1357/oh-my-pi/releases/download/v$(pin OMP_VERSION)/omp-linux-x64"
           echo "$(pin OMP_SHA256_AMD64)  $bin/omp" | sha256sum -c
           chmod 755 "$bin/omp"
-          curl -fsSL -o /tmp/codex.tar.gz \
+          $retry curl -fsSL -o /tmp/codex.tar.gz \
             "https://github.com/openai/codex/releases/download/rust-v$(pin CODEX_VERSION)/codex-x86_64-unknown-linux-musl.tar.gz"
           echo "$(pin CODEX_SHA256_AMD64)  /tmp/codex.tar.gz" | sha256sum -c
           tar xzf /tmp/codex.tar.gz -C /tmp && install -m 755 /tmp/codex-x86_64-unknown-linux-musl "$bin/codex"
-          curl -fsSL -o /tmp/agy.tar.gz \
+          $retry curl -fsSL -o /tmp/agy.tar.gz \
             "https://github.com/google-antigravity/antigravity-cli/releases/download/$(pin AGY_VERSION)/agy_cli_linux_x64.tar.gz"
           echo "$(pin AGY_SHA256_AMD64)  /tmp/agy.tar.gz" | sha256sum -c
           tar xzf /tmp/agy.tar.gz -C /tmp && install -m 755 /tmp/antigravity "$bin/agy"
-          curl -fsSL https://opencode.ai/install | bash -s -- --version 1.17.7 --no-modify-path
+          .github/scripts/retry sh -c 'curl -fsSL https://opencode.ai/install | bash -s -- --version 1.17.7 --no-modify-path'
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
           PATH="$bin:$HOME/.opencode/bin:$PATH"
           claude --version && omp --version && codex --version && opencode --version
@@ -229,15 +237,16 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown
           want=$(sed -n 's/^wasm-bindgen = { version = "=\([^"]*\)".*/\1/p' crates/kit/Cargo.toml)
-          curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$want/wasm-bindgen-$want-x86_64-unknown-linux-musl.tar.gz" \
-            | tar xzf - -C "$HOME/.cargo/bin" --strip-components=1 "wasm-bindgen-$want-x86_64-unknown-linux-musl/wasm-bindgen"
+          url="https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$want/wasm-bindgen-$want-x86_64-unknown-linux-musl.tar.gz"
+          .github/scripts/retry curl -fsSL -o /tmp/wasm-bindgen.tar.gz "$url"
+          tar xzf /tmp/wasm-bindgen.tar.gz -C "$HOME/.cargo/bin" --strip-components=1 "wasm-bindgen-$want-x86_64-unknown-linux-musl/wasm-bindgen"
           echo "CHROME_PATH=/usr/bin/google-chrome-stable" >> "$GITHUB_ENV"
       - name: gitleaks
         if: matrix.group == 'other'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download --repo gitleaks/gitleaks -p '*_linux_x64.tar.gz' -O - | tar xzf - -C "$HOME/.cargo/bin" gitleaks
+          .github/scripts/retry sh -c 'gh release download --repo gitleaks/gitleaks -p "*_linux_x64.tar.gz" -O - | tar xzf - -C "$HOME/.cargo/bin" gitleaks'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: nightly-itest
