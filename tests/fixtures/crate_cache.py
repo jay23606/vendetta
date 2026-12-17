@@ -12,8 +12,9 @@ writes is turned back to the real paths for cargo. VENDETTA_FIXED_ROOT=0, or no 
 place.
 
 A compile is a function of its arguments (the same in every checkout, at the fixed path), the
-compiler, the crates it links (by content: the `--extern`s, and for an executable or proc-macro
-every file in its `-L` folders, the crates it links in all), the files its dep-info names and the
+compiler, the crates it links (the `--extern`s, and for an executable or proc-macro every library
+in its `-L` folders, the crates it links in all: ours by content, third-party ones by cargo's
+unit hash), the files its dep-info names and the
 environment variables it read. Its outputs (`.rmeta`, `.rlib`, an executable, the `.d`) and what
 it printed are kept in VENDETTA_CRATE_CACHE_DIR (~/.cache/vendetta/crate-cache) under that key, and
 a checkout that asks for the same compile gets reflink copies and the same messages, rustc never
@@ -41,13 +42,14 @@ import tempfile
 import time
 from pathlib import Path
 
-VERSION = b'crate-cache 3\0'
+VERSION = b'crate-cache 4\0'
 ROOT = '\0ROOT\0'
 FIXED = '\0FIXED\0'
 FICLONE = 0x40049409
 MANIFESTS = 8
 # What a link reads from its -L folders (their dep-info names the checkout, and is no input).
 LIBRARIES = ('.rlib', '.rmeta', '.so', '.a')
+CARGO_HOME = os.path.realpath(os.environ.get('CARGO_HOME') or os.path.expanduser('~/.cargo')) + '/'
 
 
 def mapped(arg, real, fixed):
@@ -133,6 +135,24 @@ def links(args):
                                                                        'staticlib'}))
 
 
+def library(path, digest):
+    """What a linked crate counts as: a third-party one (its dep-info names sources under
+    CARGO_HOME) by its file name, which holds cargo's unit hash (package, version, features,
+    profile, compiler, dependencies), as its contents differ between checkouts for the same unit
+    (a path its build script built in); one of ours, compiled at the fixed path, by its contents."""
+    folder, name = os.path.split(path)
+    stem = name[3:] if name.startswith('lib') else name
+    try:
+        with open(os.path.join(folder, stem.rsplit('.', 1)[0] + '.d')) as f:
+            head = f.readline(65536)
+    except OSError:
+        head = ''
+    sources = head.partition(': ')[2].split(' ', 1)[0]
+    if sources.startswith(CARGO_HOME):
+        return f'unit:{name}'
+    return digest(path)
+
+
 def first_key(store, digest, tool, args, real, fixed):
     """Arguments (argument files read), the compiler and linked crates' contents."""
     h = hashlib.sha256(VERSION)
@@ -152,7 +172,7 @@ def first_key(store, digest, tool, args, real, fixed):
             spec = word[9:] if word.startswith('--extern=') else word
             name, _, path = spec.partition('=')
             if path:
-                word = f'--extern {name}={digest(unmapped(path, real, fixed))}'
+                word = f'--extern {name}={library(unmapped(path, real, fixed), digest)}'
         extern = word == '--extern'
         hashed.append(word)
         h.update(word.encode() + b'\0')
@@ -164,8 +184,8 @@ def first_key(store, digest, tool, args, real, fixed):
                     for name in sorted(os.listdir(folder)):
                         path = os.path.join(folder, name)
                         if name.endswith(LIBRARIES) and os.path.isfile(path):
-                            hashed.append(f'{name}={digest(path)}')
-                            h.update(f'{name}\0{digest(path)}\0'.encode())
+                            hashed.append(f'{name}={library(path, digest)}')
+                            h.update(f'{hashed[-1]}\0'.encode())
     for name in ('RUSTC_BOOTSTRAP', 'RUSTC_WORKSPACE_WRAPPER'):
         hashed.append(f'{name}={os.environ.get(name)}')
         h.update(f'{name}={os.environ.get(name)}\0'.encode())
