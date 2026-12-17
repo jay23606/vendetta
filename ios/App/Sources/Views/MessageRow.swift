@@ -29,7 +29,7 @@ struct MessageRow: View, Equatable {
     var speaking: Bool? = nil
 
     /// Whether its question's or approval's buttons show.
-    private var buttons: Bool { !readOnly && message.showsButtons(shared: shared) }
+    private var buttons: Bool { !readOnly && look.showsButtons(shared: shared) }
 
     /// The owner's own message; one sent in their place shows as its sender's card.
     var owner: Bool { message.isOwn }

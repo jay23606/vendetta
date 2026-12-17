@@ -163,7 +163,7 @@ struct ChatView: View {
                     ChatApprovalBanner(
                         info: info,
                         answerable: model.unreachableWorker(info) == nil
-                            && messages.contains { $0.approval != nil && $0.approval?.decision == nil && $0.showsButtons(shared: info.shared) })
+                            && messages.contains { $0.approval != nil && $0.approval?.decision == nil && drawn.looks[$0.id]?.showsButtons(shared: info.shared) == true })
                 }
                 if let topic, let pins = info?.pins, !pins.isEmpty {
                     PinnedPagesBar(

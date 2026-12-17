@@ -12,7 +12,7 @@ struct ApprovalCardView: View {
     let card: ApprovalCard
     let message: Message
     var place: GroupPlace = .alone
-    /// Whether its buttons show (`Message.showsButtons`); in another person's
+    /// Whether its buttons show (`MessageLook.showsButtons`); in another person's
     /// chat they stay the sharer's.
     var buttons = true
     @State private var opened = false
