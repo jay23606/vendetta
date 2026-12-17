@@ -568,6 +568,7 @@ final class AppModel {
         didSet {
             summarize()
             placeDeclared()
+            busyChanged(oldValue, resumingTopics)
         }
     }
     /// Agents being deleted, by chat or history entry ID.
@@ -866,6 +867,8 @@ final class AppModel {
         for id in ids {
             guard let feed = feeds[id], let topic = feed.topic else { continue }
             var facts = RowLook.Facts(topic)
+            // One this device just resumed is starting, as the trees draw it.
+            facts.state = shownState(topic)
             facts.away = unreachableWorker(topic) != nil
             facts.unread = feed.homeUnread
             facts.deleting = deletingAgents.contains(id)

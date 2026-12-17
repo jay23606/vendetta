@@ -2644,6 +2644,21 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(free)
     }
 
+    /// An exited chat this device resumes draws as starting at once, as its history
+    /// entry does, until the server lists it live or the resume ends.
+    func testAResumedExitedChatsRowShowsStarting() async throws {
+        let model = model()
+        model.start()
+        let listed = await wait { model.listing.topics["t-docs"]?.state == .exited }
+        XCTAssertTrue(listed)
+        XCTAssertEqual(model.feed("t-docs").look.state, .exited)
+        model.resumingTopics.insert("t-docs")
+        XCTAssertEqual(model.feed("t-docs").look.state, .starting)
+        XCTAssertTrue(model.feed("t-docs").look.spoken.hasPrefix("Starting"), model.feed("t-docs").look.spoken)
+        model.resumingTopics.remove("t-docs")
+        XCTAssertEqual(model.feed("t-docs").look.state, .exited)
+    }
+
     /// A screen pushed over the home list from launch, as a project's on a phone, still
     /// draws each row as its chat is: its state, and the home list's unread count.
     func testRowsLookAsTheirChatsWhileTheHomeListIsCovered() async throws {
