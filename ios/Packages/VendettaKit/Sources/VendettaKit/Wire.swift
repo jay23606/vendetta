@@ -859,7 +859,7 @@ public enum WireOriginKind: String, Codable, Equatable, Sendable {
 	case schedule
 	/// The owner's dictation.
 	case dictation
-	/// Another person a share lets prompt (docs/protocol.md, "Shares"):
+	/// Another person a share lets prompt (docs/protocol.md, "People and shares"):
 	/// `name` is their display name.
 	case person
 	/// A plugin (`plugin_prompt`): `name` is its label, such as "Changes".

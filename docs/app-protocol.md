@@ -62,8 +62,7 @@ cannot inflate breaks the stream: it reconnects. Both apps ask for it.
 transcribe voice, which [voice marks](#voice-in-marks) need, and `voice_max_seconds`:
 the most voice one send carries, a voice note or all of a marked send's clips
 together; clients stop recording there and send; `web_push_key`, while
-[Web Push](#web-push) is on; `admin`: this device's person is the admin, whose devices
-manage [people](#people); `deflate_stream`: later frames continue one deflate stream (above); `voice_conversation`: a [voice call](#voice-conversation) can start; `worker_outdated`: the admin's devices only, while the worker still runs a binary an install has since replaced, checked every 10 s: clients show a banner on every screen asking to restart it), `harnesses` (below), `groups`, `topics`, each chat's
+[Web Push](#web-push) is on; `admin`: this device's person is the admin; `deflate_stream`: later frames continue one deflate stream (above); `voice_conversation`: a [voice call](#voice-conversation) can start; `worker_outdated`: the admin's devices only, while the worker still runs a binary an install has since replaced, checked every 10 s: clients show a banner on every screen asking to restart it), `harnesses` (below), `groups`, `topics`, each chat's
 20 newest `messages`, `older`, `root_read`, `queues`, `progress` (each chat's [Progress](#progress),
 absent when none has one), `workers` and `self_worker` ([Workers](#workers)), `list` (the [chat list](#chat-list)) and `pinned` (as the event); `welcome` carries the same `epoch`,
 `seq`, `device`, `features`, `harnesses`, `workers`, `self_worker`, and `list`. Every later change is an event with a strictly increasing `seq`;
@@ -1229,123 +1228,6 @@ resumes a declared agent, or runs that command), `share_revoked`, `sandbox_busy`
 `peer_unreachable` (the sharer's Vendetta cannot be reached), `peer_unsupported`,
 `not_sandbox`, `not_git` (offer "Make it a git repository", which sends the same
 request with `make_git: true`), and `admin_only`.
-
-### People
-
-`people {request, action, args?}` replies `people_result {request, action, ok, value?,
-message?, reason?, uncertain?}` as `schedule` does. Every device:
-
-- `list` → `{people: [{name, display_name, admin, me, state}]}`, `state` `linked` or
-  `unreachable`: whom a share can name; a `people {people}` frame follows each change.
-- `overview` → [`people_overview`](protocol.md#people) (`PeopleOverview` in the wire
-  types): People, Everyone, each person and each project's Sharing list. A
-  `{type: "people_overview", value}` frame follows every change (an identical one is not
-  resent); a device asks `overview` when it connects. On a person's devices it carries
-  `admin`, what the admin gives them, never a switch.
-
-The admin's devices only (`admin_only` elsewhere):
-
-- `add {name, display_name?}` → `{job}`; when the job is `done` it carries `connect`
-  (below), or none when their Vendetta was slow to link: offer Connect a device.
-- `connect {name}` → `{url, code, qr, expires_ms, invite, fallback_url?}`: show the code,
-  a QR of `qr`, and Copy invite (`invite`); `fallback_url` only while their address needs
-  fixing.
-- `rename {name, display_name}`, `master {name, on}` → `{job}` (ask
-  `master_off_confirm` first when turning off), `update {name?}` → `{job}`.
-- `remove_plan {name}` → `{plan, lines}`; show the lines, have the name typed, then
-  `remove {plan}` → `{job}`.
-
-`sharing {request, action, args?}` replies `sharing_result`, admin devices only:
-
-- `set {to, what, on}` → `{entry, on, reloads}`: one switch. `to` `everyone`,
-  `person:NAME`, `project:NAME`, or `project:PERSON/NAME`; `what` as an item's.
-- `login {to, login}` → `{entry, login}`: where `to`'s Claude login comes from, `own`,
-  `coordinator`, or `default`. Offer it on a Claude item whose `login.choose` is true: the
-  current choice is `login.here`, else the default (`login.default`); an `always` item
-  (`host`, this worker's agents, and the admin's own projects) has no switch.
-- `sources {kind, to}` → `{plugin, items}`: a picker's skills, servers, or vaults.
-- `search {query, to, limit?}` → `{items}`: single password items by title.
-
-Refusals carry `reason`: `owner_only`, `sharing_not_here`, `sharing_chats`,
-`sharing_unknown`, `sharing_busy`, `not_sandbox`. The rules are
-[People and sharing](dev/plans/sharing.md).
-
-A paired admin device can add and remove people and their sandboxes: revoke a lost one
-at once.
-
-### Sandbox projects
-
-`projects {request, action, args?}` replies `projects_result` the same way; `args` takes
-`person` for another person's (admin only):
-
-- `list` → `{projects: [{name, state, repo, origin, image_current, memory, agents,
-  unfetched?, shares?, error?, host?}], hosts: [{name, tags?}]}`: `host` the SSH host a project
-  runs on (none: this host); `hosts` those a new one can run on (`[hosts.NAME]`,
-  none for a person); `state` `running`, `stopped`, `unreachable`,
-  `unavailable`, `absent`, `updating` (being made again on a new image, its volumes
-  kept: show "Updating" and no actions until it ends), or `starting` (the worker just
-  started and has not read it yet: never `absent` meanwhile, its state follows within seconds); `origin` `existing`, `new`, or `clone`.
-- `create {from, make_git?, host?, runtime?, size?}`: `from` `{existing: folder}` ("Run in a sandbox"),
-  `{new: name}`, or `{clone: url, name?}`, on the host named by `host` (one of `hosts`) or
-  this host → `{job}`. `runtime` is one of `runtimes`' (`docker`, `podman`, `vm`,
-  `microvm`; `[sandboxes] runtime` when absent), and `size` `{cpus?, memory?, disk?}`
-  (`"4g"`, `"40G"`) a VM runtime's, each left out `[vms]`'s. A name goes as typed; the worker
-  folds it into the sandbox's name (`fixtures/sandbox-names.json`), and clients preview
-  that under the field ("Makes ~/projects/test626"), with an error only when nothing is left.
-- `runtimes` → `{runtimes: [{runtime, kind, available, reason?, default, defaults?}],
-  budget: {used, total, free}}` (`sandbox_runtimes`): what a new project can run on here,
-  `kind` `container`, `vm`, or `microvm`, one that cannot with `reason`, VM kinds'
-  `defaults` `{cpus, memory, disk}`, and the VM folder's bytes.
-- `start`, `stop`, `recreate`, `fetch`, `update {name, ref?}` as their sandbox methods.
-- `finish {name}` → `{job}`: a project `absent` with no create job running was never
-  finished (its create failed, or a restart cut it off; the worker finishes the latter itself
-  as it starts). Offer Finish creating, which this asks, and Remove; its sandbox actions are
-  refused until then.
-
-A `sandboxes {}` event says a sandbox changed state (started, stopped, recreated,
-linked again): read the sandbox projects shown again.
-- `remove_plan {name, delete_folder?}` → `{plan, lines, warnings, folder, folder_optional,
-  delete_folder}`, then `remove {plan}` → `{job}`. The sandbox, its volumes, and its clone
-  always go, and its `folder` when Vendetta made it; for a folder the person brought
-  (`folder_optional`) offer "Also delete FOLDER", off by default, which plans again with
-  `delete_folder: true`. Show `warnings` (also among the lines) plainly before Remove: work
-  that would be lost ("3 changes and 2 commits in FOLDER aren't pushed anywhere and will be
-  lost"). The lines name each of the project's conversations, one that runs as stopping;
-  once the sandbox is gone they are deleted as a confirmed deletion, their chats with
-  `topic_deleted`.
-
-`jobs {jobs}` events carry every job's progress, `[{id, kind, person?, target, step?,
-steps, labels, step_label, state, error?, started_ms, ended_ms?, title?, connect?}]`: show
-`title` ("Turning Claude on for Ana") in place of the kind's words when present, each
-step by its `labels` entry (the words for that step in this kind of job) and the current
-one by `step_label` ("Starting" before the first), the failing one's
-`error`, and offer Retry, the same request again. A job with no `person` acts on the
-admin's own host (adding a person is one); one with no `step` is starting. Events
-are not replayed: a device asks `jobs {request, action: "list"}` when it connects, as it
-does `people`, and `jobs_result`'s `value` is `{jobs}`; `args` `{at}` lists
-another fleet worker's (the owner's only).
-
-### Hosts
-
-`hosts {request, action, args?}` replies `hosts_result` the same way, from the admin's
-devices only: the [hosts](hosts.md) a worker makes as VMs. Each takes `at`, a fleet worker's
-name from `workers`, to ask that worker through the coordinator; an `at` naming the worker
-the app is relayed through is dropped.
-
-- `options {at?}` → `{kinds: [{kind, available, reason?, defaults}], budget, can_enroll,
-  worker?}` (`host_options`).
-- `list {at?}` → `{hosts: [{name, kind, state, cpus, memory, disk, disk_used, worker_id?,
-  linked}], worker?}` (`host_list`); `state` `running`, `stopped`, `busy`, `creating`,
-  `updating`, or `missing`, sizes in bytes. Both carry `worker`, the name of the worker that
-  answered (absent with no coordinator), so a client asking each worker tells them apart.
-- `create {name, kind, size?, tags?, at?}`, `start`, `stop`, `update`, `destroy {name, at?}`
-  → `{job}`, of kinds `host_create`, `host_start`, `host_stop`, `host_update`, and
-  `host_destroy`. A job on another worker is read with `jobs list {at}`; `jobs` events carry
-  this worker's only.
-
-Refusals carry `reason`: `admin_only`, `host_busy` (the host is being changed, one is being
-made, or its agents run: the message names them, `agents run on lab: Fix login, Review PR.
-Stop them first`), and `host_needs_coordinator`.
 
 ### Shared projects
 
