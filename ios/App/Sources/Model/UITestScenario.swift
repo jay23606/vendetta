@@ -418,6 +418,7 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
     /// A chat's messages as the snapshot sends them in place of the world's.
     nonisolated(unsafe) static var windowed: [String: [JSON]] = [:]
     nonisolated(unsafe) static var olderRequests: [JSON] = []
+    nonisolated(unsafe) static var presences: [JSON] = []
     /// The newest connection, for tests that have the mock's agents act. Set as a connection
     /// opens, on its session's thread, and read on the main one: a weak reference loaded while
     /// it is stored frees its side table twice, so it is held behind a lock.
@@ -1727,6 +1728,8 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
             }
         case "ping":
             push(["type": "pong"])
+        case "presence":
+            Self.presences.append(frame)
         case "read":
             Self.reads.append(frame)
         default:

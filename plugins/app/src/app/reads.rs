@@ -194,15 +194,28 @@ pub(super) fn notify(state: &mut State, message: &wire::Message) {
 
 /// [`notify`], `alerting` for an approval, which sounds even in a muted chat.
 pub(super) fn notify_alerting(state: &mut State, message: &wire::Message, alerting: bool) {
-    if state.push.is_empty() || !pushes(message) {
+    if state.push.is_empty() {
+        return;
+    }
+    let chat = message.topic.as_deref().unwrap_or("root");
+    if !pushes(message) {
+        if message.quiet
+            && message.format != TextFormat::Progress
+            && message.responses.is_empty()
+            && !is_progress(message)
+        {
+            eprintln!("App push skipped for topic {chat}: message is quiet");
+        }
         return;
     }
     let topic = message.topic.clone();
     // A muted chat notifies no one, but for its agent's alerts and approvals.
     let muted = topic.as_ref().is_some_and(|id| state.muted.contains(id));
     if muted && message.alert.is_none() && !alerting {
+        eprintln!("App push skipped for topic {chat}: chat is muted");
         return;
     }
+    state.prune_foreground(std::time::Instant::now());
     // An alert reaches every device not in the foreground, where the app
     // plays it as it arrives; anything else waits while any device looks.
     let mut except: Vec<String> = if message.alert.is_some() {
@@ -214,8 +227,9 @@ pub(super) fn notify_alerting(state: &mut State, message: &wire::Message, alerti
     } else if state
         .foreground
         .values()
-        .any(|viewing| viewing.is_none() || *viewing == topic)
+        .any(|claim| claim.topic.is_none() || claim.topic == topic)
     {
+        eprintln!("App push skipped for topic {chat}: a device is in the foreground");
         return;
     } else {
         Vec::new()
@@ -310,11 +324,12 @@ pub(super) fn notify_note(state: &mut State, message: &wire::Message, author: &s
         return;
     }
     let topic = message.topic.clone();
+    state.prune_foreground(std::time::Instant::now());
     if topic.as_ref().is_some_and(|id| state.muted.contains(id))
         || state
             .foreground
             .values()
-            .any(|viewing| viewing.is_none() || *viewing == topic)
+            .any(|claim| claim.topic.is_none() || claim.topic == topic)
     {
         return;
     }

@@ -215,7 +215,9 @@ pub(crate) struct State {
     /// Connections still open; output for any other is dropped.
     pub open: HashSet<u64>,
     callbacks: HashMap<String, u64>,
-    pub foreground: HashMap<u64, Option<String>>,
+    /// Foreground claims by connection ID: the topic being viewed (None for Home)
+    /// and when the claim expires unless renewed.
+    pub foreground: HashMap<u64, ForegroundClaim>,
     /// The connections in command mode, each with the agent it looks at.
     pub command: HashMap<u64, Option<String>>,
     /// The paired device behind each open connection.
@@ -735,6 +737,51 @@ impl Drop for App {
 }
 
 mod avatars;
+/// How long a client's foreground presence claim stays valid without renewal.
+pub(crate) const FOREGROUND_TTL: Duration = Duration::from_secs(90);
+
+/// One connection's foreground claim.
+#[derive(Clone, Debug)]
+pub struct ForegroundClaim {
+    pub topic: Option<String>,
+    pub expires_at: Instant,
+}
+
+impl State {
+    pub(crate) fn set_foreground(
+        &mut self,
+        connection: u64,
+        foreground: bool,
+        topic: Option<String>,
+    ) {
+        self.set_foreground_at(connection, foreground, topic, Instant::now());
+    }
+
+    pub(crate) fn set_foreground_at(
+        &mut self,
+        connection: u64,
+        foreground: bool,
+        topic: Option<String>,
+        now: Instant,
+    ) {
+        if foreground {
+            self.foreground.insert(
+                connection,
+                ForegroundClaim {
+                    topic,
+                    expires_at: now + FOREGROUND_TTL,
+                },
+            );
+        } else {
+            self.foreground.remove(&connection);
+        }
+    }
+
+    pub(crate) fn prune_foreground(&mut self, now: Instant) {
+        self.foreground.retain(|_, claim| claim.expires_at > now);
+    }
+}
+
 mod command;
 mod convert;
 pub(crate) use command::{is_hash, without_alert, without_marker};
