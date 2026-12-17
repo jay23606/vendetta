@@ -72,10 +72,11 @@ pub struct MessageLook {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub latest: Option<LatestLine>,
     /// A question that takes no more answers: what it asked (`asked::title`),
-    /// and how it can still be answered or why not, for its card when no
-    /// thread stands for it.
+    /// for its card when no thread stands for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asked: Option<String>,
+    /// A question's: how it can still be answered or why not, once it takes
+    /// no answer from here (`approval::answerable_note`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asked_note: Option<String>,
     /// Its buttons show, to whom `sharing::allows` lets take this action
@@ -222,7 +223,10 @@ pub fn look(message: &Message, target: Option<&Message>, first: bool, last: bool
         approval: message.approval.as_ref().map(crate::approval::card),
         latest: None,
         asked: resolved.map(crate::asked::title),
-        asked_note: resolved.and_then(|q| crate::approval::answerable_note(q.answerable.as_ref())),
+        asked_note: message
+            .question
+            .as_ref()
+            .and_then(|q| crate::approval::answerable_note(q.answerable.as_ref())),
         buttons: buttons(message),
         first,
         last,
@@ -339,6 +343,23 @@ mod tests {
             .unwrap()
             .extend(fields.as_object().unwrap().clone());
         Message::from_json(wire).unwrap()
+    }
+
+    #[test]
+    fn a_live_question_that_takes_no_answer_here_says_why() {
+        let page = |answerable: Value| {
+            json!({"from": "agent", "format": "question", "text": "Which?", "question": {
+                "step": 1, "steps": 1, "review": false, "prompt": "Which?", "multi": false, "freeform": false,
+                "options": [], "actions": [], "extras": [], "submits_on_pick": false, "answerable": answerable,
+            }})
+        };
+        let note = |fields| look(&message(fields), None, true, true).asked_note;
+        assert_eq!(
+            note(page(json!({"by": "message", "reason": "exited"}))).as_deref(),
+            Some("The agent exited. Send a message to continue its conversation.")
+        );
+        assert_eq!(note(page(json!({"by": "now"}))), None);
+        assert_eq!(note(json!({})), None);
     }
 
     #[test]
