@@ -309,8 +309,9 @@ it settles there, trims each minute drop it ~30 MB and it is back within seconds
 did not grow: each arena keeps the holes around what it holds, and what a connection keeps after a
 history listing left the most: its reply buffer grown to the listing (~390 KB), the listing's text
 (~250 KB, `read_wire`), and its handles' copies of every entry. Now the reply buffer shrinks back
-past 16 KiB (`conduit::keep_small`), the text goes once the connection idles a minute, and the
-handles share the listing's entries (`Arc<Entry>`). Three interleaved runs each, `server_bench
+past 16 KiB, the next answer starting at the last one's length (`conduit::Reply`), the text goes
+once the connection idles a minute, and the handles share the listing's entries (`Arc<Entry>`).
+Three interleaved runs each, `server_bench
 --history 1100 --processes 1500 --claude-records 12 --live-mix --listers 10 --readers 30
 --history-readers 4 --probe 6 --futex --seconds 120 --settle 90`, worker before the change (four
 arenas) / with twelve / after:
