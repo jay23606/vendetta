@@ -184,6 +184,12 @@ pub trait Backend: Send + Sync {
     /// Every pane.
     fn panes(&self) -> Result<Vec<Pane>>;
 
+    /// The server identity of every host process this terminal knows, though
+    /// it could not list one's panes just now.
+    fn hosts(&self) -> Result<Vec<String>> {
+        Ok(vec![self.server_key()?])
+    }
+
     /// Project sessions, with the lifetime they were read in.
     fn sessions(&self) -> Result<(String, Vec<Session>)>;
 

@@ -216,6 +216,11 @@ pub fn terminal_holders(pid: u32) -> Vec<u32> {
         .collect()
 }
 
+/// macOS names no socket's path without its full socket records.
+pub fn listening_paths(_pid: u32) -> Option<Vec<PathBuf>> {
+    None
+}
+
 /// `terminal_holders` names sshd itself here.
 pub fn ssh_client(_pid: u32) -> Option<super::SshClient> {
     None

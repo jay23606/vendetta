@@ -69,8 +69,8 @@ pub fn resolve_socket(socket: Option<PathBuf>) -> Result<PathBuf> {
 
 /// Whether a tmux terminal serves the server at `socket`. A process names one tmux
 /// server and never acts on another; a terminal that cannot say serves none.
-fn serves(remote: &crate::rpc::Remote, socket: &Path) -> bool {
-    let Ok(key) = remote.server_key() else {
+fn serves(remote: &crate::rpc::Remote, socket: &Path, deadline: Instant) -> bool {
+    let Ok(key) = remote.server_key_by(deadline) else {
         return false;
     };
     let address = crate::server_parts(&key).map_or(key.as_str(), |(address, ..)| address);
@@ -102,6 +102,7 @@ fn while_starting<T>(
 pub struct Terminals {
     socket: PathBuf,
     inventory: Arc<Mutex<Inventory>>,
+    discovery: Arc<Discovery>,
     /// Where a launch with no place to follow goes, if not `[launch] terminal`.
     preferred: Option<String>,
     settings: Arc<Settings>,
@@ -130,28 +131,72 @@ struct Inventory {
     /// Each terminal's last panes, so a terminal restarting reads as unavailable,
     /// not as its agents having moved or ended.
     panes: HashMap<String, (Instant, Vec<crate::Pane>)>,
+    /// Each kind's host processes, by PID and start, every one its plugin
+    /// has named while it runs: a tmux server, a Kitty.
+    hosts: HashMap<String, Vec<(u32, String)>>,
     server_key: Option<(Instant, String)>,
 }
 
 /// The inventory of the terminals of tmux server `socket`, shared while
 /// any holds it.
-fn shared_inventory(socket: &Path) -> Arc<Mutex<Inventory>> {
-    type Shared = HashMap<PathBuf, std::sync::Weak<Mutex<Inventory>>>;
+fn shared_inventory(socket: &Path) -> (Arc<Mutex<Inventory>>, Arc<Discovery>) {
+    type Shared = HashMap<
+        PathBuf,
+        (
+            std::sync::Weak<Mutex<Inventory>>,
+            std::sync::Weak<Discovery>,
+        ),
+    >;
     vendetta_instance::instance_local! {
         static SHARED: Mutex<Shared> = Mutex::new(HashMap::new());
     }
     let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(inventory) = shared.get(socket).and_then(std::sync::Weak::upgrade) {
-        return inventory;
+    if let Some((inventory, discovery)) = shared.get(socket)
+        && let (Some(inventory), Some(discovery)) = (inventory.upgrade(), discovery.upgrade())
+    {
+        return (inventory, discovery);
     }
-    shared.retain(|_, inventory| inventory.strong_count() > 0);
-    let inventory = Arc::default();
-    shared.insert(socket.to_owned(), Arc::downgrade(&inventory));
-    inventory
+    shared.retain(|_, (inventory, _)| inventory.strong_count() > 0);
+    let (inventory, discovery) = (Arc::default(), Arc::default());
+    shared.insert(
+        socket.to_owned(),
+        (Arc::downgrade(&inventory), Arc::downgrade(&discovery)),
+    );
+    (inventory, discovery)
 }
 
-/// How often the terminal sockets are rechecked.
-const DISCOVERY: Duration = Duration::from_secs(1);
+/// Adds the hosts `servers` name to `kind`'s, keeping every one named before
+/// while that same process runs: a listing that misses a host, as one too
+/// busy to answer its plugin, does not make it unreported.
+fn note_hosts<'a>(inventory: &mut Inventory, kind: &str, servers: impl Iterator<Item = &'a str>) {
+    let hosts = inventory.hosts.entry(kind.to_owned()).or_default();
+    let before = hosts.len();
+    for (_, pid, start, _) in servers.filter_map(crate::server_parts) {
+        if !hosts.iter().any(|(known, at)| *known == pid && at == start) {
+            hosts.push((pid, start.to_owned()));
+        }
+    }
+    if hosts.len() > before {
+        hosts.retain(|(pid, start)| vendetta_protocol::process::process_start(*pid) == *start);
+    }
+}
+
+/// One discovery at a time of a shared inventory, held while it runs, with
+/// when the last one started.
+#[derive(Default)]
+struct Discovery(Mutex<Option<Instant>>);
+
+/// How often the terminal sockets are rechecked: a second, or
+/// `VENDETTA_TEST_TERMINAL_DISCOVERY_MS` in a test.
+fn discovery_every() -> Duration {
+    vendetta_protocol::timer("TERMINAL_DISCOVERY", Duration::from_secs(1))
+}
+/// The most one discovery takes, however many sockets there are and however
+/// slowly they answer: those not answered by then are not found this time.
+/// Two seconds, or `VENDETTA_TEST_TERMINAL_DISCOVERY_BY_MS` in a test.
+fn discovery_by() -> Duration {
+    vendetta_protocol::deadline("TERMINAL_DISCOVERY_BY", Duration::from_secs(2))
+}
 /// How long a launch waits for a configured terminal that is still starting:
 /// a worker just started, or its terminal plugin restarting.
 const STARTING: Duration = Duration::from_secs(15);
@@ -165,14 +210,15 @@ impl Terminals {
         // Every connection's terminals of one server share what was found of
         // them: one discovery a second and one kept connection each, not one
         // per caller.
-        let inventory = if settings.discover {
+        let (inventory, discovery) = if settings.discover {
             shared_inventory(&socket)
         } else {
-            Arc::default()
+            Default::default()
         };
         Self {
             socket,
             inventory,
+            discovery,
             preferred: None,
             settings: Arc::new(settings),
         }
@@ -191,36 +237,101 @@ impl Terminals {
         }
     }
 
-    /// Every running terminal.
+    /// Every running terminal. A discovery a second finds them: one never
+    /// made, or asked for anew, is waited for; a due one under way on another
+    /// thread is not, and what was found last stands meanwhile.
     pub fn backends(&self) -> Vec<Arc<dyn Backend>> {
-        let mut inventory = self
+        let checked = self
             .inventory
             .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if inventory.checked.is_none_or(|at| at.elapsed() >= DISCOVERY) {
-            // A unit test must never reach the terminals the owner is running.
-            inventory.remotes = if self.settings.discover {
-                crate::rpc::Remote::discover(&inventory.remotes)
-            } else {
-                Vec::new()
+            .unwrap_or_else(PoisonError::into_inner)
+            .checked;
+        match checked {
+            None => {
+                let last = self
+                    .discovery
+                    .0
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                // Another thread's, finished while this one waited, stands.
+                if self
+                    .inventory
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .checked
+                    .is_none()
+                {
+                    self.discover(last);
+                }
             }
-            .into_iter()
-            .filter(|(remote, fresh)| {
-                !fresh || remote.kind() != crate::TMUX || serves(remote, &self.socket)
-            })
-            .map(|(remote, _)| remote)
-            .collect();
-            inventory.checked = Some(Instant::now());
-            inventory.server_key = None;
+            Some(at) if at.elapsed() >= discovery_every() => {
+                if let Ok(last) = self.discovery.0.try_lock() {
+                    self.discover(last);
+                }
+            }
+            Some(_) => {}
         }
         let mut backends: Vec<Arc<dyn Backend>> = self.settings.local.clone();
         backends.extend(
-            inventory
+            self.inventory
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
                 .remotes
                 .iter()
                 .map(|remote| remote.clone() as Arc<dyn Backend>),
         );
         backends
+    }
+
+    /// Finds the running terminals again unless a discovery started at or
+    /// after `since` has finished, though a socket did not answer it in time, waiting for one under way: the inventory is
+    /// shared, so one found before a terminal started would otherwise miss it,
+    /// and its panes, for up to [`discovery_every`]. For what must judge a terminal
+    /// as it is now, such as who the owner is. Takes [`discovery_by`] at most,
+    /// twice when one under way is waited for.
+    pub fn rediscover_since(&self, since: Instant) {
+        let last = self
+            .discovery
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if last.is_none_or(|started| started < since) {
+            self.discover(last);
+        }
+    }
+
+    /// One discovery, `last` held throughout; the inventory is locked only to
+    /// read what was known and to store what was found, never while a
+    /// terminal is asked.
+    fn discover(&self, mut last: std::sync::MutexGuard<'_, Option<Instant>>) {
+        let started = Instant::now();
+        let deadline = started + discovery_by();
+        // A unit test must never reach the terminals the owner is running.
+        let found = if self.settings.discover {
+            let known = self
+                .inventory
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remotes
+                .clone();
+            crate::rpc::Remote::discover(&known, deadline)
+                .into_iter()
+                .filter(|(remote, fresh)| {
+                    !fresh || remote.kind() != crate::TMUX || serves(remote, &self.socket, deadline)
+                })
+                .map(|(remote, _)| remote)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut inventory = self
+            .inventory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        inventory.remotes = found;
+        inventory.checked = Some(started);
+        inventory.server_key = None;
+        *last = Some(started);
     }
 
     fn default_kind(&self) -> String {
@@ -622,7 +733,7 @@ impl Terminals {
         {
             let inventory = self.inventory.lock().unwrap_or_else(|e| e.into_inner());
             if let Some((at, key)) = &inventory.server_key
-                && at.elapsed() < DISCOVERY
+                && at.elapsed() < discovery_every()
             {
                 return Ok(key.clone());
             }
@@ -736,6 +847,40 @@ impl Terminals {
         inventory
             .panes
             .insert(kind.to_owned(), (Instant::now(), panes.to_vec()));
+        note_hosts(
+            &mut inventory,
+            kind,
+            panes.iter().map(|pane| pane.server.as_str()),
+        );
+    }
+
+    /// The host processes of `kind` its plugin has named, by listing their
+    /// panes or as the hosts it knows (asked now), each while that same
+    /// process runs: what it reaches, not every process of that program, such
+    /// as a Kitty that does not listen for it. `None` while its plugin has
+    /// named none since this worker started, as before it first answers.
+    pub fn reported_hosts(&self, kind: &str) -> Option<Vec<u32>> {
+        let named: Vec<Vec<String>> = self
+            .backends()
+            .iter()
+            .filter(|backend| backend.kind() == kind)
+            .filter_map(|backend| backend.hosts().ok())
+            .collect();
+        let mut inventory = self
+            .inventory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        for servers in &named {
+            note_hosts(&mut inventory, kind, servers.iter().map(String::as_str));
+        }
+        let hosts = inventory.hosts.get(kind)?;
+        Some(
+            hosts
+                .iter()
+                .filter(|(pid, start)| vendetta_protocol::process::process_start(*pid) == *start)
+                .map(|(pid, _)| *pid)
+                .collect(),
+        )
     }
 
     /// Drops the panes kept past [`PANES_OUTLIVE`], which no read uses again:
@@ -793,6 +938,91 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_terminal_that_never_answers_holds_no_reader_nor_a_check_begun_before_its_discovery() {
+        use std::{fs, os::unix::fs::DirBuilderExt};
+        let directory = tempfile::tempdir().unwrap();
+        let instance = vendetta_instance::Instance::new("hung terminal");
+        for (variable, folder) in [("XDG_RUNTIME_DIR", "run"), ("XDG_STATE_HOME", "state")] {
+            let folder = directory.path().join(folder);
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .recursive(true)
+                .create(&folder)
+                .unwrap();
+            instance.set_var(variable, folder);
+        }
+        // Long beside the one read made while a discovery runs.
+        instance.set_var("VENDETTA_TEST_TERMINAL_DISCOVERY_BY_MS", "1000");
+        let _entered = instance.enter();
+        let terminals = Terminals::new(
+            directory.path().join("tmux.sock"),
+            Settings {
+                default_kind: Box::new(|| crate::TMUX.to_owned()),
+                raise: Box::new(|_| {}),
+                discover: true,
+                expected: Box::new(|_| false),
+                local: Vec::new(),
+            },
+        );
+        let last = || {
+            *terminals
+                .discovery
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        let checked = || {
+            terminals
+                .inventory
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .checked
+        };
+        assert!(terminals.backends().is_empty());
+        assert!(last().is_some());
+
+        // Accepts into its backlog, never reads: every hello waits out its deadline.
+        let socket = crate::rpc::shared_socket("hung").unwrap();
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(socket.parent().unwrap())
+            .unwrap();
+        let hung = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+
+        // One under way on another thread holds no reader whose is due: the
+        // read is done while that discovery still runs.
+        let began = Instant::now();
+        let discovering = terminals.clone();
+        let other = vendetta_instance::spawn(move || discovering.rediscover_since(Instant::now()));
+        while terminals.discovery.0.try_lock().is_ok() {
+            std::thread::yield_now();
+        }
+        terminals
+            .inventory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .checked = Some(began - discovery_every());
+        assert!(terminals.backends().is_empty());
+        assert!(
+            terminals.discovery.0.try_lock().is_err(),
+            "the read waited for the discovery"
+        );
+        other.join().unwrap();
+        // Cut short by the hung socket, it still serves a check begun before
+        // it: that check waits for no other.
+        let ran = last().unwrap();
+        assert!(ran >= began && checked() == Some(ran));
+        terminals.rediscover_since(began);
+        assert_eq!(checked(), Some(ran), "skipped");
+        // A check begun after it runs one of its own.
+        let since = Instant::now();
+        terminals.rediscover_since(since);
+        assert!(last().is_some_and(|at| at >= since), "it ran again");
+        drop(hung);
+    }
+
+    #[test]
     fn a_launch_waits_only_for_a_terminal_that_is_configured_and_starting() {
         let tries = std::cell::Cell::new(0);
         let starts_on_third = || {
@@ -834,6 +1064,90 @@ mod tests {
         assert!(!vendetta_protocol::process::descendant(me, child.id()));
         child.kill().unwrap();
         child.wait().unwrap();
+    }
+
+    #[test]
+    fn a_kind_reports_every_host_its_plugin_named_while_each_runs() {
+        let terminals = Terminals::new(
+            PathBuf::from("/tmp/no-such-tmux.sock"),
+            Settings {
+                default_kind: Box::new(|| crate::TMUX.to_owned()),
+                raise: Box::new(|_| {}),
+                discover: false,
+                expected: Box::new(|_| false),
+                local: Vec::new(),
+            },
+        );
+        let me = std::process::id();
+        let start = vendetta_protocol::process::process_start(me);
+        let pane = |server: String| crate::Pane {
+            server,
+            session: "$1".into(),
+            session_name: "p".into(),
+            managed_project: None,
+            attached: true,
+            activity: 0,
+            window: "@1".into(),
+            window_index: 0,
+            window_name: "w".into(),
+            window_active: true,
+            id: "%1".into(),
+            index: 0,
+            active: true,
+            pid: 7,
+            command: "fish".into(),
+            title: "t".into(),
+            cwd: "/".into(),
+            dead: false,
+            program: None,
+            agents: vec![],
+        };
+        // Its plugin has named none yet.
+        assert_eq!(terminals.reported_hosts("kitty"), None);
+        // This process as a Kitty, and a pid reused since it was listed.
+        terminals.remember_panes(
+            "kitty",
+            &[
+                pane(format!("kitty:/run/k.sock,{me},{start},boot")),
+                pane(format!("kitty:/run/k.sock,{me},{start},boot")),
+                pane(format!("kitty:/run/j.sock,{me},9{start},boot")),
+            ],
+        );
+        assert_eq!(terminals.reported_hosts("kitty"), Some(vec![me]));
+        assert_eq!(terminals.reported_hosts(crate::TMUX), None);
+        // A listing without it, as when it is too busy to answer its plugin:
+        // still reported while it runs.
+        terminals.remember_panes("kitty", &[]);
+        assert_eq!(terminals.reported_hosts("kitty"), Some(vec![me]));
+        // Ended: dropped once another is named.
+        let mut child = vendetta_instance::command("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let other = child.id();
+        let other_start = vendetta_protocol::process::process_start(other);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let mut inventory = terminals
+            .inventory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        inventory
+            .hosts
+            .get_mut("kitty")
+            .unwrap()
+            .push((other, other_start));
+        let parent = std::os::unix::process::parent_id();
+        let parent_start = vendetta_protocol::process::process_start(parent);
+        note_hosts(
+            &mut inventory,
+            "kitty",
+            [format!("kitty:/run/m.sock,{parent},{parent_start},boot").as_str()].into_iter(),
+        );
+        assert_eq!(
+            inventory.hosts["kitty"],
+            vec![(me, start.clone()), (parent, parent_start)]
+        );
     }
 
     #[test]

@@ -78,6 +78,7 @@ you can, so an error means nothing happened.
 | `hello` | `{kind, persistent}`: `persistent` when panes outlive the terminal the owner closes, so a launch with no viewport makes sense. |
 | `server_key` | The current server identity. |
 | `panes` | Every pane. |
+| `hosts` | The server identity of every host process the plugin knows, such as each Kitty it reaches, whether or not its panes could be listed just now. |
 | `sessions` | `[server identity, [Session]]`, read in that lifetime. |
 | `capture {pane, lines}` | The last `lines` lines of the pane's screen and scrollback, as text. |
 | `screen {pane, viewer_tty}` | Its Screen. Refuse when `viewer_tty` is that pane's own terminal. |

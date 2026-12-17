@@ -97,6 +97,13 @@ pub fn terminal_holders(pid: u32) -> Vec<u32> {
     imp::terminal_holders(pid)
 }
 
+/// The paths of the Unix sockets `pid` listens on, as each was bound and
+/// resolved against its working directory when relative, whether or not the
+/// file is still there; `None` when that cannot be read, as on macOS.
+pub fn listening_paths(pid: u32) -> Option<Vec<PathBuf>> {
+    imp::listening_paths(pid)
+}
+
 /// Where the ssh connection that made a process's terminal session comes
 /// from, as `sshd` set it up.
 #[derive(Clone, Debug, PartialEq, Eq)]
