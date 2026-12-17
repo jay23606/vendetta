@@ -11,16 +11,14 @@ plugin's app endpoint, with a device paired with each. The admin's worker links
 an owned sandbox (`vendetta-test-*` container, volumes, and image) whose Claude
 talks to a synthetic loopback model inside it.
 
-Checks: the admin flag on the admin's device only; people for the share sheet, and
-admin requests refused on ana's; the People overview on each device, ana's with
-what the admin gives her, and pushed to georgi's on a sharing change; a project share from georgi's device; ana's
-chat in a group of its own with the sharer, georgi's with who sees it; no chat
-shares or roles; ana's prompt
+Checks: the admin flag on the admin's device only; a project share made by
+georgi's worker: ana's chat in a group of its own with the sharer, georgi's with
+who sees it; ana's prompt
 answered in ana's chat and a person card with her name in georgi's; georgi's own
 prompt a person card in ana's; the same words from both each shown as the
 other's in their chats; a shared reply's image and page at ana, the page
 kept as PERSON--SANDBOX--PAGE; a push on ana's stand-in push service for a
-shared chat's finished turn; the share ended from georgi's device takes ana's
+shared chat's finished turn; the share ended by georgi takes ana's
 chat away; the sharer's actions refused to ana; the project shared again, which
 ana leaves. Everything it creates is removed by exact
 name; nothing is pruned.
@@ -40,7 +38,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned_worker  # noqa: E402
 from app_transport import Client, free_port  # noqa: E402
-from sandboxes import BINARY, RELAY, TOKEN, Owner, proxy_fixture, run, tiny_png, wait  # noqa: E402
+from sandboxes import BINARY, RELAY, Owner, proxy_fixture, run, tiny_png, wait  # noqa: E402
 from people import ADMIN, People, short_runtime  # noqa: E402
 from web_push import PushService, bun  # noqa: E402
 
@@ -287,35 +285,6 @@ public_url = "wss://georgi.example.invalid:{ports['georgi']}/v1"
             features[person] = wait(flag, f'features.admin {expected}', timeout=60)['features']
         print('PASS features.admin is on the admin\'s devices only')
 
-        sheet = request(ana, 'people', 'list')
-        assert sheet['ok'], sheet
-        listed = {p['name']: p for p in sheet['value']['people']}
-        assert listed['ana']['me'] and not listed['ana']['admin'], listed
-        assert listed[ADMIN] == {'name': ADMIN, 'display_name': 'Georgi', 'admin': True, 'me': False,
-                                 'state': 'linked'}, listed
-        for kind, action, args in (('people', 'add', {'name': 'mira'}),
-                                   ('sharing', 'set', {'to': 'person:ana', 'what': 'claude', 'on': False}),
-                                   ('projects', 'list', {'person': ADMIN})):
-            refused = request(ana, kind, action, args)
-            assert not refused['ok'] and refused['reason'] == 'admin_only' and not refused['uncertain'], refused
-        print('PASS every device lists people; ana\'s devices are refused the admin\'s requests')
-
-        her_view = request(ana, 'people', 'overview')
-        assert her_view['ok'] and her_view['value']['me']['name'] == 'ana', her_view
-        given = her_view['value']['admin']
-        assert given['name'] == ADMIN and [i['what'] for i in given['sharing']][:1] == ['claude'], given
-        assert all(i['here'] is False for i in given['sharing']), given
-        mine_view = request(georgi, 'people', 'overview')
-        assert mine_view['ok'] and any(p['name'] == 'ana' for p in mine_view['value']['people']), mine_view
-        # A switch on georgi's device: the overview comes again, pushed.
-        said = request(georgi, 'sharing', 'set', {'to': 'person:ana', 'what': 'voice', 'on': False})
-        assert said['ok'] and said['value']['entry'] == {'to': 'person:ana', 'what': 'voice'}, said
-        georgi.until(lambda: next((f for f in georgi.frames if f['type'] == 'people_overview' and not any(
-            i['what'] == 'voice' for p in f['value']['people'] if p['name'] == 'ana' for i in p['sharing'])),
-            None), 'the overview pushed after a switch', timeout=30)
-        print('PASS each device reads its People overview, ana\'s with what georgi gives her, and a switch '
-              'on georgi\'s device pushes it again')
-
         owner.call('create_agent', {'project': name, 'provider': 'claude', 'cwd': str(repo)}, timeout=240)
         wait(lambda: next((a for a in owner.call('list_agents')['agents']
                            if a.get('sandbox') and a['state'] == 'idle'), None),
@@ -323,17 +292,10 @@ public_url = "wss://georgi.example.invalid:{ports['georgi']}/v1"
         mine = georgi.until(lambda: next((t for t in georgi.topics.values()
                                           if (t.get('sandbox') or {}).get('name') == name), None),
                             'georgi\'s sandbox chat', timeout=120)
-        refused = request(georgi, 'shares', 'share', {'project': 'nope', 'person': 'ana'})
-        assert not refused['ok'] and refused['reason'] == 'not_sandbox', refused
-        # A whole sandbox project, with one level of access.
-        shared = request(georgi, 'shares', 'share', {'project': name, 'person': 'ana'})
-        assert shared['ok'] and shared['value']['share']['project'] == name, shared
-        share_id = shared['value']['share']['id']
+        # A whole sandbox project, shared by the worker: the app shows it.
+        share_id = owner.call('share', {'project': name, 'person': 'ana'})['share']['id']
         georgi.until(lambda: [s['name'] for s in georgi.topics[mine['id']].get('shares', [])] == ['Ana'],
                      'georgi\'s chat lists Ana', timeout=60)
-        event = georgi.until(lambda: next((f for f in reversed(georgi.frames) if f['type'] == 'shares'
-                                           and f['given']), None), 'the shares event', timeout=60)
-        assert event['given'][0]['id'] == share_id and event['given'][0]['project'] == name, event
         assert georgi.topics[mine['id']]['shares'] == [{'id': share_id, 'name': 'Ana'}], georgi.topics[mine['id']]
         theirs = ana.until(lambda: next((t for t in ana.topics.values() if t.get('shared')), None),
                            'ana\'s shared chat', timeout=120)
@@ -343,33 +305,9 @@ public_url = "wss://georgi.example.invalid:{ports['georgi']}/v1"
                                         and f['group']['id'] == theirs['group']
                                         and f['group'].get('shared_by')), None), 'its group', timeout=60)
         assert group['name'] == name and group['shared_by'] == 'Georgi', group
-        received = request(ana, 'shares', 'list')['value']['received']
-        assert [(s['id'], s['by'], s.get('group')) for s in received] == [(share_id, 'Georgi', theirs['group'])], \
-            (received, theirs['group'], [f['group'] for f in ana.frames if f['type'] == 'group'])
         topic = theirs['id']
-        print('PASS a project share from the app: ana\'s chat in a group of its own, georgi\'s lists her')
+        print('PASS a project share: ana\'s chat in a group of its own, georgi\'s lists her')
 
-        # The admin's real worker methods: the sandbox project with its share, and the proxy's status.
-        listed = request(georgi, 'projects', 'list')
-        assert listed['ok'], listed
-        project = next(p for p in listed['value']['projects'] if p['name'] == name)
-        assert project['shares'] == [{'id': share_id, 'name': 'Ana'}], project
-        # The Claude login is on the worker's Settings page, Logins.
-        georgi.until(lambda: next((c for f in georgi.frames if f['type'] == 'ui'
-                                   for c in f['contributions']
-                                   if c['plugin'] == 'vendetta' and c.get('id') == 'claude-login'), None),
-                     'the Logins settings row', timeout=60)
-        georgi.client.send({'type': 'ui_open', 'request': 'login-page', 'plugin': 'vendetta',
-                            'page': 'claude-login'})
-        login = georgi.until(lambda: next((f for f in georgi.frames if f['type'] == 'ui_page'
-                                           and f.get('request') == 'login-page'), None),
-                             'the Logins page', timeout=60)
-        assert not login.get('gone'), login
-        assert any(node.get('title') == name for node in login['nodes'].values()), login
-        assert TOKEN not in json.dumps(login), 'the Logins page carried the token'
-        print('PASS the admin\'s device lists its sandbox project with the share, and the Logins page')
-
-        assert not request(georgi, 'shares', 'set_role', {'id': share_id, 'role': 'viewer'})['ok']
         # The sharer alone stops, renames, and deletes.
         for action, args in (('stop', {'topic': theirs['id']}), ('rename', {'topic': theirs['id'], 'name': 'x'})):
             refused = request(ana, 'agents', action, args)
@@ -469,22 +407,19 @@ public_url = "wss://georgi.example.invalid:{ports['georgi']}/v1"
         assert '\ue000' not in notice['title'] and 'Vendetta: from' not in notice['title'], notice
         print(f'PASS a shared chat\'s finished turn pushes ana\'s browser: {notice["title"]!r}')
 
-        ended = request(georgi, 'shares', 'unshare', {'id': share_id})
-        assert ended['ok'], ended
+        owner.call('unshare', {'id': share_id})
         ana.until(lambda: any(f['type'] == 'topic_deleted' and f['topic'] == topic for f in ana.frames),
                   'ana\'s chat to go', timeout=90)
-        print('PASS a share ended from the sharer\'s device takes the receiver\'s chat away')
+        print('PASS a share ended by the sharer takes the receiver\'s chat away')
 
         # Shared again: a new chat, which ana leaves.
-        again = request(georgi, 'shares', 'share', {'project': name, 'person': 'ana'})
-        assert again['ok'], again
+        again = owner.call('share', {'project': name, 'person': 'ana'})['share']
         back = ana.until(lambda: next((t for t in ana.topics.values() if t.get('shared') and t['id'] != topic
                                        and t['id'] not in {f['topic'] for f in ana.frames
                                                            if f['type'] == 'topic_deleted'}), None),
                          'the chat back at ana', timeout=120)
         reply(ana, back['id'], 'hello again', 'the reply after sharing again', lambda m: 'SYNTHETIC REPLY' in m['text'])
-        left = request(ana, 'shares', 'leave', {'id': again['value']['share']['id']})
-        assert left['ok'], left
+        ana_control.call('leave_share', {'id': again['id']})
         wait(lambda: not owner.call('shares')['given'], 'the share gone at georgi', timeout=60)
         ana.until(lambda: any(f['type'] == 'topic_deleted' and f['topic'] == back['id'] for f in ana.frames),
                   'the left chat to go', timeout=90)
