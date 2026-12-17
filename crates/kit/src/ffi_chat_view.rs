@@ -355,6 +355,24 @@ impl ChatEngine {
     pub fn preview(&self, topic: Option<String>, id: String) -> Option<String> {
         self.with(|chat| chat.shown(topic.as_deref(), &id).map(|m| m.preview()))
     }
+
+    /// What a reply's quote shows of a shown message, and who wrote it
+    /// (`row_look::quote`, `row_look::sender_name`).
+    pub fn quote(&self, topic: Option<String>, id: String) -> Option<KitQuote> {
+        self.with(|chat| {
+            chat.shown(topic.as_deref(), &id).map(|m| KitQuote {
+                text: crate::row_look::quote(&m),
+                from: crate::row_look::sender_name(&m),
+            })
+        })
+    }
+}
+
+/// A reply's quote: what it shows of the message, and who wrote it.
+#[derive(uniffi::Record)]
+pub struct KitQuote {
+    pub text: String,
+    pub from: String,
 }
 
 /// Where a message's Markdown cuts collapsed (`excerpt::Cuts`).

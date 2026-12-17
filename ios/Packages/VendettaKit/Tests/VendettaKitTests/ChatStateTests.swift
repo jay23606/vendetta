@@ -676,6 +676,8 @@ final class ChatStateTests: XCTestCase {
         XCTAssertEqual(state.spokenText(rows[1]), "")
         XCTAssertFalse(state.spokenText(progress).contains("Weighing"))
         XCTAssertEqual(state.preview("t1", id: "300"), "Second reply")
+        XCTAssertEqual(state.quote("t1", id: "300")?.text, "Second reply")
+        XCTAssertEqual(state.quote("t1", id: "300")?.from, "Agent")
         let thoughtWire = wire([
             "id": "200", "topic": "t1", "from": "agent", "ts": 2, "format": "progress",
             "responses": ["Only thinking"], "thinking": [0], "history": true,

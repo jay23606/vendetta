@@ -250,6 +250,12 @@ extension ChatState {
         engine.engine.preview(topic: topic, id: id)
     }
 
+    /// What a reply's quote shows of a shown message, and who wrote it, as the
+    /// chat's rows quote it; nil when the chat doesn't hold it.
+    public func quote(_ topic: String?, id: String) -> (text: String, from: String)? {
+        engine.engine.quote(topic: topic, id: id).map { ($0.text, $0.from) }
+    }
+
     /// The prose a message the chat shows reads aloud: a running turn's
     /// response without its tool lines while the chat hides them.
     public func spokenText(_ message: Message, toolCalls: Bool = true) -> String {

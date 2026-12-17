@@ -7,8 +7,9 @@ struct Composer: View {
     @Environment(AppModel.self) private var model
     let topic: String?
     @Binding var replyTo: Message?
-    /// The quoted message's preview, worked out when it changes.
-    @State private var replyQuote = "Message"
+    /// The quoted message's quote and who wrote it, as the kit works them out
+    /// when it changes.
+    @State private var replyQuote: (text: String, from: String?) = ("Message", nil)
     /// A Progress item replied to instead, as the strip and cards offer.
     @Binding var replyItem: ProgressReply?
     @State private var text = ""
@@ -17,6 +18,14 @@ struct Composer: View {
     @State private var drafting: Task<Void, Never>?
     @State private var attachments: [OutgoingAttachment] = []
     static let expandWidth: CGFloat = 32
+
+    /// The quoted message as the chat holds it now: an edit while the owner
+    /// writes quotes it again.
+    private var quoted: [String] {
+        guard let replyTo else { return [] }
+        let now = model.feed(replyTo.topic).messages.last { $0.id == replyTo.id }
+        return [replyTo.id, now?.text ?? "", now?.transcript ?? "", String(now?.edited ?? 0)]
+    }
     /// The text takes more than one line: the expand button shows.
     @State private var multiline = false
     @State private var expanded = false
@@ -79,7 +88,7 @@ struct Composer: View {
             if ruled { Hairline() }
             if let replyTo {
                 HStack {
-                    ReplyQuote(text: replyQuote)
+                    ReplyQuote(text: replyQuote.text, from: replyQuote.from)
                     Spacer()
                     Button {
                         self.replyTo = nil
@@ -216,8 +225,8 @@ struct Composer: View {
             .environment(model)
         }
         .onChange(of: replyTo?.id) { _, id in if id != nil { focused = true } }
-        .onChange(of: replyTo?.id, initial: true) { _, _ in
-            replyQuote = replyTo.flatMap { model.state.preview($0.topic, id: $0.id) }.flatMap { $0.isEmpty ? nil : $0 } ?? "Message"
+        .onChange(of: quoted, initial: true) { _, _ in
+            replyQuote = replyTo.flatMap { model.state.quote($0.topic, id: $0.id) }.map { ($0.text, $0.from) } ?? ("Message", nil)
         }
         .onChange(of: replyItem) { _, item in if item != nil { focused = true } }
         .onAppear {
