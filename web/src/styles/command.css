@@ -310,8 +310,7 @@
   overflow-y: auto;
 }
 .priority__top {
-  display: flex;
-  align-items: center;
+  position: relative;
 }
 .priority__head {
   margin: 0;
@@ -319,8 +318,12 @@
   font-size: var(--q-meta);
   font-weight: 500;
 }
+/* Beside the count, never adding to its height. */
 .priority__aside {
-  margin-left: auto;
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
   padding: 2px var(--space-2xs);
   font-size: var(--q-meta);
   border: 0;
