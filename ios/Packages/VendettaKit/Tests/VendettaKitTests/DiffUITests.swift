@@ -38,7 +38,7 @@ final class DiffUITests: XCTestCase {
         XCTAssertEqual(options[2].on, .page("work-c1"))
         XCTAssertEqual(options.map { $0.title(narrow: true) }, ["Branch", "Commits 3", "Uncommitted 2"], "the short label where room is short")
         XCTAssertEqual(options[0].title(narrow: false), "Branch vs main")
-        let actions = UiNodeAction.of(["actions": [["label": "Load diff", "on": ["action": "load"]], ["label": "Odd"]]])
+        let actions = readActions(["actions": [["label": "Load diff", "on": ["action": "load"]], ["label": "Odd"]]])
         XCTAssertEqual(actions, [UiNodeAction(item: 0, label: "Load diff", on: .action("load"))])
     }
 

@@ -302,7 +302,7 @@ final class PluginUITests: XCTestCase {
     }
 
         func testARowsActionsCarryTheirAskAndAChatWithoutATopicIsNoClick() {
-        let actions = UiNodeAction.of([
+        let actions = readActions([
             "kind": "row",
             "actions": [
                 ["label": "Open chat", "on": ["navigate": ["chat": ["topic": "t7"]]]],
@@ -323,7 +323,7 @@ final class PluginUITests: XCTestCase {
     }
 
     func testAToggleRowReadsItsSwitchActionsAndAsks() {
-        let row = UiToggleRow([
+        let row = readToggleRow([
             "kind": "toggle_row", "title": "ledger", "detail": "Runs as you", "status": "On", "tone": "ok", "value": true,
             "on": ["action": "share"],
             "ask": ["title": "Stop?", "text": "x", "choices": [["label": "Stop", "on": ["action": "share"]]]],
@@ -345,8 +345,8 @@ final class PluginUITests: XCTestCase {
         XCTAssertTrue(row.actions[0].pressed)
         XCTAssertNotNil(row.actions[0].ask)
         XCTAssertEqual(row.actions[1].symbol, "key")
-        XCTAssertTrue(UiToggleRow(["title": "x", "value": true, "locked": true, "on": ["action": "a"]]).locked)
-        let unavailable = UiToggleRow(["title": "x", "status": "Unavailable", "tone": "muted", "value": false])
+        XCTAssertTrue(readToggleRow(["title": "x", "value": true, "locked": true, "on": ["action": "a"]]).locked)
+        let unavailable = readToggleRow(["title": "x", "status": "Unavailable", "tone": "muted", "value": false])
         XCTAssertFalse(unavailable.switchable, "without `on`, no switch")
         XCTAssertFalse(unavailable.locked)
         XCTAssertFalse(row.busy)
@@ -355,21 +355,21 @@ final class PluginUITests: XCTestCase {
 
     /// Where a setting's value comes from, after its status; nothing for the default or an unknown source.
     func testAToggleRowSaysWhereItsValueComesFrom() {
-        XCTAssertEqual(UiToggleRow(["title": "x", "source": "coordinator"]).sourceLabel, "From coordinator")
-        XCTAssertEqual(UiToggleRow(["title": "x", "source": "here"]).sourceLabel, "Set here")
-        XCTAssertNil(UiToggleRow(["title": "x", "source": "default"]).sourceLabel)
-        XCTAssertNil(UiToggleRow(["title": "x", "source": "elsewhere"]).sourceLabel)
-        XCTAssertNil(UiToggleRow(["title": "x"]).sourceLabel)
+        XCTAssertEqual(readToggleRow(["title": "x", "source": "coordinator"]).sourceLabel, "From coordinator")
+        XCTAssertEqual(readToggleRow(["title": "x", "source": "here"]).sourceLabel, "Set here")
+        XCTAssertNil(readToggleRow(["title": "x", "source": "default"]).sourceLabel)
+        XCTAssertNil(readToggleRow(["title": "x", "source": "elsewhere"]).sourceLabel)
+        XCTAssertNil(readToggleRow(["title": "x"]).sourceLabel)
     }
 
     func testAToggleRowBusyAndItsConfirmationBeforeOff() {
-        let master = UiToggleRow([
+        let master = readToggleRow([
             "kind": "toggle_row", "title": "Master", "value": true, "busy": true, "on": ["action": "share"],
             "confirm_off": "Their Master stops.",
         ])
         XCTAssertTrue(master.busy)
         XCTAssertEqual(master.confirmOff, "Their Master stops.")
-        XCTAssertNil(UiToggleRow(["title": "x", "value": true, "confirm_off": ""]).confirmOff)
+        XCTAssertNil(readToggleRow(["title": "x", "value": true, "confirm_off": ""]).confirmOff)
     }
 
     func testARowReadsItsActionsWithTheirPlaces() {
@@ -383,7 +383,7 @@ final class PluginUITests: XCTestCase {
                 ["label": "", "on": ["copy": "x"]],
             ],
         ]
-        let actions = UiNodeAction.of(row)
+        let actions = readActions(row)
         XCTAssertEqual(actions.map(\.label), ["New agent", "Send to agent", "Copy link"], "one it cannot follow, or without a label, is left out")
         XCTAssertEqual(actions.map(\.item), [0, 2, 3], "each keeps the place `item` names")
         XCTAssertEqual(actions[0].on, .navigate("new_agent", ["draft": "Fix it", "project": "app"]))
@@ -391,6 +391,6 @@ final class PluginUITests: XCTestCase {
         XCTAssertEqual(actions[2].on, .copy("https://git.example/me/app/pulls/4"))
         XCTAssertEqual(actions[2].aria, "Copy the link to Fix the build")
         XCTAssertNil(actions[1].aria)
-        XCTAssertEqual(UiNodeAction.of(["kind": "row", "title": "x"]), [], "a row without actions has none")
+        XCTAssertEqual(readActions(["kind": "row", "title": "x"]), [], "a row without actions has none")
     }
 }

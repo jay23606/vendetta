@@ -14,12 +14,6 @@ public struct UiPagePreview: Equatable, Hashable, Sendable {
         self.label = label
     }
 
-    /// A `page_preview` node; nil for any other node or a name no page has.
-    public init?(_ node: JSON) {
-        guard node["kind"] == "page_preview", let read = uiPagePreview(node: node.serialized()) else { return nil }
-        self.init(page: read.page, aspect: read.aspect, label: node["label"].string.flatMap { $0.isEmpty ? nil : $0 })
-    }
-
     /// The width a preview's page is laid out at before it is scaled to its box.
     public static var width: Double { Double(uiPreviewWidth()) }
     /// The phone's height it is laid out on: a box wider than a phone shows its top,

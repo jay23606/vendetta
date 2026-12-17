@@ -43,9 +43,6 @@ public struct UiMeter: Equatable, Sendable {
     /// What it says to a screen reader: its title and its figure, else the percent.
     public var spoken: String
 
-    /// A node's meter, read by the kit.
-    public init(_ node: JSON) { self.init(kit: (try? JSON.parse(uiMeter(node: node.serialized()))) ?? .null) }
-
     init(kit json: JSON) {
         title = json["title"].string ?? ""
         value = json["value"].number ?? 0
@@ -73,9 +70,6 @@ public struct UiSparkline: Equatable, Sendable {
     public var text: String?
     public var caption: String?
     public var tone: String?
-
-    /// A node's sparkline, read by the kit.
-    public init(_ node: JSON) { self.init(kit: (try? JSON.parse(uiSparkline(node: node.serialized()))) ?? .null) }
 
     init(kit json: JSON) {
         title = json["title"].string
@@ -122,11 +116,6 @@ public struct UiTable: Equatable, Sendable {
     public var columns: [Column]
     public var rows: [Row]
     public var empty: String?
-
-    /// A node's table, read by the kit, as drawn wide or on a phone.
-    public init(_ node: JSON, narrow: Bool = false) {
-        self.init(kit: (try? JSON.parse(uiTable(node: node.serialized(), narrow: narrow))) ?? .null)
-    }
 
     init(kit json: JSON) {
         title = json["title"].string

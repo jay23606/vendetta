@@ -501,11 +501,6 @@ public struct UiNodeAction: Equatable, Sendable, Identifiable {
     public var ask: UiAsk? = nil
 
     public var id: Int { item }
-
-    /// A node's actions, read by the kit.
-    public static func of(_ node: JSON) -> [UiNodeAction] {
-        ((try? JSON.parse(uiNodeActions(node: node.serialized())))?.array ?? []).compactMap(UiNodeAction.init(kit:))
-    }
 }
 
 extension UiNodeAction {
@@ -541,10 +536,8 @@ public struct UiToggleRow: Equatable, Sendable {
     public var sourceLabel: String?
     public var actions: [UiNodeAction]
 
-    /// A node's toggle row, read by the kit.
-    public init(_ node: JSON) {
-        self.init(kit: (try? JSON.parse(uiToggleRow(node: node.serialized()))) ?? .null)
-    }
+    /// No row: what a `toggle_row` without its read draws.
+    public static let empty = UiToggleRow(kit: .null)
 
     init(kit json: JSON) {
         title = json["title"].string ?? ""

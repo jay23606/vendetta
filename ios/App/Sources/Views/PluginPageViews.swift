@@ -2222,7 +2222,7 @@ struct UiToggleRowView: View {
     private var id: String { "toggle-\(scope.pageID)-\(key)" }
 
     var body: some View {
-        let row = scope.read(key).toggleRow ?? UiToggleRow(.null)
+        let row = scope.read(key).toggleRow ?? .empty
         let busy = flipped != nil || acting != nil || row.busy
         // A row with no value and no switch is a plain line (a settings page's
         // provider, grant, or entry), read as written; one with a value it

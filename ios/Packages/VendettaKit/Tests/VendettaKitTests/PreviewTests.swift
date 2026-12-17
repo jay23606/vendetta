@@ -15,17 +15,17 @@ final class PreviewTests: XCTestCase {
     ]
 
     func testAPreviewNamesItsPageAndBoxAPhonesByDefault() {
-        let tile = UiPagePreview(nodes["p:gym"]!)
+        let tile = readPreview(nodes["p:gym"]!)
         XCTAssertEqual(tile, UiPagePreview(page: "preview-vendetta-gym-log", aspect: 1.25, label: "Gym log preview"))
         // Laid out on a phone, 390 wide, its top shown in a box wider than a phone.
         XCTAssertEqual(UiPagePreview.width, 390)
         XCTAssertEqual(tile?.layoutHeight, 844)
-        let phone = UiPagePreview(nodes["shot"]!)
+        let phone = readPreview(nodes["shot"]!)
         XCTAssertEqual(phone?.aspect ?? 0, 390.0 / 844.0, accuracy: 0.0001)
         XCTAssertEqual(phone?.layoutHeight ?? 0, 844, accuracy: 0.001)
-        XCTAssertEqual(UiPagePreview(["kind": "page_preview", "page": "p", "aspect": .number(0.2)])?.layoutHeight ?? 0, 844, accuracy: 0.001)
-        XCTAssertNil(UiPagePreview(["kind": "page_preview", "page": "../secret"]))
-        XCTAssertNil(UiPagePreview(["kind": "row", "page": "p"]))
+        XCTAssertEqual(readPreview(["kind": "page_preview", "page": "p", "aspect": .number(0.2)])?.layoutHeight ?? 0, 844, accuracy: 0.001)
+        XCTAssertNil(readPreview(["kind": "page_preview", "page": "../secret"]))
+        XCTAssertNil(readPreview(["kind": "row", "page": "p"]))
     }
 
     func page(_ nodes: [String: JSON]) -> UiPage { UiPage.parse(["root": "overview", "nodes": .object(nodes)])! }
