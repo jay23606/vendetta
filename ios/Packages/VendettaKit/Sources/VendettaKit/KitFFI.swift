@@ -12658,22 +12658,24 @@ public struct KitRowsOptions {
     public var foldResponses: Bool
     public var running: Bool
     /**
-     * The reader's zone, ahead of UTC, for where days start.
+     * Where the reader's local days start, in ms, ascending, covering the
+     * chat's messages, as the app's calendar has them (`row_look::day_of`).
      */
-    public var dayOffsetMs: Int64
+    public var dayStarts: [Int64]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(rows: UInt32, showThinking: Bool, showToolCalls: Bool, foldResponses: Bool, running: Bool, 
         /**
-         * The reader's zone, ahead of UTC, for where days start.
-         */dayOffsetMs: Int64) {
+         * Where the reader's local days start, in ms, ascending, covering the
+         * chat's messages, as the app's calendar has them (`row_look::day_of`).
+         */dayStarts: [Int64]) {
         self.rows = rows
         self.showThinking = showThinking
         self.showToolCalls = showToolCalls
         self.foldResponses = foldResponses
         self.running = running
-        self.dayOffsetMs = dayOffsetMs
+        self.dayStarts = dayStarts
     }
 }
 
@@ -12699,7 +12701,7 @@ extension KitRowsOptions: Equatable, Hashable {
         if lhs.running != rhs.running {
             return false
         }
-        if lhs.dayOffsetMs != rhs.dayOffsetMs {
+        if lhs.dayStarts != rhs.dayStarts {
             return false
         }
         return true
@@ -12711,7 +12713,7 @@ extension KitRowsOptions: Equatable, Hashable {
         hasher.combine(showToolCalls)
         hasher.combine(foldResponses)
         hasher.combine(running)
-        hasher.combine(dayOffsetMs)
+        hasher.combine(dayStarts)
     }
 }
 
@@ -12729,7 +12731,7 @@ public struct FfiConverterTypeKitRowsOptions: FfiConverterRustBuffer {
                 showToolCalls: FfiConverterBool.read(from: &buf), 
                 foldResponses: FfiConverterBool.read(from: &buf), 
                 running: FfiConverterBool.read(from: &buf), 
-                dayOffsetMs: FfiConverterInt64.read(from: &buf)
+                dayStarts: FfiConverterSequenceInt64.read(from: &buf)
         )
     }
 
@@ -12739,7 +12741,7 @@ public struct FfiConverterTypeKitRowsOptions: FfiConverterRustBuffer {
         FfiConverterBool.write(value.showToolCalls, into: &buf)
         FfiConverterBool.write(value.foldResponses, into: &buf)
         FfiConverterBool.write(value.running, into: &buf)
-        FfiConverterInt64.write(value.dayOffsetMs, into: &buf)
+        FfiConverterSequenceInt64.write(value.dayStarts, into: &buf)
     }
 }
 
