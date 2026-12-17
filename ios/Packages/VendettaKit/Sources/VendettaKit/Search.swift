@@ -32,52 +32,54 @@ extension ChatState {
         query.trimmingCharacters(in: .whitespaces).count >= 2
     }
 
-    /// The messages a search in `scope` finds: none unless the scope takes
-    /// messages; otherwise, once typing has paused for `delay`, a scan of a
-    /// snapshot taken here, on the main actor, away from it: the shared
-    /// engine is never held across a scan. Nil when cancelled, as a newer
-    /// query or scope replaces this one.
-    @MainActor
-    public func messageResults(_ query: String, scope: SearchScope, delay: Duration = messageSearchDelay) async
-        -> MessageResults?
-    {
-        guard scope.findsMessages, Self.searchable(query) else { return MessageResults() }
-        if delay > .zero { try? await Task.sleep(for: delay) }
-        guard !Task.isCancelled else { return nil }
-        return await snapshot().scan(query)
-    }
-
-    /// A copy with an engine of its own, which a scan holds alone.
-    public func snapshot() -> ChatState {
-        var copy = self
-        copy.engine = EngineBox(engine.engine.copy())
-        return copy
-    }
-
-    /// The scan, chat by chat, stopping when cancelled.
-    @concurrent
-    func scan(_ query: String) async -> MessageResults? {
-        guard let hits = search(query, cancelled: { Task.isCancelled }) else { return nil }
-        return MessageResults(query: query, hits: hits)
+    /// What a message search reads of the state (`MessageSearch`): taken on the main actor in
+    /// microseconds; the engine is read a chat at a time from there.
+    public var messageSearch: MessageSearch {
+        MessageSearch(engine: engine.engine, messages: messages, muted: topics.mapValues(\.muted))
     }
 
     /// Messages whose text, transcript, or responses contain the query,
     /// ignoring case and diacritics: those in unmuted chats first, each
     /// newest first, each with its snippet, as the kit finds and ranks them.
     public func search(_ query: String, limit: Int = 50) -> [SearchHit] {
-        search(query, limit: limit, cancelled: { false }) ?? []
+        messageSearch.search(query, limit: limit, cancelled: { false }) ?? []
+    }
+}
+
+/// What a message search holds while it waits and scans: the chats' engine itself, whose lock
+/// each chat's scan takes alone, and the messages and chats as they were, never the state's
+/// engine box, so the state goes on changing in place while it runs.
+public struct MessageSearch: Sendable {
+    let engine: ChatEngine
+    let messages: [String: [Message]]
+    let muted: [String: Bool]
+
+    /// The messages a search in `scope` finds: none unless the scope takes
+    /// messages; otherwise, once typing has paused for `delay`, a scan away
+    /// from the main actor, a chat at a time. Nil when cancelled, as a newer
+    /// query or scope replaces this one.
+    @concurrent
+    public func results(_ query: String, scope: SearchScope, delay: Duration = ChatState.messageSearchDelay) async
+        -> MessageResults?
+    {
+        guard scope.findsMessages, ChatState.searchable(query) else { return MessageResults() }
+        if delay > .zero { try? await Task.sleep(for: delay) }
+        guard !Task.isCancelled, let hits = search(query, cancelled: { Task.isCancelled }) else { return nil }
+        return MessageResults(query: query, hits: hits)
     }
 
     /// The search, a chat at a time; nil once `cancelled`.
     func search(_ query: String, limit: Int = 50, cancelled: () -> Bool) -> [SearchHit]? {
         let limit = UInt32(max(0, limit))
         var found: [KitSearchHit] = []
-        for chat in [nil] + topics.keys.sorted().map(Optional.some) {
+        for chat in [nil] + muted.keys.sorted().map(Optional.some) {
             if cancelled() { return nil }
-            found += engine.engine.searchMessages(query: query, scoped: true, topic: chat, limit: limit)
+            found += engine.searchMessages(query: query, scoped: true, topic: chat, limit: limit)
         }
-        let hits = found.compactMap { hit in find(hit.topic, id: hit.id).map { SearchHit(topic: hit.topic, message: $0, snippet: hit.snippet) } }
-        let order = rankHits(times: hits.map(\.message.ts), muted: hits.map { $0.topic.flatMap { topics[$0] }?.muted == true }, limit: limit)
+        let hits = found.compactMap { hit in
+            messages[ChatState.key(hit.topic)]?.first { $0.id == hit.id }.map { SearchHit(topic: hit.topic, message: $0, snippet: hit.snippet) }
+        }
+        let order = rankHits(times: hits.map(\.message.ts), muted: hits.map { $0.topic.flatMap { muted[$0] } == true }, limit: limit)
         return order.map { hits[Int($0)] }
     }
 }

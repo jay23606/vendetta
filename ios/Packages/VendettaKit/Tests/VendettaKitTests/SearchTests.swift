@@ -100,22 +100,22 @@ final class SearchTests: XCTestCase {
         // Titles alone never wait or scan, however long the pause would be.
         let clock = ContinuousClock()
         let start = clock.now
-        let titles = await state.messageResults("deploy", scope: .titles, delay: .seconds(60))
+        let titles = await state.messageSearch.results("deploy", scope: .titles, delay: .seconds(60))
         XCTAssertEqual(titles, MessageResults())
         XCTAssertLessThan(clock.now - start, .seconds(1))
         for scope in [SearchScope.messages, .all] {
-            let found = await state.messageResults("deploy", scope: scope, delay: .zero)
+            let found = await state.messageSearch.results("deploy", scope: scope, delay: .zero)
             XCTAssertEqual(found?.query, "deploy")
             XCTAssertEqual(found?.hits, state.search("deploy"))
         }
         // Too short to search: nothing, at once.
-        let short = await state.messageResults("d", scope: .messages, delay: .seconds(60))
+        let short = await state.messageSearch.results("d", scope: .messages, delay: .seconds(60))
         XCTAssertEqual(short, MessageResults())
     }
 
     func testANewerQueryCancelsTheWaitingScan() async {
         let state = largeState(chats: 4, messages: 30)
-        let scan = Task { await state.messageResults("deploy", scope: .messages, delay: .seconds(60)) }
+        let scan = Task { await state.messageSearch.results("deploy", scope: .messages, delay: .seconds(60)) }
         scan.cancel()
         let result = await scan.value
         XCTAssertNil(result)

@@ -117,7 +117,9 @@ struct TopicListView: View {
             // Titles filter as the owner types; messages wait for a pause and
             // scan away from the main actor, and a newer query cancels them.
             let search = messageSearch
-            if let results = await model.state.messageResults(search.query, scope: search.scope) { found = results }
+            // Taken apart from the state, so the search never holds its engine box.
+            let messages = model.state.messageSearch
+            if let results = await messages.results(search.query, scope: search.scope) { found = results }
         }
         .onChange(of: selecting) { _, on in
             if !on { selected = [] }
