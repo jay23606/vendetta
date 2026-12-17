@@ -33,8 +33,7 @@ final class KitFixturesTests: XCTestCase {
             XCTAssertEqual(Spans.elapsed(ms / 1000), item["text"].string, "\(ms)")
         }
         for item in people["sizes"].array ?? [] {
-            let blob = Blob(id: "b", mime: "application/pdf", size: Int(item["bytes"].number ?? 0))
-            XCTAssertEqual(blob.sizeText, item["text"].string)
+            XCTAssertEqual(wordsFileSize(bytes: UInt64(item["bytes"].number ?? 0)), item["text"].string)
         }
     }
 

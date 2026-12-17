@@ -26,6 +26,9 @@ public struct Listing: Equatable, Sendable {
     public private(set) var list = KitChatList.empty
     /// The owner's pinned agents and projects.
     public private(set) var pins = Pins()
+    /// The words of each member tag its chats can show, beneath no manager
+    /// or one of theirs: asked of the kit as the listing is made.
+    public private(set) var tags: [TeamTag: TeamTag.Words] = [:]
     /// The trees this listing made: a listing never changes, and one redraw
     /// of the home screen asks for the same tree several times.
     private let trees = Trees()
@@ -58,6 +61,22 @@ public struct Listing: Equatable, Sendable {
         admin = state.admin
         list = held ?? state.list
         pins = state.pins
+        tags = Self.tagWords(topics)
+    }
+
+    static func tagWords(_ topics: [String: Topic]) -> [TeamTag: TeamTag.Words] {
+        var words: [TeamTag: TeamTag.Words] = [:]
+        for topic in topics.values where !topic.master && !topic.managers.isEmpty {
+            for under in [nil] + topic.managers.map(Optional.some) {
+                if let tag = TeamTag.of(topic, in: topics, under: under), words[tag] == nil { words[tag] = tag.words }
+            }
+        }
+        return words
+    }
+
+    /// A member tag's words, as the listing worked them out.
+    public func words(_ tag: TeamTag) -> TeamTag.Words {
+        tags[tag] ?? tag.words
     }
 
     /// A chat as the lists hold it: without what a working agent changes all the time.

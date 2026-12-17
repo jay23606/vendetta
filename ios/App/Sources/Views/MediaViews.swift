@@ -630,19 +630,21 @@ struct VoiceWaveform: View {
 struct DocumentBubble: View {
     @Environment(\.staticMessages) private var staticMessages
     let blob: Blob
+    /// Its size, as its message's look words it (`MessageLook.sizes`).
+    let size: String?
     @State private var preview: URL?
 
     var body: some View {
         if blob.id.hasPrefix("m-") {
             // Uploaded in pieces: Vendetta streams it through `media`, never `fetch`.
-            UploadedDocumentRow(blob: blob, preview: $preview)
+            UploadedDocumentRow(blob: blob, size: size, preview: $preview)
                 .quickLookPreview($preview)
         } else {
             BlobLoader(blob: blob) { url, finished in
                 Button {
                     preview = url
                 } label: {
-                    DocumentLabel(blob: blob, loading: url == nil && !finished && !staticMessages)
+                    DocumentLabel(blob: blob, size: size, loading: url == nil && !finished && !staticMessages)
                 }
                 .buttonStyle(.plain)
                 .disabled(url == nil)
@@ -655,6 +657,7 @@ struct DocumentBubble: View {
 /// A document's icon, name, and size.
 struct DocumentLabel: View {
     let blob: Blob
+    let size: String?
     var loading = false
 
     var body: some View {
@@ -662,8 +665,7 @@ struct DocumentLabel: View {
             Image(systemName: "doc.fill").font(.title2)
             VStack(alignment: .leading) {
                 Text(blob.fileName ?? "Document").font(.subheadline.weight(.medium)).lineLimit(1)
-                Text(blob.sizeText)
-                    .font(.caption).opacity(0.7)
+                if let size { Text(size).font(.caption).opacity(0.7) }
             }
             if loading { ProgressView().controlSize(.small) }
         }
@@ -676,6 +678,7 @@ struct UploadedDocumentRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.staticMessages) private var staticMessages
     let blob: Blob
+    let size: String?
     @Binding var preview: URL?
     @State private var loading = false
 
@@ -691,7 +694,7 @@ struct UploadedDocumentRow: View {
                 loading = false
             }
         } label: {
-            DocumentLabel(blob: blob, loading: loading)
+            DocumentLabel(blob: blob, size: size, loading: loading)
         }
         .buttonStyle(.plain)
         .disabled(staticMessages)

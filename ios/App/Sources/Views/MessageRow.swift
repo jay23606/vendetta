@@ -183,7 +183,7 @@ struct MessageRow: View, Equatable {
     var bubble: some View {
         let content = MessageContent(
             message: message, active: latest && running, collapsed: collapsed ?? model.isCollapsed(message.id),
-            cut: look.collapse, short: look.short, toggle: toggle ?? { model.toggleCollapsed(message.id) })
+            cut: look.collapse, short: look.short, sizes: look.sizes, toggle: toggle ?? { model.toggleCollapsed(message.id) })
         if message.kind == .image || message.kind == .video || message.kind == .album, message.text.isEmpty {
             content
         } else if message.format == .progress || (!owner && message.step == true) {
@@ -639,6 +639,8 @@ struct MessageContent: View {
     /// collapsed, when it is long enough to collapse (`MessageLook`).
     var cut: Collapse? = nil
     var short: String? = nil
+    /// Its files' sizes, by blob, as its look words them (`MessageLook.sizes`).
+    var sizes: [String: String] = [:]
     /// Nil where a message cannot collapse, such as the reader and sheets.
     var toggle: (() -> Void)?
     /// A page one of its links names, open full screen.
@@ -728,7 +730,7 @@ struct MessageContent: View {
             }
             if !message.text.isEmpty { RichText(linked(message.text)) }
         case .document:
-            if let blob = message.blobs.first { DocumentBubble(blob: blob) }
+            if let blob = message.blobs.first { DocumentBubble(blob: blob, size: sizes[blob.id]) }
             if !message.text.isEmpty { RichText(linked(message.text)) }
         case .text:
             text
@@ -739,7 +741,7 @@ struct MessageContent: View {
             }
             // And its documents, each opening in Quick Look.
             ForEach(message.blobs.filter(\.isKeptDocument)) { blob in
-                DocumentBubble(blob: blob)
+                DocumentBubble(blob: blob, size: sizes[blob.id])
             }
             if let marks = message.marks, !marks.isEmpty { MarkedReply(message: message, marks: marks) }
             if let marks = message.pageMarks, !marks.isEmpty { PageMarksReply(marks: marks) }

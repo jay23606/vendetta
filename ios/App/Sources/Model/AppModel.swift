@@ -1210,6 +1210,8 @@ final class AppModel {
 
     func start() {
         paths?.start { [weak self] path in self?.pathChanged(path) }
+        // Rows fill spans of time from the kit's shapes as they draw: asked once, here.
+        Spans.warm()
         // Sends the agent accepted while the app was away settle from the saved state.
         if !markSends.isEmpty { settleAcceptedMarks() }
         if !VendettaApp.testing { liveActivities.begin { [weak self] in self?.sendLiveActivities() } }

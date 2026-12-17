@@ -59,39 +59,13 @@ public enum Spans {
     }
 
     /// Background work keeping an ended turn running: "Background · 2 jobs · 12m",
-    /// the time since the turn ended. Its head is asked once for each count of jobs.
+    /// the time since the turn ended.
     public static func background(_ work: WireTopicBackground, now: Date = Date()) -> String {
-        let head = backgroundHead(work.jobs)
+        let heads = shapes.backgroundHeads
+        let head = heads.isEmpty ? "" : heads[min(Int(work.jobs), heads.count - 1)].replacingOccurrences(of: "{n}", with: String(work.jobs))
         return work.since_ms > 0 ? head + " · " + fill(shapes.background, ms(now) - work.since_ms) : head
     }
 
-    nonisolated(unsafe) private static var heads: [UInt32: String] = [:]
-    private static let headsLock = NSLock()
-
-    private static func backgroundHead(_ jobs: UInt32) -> String {
-        headsLock.withLock {
-            if let head = heads[jobs] { return head }
-            let head = wordsBackgroundHead(jobs: jobs)
-            heads[jobs] = head
-            return head
-        }
-    }
-}
-
-extension Blob {
-    /// Its size as the apps show it beside its name, in the kit's words
-    /// (`words::file_size`): asked once for each size, as rows draw it.
-    public var sizeText: String {
-        let bytes = UInt64(max(size, 0))
-        Self.lock.lock()
-        defer { Self.lock.unlock() }
-        if let text = Self.sizes[bytes] { return text }
-        let text = wordsFileSize(bytes: bytes)
-        if Self.sizes.count > 2_000 { Self.sizes.removeAll() }
-        Self.sizes[bytes] = text
-        return text
-    }
-
-    nonisolated(unsafe) private static var sizes: [UInt64: String] = [:]
-    private static let lock = NSLock()
+    /// Asks the kit for its shapes ahead of the first draw.
+    public static func warm() { _ = shapes }
 }

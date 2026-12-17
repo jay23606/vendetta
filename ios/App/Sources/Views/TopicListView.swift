@@ -2396,7 +2396,7 @@ struct TeamTagMark: View {
             let others = TeamTag.others(of: topic, in: topics, under: under)
             if separated { Text("·").foregroundStyle(Quiet.faint) }
             // In its first named manager's colour.
-            TeamTagLabel(tag: tag, size: size, color: model.managerColor(id: others.first?.id))
+            TeamTagLabel(words: model.listing.words(tag), size: size, color: model.managerColor(id: others.first?.id))
                 .modifier(OpensManagers(managers: opens ? others : []))
             if followed { Text("·").foregroundStyle(Quiet.faint) }
         }
@@ -2414,7 +2414,7 @@ struct ManagerLink: View {
         if let tag = TeamTag.of(topic, in: model.listing.topics) {
             let others = TeamTag.others(of: topic, in: model.listing.topics)
             if separated { Text("·") }
-            TeamTagLabel(tag: tag, color: model.managerColor(id: others.first?.id))
+            TeamTagLabel(words: model.listing.words(tag), color: model.managerColor(id: others.first?.id))
                 .modifier(OpensManagers(managers: others))
         }
     }
@@ -2594,24 +2594,22 @@ struct ManagerMenuItems: View {
 /// team glyph in the manager's colour. It keeps its room before the agent's
 /// own name gives up any.
 struct TeamTagLabel: View {
-    var tag: TeamTag
+    var words: TeamTag.Words
     var size: CGFloat? = nil
     /// The manager's colour, the glyph's.
     var color: UInt32? = nil
 
     var body: some View {
-        // Two names at most, shorter when there are two, then how many more.
-        let limit = switch tag { case .member(let names, _): names.count > 1 ? 14 : 18 }
         HStack(spacing: 3) {
             Image(systemName: "person.2.fill").imageScale(.small).foregroundStyle(color.map(Quiet.project) ?? Quiet.faint)
-            Text(tag.names(limit: limit)).foregroundStyle(Quiet.muted)
+            Text(words.drawn).foregroundStyle(Quiet.muted)
         }
         .font(size.map { .system(size: $0, weight: .medium) } ?? Quiet.Fonts.meta.weight(.medium))
         .lineLimit(1)
         // At most 24 characters: the agent's own name gives way first.
         .fixedSize()
         .layoutPriority(1)
-        .accessibilityLabel(tag.spoken)
+        .accessibilityLabel(words.spoken)
         .accessibilityIdentifier("tag-member")
     }
 }
