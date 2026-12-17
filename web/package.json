@@ -8,9 +8,9 @@
     "mock": "bun mock/server.ts",
     "kit": "sh scripts/kit.sh",
     "build": "sh scripts/deps.sh && sh scripts/kit.sh && tsc -p . && vite build",
-    "check": "sh scripts/deps.sh && sh scripts/kit.sh && tsc -p .",
+    "check": "sh scripts/deps.sh && sh scripts/kit.sh && tsc -p . && tsc -p tsconfig.e2e.json",
     "test": "sh scripts/deps.sh && sh scripts/kit.sh && vitest run",
-    "check:gate": "sh scripts/deps.sh && KIT_PROFILE=dev sh scripts/kit.sh && tsc -p . --incremental --tsBuildInfoFile node_modules/.cache/vendetta/tsc.tsbuildinfo",
+    "check:gate": "sh scripts/deps.sh && KIT_PROFILE=dev sh scripts/kit.sh && tsc -p . --incremental --tsBuildInfoFile node_modules/.cache/vendetta/tsc.tsbuildinfo && tsc -p tsconfig.e2e.json --incremental --tsBuildInfoFile node_modules/.cache/vendetta/tsc-e2e.tsbuildinfo",
     "test:related": "sh scripts/deps.sh && KIT_PROFILE=dev sh scripts/kit.sh && sh scripts/related.sh",
     "e2e": "sh scripts/deps.sh && sh scripts/kit.sh && bun scripts/e2e.ts",
     "e2e:impact": "sh scripts/deps.sh && sh scripts/kit.sh && E2E_IMPACT=1 bun scripts/e2e.ts"

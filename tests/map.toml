@@ -746,11 +746,11 @@ before = ["web"]
 
 [[test]]
 run = "cd web && bun run check:gate"
-paths = ["web/src/**", "web/tsconfig.json", "web/package.json", "web/bun.lock", "web/scripts/kit.sh", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**"]
+paths = ["web/src/**", "web/e2e/**", "web/tsconfig.json", "web/tsconfig.e2e.json", "web/package.json", "web/bun.lock", "web/scripts/kit.sh", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**"]
 except = ["crates/kit/src/ffi*.rs", "crates/kit/uniffi-bindgen.rs"]  # the iOS bindings
 within = "cd web && bun run check"
 before = ["web"]
-note = "tsc, incremental, against a debug build of the kit."
+note = "tsc over src and the e2e specs, incremental, against a debug build of the kit."
 budget = 120  # it builds the kit (cargo) when crates/kit changed
 
 [[test]]
