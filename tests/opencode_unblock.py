@@ -12,8 +12,9 @@ model picker is opened by typing `/models`, as a person would:
   shows the picker's text with Dismiss (Esc) and Leave it; Dismiss closes it,
   and the command then goes.
 
-OpenCode installs its plugin package into the config folder from npm on its
-first start there, so this needs the network once per run.
+OpenCode installs its plugin package into each config folder it reads, from npm,
+before it draws: tests/fixtures/opencode_plugin.py makes it once per version (the
+network once) and copies it into both owned ones.
 
 After cargo build --profile itest --locked:
     python3 tests/opencode_unblock.py
@@ -40,18 +41,22 @@ def main():
         return
     with tempfile.TemporaryDirectory(prefix='vt-ocu-') as temporary:
         directory = Path(temporary)
-        for name in ('config', 'project', 'state', 'data', 'cache', 'xdg-config'):
-            (directory / name).mkdir()
+        for name in ('config', 'project', 'state', 'data', 'cache', 'xdg-config/opencode', 'home'):
+            (directory / name).mkdir(parents=True)
         (directory / 'config/opencode.json').write_text(json.dumps({'autoupdate': False, 'share': 'disabled'}))
         env = {key: value for key, value in os.environ.items()
                if not key.startswith(('TMUX', 'OPENCODE', 'HERDR'))}
-        # Never repurpose HOME: OpenCode's config, data, and state stay in the owned folders.
+        # Never repurpose HOME: OpenCode's config, data, and state stay in the owned folders, and
+        # OPENCODE_TEST_HOME keeps it out of ~/.opencode, which it would fill from npm first.
         env.update(OPENCODE_CONFIG_DIR=str(directory / 'config'), XDG_CONFIG_HOME=str(directory / 'xdg-config'),
+                   OPENCODE_TEST_HOME=str(directory / 'home'),
                    XDG_STATE_HOME=str(directory / 'state'), XDG_DATA_HOME=str(directory / 'data'),
                    XDG_CACHE_HOME=str(directory / 'cache'), TERM='xterm-256color')
         subprocess.run([str(tmux_control.BINARY.with_name('vendetta-harness-opencode')), 'install'],
                        env=env, check=True, capture_output=True, timeout=30)
-        opencode_plugin.install(opencode, directory / 'config')
+        # Each config folder it reads gets the plugin package, or it installs one from npm before drawing.
+        for config in ('config', 'xdg-config/opencode'):
+            opencode_plugin.install(opencode, directory / config)
         socket = str(directory / 'tmux.sock')
         tmux = ['tmux', '-S', socket]
         target = 'vendetta-opencode-unblock'
