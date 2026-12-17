@@ -203,27 +203,3 @@ pub fn table(node: &Value, narrow: bool) -> Table {
         empty: some_text(&node["empty"]),
     }
 }
-
-/// [`meter`] of a node.
-#[cfg_attr(feature = "ffi", uniffi::export(name = "ui_meter"))]
-#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = uiMeter))]
-pub fn meter_json(node: &str) -> String {
-    let node = serde_json::from_str(node).unwrap_or(Value::Null);
-    serde_json::to_string(&meter(&node)).unwrap_or_default()
-}
-
-/// [`sparkline`] of a node.
-#[cfg_attr(feature = "ffi", uniffi::export(name = "ui_sparkline"))]
-#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = uiSparkline))]
-pub fn sparkline_json(node: &str) -> String {
-    let node = serde_json::from_str(node).unwrap_or(Value::Null);
-    serde_json::to_string(&sparkline(&node)).unwrap_or_default()
-}
-
-/// [`table`] of a node at a width.
-#[cfg_attr(feature = "ffi", uniffi::export(name = "ui_table"))]
-#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = uiTable))]
-pub fn table_json(node: &str, narrow: bool) -> String {
-    let node = serde_json::from_str(node).unwrap_or(Value::Null);
-    serde_json::to_string(&table(&node, narrow)).unwrap_or_default()
-}

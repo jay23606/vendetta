@@ -681,34 +681,6 @@ pub fn ask_context_json(fields: &str, typed: &str, switches: &str) -> String {
     serde_json::to_string(&ask_context(&fields, &typed, &switches)).unwrap_or_default()
 }
 
-/// [`node_actions`] of a node.
-#[cfg_attr(feature = "ffi", uniffi::export(name = "ui_node_actions"))]
-#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = uiNodeActions))]
-pub fn node_actions_json(node: &str) -> String {
-    read(node, node_actions)
-}
-
-/// [`toggle_row`] of a node.
-#[cfg_attr(feature = "ffi", uniffi::export(name = "ui_toggle_row"))]
-#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = uiToggleRow))]
-pub fn toggle_row_json(node: &str) -> String {
-    read(node, toggle_row)
-}
-
-/// [`segments`] of a `segmented` node.
-#[cfg_attr(feature = "ffi", uniffi::export(name = "ui_segments"))]
-#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = uiSegments))]
-pub fn segments_json(node: &str) -> String {
-    read(node, segments)
-}
-
-/// [`pick_options`] of a `picker` node.
-#[cfg_attr(feature = "ffi", uniffi::export(name = "ui_pick_options"))]
-#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = uiPickOptions))]
-pub fn pick_options_json(node: &str) -> String {
-    read(node, pick_options)
-}
-
 /// The JSON readers by name, as `fixtures/kit/ui_read.json` names them.
 pub fn by_name(name: &str, input: &Value) -> Option<Value> {
     let out = match name {
