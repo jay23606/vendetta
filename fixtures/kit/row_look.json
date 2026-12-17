@@ -1,5 +1,5 @@
 {
- "about": "What each shown message's row shows (`vendetta_kit::row_look`), as iOS's chat chose it: its card, the day and run it heads or ends, the quote of what it replies to and who wrote that, how its text collapses (`short` is shown here by its length), its footer and \"edited\", an approval's card, the newest line of a folded run it ends, and a lone resolved question's title and note. Days are by `dayStarts`, where the reader's local days start, as the app's calendar works them out.",
+ "about": "What each shown message's row shows (`vendetta_kit::row_look`), as iOS's chat chose it: its card, the day and run it heads or ends, the quote of what it replies to and who wrote that, how its text collapses (`short` is shown here by its length), its footer and \"edited\", its files' sizes, an approval's card, the newest line of a folded run it ends, and a lone resolved question's title and note. Days are by `dayStarts`, where the reader's local days start, as the app's calendar works them out.",
  "cases": [
   {
    "name": "a day of replies, runs, an origin card and an alert",
@@ -657,6 +657,51 @@
      "quote": null,
      "quoteFrom": null,
      "short": null
+    }
+   ]
+  },
+  {
+   "name": "a document's size comes with its look, by blob",
+   "dayStarts": [
+    1699920000000
+   ],
+   "messages": [
+    {
+     "id": "d1",
+     "kind": "document",
+     "rev": 0,
+     "ts": 1700000000000,
+     "from": "agent",
+     "format": "plain",
+     "text": "",
+     "blobs": [
+      {
+       "id": "b1",
+       "mime": "application/pdf",
+       "size": 30,
+       "file_name": "plan.pdf"
+      }
+     ]
+    }
+   ],
+   "days": [
+    true
+   ],
+   "looks": [
+    {
+     "collapse": null,
+     "edited": false,
+     "first": true,
+     "footer": true,
+     "id": "d1",
+     "kind": "bubble",
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null,
+     "sizes": {
+      "b1": "30 bytes"
+     }
     }
    ]
   }

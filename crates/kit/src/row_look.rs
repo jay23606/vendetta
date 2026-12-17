@@ -84,6 +84,10 @@ pub struct MessageLook {
     /// here now (`question::shows_buttons`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub buttons: Option<String>,
+    /// Each of its files' sizes, by blob id, as its row shows them beside
+    /// their names (`words::file_size`).
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub sizes: HashMap<String, String>,
 }
 
 /// A folded run's newest line: a tool call as its tool and what it was given.
@@ -228,6 +232,11 @@ pub fn look(message: &Message, target: Option<&Message>, first: bool, last: bool
             .as_ref()
             .and_then(|q| crate::approval::answerable_note(q.answerable.as_ref())),
         buttons: buttons(message),
+        sizes: message
+            .blobs
+            .iter()
+            .map(|blob| (blob.id.clone(), crate::words::file_size(blob.size.into())))
+            .collect(),
         first,
         last,
         quote: target.map(quote),
