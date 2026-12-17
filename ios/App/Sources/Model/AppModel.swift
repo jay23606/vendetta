@@ -384,7 +384,21 @@ final class AppModel {
             placeDeclared()
             // Pins, managers' names and voice are in every row's menu.
             refreshMenus(feeds.keys)
+            warmRows()
         }
+    }
+
+    /// What a row reads of the kit once for each value, its harness's name and a
+    /// manager's colour, and the listing's tree a manager's header counts its team
+    /// in, asked as the listing, history, harnesses or colours change: never as a
+    /// row first draws.
+    func warmRows() {
+        _ = listing.tree()
+        for topic in listing.topics.values {
+            if let provider = topic.provider { _ = KnownHarnesses.name(provider) }
+            _ = managerColor(topic)
+        }
+        for entry in history { _ = KnownHarnesses.name(entry.provider) }
     }
     /// The home list's snapshot: held still while covered on a phone so background
     /// chat traffic never invalidates the hidden home rows, while `listing` stays live
@@ -620,6 +634,7 @@ final class AppModel {
             if map != providerByTopic { providerByTopic = map }
             summarize()
             placeDeclared()
+            warmRows()
         }
     }
     /// Harness name keyed by topic ID for O(1) lookups during row rendering.
@@ -631,7 +646,9 @@ final class AppModel {
     var historyError: String?
     var historyLoaded = false
     /// Every project colour the server keeps, as `project_colors` last said.
-    var colors: WireProjectColors?
+    var colors: WireProjectColors? {
+        didSet { if colors != oldValue { warmRows() } }
+    }
     /// Needs-you cards answered in place, by card key, until the page moves
     /// them on or the answer turns out not taken.
     var answered: [String: DashboardAnswer] = [:]
@@ -1210,8 +1227,10 @@ final class AppModel {
 
     func start() {
         paths?.start { [weak self] path in self?.pathChanged(path) }
-        // Rows fill spans of time from the kit's shapes as they draw: asked once, here.
+        // Rows fill spans of time and colours from the kit's tables as they draw: asked once, here.
         Spans.warm()
+        ProjectColor.warm()
+        _ = AgentState.counted
         // Sends the agent accepted while the app was away settle from the saved state.
         if !markSends.isEmpty { settleAcceptedMarks() }
         if !VendettaApp.testing { liveActivities.begin { [weak self] in self?.sendLiveActivities() } }
@@ -1666,6 +1685,7 @@ final class AppModel {
                 KnownHarnesses.current = listed
                 launchOptions = launchOptions?.with(harnesses: harnesses)
                 reworded = true
+                warmRows()
             }
             logos.list(harnesses)
         }

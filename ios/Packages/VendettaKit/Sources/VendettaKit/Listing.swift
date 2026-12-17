@@ -29,6 +29,9 @@ public struct Listing: Equatable, Sendable {
     /// The words of each member tag its chats can show, beneath no manager
     /// or one of theirs: asked of the kit as the listing is made.
     public private(set) var tags: [TeamTag: TeamTag.Words] = [:]
+    /// How each shared chat's header words its sharing, by chat: asked of the
+    /// kit as the listing is made, for chats shared with someone or by them.
+    public private(set) var sharing: [String: SharingWords] = [:]
     /// The trees this listing made: a listing never changes, and one redraw
     /// of the home screen asks for the same tree several times.
     private let trees = Trees()
@@ -62,6 +65,10 @@ public struct Listing: Equatable, Sendable {
         list = held ?? state.list
         pins = state.pins
         tags = Self.tagWords(topics)
+        for topic in topics.values where topic.shared != nil || !topic.shares.isEmpty {
+            sharing[topic.id] = SharingWords(
+                with: sharedWith(topic.shares), note: topic.shared?.stateNote, spoken: topic.shared?.accessibilityLabel)
+        }
     }
 
     static func tagWords(_ topics: [String: Topic]) -> [TeamTag: TeamTag.Words] {
@@ -231,4 +238,14 @@ extension TreeRow {
         return [TeamLine(row: self, depth: depth, ancestors: ancestors)]
             + (open ? team.flatMap { $0.lines(folded: folded, searching: searching, depth: depth + 1, ancestors: ancestors + [id]) } : [])
     }
+}
+
+/// A shared chat's sharing, as its header words it.
+public struct SharingWords: Equatable, Sendable {
+    /// "Shared with Ana and Ben", for a chat the owner shares.
+    public var with: String?
+    /// Why the person who shared it can't be reached now, for one shared with the owner.
+    public var note: String?
+    /// What VoiceOver reads of who shared it.
+    public var spoken: String?
 }

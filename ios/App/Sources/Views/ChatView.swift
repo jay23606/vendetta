@@ -1053,12 +1053,13 @@ struct ChatTitle: View {
                 Text("·")
                 SandboxMark(sandbox: sandbox, name: false)
             }
+            let sharing = model.listing.sharing[info.id]
             if let shared = info.shared {
                 Text("·")
-                Text(shared.stateNote == nil ? shared.label : "\(shared.by) · not reachable")
-                    .accessibilityLabel(shared.accessibilityLabel)
+                Text(sharing?.note == nil ? shared.label : "\(shared.by) · not reachable")
+                    .accessibilityLabel(sharing?.spoken ?? shared.label)
                     .accessibilityIdentifier("chat-shared-by")
-            } else if let line = sharedWith(info.shares) {
+            } else if let line = sharing?.with {
                 Text("·")
                 Text(line).accessibilityIdentifier("chat-shared-with")
             }

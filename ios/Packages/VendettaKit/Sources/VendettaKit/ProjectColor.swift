@@ -39,6 +39,9 @@ public enum ProjectColor {
         all.map { TermColor(packed: projectColorRgb(color: $0, dark: dark)) }
     }
 
+    /// Reads the table from the kit ahead of the first draw.
+    public static func warm() { _ = table }
+
     /// The color on the light or dark theme, for borders, headers, and lines.
     public static func rgb(_ color: UInt32, dark: Bool) -> TermColor {
         table[dark ? 1 : 0][Int(color % 12)]

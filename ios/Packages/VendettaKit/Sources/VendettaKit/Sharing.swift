@@ -57,7 +57,7 @@ extension WireSharedFrom {
 
 /// "Shared with Ana", "Shared with Ana and Ben", "Shared with Ana, Ben, and 2 others".
 public func sharedWith(_ shares: [WireShareTo]) -> String? {
-    nameSharedWith(names: shares.map(\.name))
+    shares.isEmpty ? nil : nameSharedWith(names: shares.map(\.name))
 }
 
 extension Topic {
