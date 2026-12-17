@@ -104,8 +104,9 @@ pub fn few_arenas(most: i32) {
 
 /// The most glibc arenas a process uses.
 pub const ARENAS: i32 = 4;
-/// The worker's: its control connections allocate at once.
-pub const WORKER_ARENAS: i32 = 8;
+/// The worker's: its control calls run at once on pool threads that serve any
+/// connection, and at eight those threads waited on each other's malloc lock.
+pub const WORKER_ARENAS: i32 = 12;
 
 /// The size from which an allocation gets its own mapping.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -246,8 +247,8 @@ mod tests {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     #[test]
     fn threads_spread_over_the_arenas_allowed() {
-        // The worker's eight, everyone else's four.
-        for (most, want) in [(WORKER_ARENAS, "arenas 8\n"), (ARENAS, "arenas 4\n")] {
+        // The worker's twelve, everyone else's four.
+        for (most, want) in [(WORKER_ARENAS, "arenas 12\n"), (ARENAS, "arenas 4\n")] {
             let output = vendetta_instance::command(std::env::current_exe().unwrap())
                 .args([
                     "--exact",

@@ -144,7 +144,7 @@ An idle connection, subscriber, channel or listener holds no thread of its own: 
 poller, and a thread takes it only while there is work. `control-poll` parks the control
 socket's connections between requests and hands a ready one to the `control-connection` pool
 (`src/control/server/park.rs`), which starts at most 8 threads at once and more only for a job
-that waited 20 ms, so a long call holds up nothing and a burst starts no crowd (glibc keeps the
+that waited 2 ms, so a long call holds up nothing and a burst starts no crowd (glibc keeps the
 stacks of threads that ended). A thread that answered waits 2 ms for the next request before
 it parks the connection: back to back calls pay no hand-off. One `control-subscriber` thread
 writes every connection's events without blocking (`conduit.rs`); a slow reader gets `resync`,
@@ -161,7 +161,7 @@ subscribed connections idle:
 
 ## Allocate less on hot paths
 
-The worker uses eight glibc arenas, every other process four (`few_arenas`, `WORKER_ARENAS`,
+The worker uses twelve glibc arenas, every other process four (`few_arenas`, `WORKER_ARENAS`,
 `ARENAS`): enough that threads serving control calls at once rarely share a malloc lock, few
 enough that per-thread arenas don't bloat RSS. Four arenas, under `server_bench.py --history 1100
 --processes 1500 --claude-records 12 --live-mix --listers 10 --probe 6`: ~220,000 futex waits a
