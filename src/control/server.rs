@@ -1179,8 +1179,7 @@ impl park::Connection for Connection {
                 // A client asking again at once is answered on this thread,
                 // never parked between: back to back calls pay no hand-off.
                 Ok(true)
-                    if self.reader.buffer().is_empty()
-                        && !park::lingering(|| readable_within(self.fd(), LINGER)) =>
+                    if self.reader.buffer().is_empty() && !readable_within(self.fd(), LINGER) =>
                 {
                     return true;
                 }
