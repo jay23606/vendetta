@@ -2,7 +2,10 @@
 //! kept here: what the worker's one-thread pollers (parked connections, the
 //! events writer, link channels, proxy accepts) wait on.
 
-use std::{os::fd::AsFd, time::Duration};
+use std::{
+    os::fd::{AsFd, AsRawFd},
+    time::Duration,
+};
 
 pub use polling::{Event, Events, PollMode};
 
@@ -17,7 +20,10 @@ impl Poller {
     /// it closes it.
     pub fn add(&self, source: &impl AsFd, interest: Event, mode: PollMode) -> std::io::Result<()> {
         // SAFETY: `source` is deleted before it is closed, by the contract above.
-        unsafe { self.0.add_with_mode(source.as_fd(), interest, mode) }
+        unsafe {
+            self.0
+                .add_with_mode(source.as_fd().as_raw_fd(), interest, mode)
+        }
     }
 
     /// Arms `source` again (after [`PollMode::Oneshot`]): it reports what is already ready.

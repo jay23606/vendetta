@@ -19,7 +19,7 @@ use std::{
     thread::JoinHandle,
     time::Duration,
 };
-use vendetta_base::poller::{Event, Events, PollMode, Poller};
+use vendetta_base::poller::{Event as Interest, Events, PollMode, Poller};
 use vendetta_protocol::{Event, Frame};
 
 /// Events queued for one connection at most; past it, its reader gets one
@@ -336,7 +336,7 @@ impl Outgoing {
                     continue;
                 }
                 if let Flushed::Blocked = conduit.flush() {
-                    let room = Event::writable(fd as usize);
+                    let room = Interest::writable(fd as usize);
                     if self
                         .poller
                         .add(&conduit.peer, room, PollMode::Oneshot)
