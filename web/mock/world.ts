@@ -625,6 +625,9 @@ export const PROJECTS = [
   { name: "recipes", cwd: "/home/me/notes/recipes" },
   { name: "bike-telemetry", cwd: "/home/me/projects/bike-telemetry" },
   { name: "docs-site", cwd: "/home/me/projects/docs-site" },
+  // The sandbox projects' records, as the worker lists them: their sandbox their place.
+  { name: "groceries", cwd: "/home/me/projects/groceries", sandbox: true },
+  { name: "garden", cwd: "/home/me/projects/garden", sandbox: true },
 ];
 
 /** A harness's logo as the app plugin serves it: its provider crate's SVGs as blobs named by content

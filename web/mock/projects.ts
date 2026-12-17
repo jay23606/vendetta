@@ -43,7 +43,7 @@ let records: Record_[] = [];
 let worktreeChats = false;
 
 /** The records `projects` lists, each project's folder its checkout on this host. */
-export function resetProjects(projects: { name: string; cwd: string }[]) {
+export function resetProjects(projects: { name: string; cwd: string; sandbox?: boolean }[]) {
   worktreeChats = false;
   records = [
     { id: "chats", name: "Chats", default_place: "host", chats: true, places: [{ place: "host", os: "linux", tags: [], checkout: "/home/me/.local/share/vendetta/chats", clonable: false }], checkouts: [] },
@@ -57,6 +57,8 @@ export function resetProjects(projects: { name: string; cwd: string }[]) {
         places: [host, gpu, mac],
         checkouts: [{ place: "host", path: p.cwd, name: base(p.cwd), gone: false }],
       };
+      // A sandbox project starts in its sandbox, its checkout there.
+      if (p.sandbox) Object.assign(record, { default_place: p.name, places: [{ place: p.name, kind: "sandbox", os: "linux", tags: [], checkout: p.cwd, clonable: false }], checkouts: [{ place: p.name, path: p.cwd, name: base(p.cwd), gone: false }] });
       if (p.name === "vendetta") record.checkouts.push({ place: WORKTREE.place, path: WORKTREE.path, name: WORKTREE.name, gone: false });
       if (p.name === "acme-art.shop") Object.assign(record, { default_place: "gpu-rig", places: [gpu, host, mac] });
       if (p.name === "kernel-notes") Object.assign(record, { default_place: "mac-mini", places: [mac, host, gpu] });
