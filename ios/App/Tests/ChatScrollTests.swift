@@ -1068,9 +1068,10 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertEqual(scroll.staleShown, 0)
     }
 
-    /// Scrolling a chat that holds approvals, a working folded run and a
-    /// working bar asks the kit nothing: every row's look, card and newest
-    /// line were worked out with the rows, and the bar's ticks only format.
+    /// Scrolling a chat that holds approvals, questions open and resolved, a
+    /// document, a working folded run and working bars asks the kit nothing:
+    /// every row's look, card, note, size and newest line were worked out with
+    /// the rows, and the bars' ticks only format.
     func testScrollingAChatWithApprovalsAFoldedRunAndAWorkingBarAsksTheKitNothing() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("chat-scroll-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -1125,6 +1126,21 @@ final class ChatScrollTests: XCTestCase {
             "buttons": [[["text": "1", "data": "q:1"]]],
         ]))
         messages.append(asked)
+        // A question resolved without an answer from here, as its card shows it.
+        messages.append(try XCTUnwrap(Message(json: [
+            "id": "q2", "topic": "t-lead", "from": "agent", "ts": 160, "kind": "text", "format": "question",
+            "text": "Question 1 of 1\nWhich port?",
+            "question": [
+                "step": 1, "steps": 1, "review": false, "prompt": "Which port?", "multi": false, "freeform": false,
+                "options": [["number": 1, "label": "8080", "recommended": false, "selected": false, "data": "q:1"]],
+                "actions": [], "extras": [], "submits_on_pick": false, "resolved": true,
+            ],
+        ])))
+        // A document, its size beside its name.
+        messages.append(try XCTUnwrap(Message(json: [
+            "id": "d1", "topic": "t-lead", "from": "agent", "ts": 170, "kind": "document", "format": "plain", "text": "",
+            "blobs": [["id": "doc1", "mime": "application/pdf", "size": 30, "file_name": "plan.pdf"]],
+        ])))
         messages.append(try approval("a1", 200, "cargo test"))
         messages.append(try approval("a2", 201, "cargo build"))
         let run: [Message] = (0..<8).map { i in
@@ -1141,8 +1157,10 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertNotNil(looks["a1"]?.approval, "the approval's card comes with its look")
         XCTAssertNotNil(looks["s7"]?.latest, "the folded run's newest line comes with its look")
         XCTAssertNotNil(looks["q1"]?.askedNote, "why a question takes no answer here comes with its look")
+        XCTAssertEqual(looks["q2"]?.kind, .resolved)
+        XCTAssertEqual(looks["d1"]?.sizes["doc1"], "30 bytes", "a document's size comes with its look")
 
-        let rows: [ChatRow] = messages.prefix(15).map { .message($0) } + [.responses(run)]
+        let rows: [ChatRow] = messages.prefix(17).map { .message($0) } + [.responses(run)]
         let items = rows.map { row -> ChatItem in
             var look = ChatView.RowLook(row: ChatView.steady(row))
             look.first = true
