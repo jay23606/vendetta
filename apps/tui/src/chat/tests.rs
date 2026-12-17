@@ -2519,3 +2519,32 @@ fn a_long_mark_is_cut_so_the_rows_age_shows_in_a_narrow_list() {
         assert!(row.trim_end().ends_with(&format!(" {age}")), "{row}");
     }
 }
+
+#[test]
+fn rows_read_a_force_stop_as_stopping_and_never_say_interrupting() {
+    let mut view = view(&[teams()]);
+    let row = |view: &mut ChatView| {
+        drawn(view, 100, 24)
+            .into_iter()
+            .map(|r| r.chars().take(36).collect::<String>())
+            .find(|r| r.contains(" Lead "))
+            .unwrap()
+    };
+    view.model.interrupt("t1");
+    let lead = row(&mut view);
+    assert!(!lead.contains("Interrupting"), "{lead}");
+    assert!(lead.contains("Lead  Working"), "{lead}");
+    // A stop the agent ran on past: forcing it reads as stopping.
+    view.model
+        .chat
+        .state
+        .topics
+        .get_mut("t1")
+        .unwrap()
+        .stopping_ms = Some(0);
+    view.model.stop("t1");
+    assert!(view.model.busy("t1").force_stopping);
+    let lead = row(&mut view);
+    assert!(lead.contains("Lead  Stopping…"), "{lead}");
+    assert!(!lead.contains("Force"), "{lead}");
+}
