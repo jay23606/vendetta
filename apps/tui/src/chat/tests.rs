@@ -2476,3 +2476,31 @@ fn a_manager_with_only_a_members_unread_offers_mark_as_read_for_its_team() {
             .any(|r| r.contains(" Mark as Read "))
     );
 }
+
+#[test]
+fn rows_show_the_kits_mark_a_failed_start_and_what_is_on_its_way() {
+    let mut view = view(&[teams()]);
+    // The list's row, left of the open chat.
+    let row = |view: &mut ChatView, title: &str| {
+        drawn(view, 100, 24)
+            .into_iter()
+            .map(|r| r.chars().take(36).collect::<String>())
+            .find(|r| r.contains(&format!(" {title} ")))
+            .unwrap()
+    };
+    let failing = row(&mut view, "Failing");
+    assert!(
+        failing.contains("Failing  Failed to start: crash"),
+        "{failing}"
+    );
+    open_row(&mut view, "t3");
+    pick(&mut view, "Mute");
+    let loose = row(&mut view, "Loose");
+    assert!(loose.contains("Loose  Muting…"), "{loose}");
+    answer(&mut view, json!({"ok": true, "value": {}}));
+    assert!(!row(&mut view, "Loose").contains("Muting"));
+    view.model.rename("t3", "Loose");
+    assert!(row(&mut view, "Loose").contains("Loose  Renaming…"));
+    view.model.delete("t3");
+    assert!(row(&mut view, "Loose").contains("Loose  Deleting…"));
+}

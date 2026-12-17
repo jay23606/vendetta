@@ -1,6 +1,9 @@
-//! The chat list as the server orders it: the Master, then each project
-//! (Chats first) with its chats, a manager's team beneath it. Each chat row: its state's glyph, title, what it is doing ("Working ·
-//! 3m", "Background · 2 jobs · 12m", "Usage limit"), unread count, and marks.
+//! The chat list as the server orders it and the kit's `list_view` shows it:
+//! the Master, then each project (Chats first) with its chats, a manager's
+//! team beneath it, each chat once. Each chat row: its state's glyph, title,
+//! the kit's mark (`chat_row::look`: "Failed to start: …", "Muting…") or
+//! what it is doing ("Working · 3m", "Background · 2 jobs · 12m", "Usage
+//! limit"), unread count, and marks.
 use super::model::Model;
 use crate::ui::Shown;
 use ratatui::{
@@ -8,6 +11,7 @@ use ratatui::{
     widgets::{List, ListItem, ListState},
 };
 use vendetta_app_wire::ListBand;
+use vendetta_kit::chat_row;
 use vendetta_kit::list_view::{self, ViewChat, ViewOptions};
 use vendetta_kit::models::{AgentState, Topic};
 use vendetta_ui_common::icons::{Icon, IconSet};
@@ -270,6 +274,7 @@ const MUTED: Color = crate::dialog::MUTED;
 const FG: Color = crate::dialog::FG;
 const ACCENT: Color = crate::dialog::MAUVE;
 const DRAFT: Color = crate::dialog::PEACH;
+const ALARM: Color = crate::dialog::RED;
 
 /// One chat row's line, `key` its open key.
 pub(crate) fn chat_line(
@@ -312,10 +317,33 @@ pub(crate) fn chat_line(
                 Some(AgentState::Question | AgentState::Approval)
             )
         });
+    // The kit's mark after the title: a failed start, or what is on its way.
+    let unread = model.unread(&topic.id);
+    let look = chat_row::look(&chat_row::RowFacts {
+        state: model.state_of(topic),
+        away: unreachable,
+        muted: topic.muted,
+        kept: topic.kept,
+        unread: unread.try_into().unwrap_or(u32::MAX),
+        starting: topic.start.is_some(),
+        failed: topic.declared.as_ref().and_then(|d| d.failed.clone()),
+        busy: model.busy(&topic.id),
+        ..chat_row::RowFacts::default()
+    });
     if let Some(draft) = draft {
         spans.push(Span::styled("  Draft: ", Style::default().fg(DRAFT)));
         spans.push(Span::styled(
             crate::dialog::one_line(draft).to_string(),
+            Style::default().fg(MUTED),
+        ));
+    } else if let Some(chat_row::Mark::Failed { label }) = &look.mark {
+        spans.push(Span::styled(
+            format!("  {label}"),
+            Style::default().fg(ALARM),
+        ));
+    } else if let Some(chat_row::Mark::Busy { label }) = &look.mark {
+        spans.push(Span::styled(
+            format!("  {label}…"),
             Style::default().fg(MUTED),
         ));
     } else if let Some(doing) = doing(topic, unreachable, now_ms) {
@@ -325,7 +353,6 @@ pub(crate) fn chat_line(
         ));
     }
     // From one: a terminal row has no dot to stand for it. Worded as the apps' count.
-    let unread = model.unread(&topic.id);
     if unread > 0 {
         spans.push(Span::styled(
             format!(
