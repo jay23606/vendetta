@@ -15025,6 +15025,7 @@ public struct KitTopic {
     public var pins: [KitPin]
     public var muted: Bool
     public var kept: Bool
+    public var ephemeral: Bool
     public var reloadPending: Bool
     public var staleMs: Int64?
     public var limitResetsMs: Int64?
@@ -15077,7 +15078,7 @@ public struct KitTopic {
          */generated: Bool, tools: [KitTool], 
         /**
          * The working subagents, as their wire JSON array; none when empty.
-         */subagents: String?, pins: [KitPin], muted: Bool, kept: Bool, reloadPending: Bool, staleMs: Int64?, limitResetsMs: Int64?, backgroundJobs: UInt32?, backgroundSinceMs: Int64?, turnStartedMs: Int64?, stoppingMs: Int64?, 
+         */subagents: String?, pins: [KitPin], muted: Bool, kept: Bool, ephemeral: Bool, reloadPending: Bool, staleMs: Int64?, limitResetsMs: Int64?, backgroundJobs: UInt32?, backgroundSinceMs: Int64?, turnStartedMs: Int64?, stoppingMs: Int64?, 
         /**
          * `wire::StaleBuild` as JSON, while its agent runs an older build.
          */staleBuild: String?, 
@@ -15116,6 +15117,7 @@ public struct KitTopic {
         self.pins = pins
         self.muted = muted
         self.kept = kept
+        self.ephemeral = ephemeral
         self.reloadPending = reloadPending
         self.staleMs = staleMs
         self.limitResetsMs = limitResetsMs
@@ -15197,6 +15199,9 @@ extension KitTopic: Equatable, Hashable {
             return false
         }
         if lhs.kept != rhs.kept {
+            return false
+        }
+        if lhs.ephemeral != rhs.ephemeral {
             return false
         }
         if lhs.reloadPending != rhs.reloadPending {
@@ -15286,6 +15291,7 @@ extension KitTopic: Equatable, Hashable {
         hasher.combine(pins)
         hasher.combine(muted)
         hasher.combine(kept)
+        hasher.combine(ephemeral)
         hasher.combine(reloadPending)
         hasher.combine(staleMs)
         hasher.combine(limitResetsMs)
@@ -15337,6 +15343,7 @@ public struct FfiConverterTypeKitTopic: FfiConverterRustBuffer {
                 pins: FfiConverterSequenceTypeKitPin.read(from: &buf), 
                 muted: FfiConverterBool.read(from: &buf), 
                 kept: FfiConverterBool.read(from: &buf), 
+                ephemeral: FfiConverterBool.read(from: &buf), 
                 reloadPending: FfiConverterBool.read(from: &buf), 
                 staleMs: FfiConverterOptionInt64.read(from: &buf), 
                 limitResetsMs: FfiConverterOptionInt64.read(from: &buf), 
@@ -15380,6 +15387,7 @@ public struct FfiConverterTypeKitTopic: FfiConverterRustBuffer {
         FfiConverterSequenceTypeKitPin.write(value.pins, into: &buf)
         FfiConverterBool.write(value.muted, into: &buf)
         FfiConverterBool.write(value.kept, into: &buf)
+        FfiConverterBool.write(value.ephemeral, into: &buf)
         FfiConverterBool.write(value.reloadPending, into: &buf)
         FfiConverterOptionInt64.write(value.staleMs, into: &buf)
         FfiConverterOptionInt64.write(value.limitResetsMs, into: &buf)
