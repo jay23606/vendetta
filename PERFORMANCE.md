@@ -159,6 +159,25 @@ subscribed connections idle:
   CPU with 5 agents running (5.5–6.9 → 6.0–6.4%), a state change reaching the app (41–50 →
   43–46 ms median).
 
+Pool threads serve any connection, so a connection's memory spread over every arena and, at eight
+arenas, the threads waited on each other's malloc lock: `--probe 6` made 1.7–5.4 M futex calls a
+run against base's 0.27–0.42 M, nearly all in a burst when the agents started, and `list_history`
+p99 rose to 22–48 ms. A warm floor of 8 threads made it worse (8.2 M). Twelve arenas end the wait;
+handing a connection back to the thread that answered it last, when that one is idle, keeps its
+memory in one arena (without it, worker anon PSS rose 8–16 MB). Three interleaved pairs, `--history
+1100 --processes 1500 --claude-records 12 --probe 6`, base → after:
+
+- futex calls 0.32–0.42 → 0.21–0.32 M a run; worker CPU 22.1–23.6 → 23.0–24.0% idle, 28.8–29.0 →
+  28.6–31.0% with 5 running.
+- `list_history` p99 idle 18.6/21.5/25.3 → 18.6/21.6/36.4 ms, 5 running 20.0/20.9/30.7 →
+  17.6/19.3/22.2 ms; `list_agents` p99 idle 7.3/20.3/31.3 → 2.5/2.7/6.9 ms, 5 running 5.5/7.6/9.4
+  → 6.5/7.8/9.3 ms. p50 unchanged.
+- Worker anon PSS idle 41.7–45.4 → 46.5–49.5 MB, 5 running 47.3–47.8 → 48.8–53.5 MB.
+- `--probe 1` (two pairs, ~190 calls a method, so p99 is a single call): `list_history` p99 idle
+  14.7/16.2 → 20.0/22.7 ms, 5 running 13.3/18.6 → 16.6/38.8 ms; anon PSS 33.0–35.6 → 36.0–37.5 MB.
+- 100 more subscribed connections: threads 71 → 271 before, 42 → 42 after; PSS 219 → 66 KB a
+  connection, 83.0 → 66.5 MB once they closed.
+
 ## Allocate less on hot paths
 
 The worker uses twelve glibc arenas, every other process four (`few_arenas`, `WORKER_ARENAS`,
