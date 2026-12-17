@@ -624,6 +624,16 @@ export function rowPreview(state: ChatState, topic: string | undefined, agent: A
   return engines.get(state)?.rowPreview(topic, agent);
 }
 
+/**
+ * When a chat's running turn began, as the kit works it out over every message it holds,
+ * not only those shown: the worker's `started` whenever it says; else the owner's prompt
+ * unless a final reply came after it, never after `seen`, when this device first saw the
+ * turn run; else `seen`.
+ */
+export function turnStart(state: ChatState, topic: string | undefined, seen: number, started?: number): number {
+  return engines.get(state)?.turnStart(topic, started, seen) ?? seen;
+}
+
 /** A shown message's one-line preview, as a quote or a notification shows it. */
 export function preview(state: ChatState, message: Message): string {
   return engines.get(state)?.preview(message.topic, message.id) ?? "";

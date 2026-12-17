@@ -4,7 +4,7 @@ import { KIT } from "../kit/constants";
 import { ArrowUpRight, Download, Maximize2, MoreHorizontal, PackagePlus, Pin as PinIcon, PinOff, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { displayName } from "../kit/chatState";
-import { type Blob, inFlight, toolText } from "../kit/models";
+import { type Blob, currentTool, toolText } from "../kit/models";
 import { exchange, pageDocument, pageName, pageTitle, pinOf, stateProblem, waitingText } from "../kit/pages";
 import { opensPageView, saveAsAppDraft } from "../kit/ui";
 import { pageKey } from "../model/slices/ui";
@@ -182,7 +182,9 @@ export function SentPanel({ topic, clientId, onOpenChat, onDismiss }: { topic?: 
   const info = useApp((s) => (topic ? s.view.topics[topic] : undefined));
   const agent = useApp((s) => (info?.master ? "Master" : displayName(s.state, topic)));
   const { sent, reply } = useMemo(() => exchange(list ?? [], clientId), [list, clientId]);
-  const tool = inFlight(info).at(-1);
+  // As iOS shows it: the newest call in flight and how many others are, as the kit decides.
+  const current = useMemo(() => currentTool(info), [info]);
+  const tool = current?.call;
   const running = info?.state === "running";
   if (!sent) return null;
   // As iOS words it: the reply, an answered question's card, a question to answer, the work, or how the send went.
@@ -207,7 +209,12 @@ export function SentPanel({ topic, clientId, onOpenChat, onDismiss }: { topic?: 
     answer = (
       <div className="sent-panel__working" role="status">
         {running && <Dots />}
-        {running && tool ? <ToolLine name={tool.name} detail={tool.detail} done={tool.done} title={toolText(tool)} /> : <span className={cx(!reply.line && "muted")}>{reply.line ?? (running ? "Working" : KIT.noReply)}</span>}
+        {running && tool ? (
+          <>
+            <ToolLine name={tool.name} detail={tool.detail} done={tool.done} title={toolText(tool)} />
+            {!!current?.others && <span className="muted" aria-label={`and ${current.others} more`}>+{current.others}</span>}
+          </>
+        ) : <span className={cx(!reply.line && "muted")}>{reply.line ?? (running ? "Working" : KIT.noReply)}</span>}
       </div>
     );
   else

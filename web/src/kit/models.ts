@@ -1,7 +1,7 @@
 // Local views of the app protocol's generated wire types (wire.ts).
 import type * as Wire from "./wire";
 import { type Timer } from "./timers";
-import { agentNeedsAttention, agentStateLabel, blobAspectRatio, elapsedText as kitElapsedText, originLabel as kitOriginLabel, latestLine as kitLatestLine, messageFromWire, originTitle as kitOriginTitle, placeFull, placeShort, toolCallLine, toolKind } from "./rust";
+import { agentNeedsAttention, agentStateLabel, blobAspectRatio, elapsedText as kitElapsedText, originLabel as kitOriginLabel, latestLine as kitLatestLine, messageFromWire, originTitle as kitOriginTitle, placeFull, placeShort, subagentTool as kitSubagentTool, toolCallLine, toolKind, topicTool } from "./rust";
 import { type Ref } from "./references";
 import { type ShareTo, type SharedFrom } from "./sharing";
 
@@ -211,18 +211,13 @@ export interface ToolCall {
   done?: true;
 }
 
-/** The tool calls a chat's agent has in flight, oldest first, or with none open its
- *  turn's newest, done; none unless it is running. */
-export function inFlight(topic?: Topic): ToolCall[] {
-  return topic?.state === "running" ? (topic.tools ?? []) : [];
-}
-
-/** What the working line shows: the newest call in flight and how many more there are,
- *  or with none open the turn's newest, done, alone. */
-export function currentTool(tools: ToolCall[]): { call: ToolCall; more: number } | undefined {
-  const open = tools.filter((t) => !t.done);
-  const call = open.at(-1) ?? tools.at(-1);
-  return call && { call, more: Math.max(0, open.length - 1) };
+/** What the working line shows while a chat's agent runs, as the kit decides it: the
+ *  newest call in flight and how many others are, or with none open the turn's newest,
+ *  done, alone. Work it out as the chat changes, not on every draw. */
+export function currentTool(topic?: Topic): { call: ToolCall; others: number } | undefined {
+  if (!topic?.tools?.length) return undefined;
+  const current = topicTool(topic.state, JSON.stringify(topic.tools));
+  return current ? (JSON.parse(current) as { call: ToolCall; others: number }) : undefined;
 }
 
 /** A subagent working for a chat's agent, as its harness lists it (`Wire.Subagent`). */
@@ -230,7 +225,9 @@ export type Subagent = Wire.Subagent;
 
 /** What a subagent is doing: its newest call in flight, else its newest, done. */
 export function subagentTool(subagent: Subagent): ToolCall | undefined {
-  return currentTool((subagent.tools ?? []) as ToolCall[])?.call;
+  if (!subagent.tools?.length) return undefined;
+  const call = kitSubagentTool(JSON.stringify(subagent.tools));
+  return call ? (JSON.parse(call) as ToolCall) : undefined;
 }
 
 /** The strip's heading: "1 subagent working", "3 subagents working". */
@@ -547,23 +544,6 @@ export function sameRun(a: Message, b: Message): boolean {
     a.format !== "progress" &&
     b.format !== "progress"
   );
-}
-
-/**
- * When the running turn began, for the working line's elapsed time: the
- * worker's `started` whenever it says, since a turn a manager, a schedule, or
- * background work started has no owner prompt; else the newest owner prompt,
- * unless the agent finished a reply after it (a turn someone else started),
- * else `seen`, when this device first saw it run.
- */
-export function turnStart(messages: readonly Message[], seen: number, started?: number): number {
-  if (started !== undefined) return started;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i];
-    if (isFinal(message)) return seen;
-    if (message.from === "owner") return Math.min(message.ts, seen);
-  }
-  return seen;
 }
 
 /** A running turn's elapsed time: "12s", "1m 20s", "1h 3m". */

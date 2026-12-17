@@ -5,7 +5,7 @@ import { MailOpen, Pin as PinIcon, PinOff, UsersRound, ArrowDown, ArrowUpRight, 
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { displayName, unread } from "../kit/chatState";
-import { type ChatRow, type Message, type Pin, latestLine, sandboxDown, parseToolLine, rowMessages, sameRun, startable, stateLabel, topicPlace, turnStart, unreachableWorker } from "../kit/models";
+import { type ChatRow, type Message, type Pin, latestLine, sandboxDown, parseToolLine, rowMessages, sameRun, startable, stateLabel, topicPlace, unreachableWorker } from "../kit/models";
 import { isResolvedMenu, showsButtons } from "../kit/question";
 import type * as Wire from "../kit/wire";
 import { groupPlaces } from "../kit/approval";
@@ -281,14 +281,18 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   /** How the window counts rows, for a jump to an older reply. */
   const counting = useRef({ showThinking, showToolCalls, foldResponses: folding });
   counting.current = { showThinking, showToolCalls, foldResponses: folding };
-  // What the window holds of the chat's messages.
-  const windowed = useMemo(() => list.slice(start), [list, start]);
   // When this device first saw the turn run, for the working line's elapsed time.
   const [seen, setSeen] = useState(() => Date.now());
   useEffect(() => {
     if (running) setSeen(Date.now());
   }, [running, topic]);
-  const since = running ? turnStart(windowed, seen, info?.turnStartedMs) : undefined;
+  // The kit works it out over all the chat's messages, not only the window's, as they change.
+  const started = info?.turnStartedMs;
+  const since = useMemo(
+    () => (running ? chat.turnStart(store.state, topic, seen, started) : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [list, topic, seen, started, running],
+  );
   // Running only for background work its ended turn left: no turn's timer, the worker's time since it ended.
   const background = running && info?.backgroundJobs !== undefined ? { jobs: info.backgroundJobs, sinceMs: info.backgroundSinceMs } : undefined;
   const gallery = useMemo(() => chatMedia(list, topic), [list, topic]);

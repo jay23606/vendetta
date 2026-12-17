@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { EMOJI_SECTIONS, avatarArgs, base64Payload, lastEmoji, squareCrop } from "./avatar";
 import * as chat from "./chatState";
 import { served } from "../test/served";
-import { type Message, currentTool, fromWire, inFlight, isFinal, latestLine, rowMessages, subagentLine, subagentStatus, subagentTool, subagentsLabel, toolText } from "./models";
+import { type Message, type ToolCall, currentTool, fromWire, isFinal, latestLine, rowMessages, subagentLine, subagentStatus, subagentTool, subagentsLabel, toolText } from "./models";
+import turn from "../../../fixtures/kit/turn.json";
 import { questionCard } from "./question";
 import { taskDue, when } from "./overview";
 import overviewCases from "../../../fixtures/kit/overview.json";
@@ -724,12 +725,12 @@ describe("tools in flight", () => {
   it("follows a running chat's calls through snapshots and topic events", () => {
     let state = step(chat.emptyState(), { ...snapshot, topics: [{ ...topic("t1", "tests", "running", "g1"), tools: [bash] }, topic("t3", "cart", "idle", "g2")] });
     const messages = state.messages.t1;
-    expect(inFlight(state.topics.t1)).toEqual([bash]);
+    expect(currentTool(state.topics.t1)).toEqual({ call: bash, others: 0 });
     state = step(state, { type: "topic", seq: 6, topic: { ...topic("t1", "tests", "running", "g1"), tools: [bash, read] } });
-    expect(inFlight(state.topics.t1)).toEqual([bash, read]);
+    expect(currentTool(state.topics.t1)).toEqual({ call: read, others: 1 });
     // Each finished, the next topic event has none.
     state = step(state, { type: "topic", seq: 7, topic: topic("t1", "tests", "running", "g1") });
-    expect(inFlight(state.topics.t1)).toEqual([]);
+    expect(currentTool(state.topics.t1)).toBeUndefined();
     expect(state.topics.t1.tools).toBeUndefined();
     // Never messages: calls leave the chat's history as it was.
     expect(state.messages.t1).toBe(messages);
@@ -737,26 +738,20 @@ describe("tools in flight", () => {
 
   it("are none unless the chat is running", () => {
     const state = step(chat.emptyState(), { ...snapshot, topics: [{ ...topic("t1", "tests", "running", "g1"), tools: [bash] }] });
-    expect(inFlight({ ...state.topics.t1, state: "idle" })).toEqual([]);
+    expect(currentTool({ ...state.topics.t1, state: "idle" })).toBeUndefined();
     // A chat read as starting while it resumes shows none.
-    expect(inFlight(chat.starting(state, ["t1"]).topics.t1)).toEqual([]);
-    expect(inFlight(undefined)).toEqual([]);
+    expect(currentTool(chat.starting(state, ["t1"]).topics.t1)).toBeUndefined();
+    expect(currentTool(undefined)).toBeUndefined();
   });
 
-  it("shows the newest call and how many more are in flight", () => {
-    expect(currentTool([])).toBeUndefined();
-    expect(currentTool([bash])).toEqual({ call: bash, more: 0 });
-    expect(currentTool([bash, read])).toEqual({ call: read, more: 1 });
+  it("shows the newest call and how many others are in flight, as fixtures/kit/turn.json says", () => {
+    for (const item of turn.topicTool) {
+      const chatTopic = { ...engineTopic(topic("t1", "tests", item.state as Wire.TopicState, "g1")), tools: item.tools as ToolCall[] };
+      expect(currentTool(chatTopic) ?? null, item.case).toEqual(item.tool);
+    }
+    for (const item of turn.subagentTool) expect(subagentTool({ id: "s1", description: "Look", status: "running", tools: item.tools as Wire.ToolCall[] }) ?? null, item.case).toEqual(item.tool);
     expect(toolText(bash)).toBe("Bash(cargo test)");
     expect(toolText({ name: "Glob" })).toBe("Glob");
-  });
-
-  it("shows the turn's last call, done, alone, and counts only calls in flight", () => {
-    const done = { ...read, done: true as const };
-    expect(currentTool([done])).toEqual({ call: done, more: 0 });
-    // A call in flight always comes first, and a done one is never counted.
-    expect(currentTool([bash, done])).toEqual({ call: bash, more: 0 });
-    expect(currentTool([done, bash, read])).toEqual({ call: read, more: 1 });
   });
 });
 
