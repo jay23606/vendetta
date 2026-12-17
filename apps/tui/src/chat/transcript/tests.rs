@@ -646,3 +646,26 @@ fn web_links_land_where_they_are_drawn() {
             .all(|span| span.style.underline_color.is_none())
     );
 }
+
+#[test]
+fn a_reply_quote_names_its_sender_and_says_message_without_a_preview() {
+    let mut reply = owner("3", "And this?", None);
+    reply.reply_to = Some("1".into());
+    let mut answer = agent("4", "Yes.");
+    answer.reply_to = Some("2".into());
+    let messages = [
+        agent("1", ""),
+        owner("2", "Is it done?", None),
+        reply,
+        answer,
+    ];
+    let (_, lines) = draw(&messages, &TranscriptView::default(), 60, false);
+    assert!(
+        lines.iter().any(|l| l.trim() == "↱ Agent: Message"),
+        "{lines:#?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.trim() == "↱ You: Is it done?"),
+        "{lines:#?}"
+    );
+}

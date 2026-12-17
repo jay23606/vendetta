@@ -187,4 +187,23 @@ mod tests {
             vec![("Review answers".to_owned(), vec!["ok".to_owned()])]
         );
     }
+
+    #[test]
+    fn a_resolved_question_names_its_first_lines_and_counts_its_steps() {
+        let thread = thread(vec![
+            menu("1", Some(1), false, "\nPick a colour\nmore"),
+            reply("2", "teal"),
+            menu("3", Some(2), false, "Pick a size"),
+            menu("4", None, true, "Review"),
+            reply("5", "looks good"),
+        ]);
+        assert_eq!(thread.titles(), vec!["Pick a colour", "Pick a size"]);
+        assert_eq!(
+            shown(&thread),
+            vec![
+                ("\nPick a colour\nmore".to_owned(), vec!["teal".to_owned()]),
+                ("Pick a size".to_owned(), vec!["looks good".to_owned()]),
+            ]
+        );
+    }
 }

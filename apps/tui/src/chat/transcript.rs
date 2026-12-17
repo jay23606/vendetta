@@ -18,7 +18,7 @@ use vendetta_app_wire::{OriginKind, PlanStatus, ProgressChangeKind, Receipt, Tim
 use vendetta_kit::approval::{self, GroupPlace};
 use vendetta_kit::models::{self, Delivery, Format, Kind, Message, Sender};
 use vendetta_kit::rows::{self, ChatRows, RowsOptions};
-use vendetta_kit::{question, team, words};
+use vendetta_kit::{question, row_look, team, words};
 
 /// What the owner did to the transcript: the rows and cards opened, the
 /// message selected, and how far it is scrolled; and what of the chat it
@@ -426,15 +426,25 @@ impl Drawing<'_> {
             return;
         }
         if rows::is_resolved_question(message) {
-            let run = thread.map_or(std::slice::from_ref(message), |t| t.run.as_slice());
-            let ending = thread.map_or(rows::Ending::Resolved, |t| t.ending);
-            let lines = cards::resolved_question(run, ending, open, self.width);
+            let lone;
+            let thread = match thread {
+                Some(thread) => thread,
+                None => {
+                    lone = rows::QuestionThread {
+                        id: message.id.clone(),
+                        run: vec![message.clone()],
+                        ending: rows::Ending::Resolved,
+                        receipt: None,
+                    };
+                    &lone
+                }
+            };
+            let lines = cards::resolved_question(thread, open, self.width);
             self.lines.extend(lines);
             return;
         }
         if let Some(answered) = &message.answered {
-            let run = thread.map(|t| t.run.as_slice());
-            let lines = cards::answered_card(answered, run, open, self.width);
+            let lines = cards::answered_card(answered, thread, open, self.width);
             self.lines.extend(lines);
             return;
         }
@@ -571,13 +581,14 @@ impl Drawing<'_> {
         }
     }
 
-    /// The message it replies to, as a quiet line above it.
+    /// The message it replies to, as a quiet line above it: its sender and
+    /// what it said, as the kit quotes it (`row_look`).
     fn reply_quote(&mut self, message: &Message) {
         let quoted = if let Some(target) = &message.reply_to {
             self.all
                 .iter()
                 .find(|m| &m.id == target)
-                .map(|m| m.preview())
+                .map(|m| format!("{}: {}", row_look::sender_name(m), row_look::quote(m)))
                 .unwrap_or_else(|| "A message".to_owned())
         } else if let Some(item) = &message.progress_item {
             format!("Progress: {}", item.text)

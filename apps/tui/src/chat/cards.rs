@@ -12,7 +12,7 @@ use vendetta_app_wire::{Answered, ButtonRole, Question};
 use vendetta_kit::approval;
 use vendetta_kit::models::Message;
 use vendetta_kit::question;
-use vendetta_kit::rows::Ending;
+use vendetta_kit::rows::QuestionThread;
 
 /// A card's buttons: what each press sends, in the order drawn, for the
 /// message it is on.
@@ -348,16 +348,15 @@ pub(crate) fn approval_card(
 /// A question that takes no more answers, as one quiet line, opened to each
 /// question as last asked.
 pub(crate) fn resolved_question(
-    run: &[Message],
-    ending: Ending,
+    thread: &QuestionThread,
     opened: bool,
     width: usize,
 ) -> Vec<Line<'static>> {
     let mut card = Card::new(crate::dialog::MUTED, width);
-    let count = question::count(run);
+    let count = thread.asked().len();
     let mut spans = vec![
-        Span::styled(format!("◇ Question · {} ", ending.name()), dim()),
-        Span::raw(question::title(run)),
+        Span::styled(format!("◇ Question · {} ", thread.ending.name()), dim()),
+        Span::raw(thread.titles().join(" · ")),
     ];
     if count > 1 {
         spans.push(Span::styled(format!(" · {count} questions"), dim()));
@@ -365,27 +364,28 @@ pub(crate) fn resolved_question(
     spans.push(Span::styled(if opened { " ▾" } else { " ▸" }, dim()));
     let lines = wrap(&spans, card.inner(), Vec::new(), vec![Span::raw("  ")]);
     card.extend(lines);
-    let last = run.iter().rev().find_map(|m| m.question.as_ref());
+    let last = thread.menus().filter_map(|m| m.question.as_ref()).last();
     card.note(approval::answerable_note(last.and_then(|q| q.answerable.as_ref())).as_deref());
     if opened {
-        asked(&mut card, run, true);
+        asked(&mut card, thread, true);
     }
     card.lines
 }
 
 /// Each question as last asked, read-only, with the owner's replies.
-fn asked(card: &mut Card, run: &[Message], replies: bool) {
-    for page in question::asked_pages(run) {
-        let step = if page.page.review {
+fn asked(card: &mut Card, thread: &QuestionThread, replies: bool) {
+    for shown in thread.asked() {
+        let page = shown.question;
+        let step = if page.review {
             Some("Review".to_owned())
         } else {
-            question::heading(&page.page).1
+            question::heading(page).1
         };
         if let Some(step) = step {
             card.text(&step, dim());
         }
-        card.text(&page.page.prompt, Style::default());
-        for option in &page.page.options {
+        card.text(&page.prompt, Style::default());
+        for option in &page.options {
             let mut spans = vec![Span::styled(format!("{:>2} ", option.number), dim())];
             spans.extend(inline(&option.label, Style::default()));
             if option.recommended {
@@ -399,11 +399,11 @@ fn asked(card: &mut Card, run: &[Message], replies: bool) {
                 card.extend(lines);
             }
         }
-        for extra in &page.page.extras {
+        for extra in &page.extras {
             card.text(extra, dim());
         }
         if replies {
-            for reply in &page.replies {
+            for reply in &shown.replies {
                 card.text(&format!("↳ {}", reply.text), Style::default().fg(MAUVE));
             }
         }
@@ -414,7 +414,7 @@ fn asked(card: &mut Card, run: &[Message], replies: bool) {
 /// cancelled, what it asked on one line. With its menus, it opens to them.
 pub(crate) fn answered_card(
     answered: &Answered,
-    run: Option<&[Message]>,
+    thread: Option<&QuestionThread>,
     opened: bool,
     width: usize,
 ) -> Vec<Line<'static>> {
@@ -468,7 +468,7 @@ pub(crate) fn answered_card(
             }
         }
     }
-    if let Some(run) = run.filter(|run| !run.is_empty()) {
+    if let Some(thread) = thread.filter(|t| t.menus().next().is_some()) {
         card.text(
             if opened {
                 "▾ Hide what was asked"
@@ -478,7 +478,7 @@ pub(crate) fn answered_card(
             dim(),
         );
         if opened {
-            asked(&mut card, run, false);
+            asked(&mut card, thread, false);
         }
     }
     card.lines
@@ -516,6 +516,7 @@ mod tests {
     use super::*;
     use crate::chat::markdown::tests::text;
     use serde_json::json;
+    use vendetta_kit::rows::Ending;
 
     fn message(value: serde_json::Value) -> Message {
         Message::from_json(value).unwrap()
@@ -642,10 +643,55 @@ mod tests {
         );
         let mut resolved = menu("now");
         resolved.question.as_mut().unwrap().resolved = true;
-        let lines = resolved_question(std::slice::from_ref(&resolved), Ending::Answered, false, 60);
+        let lone = thread(vec![resolved], Ending::Answered);
         assert_eq!(
-            text(&lines),
-            ["┃ ◇ Question · answered Where is it shown? · 2 questions ▸"]
+            text(&resolved_question(&lone, false, 60)),
+            ["┃ ◇ Question · answered Where is it shown? ▸"]
         );
+    }
+
+    fn step(id: &str, step: u32, prompt: &str) -> Message {
+        let mut menu = menu("now");
+        menu.id = id.to_owned();
+        let page = menu.question.as_mut().unwrap();
+        (page.step, page.steps, page.prompt, page.resolved) =
+            (Some(step), Some(3), prompt.to_owned(), true);
+        menu
+    }
+
+    fn thread(run: Vec<Message>, ending: Ending) -> QuestionThread {
+        QuestionThread {
+            id: run[0].id.clone(),
+            run,
+            ending,
+            receipt: None,
+        }
+    }
+
+    /// A three-step question cancelled after its second step names and
+    /// counts the two it asked, as the apps do, and opens to them.
+    #[test]
+    fn a_cancelled_question_names_and_counts_what_it_asked() {
+        let asked = thread(
+            vec![
+                step("1", 1, "Target\nWhich one?"),
+                step("2", 2, "Date\nWhen?"),
+            ],
+            Ending::Cancelled,
+        );
+        assert_eq!(
+            text(&resolved_question(&asked, false, 80)),
+            ["┃ ◇ Question · cancelled Target · Date · 2 questions ▸"]
+        );
+        let cancelled: Answered = serde_json::from_value(json!({
+            "cancelled": true,
+            "items": [{"header": "Target", "question": "Which one?"}, {"header": "Date", "question": "When?"}]
+        }))
+        .unwrap();
+        let shown = text(&answered_card(&cancelled, Some(&asked), true, 80));
+        assert_eq!(shown[0], "┃ ⊘ Question cancelled  Target · Date");
+        assert_eq!(shown[1], "┃ ▾ Hide what was asked");
+        let steps: Vec<&String> = shown.iter().filter(|l| l.contains(" of 3")).collect();
+        assert_eq!(steps, ["┃ 1 of 3", "┃ 2 of 3"]);
     }
 }
