@@ -16533,6 +16533,12 @@ public struct MessageLook {
      */
     public var asked: String?
     public var askedNote: String?
+    /**
+     * Its buttons show, to whom `sharing::allows` lets take this action
+     * (`approve` or `answer`): none when it has none or takes no answer from
+     * here now (`question::shows_buttons`).
+     */
+    public var buttons: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -16564,7 +16570,12 @@ public struct MessageLook {
          * A question that takes no more answers: what it asked (`asked::title`),
          * and how it can still be answered or why not, for its card when no
          * thread stands for it.
-         */asked: String?, askedNote: String?) {
+         */asked: String?, askedNote: String?, 
+        /**
+         * Its buttons show, to whom `sharing::allows` lets take this action
+         * (`approve` or `answer`): none when it has none or takes no answer from
+         * here now (`question::shows_buttons`).
+         */buttons: String?) {
         self.kind = kind
         self.first = first
         self.last = last
@@ -16578,6 +16589,7 @@ public struct MessageLook {
         self.latest = latest
         self.asked = asked
         self.askedNote = askedNote
+        self.buttons = buttons
     }
 }
 
@@ -16627,6 +16639,9 @@ extension MessageLook: Equatable, Hashable {
         if lhs.askedNote != rhs.askedNote {
             return false
         }
+        if lhs.buttons != rhs.buttons {
+            return false
+        }
         return true
     }
 
@@ -16644,6 +16659,7 @@ extension MessageLook: Equatable, Hashable {
         hasher.combine(latest)
         hasher.combine(asked)
         hasher.combine(askedNote)
+        hasher.combine(buttons)
     }
 }
 
@@ -16668,7 +16684,8 @@ public struct FfiConverterTypeMessageLook: FfiConverterRustBuffer {
                 approval: FfiConverterOptionTypeApprovalCard.read(from: &buf), 
                 latest: FfiConverterOptionTypeLatestLine.read(from: &buf), 
                 asked: FfiConverterOptionString.read(from: &buf), 
-                askedNote: FfiConverterOptionString.read(from: &buf)
+                askedNote: FfiConverterOptionString.read(from: &buf), 
+                buttons: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -16686,6 +16703,7 @@ public struct FfiConverterTypeMessageLook: FfiConverterRustBuffer {
         FfiConverterOptionTypeLatestLine.write(value.latest, into: &buf)
         FfiConverterOptionString.write(value.asked, into: &buf)
         FfiConverterOptionString.write(value.askedNote, into: &buf)
+        FfiConverterOptionString.write(value.buttons, into: &buf)
     }
 }
 
