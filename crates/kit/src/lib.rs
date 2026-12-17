@@ -58,6 +58,7 @@ pub mod references;
 pub mod requests;
 pub mod restart;
 pub mod rich_text;
+pub mod row_look;
 pub mod rows;
 pub mod schedules;
 pub mod secret_card;

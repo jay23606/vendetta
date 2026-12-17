@@ -1,0 +1,232 @@
+//! What each shown message's row shows, decided once for iOS and web: which
+//! card or bubble it is, the day and run it heads or ends, the quote of the
+//! message it replies to, how its text collapses, and its footer. Worked out
+//! with the chat's rows (`rows::chat_rows`), when its messages change; the
+//! apps draw it.
+use crate::excerpt;
+use crate::models::{Delivery, Format, Message, Sender, origin_label};
+use crate::rows::{ChatRows, is_resolved_question, same_run};
+use serde::Serialize;
+use std::collections::HashMap;
+use vendetta_app_wire as wire;
+
+/// Which card or bubble a message's row draws, in the order it is chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+#[serde(rename_all = "camelCase")]
+pub enum RowKind {
+    Note,
+    /// A prompt the owner's agent, a schedule, a plugin or Vendetta sent in the owner's place.
+    Origin,
+    Thinking,
+    Timer,
+    Alert,
+    Answered,
+    /// A question that takes no more answers.
+    Resolved,
+    ProgressCard,
+    ProgressUpdate,
+    Secret,
+    Approval,
+    /// Text and media; a question's card under it, when it has one.
+    Bubble,
+}
+
+/// How a long message's text collapses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+#[serde(rename_all = "camelCase")]
+pub enum Collapse {
+    /// Markdown: whole blocks from the start ([`excerpt::LIMIT`]).
+    Start,
+    /// A running turn's Markdown: whole blocks from the end ([`excerpt::PROGRESS_LIMIT`]).
+    End,
+}
+
+/// One shown message's row.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(rename_all = "camelCase")]
+pub struct MessageLook {
+    pub kind: RowKind,
+    /// It starts or ends a run of one sender's messages.
+    pub first: bool,
+    pub last: bool,
+    /// The one-line preview of the message it replies to, when the chat holds
+    /// it ("Message" when that has none), and who wrote that.
+    pub quote: Option<String>,
+    pub quote_from: Option<String>,
+    pub collapse: Option<Collapse>,
+    /// Plain or styled text, or a voice message's transcript, as it shows
+    /// collapsed, when it is long enough to collapse.
+    pub short: Option<String>,
+    /// Its time, delivery and receipt show under it.
+    pub footer: bool,
+    /// "edited" shows in its footer.
+    pub edited: bool,
+}
+
+/// What a row shows of the day: it starts one, the row before it ending on another.
+pub fn days(drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Vec<bool> {
+    let mut before: Option<i64> = None;
+    drawn
+        .rows
+        .iter()
+        .map(|row| {
+            let first = day(drawn.shown[row.messages[0]].ts);
+            let starts = before != Some(first);
+            before = Some(day(drawn.shown[row.messages[row.messages.len() - 1]].ts));
+            starts
+        })
+        .collect()
+}
+
+/// Each shown message's row, in `drawn.shown`'s order. `list` is the chat's
+/// whole list, where replies find what they quote; `day` a time's calendar
+/// day in the reader's zone.
+pub fn looks(list: &[Message], drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Vec<MessageLook> {
+    let mut runs = vec![(false, false); drawn.shown.len()];
+    for (index, row) in drawn.rows.iter().enumerate() {
+        if row.folded {
+            // An opened run's messages head nothing; each ends its run as it goes.
+            for (offset, &at) in row.messages.iter().enumerate() {
+                let next = row.messages.get(offset + 1).map(|&n| &drawn.shown[n]);
+                runs[at] = (
+                    false,
+                    next.is_none_or(|n| !same_run(&drawn.shown[at], n, &day)),
+                );
+            }
+            continue;
+        }
+        let at = row.messages[0];
+        let message = &drawn.shown[at];
+        let single = |row: Option<&crate::rows::Row>| {
+            row.filter(|r| !r.folded)
+                .map(|r| &drawn.shown[r.messages[0]])
+        };
+        let before = index.checked_sub(1).and_then(|i| single(drawn.rows.get(i)));
+        let after = single(drawn.rows.get(index + 1));
+        runs[at] = (
+            before.is_none_or(|b| !same_run(b, message, &day)),
+            after.is_none_or(|a| !same_run(message, a, &day)),
+        );
+    }
+    let mut ids: Option<HashMap<&str, &Message>> = None;
+    drawn
+        .shown
+        .iter()
+        .zip(runs)
+        .map(|(message, (first, last))| {
+            let target = message.reply_to.as_deref().and_then(|id| {
+                ids.get_or_insert_with(|| list.iter().map(|m| (m.id.as_str(), m)).collect())
+                    .get(id)
+                    .copied()
+            });
+            look(message, target, first, last)
+        })
+        .collect()
+}
+
+/// One message's row, `target` the message it replies to.
+pub fn look(message: &Message, target: Option<&Message>, first: bool, last: bool) -> MessageLook {
+    let owner = message.from == Sender::Owner;
+    MessageLook {
+        kind: kind(message),
+        first,
+        last,
+        quote: target.map(|t| {
+            let preview = t.preview();
+            if preview.is_empty() {
+                "Message".to_owned()
+            } else {
+                preview
+            }
+        }),
+        quote_from: target.map(sender_name),
+        collapse: match message.format {
+            Format::Markdown => Some(Collapse::Start),
+            Format::Progress => Some(Collapse::End),
+            _ => None,
+        },
+        short: match message.format {
+            Format::Plain | Format::Styled if message.kind != wire::Kind::Voice => {
+                excerpt::short(&message.text, excerpt::LIMIT, excerpt::SLACK)
+            }
+            _ if message.kind == wire::Kind::Voice => message.transcript.as_deref().and_then(|t| {
+                excerpt::short(t, excerpt::TRANSCRIPT_LIMIT, excerpt::TRANSCRIPT_SLACK)
+            }),
+            _ => None,
+        },
+        // A prompt that needs the owner, or that the owner took back, shows
+        // its mark wherever it is in a run.
+        footer: last
+            || matches!(
+                message.receipt,
+                Some(wire::Receipt::Dropped | wire::Receipt::Cancelled)
+            )
+            || (owner
+                && matches!(
+                    message.delivery,
+                    Some(Delivery::Failed | Delivery::Rejected)
+                )),
+        edited: message.edited.is_some()
+            && !matches!(
+                message.format,
+                Format::Progress | Format::ProgressUpdate | Format::ProgressCard
+            )
+            && message.timer.is_none(),
+    }
+}
+
+/// Which card or bubble it draws, as iOS chose it.
+pub fn kind(message: &Message) -> RowKind {
+    let owner = message.from == Sender::Owner;
+    if message.note.is_some() {
+        RowKind::Note
+    } else if message.origin.is_some() && owner {
+        RowKind::Origin
+    } else if message.is_thinking {
+        RowKind::Thinking
+    } else if message.timer.is_some() && !owner {
+        RowKind::Timer
+    } else if message.alert.is_some() && !owner {
+        RowKind::Alert
+    } else if message.answered.is_some() {
+        RowKind::Answered
+    } else if is_resolved_question(message) {
+        RowKind::Resolved
+    } else if message.format == Format::ProgressCard && message.progress.is_some() {
+        RowKind::ProgressCard
+    } else if message.format == Format::ProgressUpdate && message.progress_update.is_some() {
+        RowKind::ProgressUpdate
+    } else if message.secret.is_some() {
+        RowKind::Secret
+    } else if message.approval.is_some() {
+        RowKind::Approval
+    } else {
+        RowKind::Bubble
+    }
+}
+
+/// Who wrote a message, as a reply's quote names it.
+pub fn sender_name(message: &Message) -> String {
+    if message.from == Sender::Agent {
+        return message
+            .origin
+            .as_ref()
+            .and_then(|o| o.name.clone())
+            .unwrap_or_else(|| "Agent".to_owned());
+    }
+    match &message.origin {
+        Some(origin) => {
+            let label = origin_label(origin);
+            match label.name {
+                Some(name) if origin.kind == wire::OriginKind::Agent => name,
+                Some(name) => format!("{} {name}", label.lead),
+                None => label.lead,
+            }
+        }
+        None if message.from == Sender::Owner => "You".to_owned(),
+        None => "Agent".to_owned(),
+    }
+}

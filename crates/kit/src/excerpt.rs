@@ -26,6 +26,44 @@ pub fn length(block: &Block) -> usize {
 /// Text this much longer than the limit collapses.
 pub const SLACK: usize = 200;
 
+/// A message's text shows about this many characters collapsed.
+pub const LIMIT: usize = 1_200;
+/// A running turn's shows this many of its newest.
+pub const PROGRESS_LIMIT: usize = 500;
+/// A voice message's transcript, this many, once it runs [`TRANSCRIPT_SLACK`] past it.
+pub const TRANSCRIPT_LIMIT: usize = 280;
+pub const TRANSCRIPT_SLACK: usize = 60;
+
+/// Plain text as it shows collapsed: its first `limit` characters and "…",
+/// once it runs more than `slack` past them.
+pub fn short(text: &str, limit: usize, slack: usize) -> Option<String> {
+    let cut = text.char_indices().nth(limit + slack).map(|_| {
+        let end = text
+            .char_indices()
+            .nth(limit)
+            .map_or(text.len(), |(at, _)| at);
+        format!("{}…", &text[..end])
+    });
+    cut
+}
+
+/// Where a message's Markdown cuts collapsed: from the start at [`LIMIT`],
+/// and for a running turn from the end at [`PROGRESS_LIMIT`]; each
+/// collapsible only once the text runs [`SLACK`] past its limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Cuts {
+    pub start: Shown,
+    pub end: Shown,
+}
+
+/// [`Cuts`] of blocks this long.
+pub fn cuts(lengths: &[usize]) -> Cuts {
+    Cuts {
+        start: shown(lengths, Some(LIMIT), false, true, true),
+        end: shown(lengths, Some(PROGRESS_LIMIT), true, true, true),
+    }
+}
+
 /// The blocks shown, `start..end`, and whether the message collapses at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Shown {

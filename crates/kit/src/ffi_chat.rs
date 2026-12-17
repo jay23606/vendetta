@@ -128,7 +128,7 @@ pub struct KitMessage {
 /// count (u32) and items; `plan`, `progress`, `progress_update`, `progress_item`, `question`, `answered`, `approval`, `secret`, `refs`, `origin`,
 /// `marks`, `spoken`, `page_marks`, `mentions`, and `note` as their JSON. After `rev`, what the kit works
 /// out of it: `is_own`, `offers_send_again`, `resend_text`, `is_status`,
-/// `may_be_spoken`, `is_thinking` and `step` (a shown response's), `is_blank`, and `preview`.
+/// `may_be_spoken`, `is_thinking` and `step` (a shown response's), and `is_blank`.
 /// VendettaKit's `Pack` reads it.
 struct Pack(Vec<u8>);
 
@@ -267,7 +267,6 @@ impl Pack {
         self.bool(m.is_thinking);
         self.bool(m.step);
         self.bool(m.is_blank());
-        self.str(&m.preview());
     }
 }
 
@@ -1149,6 +1148,8 @@ pub struct KitRowsOptions {
     pub show_tool_calls: bool,
     pub fold_responses: bool,
     pub running: bool,
+    /// The reader's zone, ahead of UTC, for where days start.
+    pub day_offset_ms: i64,
 }
 
 impl From<KitRowsOptions> for rows::RowsOptions {
@@ -1169,6 +1170,8 @@ pub struct KitRow {
     pub folded: bool,
     pub id: String,
     pub messages: Vec<u32>,
+    /// It starts a day, the row before it ending on another.
+    pub day: bool,
 }
 
 /// A question thread; its messages packed.
@@ -1191,6 +1194,8 @@ pub struct KitChatRows {
     pub start: u32,
     pub earlier: bool,
     pub shown: Vec<u8>,
+    /// Each shown message's row (`row_look`), in `shown`'s order.
+    pub looks: Vec<crate::row_look::MessageLook>,
     pub rows: Vec<KitRow>,
     pub status: Option<Vec<u8>>,
     pub threads: Vec<KitQuestionThread>,
@@ -1198,18 +1203,24 @@ pub struct KitChatRows {
     pub working: Option<u32>,
 }
 
-fn kit_rows(drawn: rows::ChatRows) -> KitChatRows {
+fn kit_rows(list: &[Message], day_offset_ms: i64, drawn: rows::ChatRows) -> KitChatRows {
+    let day = |ts: i64| (ts + day_offset_ms).div_euclid(86_400_000);
+    let days = crate::row_look::days(&drawn, day);
+    let looks = crate::row_look::looks(list, &drawn, day);
     KitChatRows {
         start: drawn.start as u32,
         earlier: drawn.earlier,
         shown: pack(&drawn.shown),
+        looks,
         rows: drawn
             .rows
             .into_iter()
-            .map(|r| KitRow {
+            .zip(days)
+            .map(|(r, day)| KitRow {
                 folded: r.folded,
                 id: r.id,
                 messages: r.messages.into_iter().map(|i| i as u32).collect(),
+                day,
             })
             .collect(),
         status: drawn.status.as_ref().map(|m| pack([m])),
@@ -1249,12 +1260,11 @@ impl ChatEngine {
     /// What a chat draws of its messages: the window of its newest
     /// `options.rows` rows, as `rows::chat_rows` works it out.
     pub fn rows(&self, topic: Option<String>, options: KitRowsOptions) -> KitChatRows {
+        let offset = options.day_offset_ms;
         let options = options.into();
         self.with(|chat| {
-            kit_rows(rows::chat_rows(
-                chat.list(&chat::key(topic.as_deref())),
-                &options,
-            ))
+            let list = chat.list(&chat::key(topic.as_deref()));
+            kit_rows(list, offset, rows::chat_rows(list, &options))
         })
     }
 

@@ -287,3 +287,43 @@ impl ChatEngine {
         self.with(|chat| crate::references::reply(&chat.state, topic.as_deref(), &anchor))
     }
 }
+
+/// Where a message's Markdown cuts collapsed (`excerpt::Cuts`).
+#[derive(uniffi::Record)]
+pub struct KitShown {
+    pub start: u32,
+    pub end: u32,
+    pub collapsible: bool,
+}
+
+impl From<crate::excerpt::Shown> for KitShown {
+    fn from(s: crate::excerpt::Shown) -> Self {
+        KitShown {
+            start: s.start as u32,
+            end: s.end as u32,
+            collapsible: s.collapsible,
+        }
+    }
+}
+
+/// A message's Markdown blocks, and where they cut collapsed: from the
+/// start, and for a running turn from the end.
+#[derive(uniffi::Record)]
+pub struct KitMarkdown {
+    pub blocks: Vec<crate::markdown::Block>,
+    pub start: KitShown,
+    pub end: KitShown,
+}
+
+/// A message's Markdown as it draws, parsed once.
+#[uniffi::export]
+pub fn markdown_rendered(text: String) -> KitMarkdown {
+    let blocks = crate::markdown::blocks(&text);
+    let lengths: Vec<usize> = blocks.iter().map(crate::excerpt::length).collect();
+    let cuts = crate::excerpt::cuts(&lengths);
+    KitMarkdown {
+        blocks,
+        start: cuts.start.into(),
+        end: cuts.end.into(),
+    }
+}

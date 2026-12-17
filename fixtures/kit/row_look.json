@@ -1,0 +1,255 @@
+{
+ "about": "What each shown message's row shows (`vendetta_kit::row_look`), as iOS's chat chose it: its card, the day and run it heads or ends, the quote of what it replies to and who wrote that, how its text collapses (`short` is shown here by its length), its footer and \"edited\". Days are in UTC (`dayOffsetMs`).",
+ "cases": [
+  {
+   "name": "a day of replies, runs, an origin card and an alert",
+   "dayOffsetMs": 0,
+   "messages": [
+    {
+     "id": "1",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000000000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Hi"
+    },
+    {
+     "id": "2",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000060000,
+     "from": "agent",
+     "format": "markdown",
+     "text": "**Sure**",
+     "reply_to": "1"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000120000,
+     "from": "agent",
+     "format": "markdown",
+     "text": "More"
+    },
+    {
+     "id": "4",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000720000,
+     "from": "agent",
+     "format": "plain",
+     "text": "Later"
+    },
+    {
+     "id": "5",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700010000000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Morning",
+     "edited": 1700010001000
+    },
+    {
+     "id": "6",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700010060000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Look into it",
+     "origin": {
+      "kind": "agent",
+      "name": "Scout"
+     },
+     "reply_to": "5"
+    },
+    {
+     "id": "7",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700010120000,
+     "from": "agent",
+     "format": "plain",
+     "text": "Done",
+     "alert": "chime",
+     "reply_to": "6"
+    },
+    {
+     "id": "8",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700010180000,
+     "from": "owner",
+     "format": "plain",
+     "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "reply_to": "404"
+    }
+   ],
+   "days": [
+    true,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false
+   ],
+   "looks": [
+    {
+     "id": "1",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "2",
+     "kind": "bubble",
+     "first": true,
+     "last": false,
+     "quote": "Hi",
+     "quoteFrom": "You",
+     "collapse": "start",
+     "short": null,
+     "footer": false,
+     "edited": false
+    },
+    {
+     "id": "3",
+     "kind": "bubble",
+     "first": false,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": "start",
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "4",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "5",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": true
+    },
+    {
+     "id": "6",
+     "kind": "origin",
+     "first": true,
+     "last": true,
+     "quote": "Morning",
+     "quoteFrom": "You",
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "7",
+     "kind": "alert",
+     "first": true,
+     "last": true,
+     "quote": "Look into it",
+     "quoteFrom": "Scout",
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "8",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": 1201,
+     "footer": true,
+     "edited": false
+    }
+   ]
+  },
+  {
+   "name": "a day starts at the reader's midnight",
+   "dayOffsetMs": 7200000,
+   "messages": [
+    {
+     "id": "1",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1699989200000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Evening"
+    },
+    {
+     "id": "2",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000000000,
+     "from": "owner",
+     "format": "plain",
+     "text": "After midnight at UTC+2"
+    }
+   ],
+   "days": [
+    true,
+    true
+   ],
+   "looks": [
+    {
+     "id": "1",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "2",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    }
+   ]
+  }
+ ]
+}

@@ -490,15 +490,21 @@ struct WebRow<'a> {
     id: &'a str,
     folded: bool,
     messages: &'a [usize],
+    /// It starts a day, the row before it ending on another.
+    day: bool,
 }
 
 /// What a chat draws (`rows::ChatRows`), in the web's shapes.
-fn rows_json(drawn: &rows::ChatRows) -> String {
+fn rows_json(list: &[Message], day_offset_ms: f64, drawn: &rows::ChatRows) -> String {
+    let offset = day_offset_ms as i64;
+    let day = |ts: i64| (ts + offset).div_euclid(86_400_000);
+    let days = crate::row_look::days(drawn, day);
     let out = json!({
         "start": drawn.start,
         "earlier": drawn.earlier,
         "shown": drawn.shown.iter().map(message).collect::<Vec<_>>(),
-        "rows": drawn.rows.iter().map(|r| WebRow { id: &r.id, folded: r.folded, messages: &r.messages }).collect::<Vec<_>>(),
+        "looks": crate::row_look::looks(list, drawn, day),
+        "rows": drawn.rows.iter().zip(days).map(|(r, day)| WebRow { id: &r.id, folded: r.folded, messages: &r.messages, day }).collect::<Vec<_>>(),
         "status": drawn.status.as_ref().map(message),
         "threads": threads(&drawn.threads),
         "interrupted": drawn.interrupted,
@@ -663,6 +669,7 @@ impl WebChatEngine {
         show_tool_calls: bool,
         fold_responses: bool,
         running: bool,
+        day_offset_ms: f64,
     ) -> String {
         let options = rows::RowsOptions {
             rows: rows as usize,
@@ -672,7 +679,7 @@ impl WebChatEngine {
             running,
         };
         let list = self.chat.list(&chat::key(topic.as_deref()));
-        rows_json(&rows::chat_rows(list, &options))
+        rows_json(list, day_offset_ms, &rows::chat_rows(list, &options))
     }
 
     /// How many rows a chat's messages from `from` on draw.
