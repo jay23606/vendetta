@@ -231,6 +231,45 @@ pub fn terminal_holders(pid: u32) -> Vec<u32> {
         .collect()
 }
 
+/// From `pid`'s own network namespace's socket table, so a server in another
+/// one is read too.
+pub fn listening_paths(pid: u32) -> Option<Vec<PathBuf>> {
+    /// `__SO_ACCEPTCON` in a socket's flags: it listens.
+    const LISTENING: u32 = 1 << 16;
+    let table = fs::read_to_string(format!("/proc/{pid}/net/unix")).ok()?;
+    // Num RefCount Protocol Flags Type St Inode Path; the path, last, may hold spaces.
+    let bound: HashMap<String, &str> = table
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().take(7).collect();
+            let (flags, inode) = (fields.get(3)?, fields.get(6)?);
+            (u32::from_str_radix(flags, 16).ok()? & LISTENING != 0).then_some(())?;
+            let path = line.split_once(&format!(" {inode} "))?.1;
+            Some((format!("socket:[{inode}]"), path))
+        })
+        .collect();
+    let cwd = fs::read_link(format!("/proc/{pid}/cwd")).ok();
+    let descriptors = fs::read_dir(format!("/proc/{pid}/fd")).ok()?;
+    Some(
+        descriptors
+            .flatten()
+            .filter_map(|descriptor| fs::read_link(descriptor.path()).ok())
+            .filter_map(|target| bound.get(target.to_str()?).copied())
+            // An abstract socket's name starts with `@`: no file.
+            .filter(|path| !path.starts_with('@'))
+            .filter_map(|path| {
+                let path = PathBuf::from(path);
+                if path.is_absolute() {
+                    Some(path)
+                } else {
+                    cwd.as_ref().map(|cwd| cwd.join(path))
+                }
+            })
+            .collect(),
+    )
+}
+
 /// Whether `holder` has open the pseudo-terminal master `wanted` names.
 fn holds(holder: u32, wanted: &str) -> bool {
     let Ok(descriptors) = fs::read_dir(format!("/proc/{holder}/fd")) else {
@@ -694,6 +733,20 @@ pub fn peer(stream: &UnixStream) -> Result<(u32, u32)> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_listening_socket_names_its_path_after_the_file_is_removed() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("listening.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let connected = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        let paths = || super::listening_paths(std::process::id()).unwrap();
+        assert!(paths().contains(&path), "{:?}", paths());
+        fs::remove_file(&path).unwrap();
+        assert!(paths().contains(&path), "{:?}", paths());
+        drop((listener, connected));
+        assert!(!paths().contains(&path), "{:?}", paths());
+    }
 
     #[test]
     fn a_kept_table_reads_new_processes_at_once_and_forgets_ended_ones() {

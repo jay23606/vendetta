@@ -19,15 +19,25 @@ vendetta_instance::instance_local! {
     static PLUGINS: vendetta_base::config::Live<Vec<String>> = vendetta_base::config::Live::new();
 }
 
-/// Set at startup, and again when the worker reloads its config.
-pub fn configure_plugins<V>(plugins: &std::collections::BTreeMap<String, V>) {
+/// Set at startup, and again when the worker reloads its config: the
+/// terminal plugins whose tables it has, but not one set `enabled = false`.
+pub fn configure_plugins(plugins: &vendetta_plugins::Plugins) {
     PLUGINS.set(
         plugins
-            .keys()
-            .filter_map(|name| name.strip_prefix("terminal-"))
+            .iter()
+            .filter(|(_, plugin)| plugin.enabled)
+            .filter_map(|(name, _)| name.strip_prefix("terminal-"))
             .map(str::to_owned)
             .collect(),
     );
+}
+
+/// The kinds of terminal whose plugin the config runs.
+pub fn plugin_kinds() -> Vec<String> {
+    PLUGINS
+        .get()
+        .map(|kinds| kinds.to_vec())
+        .unwrap_or_default()
 }
 
 /// Whether the config runs a terminal of `kind`, so a launch waits while it starts.
@@ -122,6 +132,25 @@ pub fn launch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_terminal_plugin_whose_table_is_disabled_is_not_expected() {
+        let instance = vendetta_instance::Instance::new("terminal plugins");
+        let _entered = instance.enter();
+        let table = |enabled: bool| -> vendetta_plugins::Plugin {
+            serde_json::from_value(serde_json::json!({"enabled": enabled})).unwrap()
+        };
+        configure_plugins(&vendetta_plugins::Plugins::from([(
+            "terminal-tmux".to_owned(),
+            table(false),
+        )]));
+        assert!(!expected("tmux"));
+        configure_plugins(&vendetta_plugins::Plugins::from([(
+            "terminal-tmux".to_owned(),
+            table(true),
+        )]));
+        assert!(expected("tmux"));
+    }
     use vendetta_base::settings::launch::validate;
 
     #[test]

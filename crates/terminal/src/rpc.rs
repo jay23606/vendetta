@@ -27,6 +27,8 @@ const MAX_LINE: u64 = 64 * 1024 * 1024;
 /// How long one terminal control call (capture, paste, key burst) waits.
 pub const INPUT_TIMEOUT: Duration = Duration::from_secs(10);
 const TIMEOUT: Duration = INPUT_TIMEOUT;
+/// How long an owner check waits for a terminal to name its hosts.
+const HOSTS_BY: Duration = Duration::from_secs(1);
 /// A launch waits on its terminal to answer with the new pane.
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -36,6 +38,7 @@ pub enum Request {
     Hello,
     ServerKey,
     Panes,
+    Hosts,
     Sessions,
     Capture {
         pane: TerminalRef,
@@ -263,6 +266,7 @@ pub fn answer(backend: &dyn Backend, request: Request) -> Result<Value> {
         }),
         Request::ServerKey => json(backend.server_key()?),
         Request::Panes => json(backend.panes()?),
+        Request::Hosts => json(backend.hosts()?),
         Request::Sessions => json(backend.sessions()?),
         Request::Capture { pane, lines } => json(backend.capture(&pane, lines)?),
         Request::Screen { pane, viewer_tty } => json(backend.screen(&pane, viewer_tty.as_deref())?),
@@ -336,6 +340,35 @@ pub struct Remote {
     path: PathBuf,
     hello: Hello,
     idle: vendetta_protocol::idle::Idle,
+    /// Its socket file as it answered its hello: a restarted terminal binds a new one.
+    file: Option<(u64, u64)>,
+    /// When it last answered a call whole.
+    answered: std::sync::Mutex<Instant>,
+}
+
+/// A socket file's device and inode.
+fn file_of(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(path).ok().map(|meta| (meta.dev(), meta.ino()))
+}
+
+/// One socket's terminal, if any, with whether it is new.
+type Found = Option<(Arc<Remote>, bool)>;
+
+/// The most sockets one discovery asks at once, each on a thread.
+const DISCOVERED_MOST: usize = 16;
+
+/// Whether `error` says nothing listens at the socket: its file gone, or
+/// refused.
+fn not_listening(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause.downcast_ref::<std::io::Error>().is_some_and(|error| {
+            matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            )
+        })
+    })
 }
 
 /// How long a connection to a terminal is kept between calls.
@@ -346,13 +379,28 @@ const KEPT_MOST: usize = 4;
 impl Remote {
     /// The terminal serving `path`, if it answers.
     pub fn connect(path: &Path) -> Result<Self> {
+        Self::connect_within(path, TIMEOUT)
+    }
+
+    /// [`Remote::connect`], answered within `timeout`.
+    fn connect_within(path: &Path, timeout: Duration) -> Result<Self> {
+        let file = file_of(path);
         let idle = vendetta_protocol::idle::Idle::new(KEPT_MOST, KEPT);
-        let hello = call_on(path, &idle, &Request::Hello, TIMEOUT)?;
+        let hello = call_on(path, &idle, &Request::Hello, timeout)?;
         Ok(Self {
             path: path.to_owned(),
             hello,
             idle,
+            file,
+            answered: std::sync::Mutex::new(Instant::now()),
         })
+    }
+
+    /// Its server key, answered by `deadline`.
+    pub fn server_key_by(&self, deadline: Instant) -> Result<String> {
+        let left = deadline.saturating_duration_since(Instant::now());
+        anyhow::ensure!(!left.is_zero(), "The terminal was not asked in time");
+        self.call_within(&Request::ServerKey, left)
     }
 
     /// How many connections it keeps now.
@@ -360,11 +408,15 @@ impl Remote {
         self.idle.len()
     }
 
-    /// The terminals serving this user's directory. A socket no one answers is a
+    /// The terminals serving this user's directory, as told by `deadline`;
+    /// one not answered by then is not found this time. A socket no one listens on is a
     /// terminal that is not running. One of `known` at the same socket whose
     /// kept connection still stands is the same process serving it: it is
-    /// kept, not asked its hello again. The others are new, with `fresh` true.
-    pub fn discover(known: &[Arc<Self>]) -> Vec<(Arc<Self>, bool)> {
+    /// kept, not asked its hello again; so is one whose new hello is not
+    /// answered in time. The others are new, with `fresh` true. Each socket is
+    /// asked on a thread of its own, known ones first, so one that never
+    /// answers holds up no other.
+    pub fn discover(known: &[Arc<Self>], deadline: Instant) -> Vec<(Arc<Self>, bool)> {
         let (Ok(directory), Ok(control)) =
             (terminals_directory(), vendetta_protocol::socket_path())
         else {
@@ -377,7 +429,7 @@ impl Remote {
         let Ok(entries) = fs::read_dir(directory) else {
             return Vec::new();
         };
-        let mut terminals: Vec<_> = entries
+        let mut paths: Vec<PathBuf> = entries
             .flatten()
             .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
             .map(|entry| entry.path())
@@ -385,26 +437,66 @@ impl Remote {
                 path.extension()
                     .is_some_and(|extension| extension == "sock")
             })
-            .filter_map(|path| {
-                if let Some(kept) = known
-                    .iter()
-                    .find(|remote| remote.path == path && remote.standing())
-                {
-                    return Some((kept.clone(), false));
-                }
-                Self::connect(&path)
-                    .ok()
-                    .map(|remote| (Arc::new(remote), true))
-            })
             .collect();
+        let known_at = |path: &Path| known.iter().find(|remote| remote.path == path);
+        paths.sort_by_key(|path| known_at(path).is_none());
+        // Past the most asked at once, a known terminal stays as it was.
+        let mut terminals: Vec<(Arc<Self>, bool)> = paths
+            .iter()
+            .skip(DISCOVERED_MOST)
+            .filter_map(|path| Some((known_at(path)?.clone(), false)))
+            .collect();
+        let answers: Vec<Found> = std::thread::scope(|scope| {
+            let asked: Vec<_> = paths
+                .iter()
+                .take(DISCOVERED_MOST)
+                .map(|path| {
+                    let known = known_at(path);
+                    vendetta_instance::scoped(scope, move || Self::found(path, known, deadline))
+                })
+                .collect();
+            asked
+                .into_iter()
+                .map(|thread| thread.join().ok().flatten())
+                .collect()
+        });
+        terminals.extend(answers.into_iter().flatten());
         terminals.sort_by(|left, right| left.0.hello.kind.cmp(&right.0.hello.kind));
         terminals
     }
 
-    /// Whether a connection it keeps still stands: the process that answered
-    /// its hello serves its socket still.
+    /// What one socket is: `known`, still standing or not answering in time;
+    /// a new terminal; or none, nothing listening.
+    fn found(path: &Path, known: Option<&Arc<Self>>, deadline: Instant) -> Found {
+        if let Some(kept) = known.filter(|remote| remote.standing()) {
+            return Some((kept.clone(), false));
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        let answer = if left.is_zero() {
+            Err(anyhow!("The terminal was not asked in time"))
+        } else {
+            Self::connect_within(path, left)
+        };
+        match answer {
+            Ok(remote) => Some((Arc::new(remote), true)),
+            Err(error) if not_listening(&error) => None,
+            Err(_) => known.map(|kept| (kept.clone(), false)),
+        }
+    }
+
+    /// Whether the process that answered its hello serves its socket still:
+    /// the same socket file, and a kept connection still sound or a call
+    /// answered lately, as one that is lent out while it is being asked is.
     fn standing(&self) -> bool {
-        self.idle.any_sound()
+        self.file.is_some()
+            && file_of(&self.path) == self.file
+            && (self.idle.any_sound()
+                || self
+                    .answered
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .elapsed()
+                    < KEPT)
     }
 
     fn call<T: DeserializeOwned>(&self, request: &Request) -> Result<T> {
@@ -412,7 +504,9 @@ impl Remote {
     }
 
     fn call_within<T: DeserializeOwned>(&self, request: &Request, timeout: Duration) -> Result<T> {
-        call_on(&self.path, &self.idle, request, timeout)
+        let answer = call_on(&self.path, &self.idle, request, timeout)?;
+        *self.answered.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        Ok(answer)
     }
 }
 
@@ -490,6 +584,10 @@ impl Backend for Remote {
 
     fn panes(&self) -> Result<Vec<Pane>> {
         self.call(&Request::Panes)
+    }
+
+    fn hosts(&self) -> Result<Vec<String>> {
+        self.call_within(&Request::Hosts, HOSTS_BY)
     }
 
     fn sessions(&self) -> Result<(String, Vec<Session>)> {
@@ -808,6 +906,92 @@ mod tests {
         assert_eq!(accepted.load(Ordering::SeqCst), 1);
         assert_eq!(remote.kept(), 1);
         assert!(remote.standing());
+    }
+
+    /// An instance whose terminals directory is in `directory`, and the
+    /// socket a terminal of `kind` serves there.
+    fn terminals_in(directory: &Path) -> Arc<vendetta_instance::Instance> {
+        use std::os::unix::fs::DirBuilderExt;
+        let instance = vendetta_instance::Instance::new("discovery");
+        for (variable, folder) in [("XDG_RUNTIME_DIR", "run"), ("XDG_STATE_HOME", "state")] {
+            let folder = directory.join(folder);
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .recursive(true)
+                .create(&folder)
+                .unwrap();
+            instance.set_var(variable, folder);
+        }
+        instance
+    }
+
+    fn socket_of(kind: &str) -> PathBuf {
+        use std::os::unix::fs::DirBuilderExt;
+        let socket = shared_socket(kind).unwrap();
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(socket.parent().unwrap())
+            .unwrap();
+        socket
+    }
+
+    #[test]
+    fn a_socket_that_never_answers_neither_starves_nor_drops_a_known_terminal() {
+        let directory = tempfile::tempdir().unwrap();
+        let _entered = terminals_in(directory.path()).enter();
+        // Accepts into its backlog, never reads: its hello waits out the deadline.
+        let _hung = UnixListener::bind(socket_of("hung")).unwrap();
+        // Kitty, known from an earlier discovery, idle past KEPT: no longer standing.
+        let kitty = socket_of("kitty");
+        let _kitty = terminal(&kitty);
+        let known = Arc::new(Remote::connect(&kitty).unwrap());
+        drop(known.idle.take());
+        *known.answered.lock().unwrap() = Instant::now() - KEPT * 2;
+        assert!(!known.standing());
+
+        let discovered = Remote::discover(std::slice::from_ref(&known), Instant::now() + WAIT);
+        let found: Vec<_> = discovered
+            .iter()
+            .map(|(remote, _)| remote.path.clone())
+            .collect();
+        assert_eq!(
+            found,
+            std::slice::from_ref(&kitty),
+            "Kitty found, the hung socket not"
+        );
+
+        // Kitty itself no longer answering in time: kept as it was, not dropped.
+        fs::remove_file(&kitty).unwrap();
+        let _stalled = UnixListener::bind(&kitty).unwrap();
+        let discovered = Remote::discover(std::slice::from_ref(&known), Instant::now() + WAIT);
+        assert!(
+            discovered
+                .iter()
+                .any(|(remote, fresh)| Arc::ptr_eq(remote, &known) && !fresh)
+        );
+
+        // Nothing listening there any more: gone.
+        drop(_stalled);
+        fs::remove_file(&kitty).unwrap();
+        let discovered = Remote::discover(&[known], Instant::now() + WAIT);
+        assert!(discovered.is_empty());
+    }
+
+    #[test]
+    fn a_terminal_stands_while_its_connection_is_lent_and_not_once_restarted() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("fake.sock");
+        let _accepted = terminal(&path);
+        let remote = Remote::connect(&path).unwrap();
+        // Its one kept connection out on a call: it answered lately.
+        let lent = remote.idle.take().unwrap();
+        assert!(remote.standing());
+        remote.idle.give(lent);
+        // Restarted: another process binds a new socket file at the path.
+        fs::remove_file(&path).unwrap();
+        let _restarted = terminal(&path);
+        assert!(!remote.standing());
     }
 
     #[test]
