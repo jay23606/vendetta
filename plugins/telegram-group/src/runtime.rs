@@ -2031,9 +2031,9 @@ fn deliver_for_conversation(
             "vendetta-telegram-group: not posting {held_back} reply message(s) for {key}: they answer another prompt"
         );
     }
-    if group_replies.is_some_and(|(only, _)| only.is_some()) {
-        active_turns.remove(key);
-    } else if !is_busy_or_waiting && turn.replied {
+    // A prompt after the group's ends its turn, as a finished reply does.
+    let later_prompt = group_replies.is_some_and(|(only, _)| only.is_some());
+    if later_prompt || !is_busy_or_waiting && turn.replied {
         active_turns.remove(key);
     }
 }
