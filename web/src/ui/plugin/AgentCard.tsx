@@ -3,10 +3,11 @@
 // running tool, the team badge, the open question's or approval's answers) and
 // the app's own Open chat, Terminal, Stop, and Resume. The plugin's `actions`
 // are extra buttons, such as Show team.
-import { BellOff, ChevronDown, ChevronUp, CornerDownLeft, Folder, FolderPlus, MessageSquareText, MoreHorizontal, OctagonX, Pin, RotateCcw, SquareTerminal, StopCircle, Trash2 } from "lucide-react";
+import { allows } from "../../kit/sharing";
+import { BellOff, ChevronDown, ChevronUp, CornerDownLeft, Folder, FolderPlus, Hand, MessageSquareText, MoreHorizontal, OctagonX, Pin, RotateCcw, SquareTerminal, StopCircle, Trash2 } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import * as chat from "../../kit/chatState";
-import { type AgentState, type Choice, type Message, type Topic, toolText } from "../../kit/models";
+import { type AgentState, type Choice, type Message, type Topic, toolText, unreachableWorker } from "../../kit/models";
 import { type OverviewAgent } from "../../kit/overview";
 import { isResolvedMenu, questionCard } from "../../kit/question";
 import { isManager, managersOf, teamSize } from "../../kit/teams";
@@ -215,6 +216,8 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
   const muted = Boolean(topic?.muted ?? agent.muted);
   const live: Topic | undefined = topic && topic.state !== "exited" ? topic : undefined;
   const forcing = useApp((s) => !!live && s.forceStopping.has(live.id));
+  const interrupting = useApp((s) => !!live && s.interrupting.has(live.id));
+  const away = useApp((s) => !!live && !!unreachableWorker(live, s.endpoints));
   const stopControl = useStopControl(live?.stoppingMs);
   const tool = state === "running" && !!live?.tools?.some((t) => !t.done);
   useEffect(() => {
@@ -254,6 +257,8 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
   const cardExtras: MenuItem[] = [
     ...(agent.topic ? [{ label: "Open Chat", icon: <MessageSquareText size={15} />, onSelect: () => openChat(agent.topic) }] : []),
     ...(canReplyInline ? [{ label: "Reply…", icon: <CornerDownLeft size={15} />, onSelect: () => setReplying(true) }] : []),
+    // Its turn, interrupted from the card: a card's own item, as the chat row's menu has none.
+    ...(live?.state === "running" && allows(live.shared, "interrupt") && !away ? [{ label: "Interrupt", icon: <Hand size={15} />, disabled: interrupting, onSelect: () => void store.interruptAgent(live.id) }] : []),
     ...(canExpandReply ? [{ label: replyExpanded ? "Hide full reply" : "Read latest reply", icon: replyExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />, onSelect: () => setReplyExpanded((v) => !v) }] : []),
     ...(ended && agent.id && !resuming ? [{ label: "Resume", icon: <RotateCcw size={15} />, onSelect: resume }] : []),
     ...actions.map((a) => ({ label: a.label, icon: <UiIcon icon={a.icon} size={15} />, onSelect: () => onAction(a) })),

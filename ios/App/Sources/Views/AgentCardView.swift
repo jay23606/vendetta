@@ -137,6 +137,13 @@ struct DashboardCardView: View {
             if chat.state != .exited && chat.access.drives && !away {
                 Button { replying = true } label: { Label("Reply…", systemImage: "arrowshape.turn.up.left") }
             }
+            // Its turn, interrupted from the card: a card's own item, as the chat row's menu has none.
+            if chat.state == .running && chat.access.drives && !away {
+                Button { Task { await model.interrupt(topic: chat.id) } } label: {
+                    Label(ChatAction.interrupt.title, systemImage: ChatAction.interrupt.symbol)
+                }
+                .disabled(model.interrupting.contains(chat.id))
+            }
         }
         if canExpand {
             Button { withAnimation(.quietMotion) { replyExpanded.toggle() } } label: {

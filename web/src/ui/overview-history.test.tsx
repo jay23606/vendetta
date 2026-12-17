@@ -50,10 +50,11 @@ test("acts on an agent from its card's menu as from its chat row", async () => {
   await user.pointer({ keys: "[MouseRight]", target: await waitFor(() => overview().getByRole("group", { name: "Web client parity" })) });
   await waitFor(() => {
     const names = screen.getAllByRole("menuitem").map((el) => el.textContent?.trim());
-    for (const label of ["Open Chat", "Pin", "Mute", "Rename…", "View Terminal", "Restart", "Stop Agent", "Open project"]) {
+    for (const label of ["Open Chat", "Interrupt", "Pin", "Mute", "Rename…", "View Terminal", "Restart", "Stop Agent", "Open project"]) {
       expect(names).toContain(label);
     }
-    expect(names.indexOf("Open Chat")).toBeLessThan(names.indexOf("Pin"));
+    expect(names.indexOf("Open Chat")).toBeLessThan(names.indexOf("Interrupt"));
+    expect(names.indexOf("Interrupt")).toBeLessThan(names.indexOf("Pin"));
     expect(names.indexOf("Stop Agent")).toBeLessThan(names.indexOf("Open project"));
   });
   await user.click(screen.getByRole("menuitem", { name: "Stop Agent" }));
