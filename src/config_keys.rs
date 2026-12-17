@@ -38,7 +38,8 @@ fn config_schema() -> Value {
 #[cfg(test)]
 /// The shipped plugins' shared keys, from their `docs/schema/plugins` files.
 fn shipped_declarations() -> vendetta_protocol::shared_keys::Declarations {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/schema/plugins");
+    let dir =
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("docs/schema/plugins");
     vendetta_protocol::plugin_settings::declarations(&dir).unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -189,7 +190,8 @@ fn schema<T: schemars::JsonSchema>() -> Value {
 /// other. A plugin Vendetta does not ship takes the manifest keys and its own.
 #[cfg(test)]
 fn with_plugins(mut config: Value) -> Value {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/schema/plugins");
+    let dir =
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("docs/schema/plugins");
     let plugins = &mut config["properties"]["plugins"];
     let any = plugins["additionalProperties"].clone();
     let mut named = serde_json::Map::new();
@@ -239,8 +241,8 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    fn root() -> &'static Path {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
+    fn root() -> PathBuf {
+        PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
     }
 
     /// The schema files are the config types'; `UPDATE_SCHEMA=1` rewrites them.

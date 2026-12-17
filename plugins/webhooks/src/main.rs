@@ -568,10 +568,7 @@ mod tests {
 
     #[test]
     fn settings_schema_is_current() {
-        vendetta_protocol::plugin_settings::check_settings_schema::<Settings>(
-            "webhooks",
-            env!("CARGO_MANIFEST_DIR"),
-        );
+        vendetta_protocol::plugin_settings::check_settings_schema::<Settings>("webhooks");
     }
 
     fn shared(body: bool, per_minute: u32) -> (Shared, Receiver<Job>) {

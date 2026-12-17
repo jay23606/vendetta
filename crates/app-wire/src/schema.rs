@@ -327,7 +327,7 @@ mod tests {
     /// docs/schema/app.schema.json is this document; `UPDATE_SCHEMA=1` rewrites it.
     #[test]
     fn schema_file_is_current() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        let path = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
             .join("../../docs/schema/app.schema.json");
         let expected = text(&document(), EXPAND);
         if vendetta_instance::var_os("UPDATE_SCHEMA").is_some() {

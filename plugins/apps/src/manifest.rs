@@ -631,7 +631,8 @@ mod tests {
     /// writes for the repository's apps.
     #[test]
     fn the_shipped_index_is_current() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../marketplace");
+        let dir =
+            Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../marketplace");
         let built = to_text(&index_of(&dir, Some("Vendetta")).unwrap()).unwrap();
         let committed = std::fs::read_to_string(dir.join("index.json")).unwrap();
         assert!(

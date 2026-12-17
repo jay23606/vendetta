@@ -1300,7 +1300,7 @@ fn a_row_s_text_takes_two_lines_at_most_ending_in_an_ellipsis() {
 fn resources(name: &str) -> Page {
     let path = format!(
         "{}/../../tests/fixtures/{name}.json",
-        env!("CARGO_MANIFEST_DIR")
+        std::env::var("CARGO_MANIFEST_DIR").unwrap()
     );
     let mut page: Page = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     page.rev = 1;

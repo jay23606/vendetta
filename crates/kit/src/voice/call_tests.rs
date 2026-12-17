@@ -207,10 +207,8 @@ fn a_transport_that_opens_after_the_end_is_closed() {
 
 #[test]
 fn nudges_wait_as_the_apps_waited() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../fixtures/kit/voice_nudges.json"
-    );
+    let path = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("../../fixtures/kit/voice_nudges.json");
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     for case in fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();

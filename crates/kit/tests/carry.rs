@@ -6,7 +6,8 @@ use vendetta_kit::carry::{CarryTopic, carry};
 
 #[test]
 fn carry_follows_the_fixture() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/kit/carry.json");
+    let path = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("../../fixtures/kit/carry.json");
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let cases = fixture["cases"].as_array().unwrap();
     assert!(!cases.is_empty());

@@ -729,7 +729,8 @@ pub mod tests {
         let mut nav = Nav::default();
         let nav_entry = nav.next(&snap, Instant::now()).unwrap();
 
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+        let dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../tests/fixtures");
         let pairs = [
             ("usage-page.json", page),
             ("usage-page-empty.json", empty),

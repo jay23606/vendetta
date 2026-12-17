@@ -1,13 +1,42 @@
 import { describe, expect, it, vi } from "vitest";
 
 // The store reads the page's address, focus, and events when it is made.
-vi.hoisted(() => {
-  const events = { addEventListener() {}, removeEventListener() {} };
+const { winEmit, docEmit, clearListeners } = vi.hoisted(() => {
+  const mk = () => {
+    const map = new Map<string, Set<(e: Event) => void>>();
+    return {
+      addEventListener(type: string, fn: (e: Event) => void) {
+        let set = map.get(type);
+        if (!set) map.set(type, (set = new Set()));
+        set.add(fn);
+      },
+      removeEventListener(type: string, fn: (e: Event) => void) {
+        map.get(type)?.delete(fn);
+      },
+      dispatchEvent(event: Event) {
+        map.get(event.type)?.forEach((fn) => fn(event));
+        return true;
+      },
+      clear() {
+        map.clear();
+      },
+    };
+  };
+  const win = mk();
+  const doc = mk();
   Object.assign(globalThis, {
-    window: { ...events },
-    document: { ...events, visibilityState: "visible", hasFocus: () => true, title: "", documentElement: { dataset: {}, style: { setProperty() {}, removeProperty() {} } } },
+    window: win,
+    document: { ...doc, visibilityState: "visible", hasFocus: () => true, title: "", documentElement: { dataset: {}, style: { setProperty() {}, removeProperty() {} } } },
     location: { hash: "", pathname: "/", search: "" },
   });
+  return {
+    winEmit: (type: string) => win.dispatchEvent(new Event(type)),
+    docEmit: (type: string) => doc.dispatchEvent(new Event(type)),
+    clearListeners: () => {
+      win.clear();
+      doc.clear();
+    },
+  };
 });
 vi.mock("./speech", () => ({ Speaker: class {}, VoiceMode: class {} }));
 /** What `keptVoice` saved, as storage would hold it, and blobs the store forgot. */
@@ -51,7 +80,7 @@ import { uiBusyKey } from "./slices/ui";
 function connected() {
   const store = new AppStore();
   const sent: Record<string, unknown>[] = [];
-  Object.assign(store, { session: { send: (frame: Record<string, unknown>) => sent.push(frame) > 0, sendChecked: async (frame: Record<string, unknown>) => (sent.push(frame), "written") } });
+  Object.assign(store, { session: { send: (frame: Record<string, unknown>) => sent.push(frame) > 0, sendChecked: async (frame: Record<string, unknown>) => (sent.push(frame), "written"), nudge() {} } });
   const receive = (frame: Record<string, unknown>) => (store as unknown as { handle: (f: Record<string, unknown>) => void }).handle(frame);
   return { store, sent, receive };
 }
@@ -1074,6 +1103,61 @@ describe("the browser's own notifications", () => {
     expect(store.alertNotice).toBeUndefined();
     expect(shown).toEqual([]);
     vi.unstubAllGlobals();
+  });
+
+  it("reports foreground only while visible, focused, and active within 2 min, renews every 60 s, and stops auto-reading when idle", () => {
+    vi.useFakeTimers();
+    clearListeners();
+    const { store, sent, receive } = connected();
+    Object.assign(store, { route: { kind: "topic", topic: "t1" } });
+    const topic = { id: "t1", title: "Alpha", state: "idle", master: false, manager: false, read: "0", created_ms: 0, muted: false, kept: false, ephemeral: false, reload_pending: false };
+    receive({ type: "snapshot", epoch: "e", seq: 1, device: "d", features, groups: [], topics: [topic], messages: [], root_read: "0", queues: [] });
+    sent.length = 0;
+
+    // Simulate active focused visible window: blur first so focus/activity transitions false -> true.
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    winEmit("blur");
+    expect(sent.filter((f) => f.type === "presence").at(-1)).toMatchObject({ type: "presence", foreground: false });
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    winEmit("pointerdown");
+    expect(sent.filter((f) => f.type === "presence").at(-1)).toMatchObject({ type: "presence", foreground: true, topic: "t1" });
+
+    // Renews at 60s.
+    vi.advanceTimersByTime(60_000);
+    expect(sent.filter((f) => f.type === "presence").length).toBeGreaterThanOrEqual(2);
+    expect(sent.filter((f) => f.type === "presence").at(-1)).toMatchObject({ type: "presence", foreground: true, topic: "t1" });
+
+    // Idle after 2 min -> foreground: false, and incoming messages are NOT auto-marked read.
+    vi.advanceTimersByTime(60_000);
+    expect(sent.filter((f) => f.type === "presence").at(-1)).toMatchObject({ type: "presence", foreground: false });
+    sent.length = 0;
+    receive({ type: "message", seq: 2, message: { id: "10", topic: "t1", from: "agent", ts: Date.now(), kind: "text", text: "Hello", format: "markdown" } });
+    expect(sent.filter((f) => f.type === "read")).toEqual([]);
+
+    // User input wakes from idle -> foreground: true.
+    winEmit("keydown");
+    expect(sent.filter((f) => f.type === "presence").at(-1)).toMatchObject({ type: "presence", foreground: true, topic: "t1" });
+
+    // blur, visibilitychange, and pagehide report foreground: false.
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    winEmit("blur");
+    expect(sent.filter((f) => f.type === "presence").at(-1)).toMatchObject({ type: "presence", foreground: false });
+
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    winEmit("focus");
+    expect(sent.filter((f) => f.type === "presence").at(-1)).toMatchObject({ type: "presence", foreground: true });
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    docEmit("visibilitychange");
+    expect(sent.filter((f) => f.type === "presence").at(-1)).toMatchObject({ type: "presence", foreground: false });
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    docEmit("visibilitychange");
+    expect(sent.filter((f) => f.type === "presence").at(-1)).toMatchObject({ type: "presence", foreground: true });
+    winEmit("pagehide");
+    expect(sent.filter((f) => f.type === "presence").at(-1)).toMatchObject({ type: "presence", foreground: false });
+
+    vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 });
 

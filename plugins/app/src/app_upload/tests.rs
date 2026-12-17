@@ -2,7 +2,11 @@ use super::*;
 use std::path::Path;
 
 fn tiny_mp4() -> Vec<u8> {
-    fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media/tiny.mp4")).unwrap()
+    fs::read(
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/media/tiny.mp4"),
+    )
+    .unwrap()
 }
 
 fn start(upload: &str, kind: wire::UploadKind, mime: &str, size: usize) -> wire::UploadStart {

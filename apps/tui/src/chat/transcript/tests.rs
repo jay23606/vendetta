@@ -19,8 +19,8 @@ fn options(running: bool) -> RowsOptions {
 
 /// A chat's messages after the server's frames in `fixtures/app/NAME.json`.
 fn replayed(name: &str, topic: &str) -> Vec<Message> {
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../fixtures/app/{name}.json"));
+    let path = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join(format!("../../fixtures/app/{name}.json"));
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let mut chat = Chat::new();
     for frame in fixture["frames"].as_array().unwrap() {
