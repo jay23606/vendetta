@@ -31,6 +31,9 @@ pub struct PersistedTurn {
     pub started_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_since_ms: Option<u64>,
+    /// `prompt_hash` of the group's prompt: a hash, never its text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_hash: Option<String>,
 }
 
 /// Non-sensitive persistent metadata stored on disk.

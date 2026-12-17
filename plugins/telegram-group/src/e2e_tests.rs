@@ -1029,6 +1029,7 @@ impl WorkerClient for FakeWorkerClient {
                 cv.notify_all();
                 out
             }
+            "read_agent_history" => Ok(json!({"supported": false, "messages": []})),
             other => bail!("unexpected RPC in FakeWorker: {other}"),
         }
     }
