@@ -18054,6 +18054,16 @@ public func secretPlain(text: String) -> String  {
     )
 })
 }
+/**
+ * Text in quotes under the same rule, its own double quotes made single.
+ */
+public func secretQuoted(text: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_secret_quoted(
+        FfiConverterString.lower(text),$0
+    )
+})
+}
 public func secretTimeLeft(expiresMs: Int64, nowMs: Int64) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_secret_time_left(
@@ -19213,6 +19223,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_secret_plain() != 23547) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_secret_quoted() != 2158) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_secret_time_left() != 7140) {

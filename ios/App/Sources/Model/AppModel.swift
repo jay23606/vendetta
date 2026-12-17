@@ -1341,12 +1341,28 @@ final class AppModel {
         // Applied in place; only what the engine says changed redraws, so a
         // frame that changes nothing, such as a pong, redraws no view.
         let (epoch, seq) = (chat.epoch, chat.seq)
+        // A snapshot, a resumed connection's welcome, and a harnesses event each
+        // list the harnesses, whose efforts and live changes the launch choices
+        // take, and whose names the frame's secret cards say: known before it applies.
+        var reworded = false
+        if let latest = events.last(where: { ["snapshot", "welcome", "harnesses"].contains($0["type"].string ?? "") }) {
+            let listed = VendettaKit.harnesses(latest["harnesses"])
+            if listed != harnesses {
+                harnesses = listed
+                KnownHarnesses.current = listed
+                launchOptions = launchOptions?.with(harnesses: harnesses)
+                reworded = true
+            }
+            logos.list(harnesses)
+        }
         var effects: [Effect] = []
         let changes = change { state in
             let applied = state.applying(frame, text: text)
             effects = applied.effects
             return applied.changes
         }
+        // Cards already held, read back or from before, name the new harnesses too.
+        if reworded { change { $0.rewordSecrets() } }
         applySuppression(events)
         if events.contains(where: { $0["type"] == "snapshot" }) {
             carryOver()
@@ -1372,17 +1388,6 @@ final class AppModel {
         if !clears.isEmpty, !VendettaApp.testing { DeliveredNotices.remove(clears) }
         if let registered = events.last(where: { $0["type"] == "live_registered" }) {
             liveRegistration = (registered["start"].bool == true, registered["status"].bool != false)
-        }
-        // A snapshot, a resumed connection's welcome, and a harnesses event each
-        // list the harnesses, whose efforts and live changes the launch choices take.
-        if let latest = events.last(where: { ["snapshot", "welcome", "harnesses"].contains($0["type"].string ?? "") }) {
-            let listed = VendettaKit.harnesses(latest["harnesses"])
-            if listed != harnesses {
-                harnesses = listed
-                KnownHarnesses.current = listed
-                launchOptions = launchOptions?.with(harnesses: harnesses)
-            }
-            logos.list(harnesses)
         }
         if let latest = events.last(where: { ["snapshot", "welcome", "workers"].contains($0["type"].string ?? "") }) {
             // An empty list keeps the links and names known, as the session's endpoints do.

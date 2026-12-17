@@ -1573,6 +1573,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_secret_isolated(RustBuffer text, RustCall
 RustBuffer uniffi_vendetta_kit_fn_func_secret_plain(RustBuffer text, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SECRET_QUOTED
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SECRET_QUOTED
+RustBuffer uniffi_vendetta_kit_fn_func_secret_quoted(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SECRET_TIME_LEFT
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SECRET_TIME_LEFT
 RustBuffer uniffi_vendetta_kit_fn_func_secret_time_left(int64_t expires_ms, int64_t now_ms, RustCallStatus *_Nonnull out_status
@@ -3072,6 +3077,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_secret_isolated(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SECRET_PLAIN
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SECRET_PLAIN
 uint16_t uniffi_vendetta_kit_checksum_func_secret_plain(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SECRET_QUOTED
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SECRET_QUOTED
+uint16_t uniffi_vendetta_kit_checksum_func_secret_quoted(void
     
 );
 #endif

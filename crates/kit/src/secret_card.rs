@@ -73,6 +73,21 @@ pub fn isolated(text: &str) -> String {
     format!("\u{2068}{}\u{2069}", plain(text))
 }
 
+/// Text in quotes, isolated, its own double quotes made single so the
+/// quotes around it stay the only ones.
+pub fn quoted(text: &str) -> String {
+    let single: String = text
+        .chars()
+        .map(|c| match c {
+            '“' | '„' | '‟' => '‘',
+            '”' => '’',
+            '"' => '\'',
+            other => other,
+        })
+        .collect();
+    format!("“{}”", isolated(&single))
+}
+
 fn scope(scope: SecretScope) -> &'static str {
     match scope {
         SecretScope::Session => "this session",
@@ -146,7 +161,7 @@ pub struct SecretCardWords {
 
 fn what(card: &SecretCard) -> String {
     if let Some(ask) = &card.ask {
-        return format!("“{}”", isolated(&ask.label));
+        return quoted(&ask.label);
     }
     if let Some(confirm) = &card.confirm {
         return isolated(&confirm.title);
@@ -154,7 +169,7 @@ fn what(card: &SecretCard) -> String {
     if let Some(save) = &card.save {
         return isolated(&save.title);
     }
-    let titles: Vec<&str> = card.items.iter().map(|item| item.title.as_str()).collect();
+    let titles: Vec<String> = card.items.iter().map(|item| plain(&item.title)).collect();
     match titles.first() {
         Some(first) if titles.iter().all(|title| title == first) => isolated(first),
         Some(_) => format!("{} secrets", titles.len()),
@@ -256,7 +271,7 @@ pub fn words(card: &SecretCard, harnesses: &[Harness]) -> SecretCardWords {
         .map(isolated)
         .unwrap_or_else(|| "its project".into());
     SecretCardWords {
-        agent: format!("“{}”", isolated(&card.requester.name)),
+        agent: quoted(&card.requester.name),
         verb: verb(card.access).into(),
         provider: provider(card),
         requester: requester(&card.requester, harnesses),

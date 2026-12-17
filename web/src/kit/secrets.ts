@@ -33,7 +33,7 @@ export function secretWords(card: Wire.SecretCard): SecretCardWords {
   if (words !== undefined) return JSON.parse(words) as SecretCardWords;
   // A card the kit cannot read still draws, naming its agent under the same text rule.
   return {
-    agent: `“${isolated(card.requester?.name ?? "")}”`,
+    agent: kit.secretQuoted(card.requester?.name ?? ""),
     verb: "",
     what: "a secret",
     provider: "Secret",

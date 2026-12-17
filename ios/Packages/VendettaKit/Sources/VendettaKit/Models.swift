@@ -673,6 +673,11 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     }
     /// What its card says, asked of the kit as the card changes: views read this.
     public private(set) var secretWords = SecretWordsKept(nil)
+
+    /// Asks the kit for its card's words again, as the harnesses they name change.
+    mutating func rewordSecret() {
+        if secret != nil { secretWords = SecretWordsKept(secret) }
+    }
     /// Web links in the text.
     public var links: [String]?
     /// Content keys: a history message sharing one with a live message is the same message.

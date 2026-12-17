@@ -27,6 +27,12 @@ pub fn secret_isolated(text: &str) -> String {
     secret_card::isolated(text)
 }
 
+/// Text in quotes under the same rule, its own double quotes made single.
+#[wasm_bindgen(js_name = secretQuoted)]
+pub fn secret_quoted(text: &str) -> String {
+    secret_card::quoted(text)
+}
+
 /// The same text without its format characters, for a block of its own.
 #[wasm_bindgen(js_name = secretPlain)]
 pub fn secret_plain(text: &str) -> String {

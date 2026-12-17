@@ -25,6 +25,12 @@ pub fn secret_isolated(text: &str) -> String {
     secret_card::isolated(text)
 }
 
+/// Text in quotes under the same rule, its own double quotes made single.
+#[uniffi::export]
+pub fn secret_quoted(text: &str) -> String {
+    secret_card::quoted(text)
+}
+
 /// The same text without its format characters, for a block of its own.
 #[uniffi::export]
 pub fn secret_plain(text: &str) -> String {

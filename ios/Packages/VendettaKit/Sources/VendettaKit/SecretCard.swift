@@ -9,7 +9,7 @@ extension WireSecretCard {
         let json = (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         return secretCardWords(card: json, harnesses: KnownHarnesses.json)
             ?? SecretCardWords(
-                agent: "“\(secretIsolated(text: requester.name))”", verb: "", what: "a secret", provider: "Secret",
+                agent: secretQuoted(text: requester.name), verb: "", what: "a secret", provider: "Secret",
                 requester: "", items: [], save: nil, vaults: [], decidedVault: nil, origin: nil, askLabel: nil, wordsLabel: nil,
                 reason: nil, command: nil, changes: [], alwaysTitle: "", alwaysMessage: "", outcome: nil)
     }

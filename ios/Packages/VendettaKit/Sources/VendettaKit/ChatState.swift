@@ -701,3 +701,16 @@ public struct MessageQueue: Codable, Equatable, Sendable {
         paused = wire.paused
     }
 }
+
+extension ChatState {
+    /// Every secret card's words asked again, as the harnesses they name
+    /// changed: the chats holding one changed.
+    public mutating func rewordSecrets() -> Changes {
+        var changes = Changes()
+        for (key, list) in messages where list.contains(where: { $0.secret != nil }) {
+            messages[key] = list.map { var message = $0; message.rewordSecret(); return message }
+            changes.chats.insert(key)
+        }
+        return changes
+    }
+}
