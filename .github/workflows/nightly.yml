@@ -224,7 +224,8 @@ jobs:
           # exist, empty, as after a first run: coordinator_logins binds stand-ins over them.
           test -x "$bin/agy" && mkdir -p "$HOME/.gemini" "$HOME/.config/antigravity"
       - name: Web tools
-        if: matrix.group == 'web'
+        # containers too: person_sidebar builds the web client its person's endpoint serves.
+        if: matrix.group == 'web' || matrix.group == 'containers'
         run: |
           rustup target add wasm32-unknown-unknown
           want=$(sed -n 's/^wasm-bindgen = { version = "=\([^"]*\)".*/\1/p' crates/kit/Cargo.toml)
