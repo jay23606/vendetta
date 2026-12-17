@@ -223,6 +223,17 @@ impl Terminals {
         backends
     }
 
+    /// Finds the running terminals again at the next read, not up to
+    /// [`DISCOVERY`] later: the inventory is shared, so one found before a
+    /// terminal started would otherwise miss it, and its panes, for that long.
+    /// For what must judge a terminal as it is now, such as who the owner is.
+    pub fn rediscover(&self) {
+        self.inventory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .checked = None;
+    }
+
     fn default_kind(&self) -> String {
         match &self.preferred {
             Some(kind) => kind.clone(),

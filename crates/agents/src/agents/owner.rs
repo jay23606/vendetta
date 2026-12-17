@@ -245,6 +245,9 @@ fn owner_of(pid: u32, terminals: &Terminals, hops: usize) -> Result<(), Refusal>
         return Err(Refusal::Agent { pid, provider });
     }
     let tty = vendetta_protocol::process::controlling_terminal(pid).ok_or(Refusal::NoTerminal)?;
+    // A pane of a terminal the shared inventory has not found yet would read
+    // as a terminal outside every host, judged by its holder alone.
+    terminals.rediscover();
     let panes: Vec<PaneTerminal> = terminals
         .panes::<()>()
         .unwrap_or_default()
