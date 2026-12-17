@@ -470,21 +470,36 @@ impl Remote {
         line.push(b'\n');
         // Every call ends by its own deadline, on a kept connection too.
         let deadline = started + limits.deadline;
-        let stream = match self.idle.take() {
-            Some(stream) => stream,
-            None => self.open(deadline)?,
-        };
-        let mut within = Within::new(&stream, deadline);
-        within.write_all(&line).map_err(|error| {
-            self.unavailable(if error.kind() == std::io::ErrorKind::TimedOut {
-                "did not take the call in time"
-            } else {
-                "ended before answering"
+        let send = |stream: &UnixStream| Within::new(stream, deadline).write_all(&line);
+        let sent = |result: std::io::Result<()>| {
+            result.map_err(|error| {
+                self.unavailable(if error.kind() == std::io::ErrorKind::TimedOut {
+                    "did not take the call in time"
+                } else {
+                    "ended before answering"
+                })
             })
-        })?;
+        };
+        let stream = match self.idle.take() {
+            // Closed by the plugin since its check (it restarted): nothing was
+            // read, so the call goes once more on a connection of its own.
+            Some(kept) => match send(&kept) {
+                Err(error) if vendetta_protocol::idle::closed_by_peer(&error) => {
+                    let stream = self.open(deadline)?;
+                    sent(send(&stream))?;
+                    stream
+                }
+                result => sent(result).map(|()| kept)?,
+            },
+            None => {
+                let stream = self.open(deadline)?;
+                sent(send(&stream))?;
+                stream
+            }
+        };
         // A call that failed or timed out drops its connection: never kept out of step.
-        let (answer, whole) =
-            read_answer(within, limits.answer).map_err(|why| self.unavailable(why))?;
+        let (answer, whole) = read_answer(Within::new(&stream, deadline), limits.answer)
+            .map_err(|why| self.unavailable(why))?;
         if whole {
             self.idle.give(stream);
         }

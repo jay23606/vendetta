@@ -404,13 +404,7 @@ impl Remote {
     /// Whether a connection it keeps still stands: the process that answered
     /// its hello serves its socket still.
     fn standing(&self) -> bool {
-        match self.idle.take() {
-            Some(stream) => {
-                self.idle.give(stream);
-                true
-            }
-            None => false,
-        }
+        self.idle.any_sound()
     }
 
     fn call<T: DeserializeOwned>(&self, request: &Request) -> Result<T> {
@@ -432,22 +426,22 @@ fn call_on<T: DeserializeOwned>(
     timeout: Duration,
 ) -> Result<T> {
     let deadline = Instant::now() + timeout;
-    let stream = match idle.take() {
-        Some(stream) => stream,
-        // Nothing was sent until the connection stands; refusing here is certain.
-        None => vendetta_protocol::bounded::connect(path, deadline)
-            .context("The terminal is not running")?,
-    };
     let mut line = serde_json::to_vec(request)?;
     line.push(b'\n');
-    Within::new(&stream, deadline)
-        .write_all(&line)
-        .map_err(|error| Uncertain(format!("The terminal may have acted: {error}")))?;
+    let stream = match idle.take() {
+        // A kept connection the terminal closed between its check and this write (it
+        // restarted) took nothing: the call goes once more on a connection of its own.
+        Some(kept) => match Within::new(&kept, deadline).write_all(&line) {
+            Err(error) if vendetta_protocol::idle::closed_by_peer(&error) => {
+                fresh(path, &line, deadline)?
+            }
+            sent => sent.map(|()| kept).map_err(uncertain)?,
+        },
+        None => fresh(path, &line, deadline)?,
+    };
     let mut reader = BufReader::new(Within::new(&stream, deadline).take(MAX_LINE));
     let mut answer = String::new();
-    let read = reader
-        .read_line(&mut answer)
-        .map_err(|error| Uncertain(format!("The terminal may have acted: {error}")))?;
+    let read = reader.read_line(&mut answer).map_err(uncertain)?;
     if read == 0 {
         return Err(Uncertain("The terminal ended before answering".into()).into());
     }
@@ -460,6 +454,21 @@ fn call_on<T: DeserializeOwned>(
         return Err(anyhow!("{error}"));
     }
     Ok(serde_json::from_value(answer["ok"].take())?)
+}
+
+/// `line` sent by `deadline` on a connection of its own.
+fn fresh(path: &Path, line: &[u8], deadline: Instant) -> Result<UnixStream> {
+    // Nothing was sent until the connection stands; refusing here is certain.
+    let stream = vendetta_protocol::bounded::connect(path, deadline)
+        .context("The terminal is not running")?;
+    Within::new(&stream, deadline)
+        .write_all(line)
+        .map_err(uncertain)?;
+    Ok(stream)
+}
+
+fn uncertain(error: std::io::Error) -> anyhow::Error {
+    Uncertain(format!("The terminal may have acted: {error}")).into()
 }
 
 fn owned(command: &[&str]) -> Vec<String> {
@@ -748,6 +757,13 @@ mod tests {
     /// A terminal that answers its hello and every other call with a server
     /// key, counting the connections it accepts.
     fn terminal(path: &Path) -> Arc<AtomicUsize> {
+        terminal_closing(path, false)
+    }
+
+    /// [`terminal`], which with `closing` stops reading each connection after
+    /// its first call while keeping it open: a write to it fails as one to a
+    /// restarted terminal's does, with nothing to read before it.
+    fn terminal_closing(path: &Path, closing: bool) -> Arc<AtomicUsize> {
         let accepted = Arc::new(AtomicUsize::new(0));
         let listener = UnixListener::bind(path).unwrap();
         let counted = accepted.clone();
@@ -766,6 +782,13 @@ mod tests {
                         let mut text = serde_json::to_vec(&answer).unwrap();
                         text.push(b'\n');
                         writer.write_all(&text).unwrap();
+                        if closing {
+                            writer.shutdown(std::net::Shutdown::Read).unwrap();
+                            // Kept open, so the other end sees no hangup.
+                            loop {
+                                std::thread::park();
+                            }
+                        }
                     }
                 });
             }
@@ -785,5 +808,17 @@ mod tests {
         assert_eq!(accepted.load(Ordering::SeqCst), 1);
         assert_eq!(remote.kept(), 1);
         assert!(remote.standing());
+    }
+
+    #[test]
+    fn a_kept_connection_the_terminal_closed_is_dropped_and_the_call_goes_once_more() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("fake.sock");
+        let accepted = terminal_closing(&path, true);
+        let remote = Remote::connect(&path).unwrap();
+        assert_eq!(remote.kept(), 1);
+        assert_eq!(remote.server_key().unwrap(), "fake,1");
+        assert_eq!(remote.server_key().unwrap(), "fake,1");
+        assert_eq!(accepted.load(Ordering::SeqCst), 3);
     }
 }

@@ -693,6 +693,20 @@ fn a_harness_whose_backlog_is_full_did_not_take_the_call() {
     );
 }
 
+/// A kept connection whose write fails as one to a restarted plugin's does
+/// (nothing to read, then a broken pipe) is dropped, and the call answered on
+/// a new one.
+#[test]
+fn a_kept_connection_that_broke_is_dropped_and_the_call_goes_once_more() {
+    let (_directory, _path, remote) = served(echo());
+    remote.hello().unwrap();
+    let kept = remote.idle.take().unwrap();
+    kept.shutdown(std::net::Shutdown::Write).unwrap();
+    remote.idle.give(kept);
+    assert_eq!(remote.hello().unwrap().id, id());
+    assert_eq!(remote.idle.len(), 1);
+}
+
 #[test]
 fn each_side_answers_only_the_process_it_expects() {
     let (_directory, path, _remote) = served(echo());

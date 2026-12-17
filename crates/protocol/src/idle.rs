@@ -51,6 +51,14 @@ impl Idle {
         }
     }
 
+    /// Whether any kept connection is still sound, leaving each kept as long
+    /// as it was: asking does not keep one longer.
+    pub fn any_sound(&self) -> bool {
+        let mut streams = self.streams.lock().unwrap_or_else(|e| e.into_inner());
+        streams.retain(|(stream, since)| since.elapsed() < self.keep && quiet(stream));
+        !streams.is_empty()
+    }
+
     /// How many are kept now.
     pub fn len(&self) -> usize {
         self.streams.lock().unwrap_or_else(|e| e.into_inner()).len()
@@ -59,6 +67,18 @@ impl Idle {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+}
+
+/// A write failed because the other end had closed: it read nothing of it,
+/// so the call may go again on a new connection. A write that timed out may
+/// have been read in part, so it is not one.
+pub fn closed_by_peer(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::BrokenPipe
+            | std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::NotConnected
+    )
 }
 
 /// Nothing to read and not closed: a connection between calls.
@@ -98,5 +118,23 @@ mod tests {
         let stale = Idle::new(1, Duration::ZERO);
         stale.give(pairs[0].0.try_clone().unwrap());
         assert!(stale.take().is_none());
+    }
+
+    #[test]
+    fn asking_whether_one_is_sound_keeps_it_no_longer() {
+        let idle = Idle::new(1, Duration::from_secs(30));
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        idle.give(ours);
+        let stamp = |idle: &Idle| idle.streams.lock().unwrap()[0].1;
+        let given = stamp(&idle);
+        assert!(idle.any_sound());
+        assert_eq!(stamp(&idle), given);
+        drop(theirs);
+        assert!(!idle.any_sound());
+        assert!(idle.is_empty());
+        let stale = Idle::new(1, Duration::ZERO);
+        let (ours, _theirs) = UnixStream::pair().unwrap();
+        stale.give(ours);
+        assert!(!stale.any_sound());
     }
 }
