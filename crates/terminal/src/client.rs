@@ -131,8 +131,8 @@ struct Inventory {
     /// Each terminal's last panes, so a terminal restarting reads as unavailable,
     /// not as its agents having moved or ended.
     panes: HashMap<String, (Instant, Vec<crate::Pane>)>,
-    /// Each kind's host processes, by PID and start, as its plugin last
-    /// listed their panes: a tmux server, a Kitty.
+    /// Each kind's host processes, by PID and start, every one its plugin
+    /// has named while it runs: a tmux server, a Kitty.
     hosts: HashMap<String, Vec<(u32, String)>>,
     server_key: Option<(Instant, String)>,
 }
@@ -163,6 +163,22 @@ fn shared_inventory(socket: &Path) -> (Arc<Mutex<Inventory>>, Arc<Discovery>) {
         (Arc::downgrade(&inventory), Arc::downgrade(&discovery)),
     );
     (inventory, discovery)
+}
+
+/// Adds the hosts `servers` name to `kind`'s, keeping every one named before
+/// while that same process runs: a listing that misses a host, as one too
+/// busy to answer its plugin, does not make it unreported.
+fn note_hosts<'a>(inventory: &mut Inventory, kind: &str, servers: impl Iterator<Item = &'a str>) {
+    let hosts = inventory.hosts.entry(kind.to_owned()).or_default();
+    let before = hosts.len();
+    for (_, pid, start, _) in servers.filter_map(crate::server_parts) {
+        if !hosts.iter().any(|(known, at)| *known == pid && at == start) {
+            hosts.push((pid, start.to_owned()));
+        }
+    }
+    if hosts.len() > before {
+        hosts.retain(|(pid, start)| vendetta_protocol::process::process_start(*pid) == *start);
+    }
 }
 
 /// One discovery at a time of a shared inventory, held while it runs, with
@@ -831,30 +847,40 @@ impl Terminals {
         inventory
             .panes
             .insert(kind.to_owned(), (Instant::now(), panes.to_vec()));
-        let mut hosts: Vec<(u32, String)> = panes
-            .iter()
-            .filter_map(|pane| crate::server_parts(&pane.server))
-            .map(|(_, pid, start, _)| (pid, start.to_owned()))
-            .collect();
-        hosts.sort();
-        hosts.dedup();
-        inventory.hosts.insert(kind.to_owned(), hosts);
+        note_hosts(
+            &mut inventory,
+            kind,
+            panes.iter().map(|pane| pane.server.as_str()),
+        );
     }
 
-    /// The host processes of `kind` its plugin listed panes of when it last
-    /// answered, each while that same process runs: what it reports, not
-    /// every process of that program, such as a Kitty it does not reach.
-    pub fn reported_hosts(&self, kind: &str) -> Vec<u32> {
-        self.inventory
+    /// The host processes of `kind` its plugin has named, by listing their
+    /// panes or as the hosts it knows (asked now), each while that same
+    /// process runs: what it reaches, not every process of that program, such
+    /// as a Kitty that does not listen for it. `None` while its plugin has
+    /// named none since this worker started, as before it first answers.
+    pub fn reported_hosts(&self, kind: &str) -> Option<Vec<u32>> {
+        let named: Vec<Vec<String>> = self
+            .backends()
+            .iter()
+            .filter(|backend| backend.kind() == kind)
+            .filter_map(|backend| backend.hosts().ok())
+            .collect();
+        let mut inventory = self
+            .inventory
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .hosts
-            .get(kind)
-            .into_iter()
-            .flatten()
-            .filter(|(pid, start)| vendetta_protocol::process::process_start(*pid) == *start)
-            .map(|(pid, _)| *pid)
-            .collect()
+            .unwrap_or_else(PoisonError::into_inner);
+        for servers in &named {
+            note_hosts(&mut inventory, kind, servers.iter().map(String::as_str));
+        }
+        let hosts = inventory.hosts.get(kind)?;
+        Some(
+            hosts
+                .iter()
+                .filter(|(pid, start)| vendetta_protocol::process::process_start(*pid) == *start)
+                .map(|(pid, _)| *pid)
+                .collect(),
+        )
     }
 
     /// Drops the panes kept past [`PANES_OUTLIVE`], which no read uses again:
@@ -1041,7 +1067,7 @@ mod tests {
     }
 
     #[test]
-    fn a_kind_reports_the_hosts_its_plugin_listed_panes_of_while_each_runs() {
+    fn a_kind_reports_every_host_its_plugin_named_while_each_runs() {
         let terminals = Terminals::new(
             PathBuf::from("/tmp/no-such-tmux.sock"),
             Settings {
@@ -1076,7 +1102,8 @@ mod tests {
             program: None,
             agents: vec![],
         };
-        assert!(terminals.reported_hosts("kitty").is_empty());
+        // Its plugin has named none yet.
+        assert_eq!(terminals.reported_hosts("kitty"), None);
         // This process as a Kitty, and a pid reused since it was listed.
         terminals.remember_panes(
             "kitty",
@@ -1086,11 +1113,41 @@ mod tests {
                 pane(format!("kitty:/run/j.sock,{me},9{start},boot")),
             ],
         );
-        assert_eq!(terminals.reported_hosts("kitty"), vec![me]);
-        assert!(terminals.reported_hosts(crate::TMUX).is_empty());
-        // Its plugin lists none of it any more.
+        assert_eq!(terminals.reported_hosts("kitty"), Some(vec![me]));
+        assert_eq!(terminals.reported_hosts(crate::TMUX), None);
+        // A listing without it, as when it is too busy to answer its plugin:
+        // still reported while it runs.
         terminals.remember_panes("kitty", &[]);
-        assert!(terminals.reported_hosts("kitty").is_empty());
+        assert_eq!(terminals.reported_hosts("kitty"), Some(vec![me]));
+        // Ended: dropped once another is named.
+        let mut child = vendetta_instance::command("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let other = child.id();
+        let other_start = vendetta_protocol::process::process_start(other);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let mut inventory = terminals
+            .inventory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        inventory
+            .hosts
+            .get_mut("kitty")
+            .unwrap()
+            .push((other, other_start));
+        let parent = std::os::unix::process::parent_id();
+        let parent_start = vendetta_protocol::process::process_start(parent);
+        note_hosts(
+            &mut inventory,
+            "kitty",
+            [format!("kitty:/run/m.sock,{parent},{parent_start},boot").as_str()].into_iter(),
+        );
+        assert_eq!(
+            inventory.hosts["kitty"],
+            vec![(me, start.clone()), (parent, parent_start)]
+        );
     }
 
     #[test]

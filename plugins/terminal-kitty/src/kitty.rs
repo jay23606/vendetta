@@ -343,6 +343,14 @@ impl Backend for Kitty {
         false
     }
 
+    fn hosts(&self) -> Result<Vec<String>> {
+        Ok(self
+            .instances()
+            .iter()
+            .map(|instance| instance.server())
+            .collect())
+    }
+
     fn server_key(&self) -> Result<String> {
         Ok(self
             .first_instance()

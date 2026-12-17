@@ -47,8 +47,9 @@ the peer's pid and start time from `SO_PEERCRED`, never a request field:
   the `ssh` process that connected passes these rules itself. A process with no terminal
   (`tmux run-shell -b`, `setsid`, cron, a timer), a pane in a detached window, session,
   or background Kitty tab, and a terminal an agent draws are not. A terminal a configured terminal
-  plugin's host draws (the configured tmux server, or a host its plugin has listed panes of, such
-  as a Kitty that listens for it) is not the owner's while that plugin does not answer, or when it
+  plugin's host draws (the configured tmux server, or a host its plugin has named while that
+  process runs, such as a Kitty that listens for it; before the plugin first names one, any process
+  of the program it is named for, such as `kitty`) is not the owner's while that plugin does not answer, or when it
   lists no pane the terminal matches (the process that opened the pane has ended while another runs
   in it); nor is a pane of the configured tmux server while it runs on with its socket file
   removed. Any other host (a tmux server on another socket, a Kitty its plugin does not reach), and

@@ -27,6 +27,8 @@ const MAX_LINE: u64 = 64 * 1024 * 1024;
 /// How long one terminal control call (capture, paste, key burst) waits.
 pub const INPUT_TIMEOUT: Duration = Duration::from_secs(10);
 const TIMEOUT: Duration = INPUT_TIMEOUT;
+/// How long an owner check waits for a terminal to name its hosts.
+const HOSTS_BY: Duration = Duration::from_secs(1);
 /// A launch waits on its terminal to answer with the new pane.
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -36,6 +38,7 @@ pub enum Request {
     Hello,
     ServerKey,
     Panes,
+    Hosts,
     Sessions,
     Capture {
         pane: TerminalRef,
@@ -263,6 +266,7 @@ pub fn answer(backend: &dyn Backend, request: Request) -> Result<Value> {
         }),
         Request::ServerKey => json(backend.server_key()?),
         Request::Panes => json(backend.panes()?),
+        Request::Hosts => json(backend.hosts()?),
         Request::Sessions => json(backend.sessions()?),
         Request::Capture { pane, lines } => json(backend.capture(&pane, lines)?),
         Request::Screen { pane, viewer_tty } => json(backend.screen(&pane, viewer_tty.as_deref())?),
@@ -580,6 +584,10 @@ impl Backend for Remote {
 
     fn panes(&self) -> Result<Vec<Pane>> {
         self.call(&Request::Panes)
+    }
+
+    fn hosts(&self) -> Result<Vec<String>> {
+        self.call_within(&Request::Hosts, HOSTS_BY)
     }
 
     fn sessions(&self) -> Result<(String, Vec<Session>)> {

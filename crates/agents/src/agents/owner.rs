@@ -157,11 +157,7 @@ fn unlisted_terminal(
     let socket = terminals.socket();
     unlisted_refusal(
         holders,
-        |holder| {
-            processes
-                .get(&holder)
-                .is_some_and(|(_, name)| name.starts_with(vendetta_terminal::TMUX))
-        },
+        |holder| processes.get(&holder).map(|(_, name)| name.as_str()),
         &crate::agents::terminal::plugin_kinds(),
         || listener(socket),
         |holder| {
@@ -196,17 +192,19 @@ fn same_socket(a: &Path, b: &Path) -> bool {
 /// for tmux, the configured server, which listens on the configured socket
 /// (`tmux_listener`), or, while none does, still listens on its removed path
 /// (`on_configured_path`; a tmux holder (`tmux`) when that cannot be told);
-/// for another kind, a host process its plugin reported (`reported`). Its
-/// refusal says whether its plugin answers (`answering`). None for any other
-/// holder, such as another tmux server or a Kitty its plugin never reached:
-/// that is judged by its holder, as a terminal outside every host is.
-fn unlisted_refusal(
+/// for another kind, a host process its plugin reported (`reported`), or,
+/// while it has reported none since the worker started, any process of the
+/// program it is named for (`program`), such as `kitty`. Its refusal says
+/// whether its plugin answers (`answering`). None for any other holder, such
+/// as another tmux server or a Kitty its plugin does not reach: that is judged
+/// by its holder, as a terminal outside every host is.
+fn unlisted_refusal<'a>(
     holders: &[u32],
-    tmux: impl Fn(u32) -> bool,
+    program: impl Fn(u32) -> Option<&'a str>,
     kinds: &[String],
     tmux_listener: impl FnOnce() -> std::io::Result<Option<u32>>,
     on_configured_path: impl Fn(u32) -> Option<bool>,
-    reported: impl Fn(&str) -> Vec<u32>,
+    reported: impl Fn(&str) -> Option<Vec<u32>>,
     answering: impl Fn(&str) -> bool,
 ) -> Option<Refusal> {
     let refusal = |kind: &str| {
@@ -218,7 +216,10 @@ fn unlisted_refusal(
         })
     };
     if kinds.iter().any(|kind| kind == vendetta_terminal::TMUX) {
-        let mut servers = holders.iter().copied().filter(|holder| tmux(*holder));
+        // tmux's server names itself `tmux: server`.
+        let mut servers = holders.iter().copied().filter(|holder| {
+            program(*holder).is_some_and(|name| name.starts_with(vendetta_terminal::TMUX))
+        });
         match tmux_listener() {
             Ok(Some(server)) if holders.contains(&server) => {
                 return refusal(vendetta_terminal::TMUX);
@@ -238,9 +239,11 @@ fn unlisted_refusal(
     kinds
         .iter()
         .filter(|kind| *kind != vendetta_terminal::TMUX)
-        .find(|kind| {
-            let hosts = reported(kind);
-            holders.iter().any(|holder| hosts.contains(holder))
+        .find(|kind| match reported(kind) {
+            Some(hosts) => holders.iter().any(|holder| hosts.contains(holder)),
+            None => holders
+                .iter()
+                .any(|holder| program(*holder) == Some(kind.as_str())),
         })
         .and_then(|kind| refusal(kind))
 }
@@ -588,17 +591,32 @@ mod tests {
     /// (the configured tmux server, its socket file removed), 44 (a tmux
     /// server on another socket), 45 (a tmux server whose sockets cannot be
     /// read), 42 (the Kitty its plugin reported), 46 (a Kitty it did not),
-    /// 43 (`alacritty`).
+    /// 43 (`alacritty`). Kitty's plugin has named hosts unless `unheard`.
     fn unlisted(
         holders: &[u32],
         kinds: &[&str],
         listener: std::io::Result<Option<u32>>,
         answering: &[&str],
     ) -> Option<Refusal> {
+        unlisted_heard(holders, kinds, listener, answering, true)
+    }
+
+    fn unlisted_heard(
+        holders: &[u32],
+        kinds: &[&str],
+        listener: std::io::Result<Option<u32>>,
+        answering: &[&str],
+        heard: bool,
+    ) -> Option<Refusal> {
         let kinds: Vec<String> = kinds.iter().map(|kind| (*kind).to_owned()).collect();
         unlisted_refusal(
             holders,
-            |pid| matches!(pid, 40 | 41 | 44 | 45),
+            |pid| match pid {
+                40 | 41 | 44 | 45 => Some("tmux: server"),
+                42 | 46 => Some("kitty"),
+                43 => Some("alacritty"),
+                _ => None,
+            },
             &kinds,
             || listener,
             |pid| match pid {
@@ -606,7 +624,7 @@ mod tests {
                 45 => None,
                 _ => Some(false),
             },
-            |kind| if kind == "kitty" { vec![42] } else { vec![] },
+            |kind| (kind == "kitty" && heard).then(|| vec![42]),
             |kind| answering.contains(&kind),
         )
     }
@@ -632,6 +650,16 @@ mod tests {
         // another kind, or one not configured: judged by its holder.
         assert_eq!(unlisted(&[46], &["kitty"], Ok(None), &["kitty"]), None);
         assert_eq!(unlisted(&[46], &["kitty"], Ok(None), &[]), None);
+        // Its plugin has named no host since the worker started, as while it
+        // starts: any Kitty is refused until it does.
+        assert_eq!(
+            unlisted_heard(&[46], &["kitty"], Ok(None), &[], false),
+            kitty_down
+        );
+        assert_eq!(
+            unlisted_heard(&[43], &["kitty"], Ok(None), &[], false),
+            None
+        );
         assert_eq!(unlisted(&[42], &["tmux"], Ok(None), &[]), None);
         assert_eq!(unlisted(&[43], &["kitty", "tmux"], Ok(Some(40)), &[]), None);
         // tmux: the configured socket's listener; another server is not it.
