@@ -1688,4 +1688,12 @@ fn a_kept_text_answer_reaches_a_caller_building_on_it_as_its_value() {
         control.take_raw_reply().is_none(),
         "no text left to send in place of the caller's answer"
     );
+    // As the worker serving a person's link asks it, through the handle.
+    let handle: &mut dyn vendetta_agents::agents::handle::Handle = &mut control;
+    assert_eq!(handle.call("deletions_list", json!({})).unwrap(), first);
+    assert_eq!(handle.call("deletions_list", json!({})).unwrap(), first);
+    assert!(
+        control.take_raw_reply().is_none(),
+        "no text left to send in place of the handle's answer"
+    );
 }
