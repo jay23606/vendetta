@@ -323,11 +323,10 @@ pub fn plan_name(plan: &str) -> String {
 #[cfg_attr(feature = "ffi", uniffi::export(name = "words_login_name"))]
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = wordsLoginName))]
 pub fn login_name(provider: &str) -> String {
-    match provider {
-        "codex" => "Codex",
-        "google" => "Google",
-        "native" => "Its own",
-        _ => "Claude",
+    use vendetta_app_wire::LoginProvider;
+    match LoginProvider::parse(provider).unwrap_or(LoginProvider::Claude) {
+        LoginProvider::Native => "Its own",
+        provider => provider.label(),
     }
     .to_owned()
 }

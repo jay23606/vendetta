@@ -16,8 +16,8 @@
         "logins": [
           {"provider": "claude", "source": "own", "label": "Claude · This worker"},
           {"provider": "claude", "source": "coordinator", "label": "Claude · Coordinator"},
-          {"provider": "codex", "source": "own", "label": "ChatGPT · This worker"},
-          {"provider": "codex", "source": "coordinator", "label": "ChatGPT · Coordinator"},
+          {"provider": "codex", "source": "own", "label": "Codex · This worker"},
+          {"provider": "codex", "source": "coordinator", "label": "Codex · Coordinator"},
           {"provider": "native", "source": "own", "label": "omp's own login"}
         ],
         "default_login": {"provider": "claude", "source": "own"}

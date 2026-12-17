@@ -129,9 +129,9 @@ per harness, the logins it can run on; the owner picks one; config only sets the
 | Harness | Can run on | Notes |
 |---|---|---|
 | claude | Claude | own / coordinator |
-| codex | ChatGPT (`codex`) | own / coordinator |
+| codex | Codex (`codex`) | own / coordinator |
 | agy | Google | own / coordinator |
-| omp | Claude, ChatGPT, Google, its own login (`native`) | Google via coordinator is new (below) |
+| omp | Claude, Codex, Google, its own login (`native`) | Google via coordinator is new (below) |
 | opencode | its own login (`native`) | only its own provider config; a coordinator route is an issue |
 
 There is no gemini harness; `native` means the harness's own `/login` or provider config.
@@ -144,7 +144,7 @@ There is no gemini harness; `native` means the harness's own `/login` or provide
   Absent: `[harnesses.ID] login = "claude"` (new key), else the first the harness declares,
   source from `[harnesses.ID] logins` / `[claude] login` as today.
 - The harness's other providers take their configured sources (`[harnesses.ID] logins`): an omp
-  on Claude keeps ChatGPT routed per its default, so `/switch` still works. The pick
+  on Claude keeps Codex routed per its default, so `/switch` still works. The pick
   overrides its own provider's source.
 - Reaching the harness: unchanged mechanism (`people::proxies::launch_environment`): the
   coordinator source sets the proxy socket / bridge env as today; `own` sets nothing.
@@ -176,7 +176,7 @@ There is no gemini harness; `native` means the harness's own `/login` or provide
 "logins": [
   {"provider": "claude", "source": "own", "label": "Claude · this worker"},
   {"provider": "claude", "source": "coordinator", "label": "Claude · coordinator"},
-  {"provider": "codex", "source": "own", "label": "ChatGPT · this worker"}
+  {"provider": "codex", "source": "own", "label": "Codex · this worker"}
 ],
 "default_login": {"provider": "claude", "source": "coordinator"}
 ```
@@ -190,7 +190,7 @@ the start uses Claude from its own source (picked or routed).
 ### Surfaces
 
 The sheet shows a Login row after Harness: each login as "Claude · This worker",
-"ChatGPT · Coordinator", "omp's own login"; preselects `default_login` (placement's for
+"Codex · Coordinator", "omp's own login"; preselects `default_login` (placement's for
 the chosen place when present); denied ones grayed with the reason; the model list
 filters to the picked login. TUI, web, iOS alike; the kit builds the row
 (`logins::row(options, place, provider)`).

@@ -7,7 +7,7 @@ import Foundation
 public struct LaunchLogin: Equatable, Hashable, Sendable, Identifiable {
     public var provider: String
     public var source: String
-    /// "Claude · This worker", "ChatGPT · Coordinator", "omp's own login".
+    /// "Claude · This worker", "Codex · Coordinator", "omp's own login".
     public var label: String
     /// Why the chosen place refuses it; nil where it may be picked.
     public var reason: String?

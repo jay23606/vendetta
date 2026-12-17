@@ -56,7 +56,7 @@ pub(crate) const CHATS_SANDBOX: &str = "chats";
 
 fn login_socket(provider: &str) -> Option<(&'static str, &'static str)> {
     match provider {
-        "codex" => Some((vendetta_base::proxies::CODEX_SOCKET, "ChatGPT")),
+        "codex" => Some((vendetta_base::proxies::CODEX_SOCKET, "Codex")),
         "agy" => Some((vendetta_base::proxies::AGY_SOCKET, "Google")),
         _ => None,
     }

@@ -3,7 +3,7 @@
 # options: on gpu-box, shop's default place, Codex is refused and omp may not use this
 # worker's Claude login). new-chat: shop's new chat says what gpu-box
 # refuses, a refused harness takes no pick, OMP preselects the place's login, the refused login
-# shows in the Login menu, and ChatGPT · Coordinator lists only its models. place: picking This
+# shows in the Login menu, and Codex · Coordinator lists only its models. place: picking This
 # host drops the refusals and lets Codex be picked. manager: the manager's sheet from a chosen
 # shop chat shows the same lines and Login menu.
 # One isim process per case, two at a time, driven from here and waiting on the screen. With SHOTS
@@ -41,9 +41,9 @@ new_chat() {
   until_has "menu-OMP"; to "tapid menu-OMP"
   until_says "only from the coordinator"
   look omp; to "shot $out/omp-login-chip.png; tapid new-chat-login"
-  until_has "menu-ChatGPT · Coordinator"
-  look login; to "shot $out/login-row.png; tapid menu-ChatGPT · Coordinator"
-  until_says "ChatGPT · Coordinator"
+  until_has "menu-Codex · Coordinator"
+  look login; to "shot $out/login-row.png; tapid menu-Codex · Coordinator"
+  until_says "Codex · Coordinator"
   to "tapid new-chat-model"
   until_has "menu-GPT-5.5"
   look models; to "shot $out/models-on-chatgpt.png"
@@ -57,7 +57,7 @@ place() {
   wait_for codex_line_gone
   look host; to "shot $out/place-host.png; tapid new-chat-provider"
   until_has "menu-Codex"; to "tapid menu-Codex"
-  until_says "ChatGPT · This worker"
+  until_says "Codex · This worker"
   look codex; to "shot $out/place-host-codex.png"
 }
 manager() {
@@ -70,7 +70,7 @@ manager() {
   until_has "menu-OMP"; to "tapid menu-OMP"
   until_says "only from the coordinator"
   to "tapid new-agent-login"
-  until_has "menu-ChatGPT · Coordinator"
+  until_has "menu-Codex · Coordinator"
   look manager-login; to "shot $out/manager-login.png"
 }
 want() { [ -z "${CASES:-}" ] || [[ " $CASES " == *" $1 "* ]]; }
@@ -93,7 +93,7 @@ fi
 if want place; then
   check says gpu "Codex can't start here"
   check not says host "Codex can't start here"
-  check says codex "ChatGPT · This worker"
+  check says codex "Codex · This worker"
 fi
 if want manager; then
   check says sheet "Codex can't start here"

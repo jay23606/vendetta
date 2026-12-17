@@ -454,7 +454,7 @@ fn served_in(targets: Option<&Path>, socket: &str) -> bool {
 fn codex_signed_in(granted: bool, codex_home: Option<&Path>) -> Result<()> {
     anyhow::ensure!(
         granted || codex_home.is_some_and(|home| home.join("auth.json").is_file()),
-        "login_missing: this sandbox has no ChatGPT login, so Codex would wait at its sign-in; the admin shares one (`vendetta share PROJECT --codex`), or start another harness"
+        "login_missing: this sandbox has no Codex login, so Codex would wait at its sign-in; the admin shares one (`vendetta share PROJECT --codex`), or start another harness"
     );
     Ok(())
 }

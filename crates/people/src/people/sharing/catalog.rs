@@ -112,9 +112,9 @@ pub fn shown(what: &What, to: &To) -> Shown {
                 .into(),
                 detail: match (what, login) {
                     (What::Codex, vendetta_base::logins::Login::Own) => {
-                        "Your ChatGPT login, from this worker"
+                        "Your Codex login, from this worker"
                     }
-                    (What::Codex, _) => "Your ChatGPT login, from the coordinator",
+                    (What::Codex, _) => "Your Codex login, from the coordinator",
                     (_, vendetta_base::logins::Login::Own) => "Your Google login, from this worker",
                     _ => "Your Google login, from the coordinator",
                 }

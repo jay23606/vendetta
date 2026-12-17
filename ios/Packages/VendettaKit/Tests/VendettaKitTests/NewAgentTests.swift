@@ -28,7 +28,7 @@ final class NewAgentTests: XCTestCase {
              "logins": [
                 ["provider": "claude", "source": "own", "label": "Claude · This worker"],
                 ["provider": "claude", "source": "coordinator", "label": "Claude · Coordinator"],
-                ["provider": "codex", "source": "coordinator", "label": "ChatGPT · Coordinator"],
+                ["provider": "codex", "source": "coordinator", "label": "Codex · Coordinator"],
                 ["provider": "native", "source": "own", "label": "omp's own login"],
              ],
              "default_login": ["provider": "claude", "source": "own"]],
@@ -47,7 +47,7 @@ final class NewAgentTests: XCTestCase {
         let home = options.loginRow("omp", place: "host")
         XCTAssertEqual(
             home.logins.map(\.label),
-            ["Claude · This worker", "Claude · Coordinator", "ChatGPT · Coordinator", "omp's own login"])
+            ["Claude · This worker", "Claude · Coordinator", "Codex · Coordinator", "omp's own login"])
         XCTAssertEqual(home.preselected?.id, "claude=own")
         XCTAssertEqual(home.login("native=own")?.wire, ["provider": "native", "source": "own"])
         let gpu = options.loginRow("omp", place: "gpu-box")

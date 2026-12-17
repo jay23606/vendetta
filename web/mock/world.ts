@@ -657,7 +657,7 @@ const login = (provider: string, source: string, label: string) => ({ provider, 
 
 /**
  * `agents options`, as the worker's defaults list them, with a team model and effort configured for Claude: each harness's logins,
- * coordinator ones too as a joined worker's, and the fleet's `mac` (`/fleet-places`) denying Claude and omp's own ChatGPT login.
+ * coordinator ones too as a joined worker's, and the fleet's `mac` (`/fleet-places`) denying Claude and omp's own Codex login.
  */
 export const LAUNCH_OPTIONS = {
   default_provider: "claude",
@@ -680,7 +680,7 @@ export const LAUNCH_OPTIONS = {
       provider: "codex",
       models: [],
       team: {},
-      logins: [login("codex", "own", "ChatGPT · This worker"), login("codex", "coordinator", "ChatGPT · Coordinator")],
+      logins: [login("codex", "own", "Codex · This worker"), login("codex", "coordinator", "Codex · Coordinator")],
       default_login: { provider: "codex", source: "own" },
     },
     {
@@ -694,8 +694,8 @@ export const LAUNCH_OPTIONS = {
       logins: [
         login("claude", "own", "Claude · This worker"),
         login("claude", "coordinator", "Claude · Coordinator"),
-        login("codex", "own", "ChatGPT · This worker"),
-        login("codex", "coordinator", "ChatGPT · Coordinator"),
+        login("codex", "own", "Codex · This worker"),
+        login("codex", "coordinator", "Codex · Coordinator"),
         login("native", "own", "omp's own login"),
       ],
       default_login: { provider: "claude", source: "own" },
