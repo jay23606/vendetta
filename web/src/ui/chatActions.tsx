@@ -4,7 +4,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { type ChatAction, type ChatMenuItem, chatLeaving, chatMenu } from "../kit/chatMenu";
 import { useChatMenuItems, withPluginItems } from "./plugin/slots";
 import * as chat from "../kit/chatState";
-import { resumeNote } from "../kit/launch";
+import { deletionWords, resumeNote } from "../kit/launch";
 import { type StopControl, stopControl } from "../kit/stop";
 import { forceRestartPrompt, restartOffersForce, updateLabel } from "../kit/restart";
 import { providerName } from "../kit/usage";
@@ -133,18 +133,11 @@ export function stopItem(topic: string, control: StopControl, stop: MenuItem, fo
   return { label: control.label, icon: <OctagonX size={15} />, danger: true, disabled: forcing, onSelect: () => onConfirm(forceStopConfirmation(topic)) };
 }
 
-/** What a deletion takes, as iOS says it; for several chats, in the plural. */
-export const DELETE_MESSAGE = "This deletes the chat and its history in Vendetta, with its Telegram topics and Discord channels. Files on disk stay.";
-export const DELETE_SEVERAL_MESSAGE = "This deletes the chats and their history in Vendetta, with their Telegram topics and Discord channels. Files on disk stay.";
-
 /** Asks once, where Delete was chosen, then deletes: no chat opens, nothing is sent into one. */
-export const deleteConfirmation = (targets: DeleteTarget[]): Confirmation => ({
-  title: targets.length === 1 ? `Delete ${targets[0].title}?` : `Delete ${targets.length} Chats?`,
-  message: targets.length === 1 ? DELETE_MESSAGE : DELETE_SEVERAL_MESSAGE,
-  confirm: "Delete",
-  danger: true,
-  onConfirm: () => void store.deleteAgents(targets),
-});
+export const deleteConfirmation = (targets: DeleteTarget[]): Confirmation => {
+  const words = deletionWords(targets.map((t) => t.title));
+  return { title: words.question, message: words.message, confirm: "Delete", danger: true, onConfirm: () => void store.deleteAgents(targets) };
+};
 
 /** A chat as a deletion's target. */
 export const chatTarget = (topic: string): DeleteTarget => ({ topic, title: chat.displayName(store.state, topic) });
