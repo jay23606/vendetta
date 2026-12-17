@@ -36,8 +36,9 @@ public struct SecretWordsKept: Codable, Equatable, Sendable {
         try container.encodeNil()
     }
 
-    /// Derived from the message's card, which its own equality compares.
-    public static func == (_: Self, _: Self) -> Bool { true }
+    /// The words alone: a card asked again (as the harnesses changed) redraws;
+    /// a message without a card compares nothing.
+    public static func == (lhs: Self, rhs: Self) -> Bool { lhs.words == rhs.words }
 }
 
 /// How long an open card waits, asked of the kit only when the minute it shows changes.
