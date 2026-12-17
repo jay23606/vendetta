@@ -447,9 +447,12 @@ struct PausedSocket {
     unix: UnixListener,
 }
 
+/// Stops accepting on every target's sockets and keeps them for a successor,
+/// then sets `draining`: once it is set, nothing more is accepted here.
 fn pause_targets(
     targets: BTreeMap<String, Live>,
     last_used: &mut BTreeMap<String, u64>,
+    draining: &AtomicBool,
 ) -> (Vec<(Target, u64)>, Vec<PausedSocket>) {
     for (id, live) in &targets {
         let used = live.stats.last_used_ms.load(Ordering::Relaxed);
@@ -487,6 +490,7 @@ fn pause_targets(
             }
         }
     }
+    draining.store(true, Ordering::Release);
     (target_info, paused)
 }
 
@@ -530,7 +534,7 @@ fn drain_and_handover(
     shared: &Arc<Shared>,
     standby: bool,
 ) {
-    let (mut target_info, mut paused) = pause_targets(targets, &mut last_used);
+    let (mut target_info, mut paused) = pause_targets(targets, &mut last_used, &shared.draining);
     if standby || paused.is_empty() {
         finish_drain(paused, &shared.slots, false);
         return;
@@ -604,8 +608,7 @@ fn drain_and_handover(
                 Err(_) => break None,
             }
         };
-        shared.draining.store(true, Ordering::Release);
-        let (next_info, next_paused) = pause_targets(active, &mut last_used);
+        let (next_info, next_paused) = pause_targets(active, &mut last_used, &shared.draining);
         target_info = next_info;
         paused = next_paused;
         if let Some(stream) = accepted {
@@ -1001,7 +1004,6 @@ fn run() -> Result<()> {
             }
         }
     }
-    shared.draining.store(true, Ordering::Release);
     let standby = terminating_standby();
     reset_termination();
     drop(heartbeat);

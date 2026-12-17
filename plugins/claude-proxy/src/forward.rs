@@ -269,17 +269,21 @@ pub const LOGIN_UNAVAILABLE: &str = "Vendetta: the owner's Claude login is unava
 pub fn serve(client: std::os::unix::net::UnixStream, context: &Connection) -> Result<()> {
     client.set_write_timeout(Some(Duration::from_secs(60)))?;
     let mut reader = BufReader::with_capacity(64 * 1024, client);
+    // Draining ends a connection between its requests, never before its first:
+    // one accepted as the proxy began to drain is answered.
+    let mut answered = false;
     loop {
         reader.get_ref().set_read_timeout(Some(HEAD_READ))?;
         let Some(request) = read_head_until(
             &mut reader,
             context.head_idle,
             context.head_deadline,
-            Some(&context.draining),
+            answered.then_some(&*context.draining),
         )?
         else {
             return Ok(());
         };
+        answered = true;
         reader.get_ref().set_read_timeout(Some(BODY_READ))?;
         let started = Instant::now();
         let request_framing = match request_framing(&request.headers) {

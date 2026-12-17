@@ -135,17 +135,21 @@ pub fn serve<S: Service>(
 ) -> Result<()> {
     client.set_write_timeout(Some(Duration::from_secs(60)))?;
     let mut reader = BufReader::with_capacity(64 * 1024, client);
+    // Draining ends a connection between its requests, never before its first:
+    // one accepted as the proxy began to drain is answered.
+    let mut answered = false;
     loop {
         reader.get_ref().set_read_timeout(Some(HEAD_READ))?;
         let Some(request) = read_head_until(
             &mut reader,
             context.head_idle,
             context.head_deadline,
-            Some(&context.draining),
+            answered.then_some(&*context.draining),
         )?
         else {
             return Ok(());
         };
+        answered = true;
         reader.get_ref().set_read_timeout(Some(BODY_READ))?;
         let started = Instant::now();
         let path = request
@@ -330,5 +334,62 @@ pub fn serve<S: Service>(
         if response_framing == Framing::Close || context.draining.load(Ordering::Acquire) {
             return Ok(());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    struct Nothing;
+
+    impl Service for Nothing {
+        type Token = ();
+        const NAME: &'static str = "Test";
+        const LOG: &'static str = "test";
+        const BUSY: &'static str = "{}";
+        fn plan(&self, _: &str, _: &str, _: bool) -> Plan<'_> {
+            Plan::Refused
+        }
+        fn token(&self) -> Option<()> {
+            None
+        }
+        fn unavailable(&self) -> String {
+            String::new()
+        }
+        fn local(&self, _: &()) -> String {
+            String::new()
+        }
+        fn credentials(&self, _: &()) -> Vec<(String, Vec<u8>)> {
+            Vec::new()
+        }
+    }
+
+    /// A connection accepted as the proxy began to drain has its request
+    /// answered, not closed unanswered.
+    #[test]
+    fn a_connection_taken_while_draining_is_answered() {
+        let (mut client, server) = std::os::unix::net::UnixStream::pair().unwrap();
+        let context = Connection {
+            id: "sandbox:test".into(),
+            head_idle: vendetta_git_proxy::http::HEAD_IDLE,
+            head_deadline: vendetta_git_proxy::http::HEAD_DEADLINE,
+            stats: Arc::default(),
+            draining: Arc::new(AtomicBool::new(true)),
+        };
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(serve(server, &context, &Nothing));
+        });
+        client
+            .write_all(b"GET /anything HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
+        // Answered, then ended: draining ends it between requests.
+        let mut answer = String::new();
+        client.read_to_string(&mut answer).unwrap();
+        assert!(answer.starts_with("HTTP/1.1 403"), "{answer:?}");
+        let ended = result.recv_timeout(Duration::from_secs(5));
+        assert!(matches!(ended, Ok(Ok(()))), "{ended:?}");
     }
 }

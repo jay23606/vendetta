@@ -14,6 +14,7 @@
 import base64
 import contextlib
 import hashlib
+import http.client
 import http.server
 import json
 import os
@@ -814,17 +815,36 @@ agy = "/bin/false"
             # Request enters backlog during grace and completes as soon as old proxy resumes accepting.
             assert count_tokens(sock_path) == 200
             assert sock_path.stat().st_ino == orig_ino
-            # Now release delayed successor and verify late handover still completes cleanly.
+            # Now release delayed successor and verify late handover still completes cleanly,
+            # with requests arriving throughout: until it hands over, the old proxy accepts,
+            # and each one it took gets its answer while it drains, never a closed connection.
+            answers, loading = [], threading.Event()
+
+            def load():
+                while not loading.is_set():
+                    try:
+                        answers.append(count_tokens(sock_path))
+                    except (OSError, http.client.HTTPException, AssertionError) as error:
+                        answers.append(repr(error))
+            clients = [threading.Thread(target=load) for _ in range(4)]
+            for client in clients:
+                client.start()
             delay_flag.unlink()
             held_conn.sendall(b'x')
             held_conn.close()
-            new_pid = waiting.wait(
-                lambda: [p for p in proxy_pids_of(worker_proc.pid) if p != old_pid],
-                'delayed successor never took over',
-                15,
-            )[0]
-            # Until it hands over, the old proxy accepts, and serves what it took while it drains.
-            waiting.wait(lambda: not Path(f'/proc/{old_pid}').exists(), 'the old proxy never handed over', 15)
+            try:
+                new_pid = waiting.wait(
+                    lambda: [p for p in proxy_pids_of(worker_proc.pid) if p != old_pid],
+                    'delayed successor never took over',
+                    15,
+                )[0]
+                waiting.wait(lambda: not Path(f'/proc/{old_pid}').exists(), 'the old proxy never handed over', 15)
+            finally:
+                loading.set()
+                for client in clients:
+                    client.join()
+            failed = [answer for answer in answers if answer != 200]
+            assert answers and not failed, (len(answers), failed[:5])
             assert sock_path.stat().st_ino == orig_ino, 'socket inode changed across late handover'
             assert count_tokens(sock_path) == 200
             print('PASS grace expiry: old proxy keeps serving until late successor takes over same socket')
