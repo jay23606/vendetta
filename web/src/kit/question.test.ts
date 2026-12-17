@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as chat from "./chatState";
 import { type Message, fromWire } from "./models";
-import { isResolvedMenu, questionCard, showsButtons } from "./question";
+import { askedOf, isResolvedMenu, questionCard, showsButtons } from "./question";
 import type * as Wire from "./wire";
 import { engineState } from "../test/messages";
 
@@ -77,6 +77,10 @@ describe("resolved question menus", () => {
     expect(isResolvedMenu(target())).toBe(true);
     expect(questionCard(target())).toBeUndefined();
     expect(isResolvedMenu(final("30"))).toBe(false);
+    // A lone menu's card takes its title from the kit: the first line with text.
+    expect(askedOf(live).titles).toEqual(["Target"]);
+    expect(askedOf(fromWire(pageWire("20", { prompt: "\n  \n  Scope  \nWhich parts?" }))!).titles).toEqual(["Scope"]);
+    expect(askedOf(fromWire(pageWire("21", { prompt: " " }))!).titles).toEqual([]);
 
     let state = chat.apply(chat.emptyState(), { type: "snapshot", epoch: "e", seq: 1, device: "d", features: {}, groups: [], topics: [{ id: "t1", title: "a", state: "question", master: false, manager: false, read: "0", created_ms: 0 }], messages: [], root_read: "0", queues: [] })[0];
     state = chat.apply(state, { type: "message", seq: 2, message: wire({ id: "10", topic: "t1", from: "agent", format: "question", text: "Q", question: { review: false, prompt: "Q", multi: false, freeform: false, options: [], actions: [cancel], extras: [], submits_on_pick: false }, buttons: [[cancel]] }) })[0];
