@@ -16,7 +16,7 @@ pub const MAX_MESSAGES: usize = 1500;
 /// it dropped, or the app ended, before Vendetta said whether it took it.
 pub const UNCONFIRMED: &str = "Not confirmed";
 /// The saved state's format; a state saved in another one starts over from the server.
-pub const FORMAT: u32 = 3;
+pub const FORMAT: u32 = 4;
 /// The most content keys a `hello` lists as `known`.
 pub const KNOWN_KEYS: usize = 8000;
 

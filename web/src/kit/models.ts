@@ -101,19 +101,19 @@ export interface Topic {
   staleMs?: number;
   /** While limited: when its provider's usage limit resets, where that is known. */
   limitResetsMs?: number;
-  /** While running only for background work its ended turn left: how many jobs (servers aside).. */
+  /** While running only for background work its ended turn left: how many jobs (servers aside). */
   backgroundJobs?: number;
-  /** While running only for background work: when its turn ended, by the worker.. */
+  /** While running only for background work: when its turn ended, by the worker. */
   backgroundSinceMs?: number;
-  /** While running a turn: when it began, by the worker, for its elapsed time.. */
+  /** While running a turn: when it began, by the worker, for its elapsed time. */
   turnStartedMs?: number;
-  /** When the owner's Stop reached its agent, while that process runs on: Stopping, then Force stop.. */
+  /** When the owner's Stop reached its agent, while that process runs on: Stopping, then Force stop. */
   stoppingMs?: number;
-  /** Its agent runs an older build of its harness than a launch starts now, with each version where known: Restart moves it.. */
+  /** Its agent runs an older build of its harness than a launch starts now, with each version where known: Restart moves it. */
   staleBuild?: Wire.StaleBuild;
-  /** Its history could not be read (`failed`: "Couldn't load this chat's history" with Retry), or is read again (`retrying`).. */
+  /** Its history could not be read (`failed`: "Couldn't load this chat's history" with Retry), or is read again (`retrying`). */
   history?: Wire.TopicHistory;
-  /** Its exited conversation can't continue: why, shown with Delete in place of the composer.. */
+  /** Its exited conversation can't continue: why, shown with Delete in place of the composer. */
   ended?: string;
   /** Its conversation's hash, as `vendetta://conversation/HASH` names it, while it has one. */
   conversation?: string;
