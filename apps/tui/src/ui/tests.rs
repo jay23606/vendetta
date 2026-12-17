@@ -5380,8 +5380,8 @@ fn chat_panel_fixture(show: crate::config::PreviewShow) -> App {
         })
         .unwrap();
     let key = app.selected_conversation().unwrap();
-    let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/app/sync.json");
+    let path = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("../../fixtures/app/sync.json");
     let raw: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let mut sync = raw["frames"][0].clone();

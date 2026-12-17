@@ -520,10 +520,7 @@ mod tests {
 
     #[test]
     fn settings_schema_is_current() {
-        vendetta_protocol::plugin_settings::check_settings_schema::<Settings>(
-            "scopes",
-            env!("CARGO_MANIFEST_DIR"),
-        );
+        vendetta_protocol::plugin_settings::check_settings_schema::<Settings>("scopes");
     }
 
     #[test]

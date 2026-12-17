@@ -1077,6 +1077,189 @@ final class ChatScrollTests: XCTestCase {
         chat.scroll.scrollViewDidScrollToTop(chat.view)
         XCTAssertFalse(chat.scroll.following)
     }
+
+    /// `ChatBubble.Row` accepts common text rows (including Markdown tools, tables, cards, and
+    /// inactive progress), rejects media and active turns, renders in light and dark, and
+    /// re-measures in `ChatScroll` when `hidesToolCalls` toggles without a revision bump.
+    func testNativeBubbleRowsEligibilityHidingToolsAndColorScheme() {
+        let image = Message(id: "img", topic: "t", from: .agent, ts: 1, kind: .image, text: "")
+        XCTAssertNil(ChatBubble.Row(
+            message: image, quote: nil, day: nil, first: true, last: true, collapsed: false, active: false,
+            hidesToolCalls: false, sender: nil))
+
+        let progress = Message(id: "prog", topic: "t", from: .agent, ts: 2, kind: .text, text: "Working", format: .progress)
+        XCTAssertNil(ChatBubble.Row(
+            message: progress, quote: nil, day: nil, first: true, last: true, collapsed: false, active: true,
+            hidesToolCalls: false, sender: nil))
+        XCTAssertNotNil(ChatBubble.Row(
+            message: progress, quote: nil, day: nil, first: true, last: true, collapsed: false, active: false,
+            hidesToolCalls: false, sender: nil))
+
+        let toolText = "Checking\n\n⏺ Read(ios/App/Sources/Views/ChatBubble.swift)\n⏺ Bash(cargo test -p vendetta-kit)\n\n```swift\nlet ok = true\n```"
+        let msg = Message(id: "m-tools", topic: "t", from: .agent, ts: 3, kind: .text, text: toolText, format: .markdown)
+        let light = ChatBubble.Row(
+            message: msg, quote: nil, day: nil, first: true, last: true, collapsed: false, active: false,
+            hidesToolCalls: false, dark: false, sender: nil)
+        let dark = ChatBubble.Row(
+            message: msg, quote: nil, day: nil, first: true, last: true, collapsed: false, active: false,
+            hidesToolCalls: false, dark: true, sender: nil)
+        XCTAssertNotNil(light)
+        XCTAssertNotNil(dark)
+        if let light, let dark {
+            XCTAssertEqual(ChatBubble.content(light).parts.count, ChatBubble.content(dark).parts.count)
+            XCTAssertGreaterThan(ChatBubble.height(light, width: 390), 20)
+        }
+
+        let scroll = ChatScroll(cache: RowHeightCache())
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let view = scroll.make()
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        view.frame = window.bounds
+        host.view.addSubview(view)
+        let insets = EdgeInsets(top: 100, leading: 0, bottom: 90, trailing: 0)
+        scroll.holdsRows = true
+        scroll.follow()
+
+        var look = ChatView.RowLook(row: .message(msg))
+        look.first = true
+        look.last = true
+        let items = [ChatItem(id: msg.id, revision: ChatView.revision(.message(msg), look), look: .row(look))]
+        var env = EnvironmentValues()
+        env.hidesToolCalls = false
+        let actions = ChatBubble.Actions(
+            reply: { _ in }, read: { _ in }, toggle: { _ in }, think: { _ in },
+            listen: { _ in }, open: { _, _ in false }, chat: { _ in }, replyItem: { _ in })
+        func native(_ item: ChatItem) -> ChatBubble.Row? {
+            guard case .row(let l) = item.look, case .message(let m) = l.row else { return nil }
+            return ChatBubble.Row(
+                message: m, quote: nil, day: l.day, first: l.first, last: l.last, collapsed: false,
+                active: false, hidesToolCalls: env.hidesToolCalls, dark: env.colorScheme == .dark, sender: nil)
+        }
+
+        scroll.update(items: items, insets: insets, environment: env, render: { _ in AnyView(EmptyView()) }, native: native, actions: actions)
+        for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        let shownToolsHeight = scroll.layout.frame(of: msg.id)?.height ?? 0
+        XCTAssertTrue(view.visibleCells.contains { $0 is ChatBubbleCell })
+        XCTAssertEqual(scroll.staleShown, 0)
+
+        env.hidesToolCalls = true
+        scroll.update(items: items, insets: insets, environment: env, render: { _ in AnyView(EmptyView()) }, native: native, actions: actions)
+        for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        let hiddenToolsHeight = scroll.layout.frame(of: msg.id)?.height ?? 0
+        XCTAssertLessThan(hiddenToolsHeight, shownToolsHeight - 10)
+        XCTAssertEqual(scroll.staleShown, 0)
+    }
+
+    /// Mixed common rows (Markdown, tables, Show more, OriginCard, ProgressCard, ProgressUpdate,
+    /// reply quotes) drawn by `ChatBubbleCell` keep zero stale or uncovered frames when scrolled up
+    /// and resized by collapsing/expanding.
+    func testNativeBubbleMixedRowsScrollUpAndToggleWithoutStaleFrames() {
+        let scroll = ChatScroll(cache: RowHeightCache())
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let view = scroll.make()
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        view.frame = window.bounds
+        host.view.addSubview(view)
+        let insets = EdgeInsets(top: 100, leading: 0, bottom: 90, trailing: 0)
+        scroll.holdsRows = true
+        scroll.follow()
+
+        let longMarkdown = MockPerf.expandableReply(1)
+        let tableMarkdown = MockPerf.tableReply(1)
+        let originText = MockPerf.teamUpdate(1) + "\nExtra details so full height exceeds the clamp cleanly on every screen width."
+        let planItem1 = WireProgressItem(id: "1", text: "Fix overlaps", status: .done, link: nil, change: nil)
+        let planItem2 = WireProgressItem(id: "2", text: "Check ProMotion", status: .active, link: nil, change: nil)
+        let plan = WireProgress(
+            id: "p-native", rev: 1,
+            summary: WireProgressSummary(done: 1, total: 2, active: 1, pending: 0, blocked: 0, abandoned: 0, now: planItem2, next: nil, last_done: planItem1),
+            phases: [WireProgressPhase(name: "Fix", items: [planItem1, planItem2])])
+
+        var messages: [Message] = []
+        for i in 0..<24 {
+            let id = "nb-\(i)"
+            switch i % 6 {
+            case 0:
+                var origin = Message(id: id, topic: "t-lead", from: .owner, ts: Int64(i * 10), kind: .text, text: originText, format: .markdown)
+                origin.origin = WireOrigin(kind: .agent, name: "Manage Team Agents", topic: "t-lead", via: nil)
+                messages.append(origin)
+            case 1:
+                messages.append(Message(id: id, topic: "t-lead", from: .agent, ts: Int64(i * 10), kind: .text, text: tableMarkdown, format: .markdown))
+            case 2:
+                messages.append(Message(id: id, topic: "t-lead", from: .agent, ts: Int64(i * 10), kind: .text, text: longMarkdown, format: .markdown))
+            case 3:
+                var card = Message(id: id, topic: "t-lead", from: .agent, ts: Int64(i * 10), kind: .text, text: "Progress 1/2", format: .progressCard)
+                card.progress = plan
+                messages.append(card)
+            case 4:
+                var upd = Message(id: id, topic: "t-lead", from: .agent, ts: Int64(i * 10), kind: .text, text: "Progress 2/2", format: .progressUpdate)
+                upd.progressUpdate = WireProgressUpdate(plan: "p-native", changes: [WireProgressChange(kind: .done, item: planItem2)], done: 2, total: 2)
+                messages.append(upd)
+            default:
+                let prev = messages.last?.id
+                messages.append(Message(
+                    id: id, topic: "t-lead", from: .owner, ts: Int64(i * 10), kind: .text,
+                    text: "Verified step \(i) with quote and **Markdown**.", format: .markdown, replyTo: prev))
+            }
+        }
+        var collapsed: Set<String> = ["nb-2", "nb-8", "nb-14", "nb-20"]
+        var openOrigin: Set<String> = []
+        let env = EnvironmentValues()
+        let actions = ChatBubble.Actions(
+            reply: { _ in }, read: { _ in }, toggle: { _ in }, think: { _ in },
+            listen: { _ in }, open: { _, _ in false }, chat: { _ in }, replyItem: { _ in })
+
+        func makeItems() -> [ChatItem] {
+            messages.enumerated().map { idx, m in
+                var look = ChatView.RowLook(row: .message(m))
+                look.first = true
+                look.last = true
+                if m.origin != nil && openOrigin.contains(m.id) { look.collapsed.insert(m.id) }
+                if m.origin == nil && collapsed.contains(m.id) { look.collapsed.insert(m.id) }
+                if idx > 0, m.replyTo == messages[idx - 1].id { look.targets[m.id] = messages[idx - 1] }
+                return ChatItem(id: m.id, revision: ChatView.revision(.message(m), look), look: .row(look))
+            }
+        }
+        func native(_ item: ChatItem) -> ChatBubble.Row? {
+            guard case .row(let l) = item.look, case .message(let m) = l.row else { return nil }
+            return ChatBubble.Row(
+                message: m, quote: l.targets[m.id], day: l.day, first: l.first, last: l.last,
+                collapsed: l.collapsed.contains(m.id), active: false, hidesToolCalls: env.hidesToolCalls,
+                dark: env.colorScheme == .dark, sender: m.origin?.topic)
+        }
+
+        scroll.update(items: makeItems(), insets: insets, environment: env, render: { _ in AnyView(EmptyView()) }, native: native, actions: actions)
+        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + ChatScroll.appearRest + 0.03))
+        while scroll.premeasure() {}
+        for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        XCTAssertTrue(scroll.following)
+        XCTAssertEqual(scroll.staleShown, 0)
+        XCTAssertTrue(view.visibleCells.allSatisfy { $0 is ChatBubbleCell })
+
+        for step in 0..<10 {
+            let nextOffset = max(-view.adjustedContentInset.top, view.contentOffset.y - 260)
+            scroll.scrollViewWillBeginDragging(view)
+            view.contentOffset.y = nextOffset
+            scroll.scrollViewDidEndDragging(view, willDecelerate: false)
+            for _ in 0..<3 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+            XCTAssertEqual(scroll.staleShown, 0, "step \(step)")
+        }
+
+        let longBefore = scroll.layout.frame(of: "nb-14")?.height ?? 0
+        let originBefore = scroll.layout.frame(of: "nb-12")?.height ?? 0
+        scroll.scroll(to: "nb-14", center: true, animated: false)
+        for _ in 0..<3 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        collapsed.remove("nb-14")
+        openOrigin.insert("nb-12")
+        scroll.update(items: makeItems(), insets: insets, environment: env, render: { _ in AnyView(EmptyView()) }, native: native, actions: actions)
+        for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        XCTAssertGreaterThan(scroll.layout.frame(of: "nb-14")?.height ?? 0, longBefore + 20)
+        XCTAssertGreaterThan(scroll.layout.frame(of: "nb-12")?.height ?? 0, originBefore + 10)
+        XCTAssertEqual(scroll.staleShown, 0)
+    }
 }
 
 @MainActor @Observable

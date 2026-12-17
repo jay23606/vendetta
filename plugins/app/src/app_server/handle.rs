@@ -463,12 +463,11 @@ pub(super) fn handle(
             }
             "presence" => {
                 let presence: wire::Presence = read_frame(value, "Invalid presence")?;
-                let mut state = shared.hub.lock();
-                if presence.foreground == Some(true) {
-                    state.foreground.insert(connection, presence.topic);
-                } else {
-                    state.foreground.remove(&connection);
-                }
+                shared.hub.lock().set_foreground(
+                    connection,
+                    presence.foreground == Some(true),
+                    presence.topic,
+                );
                 Ok(None)
             }
             "push_token" => {

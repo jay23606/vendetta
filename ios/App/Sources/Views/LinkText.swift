@@ -202,9 +202,13 @@ struct RichText: View {
     }
 
     func uiKit(link: UIColor, underline: Bool) -> NSAttributedString {
+        Self.uiKit(value, font: font, color: secondary ? ink.text.withAlphaComponent(0.6) : ink.text, link: link, underline: underline)
+    }
+
+    /// Message text as UIKit draws it: its runs' emphasis, code, and links in these colors.
+    static func uiKit(_ value: AttributedString, font: TextFont, color: UIColor, link: UIColor, underline: Bool) -> NSAttributedString {
         let result = NSMutableAttributedString()
         let base = font.uiKit
-        let color = secondary ? ink.text.withAlphaComponent(0.6) : ink.text
         for run in value.runs {
             let intent = run.inlinePresentationIntent ?? []
             var traits = base.fontDescriptor.symbolicTraits

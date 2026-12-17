@@ -7,7 +7,8 @@ use vendetta_kit::pages::{self, PageReply, ReplyFacts};
 
 #[test]
 fn page_replies_read_as_on_ios() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/kit/pages.json");
+    let path = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("../../fixtures/kit/pages.json");
     let cases: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     for case in cases.as_array().unwrap() {
         let replies = case["replies"].as_array().unwrap();

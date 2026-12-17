@@ -23,12 +23,14 @@ The app transport (`plugins/app`), app media, the web client (`web/`), and the i
 - `page_state`: at most 16 followed pages per connection; inotify only while some page is followed; frames never go to the connection whose save it was.
 - Reply videos convert off the router thread, one at a time; a reply never waits for its conversion.
 - A linked worker's app passes its read markers to the coordinator's, whose pushes set the badge (`coordinator-apps.md`, "Relay").
+- Foreground presence (`presence {foreground, topic?}`) expires on the server after 90 s unless renewed; active clients renew every 60 s. Web counts as foreground only while visible, focused, and active within 2 min (pointer, key, or scroll), reporting immediately on `visibilitychange`, `focus`, `blur`, and `pagehide`. iOS reports foreground only in `.active` (`.inactive`, `.background`, and locked screen report `false`).
 - Worker fallback: `connect.rs`, `session.ts`, `Session.swift`; worker icons are validated in `vendetta_app_wire::workers`, which the coordinator checks too.
 
 ### Clients
 
 - Voice mode (iOS `VoiceMode.swift`, web `web/src/model/speech.ts`) reads the chat after every frame, never relying on frame order.
 - iOS chats are a `UICollectionView` (`Views/ChatList.swift`) that measures its own rows and redraws a row only when its `ChatView.RowLook` changes; `ChatScrollTests` hold its scrolling.
+- Common chat rows (text, Markdown, owner prompts, working lines, cards, Progress) are drawn by UIKit in `Views/ChatBubble.swift`, laid out once for measuring and drawing; the rest stay SwiftUI (`MessageRow`). A look change to a row both draw goes in both, checked side by side in light and dark.
 - While a chat covers the home list (`AppModel.homeCovered`) the list holds still; home views never read `model.state`.
 - Harness logos are the SVGs in each provider crate's `logo/`, fetched as blobs; missing or loading shows the generic `cpu` icon. They are their owners' trademarks, shown only to name the harness: never redraw them. Sources: Claude claude.ai/favicon.svg (#D97757); Codex OpenAI's mark (path: Simple Icons, CC0); OMP oh-my-pi `assets/icon.svg` (MIT); OpenCode opencode.ai/favicon-v3.svg without its tile (MIT).
 - Web mock: `web/mock/server.ts`, state in `mock/world.ts`, one file per request area. iOS mock knobs are `MUX_*` environment variables.

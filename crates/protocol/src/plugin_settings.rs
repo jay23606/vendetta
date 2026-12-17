@@ -38,9 +38,11 @@ impl Transform for Closed {
     }
 }
 
-/// The repository's `docs/schema/plugins/PLUGIN.schema.json`, from a crate's folder.
-fn file(plugin: &str, manifest_dir: &str) -> PathBuf {
-    let mut dir = Path::new(manifest_dir);
+/// The repository's `docs/schema/plugins/PLUGIN.schema.json`, from the folder of
+/// the crate under test (`CARGO_MANIFEST_DIR`, which cargo sets when it runs tests).
+fn file(plugin: &str) -> PathBuf {
+    let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
+    let mut dir = Path::new(&manifest_dir);
     while !dir.join("docs/schema").is_dir() {
         dir = dir
             .parent()
@@ -51,9 +53,9 @@ fn file(plugin: &str, manifest_dir: &str) -> PathBuf {
 }
 
 /// For a plugin's test: `docs/schema/plugins/PLUGIN.schema.json` is `T`'s schema;
-/// `UPDATE_SCHEMA=1` rewrites it. Call with `env!("CARGO_MANIFEST_DIR")`.
-pub fn check_settings_schema<T: JsonSchema>(plugin: &str, manifest_dir: &str) {
-    let path = file(plugin, manifest_dir);
+/// `UPDATE_SCHEMA=1` rewrites it.
+pub fn check_settings_schema<T: JsonSchema>(plugin: &str) {
+    let path = file(plugin);
     let expected = serde_json::to_string_pretty(&settings_schema::<T>()).unwrap() + "\n";
     if vendetta_instance::var_os("UPDATE_SCHEMA").is_some() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

@@ -136,6 +136,7 @@
 		B3C5EF4B21CAFC0CF3EE52D4 /* CommandScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B548ABD432E283D4739E1B9F /* CommandScreen.swift */; };
 		B80AD2FE733797977BE7B86B /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43A005EAF592F67136EFAF58 /* ChatView.swift */; };
 		A1C4A7E0C0DE4B10A0000001 /* ChatList.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C4A7E0C0DE4B10A0000002 /* ChatList.swift */; };
+		B2D5B8F1D1EF5C21B1000001 /* ChatBubble.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2D5B8F1D1EF5C21B1000002 /* ChatBubble.swift */; };
 		B912C35D0C7B484B15F631E9 /* UITestScenario.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEE2876A71C055C5FB8EC1BD /* UITestScenario.swift */; };
 		B926B797442A4A520B59827A /* tiny.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = A35BE91ADF267F857ABA7B7E /* tiny.mp4 */; };
 		BA7A7D8C9914339BC4B53463 /* MockVoiceCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFC9967ACD11767B1332F59B /* MockVoiceCall.swift */; };
@@ -277,6 +278,7 @@
 		428B753E750425B6200C65C4 /* AppModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModelTests.swift; sourceTree = "<group>"; };
 		43A005EAF592F67136EFAF58 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		A1C4A7E0C0DE4B10A0000002 /* ChatList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatList.swift; sourceTree = "<group>"; };
+		B2D5B8F1D1EF5C21B1000002 /* ChatBubble.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatBubble.swift; sourceTree = "<group>"; };
 		471465E651CAE47A17A94C2A /* TagTargetsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagTargetsTests.swift; sourceTree = "<group>"; };
 		471AED601CD17F0FE34A70E6 /* MarkSessionMediaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkSessionMediaTests.swift; sourceTree = "<group>"; };
 		47EEAD93E61E4BD8D4D1526A /* Pages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages.swift; sourceTree = "<group>"; };
@@ -683,6 +685,7 @@
 				16FBA11F557FCF26A9655A70 /* AppPageView.swift */,
 				3D6B2BF8FA735B402E1DDA0D /* ApprovalCardView.swift */,
 				A1C4A7E0C0DE4B10A0000002 /* ChatList.swift */,
+				B2D5B8F1D1EF5C21B1000002 /* ChatBubble.swift */,
 				43A005EAF592F67136EFAF58 /* ChatView.swift */,
 				B548ABD432E283D4739E1B9F /* CommandScreen.swift */,
 				6AC8A836F8BC8FED6FC2C4C2 /* Composer.swift */,
@@ -951,6 +954,7 @@
 				2492AACD0B787FB2F58FBCCF /* AppPageView.swift in Sources */,
 				6EC6E2901A2E2E3DE74ED560 /* ApprovalCardView.swift in Sources */,
 				A1C4A7E0C0DE4B10A0000001 /* ChatList.swift in Sources */,
+				B2D5B8F1D1EF5C21B1000001 /* ChatBubble.swift in Sources */,
 				B80AD2FE733797977BE7B86B /* ChatView.swift in Sources */,
 				8D93C06520286DFFD835B80B /* CommandControl.swift in Sources */,
 				F3AC2286919812DB21DC02A1 /* CommandMode.swift in Sources */,

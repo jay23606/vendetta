@@ -1607,7 +1607,8 @@ fn secrets() -> Value {
 
 #[test]
 fn client_fixtures_are_current() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/app");
+    let directory =
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../fixtures/app");
     let update = std::env::var_os("UPDATE_WIRE").is_some();
     for (name, fixture) in [
         ("sync", sync()),

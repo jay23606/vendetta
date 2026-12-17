@@ -310,10 +310,8 @@ mod tests {
                 })
             })
             .collect();
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../fixtures/kit/stream.json"
-        );
+        let path = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/kit/stream.json");
         let text = serde_json::to_string(&serde_json::json!({
             "about": "Three busy minutes of one device's app link, written by crates/kit/src/stream.rs (write_fixture): each frame deflated as the stream continues it, and alone.",
             "frames": frames,

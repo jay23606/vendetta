@@ -1517,7 +1517,7 @@ fn a_nav_status_shows_in_its_tab_and_a_plugin_page_route_opens_that_tab() {
     let (mut screen, sender, _log) = screen();
     let path = format!(
         "{}/../../tests/fixtures/resources-nav.json",
-        env!("CARGO_MANIFEST_DIR")
+        std::env::var("CARGO_MANIFEST_DIR").unwrap()
     );
     let mut resources: Value =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();

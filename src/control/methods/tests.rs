@@ -31,6 +31,37 @@ fn a_key_names_one_conversation_and_listings_say_whether_it_is_muted() {
 }
 
 #[test]
+fn unmuting_clears_both_conversation_and_process_keys() {
+    let live = json!([
+        {"process_key": "p1", "conversation_key": "c1"},
+    ]);
+    let mut mutes = vendetta_agents::agents::mutes::Mutes::from(["p1".to_owned(), "c1".to_owned()]);
+    let to_clear = Control::unmute_keys_for("c1", "c1", &live);
+    vendetta_agents::agents::mutes::set(&mut mutes, &to_clear, false).unwrap();
+    assert!(!vendetta_agents::agents::mutes::muted(&mutes, "c1", "p1"));
+}
+
+#[test]
+fn mute_checks_raw_key_alignment_when_two_process_keys_share_one_conversation() {
+    let mut teams = vendetta_agents::agents::teams::Teams::default();
+    teams
+        .assign("lead", &["c1".to_owned(), "p2".to_owned()])
+        .unwrap();
+    let pairs = vec![
+        ("p1".to_owned(), "c1".to_owned()),
+        ("p1-dup".to_owned(), "c1".to_owned()),
+        ("p2".to_owned(), "c2".to_owned()),
+    ];
+    assert!(Control::ensure_manages_all(&teams, "lead", &pairs).is_ok());
+    let outsider = vec![
+        ("p1".to_owned(), "c1".to_owned()),
+        ("p1-dup".to_owned(), "c1".to_owned()),
+        ("p3".to_owned(), "c3".to_owned()),
+    ];
+    assert!(Control::ensure_manages_all(&teams, "lead", &outsider).is_err());
+}
+
+#[test]
 fn a_name_is_one_line_and_only_a_harness_naming_at_launch_takes_it_as_arguments() {
     vendetta_layers_testing::serve();
     use vendetta_layers_testing::BRIDGED;

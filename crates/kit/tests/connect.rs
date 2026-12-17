@@ -6,7 +6,8 @@ use vendetta_kit::connect::{Endpoints, Timers, Worker};
 
 #[test]
 fn endpoints_follow_the_fixture() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/kit/connect.json");
+    let path = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("../../fixtures/kit/connect.json");
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let timers: Timers = serde_json::from_value(fixture["timers"].clone()).unwrap();
     let coordinator = fixture["coordinator"].as_str().unwrap();

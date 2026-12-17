@@ -809,7 +809,8 @@ pub(crate) mod tests {
 
     #[test]
     fn reads_ffmpeg_files() {
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media");
+        let fixtures = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/media");
         let read = |name: &str| {
             let (mut file, metadata) = open(&fixtures.join(name)).unwrap();
             probe(&mut file, metadata.len()).unwrap()
@@ -830,7 +831,8 @@ pub(crate) mod tests {
 
     #[test]
     fn reads_frame_rates_from_ffmpeg_files() {
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media");
+        let fixtures = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/media");
         let rate = |name: &str| {
             let (mut file, metadata) = open(&fixtures.join(name)).unwrap();
             probe(&mut file, metadata.len()).unwrap().frame_rate
@@ -860,7 +862,7 @@ pub(crate) mod tests {
     fn a_video_link_without_a_video_track_is_audio() {
         let read = |name: &str| {
             std::fs::read(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
+                Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
                     .join("../../fixtures/media")
                     .join(name),
             )

@@ -146,7 +146,8 @@ mod tests {
 
     #[test]
     fn the_dictation_schema_describes_these_keys() {
-        let mut dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR").unwrap();
+        let mut dir = std::path::Path::new(&manifest_dir);
         while !dir.join("docs/schema").is_dir() {
             dir = dir.parent().unwrap();
         }
