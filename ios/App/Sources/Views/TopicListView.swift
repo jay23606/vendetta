@@ -1271,45 +1271,6 @@ struct ChatActionRequest: Equatable {
 }
 
 extension ChatAction {
-    var title: String {
-        switch self {
-        case .open: "Open Chat"
-        case .interrupt: "Interrupt"
-        case .voiceNote: "Send Voice Note"
-        case .read: "Mark as Read"
-        case .pin: "Pin"
-        case .unpin: "Unpin"
-        case .mute: "Mute"
-        case .unmute: "Unmute"
-        case .keep: "Keep"
-        case .unkeep: "Don’t Keep"
-        case .ephemeral: "Make Ephemeral"
-        case .notEphemeral: "Not Ephemeral"
-        case .usage: "Usage & Context"
-        case .terminal: "View Terminal"
-        case .voiceMode: "Voice Mode"
-        case .rename: "Rename…"
-        case .picture: "Change Picture…"
-        case .removeFromManager: "Remove from Manager"
-        case .managers: "Managers…"
-        case .teamChoices: "Team Model & Effort…"
-        case .stopManaging: "Stop Managing…"
-        case .retry: "Retry Start"
-        case .start: "Start"
-        case .restart: "Restart"
-        case .pause: "Pause Agent"
-        case .stop: "Stop Agent"
-        case .delete: "Delete Agent…"
-        case .photos: "Photos and Videos"
-        case .refresh: "Refresh"
-        case .search: "Search in Chat"
-        case .inBetween: "Show In-Between Responses"
-        case .agents: "Agents"
-        case .newInTeam: "New Agent in Team…"
-        case .plugins: ""
-        }
-    }
-
     var symbol: String {
         switch self {
         case .open: "bubble.left"

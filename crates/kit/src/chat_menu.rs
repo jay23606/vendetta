@@ -143,7 +143,8 @@ fn base(action: &str) -> &str {
     }
 }
 
-fn title(action: &str) -> &'static str {
+/// What a chat's menus call an action.
+pub fn title(action: &str) -> &'static str {
     match action {
         "open" => "Open Chat",
         "interrupt" => "Interrupt",

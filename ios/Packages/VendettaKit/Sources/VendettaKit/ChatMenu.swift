@@ -81,6 +81,13 @@ public enum ChatMenuKind: Sendable {
 }
 
 extension ChatAction {
+    /// What the kit's menus call it, asked once for every action.
+    public var title: String { Self.titles[self] ?? "" }
+    private static let titles = Dictionary(uniqueKeysWithValues: allCases.map { ($0, chatActionTitle(action: $0.rawValue)) })
+
+    /// How many menus `items` has worked out: rows hold to none as they draw.
+    nonisolated(unsafe) public static var worked = 0
+
     /// A chat's menu in sections, as the kit decides it. `open` puts Open Chat
     /// and a voice note first, where nothing else opens the chat; `interrupt`
     /// lists Interrupt where the agent's terminal shows; `under` is the manager
@@ -93,6 +100,7 @@ extension ChatAction {
         voiceMode: Bool = false, unread: Bool = false, unreachable: Bool = false, pinned: Bool = false, under: String? = nil,
         names: [String: String] = [:], pending: [ChatAction] = [], folds: Bool = false
     ) -> [[ChatMenuItem]] {
+        worked += 1
         let chat = topic.map { topic in KitMenuChat(
             master: topic.master, manager: topic.manager, managers: topic.managers, muted: topic.muted,
             kept: topic.kept, ephemeral: topic.ephemeral, declared: topic.declared != nil,

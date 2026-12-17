@@ -723,6 +723,29 @@ final class AppModelTests: XCTestCase {
 
     /// Prompts the owner did not send arrive with their sender, are never the
     /// owner's to track, and start their own run.
+    /// Rows work out their menus and swipe actions only as they open: drawing
+    /// the list asks the kit for none.
+    func testListedChatsAskForNoMenuUntilOpened() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let topics = model.listing.topics.values.sorted { $0.id < $1.id }
+        XCTAssertGreaterThan(topics.count, 5)
+        let before = ChatAction.worked
+        let list = List(topics, id: \.id) { topic in
+            Text(topic.title).modifier(ChatActions(topic: topic, title: topic.title, stop: { _ in }))
+        }
+        let host = UIHostingController(rootView: list.environment(model).environment(AudioPlayback()))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        for _ in 0..<4 {
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertEqual(ChatAction.worked, before)
+    }
+
     func testPromptsSomeoneElseSentCarryTheirSender() async throws {
         let model = model()
         model.start()

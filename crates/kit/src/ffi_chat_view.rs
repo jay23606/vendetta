@@ -134,6 +134,12 @@ pub fn message_from_json(json: String) -> Option<Vec<u8>> {
     crate::models::Message::from_json(value).map(|m| crate::ffi_chat::pack([&m]))
 }
 
+/// What a chat's menus call an action (`chat_menu::title`).
+#[uniffi::export]
+pub fn chat_action_title(action: String) -> String {
+    crate::chat_menu::title(&action).to_owned()
+}
+
 /// A wire message's one-line preview; none when it doesn't parse.
 #[uniffi::export]
 pub fn message_preview(json: String) -> Option<String> {
