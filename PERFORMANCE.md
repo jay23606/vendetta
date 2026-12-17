@@ -162,8 +162,8 @@ subscribed connections idle:
 Link pipes, each a proxied Claude or git connection, held two threads on each end for their
 whole life and a `pipe connect` thread to join one. One `link pipes` thread per link now waits on
 every pipe's socket in an edge-triggered poller, copies each as it is ready and the window lets
-(a turn yields after two windows), and connects and writes the header under the same deadline
-(`crates/link/src/pipes.rs`). It outlives its last pipe by `PIPES_LINGER` (10 s): a cold thread
+(a turn yields after two windows, both ways together), and connects and writes the header under the same deadline
+(`crates/link/src/pipes.rs`). It outlives its last pipe by `PIPES_LINGER` (10 s), unless its link ends: a cold thread
 per request cost a 4 MiB request about 1 ms. Oneshot arming, copying off the pipe's lock and
 waking the reader at half a window were each measured slower and dropped. Interleaved, main →
 after:

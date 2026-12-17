@@ -195,6 +195,8 @@ struct Polled {
     joining: HashMap<usize, Join>,
     /// The thread runs.
     running: bool,
+    /// The link ended: the thread ends with its last pipe, without lingering.
+    ended: bool,
 }
 
 /// A pipe joining its local socket: connecting, then writing its header.
@@ -599,8 +601,10 @@ impl Pipes {
         self.poll.poller.wake();
     }
 
-    /// Starts the pipes' thread unless it runs; false when it could not.
+    /// Starts the pipes' thread unless it runs, for a pipe being added; false
+    /// when it could not.
     fn run(self: &Arc<Self>, polled: &mut Polled) -> bool {
+        polled.ended = false;
         if polled.running {
             return true;
         }
@@ -681,6 +685,14 @@ impl Pipes {
         for s in open {
             self.shut(s, None, false);
         }
+        self.ended();
+    }
+
+    /// Ends the thread once it has no pipe, rather than after its linger: the
+    /// link is gone, and the next pipe, if any, starts it again.
+    fn ended(&self) {
+        self.poll.state.lock().unwrap().ended = true;
+        self.poll.poller.wake();
     }
 
     /// Suspends every pipe on this link without closing resumable sockets,
@@ -729,6 +741,7 @@ impl Pipes {
                 }
             }
         }
+        self.ended();
         suspended
     }
 
@@ -868,7 +881,7 @@ impl Pipes {
             // pipe is pushed again until one is driven.
             self.poll.dirty.lock().unwrap().clear();
             let since = *idle.get_or_insert_with(Instant::now);
-            if since.elapsed() >= self.linger {
+            if polled.ended || since.elapsed() >= self.linger {
                 polled.running = false;
                 return;
             }
@@ -891,8 +904,8 @@ impl Pipes {
     fn turn(&self, stream: &Arc<Stream>, buffer: &mut [u8], out: &mut Vec<Out>) {
         let s = stream.s;
         let mut first = true;
-        // Bytes moved this turn: past a window each way, the pipe waits its
-        // turn again, so one busy pipe holds up no other.
+        // Bytes moved this turn, both ways together: past two windows, the
+        // pipe waits its turn again, so one busy pipe holds up no other.
         let mut moved = 0;
         loop {
             out.clear();
@@ -1600,11 +1613,24 @@ mod tests {
     /// Threads of this process named `name`.
     #[cfg(target_os = "linux")]
     fn threads(name: &str) -> usize {
-        std::fs::read_dir("/proc/self/task")
+        thread_ids(name).len()
+    }
+
+    /// The ids of this process's threads named `name`, in order.
+    #[cfg(target_os = "linux")]
+    fn thread_ids(name: &str) -> Vec<u64> {
+        let mut ids: Vec<u64> = std::fs::read_dir("/proc/self/task")
             .unwrap()
-            .filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("comm")).ok())
-            .filter(|comm| comm.trim_end() == name)
-            .count()
+            .filter_map(|task| {
+                let path = task.ok()?.path();
+                let comm = std::fs::read_to_string(path.join("comm")).ok()?;
+                (comm.trim_end() == name)
+                    .then(|| path.file_name()?.to_str()?.parse().ok())
+                    .flatten()
+            })
+            .collect();
+        ids.sort_unstable();
+        ids
     }
 
     /// A pipe opened near whose far end is not joined yet: its number and the client's end.
@@ -1704,32 +1730,41 @@ mod tests {
         ended();
     }
 
+    /// Between requests the threads wait for the next pipe, so the next starts
+    /// none; when the link ends they end at once, idle or not. The linger is
+    /// longer than any test's wait, so only the link's end can end them.
     #[cfg(target_os = "linux")]
     #[test]
-    fn the_threads_outlive_the_last_pipe_for_the_next_then_end() {
+    fn the_threads_outlive_the_last_pipe_for_the_next_and_end_with_the_link() {
         let dir = tempfile::tempdir().unwrap();
         let server = echo(dir.path());
-        let linger = Duration::from_secs(2);
-        let ends = pair_lingering(linger);
-        let ping = || {
-            let client = connect(&ends, &server);
-            (&client).write_all(b"ping").unwrap();
-            client.shutdown(std::net::Shutdown::Write).unwrap();
-            let mut answer = Vec::new();
-            (&client).read_to_end(&mut answer).unwrap();
-            assert_eq!(answer, b"ping");
-            wait_until("pipes removed", || {
-                ends.near.is_empty() && ends.far.is_empty()
-            });
-        };
-        ping();
-        let ended = Instant::now();
-        // The next request finds both threads waiting, and starts no others.
-        assert_eq!(threads("link pipes"), 2);
-        ping();
-        assert_eq!(threads("link pipes"), 2);
-        wait_until("the threads ended", || threads("link pipes") == 0);
-        assert!(ended.elapsed() >= linger);
+        for suspend in [false, true] {
+            let ends = pair_lingering(Duration::from_secs(3600));
+            let ping = || {
+                let client = connect(&ends, &server);
+                (&client).write_all(b"ping").unwrap();
+                client.shutdown(std::net::Shutdown::Write).unwrap();
+                let mut answer = Vec::new();
+                (&client).read_to_end(&mut answer).unwrap();
+                assert_eq!(answer, b"ping");
+                wait_until("pipes removed", || {
+                    ends.near.is_empty() && ends.far.is_empty()
+                });
+            };
+            ping();
+            let waiting = thread_ids("link pipes");
+            assert_eq!(waiting.len(), 2);
+            ping();
+            assert_eq!(thread_ids("link pipes"), waiting);
+            if suspend {
+                assert!(ends.near.suspend_all().is_empty());
+                assert!(ends.far.suspend_all().is_empty());
+            } else {
+                ends.near.shut_all();
+                ends.far.shut_all();
+            }
+            wait_until("the threads ended", || threads("link pipes") == 0);
+        }
     }
 
     #[test]
