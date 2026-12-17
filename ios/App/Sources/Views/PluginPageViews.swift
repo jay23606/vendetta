@@ -160,6 +160,8 @@ struct PluginPageScreen: View {
                 }
             }
             .modifier(StopConfirmation(topic: $stopping))
+            // A card's chat menu opens its sheets and asks here, as a chat row's does.
+            .modifier(ChatModalHost())
             .confirmationDialog(
                 "Resume \(resuming?.title ?? "")?", isPresented: Binding(get: { resuming != nil }, set: { if !$0 { resuming = nil } }),
                 titleVisibility: .visible

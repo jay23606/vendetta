@@ -1638,7 +1638,7 @@ private struct ChatSwipes: View {
 
 /// A chat's menu in sections with a rule between each, the plugins' items
 /// before the last, as the chat's model holds it.
-private struct ChatMenuSections: View {
+struct ChatMenuSections: View {
     @Environment(AppModel.self) private var model
     var topic: Topic
     var sections: [[ChatMenuItem]]
