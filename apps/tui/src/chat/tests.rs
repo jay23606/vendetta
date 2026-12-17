@@ -2339,3 +2339,61 @@ fn a_member_lists_once_under_its_manager_and_chats_with_no_project_are_other() {
     let found = drawn(&mut view, 100, 24);
     assert!(found.iter().any(|r| r.contains("○ Loose")), "{found:#?}");
 }
+
+/// Opens the open chat's Alt+. menu at `label` and picks it.
+fn pick(view: &mut ChatView, label: &str) {
+    view.key(KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT));
+    let menu = view.chat_menu.as_mut().unwrap();
+    menu.at = menu
+        .entries
+        .iter()
+        .position(|e| e.label == label)
+        .unwrap_or_else(|| panic!("{label}: {:?}", menu.entries));
+    press(view, KeyCode::Enter);
+}
+
+/// Answers the last `agents` request sent.
+fn answer(view: &mut ChatView, reply: Value) -> Value {
+    let sent = view
+        .model
+        .outbox
+        .iter()
+        .rev()
+        .find(|f| f["type"] == "agents")
+        .unwrap()
+        .clone();
+    let mut frame = json!({"type": "agents_result", "request": sent["request"]});
+    for (key, value) in reply.as_object().unwrap() {
+        frame[key] = value.clone();
+    }
+    view.model.apply(Incoming::Frame(frame));
+    sent
+}
+
+fn shows(view: &mut ChatView, text: &str) -> bool {
+    drawn(view, 100, 24).iter().any(|row| row.contains(text))
+}
+
+#[test]
+fn agent_actions_toast_in_the_kits_words() {
+    let mut view = view(&[teams()]);
+    open_row(&mut view, "t3");
+    pick(&mut view, "Make Ephemeral");
+    answer(&mut view, json!({"ok": true, "value": {}}));
+    assert!(shows(&mut view, "Loose deletes after 30 min idle"));
+    // A restart's refusal loses its code.
+    pick(&mut view, "Restart");
+    press(&mut view, KeyCode::Char('y'));
+    answer(
+        &mut view,
+        json!({"ok": false, "message": "worker_unreachable: Its worker is away"}),
+    );
+    assert!(shows(&mut view, "Its worker is away"));
+    assert!(!shows(&mut view, "worker_unreachable"));
+    // A member leaves its one manager's team, named.
+    open_row(&mut view, "t2");
+    pick(&mut view, "Remove from Lead’s Team");
+    let sent = answer(&mut view, json!({"ok": true, "value": {}}));
+    assert_eq!(sent["args"], json!({"topics": ["t2"], "manager": "t1"}));
+    assert!(shows(&mut view, "Removed from Lead's team"));
+}

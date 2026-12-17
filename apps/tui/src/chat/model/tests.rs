@@ -246,7 +246,7 @@ fn stop_and_interrupt_go_again_once_and_other_requests_settle_uncertain() {
     let out = sent(&mut model);
     assert_eq!(out[0]["action"], "interrupt");
     assert_eq!(out[1]["args"], json!({"topic": "t1", "name": "New name"}));
-    assert!(model.busy.contains("t1"));
+    assert!(model.busy("t1").interrupting && model.busy("t1").renaming);
     model.apply(Incoming::Link(Link::Waiting(1.0)));
     // The rename's outcome is unknown: said, never sent again.
     assert!(model.toast.as_ref().is_some_and(|(_, warn)| *warn));
@@ -257,7 +257,7 @@ fn stop_and_interrupt_go_again_once_and_other_requests_settle_uncertain() {
     model.apply(Incoming::Frame(
         json!({"type": "agents_result", "request": out[0]["request"], "ok": true, "value": {}}),
     ));
-    assert!(!model.busy.contains("t1"));
+    assert_eq!(model.busy("t1"), Default::default());
 }
 
 #[test]
@@ -294,7 +294,7 @@ fn passed_frames_settle_requests_and_say_what_failed() {
     model.apply(Incoming::Frame(json!({"type": "error", "code": "request",
         "request": "agents", "id": out[0]["request"], "message": "Unknown action"})));
     assert_eq!(model.toast, Some(("Unknown action".into(), true)));
-    assert!(!model.busy.contains("t1"));
+    assert_eq!(model.busy("t1"), Default::default());
     // An outcome not known says so.
     model.rename("t1", "B");
     let out = sent(&mut model);

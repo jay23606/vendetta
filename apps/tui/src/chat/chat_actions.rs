@@ -3,8 +3,12 @@
 //! `chat_menu` items. Voice and voice mode, which need a microphone, are
 //! left out. Picked by digit, or ↑↓ and Enter.
 use serde_json::Value;
+use vendetta_kit::agent_toasts::ToastSubject;
 use vendetta_kit::chat_menu;
 use vendetta_kit::models::Topic;
+
+/// How long an ephemeral chat may stay idle, as the worker's default.
+const EPHEMERAL_AFTER_MS: i64 = 30 * 60_000;
 
 /// What an entry does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -234,8 +238,13 @@ impl ChatView {
         } else {
             chat.title.clone()
         };
-        let mut agent = |action: &str, args: serde_json::Value, done: String| {
-            self.model.agent_action(topic, action, args, &done);
+        let subject = |on: bool| ToastSubject {
+            name: name.clone(),
+            on,
+            ..ToastSubject::default()
+        };
+        let mut agent = |action: &str, args: serde_json::Value, subject: ToastSubject| {
+            self.model.agent_action(topic, action, args, subject);
         };
         match act {
             Act::Interrupt => {
@@ -246,29 +255,27 @@ impl ChatView {
             Act::Mute(muted) => agent(
                 "mute",
                 json!({"topic": topic, "muted": muted}),
-                format!("{} {name}", if muted { "Muted" } else { "Unmuted" }),
+                subject(muted),
             ),
             Act::Keep(kept) => agent(
                 "keep",
                 json!({"topic": topic, "kept": kept}),
-                if kept {
-                    format!("Keeping {name}")
-                } else {
-                    format!("No longer keeping {name}")
+                ToastSubject {
+                    detail: "the chat".into(),
+                    ..subject(kept)
                 },
             ),
             Act::Pin(pinned) => agent(
                 "pin",
                 json!({"topic": topic, "pinned": pinned}),
-                format!("{} {name}", if pinned { "Pinned" } else { "Unpinned" }),
+                subject(pinned),
             ),
             Act::Ephemeral(ephemeral) => agent(
                 "ephemeral",
                 json!({"topic": topic, "ephemeral": ephemeral}),
-                if ephemeral {
-                    format!("{name} goes once idle")
-                } else {
-                    format!("{name} stays")
+                ToastSubject {
+                    detail: vendetta_kit::agent_toasts::idle_words(EPHEMERAL_AFTER_MS),
+                    ..subject(ephemeral)
                 },
             ),
             // Asked first, as Ctrl+r in the switcher; refused as busy, asked again.
@@ -279,7 +286,7 @@ impl ChatView {
                     body: "Its process stops and its conversation resumes on the installed build of its harness, with its chats and team.".into(),
                     action: "restart",
                     args: json!({"topic": topic}),
-                    done: "Restarted".into(),
+                    subject: subject(false),
                 });
             }
             Act::Start => {
@@ -287,15 +294,26 @@ impl ChatView {
                     agent(
                         "start_declared",
                         json!({"folder": declared.folder, "id": declared.id}),
-                        format!("Starting {name}"),
+                        subject(false),
                     );
                 }
             }
-            Act::Release => agent(
-                "release",
-                json!({"topics": [topic]}),
-                format!("{name} left the team"),
-            ),
+            // Leaves the one team it is drawn under, else every team.
+            Act::Release => {
+                let leaving =
+                    chat_menu::leaving(&chat_menu::Chat::of(&chat), None).map(str::to_owned);
+                let manager = leaving.as_deref().and_then(|m| self.model.topic(m));
+                let subject = ToastSubject {
+                    name: manager.map(|m| m.title.clone()).unwrap_or_default(),
+                    on: manager.is_some(),
+                    ..ToastSubject::default()
+                };
+                let mut args = json!({"topics": [topic]});
+                if let Some(manager) = &leaving {
+                    args["manager"] = json!(manager);
+                }
+                self.model.agent_action(topic, "release", args, subject);
+            }
             Act::StopManaging => {
                 let size = self
                     .model
@@ -316,7 +334,7 @@ impl ChatView {
                     body: format!("{team} {name} is told."),
                     action: "release",
                     args: json!({"topics": [topic]}),
-                    done: format!("{name} stopped managing"),
+                    subject: ToastSubject::default(),
                 });
             }
             Act::Read => self.mark_read(),
@@ -483,12 +501,12 @@ impl Managers {
             .collect()
     }
 
-    /// A key: Some(topic, managers, toast) once saved.
+    /// A key: Some(topic, managers, what the toast names) once saved.
     pub(crate) fn key(
         &mut self,
         key: KeyEvent,
         model: &super::model::Model,
-    ) -> Option<(String, Vec<String>, String)> {
+    ) -> Option<(String, Vec<String>, ToastSubject)> {
         let rows = self.rows(model);
         match key.code {
             KeyCode::Down | KeyCode::Tab => self.at = crate::select::down(self.at, rows.len()),
@@ -503,14 +521,17 @@ impl Managers {
                 }
             }
             KeyCode::Enter => {
-                let name =
-                    |id: &String| model.topic(id).map(|t| t.title.clone()).unwrap_or_default();
-                let done = match self.picked.as_slice() {
-                    [] => "No managers".to_owned(),
-                    [one] => format!("Managed by {}", name(one)),
-                    many => format!("{} managers", many.len()),
+                let subject = ToastSubject {
+                    name: self
+                        .picked
+                        .first()
+                        .and_then(|id| model.topic(id))
+                        .map(|t| t.title.clone())
+                        .unwrap_or_default(),
+                    count: self.picked.len() as u32,
+                    ..ToastSubject::default()
                 };
-                return Some((self.topic.clone(), self.picked.clone(), done));
+                return Some((self.topic.clone(), self.picked.clone(), subject));
             }
             KeyCode::Backspace => {
                 self.query.pop();
