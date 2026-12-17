@@ -1193,6 +1193,8 @@ pub struct KitQuestionThread {
     /// owner's typed replies to it (`asked`).
     pub asked: Vec<KitAsked>,
     pub titles: Vec<String>,
+    /// Its last menu's note, as its look says it (`row_look::asked_note`).
+    pub note: Option<String>,
 }
 
 /// A question as last shown: its menu's place in its thread's `menus`, and
@@ -1266,6 +1268,7 @@ fn kit_rows(list: &[Message], day_starts: &[i64], drawn: rows::ChatRows) -> KitC
                         .collect()
                 },
                 titles: t.titles(),
+                note: t.menus().last().and_then(crate::row_look::asked_note),
             })
             .collect(),
         interrupted: drawn.interrupted,

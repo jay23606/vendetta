@@ -215,6 +215,15 @@ fn buttons(message: &Message) -> Option<String> {
         .then(|| action.to_owned())
 }
 
+/// A question's note: how it can still be answered or why not, once it
+/// takes no answer from here (`MessageLook::asked_note`).
+pub fn asked_note(message: &Message) -> Option<String> {
+    message
+        .question
+        .as_ref()
+        .and_then(|q| crate::approval::answerable_note(q.answerable.as_ref()))
+}
+
 /// One message's row, `target` the message it replies to.
 pub fn look(message: &Message, target: Option<&Message>, first: bool, last: bool) -> MessageLook {
     let owner = message.from == Sender::Owner;
@@ -227,10 +236,7 @@ pub fn look(message: &Message, target: Option<&Message>, first: bool, last: bool
         approval: message.approval.as_ref().map(crate::approval::card),
         latest: None,
         asked: resolved.map(crate::asked::title),
-        asked_note: message
-            .question
-            .as_ref()
-            .and_then(|q| crate::approval::answerable_note(q.answerable.as_ref())),
+        asked_note: asked_note(message),
         buttons: buttons(message),
         sizes: message
             .blobs
