@@ -180,6 +180,8 @@ pub struct SpanShapes {
     pub elapsed: Vec<SpanShape>,
     /// The time since background work's turn ended, after `background_head`.
     pub background: Vec<SpanShape>,
+    /// Background work's heads by its count of jobs (`background_heads`).
+    pub background_heads: Vec<String>,
 }
 
 #[cfg_attr(feature = "ffi", uniffi::export(name = "words_span_shapes"))]
@@ -190,6 +192,7 @@ pub fn span_shapes() -> SpanShapes {
         stale_for: stale_shapes(),
         elapsed: elapsed_shapes(),
         background: background_shapes(),
+        background_heads: background_heads(),
     }
 }
 
@@ -274,13 +277,17 @@ pub fn background(jobs: u32, since_ms: Option<i64>, now_ms: i64) -> String {
 }
 
 /// Background work's line before its time: "Background · 2 jobs".
-#[cfg_attr(feature = "ffi", uniffi::export(name = "words_background_head"))]
 pub fn background_head(jobs: u32) -> String {
-    match jobs {
-        0 => "Background".to_owned(),
-        1 => "Background · 1 job".to_owned(),
-        n => format!("Background · {n} jobs"),
-    }
+    let heads = background_heads();
+    heads[(jobs as usize).min(heads.len() - 1)].replace("{n}", &jobs.to_string())
+}
+
+/// Background work's heads by its count of jobs: none, one, and more, `{n}`
+/// standing for the count.
+pub fn background_heads() -> Vec<String> {
+    ["Background", "Background · 1 job", "Background · {n} jobs"]
+        .map(str::to_owned)
+        .to_vec()
 }
 
 /// The time since background work's turn ended: `ago`'s stretches, "just now" under a minute.
