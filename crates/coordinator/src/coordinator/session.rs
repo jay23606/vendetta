@@ -1,8 +1,8 @@
 //! A linked worker's session once welcome: its link parked between passes
 //! ([`vendetta_base::park`]), woken by its socket, a line queued for it, or
 //! its next tick, and run a pass at a time on the link pool
-//! ([`vendetta_base::link::Driver`]); its channels answered on the call pool
-//! ([`vendetta_base::link::Calls`]).
+//! ([`vendetta_base::link::Driver`]); its channels read on the link pool and
+//! their calls answered on the call pool ([`vendetta_base::link::Calls`]).
 
 use super::{
     Line, Own,
@@ -22,7 +22,6 @@ use tungstenite::WebSocket;
 use vendetta_base::{
     link::{Driver, Handler, Lines, Link, Pass},
     park::{self, Connection},
-    poller::{Event as Interest, PollMode, Poller},
 };
 use vendetta_protocol::Event;
 
@@ -39,15 +38,10 @@ fn next_tick() -> Instant {
     epoch + TICK * u32::try_from(ticks).unwrap_or(u32::MAX)
 }
 
-/// The inner poller's keys.
-const SOCKET: usize = 0;
-const WAKE: usize = 1;
-
 /// A linked worker's session, parked between passes.
 pub(super) struct Session {
+    /// Watched by the park, with the link's wake ([`Connection::wake`]).
     socket: WebSocket<TcpStream>,
-    /// The socket and the link's wake, as one descriptor the park watches.
-    inner: Poller,
     driver: Driver,
     link: Arc<Link>,
     lines: Lines,
@@ -197,13 +191,7 @@ impl Session {
             name: name.to_owned(),
             session,
         };
-        let inner = match Poller::new() {
-            Ok(inner) => inner,
-            // The link's own reader of channels could not start either.
-            Err(error) => panic!("A link's poller: {error}"),
-        };
         let mut session = Self {
-            inner,
             socket,
             driver: Driver::new(),
             link,
@@ -221,22 +209,9 @@ impl Session {
         // Never blocking: a pass reads until the socket has no more and
         // waits on nothing, as a write the worker does not read yet waits in
         // the socket's buffer for room ([`Pass::Wait`]'s `write`).
-        let watched = prepare(session.socket.get_ref())
-            .and_then(|()| Ok(session.socket.get_ref().set_nonblocking(true)?))
-            .and_then(|()| {
-                session.inner.add(
-                    session.socket.get_ref(),
-                    Interest::readable(SOCKET),
-                    PollMode::Level,
-                )?;
-                session.inner.add(
-                    &session.link.wake_fd(),
-                    Interest::readable(WAKE),
-                    PollMode::Level,
-                )?;
-                Ok(())
-            });
-        if let Err(error) = watched {
+        let ready = prepare(session.socket.get_ref())
+            .and_then(|()| Ok(session.socket.get_ref().set_nonblocking(true)?));
+        if let Err(error) = ready {
             session.result = Err(error);
             session.end();
             return None;
@@ -245,33 +220,17 @@ impl Session {
     }
 }
 
-impl Session {
-    /// Watches the socket for room to write while `write`; false when it
-    /// could not.
-    fn watch_write(&mut self, write: bool) -> bool {
-        if write == self.writing {
-            return true;
-        }
-        let interest = if write {
-            Interest::all(SOCKET)
-        } else {
-            Interest::readable(SOCKET)
-        };
-        if let Err(error) = self
-            .inner
-            .modify(self.socket.get_ref(), interest, PollMode::Level)
-        {
-            self.result = Err(error.into());
-            return false;
-        }
-        self.writing = write;
-        true
-    }
-}
-
 impl Connection for Session {
     fn fd(&self) -> std::os::fd::BorrowedFd<'_> {
-        self.inner.as_fd()
+        self.socket.get_ref().as_fd()
+    }
+
+    fn wake(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
+        Some(self.link.wake_fd())
+    }
+
+    fn writing(&self) -> bool {
+        self.writing
     }
 
     fn serve(&mut self) -> bool {
@@ -302,7 +261,8 @@ impl Connection for Session {
                 Ok(Pass::Wait { write }) => {
                     self.busy = false;
                     self.next = next_tick();
-                    return self.watch_write(write);
+                    self.writing = write;
+                    return true;
                 }
                 Ok(Pass::Ended) => return false,
                 Err(error) => {
@@ -329,7 +289,10 @@ impl Connection for Session {
             return None;
         }
         match self.driver.send(&mut self.socket, &self.link, &self.lines) {
-            Ok(Some(write)) => Some(self.watch_write(write)),
+            Ok(Some(write)) => {
+                self.writing = write;
+                Some(true)
+            }
             Ok(None) => None,
             Err(error) => {
                 self.result = Err(error);
@@ -345,17 +308,14 @@ impl Connection for Session {
     fn end(self) {
         let Self {
             mut socket,
-            inner,
             link,
             at,
             result,
             open,
             ..
         } = self;
-        inner.delete(socket.get_ref());
         // Its last words wait, briefly, as the link's writes did ([`prepare`]).
         let _ = socket.get_ref().set_nonblocking(false);
-        inner.delete(&link.wake_fd());
         let suspended = link.suspend();
         let At {
             coordinator,

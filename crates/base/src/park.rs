@@ -17,6 +17,16 @@ use vendetta_protocol::poller::{Event, Events, PollMode, Poller};
 pub trait Connection: Send + 'static {
     /// The descriptor that becomes readable with its next request or end.
     fn fd(&self) -> BorrowedFd<'_>;
+    /// A second descriptor that wakes it when readable, such as a queue's
+    /// wake: watched in the same poller, no poller nested in another.
+    fn wake(&self) -> Option<BorrowedFd<'_>> {
+        None
+    }
+    /// Whether [`Self::fd`] is watched for room to write as well, while
+    /// what it wrote waits in the socket's buffer.
+    fn writing(&self) -> bool {
+        false
+    }
     /// Answers what it has to read, leaving nothing read but unanswered:
     /// parked again, it wakes only for more. False once it ended.
     fn serve(&mut self) -> bool;
@@ -320,6 +330,9 @@ pub struct Park<C: Connection> {
     poller: Poller,
     parked: Mutex<Parked<C>>,
     pool: Arc<Pool>,
+    /// A pool its connections queue jobs on, grown by its poller too
+    /// ([`Self::grows`]).
+    also: OnceLock<Arc<Pool>>,
     /// A connection idle this long lets go of what it kept ([`Connection::idle`]).
     idle_after: Duration,
 }
@@ -333,7 +346,22 @@ struct Parked<C> {
     /// When the poller wakes next to let idle connections go: none while
     /// it waits for requests alone.
     deadline: Option<Instant>,
+    /// Due connections being served together ([`Round`]).
+    rounds: Vec<Arc<Round<C>>>,
 }
+
+/// Connections due together, served one after another, so a round of
+/// clock turns wakes one thread, not one each. A turn that runs past
+/// [`ROUND_TURN`] (a write that waits) brings another thread for the rest,
+/// so it holds up none of them for long.
+struct Round<C> {
+    left: Mutex<VecDeque<(u64, Slot<C>)>>,
+    /// When its last turn began.
+    turned: Mutex<Instant>,
+}
+
+/// How long a round's turn may take before another thread serves the rest.
+const ROUND_TURN: Duration = Duration::from_millis(20);
 
 struct Slot<C> {
     connection: C,
@@ -364,11 +392,59 @@ impl<C: Connection> Park<C> {
                     waiting: HashMap::new(),
                     out: HashSet::new(),
                     deadline: None,
+                    rounds: Vec::new(),
                 }),
                 pool,
+                also: OnceLock::new(),
                 idle_after,
             }
         }))
+    }
+
+    /// Grows `pool` too, as its own: its connections queue jobs there.
+    pub fn grows(self: &Arc<Self>, pool: Arc<Pool>) {
+        if Arc::ptr_eq(&pool, &self.pool) {
+            return;
+        }
+        let park = Arc::downgrade(self);
+        let _ = pool.waker.set(Box::new(move || {
+            if let Some(park) = park.upgrade() {
+                park.poke();
+            }
+        }));
+        let _ = self.also.set(pool);
+    }
+
+    /// Watches `connection`'s descriptors for its next request, first
+    /// `added`, else again.
+    fn watch(&self, key: u64, connection: &C, added: bool) -> std::io::Result<()> {
+        let arm = |fd: BorrowedFd<'_>, interest| {
+            if added {
+                self.poller.add(&fd, interest, PollMode::Oneshot)
+            } else {
+                self.poller.modify(&fd, interest, PollMode::Oneshot)
+            }
+        };
+        let key = (key as usize) << 1;
+        arm(
+            connection.fd(),
+            if connection.writing() {
+                Event::all(key)
+            } else {
+                Event::readable(key)
+            },
+        )?;
+        if let Some(wake) = connection.wake() {
+            arm(wake, Event::readable(key | 1))?;
+        }
+        Ok(())
+    }
+
+    fn unwatch(&self, connection: &C) {
+        self.poller.delete(&connection.fd());
+        if let Some(wake) = connection.wake() {
+            self.poller.delete(&wake);
+        }
     }
 
     /// Parks a new connection until its first request.
@@ -381,12 +457,9 @@ impl<C: Connection> Park<C> {
         }
         let key = parked.next;
         parked.next += 1;
-        if self
-            .poller
-            .add(&connection.fd(), watched(key), PollMode::Oneshot)
-            .is_err()
-        {
+        if self.watch(key, &connection, true).is_err() {
             drop(parked);
+            self.unwatch(&connection);
             connection.end();
             return;
         }
@@ -415,11 +488,22 @@ impl<C: Connection> Park<C> {
                     .values()
                     .filter_map(|slot| slot.wake(self.idle_after))
                     .min();
+                parked
+                    .rounds
+                    .retain(|round| !round.left.lock().unwrap().is_empty());
+                let stuck = parked
+                    .rounds
+                    .iter()
+                    .map(|round| *round.turned.lock().unwrap() + ROUND_TURN)
+                    .min();
                 let grow = self.pool.grow();
+                let also = self.also.get().and_then(|pool| pool.grow());
                 parked
                     .deadline
                     .into_iter()
+                    .chain(stuck)
                     .chain(grow)
+                    .chain(also)
                     .min()
                     .map(|deadline| deadline.saturating_duration_since(Instant::now()))
             };
@@ -430,7 +514,7 @@ impl<C: Connection> Park<C> {
             }
             let mut ready = Vec::new();
             for event in events.iter() {
-                let key = event.key as u64;
+                let key = (event.key >> 1) as u64;
                 // Gone: out being let go of; it is armed again once back.
                 if let Some(slot) = parked.waiting.remove(&key) {
                     parked.out.insert(key);
@@ -448,9 +532,7 @@ impl<C: Connection> Park<C> {
                 .filter(|(_, slot)| slot.connection.due().is_some_and(|due| now >= due))
                 .map(|(key, _)| *key)
                 .collect();
-            // Due together, served one after another on one thread: a
-            // clock's turns are quick, and wake one thread, not one each.
-            let due: Vec<(u64, Slot<C>)> = due
+            let due: VecDeque<(u64, Slot<C>)> = due
                 .into_iter()
                 .filter_map(|key| {
                     let slot = parked.waiting.remove(&key)?;
@@ -458,18 +540,26 @@ impl<C: Connection> Park<C> {
                     Some((key, slot))
                 })
                 .collect();
+            // A round whose turn runs long: another thread serves the rest.
+            for round in &parked.rounds {
+                // One lock at a time: its server takes `left`, then `turned`.
+                let stuck = now >= *round.turned.lock().unwrap() + ROUND_TURN;
+                if stuck && !round.left.lock().unwrap().is_empty() {
+                    *round.turned.lock().unwrap() = now;
+                    let (park, round) = (self.clone(), round.clone());
+                    self.pool.run(Box::new(move || park.serve_round(&round)));
+                }
+            }
             if !due.is_empty() {
-                let park = self.clone();
                 let on = due[0].1.thread;
-                self.pool.run_on(
-                    Box::new(move || {
-                        let last = due.len() - 1;
-                        for (index, (key, slot)) in due.into_iter().enumerate() {
-                            park.turn(key, slot, true, index == last);
-                        }
-                    }),
-                    on,
-                );
+                let round = Arc::new(Round {
+                    left: Mutex::new(due),
+                    turned: Mutex::new(now),
+                });
+                parked.rounds.push(round.clone());
+                let park = self.clone();
+                self.pool
+                    .run_on(Box::new(move || park.serve_round(&round)), on);
             }
             let idle: Vec<u64> = parked
                 .waiting
@@ -499,8 +589,23 @@ impl<C: Connection> Park<C> {
             parked.waiting.drain().collect()
         };
         for (_, slot) in waiting {
-            self.poller.delete(&slot.connection.fd());
+            self.unwatch(&slot.connection);
             slot.connection.end();
+        }
+    }
+
+    /// Serves what is left of `round`, one after another.
+    fn serve_round(&self, round: &Round<C>) {
+        loop {
+            let (key, slot, last) = {
+                let mut left = round.left.lock().unwrap();
+                let Some((key, slot)) = left.pop_front() else {
+                    return;
+                };
+                *round.turned.lock().unwrap() = Instant::now();
+                (key, slot, left.is_empty())
+            };
+            self.turn(key, slot, true, last);
         }
     }
 
@@ -542,18 +647,14 @@ impl<C: Connection> Park<C> {
         parked.out.remove(&key);
         if !open || parked.closed {
             drop(parked);
-            self.poller.delete(&slot.connection.fd());
+            self.unwatch(&slot.connection);
             slot.connection.end();
             return;
         }
         // Armed again, it reports a request already waiting.
-        if self
-            .poller
-            .modify(&slot.connection.fd(), watched(key), PollMode::Oneshot)
-            .is_err()
-        {
+        if self.watch(key, &slot.connection, false).is_err() {
             drop(parked);
-            self.poller.delete(&slot.connection.fd());
+            self.unwatch(&slot.connection);
             slot.connection.end();
             return;
         }
@@ -646,11 +747,6 @@ pub fn readable_now(fd: BorrowedFd<'_>) -> bool {
     poll(&mut [PollFd::new(&fd, PollFlags::IN)], Some(&now)).is_ok_and(|ready| ready > 0)
 }
 
-/// Its next request, or its end, which reads as readable too.
-fn watched(key: u64) -> Event {
-    Event::readable(key as usize)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -699,6 +795,10 @@ mod tests {
     }
 
     fn park(idle: Duration) -> (Arc<Park<Echo>>, Arc<Pool>, JoinHandle<()>) {
+        park_of(idle)
+    }
+
+    fn park_of<C: Connection>(idle: Duration) -> (Arc<Park<C>>, Arc<Pool>, JoinHandle<()>) {
         let pool = Pool::new(
             "test-connection",
             Duration::from_millis(200),
@@ -933,6 +1033,133 @@ mod tests {
             assert!(Instant::now() < deadline, "never due");
             thread::sleep(Duration::from_millis(10));
         }
+        park.close();
+        poller.join().unwrap();
+        pool.end(|_| false);
+    }
+
+    /// A link's shape: a socket and a wake, each drained by its turn,
+    /// which says what it drained.
+    struct Woken {
+        socket: UnixStream,
+        wake: UnixStream,
+        drained: std::sync::mpsc::Sender<(usize, usize)>,
+    }
+
+    /// Bytes `stream` has now, read.
+    fn drain(mut stream: &UnixStream) -> usize {
+        let (mut total, mut buffer) = (0, [0u8; 64]);
+        while let Ok(read @ 1..) = std::io::Read::read(&mut stream, &mut buffer) {
+            total += read;
+        }
+        total
+    }
+
+    impl Connection for Woken {
+        fn fd(&self) -> BorrowedFd<'_> {
+            self.socket.as_fd()
+        }
+        fn wake(&self) -> Option<BorrowedFd<'_>> {
+            Some(self.wake.as_fd())
+        }
+        fn serve(&mut self) -> bool {
+            let drained = (drain(&self.socket), drain(&self.wake));
+            self.drained.send(drained).is_ok()
+        }
+        fn idle(&mut self) {}
+        fn end(self) {}
+    }
+
+    #[test]
+    fn a_drained_connection_takes_no_turn_until_its_socket_or_wake_has_more() {
+        let (park, pool, poller) = park_of::<Woken>(Duration::from_secs(60));
+        let (mut socket, far_socket) = UnixStream::pair().unwrap();
+        let (mut wake, far_wake) = UnixStream::pair().unwrap();
+        for far in [&far_socket, &far_wake] {
+            far.set_nonblocking(true).unwrap();
+        }
+        let (drained, turns) = std::sync::mpsc::channel();
+        park.add(Woken {
+            socket: far_socket,
+            wake: far_wake,
+            drained,
+        });
+        // Each turn finds what woke it: one that found nothing would be a
+        // poller still ready for what was read (a nested kqueue's spin).
+        let turn = || turns.recv_timeout(Duration::from_secs(10)).unwrap();
+        for _ in 0..3 {
+            socket.write_all(b"line").unwrap();
+            assert_eq!(turn(), (4, 0));
+            wake.write_all(b"w").unwrap();
+            assert_eq!(turn(), (0, 1));
+        }
+        socket.write_all(b"last").unwrap();
+        assert_eq!(turn(), (4, 0));
+        park.close();
+        poller.join().unwrap();
+        pool.end(|_| false);
+    }
+
+    /// Due at `at`; the first of them served waits on `gate`.
+    struct Gated {
+        stream: UnixStream,
+        id: usize,
+        at: Option<Instant>,
+        first: Arc<std::sync::atomic::AtomicBool>,
+        gate: Arc<Mutex<std::sync::mpsc::Receiver<()>>>,
+        served: std::sync::mpsc::Sender<usize>,
+    }
+
+    impl Connection for Gated {
+        fn fd(&self) -> BorrowedFd<'_> {
+            self.stream.as_fd()
+        }
+        fn serve(&mut self) -> bool {
+            if !self.first.swap(true, Ordering::AcqRel) {
+                let _ = self
+                    .gate
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(10));
+            }
+            self.at = None;
+            self.served.send(self.id).is_ok()
+        }
+        fn idle(&mut self) {}
+        fn due(&self) -> Option<Instant> {
+            self.at
+        }
+        fn end(self) {}
+    }
+
+    #[test]
+    fn a_turn_that_waits_holds_up_none_due_with_it() {
+        let (park, pool, poller) = park_of::<Gated>(Duration::from_secs(60));
+        let (release, gate) = std::sync::mpsc::channel();
+        let (gate, first) = (Arc::new(Mutex::new(gate)), Arc::default());
+        let (served, turns) = std::sync::mpsc::channel();
+        let at = Instant::now() + Duration::from_millis(50);
+        let mut ends = Vec::new();
+        for id in 0..6 {
+            let (near, far) = UnixStream::pair().unwrap();
+            ends.push(near);
+            park.add(Gated {
+                stream: far,
+                id,
+                at: Some(at),
+                first: Arc::clone(&first),
+                gate: gate.clone(),
+                served: served.clone(),
+            });
+        }
+        // Due together, one waits: the other five are served meanwhile.
+        let mut seen: Vec<usize> = (0..5)
+            .map(|_| turns.recv_timeout(Duration::from_secs(5)).unwrap())
+            .collect();
+        release.send(()).unwrap();
+        seen.push(turns.recv_timeout(Duration::from_secs(10)).unwrap());
+        seen.sort();
+        assert_eq!(seen, (0..6).collect::<Vec<_>>());
         park.close();
         poller.join().unwrap();
         pool.end(|_| false);

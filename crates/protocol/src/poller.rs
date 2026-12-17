@@ -51,11 +51,3 @@ impl Poller {
         let _ = self.0.notify();
     }
 }
-
-/// Readable while any source it watches is ready: a poller one other
-/// poller watches, as the coordinator's links are parked.
-impl AsFd for Poller {
-    fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
-        self.0.as_fd()
-    }
-}
