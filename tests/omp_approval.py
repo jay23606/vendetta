@@ -25,6 +25,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned_worker  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 from fixtures import build, git_env, omp_extension, openai_model  # noqa: E402
 from fixtures.waiting import wait  # noqa: E402
 
@@ -186,12 +187,7 @@ def main():
         finally:
             if control is not None:
                 control.close()
-            # omp writes its session and settings into the temporary folder until it exits:
-            # its removal waits for every pane's process, which the server's end hangs up.
-            panes = [int(pid) for pid in tmux('list-panes', '-a', '-F', '#{pane_pid}').split()]
-            subprocess.run(['tmux', '-S', tmux_socket, 'kill-server'], capture_output=True)
-            wait(lambda: not any(Path(f'/proc/{pid}').exists() for pid in panes),
-                 lambda: f'omp outlived its tmux server: {panes}', timeout=20)
+            tmux_end.kill_server(['tmux', '-S', tmux_socket])
             server.shutdown()
 
 

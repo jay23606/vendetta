@@ -24,6 +24,7 @@ import tempfile
 
 from app_transport import Client as BaseClient, free_port, wait_for
 from fixtures import build, openai_model, omp_extension  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 from fixtures import git_env, strangers  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -262,7 +263,7 @@ def main():
             print((root / "worker.log").read_text()[-4000:])
             raise
         finally:
-            subprocess.run(tmux + ['kill-server'], env=env, capture_output=True, timeout=10)
+            tmux_end.kill_server(tmux, env)
             subprocess.run(notify + ['stop'], env=env, capture_output=True, timeout=30)
             worker.wait(timeout=30)
             server.shutdown()

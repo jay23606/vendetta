@@ -50,6 +50,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned_worker  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 from people import People, short_runtime  # noqa: E402
 from shared_tools import (BINARY, TOOLS, STAND_IN, admin_env, sandbox_target, proxy_table, tools_table,  # noqa: E402
                           skill, wait)
@@ -477,7 +478,7 @@ def main():
         release.set()
         stack.close()
         for who in tmux:
-            subprocess.run(['tmux', '-S', str(tmux[who]), 'kill-server'], capture_output=True)
+            tmux_end.kill_server(['tmux', '-S', str(tmux[who])])
         if holder:
             holder.stdin.close()
             holder.wait(timeout=10)

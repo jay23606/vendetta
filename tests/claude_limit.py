@@ -23,6 +23,7 @@ import threading
 import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned_worker  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 from fixtures.waiting import soon, wait  # noqa: E402
 from fixtures import build  # noqa: E402
 from fixtures import git_env  # noqa: E402
@@ -184,7 +185,7 @@ def main():
         assert 'limit_resets_ms' not in after, after
         print('PASS a new turn ends the limit')
     finally:
-        subprocess.run(['tmux', '-S', socket, 'kill-server'], capture_output=True)
+        tmux_end.kill_server(['tmux', '-S', socket])
         server.shutdown()
         shutil.rmtree(root, ignore_errors=True)
 

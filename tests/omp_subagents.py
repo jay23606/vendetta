@@ -24,6 +24,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned_worker  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 from fixtures import build, git_env, omp_extension, openai_model  # noqa: E402
 from fixtures.waiting import wait  # noqa: E402
 
@@ -185,7 +186,7 @@ def main():
             gate.set()
             if control is not None:
                 control.close()
-            subprocess.run(['tmux', '-S', tmux_socket, 'kill-server'], capture_output=True)
+            tmux_end.kill_server(['tmux', '-S', tmux_socket])
             server.shutdown()
 
 

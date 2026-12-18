@@ -27,6 +27,7 @@ import threading
 import time
 
 import owned_worker  # A terminal of its own: the worker takes only a terminal's caller as the owner.
+from fixtures import tmux_end  # noqa: E402
 from app_transport import Client as BaseClient, free_port, wait_for
 from fixtures import build, omp_extension, strangers  # noqa: E402
 
@@ -355,7 +356,7 @@ def main():
             print((root / "worker.log").read_text()[-4000:])
             raise
         finally:
-            subprocess.run(tmux + ['kill-server'], env=env, capture_output=True, timeout=10)
+            tmux_end.kill_server(tmux, env)
             # The plugin's own stop waits out the slow disk for each write (checked above); the
             # teardown kills it, so the worker's stop does not.
             for pid in subprocess.run(['pgrep', '-P', str(worker.pid), '-x', 'vendetta-app'],

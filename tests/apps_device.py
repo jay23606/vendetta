@@ -29,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 from fixtures import build, omp_extension, openai_model  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_transport  # noqa: E402
@@ -326,7 +327,7 @@ def main():
             raise
         finally:
             model.shutdown()
-            subprocess.run([*tmux, 'kill-server'], env=env, capture_output=True)
+            tmux_end.kill_server(tmux, env)
             settle.wait(temp)
     print('apps device passed')
 

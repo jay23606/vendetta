@@ -23,6 +23,7 @@ import tempfile
 import threading
 import time
 from fixtures import build  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned_worker  # noqa: E402
@@ -267,7 +268,7 @@ def main():
     finally:
         if control is not None:
             control.socket.close()
-        subprocess.run(['tmux', '-S', socket, 'kill-server'], capture_output=True)
+        tmux_end.kill_server(['tmux', '-S', socket])
         server.shutdown()
         GATE.unlink(missing_ok=True)
         shutil.rmtree(root, ignore_errors=True)
