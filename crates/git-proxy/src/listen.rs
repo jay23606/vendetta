@@ -245,6 +245,14 @@ pub fn make_folder(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Whether a target whose socket vanished may be served again: only while
+/// the folder holding its folder is there. A sandbox removed takes that
+/// folder; serving it again would make it anew under the removal, which then
+/// finds it not empty. Remade by its name, it is there again.
+pub fn serve_again(dir: &Path) -> bool {
+    dir.parent().is_none_or(Path::exists)
+}
+
 pub fn bind(spot: &Spot, socket: &str) -> Result<UnixListener> {
     make_folder(&spot.dir)?;
     let path = spot.dir.join(socket);
@@ -766,5 +774,20 @@ mod tests {
         }
         assert_eq!(open.load(Ordering::Acquire), 0);
         stop_listener(listener2);
+    }
+    #[test]
+    fn a_target_is_served_again_only_while_the_folder_holding_it_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let holder = dir.path().join("sandboxes/gitdemo");
+        let target = holder.join("git");
+        make_folder(&target).unwrap();
+        assert!(serve_again(&target));
+        // Its sandbox removed: serving it again would make the folder anew under the removal.
+        std::fs::remove_dir_all(&holder).unwrap();
+        assert!(!serve_again(&target));
+        assert!(!holder.exists());
+        // Remade by its name.
+        std::fs::create_dir_all(&holder).unwrap();
+        assert!(serve_again(&target));
     }
 }

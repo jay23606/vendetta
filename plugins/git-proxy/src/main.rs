@@ -251,6 +251,7 @@ fn run() -> Result<()> {
     client.subscribe(&[Topic::Proxy, Topic::Sandboxes, Topic::People])?;
     client.call("report_health", json!({"state": "running"}))?;
     let mut targets: BTreeMap<String, Live> = BTreeMap::new();
+    let mut lost = std::collections::BTreeSet::new();
     let mut synced = Instant::now() - RESYNC;
     let mut reported = String::new();
     // The first report goes at once, and again whenever the targets change.
@@ -276,6 +277,10 @@ fn run() -> Result<()> {
                 })
                 .map(|(id, _)| id.clone())
                 .collect();
+            // A target whose socket vanished is served again only once the folder
+            // holding its own is there (a sandbox being removed has none).
+            lost.retain(|id| wanted.contains_key(id));
+            lost.extend(gone.iter().filter(|id| wanted.contains_key(*id)).cloned());
             for id in gone {
                 if let Some(live) = targets.remove(&id) {
                     let forget = !wanted.contains_key(&id);
@@ -286,6 +291,10 @@ fn run() -> Result<()> {
                 report_at = Instant::now() - Duration::from_secs(2);
             }
             for (id, target) in wanted {
+                if lost.contains(&id) && !vendetta_git_proxy::listen::serve_again(&target.dir) {
+                    continue;
+                }
+                lost.remove(&id);
                 targets
                     .entry(id)
                     .or_insert_with(|| start(target, &hosts, &slots));

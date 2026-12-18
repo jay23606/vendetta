@@ -898,6 +898,7 @@ fn run() -> Result<()> {
     client.subscribe(&[Topic::Proxy, Topic::Sandboxes, Topic::People])?;
     client.call("report_health", json!({"state": "running"}))?;
     let mut targets: BTreeMap<String, Live> = BTreeMap::new();
+    let mut lost = std::collections::BTreeSet::new();
     let (mut adopted, handed_used) = load_handover();
     let mut last_used = read_last_used();
     for (id, ms) in handed_used {
@@ -940,6 +941,10 @@ fn run() -> Result<()> {
                 })
                 .map(|(id, _)| id.clone())
                 .collect();
+            // A target whose socket vanished is served again only once the folder
+            // holding its own is there (a sandbox being removed has none).
+            lost.retain(|id| wanted.contains_key(id));
+            lost.extend(gone.iter().filter(|id| wanted.contains_key(*id)).cloned());
             for id in gone {
                 if let Some(live) = targets.remove(&id) {
                     last_used.insert(id.clone(), live.stats.last_used_ms.load(Ordering::Relaxed));
@@ -950,6 +955,10 @@ fn run() -> Result<()> {
                 report_at = Instant::now() - report_every;
             }
             for (id, target) in wanted {
+                if lost.contains(&id) && !vendetta_claude_proxy::listen::serve_again(&target.dir) {
+                    continue;
+                }
+                lost.remove(&id);
                 match targets.entry(id) {
                     std::collections::btree_map::Entry::Vacant(entry) => {
                         let used = last_used.get(entry.key()).copied().unwrap_or(0);
