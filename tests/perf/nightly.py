@@ -75,7 +75,12 @@ LABEL = 'perf-regression'
 DEFAULTS = [
     ('count.', 0.25, 20),
     ('time.', 1.4, 3.0),
-    ('kit.', 1.0, 0.05),
+    # kit.* floor: timings under a few tenths of a ms are noise. kit.state_copy_with_one_edit (baseline
+    # 0.061 ms), calibrated, over 8 perf runs on 4 CPUs (2026-12-18): single runs 0.021-0.146 ms on the
+    # same code, medians 0.052-0.136 (+0.075 over the baseline; 0.05 failed it). The other kit rows
+    # under 1 ms moved their medians at most +0.03 over theirs. 0.15 passes the worst single run with
+    # 0.065 ms to spare; a regression in a kit row under 0.15 ms fails once it adds 0.15 ms.
+    ('kit.', 1.0, 0.15),
     ('cpu.', 1.4, 0.6),
     ('mem.', 0.3, 4.0),
     # Bytes to one app: how many frames a window holds varies with timing.
