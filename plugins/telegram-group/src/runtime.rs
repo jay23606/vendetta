@@ -155,21 +155,6 @@ impl Default for PollConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct AttentionState {
-    question_pending: bool,
-    approval: bool,
-}
-
-impl AttentionState {
-    fn of(agent: &AgentInfo) -> Self {
-        Self {
-            question_pending: agent.question_pending,
-            approval: agent.state == State::Approval,
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 struct GroupTurn {
     chat_id: i64,
@@ -263,21 +248,18 @@ enum ActionOutcome {
     },
     Rejected {
         chat_id: i64,
-        thread_id: Option<i64>,
         message_id: i64,
         conversation_key: String,
         reason: String,
     },
     Failed {
         chat_id: i64,
-        thread_id: Option<i64>,
         message_id: i64,
         conversation_key: String,
         error: String,
     },
     Uncertain {
         chat_id: i64,
-        thread_id: Option<i64>,
         message_id: i64,
         conversation_key: String,
     },
@@ -345,10 +327,10 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
     let mut history = fetch_history(&feed, &settings, &heartbeat)?;
     let (mut active_turns, mut cursors) =
         restore_persisted_turns(&state, config.finishing_turn_grace);
-    let mut attention: HashMap<String, AttentionState> = HashMap::new();
     let mut in_flight_keys: HashSet<String> = HashSet::new();
     let mut outbound_queue: VecDeque<PendingSend> = VecDeque::new();
     let mut pending_albums: HashMap<AlbumKey, PendingAlbum> = HashMap::new();
+    let mut waiting = Waiting::default();
 
     let mut resolved = resolve_current(&settings, &agents, &history);
 
@@ -360,7 +342,6 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
         &resolved,
         &in_flight_keys,
         &mut cursors,
-        &mut attention,
         &heartbeat,
     );
     if !active_turns.is_empty() {
@@ -440,6 +421,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
             // 1. Process inbound Telegram updates from the poller thread.
             while let Ok(updates) = poll_rx.try_recv() {
                 for update in updates {
+                    heartbeat.beat();
                     let decoded = decode_update(
                         &update,
                         &identity,
@@ -489,6 +471,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                         }
                         InboundAction::Prompt { text, media } => {
                             submit_group_prompt(
+                                &feed,
                                 &bot,
                                 binding,
                                 status,
@@ -496,13 +479,16 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                                 &cursors,
                                 &mut in_flight_keys,
                                 &mut active_turns,
-                                &mut outbound_queue,
+                                &mut waiting,
                                 &action_tx,
-                                inbound.chat_id,
-                                inbound.thread_id,
-                                inbound.message_id,
-                                text,
-                                media,
+                                GroupPrompt {
+                                    chat_id: inbound.chat_id,
+                                    thread_id: inbound.thread_id,
+                                    message_id: inbound.message_id,
+                                    text,
+                                    media,
+                                    refusals: 0,
+                                },
                             );
                         }
                         InboundAction::AlbumMember(member) => {
@@ -541,6 +527,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
 
             // 1b. Flush completed albums whose quiet window or max deadline has elapsed.
             flush_pending_albums(
+                &feed,
                 &bot,
                 &settings,
                 &resolved,
@@ -548,6 +535,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                 &mut pending_albums,
                 &mut in_flight_keys,
                 &mut active_turns,
+                &mut waiting,
                 &mut outbound_queue,
                 &action_tx,
                 config.album_quiet,
@@ -570,6 +558,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                         listed,
                     } => {
                         in_flight_keys.remove(&conversation_key);
+                        waiting.sent.remove(&conversation_key);
                         if let Some(cursor) = baseline_cursor {
                             cursors.entry(conversation_key.clone()).or_insert(cursor);
                         }
@@ -663,60 +652,74 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                     }
                     ActionOutcome::Rejected {
                         chat_id,
-                        thread_id,
                         message_id,
                         conversation_key,
                         reason,
+                        ..
                     } => {
-                        eprintln!(
-                            "vendetta-telegram-group: prompt rejected for chat {chat_id} ({conversation_key}): {reason}"
-                        );
                         in_flight_keys.remove(&conversation_key);
                         active_turns.remove(&conversation_key);
-                        let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
-                        enqueue_plain(
-                            &mut outbound_queue,
-                            chat_id,
-                            thread_id,
-                            Some(message_id),
-                            "Agent could not accept the prompt right now.",
-                        );
+                        match waiting.sent.remove(&conversation_key) {
+                            // Listed ready but refused: it turned busy first; wait for it again.
+                            Some(mut prompt) if prompt.refusals < MAX_REFUSALS => {
+                                eprintln!(
+                                    "vendetta-telegram-group: prompt for chat {chat_id} ({conversation_key}) refused ({reason}); waiting for the agent"
+                                );
+                                prompt.refusals += 1;
+                                let _ = bot.set_message_reaction(chat_id, message_id, "👀", false);
+                                waiting.held.insert(chat_id);
+                                waiting
+                                    .queues
+                                    .entry(chat_id)
+                                    .or_default()
+                                    .push_front(prompt);
+                            }
+                            _ => {
+                                let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
+                                tell_owner(
+                                    &feed,
+                                    Some(&conversation_key),
+                                    &format!(
+                                        "Telegram group {chat_id}: the agent refused a member's message ({reason})."
+                                    ),
+                                );
+                            }
+                        }
                     }
                     ActionOutcome::Failed {
                         chat_id,
-                        thread_id,
                         message_id,
                         conversation_key,
                         error,
+                        ..
                     } => {
-                        eprintln!(
-                            "vendetta-telegram-group: prompt delivery failed for chat {chat_id} ({conversation_key}): {error}"
-                        );
                         in_flight_keys.remove(&conversation_key);
                         active_turns.remove(&conversation_key);
+                        waiting.sent.remove(&conversation_key);
                         let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
-                        enqueue_plain(
-                            &mut outbound_queue,
-                            chat_id,
-                            thread_id,
-                            Some(message_id),
-                            "Failed to deliver prompt to the agent.",
+                        tell_owner(
+                            &feed,
+                            Some(&conversation_key),
+                            &format!(
+                                "Telegram group {chat_id}: a member's message did not reach the agent: {error}"
+                            ),
                         );
                     }
                     ActionOutcome::Uncertain {
                         chat_id,
-                        thread_id,
                         message_id,
                         conversation_key,
                     } => {
                         in_flight_keys.remove(&conversation_key);
                         active_turns.remove(&conversation_key);
-                        enqueue_plain(
-                            &mut outbound_queue,
-                            chat_id,
-                            thread_id,
-                            Some(message_id),
-                            "Prompt delivery to the agent is uncertain; not retrying.",
+                        waiting.sent.remove(&conversation_key);
+                        let _ = bot.set_message_reaction(chat_id, message_id, "🤷", false);
+                        tell_owner(
+                            &feed,
+                            Some(&conversation_key),
+                            &format!(
+                                "Telegram group {chat_id}: a member's message may not have reached the agent; it was not sent again."
+                            ),
                         );
                     }
                 }
@@ -768,6 +771,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
 
             if refresh_agents {
                 agents = fetch_agents(&feed)?;
+                waiting.held.clear();
             }
             if refresh_history {
                 history = fetch_history(&feed, &settings, &heartbeat)?;
@@ -800,20 +804,8 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                 &resolved,
                 &in_flight_keys,
                 &mut cursors,
-                &mut attention,
                 &heartbeat,
             );
-
-            // Notify on transitions to question_pending or State::Approval.
-            if refresh_agents {
-                check_attention_transitions(
-                    &settings,
-                    &resolved,
-                    &active_turns,
-                    &mut outbound_queue,
-                    &mut attention,
-                );
-            }
 
             // Read and deliver completed replies for bound agents whose transcript grew (or on resync).
             if resync || !transcript_processes.is_empty() {
@@ -851,6 +843,19 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                 &mut active_turns,
                 config.typing_interval,
                 config.finishing_turn_grace,
+            );
+
+            // Hand each group's oldest waiting message to its agent once the agent is free.
+            release_waiting(
+                &feed,
+                &bot,
+                &settings,
+                &resolved,
+                &mut cursors,
+                &mut in_flight_keys,
+                &mut active_turns,
+                &mut waiting,
+                &action_tx,
             );
 
             // Drain outbound queue each loop tick (handling 429 retry_after backoff).
@@ -1076,14 +1081,12 @@ fn execute_deliver_prompt(
 ) -> ActionOutcome {
     let fail = |error: String| ActionOutcome::Failed {
         chat_id,
-        thread_id,
         message_id,
         conversation_key: target_key.to_owned(),
         error,
     };
     let reject = |reason: String| ActionOutcome::Rejected {
         chat_id,
-        thread_id,
         message_id,
         conversation_key: target_key.to_owned(),
         reason,
@@ -1247,7 +1250,6 @@ fn execute_deliver_prompt(
             Err(err) if uncertain(&err) => {
                 return ActionOutcome::Uncertain {
                     chat_id,
-                    thread_id,
                     message_id,
                     conversation_key: target_key.to_owned(),
                 };
@@ -1358,8 +1360,81 @@ fn prepare_prompt_with_media(
     Ok(prompt)
 }
 
+/// A member's message waiting for its agent, kept in memory only: prompts are never persisted,
+/// so a restart drops what still waits.
+#[derive(Clone, Debug)]
+struct GroupPrompt {
+    chat_id: i64,
+    thread_id: Option<i64>,
+    message_id: i64,
+    text: String,
+    media: InboundMedia,
+    /// How often the worker refused it although the agent was listed ready.
+    refusals: u8,
+}
+
+/// Members' messages waiting per group while its agent is busy, and each one handed to the
+/// actions thread until its outcome comes back, so a refusal puts it back in line.
+#[derive(Default)]
+struct Waiting {
+    queues: HashMap<i64, VecDeque<GroupPrompt>>,
+    sent: HashMap<String, GroupPrompt>,
+    /// Groups whose agent refused a message although listed ready: theirs wait for a fresh list.
+    held: HashSet<i64>,
+}
+
+const MAX_WAITING_PER_GROUP: usize = 20;
+const MAX_REFUSALS: u8 = 3;
+const OWNER_NOTE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Tells the owner, never the group, about what kept a member's message from its agent: an alert
+/// in the agent's chat when one is known, else the root chat.
+fn tell_owner(feed: &dyn WorkerClient, agent: Option<&str>, note: &str) {
+    eprintln!("vendetta-telegram-group: {note}");
+    let mut text: String = note.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() > 300 {
+        text = text.chars().take(299).collect::<String>() + "…";
+    }
+    if let Err(err) = feed.call_timeout(
+        "alert",
+        json!({"text": text, "agent": agent}),
+        OWNER_NOTE_TIMEOUT,
+    ) {
+        eprintln!("vendetta-telegram-group: could not alert the owner: {err:#}");
+    }
+}
+
+/// Whether a new message to this binding must wait: its agent is working, waiting on the owner or
+/// a usage limit's reset, in a state not yet known, or still on a group turn that has not finished.
+fn binding_busy(
+    status: &BindingStatus,
+    resolved: &ResolvedBindings,
+    active_turns: &HashMap<String, GroupTurn>,
+) -> bool {
+    let BindingStatus::Exact(target) = status else {
+        return false;
+    };
+    if resolved.conflicted_keys.contains(target.conversation_key()) {
+        return false;
+    }
+    let live_busy = match target {
+        TargetAgent::Live(agent) => {
+            agent_is_busy_or_waiting(agent)
+                || matches!(agent.state, State::Limited | State::Unknown)
+        }
+        TargetAgent::History(_) => false,
+    };
+    live_busy
+        || active_turns
+            .get(target.conversation_key())
+            .is_some_and(|t| !(t.submitted && t.seen_busy))
+}
+
+/// Sends a member's message to the group's agent, or puts it in line behind the ones waiting
+/// while the agent is busy: the group sees only a reaction, never why.
 #[allow(clippy::too_many_arguments)]
 fn submit_group_prompt(
+    feed: &dyn WorkerClient,
     bot: &BotClient,
     binding: &GroupBinding,
     status: &BindingStatus,
@@ -1367,118 +1442,190 @@ fn submit_group_prompt(
     cursors: &HashMap<String, String>,
     in_flight_keys: &mut HashSet<String>,
     active_turns: &mut HashMap<String, GroupTurn>,
-    outbound_queue: &mut VecDeque<PendingSend>,
+    waiting: &mut Waiting,
     action_tx: &mpsc::Sender<ActionJob>,
-    chat_id: i64,
-    thread_id: Option<i64>,
-    message_id: i64,
-    text: String,
-    media: InboundMedia,
+    prompt: GroupPrompt,
 ) {
-    match status {
-        BindingStatus::Exact(target)
-            if !resolved.conflicted_keys.contains(target.conversation_key()) =>
+    let queued = waiting.queues.get(&prompt.chat_id).map_or(0, VecDeque::len);
+    if queued == 0 && !binding_busy(status, resolved, active_turns) {
+        start_group_prompt(
+            feed,
+            bot,
+            binding,
+            status,
+            resolved,
+            cursors,
+            in_flight_keys,
+            active_turns,
+            waiting,
+            action_tx,
+            prompt,
+        );
+        return;
+    }
+    if queued >= MAX_WAITING_PER_GROUP {
+        let _ = bot.set_message_reaction(prompt.chat_id, prompt.message_id, "👎", false);
+        let agent = match status {
+            BindingStatus::Exact(target) => Some(target.conversation_key()),
+            _ => None,
+        };
+        tell_owner(
+            feed,
+            agent,
+            &format!(
+                "Telegram group {}: {MAX_WAITING_PER_GROUP} messages already wait for the busy agent; a member's message was dropped.",
+                prompt.chat_id
+            ),
+        );
+        return;
+    }
+    let _ = bot.set_message_reaction(prompt.chat_id, prompt.message_id, "👀", false);
+    waiting
+        .queues
+        .entry(prompt.chat_id)
+        .or_default()
+        .push_back(prompt);
+}
+
+/// Hands each group's oldest waiting message to its agent once the agent is free: not listed
+/// busy, and no group turn of its own still open. Its transcript is read afresh just before the
+/// message goes, so what the agent wrote for the owner meanwhile never counts as the group's reply.
+#[allow(clippy::too_many_arguments)]
+fn release_waiting(
+    feed: &dyn WorkerClient,
+    bot: &BotClient,
+    settings: &Settings,
+    resolved: &ResolvedBindings,
+    cursors: &mut HashMap<String, String>,
+    in_flight_keys: &mut HashSet<String>,
+    active_turns: &mut HashMap<String, GroupTurn>,
+    waiting: &mut Waiting,
+    action_tx: &mpsc::Sender<ActionJob>,
+) {
+    let chats: Vec<i64> = waiting.queues.keys().copied().collect();
+    for chat_id in chats {
+        let Some((binding, status)) = find_binding_with_status(settings, resolved, chat_id) else {
+            waiting.queues.remove(&chat_id);
+            continue;
+        };
+        // A binding matching no agent, several, or a conflicting one: wait until it is one again.
+        let BindingStatus::Exact(target) = status else {
+            continue;
+        };
+        let key = target.conversation_key();
+        if waiting.held.contains(&chat_id)
+            || resolved.conflicted_keys.contains(key)
+            || binding_busy(status, resolved, active_turns)
+            || active_turns.contains_key(key)
+            || in_flight_keys.contains(key)
         {
-            let target_key = target.conversation_key().to_owned();
-            let live_busy = match target {
-                TargetAgent::Live(agent) => agent_is_busy_or_waiting(agent),
-                TargetAgent::History(_) => false,
-            };
-            let active_blocking = active_turns
-                .get(&target_key)
-                .is_some_and(|t| !(t.submitted && t.seen_busy && !live_busy));
-            if active_blocking || live_busy {
-                let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
-                enqueue_plain(
-                    outbound_queue,
-                    chat_id,
-                    thread_id,
-                    Some(message_id),
-                    "Agent is busy right now; try again once it is ready.",
-                );
-            } else {
-                let needs_resume = !target.is_live();
-                let already_baselined = cursors.contains_key(&target_key);
-                in_flight_keys.insert(target_key.clone());
-                active_turns.insert(
-                    target_key.clone(),
-                    GroupTurn {
-                        chat_id,
-                        thread_id,
-                        reply_to_message_id: Some(message_id),
-                        idle_since: None,
-                        last_typing_at: None,
-                        submitted: false,
-                        seen_busy: false,
-                        replied: false,
-                        started_ms: now_ms(),
-                        prompt_hashes: Vec::new(),
-                        prompt_before: None,
-                        listed: Listed::default(),
-                        read_deferred_at: None,
-                    },
-                );
-                let _ = action_tx.send(ActionJob::DeliverPrompt {
-                    chat_id,
-                    thread_id,
-                    message_id,
-                    binding: binding.clone(),
-                    prompt_text: text,
-                    media,
-                    target_key,
-                    needs_resume,
-                    already_baselined,
-                });
-            }
+            continue;
         }
-        BindingStatus::Exact(_) | BindingStatus::Conflicted(_) => {
-            let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
-            enqueue_plain(
-                outbound_queue,
-                chat_id,
-                thread_id,
-                Some(message_id),
-                "This Telegram group binding conflicts with another group; resolve the conflict in Vendetta.",
-            );
+        if waiting.queues.get(&chat_id).is_some_and(|q| !q.is_empty()) {
+            cursors.remove(key);
         }
-        BindingStatus::None => {
-            let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
-            enqueue_plain(
-                outbound_queue,
-                chat_id,
-                thread_id,
-                Some(message_id),
-                "No matching agent found for this group binding.",
-            );
+        let Some(queue) = waiting.queues.get_mut(&chat_id) else {
+            continue;
+        };
+        let Some(prompt) = queue.pop_front() else {
+            waiting.queues.remove(&chat_id);
+            continue;
+        };
+        if queue.is_empty() {
+            waiting.queues.remove(&chat_id);
         }
-        BindingStatus::Ambiguous(count) => {
-            let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
-            enqueue_plain(
-                outbound_queue,
-                chat_id,
-                thread_id,
-                Some(message_id),
-                &format!(
-                    "Group binding is ambiguous ({count} matching agents); narrow the title or id."
-                ),
-            );
-        }
-        BindingStatus::Invalid(err) => {
-            eprintln!("vendetta-telegram-group: invalid group binding for chat {chat_id}: {err}");
-            let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
-            enqueue_plain(
-                outbound_queue,
-                chat_id,
-                thread_id,
-                Some(message_id),
-                "This group binding configuration is invalid; check Vendetta settings.",
-            );
-        }
+        start_group_prompt(
+            feed,
+            bot,
+            binding,
+            status,
+            resolved,
+            cursors,
+            in_flight_keys,
+            active_turns,
+            waiting,
+            action_tx,
+            prompt,
+        );
     }
 }
 
 #[allow(clippy::too_many_arguments)]
+fn start_group_prompt(
+    feed: &dyn WorkerClient,
+    bot: &BotClient,
+    binding: &GroupBinding,
+    status: &BindingStatus,
+    resolved: &ResolvedBindings,
+    cursors: &HashMap<String, String>,
+    in_flight_keys: &mut HashSet<String>,
+    active_turns: &mut HashMap<String, GroupTurn>,
+    waiting: &mut Waiting,
+    action_tx: &mpsc::Sender<ActionJob>,
+    prompt: GroupPrompt,
+) {
+    let chat_id = prompt.chat_id;
+    let problem = match status {
+        BindingStatus::Exact(target)
+            if !resolved.conflicted_keys.contains(target.conversation_key()) =>
+        {
+            let target_key = target.conversation_key().to_owned();
+            let needs_resume = !target.is_live();
+            let already_baselined = cursors.contains_key(&target_key);
+            in_flight_keys.insert(target_key.clone());
+            active_turns.insert(
+                target_key.clone(),
+                GroupTurn {
+                    chat_id,
+                    thread_id: prompt.thread_id,
+                    reply_to_message_id: Some(prompt.message_id),
+                    idle_since: None,
+                    last_typing_at: None,
+                    submitted: false,
+                    seen_busy: false,
+                    replied: false,
+                    started_ms: now_ms(),
+                    prompt_hashes: Vec::new(),
+                    prompt_before: None,
+                    listed: Listed::default(),
+                    read_deferred_at: None,
+                },
+            );
+            waiting.sent.insert(target_key.clone(), prompt.clone());
+            let _ = action_tx.send(ActionJob::DeliverPrompt {
+                chat_id,
+                thread_id: prompt.thread_id,
+                message_id: prompt.message_id,
+                binding: binding.clone(),
+                prompt_text: prompt.text,
+                media: prompt.media,
+                target_key,
+                needs_resume,
+                already_baselined,
+            });
+            return;
+        }
+        BindingStatus::Exact(_) | BindingStatus::Conflicted(_) => {
+            "its binding conflicts with another group's; resolve the conflict in config.toml"
+                .to_owned()
+        }
+        BindingStatus::None => "no agent matches its binding".to_owned(),
+        BindingStatus::Ambiguous(count) => {
+            format!("its binding matches {count} agents; narrow the title or id")
+        }
+        BindingStatus::Invalid(err) => format!("its binding is invalid: {err}"),
+    };
+    let _ = bot.set_message_reaction(chat_id, prompt.message_id, "👎", false);
+    tell_owner(
+        feed,
+        None,
+        &format!("Telegram group {chat_id}: a member's message reached no agent, as {problem}."),
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
 fn flush_pending_albums(
+    feed: &dyn WorkerClient,
     bot: &BotClient,
     settings: &Settings,
     resolved: &ResolvedBindings,
@@ -1486,6 +1633,7 @@ fn flush_pending_albums(
     pending_albums: &mut HashMap<AlbumKey, PendingAlbum>,
     in_flight_keys: &mut HashSet<String>,
     active_turns: &mut HashMap<String, GroupTurn>,
+    waiting: &mut Waiting,
     outbound_queue: &mut VecDeque<PendingSend>,
     action_tx: &mpsc::Sender<ActionJob>,
     album_quiet: Duration,
@@ -1580,6 +1728,7 @@ fn flush_pending_albums(
             album.first_message_id
         };
         submit_group_prompt(
+            feed,
             bot,
             binding,
             status,
@@ -1587,13 +1736,16 @@ fn flush_pending_albums(
             cursors,
             in_flight_keys,
             active_turns,
-            outbound_queue,
+            waiting,
             action_tx,
-            chat_id,
-            thread_id,
-            msg_id,
-            prompt_text,
-            media,
+            GroupPrompt {
+                chat_id,
+                thread_id,
+                message_id: msg_id,
+                text: prompt_text,
+                media,
+                refusals: 0,
+            },
         );
     }
 }
@@ -1686,7 +1838,6 @@ fn sync_baselines(
     resolved: &ResolvedBindings,
     in_flight_keys: &HashSet<String>,
     cursors: &mut HashMap<String, String>,
-    attention: &mut HashMap<String, AttentionState>,
     heartbeat: &Heartbeat,
 ) {
     let mut baseline_targets: Vec<&AgentInfo> = Vec::new();
@@ -1712,9 +1863,6 @@ fn sync_baselines(
     for agent in baseline_targets {
         heartbeat.beat();
         let key = &agent.conversation_key;
-        attention
-            .entry(key.clone())
-            .or_insert_with(|| AttentionState::of(agent));
         if !cursors.contains_key(key) && !in_flight_keys.contains(key) {
             match worker_request(
                 feed,
@@ -1735,52 +1883,6 @@ fn sync_baselines(
                 }
             }
         }
-    }
-}
-
-fn check_attention_transitions(
-    settings: &Settings,
-    resolved: &ResolvedBindings,
-    active_turns: &HashMap<String, GroupTurn>,
-    outbound_queue: &mut VecDeque<PendingSend>,
-    attention: &mut HashMap<String, AttentionState>,
-) {
-    let mut updated: HashMap<String, AttentionState> = HashMap::new();
-
-    for (binding, status) in all_bindings(settings)
-        .into_iter()
-        .zip(resolved.per_binding.iter())
-    {
-        let BindingStatus::Exact(TargetAgent::Live(agent)) = status else {
-            continue;
-        };
-        let key = &agent.conversation_key;
-        if key.is_empty() || resolved.conflicted_keys.contains(key) {
-            continue;
-        }
-        let now = AttentionState::of(agent);
-        let prev = attention.get(key).copied().unwrap_or(now);
-        updated.insert(key.clone(), now);
-
-        let became_question = !prev.question_pending && now.question_pending;
-        let became_approval = !prev.approval && now.approval;
-        let notice = match (became_question, became_approval) {
-            (true, true) => Some("Agent is waiting for owner input/approval in Vendetta."),
-            (true, false) => Some("Agent is waiting for owner input in Vendetta."),
-            (false, true) => Some("Agent is waiting for owner approval in Vendetta."),
-            (false, false) => None,
-        };
-        if let Some(msg) = notice {
-            let thread_id = active_turns
-                .get(key)
-                .filter(|turn| turn.chat_id == binding.chat_id)
-                .and_then(|turn| turn.thread_id);
-            enqueue_plain(outbound_queue, binding.chat_id, thread_id, None, msg);
-        }
-    }
-
-    for (key, state) in updated {
-        attention.insert(key, state);
     }
 }
 
@@ -3707,11 +3809,15 @@ mod tests {
         prompts: Vec<Value>,
         fail_prompt_uncertain: bool,
         reject_prompt_reason: Option<String>,
+        /// `reject_prompt_reason` refuses every prompt, not only the first.
+        reject_every_prompt: bool,
         list_agents_calls: usize,
         feed_writer: Option<Arc<Mutex<std::os::unix::net::UnixStream>>>,
         registered_services: Option<Value>,
         pending_service_calls: HashMap<u64, Value>,
         service_replies: Vec<Value>,
+        /// Each `alert` the plugin set: what it told the owner.
+        alerts: Vec<Value>,
     }
 
     fn start_mock_control(sock_path: &std::path::Path, state: Arc<Mutex<MockControlState>>) {
@@ -3773,6 +3879,10 @@ mod tests {
                                     guard.agents.push(agent);
                                 }
                                 Ok(json!({}))
+                            }
+                            "alert" => {
+                                state.lock().alerts.push(params.clone());
+                                Ok(json!({"id": 1}))
                             }
                             "read_agent" => {
                                 let guard = state.lock();
@@ -3930,7 +4040,12 @@ mod tests {
                                     let _ = writer.lock().shutdown(std::net::Shutdown::Both);
                                     return;
                                 }
-                                if let Some(reason) = guard.reject_prompt_reason.take() {
+                                let refusal = if guard.reject_every_prompt {
+                                    guard.reject_prompt_reason.clone()
+                                } else {
+                                    guard.reject_prompt_reason.take()
+                                };
+                                if let Some(reason) = refusal {
                                     Ok(json!({
                                         "id": params["id"],
                                         "submitted": false,
@@ -4104,7 +4219,8 @@ mod tests {
             }
         }
 
-        // Push Agents transition to question_pending = true.
+        // Push Agents transition to question_pending = true: the owner hears of it, the group not.
+        let lists_before = ctrl_state.lock().list_agents_calls;
         {
             let mut c = ctrl_state.lock();
             c.agents = vec![sample_agent("input", true)];
@@ -4122,7 +4238,7 @@ mod tests {
         }
 
         let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline && bot_state.lock().sent_messages.len() < 3 {
+        while Instant::now() < deadline && ctrl_state.lock().list_agents_calls == lists_before {
             thread::sleep(Duration::from_millis(20));
         }
 
@@ -4141,10 +4257,11 @@ mod tests {
             .expect("missing agent reply");
         assert_eq!(reply["reply_to_message_id"], 11);
         assert!(reply.get("entities").is_some());
-        assert!(
-            sent.iter()
-                .any(|m| m["text"] == "Agent is waiting for owner input in Vendetta.")
-        );
+        assert!(!sent.iter().any(|m| {
+            m["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("waiting for owner"))
+        }));
         assert!(
             bot_state
                 .lock()
@@ -4215,20 +4332,31 @@ mod tests {
         });
 
         let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline && bot_state.lock().sent_messages.is_empty() {
+        while Instant::now() < deadline && ctrl_state.lock().alerts.is_empty() {
             thread::sleep(Duration::from_millis(20));
         }
 
         stop.store(true, Ordering::Release);
         handle.join().unwrap().unwrap();
 
-        // Exactly 1 plugin_prompt attempt, never retried.
+        // Exactly 1 plugin_prompt attempt, never retried; the owner hears of it, the group not.
         assert_eq!(ctrl_state.lock().prompts.len(), 1);
-        assert!(bot_state.lock().sent_messages.iter().any(|m| {
-            m["text"]
+        let alerts = ctrl_state.lock().alerts.clone();
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0]["agent"], "conv-1");
+        assert!(
+            alerts[0]["text"]
                 .as_str()
-                .is_some_and(|t| t.contains("uncertain") && t.contains("not retrying"))
-        }));
+                .is_some_and(|t| t.contains("may not have reached") && t.contains("not sent again"))
+        );
+        assert!(bot_state.lock().sent_messages.is_empty());
+        assert!(
+            bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 20 && r["reaction"][0]["emoji"] == "🤷")
+        );
     }
 
     struct TestHarness {
@@ -4554,7 +4682,7 @@ mod tests {
         );
 
         let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
+        while Instant::now() < deadline && harness.ctrl_state.lock().alerts.is_empty() {
             thread::sleep(Duration::from_millis(15));
         }
 
@@ -4578,6 +4706,7 @@ mod tests {
         let sent = harness.bot_state.lock().sent_messages.clone();
         let prompts = harness.ctrl_state.lock().prompts.clone();
         let reactions = harness.bot_state.lock().reactions.clone();
+        let alerts = harness.ctrl_state.lock().alerts.clone();
         harness.finish();
 
         assert!(
@@ -4590,14 +4719,11 @@ mod tests {
                 .any(|r| r["message_id"] == 30 && r["reaction"][0]["emoji"] == "👎")
         );
         assert!(
-            sent.iter()
-                .any(|m| { m["text"].as_str().is_some_and(|t| t.contains("conflict")) })
+            alerts
+                .iter()
+                .any(|a| a["text"].as_str().is_some_and(|t| t.contains("conflicts")))
         );
-        assert!(!sent.iter().any(|m| {
-            m["text"]
-                .as_str()
-                .is_some_and(|t| t.contains("must not deliver"))
-        }));
+        assert!(sent.is_empty(), "the group is told nothing: {sent:?}");
     }
 
     #[test]
@@ -5620,7 +5746,7 @@ mod tests {
     }
 
     #[test]
-    fn approval_notice_reaches_the_group_after_a_poll_error() {
+    fn prompt_after_a_poll_error_reaches_the_agent_and_approval_stays_out_of_the_group() {
         let harness = TestHarness::start(
             MockControlState {
                 agents: vec![sample_agent("input", false)],
@@ -5628,6 +5754,17 @@ mod tests {
             },
             MockBotState {
                 fail_get_updates_remaining: 1,
+                updates: vec![json!({
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 70,
+                        "from": {"id": 42, "is_bot": false, "username": "alice"},
+                        "chat": {"id": -1001, "type": "supergroup"},
+                        "date": 1700000001,
+                        "text": "@grp_bot after the error",
+                        "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                    }
+                })],
                 ..Default::default()
             },
             json!({
@@ -5637,21 +5774,26 @@ mod tests {
             }),
         );
 
-        // Transition agent to State::Approval and verify approval notice is sent.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.ctrl_state.lock().prompts.is_empty() {
+            thread::sleep(Duration::from_millis(15));
+        }
+        // The agent asks the owner for approval: the owner's own alert covers it.
+        let lists_before = harness.ctrl_state.lock().list_agents_calls;
         harness.ctrl_state.lock().agents = vec![sample_agent("approval", false)];
         harness.emit_event(1, Event::Agents);
-
         let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
-            thread::sleep(Duration::from_millis(20));
+        while Instant::now() < deadline
+            && harness.ctrl_state.lock().list_agents_calls == lists_before
+        {
+            thread::sleep(Duration::from_millis(15));
         }
+        let prompts = harness.ctrl_state.lock().prompts.clone();
         let sent = harness.bot_state.lock().sent_messages.clone();
         harness.finish();
 
-        assert!(
-            sent.iter()
-                .any(|m| m["text"] == "Agent is waiting for owner approval in Vendetta.")
-        );
+        assert_eq!(prompts.len(), 1);
+        assert!(sent.is_empty(), "{sent:?}");
     }
 
     #[test]
@@ -5992,7 +6134,7 @@ mod tests {
     }
 
     #[test]
-    fn busy_agent_refuses_group_prompt_and_prevents_owner_turn_leak() {
+    fn busy_agent_holds_group_prompt_until_idle_and_prevents_owner_turn_leak() {
         let harness = TestHarness::start(
             MockControlState {
                 agents: vec![sample_agent("running", false)],
@@ -6021,11 +6163,23 @@ mod tests {
         );
 
         let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
+        while Instant::now() < deadline
+            && !harness
+                .bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 50 && r["reaction"][0]["emoji"] == "👀")
+        {
             thread::sleep(Duration::from_millis(15));
         }
+        assert!(
+            harness.ctrl_state.lock().prompts.is_empty(),
+            "busy agent must not receive PluginPrompt"
+        );
 
-        // Owner's running turn completes and writes a reply: it must NOT leak to the group.
+        // Owner's running turn completes and writes a reply: it must NOT leak to the group, and
+        // the waiting message goes to the now idle agent.
         {
             let mut c = harness.ctrl_state.lock();
             c.agents = vec![sample_agent("input", false)];
@@ -6043,36 +6197,21 @@ mod tests {
             },
         );
         let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline && harness.ctrl_state.lock().cursor < 2 {
+        while Instant::now() < deadline && harness.ctrl_state.lock().prompts.is_empty() {
             thread::sleep(Duration::from_millis(15));
         }
 
         let sent = harness.bot_state.lock().sent_messages.clone();
         let prompts = harness.ctrl_state.lock().prompts.clone();
-        let reactions = harness.bot_state.lock().reactions.clone();
-        let cursor = harness.ctrl_state.lock().cursor;
         harness.finish();
 
+        assert_eq!(prompts.len(), 1);
         assert!(
-            prompts.is_empty(),
-            "busy agent must not receive PluginPrompt"
-        );
-        assert!(
-            reactions
-                .iter()
-                .any(|r| r["message_id"] == 50 && r["reaction"][0]["emoji"] == "👎")
-        );
-        assert_eq!(sent.len(), 1);
-        assert_eq!(
-            sent[0]["text"],
-            "Agent is busy right now; try again once it is ready."
-        );
-        assert_eq!(cursor, 2);
-        assert!(!sent.iter().any(|m| {
-            m["text"]
+            prompts[0]["text"]
                 .as_str()
-                .is_some_and(|t| t.contains("owner-only secret reply"))
-        }));
+                .is_some_and(|t| t.contains("interfere"))
+        );
+        assert!(sent.is_empty(), "the group is told nothing: {sent:?}");
     }
 
     #[test]
@@ -6081,6 +6220,7 @@ mod tests {
             MockControlState {
                 agents: vec![sample_agent("input", false)],
                 reject_prompt_reason: Some("busy".into()),
+                reject_every_prompt: true,
                 messages: vec![json!({"id": "m0", "text": "preexisting", "schedule_run": null})],
                 ..Default::default()
             },
@@ -6105,8 +6245,23 @@ mod tests {
             }),
         );
 
+        // Refused each time although listed idle: it waits for a fresh list, goes again, then
+        // gives up and tells the owner.
         let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
+        let mut lists = 0;
+        while Instant::now() < deadline && harness.ctrl_state.lock().alerts.is_empty() {
+            let waits = harness
+                .bot_state
+                .lock()
+                .reactions
+                .iter()
+                .filter(|r| r["message_id"] == 60 && r["reaction"][0]["emoji"] == "👀")
+                .count();
+            if waits > lists {
+                assert_eq!(harness.ctrl_state.lock().prompts.len(), waits);
+                lists = waits;
+                harness.emit_event(100 + lists as u64, Event::Agents);
+            }
             thread::sleep(Duration::from_millis(15));
         }
 
@@ -6133,20 +6288,99 @@ mod tests {
         let sent = harness.bot_state.lock().sent_messages.clone();
         let prompts = harness.ctrl_state.lock().prompts.clone();
         let reactions = harness.bot_state.lock().reactions.clone();
+        let alerts = harness.ctrl_state.lock().alerts.clone();
         harness.finish();
 
-        assert_eq!(prompts.len(), 1);
-        assert_eq!(prompts[0]["require_idle"], true);
+        assert_eq!(prompts.len(), 1 + usize::from(MAX_REFUSALS));
+        assert!(prompts.iter().all(|p| p["require_idle"] == true));
         assert!(
             reactions
                 .iter()
-                .any(|r| r["message_id"] == 60 && r["reaction"][0]["emoji"] == "👎")
+                .any(|r| r["message_id"] == 60 && r["reaction"][0]["emoji"] == "👀")
         );
-        assert_eq!(sent.len(), 1);
         assert_eq!(
-            sent[0]["text"],
-            "Agent could not accept the prompt right now."
+            reactions.last().map(|r| r["reaction"][0]["emoji"].clone()),
+            Some(json!("👎"))
         );
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0]["agent"], "conv-1");
+        assert!(
+            alerts[0]["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("refused") && t.contains("busy"))
+        );
+        assert!(sent.is_empty(), "the group is told nothing: {sent:?}");
+    }
+
+    #[test]
+    fn prompt_refused_once_waits_and_goes_again() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: vec![sample_agent("input", false)],
+                reject_prompt_reason: Some("working".into()),
+                ..Default::default()
+            },
+            MockBotState {
+                updates: vec![json!({
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 61,
+                        "from": {"id": 42, "is_bot": false, "username": "alice"},
+                        "chat": {"id": -1001, "type": "supergroup"},
+                        "date": 1700000001,
+                        "text": "@grp_bot again",
+                        "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                    }
+                })],
+                ..Default::default()
+            },
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        // Refused: it waits for a fresh agent list before it goes again.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && !harness
+                .bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 61 && r["reaction"][0]["emoji"] == "👀")
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert_eq!(harness.ctrl_state.lock().prompts.len(), 1);
+        harness.emit_event(1, Event::Agents);
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && !harness
+                .bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 61 && r["reaction"][0]["emoji"] == "👍")
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+        let prompts = harness.ctrl_state.lock().prompts.clone();
+        let reactions = harness.bot_state.lock().reactions.clone();
+        let alerts = harness.ctrl_state.lock().alerts.clone();
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        harness.finish();
+
+        assert_eq!(prompts.len(), 2);
+        let emojis: Vec<_> = reactions
+            .iter()
+            .map(|r| r["reaction"][0]["emoji"].clone())
+            .collect();
+        assert_eq!(emojis, vec![json!("👀"), json!("👍")]);
+        assert!(alerts.is_empty());
+        assert!(sent.is_empty());
     }
 
     #[test]
@@ -6285,6 +6519,52 @@ mod tests {
     }
 
     #[test]
+    fn limited_or_unknown_agent_holds_group_messages() {
+        let binding: GroupBinding =
+            serde_json::from_value(json!({"chat_id": -1001, "title": "^backend-api$"})).unwrap();
+        let bindings = vec![&binding];
+        for (state, busy) in [
+            ("input", false),
+            ("idle", false),
+            ("limited", true),
+            ("unknown", true),
+            ("running", true),
+        ] {
+            let agent: AgentInfo = serde_json::from_value(sample_agent(state, false)).unwrap();
+            let resolved = resolve_all_bindings(&bindings, &[agent], &[]);
+            assert_eq!(
+                binding_busy(&resolved.per_binding[0], &resolved, &HashMap::new()),
+                busy,
+                "{state}"
+            );
+        }
+    }
+
+    /// A worker no test here reaches.
+    struct NullWorker;
+
+    impl WorkerClient for NullWorker {
+        fn subscribe(&self, _: &[Topic]) -> Result<()> {
+            unreachable!()
+        }
+        fn call(&self, _: &str, _: Value) -> Result<Value> {
+            unreachable!()
+        }
+        fn call_timeout(&self, _: &str, _: Value, _: Duration) -> Result<Value> {
+            unreachable!()
+        }
+        fn next_event(&self, _: Duration) -> Result<Option<Event>> {
+            unreachable!()
+        }
+        fn drain_events(&self) -> Result<Vec<Event>> {
+            unreachable!()
+        }
+        fn closed(&self) -> bool {
+            false
+        }
+    }
+
+    #[test]
     fn flush_pending_albums_gathers_addressed_and_drops_unaddressed() {
         let token = format!("123:{}", "a".repeat(35));
         let bot = BotClient::for_test(
@@ -6389,6 +6669,7 @@ mod tests {
         let (action_tx, action_rx) = mpsc::channel();
 
         flush_pending_albums(
+            &NullWorker,
             &bot,
             &settings,
             &resolved,
@@ -6396,6 +6677,7 @@ mod tests {
             &mut pending_albums,
             &mut in_flight,
             &mut active_turns,
+            &mut Waiting::default(),
             &mut outbound_queue,
             &action_tx,
             ALBUM_QUIET,
@@ -6644,7 +6926,7 @@ mod tests {
     }
 
     #[test]
-    fn resumed_agent_approval_pending_refuses_prompt() {
+    fn resumed_agent_approval_pending_holds_prompt_until_approved() {
         let harness = TestHarness::start(
             MockControlState {
                 agents: Vec::new(),
@@ -6674,7 +6956,26 @@ mod tests {
         );
 
         let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
+        while Instant::now() < deadline
+            && !harness
+                .bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 73 && r["reaction"][0]["emoji"] == "👀")
+        {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            harness.ctrl_state.lock().prompts.is_empty(),
+            "approval-pending resumed agent must not receive PluginPrompt"
+        );
+
+        // Approved: the waiting message goes.
+        harness.ctrl_state.lock().agents = vec![sample_agent("input", false)];
+        harness.emit_event(1, Event::Agents);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && harness.ctrl_state.lock().prompts.is_empty() {
             thread::sleep(Duration::from_millis(20));
         }
 
@@ -6682,15 +6983,8 @@ mod tests {
         let prompts = harness.ctrl_state.lock().prompts.clone();
         harness.finish();
 
-        assert!(
-            prompts.is_empty(),
-            "approval-pending resumed agent must not receive PluginPrompt"
-        );
-        assert_eq!(sent.len(), 1);
-        assert_eq!(
-            sent[0]["text"],
-            "Agent could not accept the prompt right now."
-        );
+        assert_eq!(prompts.len(), 1);
+        assert!(sent.is_empty(), "the group is told nothing: {sent:?}");
     }
 
     #[test]
