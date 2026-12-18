@@ -13,7 +13,10 @@ VendettaKit's benchmarks, and takes each metric's median over the runs:
 - count.*: the worker's opens of /proc/PID/stat, stats (of history files apart), directory
   reads, connects and all counted calls, per idle minute and per call of each hot read. Counts barely
   move between machines, so their tolerance is tight.
-- time.*, kit.*: call and kit timings in ms. cpu.*: % of a core, idle and with agents
+- time.*, kit.*: call and kit timings in ms. time.list_agents and time.list_history are read
+  on a connection that hears `agents` events, as the apps and the chooser read; their
+  *_fresh twins on one that hears none, which scans afresh each call, as a CLI reads.
+  A fresh scan's time follows the runner's CPU (the bench prints it), so theirs is wide. cpu.*: % of a core, idle and with agents
   running, for the worker tree, the worker and its control-events thread. mem.*: the
   worker's PSS heap in MB.
 
@@ -325,6 +328,7 @@ def self_test():
     bench = '''list_agents                  median    26.3 ms  min    25.0  max    29.1  bytes 32419
 list_history                 median    37.0 ms  min    35.8  max    40.5  bytes 239449
 list_history                 median    35.3 ms  min    34.8  max    36.8  bytes 239449
+list_agents (fresh)          median    11.2 ms  min    10.9  max    12.0  bytes 32419
 list_history (one chat)      median    43.4 ms  min    41.5  max   161.1  bytes 1160
 app history   median   16.3 ms  min   13.8  61736 bytes  agents_result
 CPU idle, one app connected: 3.6% of a core  vendetta=2.59%  vendetta-termin=0.55%
@@ -337,7 +341,7 @@ counts idle per minute: all=1200  proc_stat=900  proc_other=10  stat=120  histor
 counts per call overview: all=40  proc_stat=0  proc_other=0  stat=30  history_stat=24  getdents=1
 '''
     got = parse_bench(bench)
-    want = {'time.list_agents': 26.3, 'time.list_history': 37.0, 'time.list_history_one_chat': 43.4,
+    want = {'time.list_agents': 26.3, 'time.list_history': 37.0, 'time.list_history_one_chat': 43.4, 'time.list_agents_fresh': 11.2,
             'time.app_history': 16.3, 'cpu.idle.tree': 3.6, 'cpu.idle.worker': 2.59, 'mem.idle.worker_heap': 22.1,
             'cpu.idle.control_events': 2.11, 'cpu.running.tree': 12.6, 'cpu.running.worker': 8.51,
             'cpu.running.control_events': 0.0, 'count.idle_per_minute.proc_stat': 900.0,

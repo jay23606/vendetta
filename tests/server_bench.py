@@ -734,14 +734,14 @@ def probe(env, name, done, times, hz=10):
     client.socket.close()
 
 
-def timed(control, method, params=None, n=10):
+def timed(control, method, params=None, n=10, label=None):
     times = []
     for _ in range(n):
         started = time.perf_counter()
         result = control.call(method, params)
         times.append(1000 * (time.perf_counter() - started))
     times.sort()
-    return (f'{method:28s} median {statistics.median(times):7.1f} ms  min {times[0]:7.1f}  '
+    return (f'{label or method:28s} median {statistics.median(times):7.1f} ms  min {times[0]:7.1f}  '
             f'max {times[-1]:7.1f}  bytes {len(json.dumps(result))}')
 
 
@@ -995,14 +995,26 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
              'managed agents listed', timeout=60)
     time.sleep(5)  # sleep-ok: the router binds their chats.
     print(f'root {root}  agents {args.agents}  history {args.history}')
-    for method in ('list_agents', 'list_history', 'teams'):
-        print(timed(control, method))
+    # Times differ by the runner's CPU: GitHub's hosted runners vary by up to 3x.
+    model = next((line.partition(':')[2].strip() for line in Path('/proc/cpuinfo').read_text().splitlines()
+                  if line.startswith('model name')), '?')
+    print(f'cpu {model}  cores {os.cpu_count()}')
+    # The listings as the apps, the chooser and messaging read them: on a connection that hears
+    # `agents` events, which reads the worker's newest scan while it is current.
+    subscribed = owned_worker.Control(env, 'bench-subscribed')
+    subscribed.call('subscribe', {'topics': ['agents']})
+    for method in ('list_agents', 'list_history'):
+        print(timed(subscribed, method))
+    subscribed.close()
+    # As a CLI command reads them: a connection that hears no events scans afresh each call.
+    for method in ('list_agents', 'list_history'):
+        print(timed(control, method, label=f'{method} (fresh)'))
+    print(timed(control, 'teams'))
     print(timed(control, 'list_history', {'limit': 2000}, n=5))
     listed = control.call('list_agents')['agents']
     # One chat's entry, as messaging reads it for each reply of a running agent.
     key = listed[0]['conversation_key']
-    line = timed(control, 'list_history', {'conversation_key': key})
-    print(line.replace('list_history                ', 'list_history (one chat)     ', 1))
+    print(timed(control, 'list_history', {'conversation_key': key}, label='list_history (one chat)'))
     first = listed[0]['id']
     print(timed(control, 'read_agent_progress', {'id': first}))
     print(timed(control, 'read_agent_messages', {'id': first}))
