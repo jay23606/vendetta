@@ -854,9 +854,9 @@ def main():
         pane.keys('Escape')
         pane.until(lambda text: 'Esc close' in text, 'Esc did not leave the message box')
         pane.keys('M-.')
-        menu = pane.shows('Usage & context…', description='Alt+. did not list Usage & context')
+        menu = pane.shows('Usage & Context', description='Alt+. did not list Usage & Context')
         digit = next(re.search(r'\b(\d)\b', line).group(1) for line in menu.splitlines()
-                     if 'Usage & context…' in line)
+                     if 'Usage & Context' in line)
         pane.keys(digit)
         usage = pane.until(lambda text: 'Usage & context' in text and '12.3k tokens in context' in text,
                            'Usage did not show the context the agent recorded')

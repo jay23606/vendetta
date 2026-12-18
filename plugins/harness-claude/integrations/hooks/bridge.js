@@ -1338,8 +1338,14 @@ export class NativeBridge {
     }
     if (this.switching?.command === command.id) this.switching = null;
     if (this.pending === command) this.pending = null;
-    if (status !== 'terminal') await this.settle(api, command, status, socket);
-    void this.publish(api);
+    if (status === 'terminal') {
+      void this.publish(api);
+      return;
+    }
+    // The state goes first: a caller told the command settled sends its next
+    // prompt at once, and the state it reads must already take it.
+    await this.publish(api);
+    await this.settle(api, command, status, socket);
   }
   // A command's run, 'terminal' once a dialog it opened holds Claude's keys,
   // or 'running' once it has run COMMAND_RUNNING_MS without one: Claude took it.

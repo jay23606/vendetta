@@ -1282,6 +1282,10 @@ test('a long command like /compact is accepted while it runs, and prompts sent m
   assert.deepEqual(settled(), ['accepted']);
   assert.equal(bridge.pending, null);
   assert.equal(bridge.canSubmit(), true);
+  // The state that takes the next prompt reached the helper before the settlement: the
+  // worker sends the next prompt as soon as it is told, and reads that state first.
+  const settledAt = calls.findIndex(c => c.url.endsWith('/settle'));
+  assert.equal(calls.slice(0, settledAt).filter(c => c.url.endsWith('/state')).at(-1)?.body.can_submit, true);
   // Sent while it compacts: held, accepted as waiting, not yet submitted.
   await bridge.dispatch($, { id: commandId, session_id: 'session', op: 'submit', text: 'after compaction', require_idle: false }, bridge.socket);
   assert.deepEqual(settled(), ['accepted', 'accepted']);
