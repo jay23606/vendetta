@@ -1,7 +1,7 @@
 ---
 title: "Sandboxes"
 description: "A project can run its agents in a sandbox: one container per project, on a private clone of the project, never your checkout."
-lastUpdated: 2026-12-14
+lastUpdated: 2026-12-18
 lead: false
 ---
 
@@ -71,7 +71,7 @@ Each step checks before it acts (`config`, `image`, `clone`, `claude`, `create`,
 `restart`, `ready`), so running a command that failed again finishes it. `claude` makes
 the sandbox's [Claude proxy](#your-claude-login) folder, in a person's by asking the
 admin's proxy; it fails `claude_unavailable` with the proxy's reason. With Podman, `add` enables
-`podman-restart.service` for you, so sandboxes come back after a reboot.
+`podman-restart.service` for you, so sandboxes come back after a reboot (Podman 5 and later).
 
 ## As a place
 
@@ -416,10 +416,14 @@ What differs from a container sandbox:
 | Files in the clone | yours (the image's user is your uid) | yours (`--userns=keep-id`) |
 | On an SSH host, a VM host, or a machine | its Docker | its rootless Podman, in its own user mapping: nothing is mounted, so no re-owned copy of the image per sandbox |
 | Who controls sandboxes | the `docker` group, which is root-equivalent | you alone |
-| After a crash | restarted | restarted |
-| After a reboot | restarted by dockerd, unless you stopped it | restarted only with linger and `systemctl --user enable podman-restart.service`, stopped ones too |
+| After a crash | restarted | restarted on Podman 5 and later; on Podman 4, stopped |
+| After a reboot | restarted by dockerd, unless you stopped it | on Podman 5 and later, restarted only with linger and `systemctl --user enable podman-restart.service`, stopped ones too; on Podman 4, stopped |
 | Memory limit | always | needs the memory controller delegated to the user (systemd's default) |
 | Runtime state | dockerd's | under `/run/user/UID`, whatever `XDG_RUNTIME_DIR` says |
+
+Podman 4 wedges a container that its restart policy brings back, so there Vendetta starts
+sandboxes without one. A stopped sandbox starts again when an agent starts or resumes in
+it, with `vendetta sandbox start NAME`, or, for a person's, `vendetta people update PERSON`.
 
 People's sandboxes run in your rootless Podman, named `vendetta.NAME.PROJECT` and labelled
 with the person; each person's Vendetta acts only on its own. `[people]` sets their

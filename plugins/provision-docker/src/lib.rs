@@ -324,7 +324,7 @@ impl Runtime {
             Request::Describe => json!(self.describe(deadline)?),
             Request::Containers { names } => json!(self.containers(&names, deadline)?),
             Request::Create { spec } => unit(self.checked(
-                &self.run_arguments(&spec),
+                &self.run_arguments(&spec, self.restarts(deadline)),
                 "Starting the container",
                 deadline,
             ))?,
@@ -652,17 +652,35 @@ impl Runtime {
         arguments
     }
 
+    /// Whether this runtime may bring a sandbox whose process died back by
+    /// itself. Podman before 5 wedges such a container (its cleanup holds the
+    /// container's lock for good), so there it stays stopped until `people update`
+    /// or the worker starts it.
+    fn restarts(&self, deadline: Duration) -> bool {
+        self.kind == Kind::Docker
+            || self
+                .checked(
+                    &strings(&["version", "--format", "{{.Client.Version}}"]),
+                    "Reading the runtime's version",
+                    deadline,
+                )
+                .ok()
+                .is_none_or(|version| podman_restarts(&version))
+    }
+
     /// `run -d` for a sandbox's container: no ports, no extra networks.
-    pub fn run_arguments(&self, spec: &Spec) -> Vec<String> {
+    /// `restarts`: whether the runtime brings it back when its process dies.
+    pub fn run_arguments(&self, spec: &Spec, restarts: bool) -> Vec<String> {
         let mut arguments = strings(&["run", "--detach", "--init"]);
         arguments.extend([
             format!("--name={}", spec.name),
             format!("--hostname={}", spec.name),
             // Podman's restart unit starts only `always` at boot; while it
             // runs, Podman treats both alike, and a stop stays a stop.
-            match self.kind {
-                Kind::Docker => "--restart=unless-stopped",
-                Kind::Podman => "--restart=always",
+            match (self.kind, restarts) {
+                (_, false) => "--restart=no",
+                (Kind::Docker, true) => "--restart=unless-stopped",
+                (Kind::Podman, true) => "--restart=always",
             }
             .into(),
             format!("--memory={}", spec.memory),
@@ -773,6 +791,17 @@ fn bind(bind: &Bind) -> String {
         bind.path.display(),
         if bind.read_only { ":ro" } else { "" }
     )
+}
+
+/// Whether a Podman of this `version` (`4.9.3`) brings a container whose
+/// process died back without wedging it: 5 and later. One it cannot read does.
+fn podman_restarts(version: &str) -> bool {
+    version
+        .trim()
+        .split('.')
+        .next()
+        .and_then(|major| major.parse::<u32>().ok())
+        .is_none_or(|major| major >= 5)
 }
 
 /// Podman restarts sandboxes after a reboot only with this user's restart unit.

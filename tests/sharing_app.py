@@ -355,21 +355,27 @@ public_url = "wss://georgi.example.invalid:{ports['georgi']}/v1"
                     if any(m.get('client_id') == client and m.get('outcome') == 'rejected'
                            for m in device.messages[since:]):
                         return 'rejected'
-                    return any('SYNTHETIC REPLY' in m['text'] for m in device.agent_messages(chat, since)) and 'ok'
-                if device.until(outcome, what, timeout=180) == 'ok':
-                    return
+                    return next((m['text'] for m in device.agent_messages(chat, since)
+                                 if 'SYNTHETIC REPLY' in m['text']), None)
+                answer = device.until(outcome, what, timeout=180)
+                if answer != 'rejected':
+                    return answer
                 time.sleep(1)
             raise AssertionError(f'{what}: refused every time')
         def same_words(device, chat, sender):
             return [m for m in device.messages if m.get('topic') == chat and m['from'] == 'owner'
                     and m['text'].strip() == 'same words'
                     and (m.get('origin') or {}).get('name') == sender]
-        answered(ana, topic, 'ana\'s same words answered')
+        answer = answered(ana, topic, 'ana\'s same words answered')
         georgi.until(lambda: same_words(georgi, mine['id'], 'Ana'), 'ana\'s same words at georgi', timeout=120)
+        # Her turn's reply reaches him before he sends: a reply after his is his.
+        georgi.until(lambda: any(m['text'] == answer for m in georgi.messages if m.get('topic') == mine['id']),
+                     'the reply to ana\'s same words at georgi', timeout=120)
         answered(georgi, mine['id'], 'georgi\'s same words answered')
         # Hers was in her chat first: his, in the same words, still shows.
         ana.until(lambda: same_words(ana, topic, 'Georgi'), 'georgi\'s same words at ana', timeout=120)
-        assert same_words(ana, topic, None) and same_words(georgi, mine['id'], None), 'their own went missing'
+        for device, chat, person in ((ana, topic, 'ana'), (georgi, mine['id'], 'georgi')):
+            device.until(lambda: same_words(device, chat, None), f'{person}\'s own same words', timeout=60)
         print('PASS the same words from both people show in each chat as the other\'s and their own')
 
         imaged = reply(ana, topic, 'please send image', 'the image at ana',

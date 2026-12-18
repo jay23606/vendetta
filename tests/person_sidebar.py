@@ -11,8 +11,8 @@ The admin shares `atlas` with them. In the real web client, built and served fro
 the person's own app endpoint (tests/person_sidebar_browser.mjs, one browser profile
 throughout), "+" starts an agent in the shared project and one in a sandbox project
 of their own. Then their units restart; their project's container loses its
-process, which its runtime brings back; and stopped, `vendetta people update` brings
-it back.
+process, which Podman 5 brings back and Podman 4 leaves stopped; and stopped,
+`vendetta people update` brings it back.
 
 Checked each time, in the list their app endpoint sends and in the rendered
 sidebar: one Chats, first, holding no row; the Master above the sections, once; the
@@ -302,10 +302,17 @@ listen = "{relay_socket}"
         state = lambda: run([RUNTIME, 'inspect', '--format', '{{.State.Running}} {{.State.Pid}}', box]).stdout.split()
         process = int(state()[1])
         assert process > 0, process
-        # A sandbox's process dying is brought back by its runtime (--restart=always).
         os.kill(process, signal.SIGKILL)
-        wait(lambda: state()[0] == 'true' and int(state()[1]) not in (0, process),
-             lambda: f'their container back after its process died: {state()}', timeout=60)
+        version = run([RUNTIME, 'version', '--format', '{{.Client.Version}}']).stdout.strip()
+        if int(version.split('.')[0]) >= 5:
+            # A sandbox's process dying is brought back by its runtime (--restart=always).
+            wait(lambda: state()[0] == 'true' and int(state()[1]) not in (0, process),
+                 lambda: f'their container back after its process died: {state()}', timeout=60)
+        else:
+            # Podman 4 wedges a container its restart policy brings back: there it reads stopped.
+            wait(lambda: state()[0] == 'false',
+                 lambda: f'their container stopped after its process died on Podman {version}: {state()}',
+                 timeout=60)
         # One stopped is brought back by `people update`.
         run([RUNTIME, 'stop', '--time', '0', box])
         assert state()[0] == 'false', state()

@@ -43,7 +43,7 @@ fn spec() -> Spec {
 
 #[test]
 fn run_arguments_differ_only_in_the_user_namespace_and_restart() {
-    let docker = runtime(Kind::Docker).run_arguments(&spec());
+    let docker = runtime(Kind::Docker).run_arguments(&spec(), true);
     assert_eq!(
         docker,
         [
@@ -66,7 +66,7 @@ fn run_arguments_differ_only_in_the_user_namespace_and_restart() {
             "img:1",
         ]
     );
-    let podman = runtime(Kind::Podman).run_arguments(&spec());
+    let podman = runtime(Kind::Podman).run_arguments(&spec(), true);
     let mut expected = docker.clone();
     expected.insert(
         expected.len() - 1,
@@ -88,6 +88,25 @@ fn run_arguments_differ_only_in_the_user_namespace_and_restart() {
                 || argument.starts_with("--network")
                 || argument.starts_with("--net="))
     );
+}
+
+/// Podman before 5 wedges a container its restart policy brings back with
+/// keep-id: there a sandbox whose process died stays stopped instead.
+#[test]
+fn podman_before_5_starts_sandboxes_that_stay_stopped() {
+    assert!(!podman_restarts("4.9.3\n"));
+    assert!(!podman_restarts("3.4.4"));
+    assert!(podman_restarts("5.0.0"));
+    assert!(podman_restarts("6.2.1"));
+    assert!(podman_restarts("unexpected"));
+    for kind in [Kind::Docker, Kind::Podman] {
+        let arguments = runtime(kind).run_arguments(&spec(), false);
+        let restart: Vec<&String> = arguments
+            .iter()
+            .filter(|argument| argument.starts_with("--restart"))
+            .collect();
+        assert_eq!(restart, ["--restart=no"], "{kind:?}");
+    }
 }
 
 #[test]
@@ -360,14 +379,14 @@ fn a_boxs_podman_runs_sandboxes_in_its_own_user_mapping() {
     };
     let mut spec = spec();
     spec.binds.clear();
-    let arguments = boxed.run_arguments(&spec);
+    let arguments = boxed.run_arguments(&spec, true);
     assert!(
         !arguments
             .iter()
             .any(|argument| argument.starts_with("--userns")),
         "{arguments:?}"
     );
-    let local = runtime(Kind::Podman).run_arguments(&spec);
+    let local = runtime(Kind::Podman).run_arguments(&spec, true);
     assert!(local.contains(&"--userns=keep-id:uid=1000,gid=1000".to_owned()));
 }
 
