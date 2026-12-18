@@ -995,6 +995,10 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
              'managed agents listed', timeout=60)
     time.sleep(5)  # sleep-ok: the router binds their chats.
     print(f'root {root}  agents {args.agents}  history {args.history}')
+    # Times differ by the runner's CPU: GitHub's hosted runners vary by up to 3x.
+    model = next((line.partition(':')[2].strip() for line in Path('/proc/cpuinfo').read_text().splitlines()
+                  if line.startswith('model name')), '?')
+    print(f'cpu {model}  cores {os.cpu_count()}')
     # The listings as the apps, the chooser and messaging read them: on a connection that hears
     # `agents` events, which reads the worker's newest scan while it is current.
     subscribed = owned_worker.Control(env, 'bench-subscribed')
