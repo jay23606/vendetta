@@ -755,7 +755,12 @@ with tempfile.TemporaryDirectory(prefix="vendetta-smoke-") as temp:
         tmux("detach-client", "-t", client_name)
         client.wait(timeout=5)
         client_name = None
+        old_server = tmux("display-message", "-p", "#{pid}")
         tmux("kill-server")
+        # The old server answers on its socket until its process ends: a new server
+        # started before then reads, to the worker, as the old one for a while, and a
+        # later deletion planned on one and checked on the other is refused.
+        wait_for(lambda: not Path(f"/proc/{old_server}").exists(), "old server process did not exit")
         wait_for(lambda: subprocess.run(["tmux", "-L", SERVER, "list-sessions"],
                                        env=ENV, capture_output=True).returncode != 0,
                  "old server still accepts clients")
