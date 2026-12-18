@@ -77,11 +77,11 @@ const SESSIONS_FRESH: std::time::Duration = std::time::Duration::from_secs(30);
 /// asked for them again only when the scan shows a session not filed yet, or
 /// after [`SESSIONS_FRESH`].
 fn file_sessions(control: &mut Control) {
-    /// When they were filed, the host's server, and its sessions then.
+    /// When they were filed, and the sessions then, each with its own
+    /// server: a host's sessions name their lifetimes as its panes do.
     type Filed = Option<(
         std::time::Instant,
-        String,
-        std::collections::BTreeSet<String>,
+        std::collections::BTreeSet<(String, String)>,
     )>;
     vendetta_instance::instance_local! {
         static FILED: std::sync::Mutex<Filed> = std::sync::Mutex::new(None);
@@ -92,12 +92,11 @@ fn file_sessions(control: &mut Control) {
     let mut filed = FILED
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some((at, server, sessions)) = filed.as_ref()
+    if let Some((at, sessions)) = filed.as_ref()
         && at.elapsed() < SESSIONS_FRESH
         && panes
             .iter()
-            .filter(|pane| pane.server == *server)
-            .all(|pane| sessions.contains(&pane.session))
+            .all(|pane| sessions.contains(&(pane.server.clone(), pane.session.clone())))
     {
         return;
     }
@@ -107,8 +106,18 @@ fn file_sessions(control: &mut Control) {
     for session in &sessions {
         vendetta_projects::projects::registry::locate(&session.cwd);
     }
-    let ids = sessions.into_iter().map(|session| session.id).collect();
-    *filed = Some((std::time::Instant::now(), server, ids));
+    let ids = sessions
+        .into_iter()
+        .map(|session| {
+            let of = if session.server.is_empty() {
+                server.clone()
+            } else {
+                session.server
+            };
+            (of, session.id)
+        })
+        .collect();
+    *filed = Some((std::time::Instant::now(), ids));
 }
 
 fn listing(control: &mut Control) -> Result<Value> {

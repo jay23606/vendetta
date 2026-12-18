@@ -296,8 +296,10 @@ listen = "{relay_socket}"
         said = owner.call('sharing_set', {'to': f'person:{bo}', 'what': 'claude', 'on': False})
         assert said['on'] is False, said
         owner.call('sharing_set', {'to': f'project:{bo}/demo', 'what': 'claude', 'on': True})
+        # Taken from him first, his demo's socket may go with his Master's, until the proxy
+        # reads its project given it.
         wait(lambda: not (bo_master / 'claude.sock').exists(), 'his Master\'s Claude socket gone', timeout=30)
-        assert (bo_demo / 'claude.sock').exists(), 'the project given Claude lost its socket'
+        wait(lambda: (bo_demo / 'claude.sock').exists(), 'the project given Claude lost its socket', timeout=30)
         overview = owner.call('people_overview', timeout=90)
         his = next(p for p in overview['people'] if p['name'] == bo)
         assert not any(i['what'] == 'claude' for i in his['sharing']), his['sharing']
