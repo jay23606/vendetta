@@ -21,7 +21,7 @@ CACHE = Path.home() / '.cache/vendetta-tests/vm-bases'
 
 
 def _exists(image_id):
-    return subprocess.run(['podman', 'image', 'exists', image_id], capture_output=True).returncode == 0
+    return subprocess.run(['podman', 'image', 'exists', image_id], capture_output=True, timeout=120).returncode == 0
 
 
 def _copy(source, target):
@@ -64,12 +64,12 @@ def budget(gib, seeded):
 def image_ids(prefix):
     """The ids of the images whose name holds `prefix`: what a check built, before it removes them."""
     names = subprocess.run(['podman', 'images', '--format', '{{.Repository}}:{{.Tag}}'],
-                           capture_output=True, text=True).stdout.split()
+                           capture_output=True, text=True, timeout=120).stdout.split()
     ids = set()
     for name in names:
         if prefix in name:
             done = subprocess.run(['podman', 'image', 'inspect', '--format', '{{.Id}}', name],
-                                  capture_output=True, text=True)
+                                  capture_output=True, text=True, timeout=120)
             ids.update(done.stdout.split())
     return ids
 

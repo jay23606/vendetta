@@ -452,7 +452,7 @@ def run(command, integration, timings, exclusive=False, capture=False, real_dirs
     token = uuid.uuid4().hex
     timed_out = False
     try:
-        process = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, env={**os.environ, reaper.RUN: token},
+        process = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, env={**os.environ, reaper.RUN: token, 'PYTHONUNBUFFERED': '1'},
                                    **({'stdout': subprocess.PIPE, 'stderr': subprocess.STDOUT} if capture else {}))
         while True:
             try:

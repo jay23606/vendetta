@@ -75,7 +75,7 @@ def sandbox_on_host(vms, cli, env, control, prefix):
     """A container sandbox inside a full VM host (#145): the parent's sandbox image copied
     in, as no registry publishes one a local build matches, and a project's sandbox made
     there through the host's own CLI. The agent started in it, idle."""
-    run([*cli, 'sandbox', 'image', 'build'], env=env, timeout=1800)
+    run([*cli, 'sandbox', 'image', 'build'], env=env, timeout=900)
     parent = json.loads((Path(env['XDG_STATE_HOME']) / 'vendetta/sandboxes/image.json').read_text())
     assert parent['tag'].startswith(f'{prefix}sandbox:'), parent
     # The host's install is this one: its image is named `vendetta-sandbox`, with this tag.
@@ -209,7 +209,7 @@ listen = "{relay_socket}"
             print('PASS a host is refused until the parent is joined; joined with its code on stdin, it may make one')
 
             made = run([*cli, 'host', 'create', HOST, '--kind', kind, '--cpus', '2', '--memory', '2g',
-                        '--disk', '16G'], env=env, timeout=1800)
+                        '--disk', '16G'], env=env, timeout=900)
             for step in ('image', 'disks', 'boot', 'enroll', 'linked'):
                 assert f'== {HOST}: {step}' in made.stdout, made.stdout
             listed = control.call('host_list')['hosts']
