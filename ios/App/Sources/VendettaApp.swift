@@ -46,6 +46,11 @@ struct VendettaApp: App {
         #endif
     }
 
+    /// Whether this launch hosts VendettaTests, which never ask the system for a permission.
+    static var hostsUnitTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
     /// The app, or under `-UITestScenario liveactivity` the Live Activity views.
     @ViewBuilder private var root: some View {
         #if DEBUG
@@ -103,7 +108,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         center.setNotificationCategories([
             UNNotificationCategory(identifier: "QUESTION", actions: [open], intentIdentifiers: [])
         ])
-        if !VendettaApp.testing {
+        // Hosting the unit tests, it never asks: the prompt outlives them and comes up over
+        // the UI tests' first launch, whose background assertion then times out.
+        if !VendettaApp.testing, !VendettaApp.hostsUnitTests {
             Task { @MainActor in await Self.requestNotifications() }
         }
         return true
