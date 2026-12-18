@@ -53,7 +53,10 @@ ARG CLAUDE_PROXY_PLACEHOLDER=ssh-placeholder
 # file capability goes (sudo, su, pkexec, newuidmap), and agent gets no subordinate IDs.
 # From xvfb on: what Playwright's `install-deps chromium` installs (its Debian list, in
 # Fedora's names), so agents' own Chromium runs; browsers stay in ~/.local/share.
-RUN dnf -y install --setopt=install_weak_deps=False ca-certificates curl git tmux procps-ng less python3 \
+# A mirror that stalls mid-download fails dnf's metadata fetch without trying another:
+# the metadata is fetched again, from the mirrors the metalink picks then.
+RUN for try in 1 2 3 4; do dnf -y makecache && break; [ "$try" = 4 ] && exit 1; sleep 10; done \
+ && dnf -y install --setopt=install_weak_deps=False ca-certificates curl git tmux procps-ng less python3 \
       xz unzip google-noto-sans-fonts google-noto-serif-fonts dejavu-sans-fonts dejavu-sans-mono-fonts \
       xorg-x11-server-Xvfb google-noto-color-emoji-fonts unifont-fonts fontconfig freetype \
       xorg-x11-fonts-Type1 liberation-fonts ipa-gothic-fonts wqy-zenhei-fonts thai-scalable-loma-fonts \

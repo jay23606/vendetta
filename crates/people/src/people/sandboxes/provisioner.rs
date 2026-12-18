@@ -86,7 +86,7 @@ const VOLUME_DEADLINE: Duration = STOP_DEADLINE;
 /// How long making a container may take: only the CLI makes one, and a
 /// rootless runtime's first container of an image maps all its files first
 /// (about 35 s for the sandbox image on a small host).
-const CREATE_DEADLINE: Duration = Duration::from_secs(300);
+pub(crate) const CREATE_DEADLINE: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Debug)]
 pub struct Runtime {
