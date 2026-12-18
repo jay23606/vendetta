@@ -144,9 +144,17 @@ impl App {
                 if !self.agent_filter.matches_provider(&entry.provider) {
                     return false;
                 }
+                // Its session, which no longer names its project, still
+                // finds it, as in the tree.
+                let session = self
+                    .panes
+                    .iter()
+                    .find(|pane| entry.matches_pane(pane))
+                    .map_or(entry.project.as_str(), |pane| pane.session_name.as_str());
                 let text = format!(
-                    "{} {} {} {} {}",
+                    "{} {} {} {} {} {}",
                     self.history_label(entry, false),
+                    session,
                     entry.pane,
                     entry.provider,
                     activity.label(),

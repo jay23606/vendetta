@@ -5012,6 +5012,33 @@ fn records_fixture() -> App {
 }
 
 #[test]
+fn history_search_finds_an_agent_by_its_session_as_the_tree_does() {
+    let mut app = records_fixture();
+    let feature = app
+        .panes
+        .iter()
+        .position(|p| p.session_name == "feature")
+        .unwrap();
+    app.panes[feature].agents[0].title = "Worktree task".into();
+    let mut entry = activity(&app.panes[feature], State::Input, 1);
+    entry.title = "Worktree task".into();
+    app.update_history(vec![entry]);
+    // Listed under its record, repo, whose name its session no longer is.
+    app.query = "feature".into();
+    app.rebuild();
+    assert!(
+        app.rows
+            .iter()
+            .any(|row| row.label.contains("Worktree task"))
+    );
+    assert_eq!(
+        app.history_rows.len(),
+        1,
+        "the history lost what the tree finds"
+    );
+}
+
+#[test]
 fn headers_are_records_and_a_projects_agents_list_beneath_it_in_any_checkout() {
     let mut app = records_fixture();
     let sessions: Vec<_> = app
