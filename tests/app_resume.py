@@ -179,8 +179,10 @@ def main():
             assert reply['ok'], reply
             wait_for(lambda: not any(a['conversation_key'] == conversation for a in cli('list')['agents']),
                      'the agent did not exit', timeout=60)
-            client.until(lambda f: f['type'] == 'topic' and f['topic']['id'] == chat
-                         and f['topic']['state'] == 'exited', 'the chat did not read exited', timeout=60)
+            # The stop's reply may come after the chat read exited, among the frames it read.
+            exited = lambda f: f['type'] == 'topic' and f['topic']['id'] == chat and f['topic']['state'] == 'exited'
+            if not any(map(exited, seen)):
+                client.until(exited, 'the chat did not read exited', timeout=60)
             print('PASS the app stops the agent; its chat stays')
 
             before = len(asked)

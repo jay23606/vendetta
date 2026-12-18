@@ -103,6 +103,8 @@ class Client:
 
     def __init__(self, port):
         self.sock = socket.create_connection(('127.0.0.1', port), timeout=10)
+        # The deadline of the wait under way, which pings never extend.
+        self.deadline = None
         key = base64.b64encode(os.urandom(16)).decode()
         self.sock.sendall((f'GET /v1 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n'
                            f'Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n'
@@ -190,16 +192,24 @@ class Client:
                 return {'type': 'closed'}
             if opcode == 0x9:
                 self.sock.sendall(bytes([0x8A, 0x80 | len(payload)]) + b'\0\0\0\0' + payload)
+                # Pings alone never hold a wait past its deadline.
+                if self.deadline is not None:
+                    if time.monotonic() >= self.deadline:
+                        raise TimeoutError
+                    self.sock.settimeout(max(.1, self.deadline - time.monotonic()))
 
     def until(self, predicate, description, timeout=20):
         deadline = time.monotonic() + timeout
         seen = []
         while time.monotonic() < deadline:
             self.sock.settimeout(max(.1, deadline - time.monotonic()))
+            self.deadline = deadline
             try:
                 frame = self.receive()
             except TimeoutError:
                 break
+            finally:
+                self.deadline = None
             seen.append(frame)
             if predicate(frame):
                 return frame
