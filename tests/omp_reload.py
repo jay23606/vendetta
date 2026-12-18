@@ -152,8 +152,13 @@ def main():
                     return next((a for a in control.call('list_agents')['agents'] if a['provider'] == 'omp'), None)
 
                 def ready():
+                    # Listed at rest and taking input: the Mod answers for it,
+                    # which may follow its record saying idle.
                     found = agent()
-                    return found if found and found['state'] in ('idle', 'input') else None
+                    if not found or found['state'] not in ('idle', 'input'):
+                        return None
+                    checked = control.call('read_agent', {'id': found['id'], 'check_input': True})
+                    return found if checked.get('input_ready') else None
 
                 found = wait(ready, lambda: f'omp never became ready for Vendetta: {agent()}\n{screens()}', timeout=60)
                 receipt = control.call('send_message', {'id': found['id'], 'text': PROMPT})
