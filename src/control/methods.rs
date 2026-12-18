@@ -118,6 +118,9 @@ impl TmuxSession {
     }
 }
 
+/// How many times a start names the Master again when it changed between the
+/// scan that named it and the one that checked it.
+const MASTER_RENAMES: usize = 2;
 /// How long an overview peek's missing transcript goes unsearched.
 const PEEK_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 /// How long a stop waits for the signalled agent to exit before it reports an
@@ -5153,11 +5156,19 @@ impl Control {
     }
 
     fn master_candidate(&mut self, project: &str) -> Result<Option<(String, Pane)>> {
-        let Some(id) = self.master_handle(project)? else {
-            return Ok(None);
-        };
-        let (pane, _) = self.controllable(&id)?;
-        Ok(Some((id, pane.context("Master has no terminal")?)))
+        // The Master is named from one scan and checked on the next: one that
+        // changed between them (a session it just started) is named again.
+        let mut renamed = 0;
+        loop {
+            let Some(id) = self.master_handle(project)? else {
+                return Ok(None);
+            };
+            match self.controllable(&id) {
+                Ok((pane, _)) => return Ok(Some((id, pane.context("Master has no terminal")?))),
+                Err(error) if renamed < MASTER_RENAMES && error.is::<Stale>() => renamed += 1,
+                Err(error) => return Err(error),
+            }
+        }
     }
 
     fn master_receipt(

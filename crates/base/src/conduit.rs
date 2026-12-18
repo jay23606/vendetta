@@ -290,7 +290,14 @@ impl Outgoing {
         if conduit.scheduled.swap(true, Ordering::AcqRel) {
             return;
         }
-        self.ready.lock().unwrap().push(conduit.clone());
+        let mut ready = self.ready.lock().unwrap();
+        // A stopped writer holds no connection: its stream would stay open,
+        // and its reader never see the end.
+        if self.stop.load(Ordering::Acquire) {
+            return;
+        }
+        ready.push(conduit.clone());
+        drop(ready);
         self.poke();
     }
 
@@ -356,6 +363,9 @@ impl Outgoing {
         for conduit in blocked.values() {
             self.poller.delete(&conduit.peer);
         }
+        // Connections scheduled as it stopped go with it, and with them their
+        // streams; [`Self::schedule`] adds none after.
+        self.ready.lock().unwrap().clear();
     }
 }
 
@@ -459,6 +469,28 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::io::BufReader;
+
+    /// A connection scheduled as the events writer stops is not kept by it:
+    /// once its last holder lets go, its reader sees the end.
+    #[test]
+    fn a_stopped_writer_keeps_no_connection_open() {
+        let outgoing = Arc::new(Outgoing::default());
+        let (left, right) = UnixStream::pair().unwrap();
+        let conduit = Conduit::new(&left, &outgoing).unwrap();
+        outgoing.stop();
+        conduit.close();
+        outgoing
+            .start("control-subscriber")
+            .unwrap()
+            .join()
+            .unwrap();
+        drop((conduit, left));
+        right
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut reader = BufReader::new(right);
+        assert_eq!(vendetta_protocol::read_frame(&mut reader).unwrap(), None);
+    }
 
     /// An answer past 16 KiB, kept as text or not, leaves the connection no
     /// buffer of its size; the next answer starts at its length, and every answer
