@@ -34,7 +34,7 @@ history files apart), directory reads, connects, all counted calls, and the tmux
 terminal plugin runs: per idle minute, and
 for the median request of list_agents, list_history, read_agent_messages, read_agent_progress,
 idle_agent_status, and the caller plugin's overview, deletions_list and list_projects, on the
-thread that serves it. They vary far less between machines
+thread that answers it, until its answer. They vary far less between machines
 than times do: tests/perf/nightly.py holds them to baselines.
 --perf THREAD samples where those threads spend their time while agents run; give it
 the itest build (target/itest), which keeps symbols (with sudo -n, as --strace).
@@ -527,16 +527,21 @@ def extra_config(root):
 
 # What --counts counts: the worker's opens, stats and directory reads, by what they touch.
 COUNTED = ('openat', 'statx', 'newfstatat', 'getdents64', 'readlink', 'connect')
+# How a request arrives and its answer leaves.
+RECEIVED = ('recvfrom', 'recvmsg', 'read')
+SENT = ('sendto', 'sendmsg', 'write', 'writev')
 
 
-def traced(worker, action, method, thread=None):
+def traced(worker, action, method, connection=None):
     """The worker's counted syscalls for each request for `method` while
-    `action` runs, every thread's or `thread`'s alone: a list of {kind: count},
-    one per request, counted from its arrival to the next on its thread."""
+    `action` runs, on any connection or on the worker's descriptors
+    `connection` alone: a list of {kind: count}, one per request, counted on
+    the thread that read it from its arrival to its answer's write on that
+    descriptor, or to that thread's next request."""
     out = Path(tempfile.mkdtemp(prefix='vt-c-')) / 'trace'
-    target = ['-p', str(thread)] if thread else ['-f', '-p', str(worker.pid)]
-    tracer = subprocess.Popen(['sudo', '-n', 'strace', '-qq', '-ttt', '-s', '120',
-                               '-e', 'trace=' + ','.join(COUNTED + ('recvfrom', 'read')), '-o', str(out), *target],
+    tracer = subprocess.Popen(['sudo', '-n', 'strace', '-qq', '-f', '-ttt', '-s', '120',
+                               '-e', 'trace=' + ','.join(COUNTED + RECEIVED + SENT), '-o', str(out),
+                               '-p', str(worker.pid)],
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     wait_for(lambda: out.exists() or tracer.poll() is not None, 'strace attached', timeout=30)
     assert tracer.poll() is None, tracer.communicate()[1]
@@ -545,24 +550,35 @@ def traced(worker, action, method, thread=None):
     subprocess.run(['sudo', '-n', 'kill', '-INT', str(tracer.pid)], capture_output=True)
     tracer.communicate(timeout=60)
     asked = re.compile(r'method\\*"\s*:\s*\\*"' + method + r'\\*"')
-    requests, current = [], {}
+    request = re.compile(r'\s*[\d.]+ (?:<\.\.\. )?(' + '|'.join(RECEIVED) + r')(?:\(| resumed>)(\d+)?')
+    sent = re.compile(r'\s*[\d.]+ (?:' + '|'.join(SENT) + r')\((\d+),')
+    requests, current, reading = [], {}, {}
     for line in out.read_text(errors='replace').splitlines():
-        if not thread:
-            tid, _, line = line.partition(' ')
-        else:
-            tid = thread
-        # A request's read, whole or resumed after another thread's line.
-        if asked.search(line) and re.search(r'\b(recvfrom|read)\b', line):
-            current[tid] = collections.Counter()
-            requests.append(current[tid])
+        tid, _, line = line.partition(' ')
+        # A request's read, whole or resumed after another thread's line: any
+        # request ends the one its thread was answering.
+        read = request.match(line)
+        if read and read.group(2) and line.endswith('<unfinished ...>'):
+            reading[tid] = read.group(2)
+            continue
+        if read and 'method' in line:
+            current.pop(tid, None)
+            fd = read.group(2) or reading.pop(tid, '')
+            if asked.search(line) and (connection is None or int(fd or -1) in connection):
+                current[tid] = (fd, collections.Counter())
+                requests.append(current[tid][1])
+            continue
+        write = sent.match(line)
+        if write and tid in current and write.group(1) == current[tid][0]:
+            current.pop(tid)
             continue
         match = re.match(r'\s*[\d.]+ (\w+)\((?:AT_FDCWD, |-?\d+, )?(?:"([^"]*)")?', line)
         if not match:
             continue
         call, path = match.group(1), match.group(2) or ''
-        counts = current.get(tid)
-        if counts is None or call not in COUNTED:
+        if tid not in current or call not in COUNTED:
             continue
+        counts = current[tid][1]
         counts['all'] += 1
         if call == 'openat' and re.fullmatch(r'/proc/\d+/stat', path):
             counts['proc_stat'] += 1
@@ -640,18 +656,30 @@ def idle_counts(worker, seconds=20):
     return counts, ended - started
 
 
-def serving_thread(worker, connect):
-    """The worker thread that serves the connection `connect` opens: the
-    control-connect thread that was not there before."""
-    def threads():
-        return {task.name for task in Path(f'/proc/{worker.pid}/task').iterdir()
-                if (task / 'comm').read_text().strip() == 'control-connect'}
-    before = threads()
-    connection = connect()
-    connection.call('list_agents')
-    new = threads() - before
-    assert len(new) == 1, f'expected one new control-connect thread, found {sorted(new)}'
-    return connection, int(new.pop())
+def serving_descriptors(worker, connect):
+    """The connection `connect` opens and the worker's descriptors of it: the
+    socket the worker holds that it did not before. Idle connections wait in
+    one poller and any control-connection thread answers each request."""
+    def sockets():
+        held = {}
+        for fd in Path(f'/proc/{worker.pid}/fd').iterdir():
+            try:
+                target = os.readlink(fd)
+            except OSError:
+                continue
+            if target.startswith('socket:'):
+                held.setdefault(target, set()).add(int(fd.name))
+        return held
+    for _ in range(5):
+        before = sockets()
+        connection = connect()
+        connection.call('list_agents')
+        new = {inode: fds for inode, fds in sockets().items() if inode not in before}
+        if len(new) == 1:
+            return connection, new.popitem()[1]
+        # Another connection came or went meanwhile.
+        connection.socket.close()
+    raise AssertionError(f'expected one new socket in the worker, found {new}')
 
 
 def count_calls(env, control, root, worker, extra):
@@ -660,9 +688,9 @@ def count_calls(env, control, root, worker, extra):
     idle, seconds = idle_counts(worker)
     print('counts idle per minute: ' + '  '.join(f'{kind}={60 * idle.get(kind, 0) / seconds:.0f}'
                                                  for kind in KINDS + ('tmux',)))
-    # Control calls on a connection of their own, traced on the thread that serves it alone;
+    # Control calls on a connection of their own, traced on the thread that answers each;
     # its handles are its own.
-    counted, thread = serving_thread(worker, lambda: owned_worker.Control(env, 'counts'))
+    counted, descriptors = serving_descriptors(worker, lambda: owned_worker.Control(env, 'counts'))
     listed = counted.call('list_agents')['agents'][0]
     first = listed['id']
     calls = [('list_agents', None), ('list_history', None), ('read_agent_messages', {'id': first}),
@@ -679,7 +707,7 @@ def count_calls(env, control, root, worker, extra):
             # The tmux clients that name the agent's pane: the scheduler's idle checks of
             # other agents run tmux too.
             execs = terminal_execs(worker, listed['pane']) if params else None
-            requests = traced(worker, lambda: [counted.call(method, params) for _ in range(n)], method, thread)
+            requests = traced(worker, lambda: [counted.call(method, params) for _ in range(n)], method, descriptors)
             tmux = execs() / n if execs else None
         # The median request: a listing kept for a moment makes most calls cheap and some
         # dear, and a lost reuse moves the median.
@@ -1189,7 +1217,7 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
                 assert 'result' in call('list_agents'), 'peer list_agents'
                 calls['peer list_agents'] += 1
             finally:
-                connection.close()
+                connection.socket.close()
         threading.Thread(target=every, args=(args.peer_polls, poll), daemon=True).start()
     if args.listers:
         listener = owned_worker.Control(env, 'bench-listener')
