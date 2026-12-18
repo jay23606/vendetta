@@ -103,8 +103,9 @@ bounded 3600 xcodebuild test -project Vendetta.xcodeproj -scheme Vendetta ${skip
   > "$OUT/xcodebuild-raw.log" 2>&1
 code=$?
 $FORMAT < "$OUT/xcodebuild-raw.log" > "$OUT/xcodebuild.log" 2>/dev/null || cp "$OUT/xcodebuild-raw.log" "$OUT/xcodebuild.log"
-# Every failure and each suite's count; passing cases are in xcodebuild.log on ci-logs.
-grep -E "error:|Test Case .* failed|Executed|TEST (SUCCEEDED|FAILED)|\*\* " "$OUT/xcodebuild-raw.log" > "$OUT/tests-summary.txt"
+# Every failure, each suite's count, and each system alert a UI test met; passing cases are in
+# xcodebuild.log on ci-logs.
+grep -E "error:|Test Case .* failed|Executed|TEST (SUCCEEDED|FAILED)|\*\* |Invoking UI interruption monitors" "$OUT/xcodebuild-raw.log" > "$OUT/tests-summary.txt"
 # What a failing UI test saw on screen (VendettaUITests prints it), for reading the failure.
 awk '/^== UI tree at failure/{on=1} on{print} /^== end of UI tree/{on=0}' "$OUT/xcodebuild-raw.log" > "$OUT/ui-trees.txt"
 cat "$OUT/tests-summary.txt"
