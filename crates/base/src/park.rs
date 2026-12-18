@@ -348,6 +348,9 @@ struct Parked<C> {
     deadline: Option<Instant>,
     /// Due connections being served together ([`Round`]).
     rounds: Vec<Arc<Round<C>>>,
+    /// Waits the poller has set out on, each until a fixed time or event.
+    #[cfg(test)]
+    waits: u64,
 }
 
 /// Connections due together, served one after another, so a round of
@@ -393,6 +396,8 @@ impl<C: Connection> Park<C> {
                     out: HashSet::new(),
                     deadline: None,
                     rounds: Vec::new(),
+                    #[cfg(test)]
+                    waits: 0,
                 }),
                 pool,
                 also: OnceLock::new(),
@@ -472,6 +477,7 @@ impl<C: Connection> Park<C> {
                 thread: None,
             },
         );
+        self.wait_for(parked, key);
     }
 
     /// Answers connections as their requests come, until [`Self::close`].
@@ -498,6 +504,10 @@ impl<C: Connection> Park<C> {
                     .min();
                 let grow = self.pool.grow();
                 let also = self.also.get().and_then(|pool| pool.grow());
+                #[cfg(test)]
+                {
+                    parked.waits += 1;
+                }
                 parked
                     .deadline
                     .into_iter()
@@ -659,7 +669,12 @@ impl<C: Connection> Park<C> {
             return;
         }
         parked.waiting.insert(key, slot);
-        // Its idle deadline comes before the poller's next wake, if any.
+        self.wait_for(parked, key);
+    }
+
+    /// The waiting connection `key`'s idle or due time comes before the
+    /// poller's next wake, if any: the poller wakes to wait for it too.
+    fn wait_for(&self, mut parked: std::sync::MutexGuard<'_, Parked<C>>, key: u64) {
         let deadline = slot_deadline(&parked, key, self.idle_after);
         let sooner = deadline.is_some_and(|at| parked.deadline.is_none_or(|next| at < next));
         if sooner {
@@ -923,8 +938,9 @@ mod tests {
         assert_eq!(call(&mut client, "two"), "two");
         park.close();
         poller.join().unwrap();
-        assert_eq!(ended.load(Ordering::Acquire), 1);
+        // Answered, it may still be on its thread: it ends there.
         pool.end(|_| false);
+        assert_eq!(ended.load(Ordering::Acquire), 1);
     }
 
     #[test]
@@ -1166,6 +1182,32 @@ mod tests {
     }
 
     #[test]
+    fn a_connection_added_while_the_poller_waits_is_served_on_its_clock() {
+        let (park, pool, poller) = park_of::<Gated>(Duration::from_secs(60));
+        // The poller waits with nothing to wake it but a request.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while park.parked.lock().unwrap().waits == 0 {
+            assert!(Instant::now() < deadline, "the poller never waits");
+            thread::yield_now();
+        }
+        let (_release, gate) = std::sync::mpsc::channel();
+        let (served, turns) = std::sync::mpsc::channel();
+        let (_near, far) = UnixStream::pair().unwrap();
+        park.add(Gated {
+            stream: far,
+            id: 0,
+            at: Some(Instant::now() + Duration::from_millis(20)),
+            first: Arc::new(true.into()),
+            gate: Arc::new(Mutex::new(gate)),
+            served,
+        });
+        assert_eq!(turns.recv_timeout(Duration::from_secs(5)).unwrap(), 0);
+        park.close();
+        poller.join().unwrap();
+        pool.end(|_| false);
+    }
+
+    #[test]
     fn unneeded_threads_end() {
         let (park, pool, poller) = park(Duration::from_secs(60));
         let (ended, idled) = Default::default();
@@ -1173,11 +1215,17 @@ mod tests {
         for client in &mut slow {
             client.get_mut().write_all(b"slow\n").unwrap();
         }
+        // Six calls running together, each on its own thread; once
+        // answered, the first done may already have ended.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while pool.threads() < 6 {
+            assert!(Instant::now() < deadline, "{} threads", pool.threads());
+            thread::sleep(Duration::from_millis(5));
+        }
         for client in &mut slow {
             let mut answer = String::new();
             client.read_line(&mut answer).unwrap();
         }
-        assert!(pool.threads() >= 6);
         let deadline = Instant::now() + Duration::from_secs(10);
         while pool.threads() > 1 {
             assert!(Instant::now() < deadline, "{} threads stay", pool.threads());
