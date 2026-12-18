@@ -171,6 +171,9 @@ pub struct Targets {
 struct Known {
     claude: Vec<Value>,
     git: Vec<Value>,
+    /// Which proxy's targets it answered, Claude's and git's, or a
+    /// handover carried: until then none of them is ruled out.
+    asked: (bool, bool),
 }
 
 impl Known {
@@ -179,6 +182,16 @@ impl Known {
             &mut self.claude
         } else {
             &mut self.git
+        }
+    }
+
+    /// `plugin`'s targets, as the worker answered them.
+    fn answered(&mut self, plugin: &str, targets: Vec<Value>) {
+        *self.of(plugin) = targets;
+        if plugin == CLAUDE {
+            self.asked.0 = true;
+        } else {
+            self.asked.1 = true;
         }
     }
 }
@@ -209,11 +222,19 @@ impl Targets {
         self.known.lock().unwrap().contains_key(worker)
     }
 
-    fn has(&self, worker: &str, git: bool, id: &str) -> bool {
+    /// Whether worker `worker`'s pipe may join its target `id`: one it
+    /// answered, or any while that proxy's targets were not asked of it yet
+    /// (a coordinator just started), as its proxy binds a socket only for
+    /// the worker's own targets, in the worker's own folders.
+    fn may_join(&self, worker: &str, git: bool, id: &str) -> bool {
         let known = self.known.lock().unwrap();
-        known.get(worker).is_some_and(|known| {
-            let targets = if git { &known.git } else { &known.claude };
-            targets.iter().any(|target| target["id"] == id)
+        known.get(worker).is_none_or(|known| {
+            let (asked, targets) = if git {
+                (known.asked.1, &known.git)
+            } else {
+                (known.asked.0, &known.claude)
+            };
+            !asked || targets.iter().any(|target| target["id"] == id)
         })
     }
 
@@ -232,14 +253,21 @@ impl Targets {
         }
         let mut known = self.known.lock().unwrap();
         for (worker, (claude, git)) in map {
-            known.entry(worker).or_insert_with(|| Known { claude, git });
+            known.entry(worker).or_insert_with(|| Known {
+                claude,
+                git,
+                asked: (true, true),
+            });
         }
         self.changed();
     }
 }
 
 /// The socket a worker's pipe joins: `socket` in the folder of one of its
-/// own targets, never another worker's or a path it names.
+/// own targets, never another worker's or a path it names. A worker that
+/// relinks to a coordinator just started connects at once, as it was told
+/// its sockets before: its pipe waits for the proxy to learn its targets
+/// and bind there ([`vendetta_link::pipes::join_wait`]), never refused.
 pub fn socket(
     coordinator: &Coordinator,
     worker: &str,
@@ -255,7 +283,7 @@ pub fn socket(
     } else {
         coordinator.proxies.claude
     };
-    (offered && coordinator.proxy_targets.has(worker, git, target))
+    (offered && coordinator.proxy_targets.may_join(worker, git, target))
         .then(|| folder(worker, target).join(socket))
 }
 
@@ -332,8 +360,10 @@ fn targets(coordinator: &Coordinator, plugin: &str) -> Value {
     for (id, answer) in answers {
         match answer {
             Ok(answer) => {
-                *known.entry(id).or_default().of(plugin) =
-                    answer["targets"].as_array().cloned().unwrap_or_default();
+                known.entry(id).or_default().answered(
+                    plugin,
+                    answer["targets"].as_array().cloned().unwrap_or_default(),
+                );
             }
             Err(error) => eprintln!("Coordinator proxies: {method} of worker {id}: {error:#}"),
         }
@@ -649,6 +679,34 @@ mod tests {
                 {"id": "instance:ana/sandbox:shop", "instance": "ana", "requests": 2},
             ]})
         );
+    }
+
+    #[test]
+    fn a_pipe_joins_any_own_target_until_its_proxy_asked_then_only_those_answered() {
+        let (worker, other) = ("00112233aabbccdd", "ffffffffffffffff");
+        let targets = Targets::default();
+        // A coordinator just started: nothing asked yet rules out none.
+        assert!(targets.may_join(worker, false, "host"));
+        targets
+            .known
+            .lock()
+            .unwrap()
+            .entry(worker.to_owned())
+            .or_default()
+            .answered(CLAUDE, vec![json!({"id": "host"})]);
+        assert!(targets.may_join(worker, false, "host"));
+        assert!(!targets.may_join(worker, false, "sandbox:lab"));
+        // Git's were not asked of it, nor anything of another worker.
+        assert!(targets.may_join(worker, true, "sandbox:lab"));
+        assert!(targets.may_join(other, false, "sandbox:lab"));
+        // A handover carries its predecessor's answers whole.
+        targets.import_known(HashMap::from([(
+            other.to_owned(),
+            (vec![json!({"id": "host"})], Vec::new()),
+        )]));
+        assert!(targets.may_join(other, false, "host"));
+        assert!(!targets.may_join(other, false, "sandbox:lab"));
+        assert!(!targets.may_join(other, true, "host"));
     }
 
     #[test]

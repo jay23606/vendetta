@@ -18,7 +18,9 @@ These rules are the owner's: change them only when asked.
   handlers) and wraps ids, people, and folders as that worker's.
 - Each worker target is one on the coordinator (`worker:ID`, `worker:ID/INNER`), folder `p/KEY`. A
   pipe names one of the worker's own targets and a socket of it, and joins that folder's socket
-  only, never another worker's or a path the worker names.
+  only, never another worker's or a path the worker names. Until that proxy has asked the worker
+  its targets (a coordinator just started), any target of its own joins, waiting for the proxy to
+  bind there (`PIPE_CONNECT`): a worker relinking at once is never refused for it.
 - The worker mirrors each target's folder: `gitconfig` copied whole, sockets 0600 in 0700 folders,
   this account only; the tools plugin's `shared/` is never the mirror's. Git sockets stay across
   link drops and restarts; a connection while unlinked ends at once. Leaving removes them.
