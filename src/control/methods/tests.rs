@@ -1697,3 +1697,37 @@ fn a_kept_text_answer_reaches_a_caller_building_on_it_as_its_value() {
         "no text left to send in place of the handle's answer"
     );
 }
+
+#[test]
+fn a_write_scans_afresh_where_a_read_reuses_the_shared_scan() {
+    vendetta_layers_testing::serve();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let shared = SharedScan::default();
+    let open = || {
+        let host =
+            vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+        Control::new(host).sharing_scans(shared.clone())
+    };
+    open()
+        .read(|control| control.call("list_agents", json!({})))
+        .unwrap();
+    let opens = |scan: &dyn Fn(&mut Control)| {
+        let mut control = open();
+        let before = vendetta_protocol::process::opens();
+        scan(&mut control);
+        vendetta_protocol::process::opens() - before
+    };
+    assert_eq!(
+        opens(&|control| {
+            control.read(|control| control.snapshot()).unwrap();
+        }),
+        0,
+        "a read reuses the scan just taken"
+    );
+    assert!(
+        opens(&|control| {
+            control.snapshot().unwrap();
+        }) > 0,
+        "a write's state guard read a scan from before it"
+    );
+}

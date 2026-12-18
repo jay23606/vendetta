@@ -1,7 +1,7 @@
 ---
 title: "Control protocol"
 description: "The reference for the notification worker's control socket, the only way plugins reach Vendetta."
-lastUpdated: 2026-12-17
+lastUpdated: 2026-12-18
 lead: false
 ---
 
@@ -128,12 +128,12 @@ one). `vendetta agent` and the chat routers use it.
 connection. Topics are the events below, with `transcripts` for `transcript`; `resync`
 always comes. An unknown topic ends the connection without a response. Events say
 what changed, never the new data; reread it through the methods below.
-On a subscribed connection, reads (the listings, `agent_info`, `overview`, `teams`,
-`people_overview`, and the `read_agent_*` reads) may answer from the worker's newest
-scan of the last agent scan interval, so the reread an `agents` event prompts lists
-the scan that published it. A launch, resume, create, or stop through the worker
-makes it stale at once, and a changed status record as the worker publishes its
-`agents` event. Writes, `read_agent`, and unsubscribed connections always scan afresh.
+Reads (the listings, `agent_info`, `overview`, `teams`, `people_overview`, and the
+`read_agent_*` reads) may answer from the worker's newest scan of the last agent scan
+interval, so the reread an `agents` event prompts lists the scan that published it.
+A launch, resume, create, stop, or rename through the worker makes it stale at once,
+and a changed status record as the worker sees it. Writes and `read_agent` always scan
+afresh.
 
 | Event | Meaning |
 |---|---|

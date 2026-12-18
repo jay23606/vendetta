@@ -200,10 +200,6 @@ impl vendetta_people::people::sandboxes::route::Handle for Control {
         Control::tell_new_member(self, manager, key, caller);
     }
 
-    fn forget_scan(&mut self) {
-        Control::forget_scan(self);
-    }
-
     fn host_panes(&mut self) -> Result<Vec<Pane>> {
         Control::host_panes(self).map(Arc::unwrap_or_clone)
     }

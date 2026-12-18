@@ -705,9 +705,8 @@ fn resume_agent(control: &mut Control, _name: &str, arguments: Value) -> Result<
         .get(&args.id)
         .context("Unknown history handle; call list_history first")?
         .clone();
-    // Whether it still runs is read afresh: a recent read's scan may hold a
-    // process that has since ended, and a resume refused on it is never retried.
-    control.forget_scan();
+    // Outside a read's scope the scan is fresh: whether it still runs is
+    // never read from a scan that may hold a process since ended.
     let (_, panes) = control.snapshot()?;
     // Every journal of the conversation, of any age, not only the newest
     // week a listing reads, as its handle may have come from a

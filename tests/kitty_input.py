@@ -63,6 +63,18 @@ def wait_for(predicate, description):
     capture = screen() if 'screen' in globals() else ''
     if 'received' in globals() and received.exists():
         capture += '\nReceived input bytes: ' + received.read_bytes().hex()
+    if worker is not None:
+        # What the worker lists, and why, for a failure only a hosted runner shows.
+        try:
+            listed = owned_worker.Control(env, 'kitty-input-test').call('list_agents')['agents']
+            capture += '\nAgents: ' + json.dumps([{key: agent.get(key) for key in
+                                                    ('provider', 'pid', 'state', 'detail', 'pane', 'title')}
+                                                   for agent in listed])
+        except Exception as error:  # noqa: BLE001 - a diagnostic, never the failure
+            capture += f'\nAgents unreadable: {error}'
+        log = temp / 'worker.log'
+        if log.exists():
+            capture += '\nWorker log:\n' + '\n'.join(log.read_text(errors='replace').splitlines()[-40:])
     raise AssertionError(description + '\n' + capture)
 
 

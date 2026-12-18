@@ -1137,7 +1137,10 @@ while True:
             newer = tmux('new-session', '-d', '-s', 'zzz-recency', '-P',
                          '-F', '#{session_id}', 'sleep', '600')
             recent_activity = int(tmux('display-message', '-p', '-t', newer, '#{session_activity}'))
-            sessions = call('list_tmux_sessions')['sessions']
+            # The worker just restarted: its tmux host lists sessions once it is up.
+            sessions = wait_for(lambda: (listed := call('list_tmux_sessions')['sessions'])
+                                and {older, newer} <= {s['tmux_session_id'] for s in listed} and listed,
+                                'the restarted worker did not list the new sessions')
             ids = [s['tmux_session_id'] for s in sessions]
             older_handle = next(s['id'] for s in sessions if s['tmux_session_id'] == older)
             assert ids.index(newer) < ids.index(older), 'Session list used names instead of recency'
