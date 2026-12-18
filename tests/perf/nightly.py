@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The nightly performance check: the server bench and the kit's benchmarks against baselines.
 
-    python3 tests/perf/nightly.py [--bin target/itest] [--runs 3] [--seconds 60] [--no-kit]
+    python3 tests/perf/nightly.py [--bin target/itest] [--runs 3] [--seconds 60] [--no-kit] [--no-bench]
                                   [--out results.json] [--file-issues] [--update-baseline]
     python3 tests/perf/nightly.py --compare results.json [--file-issues] [--update-baseline]
     python3 tests/perf/nightly.py --self-test
@@ -16,6 +16,21 @@ VendettaKit's benchmarks, and takes each metric's median over the runs:
 - time.*, kit.*: call and kit timings in ms. cpu.*: % of a core, idle and with agents
   running, for the worker tree, the worker and its control-events thread. mem.*: the
   worker's PSS heap in MB.
+
+The kit's Swift benchmarks are held to their baselines at the runner's speed. GitHub's
+hosted runners differ: over the same code, kit timings ran 1.0x to 1.9x the baseline from
+one run to the next (see CALIBRATION below). Each kit run times `kit.calibration`
+(CalibrationBenchmarkTests.swift: hashing, sorting, strings, struct copies and JSON in the
+same debug build, none of the kit's code), and its other kit.* timings are multiplied by
+baseline calibration / this run's before medians are taken. `kit.calibration` itself is
+reported, never failed. The scaling's limits:
+- One factor for all: a benchmark whose work a slower CPU slows more than the calibration
+  (calls into the Rust kit, allocation-heavy ones) still reads somewhat high on a slow
+  runner; the 2x tolerance absorbs what remains (the spread measured is in CALIBRATION).
+- A change to the toolchain or Foundation that slows the calibration's kinds of work is
+  read as a slower runner, and hides the same slowdown in the kit's benchmarks.
+- The Rust stream benchmark (run_stream) and the server bench (time.*, cpu.*, mem.*,
+  count.*) are not scaled.
 
 A metric regresses when its median is above its baseline by more than both the relative
 tolerance and the absolute floor (tests/perf/baseline.json, or the defaults below by
@@ -129,6 +144,28 @@ def parse_kit(text):
             for label, value in re.findall(r'^benchmark\s+(.+?): ([\d.]+) ms$', text, re.M)}
 
 
+# Measured on 2026-12-18 with six kit-only runs of perf.yml on the same commit, each on a
+# different CPU (Xeon 8573C, 6975P-C, 6973P-C; EPYC 7763, 9V45, 9V74): kit.calibration ran
+# 23.0 to 37.0 ms, and the median kit benchmark 0.84x to 1.58x its baseline. Over 56 kit
+# benchmarks, one benchmark's highest run over its lowest was 1.89x at the median (2.39x
+# at the 90th percentile) raw, and 1.24x (1.49x) scaled; the worst scaled one read 1.50x
+# its baseline. The baseline calibration, 25.8 ms, is the runs' median of calibration /
+# median kit ratio: the speed the kit's baselines were taken at.
+CALIBRATION = 'kit.calibration'
+
+
+def calibrated(run, baseline):
+    """A kit run's timings at the baseline's runner speed: each kit.* but the calibration
+    times baseline calibration / this run's; unchanged without either."""
+    base = baseline.get('metrics', {}).get(CALIBRATION, {}).get('value')
+    measured = run.get(CALIBRATION)
+    if not base or not measured:
+        return dict(run)
+    factor = base / measured
+    return {name: round(value * factor, 4) if name.startswith('kit.') and name != CALIBRATION else value
+            for name, value in run.items()}
+
+
 def run_bench(binary, seconds):
     command = [sys.executable, str(REPO / 'tests/server_bench.py'), str(binary), '--history', '1100',
                '--processes', '1500', '--claude-records', '12', '--seconds', str(seconds), '--counts']
@@ -151,7 +188,8 @@ def run_kit():
                            str(REPO / 'ios/Packages/VendettaKit'), '-Xlinker', f'-L{lib}', '--filter', 'Benchmark'],
                           cwd=REPO, capture_output=True, text=True, timeout=3600,
                           env={**os.environ, 'VENDETTA_BENCHMARK': '1'})
-    sys.stdout.write('\n'.join(line for line in done.stdout.splitlines() if line.startswith('benchmark')) + '\n')
+    sys.stdout.write('\n'.join(line for line in done.stdout.splitlines()
+                               if line.startswith(('benchmark', 'calibration'))) + '\n')
     if done.returncode:
         sys.stderr.write(done.stdout[-4000:] + done.stderr[-4000:])
         raise SystemExit(f'the kit benchmarks failed ({done.returncode})')
@@ -188,6 +226,8 @@ def compare(results, baseline):
     the names missing from the baseline."""
     regressions, new = [], []
     for name, result in results.items():
+        if name == CALIBRATION:
+            continue
         entry = baseline.get('metrics', {}).get(name)
         if entry is None:
             new.append(name)
@@ -318,6 +358,12 @@ counts per call overview: all=40  proc_stat=0  proc_other=0  stat=30  history_st
     _, new = compare({'kit.x': {'median': 1, 'runs': [1]}}, {'metrics': {}})
     assert new == ['kit.x']
     assert family('count.list_history.stat') == 'count.list_history' and family('kit.tree_x3') == 'kit.tree_x3'
+    # A runner twice as slow as the baseline's: kit timings halve, the calibration stays, others don't move.
+    base = {'metrics': {CALIBRATION: {'value': 20}}}
+    assert calibrated({CALIBRATION: 40, 'kit.a': 10, 'time.b': 5}, base) == {CALIBRATION: 40, 'kit.a': 5, 'time.b': 5}
+    assert calibrated({'kit.a': 10}, base) == {'kit.a': 10} and calibrated({CALIBRATION: 40, 'kit.a': 10}, {}) == {CALIBRATION: 40, 'kit.a': 10}
+    regressions, new = compare({CALIBRATION: {'median': 99, 'runs': [99]}}, base)
+    assert regressions == [] and new == [], (regressions, new)
     print('nightly.py self-test passed')
 
 
@@ -327,6 +373,7 @@ def main():
     parser.add_argument('--runs', type=int, default=3)
     parser.add_argument('--seconds', type=int, default=60, help="each bench window's length")
     parser.add_argument('--no-kit', action='store_true', help="skip VendettaKit's benchmarks")
+    parser.add_argument('--no-bench', action='store_true', help='skip the server bench and the stream benchmark')
     parser.add_argument('--out', type=Path, help='write the medians and runs here')
     parser.add_argument('--compare', type=Path, help='compare results written by --out instead of running')
     parser.add_argument('--file-issues', action='store_true')
@@ -338,13 +385,18 @@ def main():
     if args.compare:
         results = json.loads(args.compare.read_text())
     else:
-        runs = [run_bench(args.bin, args.seconds) for _ in range(args.runs)]
+        baseline = json.loads(BASELINE.read_text()) if BASELINE.exists() else {'metrics': {}}
+        runs = [{} if args.no_bench else run_bench(args.bin, args.seconds) for _ in range(args.runs)]
         if not args.no_kit:
-            kit = [run_kit() for _ in range(args.runs)]
-            for run, extra in zip(runs, kit):
-                run.update(extra)
-        for run in runs:
-            run.update(run_stream())
+            for run in runs:
+                kit = run_kit()
+                if CALIBRATION in kit:
+                    base = baseline.get('metrics', {}).get(CALIBRATION, {}).get('value')
+                    print(f'kit: calibration {kit[CALIBRATION]:g} ms' + (f', runner at {kit[CALIBRATION] / base:.2f}x the baseline\'s' if base else ''))
+                run.update(calibrated(kit, baseline))
+        if not args.no_bench:
+            for run in runs:
+                run.update(run_stream())
         results = medians(runs)
     if args.out:
         args.out.write_text(json.dumps(results, indent=2, sort_keys=True) + '\n')
