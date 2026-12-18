@@ -224,6 +224,9 @@ fn notes_between_people_reach_the_chat_and_push_only_for_this_person() {
     socket.until(&mut seen, "the muted chat", |f| {
         f["type"] == "topic" && f["topic"]["id"] == json!(chat) && f["topic"]["muted"] == true
     });
+    // Frames from before muting say it unmuted: only one after the next
+    // change tells the server unmuted it again.
+    seen.retain(|f| !(f["type"] == "topic" && f["topic"]["id"] == json!(chat)));
     note(&notes, Some(&worker), bob(), "Muted @Ana", json!([ana()]));
     socket.until(&mut seen, "the muted note", |f| {
         f["type"] == "message" && f["message"]["text"] == "Muted @Ana"
