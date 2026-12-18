@@ -133,6 +133,13 @@ pub(crate) fn items(sections: Vec<Vec<chat_menu::Item>>) -> Vec<Vec<KitMenuItem>
 /// reports pack messages; none when it is not one.
 #[uniffi::export]
 pub fn message_from_json(json: String) -> Option<Vec<u8>> {
+    // Read straight from the text when it reads as a message; a null where a default
+    // stands, or an origin this kit doesn't know, takes the long way.
+    if let Ok(message) = serde_json::from_str::<vendetta_app_wire::Message>(&json) {
+        return Some(crate::ffi_chat::pack([&crate::models::Message::from_wire(
+            message,
+        )]));
+    }
     // A null field is read as an absent one, as the engine reads frames.
     let mut value = serde_json::from_str(&json).ok()?;
     crate::chat::strip_nulls(&mut value);

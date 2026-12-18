@@ -76,11 +76,18 @@ public struct MessageSearch: Sendable {
             if cancelled() { return nil }
             found += engine.searchMessages(query: query, scoped: true, topic: chat, limit: limit)
         }
-        let hits = found.compactMap { hit in
-            messages[ChatState.key(hit.topic)]?.first { $0.id == hit.id }.map { SearchHit(topic: hit.topic, message: $0, snippet: hit.snippet) }
+        // Ranked before their messages are looked up: each chat finds up to `limit`, and only
+        // `limit` of them all are kept.
+        let order = rankHits(
+            times: found.map(\.ts), muted: found.map { $0.topic.flatMap { muted[$0] } == true }, limit: UInt32(found.count))
+        var hits: [SearchHit] = []
+        for index in order where hits.count < limit {
+            let hit = found[Int(index)]
+            // Found newest first: from the end of the chat.
+            guard let message = messages[ChatState.key(hit.topic)]?.last(where: { $0.id == hit.id }) else { continue }
+            hits.append(SearchHit(topic: hit.topic, message: message, snippet: hit.snippet))
         }
-        let order = rankHits(times: hits.map(\.message.ts), muted: hits.map { $0.topic.flatMap { muted[$0] } == true }, limit: limit)
-        return order.map { hits[Int($0)] }
+        return hits
     }
 }
 

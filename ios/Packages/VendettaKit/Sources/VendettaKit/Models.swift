@@ -807,7 +807,7 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
 
     /// A message frame's payload, as the kit's engine reads it, when it is one.
     public init?(json: JSON) {
-        guard let packed = messageFromJson(json: json.serialized()), let message = Pack.messages(packed).first
+        guard let packed = messageFromJson(json: json.serialized(sorted: false)), let message = Pack.messages(packed).first
         else { return nil }
         self = message
     }

@@ -182,6 +182,8 @@ pub struct KitUnread {
 pub struct KitSearchHit {
     pub topic: Option<String>,
     pub id: String,
+    /// When it was sent, as hits rank.
+    pub ts: i64,
     /// Its text around the query, plain, as the list previews it.
     pub snippet: String,
 }
@@ -240,6 +242,7 @@ impl ChatEngine {
                 .map(|h| KitSearchHit {
                     topic: h.topic,
                     id: h.id,
+                    ts: h.ts,
                     snippet: h.snippet,
                 })
                 .collect()

@@ -11,6 +11,8 @@ pub struct Hit {
     /// Its chat; none for the root chat.
     pub topic: Option<String>,
     pub id: String,
+    /// When it was sent, as hits rank.
+    pub ts: i64,
     /// Its text around the query, plain, as the list previews it.
     pub snippet: String,
 }
@@ -113,6 +115,7 @@ impl Chat {
                 Hit {
                     topic: (key != ROOT).then(|| key.to_owned()),
                     id: message.id.clone(),
+                    ts: message.ts,
                     snippet: snippet(text, query),
                 }
             })

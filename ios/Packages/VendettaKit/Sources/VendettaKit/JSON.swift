@@ -99,10 +99,15 @@ public enum JSON: Equatable, Sendable, Codable {
     }
 
     public func serialized() -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? encoder.encode(self) else { return "null" }
-        return String(decoding: data, as: UTF8.self)
+        serialized(sorted: true)
+    }
+
+    /// As text, its keys in order when `sorted`: the kit, which reads them in
+    /// any order, is handed them as they are.
+    func serialized(sorted: Bool) -> String {
+        var writer = JSONWriter(sorted: sorted)
+        guard writer.write(self) else { return "null" }
+        return String(decoding: writer.bytes, as: UTF8.self)
     }
 }
 
@@ -327,6 +332,97 @@ struct JSONValueDecoder: Decoder {
 /// RFC 8259 JSON text to `JSON`, byte by byte: what JSONDecoder accepts, a
 /// trailing comma included, and the same values, without its error per
 /// guess at each value's kind.
+/// Writes a value as JSONEncoder does with sorted keys and slashes left
+/// unescaped, byte for byte, in one pass: whole numbers as integers, the
+/// rest as Swift prints them, and nothing for a number JSON can't hold.
+/// Text with nothing to escape, nearly all of it, is copied whole.
+struct JSONWriter {
+    /// Keys in order, as JSONEncoder's `sortedKeys` writes them; the kit reads them in any.
+    var sorted = true
+    var bytes: [UInt8] = []
+
+    /// False for a value with a number that isn't finite.
+    mutating func write(_ value: JSON) -> Bool {
+        switch value {
+        case .null: append("null")
+        case .bool(let value): append(value ? "true" : "false")
+        case .number(let value):
+            guard value.isFinite else { return false }
+            if let whole = Int64(exactly: value) {
+                append(String(whole))
+            } else {
+                let printed = value.description
+                append(printed.hasSuffix(".0") ? String(printed.dropLast(2)) : printed)
+            }
+        case .string(let value): string(value)
+        case .array(let items):
+            bytes.append(0x5B)
+            var first = true
+            for item in items {
+                if !first { bytes.append(0x2C) }
+                first = false
+                guard write(item) else { return false }
+            }
+            bytes.append(0x5D)
+        case .object(let fields):
+            bytes.append(0x7B)
+            var first = true
+            func field(_ key: String, _ value: JSON) -> Bool {
+                if !first { bytes.append(0x2C) }
+                first = false
+                string(key)
+                bytes.append(0x3A)
+                return write(value)
+            }
+            if sorted {
+                for key in fields.keys.sorted() { guard field(key, fields[key]!) else { return false } }
+            } else {
+                for (key, value) in fields { guard field(key, value) else { return false } }
+            }
+            bytes.append(0x7D)
+        }
+        return true
+    }
+
+    /// Text that needs no escaping, copied whole.
+    private mutating func append(_ text: String) {
+        text.withCString { chars in
+            chars.withMemoryRebound(to: UInt8.self, capacity: 1) { bytes.append(contentsOf: UnsafeBufferPointer(start: $0, count: strlen(chars))) }
+        }
+    }
+
+    /// What JSON escapes: a quote, a backslash, and the control characters but NUL,
+    /// which ends a C string and so sends the text the long way too.
+    private static let escaped: [CChar] = [0x22, 0x5C] + (1..<0x20).map { CChar($0) } + [0]
+
+    private mutating func string(_ value: String) {
+        bytes.append(0x22)
+        let count = value.utf8.count
+        let plain = value.withCString { chars in
+            guard Self.escaped.withUnsafeBufferPointer({ strcspn(chars, $0.baseAddress!) }) == count else { return false }
+            chars.withMemoryRebound(to: UInt8.self, capacity: count) { bytes.append(contentsOf: UnsafeBufferPointer(start: $0, count: count)) }
+            return true
+        }
+        if !plain {
+            for byte in value.utf8 {
+                switch byte {
+                case 0x22, 0x5C: bytes += [0x5C, byte]
+                case 0x08: bytes += [0x5C, UInt8(ascii: "b")]
+                case 0x09: bytes += [0x5C, UInt8(ascii: "t")]
+                case 0x0A: bytes += [0x5C, UInt8(ascii: "n")]
+                case 0x0C: bytes += [0x5C, UInt8(ascii: "f")]
+                case 0x0D: bytes += [0x5C, UInt8(ascii: "r")]
+                case 0..<0x20: bytes += [0x5C, UInt8(ascii: "u"), 0x30, 0x30, Self.hex[Int(byte >> 4)], Self.hex[Int(byte & 0xF)]]
+                default: bytes.append(byte)
+                }
+            }
+        }
+        bytes.append(0x22)
+    }
+
+    private static let hex = Array("0123456789abcdef".utf8)
+}
+
 struct JSONParser {
     let bytes: UnsafeBufferPointer<UInt8>
     var index = 0

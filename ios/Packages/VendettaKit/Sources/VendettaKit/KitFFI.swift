@@ -13473,6 +13473,10 @@ public struct KitSearchHit {
     public var topic: String?
     public var id: String
     /**
+     * When it was sent, as hits rank.
+     */
+    public var ts: Int64
+    /**
      * Its text around the query, plain, as the list previews it.
      */
     public var snippet: String
@@ -13481,10 +13485,14 @@ public struct KitSearchHit {
     // declare one manually.
     public init(topic: String?, id: String, 
         /**
+         * When it was sent, as hits rank.
+         */ts: Int64, 
+        /**
          * Its text around the query, plain, as the list previews it.
          */snippet: String) {
         self.topic = topic
         self.id = id
+        self.ts = ts
         self.snippet = snippet
     }
 }
@@ -13502,6 +13510,9 @@ extension KitSearchHit: Equatable, Hashable {
         if lhs.id != rhs.id {
             return false
         }
+        if lhs.ts != rhs.ts {
+            return false
+        }
         if lhs.snippet != rhs.snippet {
             return false
         }
@@ -13511,6 +13522,7 @@ extension KitSearchHit: Equatable, Hashable {
     public func hash(into hasher: inout Hasher) {
         hasher.combine(topic)
         hasher.combine(id)
+        hasher.combine(ts)
         hasher.combine(snippet)
     }
 }
@@ -13526,6 +13538,7 @@ public struct FfiConverterTypeKitSearchHit: FfiConverterRustBuffer {
             try KitSearchHit(
                 topic: FfiConverterOptionString.read(from: &buf), 
                 id: FfiConverterString.read(from: &buf), 
+                ts: FfiConverterInt64.read(from: &buf), 
                 snippet: FfiConverterString.read(from: &buf)
         )
     }
@@ -13533,6 +13546,7 @@ public struct FfiConverterTypeKitSearchHit: FfiConverterRustBuffer {
     public static func write(_ value: KitSearchHit, into buf: inout [UInt8]) {
         FfiConverterOptionString.write(value.topic, into: &buf)
         FfiConverterString.write(value.id, into: &buf)
+        FfiConverterInt64.write(value.ts, into: &buf)
         FfiConverterString.write(value.snippet, into: &buf)
     }
 }
