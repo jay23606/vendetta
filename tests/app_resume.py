@@ -148,6 +148,11 @@ def main():
             key = agent['process_key']
             # A chat comes once OMP names its conversation, after its first turn.
             assert cli('send', key, 'Owned first prompt.')['submitted'] is True
+            # Its state reads idle until the prompt is taken, and OMP saves its transcript, which a
+            # resume needs, only with the turn's reply: a stop before that leaves nothing to resume.
+            wait_for(lambda: any('Owned short reply.' in path.read_text()
+                                 for path in (root / 'sessions').glob('*.jsonl')),
+                     'OMP did not save its first turn', timeout=60)
             agent = wait_for(lambda: next((a for a in cli('list')['agents']
                                            if a['process_key'] == key and a['session_id']
                                            and a['state'] in ('idle', 'input')), None),
