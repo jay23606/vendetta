@@ -108,6 +108,7 @@ pub fn read(path: &Path) -> Result<Seed> {
             format!("cat /{FILE}").as_ref(),
             path.as_os_str(),
         ],
+        crate::util::QUICK,
     )?;
     serde_json::from_str(&dumped).context("A malformed seed")
 }

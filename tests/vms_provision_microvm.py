@@ -142,7 +142,7 @@ class Images:
                                                        'args': [['BINARIES', 'context']]})['argv']
         assert argv[argv.index('build') + 1:argv.index('build') + 3] == ['--target', 'guest'], argv
         self.made.append(tag)
-        subprocess.run(argv, check=True, timeout=1800)
+        subprocess.run(argv, check=True, timeout=900)
         self.argv = argv
         return tag
 
@@ -156,7 +156,7 @@ class Images:
         argv[argv.index('guest')] = 'host'
         argv[argv.index(self.made[0])] = tag
         self.made.append(tag)
-        subprocess.run(argv, check=True, timeout=1800)
+        subprocess.run(argv, check=True, timeout=900)
         return tag
 
 

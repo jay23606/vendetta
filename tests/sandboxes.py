@@ -106,6 +106,13 @@ class Owner(owned_worker.Control):
         self.call('hello', {'plugin': 'owner', 'protocol': 1})
 
 
+def tail(output, size=2000):
+    """The end of what a stopped command printed: bytes even when it ran as text."""
+    if isinstance(output, bytes):
+        output = output.decode(errors='replace')
+    return (output or '')[-size:]
+
+
 def run(command, **kwargs):
     """`command`'s result; one that fails says what it printed."""
     check = kwargs.pop('check', True)
@@ -114,7 +121,11 @@ def run(command, **kwargs):
     kwargs.setdefault('timeout', 120)
     # Never git's repository variables: a test's git acts on its own repositories.
     kwargs['env'] = git_env.clean(kwargs.get('env'))
-    result = subprocess.run(command, **kwargs)
+    try:
+        result = subprocess.run(command, **kwargs)
+    except subprocess.TimeoutExpired as error:
+        raise AssertionError(f'{command} still ran after {error.timeout:.0f} s\n'
+                             f'stdout: {tail(error.stdout)}\nstderr: {tail(error.stderr)}') from None
     if check and result.returncode != 0:
         raise AssertionError(f'{command} exited {result.returncode}\n'
                              f'stdout: {(result.stdout or "")[-2000:]}\nstderr: {(result.stderr or "")[-2000:]}')
