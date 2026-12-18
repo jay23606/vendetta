@@ -493,25 +493,32 @@ its own.
 
 ## Installing plugins on every worker
 
-Turn a plugin on for every worker with a shared `enabled`, as its switch in the Settings of
-an app paired with the coordinator does, and each worker that lacks it fetches it from its
-`source` ([Plugins](plugins.md#installing-where-it-is-turned-on)) and waits for you. The
-Plugins page of the app paired with the coordinator shows one row for them, **Install notes
-on arch and mac?**, with what the plugin asks for, its source and commit, and what each
-worker will do or why it can't ("mac: can't: no macOS build"). One **Install** installs it
-on each of them, and on any worker that joins or turns it on later, without asking again:
-the coordinator pins its `source` and `commit` in the untargeted `[[shared]]`, so every
-worker installs that commit. A new commit, another source, or new asks need a new Install.
-When every worker that turns it on has it already, nothing asks. A worker that has the
-plugin from another source keeps that copy ("pi: keeps its own copy from you/notes"), and
-one whose `[plugins.NAME] command` runs a program of your own is never installed over.
-Vendetta's own plugins take one Install each, every worker building at its own version.
+Turn a plugin on for every worker with a shared `enabled`, and each worker that lacks it
+fetches it from its `source` ([Plugins](plugins.md#installing-where-it-is-turned-on)) and
+waits for you. The coordinator holds one entry for them, which you review and confirm from any
+of your workers:
 
-Each worker's own Plugins page shows its progress and failures, with **Retry**, and the
-fleet's row too, which says to confirm it in the app paired with your coordinator. Only you
-confirm, from that app: agents and plugins can't. A worker keeps the confirmations it heard,
-so it installs under them while the coordinator is down. Turning a plugin off stops it; it stays
-installed.
+```sh
+vendetta plugin fleet list          # what waits for you or failed somewhere
+vendetta plugin fleet confirm 4     # install entry 4 on every worker that turns it on
+vendetta plugin fleet retry 5       # have each worker that failed entry 5 try again
+```
+
+`list` shows each entry's plugin, source, commit, what it asks for, and what each worker
+will do or why it can't ("mac: failed: no macOS build"); `--json` prints the entries.
+`confirm` shows the same and asks at the terminal (`--yes` answers for you). It installs the
+plugin on each of those workers, and on any worker that joins or turns it on later, without
+asking again: the coordinator pins its `source` and `commit` in the untargeted `[[shared]]`,
+so every worker installs that commit. A new commit, another source, or new asks get a new
+entry, which needs a new confirm. When every worker that turns it on has it already, nothing
+asks. A worker that has the plugin from another source keeps that copy ("pi: keeps its own
+copy from you/notes"), and one whose `[plugins.NAME] command` runs a program of your own is
+never installed over. Vendetta's own plugins take one confirm each, every worker building at
+its own version.
+
+Only you confirm or retry, from a terminal you can see: agents and plugins can't. A worker
+keeps the confirmations it heard, so it installs under them while the coordinator is down.
+Turning a plugin off stops it; it stays installed.
 
 ## When the coordinator is down
 

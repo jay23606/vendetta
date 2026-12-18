@@ -1289,6 +1289,13 @@ impl Control {
         self.owner_check().is_ok()
     }
 
+    /// [`Self::terminal_owner_check`], refused `owner_only:` as [`Self::require_owner`] is.
+    pub(crate) fn require_terminal_owner(&self, name: &str) -> Result<()> {
+        self.terminal_owner_check().map_err(|why| {
+            anyhow::anyhow!("owner_only: {name} is only for the owner, at their terminal: {why}")
+        })
+    }
+
     pub(crate) fn require_owner(&self, name: &str) -> Result<()> {
         self.owner_check().map_err(|why| {
             anyhow::anyhow!(

@@ -1,11 +1,12 @@
 # Installing plugins
 
-`vendetta plugin` and Settings' Plugins page (`src/plugins/install/`); the owner's guide is
+`vendetta plugin` (`src/plugins/install/`); the owner's guide is
 docs/plugins.md, "Installing one" and "Publishing a plugin".
 
 ## Where things live
 
 - `index.rs`: the public index is `website/site/public/plugins.json`; `VENDETTA_PLUGIN_INDEX` names another, for tests.
+- `fleet.rs`: `vendetta plugin fleet`, through the worker's `plugin_install*` methods to the coordinator's `installs`.
 - `auto.rs`: installs where enabled. The coordinator's `installs` copy is kept in `installs.json` in the coordinator folder, so confirmed installs go on while it is down; leaving deletes it.
 - `first_party.rs`: Vendetta's own plugin groups, `integrations/plugins.txt` (install.sh reads the same file), and `install.toml` beside the config, written by install.sh.
 - Each plugin folder's `PLUGIN.md` describes it for vendetta.sh/plugins; `website/AGENTS.md` lists its keys.
@@ -18,8 +19,11 @@ docs/plugins.md, "Installing one" and "Publishing a plugin".
 - A new install's table is off, unless the config already sets `enabled = true` (its own or
   shared): then it gets no `enabled`, so the shared value stays shared. Disabling never removes.
 - Nothing installs where it is enabled without a confirmation covering its exact source,
-  commit, and asks; a confirmation for the fleet is recorded only by the coordinator
-  (`coordinator-apps.md`, Relay). Vendetta's own are confirmed by plugin alone.
+  commit, and asks; a confirmation for the fleet is recorded only by the coordinator, from
+  `plugin_install_confirm`, which the worker takes from the owner's terminal alone
+  (`require_terminal_owner`: no agent, no plugin). Vendetta's own are confirmed by plugin alone.
+- A failed one is read again only when its table changes or a fleet entry of its plugin and
+  source carries a `retry` above the one it was last read under.
 - `source` and `commit` are the install's, never written to a table. An update keeps every key but the manifest's, and points `command` at the new commit's folder, so the worker restarts it.
 - A table whose `command` names nothing in the plugin's install folder is the owner's: never installed over. One installed from another source is kept (`Keeps`).
 - Config edits change that one table alone.

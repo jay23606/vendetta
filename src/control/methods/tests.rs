@@ -994,7 +994,7 @@ fn each_method_has_one_handler() {
     for (name, _) in METHODS.iter().flat_map(|methods| methods.iter()) {
         assert!(seen.insert(*name), "{name} is served twice");
     }
-    assert_eq!(seen.len(), 150);
+    assert_eq!(seen.len(), 153);
 }
 
 #[test]
@@ -1040,6 +1040,44 @@ fn a_worker_alone_reads_its_coordinator_off_and_refuses_a_coordinators_methods()
         let error = control.call(method, arguments).unwrap_err().to_string();
         assert!(error.starts_with("not_coordinator:"), "{method}: {error}");
     }
+}
+
+#[test]
+fn fleet_installs_are_the_owners_at_their_terminal_and_need_a_coordinator() {
+    vendetta_layers_testing::serve();
+    let calls = [
+        ("plugin_installs", json!({})),
+        ("plugin_install_confirm", json!({"id": 3})),
+        ("plugin_install_retry", json!({"id": 3})),
+    ];
+    // A supervised plugin, which `require_owner` lets through, confirms nothing.
+    let (_dir, mut plugin) = plugin_control(true);
+    for (method, arguments) in &calls {
+        let error = plugin
+            .call(method, arguments.clone())
+            .unwrap_err()
+            .to_string();
+        assert!(error.starts_with("owner_only:"), "{method}: {error}");
+    }
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let host =
+        vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+    let mut owner = Control::new(host).owner(vendetta_agents::agents::owner::Owner::Always);
+    for (method, arguments) in &calls {
+        let error = owner
+            .call(method, arguments.clone())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.starts_with("coordinator_unreachable:"),
+            "{method}: {error}"
+        );
+    }
+    let error = owner
+        .call("plugin_install_confirm", json!({"id": 3, "x": 1}))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("unknown field"), "{error}");
 }
 
 #[test]

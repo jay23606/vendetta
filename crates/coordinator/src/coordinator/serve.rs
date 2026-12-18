@@ -42,7 +42,9 @@ use vendetta_base::{
     link::Calls,
     park::{Park, Pool},
 };
-use vendetta_protocol::rpc::coordinator::{ListWorkersReply, WorkerSetIcon};
+use vendetta_protocol::rpc::coordinator::{
+    ListWorkersReply, PluginInstallConfirm, PluginInstallRetry, PluginInstalls, WorkerSetIcon,
+};
 
 /// How long a new connection has to say its first line.
 const FIRST_LINE: Duration = Duration::from_secs(10);
@@ -931,6 +933,28 @@ pub(super) fn worker_call(
             let set: WorkerSetIcon = serde_json::from_value(params)?;
             coordinator.registry.set_icon(&set.id, set.icon)?;
             return Ok(json!({}));
+        }
+        // The owner's fleet installs (`installs.rs`), whom the asking worker
+        // checked at their terminal; a host another worker made confirms none.
+        "plugin_installs" => {
+            let _: PluginInstalls = serde_json::from_value(params)?;
+            return Ok(serde_json::to_value(coordinator.installs.whole())?);
+        }
+        "plugin_install_confirm" | "plugin_install_retry" => {
+            ensure!(
+                !coordinator.registry.provisioned(id),
+                "admin_only: worker {id} runs on a host another worker made, and confirms no installs"
+            );
+            let entry = if method == "plugin_install_confirm" {
+                let confirm: PluginInstallConfirm = serde_json::from_value(params)?;
+                coordinator.installs.confirm(confirm.id, |entry| {
+                    super::installs::pin(&super::config_path(), entry)
+                })?
+            } else {
+                let retry: PluginInstallRetry = serde_json::from_value(params)?;
+                coordinator.installs.retry(retry.id)?
+            };
+            return Ok(serde_json::to_value(entry)?);
         }
         "schedules_commit" => {
             let fleet = coordinator.schedule_fleet();

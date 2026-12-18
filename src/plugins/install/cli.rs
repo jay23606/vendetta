@@ -1,5 +1,6 @@
 //! `vendetta plugin`: install a plugin from a Git repository, list, update,
-//! switch on or off, and remove those installed, and search the index.
+//! switch on or off, and remove those installed, search the index, and
+//! confirm the coordinator's fleet installs (`fleet`).
 
 use super::{Record, Reviewed, first_party, index, source::Source};
 use anyhow::{Context, Result, bail};
@@ -61,10 +62,16 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Plugins a shared setting turns on for your workers, which install once
+    /// you confirm: list, confirm, retry. Only you, at your terminal.
+    Fleet {
+        #[command(subcommand)]
+        command: super::fleet::Command,
+    },
 }
 
 /// Asks `question` at the terminal; refused without one.
-fn confirm(question: &str, yes: bool) -> Result<bool> {
+pub(super) fn confirm(question: &str, yes: bool) -> Result<bool> {
     use std::io::{BufRead, IsTerminal, Write};
     if yes {
         return Ok(true);
@@ -201,6 +208,7 @@ pub fn run(command: Command, config: Option<PathBuf>) -> Result<()> {
             println!("{name} is off");
             Ok(())
         }
+        Command::Fleet { command } => super::fleet::run(command),
         Command::Search { words, tag, json } => {
             let location = index::location();
             let entries = index::load(&location)?.plugins;

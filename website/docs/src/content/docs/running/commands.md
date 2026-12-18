@@ -3417,6 +3417,58 @@ Options:
       --json             
 ```
 
+### `vendetta plugin fleet`
+
+Plugins a shared setting turns on for your workers, which install once you confirm: list, confirm, retry. Only you, at your terminal
+
+```text
+vendetta plugin fleet [OPTIONS] <COMMAND>
+```
+
+### `vendetta plugin fleet list`
+
+Fleet installs waiting for you or failed on a worker: plugin, source, commit, what it asks for, and each worker's state
+
+```text
+vendetta plugin fleet list [OPTIONS]
+```
+
+```text
+Options:
+      --json             
+```
+
+### `vendetta plugin fleet confirm`
+
+Install fleet install ID on every worker that turns it on, now and later: the coordinator pins its source and commit for every worker
+
+```text
+vendetta plugin fleet confirm [OPTIONS] <ID>
+```
+
+```text
+Arguments:
+  <ID>  
+```
+
+```text
+Options:
+      --yes              Confirm without asking, after reviewing `vendetta plugin fleet list`
+```
+
+### `vendetta plugin fleet retry`
+
+Have each worker that failed fleet install ID fetch and read it again
+
+```text
+vendetta plugin fleet retry [OPTIONS] <ID>
+```
+
+```text
+Arguments:
+  <ID>  
+```
+
 ## `vendetta workflow`
 
 Workflows: instructions for the Master, managers, members, and agents, and team settings, from a repository; install, scope, and edit them
