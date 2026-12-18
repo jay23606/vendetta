@@ -4155,6 +4155,15 @@ fn a_shared_chat_shows_the_other_persons_prompt_even_in_the_same_words() {
             json!({"owner":false,"text":"Hello Ana","ts_ms":1_700_000_000_500_i64,"key":8}),
             json!({"owner":true,"text":"Vendetta: from \"Georgi\".\nhi","ts_ms":1_700_000_001_000_i64,"key":9}),
         ];
+        // The worker lists his prompt as the newest with these words: her line
+        // still says hers is hers.
+        let hash = vendetta_protocol::reference::prompt_hash("hi");
+        h.prompts = vec![
+            json!({"prompt":"p2","conversation_key":"conversation-a","changed_ms":2,
+                "origin":{"kind":"person","name":"Georgi"},"text_hash":hash}),
+            json!({"prompt":"p1","conversation_key":"conversation-a","changed_ms":1,
+                "origin":{"kind":"app"},"text_hash":hash}),
+        ];
         h.batches.insert(
             Some("baseline".into()),
             batch("next", &[("m1", "Hello Georgi")], false),

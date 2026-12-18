@@ -369,7 +369,11 @@ public_url = "wss://georgi.example.invalid:{ports['georgi']}/v1"
         answered(georgi, mine['id'], 'georgi\'s same words answered')
         # Hers was in her chat first: his, in the same words, still shows.
         ana.until(lambda: same_words(ana, topic, 'Georgi'), 'georgi\'s same words at ana', timeout=120)
-        assert same_words(ana, topic, None) and same_words(georgi, mine['id'], None), 'their own went missing'
+        shown = lambda device, chat: [(m['from'], m.get('origin'), m.get('id'), m.get('client_id'))
+                                      for m in device.messages if m.get('topic') == chat
+                                      and m['text'].strip() == 'same words']
+        assert same_words(ana, topic, None) and same_words(georgi, mine['id'], None), (
+            f'their own went missing: ana shows {shown(ana, topic)}, georgi shows {shown(georgi, mine["id"])}')
         print('PASS the same words from both people show in each chat as the other\'s and their own')
 
         imaged = reply(ana, topic, 'please send image', 'the image at ana',

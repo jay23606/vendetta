@@ -410,11 +410,18 @@ impl Router {
             entry.owner && vendetta_protocol::sharing::read_sender(&entry.text).is_some()
         });
         let me = lined.then(|| self.my_display_name()).flatten();
-        for entry in entries.iter_mut().filter(|entry| entry.owner) {
+        // Which entries a sender line named: the line, not a listing found by
+        // its text, says which person sent it.
+        let mut named = vec![false; entries.len()];
+        for (entry, named) in entries.iter_mut().zip(&mut named) {
+            if !entry.owner {
+                continue;
+            }
             if let Some((sender, rest)) = vendetta_protocol::sharing::read_sender(&entry.text) {
                 let rest = rest.to_owned();
                 entry.origin = line_origin(sender, me.as_deref());
                 entry.text = rest;
+                *named = true;
             }
         }
         let Ok(listed) = self
@@ -427,16 +434,21 @@ impl Router {
         else {
             return;
         };
-        for entry in entries.iter_mut().filter(|entry| entry.owner) {
+        for (entry, named) in entries.iter_mut().zip(named) {
+            if !entry.owner || named && entry.origin.is_some() {
+                continue;
+            }
             let hash = vendetta_protocol::reference::prompt_hash(&entry.text);
             // The newest first: the latest prompt with this text says who sent it.
             let found = listed.iter().find(|listed| {
                 listed.conversation_key == conversation_key && listed.text_hash == hash
             });
-            // A sender line says more than an owner's listing does.
+            // A sender line says more than an owner's listing does: one that
+            // names this person is never another person's prompt in the same words.
             if let Some(origin) = found
                 .and_then(|listed| listed.origin.as_ref())
                 .and_then(ListedOrigin::sender)
+                .filter(|origin| !named || origin.kind != crate::app_wire::OriginKind::Person)
             {
                 entry.origin = Some(origin);
             }
