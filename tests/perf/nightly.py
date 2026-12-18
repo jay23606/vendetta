@@ -19,7 +19,7 @@ VendettaKit's benchmarks, and takes each metric's median over the runs:
 
 The kit's Swift benchmarks are held to their baselines at the runner's speed. GitHub's
 hosted runners differ: over the same code, kit timings ran 1.0x to 1.9x the baseline from
-one run to the next (see CALIBRATION). Each kit run times `kit.calibration`
+one run to the next (see CALIBRATION below). Each kit run times `kit.calibration`
 (CalibrationBenchmarkTests.swift: hashing, sorting, strings, struct copies and JSON in the
 same debug build, none of the kit's code), and its other kit.* timings are multiplied by
 baseline calibration / this run's before medians are taken. `kit.calibration` itself is
@@ -144,6 +144,13 @@ def parse_kit(text):
             for label, value in re.findall(r'^benchmark\s+(.+?): ([\d.]+) ms$', text, re.M)}
 
 
+# Measured on 2026-12-18 with six kit-only runs of perf.yml on the same commit, each on a
+# different CPU (Xeon 8573C, 6975P-C, 6973P-C; EPYC 7763, 9V45, 9V74): kit.calibration ran
+# 23.0 to 37.0 ms, and the median kit benchmark 0.84x to 1.58x its baseline. Over 56 kit
+# benchmarks, one benchmark's highest run over its lowest was 1.89x at the median (2.39x
+# at the 90th percentile) raw, and 1.24x (1.49x) scaled; the worst scaled one read 1.50x
+# its baseline. The baseline calibration, 25.8 ms, is the runs' median of calibration /
+# median kit ratio: the speed the kit's baselines were taken at.
 CALIBRATION = 'kit.calibration'
 
 
@@ -181,7 +188,8 @@ def run_kit():
                            str(REPO / 'ios/Packages/VendettaKit'), '-Xlinker', f'-L{lib}', '--filter', 'Benchmark'],
                           cwd=REPO, capture_output=True, text=True, timeout=3600,
                           env={**os.environ, 'VENDETTA_BENCHMARK': '1'})
-    sys.stdout.write('\n'.join(line for line in done.stdout.splitlines() if line.startswith('benchmark')) + '\n')
+    sys.stdout.write('\n'.join(line for line in done.stdout.splitlines()
+                               if line.startswith(('benchmark', 'calibration'))) + '\n')
     if done.returncode:
         sys.stderr.write(done.stdout[-4000:] + done.stderr[-4000:])
         raise SystemExit(f'the kit benchmarks failed ({done.returncode})')

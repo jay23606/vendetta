@@ -214,6 +214,9 @@
     "kit.30_response_turn_as_progress_deltas_parse_apply": {
       "value": 1.788
     },
+    "kit.calibration": {
+      "value": 25.8
+    },
     "kit.chatsummary_for_one_chat": {
       "value": 0.002
     },
