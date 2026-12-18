@@ -364,7 +364,9 @@ pub struct FleetInstallWorker {
 
 /// One `(plugin, source, commit)` some worker's config turns on and lacks:
 /// what it asks for, whether the owner confirmed it for every worker, and
-/// each target worker. `id` names it on the Plugins page; new asks get a new one.
+/// each target worker. `id` names it for `plugin_install_confirm`; new asks
+/// get a new one. `retry` rises with each `plugin_install_retry`: a worker
+/// that failed it reads it again when it sees a higher one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FleetInstall {
@@ -374,7 +376,13 @@ pub struct FleetInstall {
     pub commit: String,
     pub asks: Vec<String>,
     pub confirmed: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub retry: u64,
     pub workers: Vec<FleetInstallWorker>,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 /// The coordinator's `installs.json`, which every link hears whole on each change.
@@ -384,6 +392,36 @@ pub struct FleetInstalls {
     pub version: u64,
     pub entries: Vec<FleetInstall>,
 }
+
+/// The coordinator's fleet installs, asked through this worker's link. The
+/// owner only (their terminal: no agent or plugin); refused
+/// `coordinator_unreachable:` while the link is down.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginInstalls {}
+
+request!(PluginInstalls = "plugin_installs" => FleetInstalls);
+
+/// Confirms fleet install `id` for every worker, now and later: the
+/// coordinator pins its source and commit in the untargeted `[[shared]]`.
+/// The owner only, as `plugin_installs`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginInstallConfirm {
+    pub id: u64,
+}
+
+request!(PluginInstallConfirm = "plugin_install_confirm" => FleetInstall);
+
+/// Has each worker that failed fleet install `id` read it again. The owner
+/// only, as `plugin_installs`; refused when no worker failed it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginInstallRetry {
+    pub id: u64,
+}
+
+request!(PluginInstallRetry = "plugin_install_retry" => FleetInstall);
 
 /// The logins a worker's Master harness takes and may take, by source.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
