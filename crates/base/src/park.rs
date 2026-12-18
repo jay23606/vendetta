@@ -938,8 +938,9 @@ mod tests {
         assert_eq!(call(&mut client, "two"), "two");
         park.close();
         poller.join().unwrap();
-        assert_eq!(ended.load(Ordering::Acquire), 1);
+        // Answered, it may still be on its thread: it ends there.
         pool.end(|_| false);
+        assert_eq!(ended.load(Ordering::Acquire), 1);
     }
 
     #[test]
@@ -1214,11 +1215,17 @@ mod tests {
         for client in &mut slow {
             client.get_mut().write_all(b"slow\n").unwrap();
         }
+        // Six calls running together, each on its own thread; once
+        // answered, the first done may already have ended.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while pool.threads() < 6 {
+            assert!(Instant::now() < deadline, "{} threads", pool.threads());
+            thread::sleep(Duration::from_millis(5));
+        }
         for client in &mut slow {
             let mut answer = String::new();
             client.read_line(&mut answer).unwrap();
         }
-        assert!(pool.threads() >= 6);
         let deadline = Instant::now() + Duration::from_secs(10);
         while pool.threads() > 1 {
             assert!(Instant::now() < deadline, "{} threads stay", pool.threads());
