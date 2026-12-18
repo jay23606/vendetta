@@ -1,7 +1,7 @@
 ---
 title: "Telegram and Discord"
 description: "Messaging gives each conversation its own Telegram topic or Discord channel."
-lastUpdated: 2026-12-16
+lastUpdated: 2026-12-18
 lead: false
 ---
 
@@ -337,9 +337,15 @@ title = "^backend-.*"                # regex matched against the agent's title
   `allowed_user_ids` (or the top-level `allowed_user_ids` default when empty) can reach an
   agent, and only when they mention `@bot` or reply to one of the bot's messages.
   `/status` and `/help` answer locally; other messages prompt the bound agent only while
-  it is idle (if the agent is busy with an owner or another group turn, the prompt is
-  refused so turns never interleave), and final replies are posted back to the group (and
-  the same forum topic `message_thread_id` when sent in a supergroup with topics enabled).
+  it is idle, and final replies are posted back to the group (and the same forum topic
+  `message_thread_id` when sent in a supergroup with topics enabled).
+- **Waiting and failures.** While the agent is working, waiting on you, or on another
+  group turn, a message waits, marked 👀, and goes once the agent is free, oldest first, one
+  turn at a time; up to 20 wait per group, in memory only, so a plugin restart drops them.
+  The group never sees why a message waits or fails: a message no agent took gets 👎, and
+  the reason (delivery failed, binding conflicting, ambiguous, or matching no agent) comes
+  to you as an alert. Questions and approvals reach you as usual and
+  are not announced in the group.
   Turn the bot's privacy mode off in BotFather (`/setprivacy` → Disable), then remove and
   re-add it to the group: with privacy on, Telegram may withhold `@bot` mentions. The
   plugin still acts only on mentions and replies from listed users. Only replies to turns started from the group are posted back to the

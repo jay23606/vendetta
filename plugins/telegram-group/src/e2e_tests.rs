@@ -582,6 +582,8 @@ struct FakeWorkerState {
     pending_service_calls: HashMap<u64, ServiceCall>,
     service_replies: HashMap<u64, Value>,
     events: VecDeque<Event>,
+    /// Each `alert` the plugin set: what it told the owner.
+    alerts: Vec<Value>,
 }
 
 impl FakeWorkerState {
@@ -605,6 +607,7 @@ impl FakeWorkerState {
             pending_service_calls: HashMap::new(),
             service_replies: HashMap::new(),
             events: VecDeque::new(),
+            alerts: Vec::new(),
         }
     }
 }
@@ -802,6 +805,12 @@ impl WorkerClient for FakeWorkerClient {
                 g.service_replies.insert(id, params);
                 cv.notify_all();
                 Ok(json!({}))
+            }
+            "alert" => {
+                let mut g = lock.lock();
+                g.alerts.push(params);
+                cv.notify_all();
+                Ok(json!({"id": 1}))
             }
             "list_agents" => {
                 let mut g = lock.lock();
@@ -1913,7 +1922,7 @@ fn e2e_auto_resume_waits_with_typing_and_state_refusals() {
             .any(|a| a["chat_id"] == -1001 && a["action"] == "typing")
     );
 
-    // 2) Live busy agent refused with 👎 reaction.
+    // 2) A message to the busy live agent waits, marked 👀, and the group is told nothing.
     harness.bot.push_update(json!({
         "update_id": 2,
         "message": {
@@ -1925,7 +1934,7 @@ fn e2e_auto_resume_waits_with_typing_and_state_refusals() {
             "entities": [{"type": "mention", "offset": 0, "length": 8}]
         }
     }));
-    // 3) Ambiguous binding (2 agents matching `^dup-agent$`) refused.
+    // 3) Ambiguous binding (2 agents matching `^dup-agent$`): 👎 in the group, the reason to the owner.
     harness.bot.push_update(json!({
         "update_id": 3,
         "message": {
@@ -1938,16 +1947,28 @@ fn e2e_auto_resume_waits_with_typing_and_state_refusals() {
         }
     }));
 
-    harness.bot.wait_until("busy & ambiguous refusals", |b| {
-        b.reactions
-            .iter()
-            .any(|r| r["message_id"] == 41 && r["reaction"][0]["emoji"] == "👎")
-            && b.sent_messages.iter().any(|m| {
-                m["chat_id"] == -1003 && m["text"].as_str().is_some_and(|t| t.contains("ambiguous"))
+    harness
+        .bot
+        .wait_until("busy wait & ambiguous refusal", |b| {
+            b.reactions
+                .iter()
+                .any(|r| r["message_id"] == 41 && r["reaction"][0]["emoji"] == "👀")
+                && b.reactions
+                    .iter()
+                    .any(|r| r["message_id"] == 42 && r["reaction"][0]["emoji"] == "👎")
+        });
+    harness
+        .worker
+        .wait_until("ambiguous binding told to the owner", |w| {
+            w.alerts.iter().any(|a| {
+                a["text"]
+                    .as_str()
+                    .is_some_and(|t| t.contains("matches 2 agents"))
+                    && a["agent"].is_null()
             })
-    });
+        });
 
-    // Live approval and question_pending states also refuse prompts with 👎.
+    // Approval and question_pending states also hold messages, in line behind the first.
     let p_app = harness.worker.shared.0.lock().agents_list_polls;
     harness
         .worker
@@ -1966,10 +1987,10 @@ fn e2e_auto_resume_waits_with_typing_and_state_refusals() {
             "entities": [{"type": "mention", "offset": 0, "length": 8}]
         }
     }));
-    harness.bot.wait_until("approval refusal reaction", |b| {
+    harness.bot.wait_until("approval wait reaction", |b| {
         b.reactions
             .iter()
-            .any(|r| r["message_id"] == 44 && r["reaction"][0]["emoji"] == "👎")
+            .any(|r| r["message_id"] == 44 && r["reaction"][0]["emoji"] == "👀")
     });
 
     let p_q = harness.worker.shared.0.lock().agents_list_polls;
@@ -1990,13 +2011,33 @@ fn e2e_auto_resume_waits_with_typing_and_state_refusals() {
             "entities": [{"type": "mention", "offset": 0, "length": 8}]
         }
     }));
-    harness.bot.wait_until("question refusal reaction", |b| {
+    harness.bot.wait_until("question wait reaction", |b| {
         b.reactions
             .iter()
-            .any(|r| r["message_id"] == 45 && r["reaction"][0]["emoji"] == "👎")
+            .any(|r| r["message_id"] == 45 && r["reaction"][0]["emoji"] == "👀")
     });
+    let sent_before = harness.worker.shared.0.lock().prompts.len();
 
-    // 4) Agent returns to history and becomes `working` mid-resume -> rejected with 👎.
+    // Free again: the oldest waiting message goes first, the rest stay in line behind its turn.
+    harness
+        .worker
+        .set_agent_state("ag-busy", State::Input, false);
+    harness
+        .worker
+        .wait_until("oldest waiting message sent", |w| {
+            w.prompts.len() > sent_before
+                && w.prompts[sent_before]["text"]
+                    .as_str()
+                    .is_some_and(|t| t.contains("interrupt busy"))
+        });
+    assert_eq!(
+        harness.worker.shared.0.lock().prompts.len(),
+        sent_before + 1,
+        "the next waiting message goes only once that turn ends"
+    );
+
+    // 4) Agent returns to history and becomes `working` mid-resume: refused, the message waits
+    // (👀) and goes once the agent is free.
     harness
         .worker
         .move_agent_to_history("ag-resumed", tmp.path());
@@ -2026,11 +2067,32 @@ fn e2e_auto_resume_waits_with_typing_and_state_refusals() {
             "entities": [{"type": "mention", "offset": 0, "length": 8}]
         }
     }));
-    harness.bot.wait_until("mid-resume working refusal", |b| {
+    harness.bot.wait_until("mid-resume working wait", |b| {
         b.reactions
             .iter()
-            .any(|r| r["message_id"] == 43 && r["reaction"][0]["emoji"] == "👎")
+            .any(|r| r["message_id"] == 43 && r["reaction"][0]["emoji"] == "👀")
     });
+    harness
+        .worker
+        .set_agent_state("ag-resumed-2", State::Input, false);
+    harness
+        .worker
+        .wait_until("refused message sent once free", |w| {
+            w.prompts.iter().any(|p| {
+                p["text"]
+                    .as_str()
+                    .is_some_and(|t| t.contains("try while busy"))
+            })
+        });
+    assert!(
+        !harness
+            .bot
+            .snapshot()
+            .sent_messages
+            .iter()
+            .any(|m| m["chat_id"] == -1002 || m["chat_id"] == -1003),
+        "the group is never told why its message waits or failed"
+    );
 }
 
 #[test]
@@ -2471,7 +2533,7 @@ fn e2e_telegram_errors_502_timeout_429_retry_and_get_file_failure() {
             .iter()
             .any(|m| m["text"] == "Delivered after 429")
     });
-    // 2) Photo whose getFile returns 502 -> 👎 reaction + failure note, no prompt delivered.
+    // 2) Photo whose getFile returns 502 -> 👎 reaction, the failure told to the owner, no prompt.
     harness.bot.push_update(json!({
         "update_id": 2,
         "message": {
@@ -2484,19 +2546,29 @@ fn e2e_telegram_errors_502_timeout_429_retry_and_get_file_failure() {
             "photo": [{"file_id": "bad-502", "file_unique_id": "u-bad-502", "width": 4, "height": 4, "file_size": 100}]
         }
     }));
+    harness.bot.wait_until("getFile 502 failure reaction", |b| {
+        b.reactions
+            .iter()
+            .any(|r| r["message_id"] == 71 && r["reaction"][0]["emoji"] == "👎")
+    });
     harness
-        .bot
-        .wait_until("getFile 502 failure reaction & note", |b| {
-            b.reactions
-                .iter()
-                .any(|r| r["message_id"] == 71 && r["reaction"][0]["emoji"] == "👎")
-                && b.sent_messages.iter().any(|m| {
-                    m["reply_to_message_id"] == 71
-                        && m["text"]
-                            .as_str()
-                            .is_some_and(|t| t.contains("Failed to deliver prompt"))
-                })
+        .worker
+        .wait_until("getFile 502 failure told to the owner", |w| {
+            w.alerts.iter().any(|a| {
+                a["agent"] == "conv-1"
+                    && a["text"]
+                        .as_str()
+                        .is_some_and(|t| t.contains("Failed to download media"))
+            })
         });
+    assert!(
+        !harness
+            .bot
+            .snapshot()
+            .sent_messages
+            .iter()
+            .any(|m| m["reply_to_message_id"] == 71)
+    );
     // 3) Outbound sendMessage 502 (uncertain) is dropped without retrying/duplicating, and tail continues.
     {
         let mut b = harness.bot.shared.0.lock();
