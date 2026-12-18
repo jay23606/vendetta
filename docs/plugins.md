@@ -625,11 +625,10 @@ manifest lists in `shared` are those a coordinator may set for every worker
 | `vendetta plugin update [NAME]` | Fetches each again and, for a new commit, shows what changed in what it asks for; installs once you confirm. Your settings and on or off stay. `--check` only lists new commits |
 | `vendetta plugin enable NAME`, `disable NAME` | Turns it on or off |
 | `vendetta plugin remove NAME` | Removes its table and its folder |
+| `vendetta plugin fleet list`, `confirm ID`, `retry ID` | A coordinator's [installs on every worker](coordinator.md#installing-plugins-on-every-worker) |
 
 Nothing updates without your say. Install and update ask at the terminal; `--yes` answers
-for you. In the apps, Settings → Plugins (advanced mode) lists what you installed, with a
-switch, Update, and Remove, and the index's plugins to review and install; each shows what it
-asks for before anything is built. Only you decide there: a plugin an agent adds can't.
+for you.
 
 A plugin runs on your host as you, unsandboxed, with your permissions, and its build runs as you too.
 Install only those you trust.
@@ -649,7 +648,8 @@ source = "me/notes"   # a repository, as `vendetta plugin install` takes it
 Without a `source`, a plugin comes from the [index](https://vendetta.sh/plugins)'s entry of
 its name (`"index"`), and Vendetta's own are built from the checkout Vendetta was installed
 from (`"shipped"`).
-Vendetta fetches it, builds nothing, and shows it in Settings → Plugins as **Waiting for you**
-with what it asks for; **Install** there installs it, and it starts. One it can't install on
-this host says why, with **Retry**; a change to its table tries again. Turning it off stops
-it; it stays installed until you remove it.
+Vendetta fetches it, builds nothing, and waits for you: `vendetta plugin install` with its
+source installs it here, and with a coordinator, `vendetta plugin fleet confirm` installs it on
+every worker that turns it on. One it can't install on this host says why in `vendetta plugin
+fleet list`; a change to its table, or `vendetta plugin fleet retry`, tries again. Turning it
+off stops it; it stays installed until you remove it.
