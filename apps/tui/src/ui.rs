@@ -880,6 +880,12 @@ struct App {
     keeping: Option<mpsc::Receiver<MarkOutcome>>,
     /// A pin's outcome arrives here.
     pinning: Option<mpsc::Receiver<order::PinOutcome>>,
+    /// When the chooser last took a change it asked the worker for (a mark,
+    /// a pin, a team change, a launch): a listing asked for before it may
+    /// predate the change, and is dropped rather than undo it.
+    changed_at: Option<Instant>,
+    /// Asks the worker's reader for a listing now, after such a change.
+    reread: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// A completed action's outcome, shown in the footer until the next key.
     notice: String,
     /// A completed action's caveat, such as a manager that was not told.
@@ -1334,6 +1340,8 @@ impl App {
             muting: None,
             keeping: None,
             pinning: None,
+            changed_at: None,
+            reread: std::sync::Arc::default(),
             notice: String::new(),
             warning: String::new(),
             worker_error: None,

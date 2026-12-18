@@ -373,6 +373,42 @@ fn d_mutes_the_selected_agent_through_the_worker() {
 }
 
 #[test]
+fn a_listing_asked_for_before_a_mute_never_undoes_it_and_d_again_unmutes() {
+    use super::tests::{row_of, team_fixture};
+    let flow = Flow::new();
+    let mut app = team_fixture();
+    flow.worker
+        .reply("mute_agents", json!({"agents": ["k-201"], "muted": true}));
+    app.selected = row_of(&app, "Fix A");
+    let asked = std::time::Instant::now();
+    assert!(!app.stale_read(Some(asked)) && !app.stale_read(None));
+    flow.key(&mut app, KeyCode::Char('d'));
+    let deadline = asked + std::time::Duration::from_secs(10);
+    while app.muting.is_some() {
+        assert!(std::time::Instant::now() < deadline, "{}", app.error);
+        app.poll_marks();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(app.teams.muted.contains("k-201"), "{}", app.error);
+    // The worker is read again at once.
+    assert!(app.reread.load(std::sync::atomic::Ordering::Relaxed));
+    // A listing asked for before the mute, or the snapshot's, is dropped; a later one is taken.
+    assert!(app.stale_read(Some(asked)) && app.stale_read(None));
+    assert!(!app.stale_read(Some(std::time::Instant::now())));
+    flow.worker
+        .reply("mute_agents", json!({"agents": ["k-201"], "muted": false}));
+    flow.key(&mut app, KeyCode::Char('d'));
+    while flow.worker.calls_of("mute_agents").len() < 2 {
+        assert!(std::time::Instant::now() < deadline, "{}", app.error);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(
+        flow.worker.calls_of("mute_agents")[1],
+        json!({"agents": ["k-201"], "muted": false})
+    );
+}
+
+#[test]
 fn trusting_a_project_file_sends_the_hash_confirmed_and_a_paused_agent_starts_on_enter() {
     use super::tests::row_of;
     use crate::project_file_ui::tests::listing;
