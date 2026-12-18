@@ -2706,9 +2706,7 @@ pub fn remove(context: &Sandboxes, sandbox: &Sandbox, purge: bool, force: bool) 
                 context.on(sandbox)?.volume_remove(volume)?;
             }
         }
-        if sandbox.directory.exists() {
-            std::fs::remove_dir_all(&sandbox.directory)?;
-        }
+        remove_folder(&sandbox.directory)?;
     }
     println!(
         "Removed {}{}",
@@ -2719,6 +2717,39 @@ pub fn remove(context: &Sandboxes, sandbox: &Sandbox, purge: bool, force: bool) 
             ""
         }
     );
+    Ok(())
+}
+
+/// Deletes a sandbox's folder, moved aside first in one step: what names it
+/// by its path (a proxy serving its socket again, a link restarting) can no
+/// longer add to it while it goes, which left it not empty. What an earlier
+/// removal left aside goes too.
+fn remove_folder(directory: &Path) -> Result<()> {
+    let (Some(parent), Some(name)) = (directory.parent(), directory.file_name()) else {
+        bail!("{} is not a sandbox's folder", directory.display());
+    };
+    let prefix = format!(".removing-{}-", name.to_string_lossy());
+    let aside = parent.join(format!(
+        "{prefix}{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    match std::fs::rename(directory, &aside) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(error).with_context(|| format!("Moving {} aside", directory.display()));
+        }
+    }
+    for entry in std::fs::read_dir(parent)?.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&prefix) {
+            std::fs::remove_dir_all(entry.path())
+                .with_context(|| format!("Deleting {}", directory.display()))?;
+        }
+    }
     Ok(())
 }
 
@@ -2850,6 +2881,39 @@ fn status_print(entries: &[serde_json::Value]) {
 #[cfg(test)]
 mod tests {
 
+    #[test]
+    fn a_sandboxs_folder_goes_whole_while_something_keeps_adding_to_it_by_its_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("sandboxes/gitdemo");
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let writer = {
+            let (folder, stop) = (folder.clone(), stop.clone());
+            // As a proxy serves its socket again while the folder is there.
+            std::thread::spawn(move || {
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    if folder.exists() {
+                        let _ = std::fs::create_dir_all(folder.join("claude"));
+                        let _ = std::fs::write(folder.join("claude/claude.sock"), "");
+                    }
+                }
+            })
+        };
+        for _ in 0..200 {
+            std::fs::create_dir_all(folder.join("gitdemo/.git/objects")).unwrap();
+            std::fs::write(folder.join("gitdemo/.git/HEAD"), "ref").unwrap();
+            remove_folder(&folder).unwrap();
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        writer.join().unwrap();
+        // Nothing of it is left aside; a folder gone already is fine.
+        let _ = std::fs::remove_dir_all(&folder);
+        remove_folder(&folder).unwrap();
+        let left: Vec<_> = std::fs::read_dir(dir.path().join("sandboxes"))
+            .unwrap()
+            .flatten()
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
     /// A person's refresh that leaves a sandbox on an old image fails, so
     /// the admin's people update does; the admin's own only says so.
     /// A container whose process is gone goes in one recreate: a stop that
