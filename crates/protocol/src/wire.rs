@@ -381,6 +381,8 @@ pub fn write_raw_response(
     too_large: &str,
 ) -> Result<()> {
     buf.clear();
+    // Its length is known: one allocation, not a doubling series of them.
+    buf.reserve(raw_result.len() + 64);
     write!(
         buf,
         r#"{{"type":"response","id":{id},"result":{raw_result},"error":null}}"#

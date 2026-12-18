@@ -17,7 +17,7 @@ Usage, after cargo build --profile itest --locked (or --release, naming target/r
                                   [--strace THREAD] [--perf THREAD] [--processes N] [--counts]
                                   [--lifecycle N] [--peer-polls HZ] [--listers HZ]
                                   [--connections N] [--runtimes N] [--dir PATH] [--router-trace MS]
-                                  [--probe N]
+                                  [--probe N] [--futex] [--settle S] [--heap PATH]
 Run it under `tests/slot --integration`, before and after a change; windows of 300 s or
 more keep status bursts from phase-locking with the worker's scan grid.
 
@@ -52,6 +52,9 @@ and info in turn, HZ reads a second, as the owner's busiest connections do.
 It also times an idle agent's state changes reaching the app while others run. --dir PATH
 puts the owned state directory on that disk, where messaging's saves pay its fsync costs.
 --router-trace MS prints the app router's ticks over MS, by phase and control method.
+--futex counts the worker's futex calls over each window (sudo -n perf). The worker's memory
+(PSS, anonymous, glibc's main heap and other arenas' heaps) is printed as agents run and, with
+--settle S, S seconds after the load stops; --heap PATH writes worker_memory's report then.
 --connections N opens N more subscribed connections that each list agents once, and prints
 the worker's threads, memory and context switches a second before and after, idle.
 """
@@ -281,6 +284,42 @@ def pss(pid, field='Pss'):
     return 0.0
 
 
+def arenas(pid):
+    """The resident MB of glibc's main heap and of its other arenas' heaps
+    (anonymous mappings 64 MB aligned), and how many of those there are."""
+    main = other = count = 0
+    start = name = None
+    try:
+        for line in Path(f'/proc/{pid}/smaps').read_text().splitlines():
+            head = line.split()
+            if '-' in head[0] and not head[0].endswith(':'):
+                start, name = head[0].split('-')[0], (head[5] if len(head) > 5 else '')
+            elif head[0] == 'Rss:':
+                kb = int(head[1])
+                if name == '[heap]':
+                    main += kb
+                elif not name and int(start, 16) % (64 << 20) == 0 and kb:
+                    other += kb
+                    count += 1
+    except OSError:
+        pass
+    return main / 1024, other / 1024, count
+
+
+def memory_line(label, pid):
+    main, other, count = arenas(pid)
+    threads = len(list(Path(f'/proc/{pid}/task').iterdir()))
+    print(f'worker memory {label}: PSS {pss(pid):.1f} MB  PSS anon {pss(pid, "Pss_Anon"):.1f} MB  '
+          f'main heap {main:.1f} MB  {count} arena heaps {other:.1f} MB  threads {threads}')
+
+
+def heap_report(control, path):
+    report = control.call('worker_memory', {'top': 80})
+    path.write_text(json.dumps(report, indent=1))
+    print(f'heap report {path}: in use {report["in_use"] / 2**20:.1f} MB  free {report["free"] / 2**20:.1f} MB  '
+          f'mapped {report["mapped"] / 2**20:.1f} MB')
+
+
 def footprint(pid):
     """Threads, RSS and PSS in MB, and context switches of `pid`'s threads."""
     tasks = list(Path(f'/proc/{pid}/task').iterdir())
@@ -297,10 +336,11 @@ def footprint(pid):
     return len(tasks), rss, pss(pid), switches
 
 
-def connections_cost(pid, env, count, settle=10):
+def connections_cost(pid, env, count, settle=10, history=False, heap=None):
     """Opens `count` connections that subscribe to agents and history and list
-    agents once, as the apps' do, and prints what they cost the worker while
-    they sit idle: threads, memory, and context switches a second."""
+    agents once, as the apps' do, and with `history` the history too, and prints
+    what they cost the worker while they sit idle: threads, memory, and context
+    switches a second; with `history`, again once they idled past a minute."""
     def idle_switches():
         start = footprint(pid)
         time.sleep(settle)  # sleep-ok: the idle window measured
@@ -312,11 +352,20 @@ def connections_cost(pid, env, count, settle=10):
         client = owned_worker.Control(env, f'bench-connection-{index}')
         client.call('subscribe', {'topics': ['agents', 'history']})
         client.call('list_agents')
+        if history:
+            client.call('list_history')
         clients.append(client)
     after, rate_after = idle_switches()
     print(f'{count} connections: threads {before[0]} -> {after[0]}, RSS {before[1]:.1f} -> {after[1]:.1f} MB, '
           f'PSS {before[2]:.1f} -> {after[2]:.1f} MB ({(after[2] - before[2]) * 1024 / count:.0f} KB each), '
           f'context switches {rate_before:.0f} -> {rate_after:.0f}/s')
+    if heap:
+        heap_report(clients[0], heap.with_suffix('.connections.json'))
+    if history:
+        time.sleep(65)  # sleep-ok: past the worker's one minute before an idle connection lets go
+        idled = footprint(pid)
+        print(f'{count} connections idle past a minute: RSS {idled[1]:.1f} MB, PSS {idled[2]:.1f} MB '
+              f'({(idled[2] - before[2]) * 1024 / count:.0f} KB each)')
     for client in clients:
         client.socket.close()
     closed, _ = idle_switches()
@@ -735,6 +784,8 @@ def main():
                         help='reproduce the live worker concurrent plugin/coordinator read mix')
     parser.add_argument('--connections', type=int, default=0, metavar='N',
                         help="what N more subscribed control connections cost the worker, idle")
+    parser.add_argument('--connections-history', action='store_true',
+                        help='the --connections list the history too')
     parser.add_argument('--probe', type=int, default=0, metavar='N',
                         help='N connections timing list_agents, list_history and teams, 10 a second each, in every window')
     parser.add_argument('--dir', type=Path, metavar='PATH',
@@ -744,6 +795,13 @@ def main():
     parser.add_argument('--counts', action='store_true',
                         help="count the worker's opens and stats, idle and per hot read (with sudo -n strace)")
     parser.add_argument('--strace', metavar='THREAD', help="count syscalls of the worker's threads so named, idle")
+    parser.add_argument('--futex', action='store_true',
+                        help="count the worker's futex calls over each window, with sudo -n perf")
+    parser.add_argument('--settle', type=int, default=0, metavar='S',
+                        help="once the load stops, wait S s and print the worker's memory again")
+    parser.add_argument('--heap', type=Path, metavar='PATH',
+                        help="write worker_memory's report as agents run (PATH.loaded.json) and, "
+                             "with --settle, once settled (PATH.settled.json)")
     parser.add_argument('--perf', metavar='THREAD',
                         help="sample the worker's threads so named while agents run, with perf; "
                              "needs binaries with symbols, such as the itest build")
@@ -983,9 +1041,23 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
         probed.clear()
         for thread in probes:
             thread.start()
+        sampled_anon = []
+
+        def sample_anon():
+            # Each second: glibc's trims make any one reading a matter of when.
+            while not probing.wait(1):
+                sampled_anon.append(pss(worker.pid, 'Pss_Anon'))
+        anon_sampler = threading.Thread(target=sample_anon, daemon=True)
+        anon_sampler.start()
         before, names = tree_cpu(worker.pid)
         parents = [pid for pid in before if names[pid].startswith('vendetta')]
         threads_before = thread_cpu(parents, names)
+        futexes = None
+        if args.futex:
+            # perf follows threads started meanwhile; strace would slow them.
+            futexes = subprocess.Popen(['sudo', '-n', 'perf', 'stat', '-x', ',', '-e', 'syscalls:sys_enter_futex',
+                                        '-p', str(worker.pid)],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         tracers = []
         if strace:
             for task in Path(f'/proc/{worker.pid}/task').iterdir():
@@ -1056,9 +1128,18 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
             label += ' (under perf)'
         after, names = tree_cpu(worker.pid)
         threads_after = thread_cpu(parents, names)
+        if futexes:
+            subprocess.run(['sudo', '-n', 'kill', '-INT', str(futexes.pid)], capture_output=True)
+            _, err = futexes.communicate(timeout=30)
+            count = next((line.split(',')[0] for line in err.splitlines() if 'sys_enter_futex' in line), '?')
+            print(f'futex calls {label}: {count}')
         probing.set()
         for thread in probes:
             thread.join()
+        anon_sampler.join()
+        if sampled_anon:
+            print(f'worker PSS anon MB {label}, each second: mean {statistics.mean(sampled_anon):.1f}  '
+                  f'min {min(sampled_anon):.1f}  max {max(sampled_anon):.1f}')
         for method, times in sorted(probed.items()):
             times.sort()
             print(f'probe {method} {label}: n {len(times)}  p50 {times[len(times) // 2]:.2f} ms  '
@@ -1217,7 +1298,7 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
         print('load calls/s: ' + '  '.join(f'{k}={v / args.seconds:.2f}' for k, v in sorted(calls.items())))
         calls.clear()
     if args.connections:
-        connections_cost(worker.pid, env, args.connections)
+        connections_cost(worker.pid, env, args.connections, history=args.connections_history, heap=args.heap)
     idle.close()
 
     def run():
@@ -1350,6 +1431,9 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
     shadowing = threading.Thread(target=shadow, daemon=True)
     shadowing.start()
     window(f'{args.running} running', perf=args.perf)
+    memory_line('as agents run', worker.pid)
+    if args.heap:
+        heap_report(control, args.heap.with_suffix('.loaded.json'))
     windowed.set()
     timer.join()
     shadowing.join()
@@ -1376,6 +1460,12 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
     concurrent_readers_check(worker.pid, env, args.agents + args.managed)
     stop.set()
     running.join()
+    if args.settle:
+        # Once the load stops, the worker trims its heap each minute.
+        threading.Event().wait(args.settle)
+        memory_line(f'{args.settle} s after the load', worker.pid)
+        if args.heap:
+            heap_report(control, args.heap.with_suffix('.settled.json'))
     control.close()
 
 

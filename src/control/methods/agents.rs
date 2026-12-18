@@ -568,7 +568,7 @@ fn agent_commands(control: &mut Control, _name: &str, arguments: Value) -> Resul
     let (conversation, recorded) = match (&args.id, args.conversation_key) {
         (Some(id), None) => (
             control.message_target(id)?.2,
-            control.archives.get(id).cloned(),
+            control.archives.get(id).map(|entry| (**entry).clone()),
         ),
         (None, Some(key)) => (key, None),
         _ => bail!("Give either id or conversation_key"),
@@ -1057,7 +1057,7 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
             std::sync::Arc<vendetta_agents::agents::mutes::Mutes>,
             std::sync::Arc<vendetta_agents::agents::kept::Kept>,
             std::time::Instant,
-            std::sync::Arc<HashMap<String, history::Entry>>,
+            std::sync::Arc<HashMap<String, std::sync::Arc<history::Entry>>>,
             Vec<Value>,
         );
         vendetta_instance::instance_local! {
@@ -1191,6 +1191,8 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
                 shared: None,
             };
             let value = serde_json::to_value(listing)?;
+            // One copy, which every connection's handles share.
+            let entry = std::sync::Arc::new(entry);
             control.archives.insert(id.clone(), entry.clone());
             raw_entries.insert(id, entry);
             entries.push(value);
@@ -1324,7 +1326,7 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
             shared: None,
         };
         let value = serde_json::to_value(listing)?;
-        control.archives.insert(id, entry);
+        control.archives.insert(id, std::sync::Arc::new(entry));
         entries.push(value);
     }
     mark_created(&mut entries, |entry| {
