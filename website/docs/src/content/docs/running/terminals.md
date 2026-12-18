@@ -1,7 +1,7 @@
 ---
 title: "Terminals"
 description: "Vendetta works in three setups, with any supported terminal and multiplexer."
-lastUpdated: 2026-12-08
+lastUpdated: 2026-12-18
 lead: false
 ---
 
@@ -121,7 +121,8 @@ Program Status Protocol: `idle`, `working`, `done`, `blocked`, `error`) is liste
 agent while it runs, titled by its `title`, else its `app`, with its `msg` as the detail.
 `blocked` reads as approval, a question, or waiting for you, by its `kind`. Such an agent
 shows its state only: Vendetta sends it no prompts or answers. A pane whose agent has a
-harness shows that harness's status instead.
+harness shows that harness's status instead, and a harness's own process (omp reports
+OSC 7501 too) is never listed as a program, even as it starts or stops.
 
 Kitty 0.50 or later keeps these records itself. tmux drops them, so with
 `program_status` the tmux plugin pipes each pane's output to itself (`pipe-pane -O`) and

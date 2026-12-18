@@ -35,10 +35,21 @@ CLI_MARK = 'OWNED_CLI_SENT_PROMPT'
 class Client(BaseClient):
     """The smoke's client, saying what came before a close."""
 
+    def __init__(self, port):
+        super().__init__(port)
+        # Every chat a frame named, by its id: OMP is the one agent, so each is OMP's.
+        self.chats = {}
+
     def until(self, predicate, description, timeout=20):
         seen = []
+
+        def taken(frame):
+            seen.append(frame)
+            if frame.get('type') == 'topic':
+                self.chats[frame['topic']['id']] = frame['topic']
+            return predicate(frame)
         try:
-            return super().until(lambda f: seen.append(f) or predicate(f), description, timeout)
+            return super().until(taken, description, timeout)
         except AssertionError as error:
             summary = [(f.get('type'), (f.get('message') or {}).get('text', '')[:80]) for f in seen[-12:]]
             raise AssertionError(f'{error}; last frames {summary}') from None
@@ -263,6 +274,9 @@ def main():
             assert len(live) == 1 and live[0]['pid'] == again['pid'], live
             assert chat_of() == chat
             print('PASS vendetta agent send to the exited conversation resumes it, once, and sends once')
+            # OMP reports its own status with OSC 7501 too: it is never also a program with a chat.
+            assert all(topic.get('provider') == 'omp' for topic in client.chats.values()), client.chats
+            print('PASS OMP, as it starts and stops, is never a program with a chat of its own')
             client.close()
             print('app resume smoke passed')
         except BaseException:

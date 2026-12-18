@@ -26,6 +26,16 @@ pub fn place(panes: &mut [Pane]) {
 /// The agent a pane's status names: its reporter, while it runs and is no
 /// shell, the program that reported having exited.
 fn agent(program: &ProgramStatus) -> Option<Agent> {
+    agent_unless(program, |name, pid| {
+        let command_line = vendetta_protocol::process::command_line(pid).unwrap_or_default();
+        crate::agents::harness::detect::harness(name, &command_line).is_some()
+    })
+}
+
+/// As [`agent`], but none for a process `harnessed` says a harness lists: its
+/// harness's status is the one shown, and while that is not in yet (as it
+/// starts, as it ends) it is not a program, which would get a chat of its own.
+fn agent_unless(program: &ProgramStatus, harnessed: impl Fn(&str, u32) -> bool) -> Option<Agent> {
     use vendetta_protocol::process;
     if program.pid == 0
         || program.start.is_empty()
@@ -35,7 +45,7 @@ fn agent(program: &ProgramStatus) -> Option<Agent> {
         return None;
     }
     let (_, name) = process::info(program.pid)?;
-    if is_shell(&name) {
+    if is_shell(&name) || harnessed(&name, program.pid) {
         return None;
     }
     let cwd = process::cwd(program.pid)
@@ -165,5 +175,21 @@ mod tests {
         let mut gone = status(ProgramState::Working, None);
         gone.start = "1".into();
         assert!(super::agent(&gone).is_none());
+    }
+
+    #[test]
+    fn a_harnesss_own_process_is_never_a_program() {
+        let reporting = status(ProgramState::Idle, None);
+        assert!(agent_unless(&reporting, |_, _| true).is_none());
+        let asked = std::cell::Cell::new(None);
+        assert!(
+            agent_unless(&reporting, |name, pid| {
+                asked.set(Some((name.to_owned(), pid)));
+                false
+            })
+            .is_some()
+        );
+        let (_, name) = vendetta_protocol::process::info(std::process::id()).unwrap();
+        assert_eq!(asked.take(), Some((name, std::process::id())));
     }
 }
