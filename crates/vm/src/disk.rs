@@ -5,7 +5,7 @@ use crate::{
     budget::{self, Budget},
     image::{Base, make_ext4, private_dir},
     layout::Layout,
-    util::{allocated as allocated_in, run, write_file},
+    util::{QUICK, allocated as allocated_in, run, write_file},
 };
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -54,6 +54,7 @@ pub fn os_disk(
             partial.as_os_str(),
             size.to_string().as_ref(),
         ],
+        QUICK,
     )
     .and_then(|_| {
         use std::os::unix::fs::PermissionsExt;

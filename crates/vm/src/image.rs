@@ -7,7 +7,7 @@
 use crate::{
     budget::{self, Budget},
     layout::Layout,
-    util::{allocated, run, write_file},
+    util::{QUICK, WHOLE_IMAGE, allocated, run, write_file},
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -215,7 +215,7 @@ pub fn prune(layout: &Layout) -> Result<u64> {
 
 /// The flat filesystem of `image`, whiteouts applied, as a tar at `tar`.
 fn export(images: &Images, image: &str, tar: &Path) -> Result<()> {
-    let created = run(&images.program, ["create", image])?;
+    let created = run(&images.program, ["create", image], QUICK)?;
     let container = created
         .lines()
         .last()
@@ -231,8 +231,9 @@ fn export(images: &Images, image: &str, tar: &Path) -> Result<()> {
             tar.as_os_str(),
             container.as_ref(),
         ],
+        WHOLE_IMAGE,
     );
-    let removed = run(&images.program, ["rm", "-f", container.as_str()]);
+    let removed = run(&images.program, ["rm", "-f", container.as_str()], QUICK);
     exported?;
     removed?;
     Ok(())
@@ -241,7 +242,7 @@ fn export(images: &Images, image: &str, tar: &Path) -> Result<()> {
 /// Copies the newest kernel's `usr/lib/modules/VERSION/{vmlinuz,initramfs.img}`
 /// out of the tar into `dir`; the kernel's version.
 fn boot_files(tar: &Path, dir: &Path) -> Result<String> {
-    let names = run("tar", ["-tf".as_ref(), tar.as_os_str()])?;
+    let names = run("tar", ["-tf".as_ref(), tar.as_os_str()], WHOLE_IMAGE)?;
     let entry = |version: &str, file: &str| {
         let wanted = format!("usr/lib/modules/{version}/{file}");
         names
@@ -268,7 +269,7 @@ fn boot_files(tar: &Path, dir: &Path) -> Result<String> {
         .with_context(|| format!("The image has no /usr/lib/modules/{version}/initramfs.img"))?;
     // A bootc image's are hard links into its ostree repository: the files they
     // link to come out too, before them.
-    let verbose = run("tar", ["-tvf".as_ref(), tar.as_os_str()])?;
+    let verbose = run("tar", ["-tvf".as_ref(), tar.as_os_str()], WHOLE_IMAGE)?;
     let mut members = Vec::new();
     for name in [&kernel, &initrd] {
         if let Some(target) = link_target(&verbose, name) {
@@ -286,7 +287,7 @@ fn boot_files(tar: &Path, dir: &Path) -> Result<String> {
         "--no-same-owner".as_ref(),
     ];
     args.extend(members.iter().map(std::ffi::OsStr::new));
-    run("tar", args)?;
+    run("tar", args, WHOLE_IMAGE)?;
     std::fs::rename(unpacked.join(&kernel), dir.join(KERNEL))?;
     std::fs::rename(unpacked.join(&initrd), dir.join(INITRD))?;
     std::fs::remove_dir_all(&unpacked)?;
@@ -355,7 +356,7 @@ pub(crate) fn make_ext4(
         args.push(tar.into());
     }
     args.push(path.into());
-    let made = run("mke2fs", &args);
+    let made = run("mke2fs", &args, WHOLE_IMAGE);
     if made.is_err() {
         let _ = std::fs::remove_file(path);
     }

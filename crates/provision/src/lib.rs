@@ -735,7 +735,7 @@ impl Driver {
     ) -> Result<T> {
         let command = self.prepare(command);
         // Its stderr is the caller's: what it says reaches the log or terminal.
-        let ran = bounded_input(command, input, deadline + GRACE, false)
+        let ran = bounded_input(command, input, deadline + GRACE, false, MAX_ANSWER)
             .with_context(|| format!("{} {method}", self.name))?;
         let answer: Answer = serde_json::from_str(ran.stdout.trim()).with_context(|| {
             format!("{} {method} gave no answer (exit {})", self.name, ran.code)
@@ -836,19 +836,23 @@ pub fn run(provisioner: &impl Provisioner) -> ! {
 /// Runs `command` with no input, killing its process group past `deadline`;
 /// its output is bounded too.
 pub fn bounded(command: Command, deadline: Duration) -> Result<Ran> {
-    bounded_with(command, deadline, true)
+    bounded_input(command, None, deadline, true, MAX_ANSWER)
 }
 
-fn bounded_with(command: Command, deadline: Duration, capture_err: bool) -> Result<Ran> {
-    bounded_input(command, None, deadline, capture_err)
+/// [`bounded`], all of its stdout kept: a listing that may run past
+/// [`bounded`]'s cap.
+pub fn bounded_whole(command: Command, deadline: Duration) -> Result<Ran> {
+    bounded_input(command, None, deadline, true, u64::MAX)
 }
 
-/// [`bounded_with`], `input` written to its stdin and closed.
+/// Runs `command`, `input` written to its stdin and closed, killing its
+/// process group past `deadline`; at most `max_stdout` of its stdout kept.
 fn bounded_input(
     mut command: Command,
     input: Option<Vec<u8>>,
     deadline: Duration,
     capture_err: bool,
+    max_stdout: u64,
 ) -> Result<Ran> {
     let mut child = command
         .stdin(if input.is_some() {
@@ -877,7 +881,7 @@ fn bounded_input(
     let mut stdout = child.stdout.take().context("No stdout")?;
     let out = vendetta_instance::spawn(move || {
         let mut text = Vec::new();
-        let _ = (&mut stdout).take(MAX_ANSWER).read_to_end(&mut text);
+        let _ = (&mut stdout).take(max_stdout).read_to_end(&mut text);
         text
     });
     let err = child.stderr.take().map(|mut stderr| {
@@ -896,7 +900,11 @@ fn bounded_input(
             // SAFETY: kill reads no memory; the group is the child's own.
             unsafe { libc::kill(-group, libc::SIGKILL) };
             let _ = child.wait();
-            bail!("timed out");
+            bail!(
+                "timed out after {} s{}",
+                deadline.as_secs(),
+                ended_with(out, err)
+            );
         }
         std::thread::sleep(Duration::from_millis(10));
     };
@@ -910,6 +918,38 @@ fn bounded_input(
             .map(|err| String::from_utf8_lossy(&err.join().unwrap_or_default()).into_owned())
             .unwrap_or_default(),
     })
+}
+
+/// The end of what a command killed past its deadline printed: its readers
+/// finish once the group is gone, unless something that left the group still
+/// holds a pipe, when what it printed is left unread.
+fn ended_with(
+    out: std::thread::JoinHandle<Vec<u8>>,
+    err: Option<std::thread::JoinHandle<Vec<u8>>>,
+) -> String {
+    let until = Instant::now() + Duration::from_secs(1);
+    let read = |reader: std::thread::JoinHandle<Vec<u8>>| {
+        while !reader.is_finished() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if reader.is_finished() {
+            reader.join().unwrap_or_default()
+        } else {
+            Vec::new()
+        }
+    };
+    let mut text = read(out);
+    text.extend(err.map(read).unwrap_or_default());
+    let text = String::from_utf8_lossy(&text);
+    let text = text.trim();
+    if text.is_empty() {
+        return String::new();
+    }
+    let start = text.len().saturating_sub(2000);
+    let start = (start..text.len())
+        .find(|&i| text.is_char_boundary(i))
+        .unwrap_or(text.len());
+    format!("; its output ended: {}", &text[start..])
 }
 
 fn code(status: ExitStatus) -> i32 {
