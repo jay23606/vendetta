@@ -54,7 +54,7 @@ command that failed finishes it; `list` shows an unfinished one as setting up, w
   user units, which run `vendetta person ana …` in their folder. A person runs your
   installed Vendetta. Their sandboxes run in Podman's own scopes, never in these units, so
   restarting a worker never stops one; `podman-restart.service`, which starts them after a
-  reboot, gets a drop-in (`podman-restart.service.d/vendetta-scopes.conf`) for the same.
+  reboot (Podman 5 and later: [on Podman 4](sandboxes.md#docker-or-podman) they stay stopped), gets a drop-in (`podman-restart.service.d/vendetta-scopes.conf`) for the same.
 - A config you own (`people/ana/config/vendetta/config.toml`): the next free app port
   from 8744 (`--port`), their address on your tailnet host (this host's, as the
   Tailscale plugin reports it, else your own app address's, or `--tailnet-host`), their
