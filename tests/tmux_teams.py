@@ -128,14 +128,21 @@ def main():
                 if result:
                     return result
                 time.sleep(.05)
-            raise AssertionError(f'{message}\n{screen()}')
+            raise AssertionError(f'{message() if callable(message) else message}\n{screen()}')
 
         chooser = None
+
+        # Each selected row the chooser showed, and when, for a failure to say how it moved.
+        trail = []
 
         def screen():
             if chooser is None:
                 return ''
-            return tmux('capture-pane', '-p', '-t', chooser).replace(' ', ' ')
+            shown = tmux('capture-pane', '-p', '-t', chooser).replace(' ', ' ')
+            picked = next((row.split('││')[0].rstrip() for row in shown.splitlines() if row.startswith('│›')), None)
+            if not trail or trail[-1][1] != picked:
+                trail.append((round(time.monotonic(), 2), picked))
+            return shown
 
         def key(*keys):
             tmux('send-keys', '-t', chooser, *keys)
@@ -563,6 +570,7 @@ def main():
                      'the team model and effort were not chosen')
             key('Enter')
             wait_for(lambda: 'Launch this manager?' in screen(), 'the manager launch was not reviewed')
+            trail.clear()
             key('Enter')
             launched = wait_for(
                 lambda: next((entry for entry in control.call('teams')['teams']
@@ -591,7 +599,9 @@ def main():
             row = wait_for(manager_row, 'the new manager was not marked in the tree')
             if row[1] != '›':
                 key('-l', row[3:5].strip())
-                wait_for(lambda: (manager_row() or '  ')[1] == '›', 'the manager was not selected')
+                wait_for(lambda: (manager_row() or '  ')[1] == '›',
+                         lambda: f'the manager was not selected by hint {row[3:5].strip()}; selected since the '
+                         'launch: ' + '\n'.join(map(str, trail)))
             key('E')
             wait_for(lambda: 'Team model & effort' in screen() and field('Provider', 'Claude')
                      and field('Model', 'Default'),
