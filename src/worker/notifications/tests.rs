@@ -512,6 +512,43 @@ fn questions_apart_in_time_alert_though_seen_together() {
     assert!(transitions.due(start + HOLD * 2).is_empty());
 }
 
+/// An agent that starts and asks before any listing shows it idle still
+/// alerts; one asking since before the first listing, or first seen idle, does not.
+#[test]
+fn an_agent_first_listed_asking_alerts() {
+    vendetta_layers_testing::serve();
+    let start = Instant::now();
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let at = |agents: &[(&str, &str, bool, &str)], updated_ms: i64| {
+        let mut agents = listing(agents);
+        for agent in &mut agents {
+            agent["updated_ms"] = updated_ms.into();
+        }
+        agents
+    };
+    let mut transitions = Transitions::default();
+    transitions.observe(&at(&[("old", "input", true, "")], now_ms - 1_000), start);
+    transitions.observe(
+        &at(
+            &[
+                ("old", "input", true, ""),
+                ("new", "input", true, ""),
+                ("ready", "idle", false, ""),
+            ],
+            now_ms + 1_000,
+        ),
+        start,
+    );
+    transitions.observe(
+        &at(&[("stale", "approval", false, "")], now_ms - 1_000),
+        start,
+    );
+    assert_eq!(
+        kinds(transitions.due(start + HOLD)),
+        [("new".to_owned(), Activity::Input as u8)]
+    );
+}
+
 #[test]
 fn observed_questions_approvals_and_flickers() {
     vendetta_layers_testing::serve();

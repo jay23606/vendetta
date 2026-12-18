@@ -1384,12 +1384,18 @@ struct Running {
     processes: Vec<String>,
 }
 
+/// The previous state of an agent no listing showed yet.
+static UNSEEN: (String, bool) = (String::new(), false);
+
 /// Alerts from observed agent state, for harnesses whose turns record no hook
 /// activity. A hook alert for the same conversation wins.
 #[derive(Default)]
 struct Transitions {
     /// The previous listing's state and pending question, by process.
     states: Option<HashMap<String, (String, bool)>>,
+    /// When the first listing was taken: an agent a later listing shows first,
+    /// with a state written since, changed into it then.
+    baseline_ms: i64,
     /// When each running process's current turn started, from `turn_started_ms`
     /// or the first poll that saw it running.
     started: HashMap<String, i64>,
@@ -1504,6 +1510,7 @@ impl Transitions {
                     .collect()
             });
         Self {
+            baseline_ms: if states.is_some() { now_ms } else { 0 },
             states,
             ..Self::default()
         }
@@ -1555,7 +1562,16 @@ impl Transitions {
                 state => state.to_owned(),
             };
             let question = agent["question_pending"].as_bool().unwrap_or(false);
-            let previous = self.states.as_ref().and_then(|states| states.get(process));
+            // An agent first listed after the baseline, as one that started
+            // and asked before a listing showed it, changed from nothing.
+            let previous = self.states.as_ref().and_then(|states| {
+                states.get(process).or_else(|| {
+                    agent["updated_ms"]
+                        .as_i64()
+                        .is_some_and(|at| at > self.baseline_ms)
+                        .then_some(&UNSEEN)
+                })
+            });
             if state == "running" {
                 if let Some(at) = agent["turn_started_ms"].as_i64() {
                     self.started.insert(process.to_owned(), at);
@@ -1668,6 +1684,9 @@ impl Transitions {
         }
         // The first listing is a baseline, but for the turns kept running: a
         // restart never replays old turns.
+        if self.states.is_none() {
+            self.baseline_ms = now_ms;
+        }
         self.states = Some(states);
     }
 
