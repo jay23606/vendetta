@@ -267,6 +267,13 @@ def run(temp, env, shop, sessions, socket, config, log):
         return next((agent for agent in agents()
                      if (agent.get('declared') or {}).get('id') == id), None)
 
+    def named(id, also=lambda agent: True):
+        # A declared agent once its provider named its session and the fixture
+        # recorded its start: first listed, it may still carry its process key.
+        agent = declared(id)
+        return agent if agent and agent['session_id'] and also(agent) \
+            and any(start['pid'] == agent['pid'] for start in starts()) else None
+
     def starts():
         path = temp / 'starts.jsonl'
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
@@ -356,15 +363,15 @@ def run(temp, env, shop, sessions, socket, config, log):
     print('PASS trusting refuses a file that changed since it was shown')
     wait_for(lambda: all(a['state'] == 'running' for a in agent_states().values()) and len(agent_states()) == 3,
              lambda: f'The declared agents did not start: {agent_states()}', timeout=120)
-    lead, helper = declared('lead'), declared('helper')
-    assert lead and helper, agents()
+    lead = wait_for(lambda: named('lead'), lambda: f'The manager named no session: {agents()}')
+    helper = wait_for(lambda: named('helper'), lambda: f'The member named no session: {agents()}')
     assert lead['title'] == 'Lead' and helper['title'] == 'Helper', (lead['title'], helper['title'])
     assert wait_for(lambda: 'LEAD BRIEF' in typed(lead['session_id']), 'The manager got no brief')
     assert wait_for(lambda: 'HELPER BRIEF' in typed(helper['session_id']), 'The member got no brief')
-    helper = wait_for(lambda: (lambda a: a and a['managers'] == [lead['conversation_key']] and a)(declared('helper')),
+    helper = wait_for(lambda: named('helper', lambda a: a['managers'] == [lead['conversation_key']]),
                       lambda: f'The member is not in its manager\'s team: {declared("helper")}')
     assert helper['muted'] is True and declared('lead')['manager'] is True, helper
-    deep = wait_for(lambda: (lambda a: a and a['managers'] == [helper['conversation_key']] and a)(declared('deep')),
+    deep = wait_for(lambda: named('deep', lambda a: a['managers'] == [helper['conversation_key']]),
                     lambda: f'The third level is not in its sub-manager\'s team: {declared("deep")}')
     assert declared('helper')['manager'] is True and deep['muted'] is True and deep['title'] == 'Deep', deep
     assert wait_for(lambda: 'DEEP BRIEF' in typed(deep['session_id']), 'The third level got no brief')
@@ -460,7 +467,7 @@ prompt = "EXTRA"
     assert 'owner_only' in (probe.get('error') or ''), probe
     for kind, id in (('agent', 'newbie'), ('schedule', 'extra')):
         owner.call('approve_project_item', {'folder': folder, 'kind': kind, 'id': id, 'hash': ours()['hash']})
-    newbie = wait_for(lambda: declared('newbie'), 'An approved agent did not start')
+    newbie = wait_for(lambda: named('newbie'), 'An approved agent did not start')
     wait_for(lambda: 'NEWBIE BRIEF' in typed(newbie['session_id']), 'The approved agent got no brief')
     wait_for(lambda: 'extra' in file_schedules(), 'An approved schedule was not synced')
     wait_for(lambda: not ours()['pending'], lambda: f"Approved items still pending: {ours()['pending']}")
@@ -481,7 +488,7 @@ brief = "NEWBIE BRIEF"
              lambda: f'A re-added agent did not wait for approval again: {agent_states()}')
     assert declared('newbie') is None
     owner.call('approve_project_item', {'folder': folder, 'kind': 'agent', 'id': 'newbie', 'hash': ours()['hash']})
-    again = wait_for(lambda: declared('newbie'), 'The re-approved agent was not bound')
+    again = wait_for(lambda: named('newbie'), 'The re-approved agent was not bound')
     assert again['conversation_key'] == newbie['conversation_key'], 'Re-approved, it did not take back its conversation'
     owned_worker.Committed(shop).write_text(approved_file)
     wait_for(lambda: declared('newbie') is None, 'Removing the agent again did not supersede it')
@@ -489,7 +496,7 @@ brief = "NEWBIE BRIEF"
 
     # Killed: resumed in its own conversation.
     os.kill(helper['pid'], signal.SIGKILL)
-    resumed = wait_for(lambda: (lambda a: a and a['pid'] != helper['pid'] and a)(declared('helper')),
+    resumed = wait_for(lambda: named('helper', lambda a: a['pid'] != helper['pid']),
                        'The killed agent was not resumed', timeout=60)
     assert resumed['conversation_key'] == helper['conversation_key'], (resumed, helper)
     started = wait_for(lambda: next((s for s in starts() if s['pid'] == resumed['pid']), None),
@@ -507,7 +514,7 @@ brief = "NEWBIE BRIEF"
     assert set(file_schedules()) == {'ping'}
     before = declared('helper')
     os.kill(before['pid'], signal.SIGKILL)
-    wait_for(lambda: (lambda a: a and a['pid'] != before['pid'] and a)(declared('helper')),
+    wait_for(lambda: named('helper', lambda a: a['pid'] != before['pid']),
              'An invalid file stopped resuming', timeout=60)
     status = subprocess.run([str(BINARY), 'project', 'status'], env=env, capture_output=True, text=True)
     assert 'invalid' in status.stdout and 'bogus' in status.stdout, status.stdout
@@ -535,7 +542,7 @@ brief = "NEWBIE BRIEF"
         assert file_schedules()['ping']['schedule']['enabled'] == paused, 'A missing file lost the pause'
         before = declared('helper')
         os.kill(before['pid'], signal.SIGKILL)
-        after = wait_for(lambda: (lambda a: a and a['pid'] != before['pid'] and a)(declared('helper')),
+        after = wait_for(lambda: named('helper', lambda a: a['pid'] != before['pid']),
                          f'A {gone} file stopped resuming', timeout=60)
         assert after['conversation_key'] == keys['helper']
         owned_worker.Committed(shop).write_text(valid)
@@ -556,14 +563,14 @@ brief = "NEWBIE BRIEF"
     wait_for(lambda: agent_states().get('deep', {}).get('state') == 'awaiting_approval',
              'The id back in the file did not wait for approval')
     owner.call('approve_project_item', {'folder': folder, 'kind': 'agent', 'id': 'deep', 'hash': ours()['hash']})
-    back = wait_for(lambda: declared('deep'), 'The id back in the file was not bound')
+    back = wait_for(lambda: named('deep'), 'The id back in the file was not bound')
     assert back['conversation_key'] == keys['deep'], (back, keys)
     passes()
     assert starts()[count:] == [], starts()[count:]
     print('PASS an id leaving the file is superseded, and back it takes its own conversation')
 
     # Close pauses it; start resumes it.
-    current = declared('helper')
+    current = wait_for(lambda: named('helper'), 'The helper named no session')
     closed = owner.call('close_agent', {'id': current['id']}, timeout=60)
     assert closed.get('terminated') is True, closed
     wait_for(lambda: agent_states()['helper']['state'] == 'paused', 'Closing did not pause it')
@@ -587,7 +594,7 @@ brief = "NEWBIE BRIEF"
     assert declared('helper') is None, 'An agent resumed a paused declared agent'
     print('PASS an agent cannot resume a paused declared agent')
     owner.call('resume_agent', {'id': entry['id']}, timeout=90)
-    again = wait_for(lambda: declared('helper'), 'The owner\'s resume did not resume it')
+    again = wait_for(lambda: named('helper'), 'The owner\'s resume did not resume it')
     wait_for(lambda: agent_states()['helper']['state'] == 'running',
              lambda: f'The owner\'s resume left it {agent_states()["helper"]}', timeout=15)
     assert again['conversation_key'] == current['conversation_key']
@@ -654,7 +661,7 @@ brief = "NEWBIE BRIEF"
     wait_for(lambda: agent_states().get('picky', {}).get('state') == 'running',
              lambda: f'A matching on did not run it: {agent_states()}', timeout=90)
     assert agent_states()['picky']['place'] == 'host', agent_states()['picky']
-    placed = declared('picky')['conversation_key']
+    placed = wait_for(lambda: named('picky'), 'The placed agent named no session')['conversation_key']
     passes(backoff=2.5)
     assert declared('picky')['conversation_key'] == placed, 'A placed agent moved'
     owned_worker.Committed(shop).write_text(current_file)
@@ -664,7 +671,7 @@ brief = "NEWBIE BRIEF"
 
     # Deleting its conversation pauses it; its next start is fresh.
     owner.call('start_declared', {'folder': folder, 'id': 'helper'})
-    live = wait_for(lambda: declared('helper'), 'The failed agent did not start again')
+    live = wait_for(lambda: named('helper'), 'The failed agent did not start again')
     owner.call('close_agent', {'id': live['id']}, timeout=60)
     entry = wait_for(lambda: next((e for e in owner.call('list_history')['entries']
                                    if e['exited'] and e['conversation_key'] == live['conversation_key']), None),
@@ -674,7 +681,7 @@ brief = "NEWBIE BRIEF"
     wait_for(lambda: agent_states()['helper']['state'] == 'paused'
              and not agent_states()['helper'].get('conversation_key'), 'Deleting did not pause it')
     owner.call('start_declared', {'folder': folder, 'id': 'helper'})
-    fresh = wait_for(lambda: declared('helper'), 'The deleted agent did not start fresh')
+    fresh = wait_for(lambda: named('helper'), 'The deleted agent did not start fresh')
     assert fresh['conversation_key'] != live['conversation_key']
     started = wait_for(lambda: next((s for s in starts() if s['pid'] == fresh['pid']), None),
                        'The fresh agent recorded no start')
@@ -696,9 +703,9 @@ brief = "NEWBIE BRIEF"
     with owned_worker.worker(BINARY, socket, config, env, log):
         owner = Owner(temp / 'relay.sock')
         wait_for(lambda: ours() and ours()['state'] == 'invalid', 'The restarted worker did not see the file')
-        before = wait_for(lambda: declared('lead'), 'The restarted worker lost the declared agent')
+        before = wait_for(lambda: named('lead'), 'The restarted worker lost the declared agent')
         os.kill(before['pid'], signal.SIGKILL)
-        after = wait_for(lambda: (lambda a: a and a['pid'] != before['pid'] and a)(declared('lead')),
+        after = wait_for(lambda: named('lead', lambda a: a['pid'] != before['pid']),
                          'A worker started with an invalid file did not resume', timeout=90)
         assert after['conversation_key'] == before['conversation_key']
         owned_worker.Committed(shop).write_text(valid)
