@@ -16,7 +16,8 @@ VendettaKit's benchmarks, and takes each metric's median over the runs:
 - time.*, kit.*: call and kit timings in ms. time.list_agents and time.list_history are read
   on a connection that hears `agents` events, as the apps and the chooser read; their
   *_fresh twins on one that hears none, which scans afresh each call, as a CLI reads.
-  A fresh scan's time follows the runner's CPU (the bench prints it), so theirs is wide. cpu.*: % of a core, idle and with agents
+  Times and CPU shares follow the runner's CPU (the bench prints it), so their tolerances are
+  wide, fresh scans' widest (see DEFAULTS). cpu.*: % of a core, idle and with agents
   running, for the worker tree, the worker and its control-events thread. mem.*: the
   worker's PSS heap in MB.
 
@@ -64,11 +65,18 @@ BASELINE = Path(__file__).with_name('baseline.json')
 LABEL = 'perf-regression'
 
 # (relative tolerance, absolute floor) by prefix, longest first; a baseline entry may set its own.
+# time.* and cpu.* follow the hosted runner's CPU. Over 16 perf runs on 6 CPUs (Xeon 6975P-C,
+# 6973P-C, 8573C; EPYC 7763, 9V45, 9V74; 2026-12-18) their medians ran up to 2.0x apart
+# (cpu.running.control_events 1.50-3.05, cpu.idle.control_events 0.87-1.65), the fastest CPU
+# lowest. Their baselines are the fastest CPU's, and 1.4 lets 2.4x it pass: the slowest runner
+# seen passes with 18% or more to spare, and a 2x regression fails on any runner 1.2x or more
+# slower than the fastest (most), not on the fastest itself. Fresh scans, which spread wider, and
+# rows that don't follow the CPU set their own, with the measurements, in baseline.json.
 DEFAULTS = [
     ('count.', 0.25, 20),
-    ('time.', 0.75, 3.0),
+    ('time.', 1.4, 3.0),
     ('kit.', 1.0, 0.05),
-    ('cpu.', 0.6, 0.6),
+    ('cpu.', 1.4, 0.6),
     ('mem.', 0.3, 4.0),
     # Bytes to one app: how many frames a window holds varies with timing.
     ('wire.', 0.5, 4096),
