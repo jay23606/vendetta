@@ -69,9 +69,15 @@ RUN for try in 1 2 3 4; do dnf -y makecache && break; [ "$try" = 4 ] && exit 1; 
  && rm /home && mkdir -m 0755 /home \
  && groupadd -g $GID agent && useradd -m -d /home/agent -u $UID -g $GID -s /bin/bash agent \
  && sed -i '/^agent:/d' /etc/subuid /etc/subgid
+# Every download retries, and one that stalls (under 1 KB/s for 30 s) fails and is tried
+# again: curl alone waits on a stalled connection for good. CURL_OPTS for this file's own
+# curl calls, a ~/.curlrc while Claude's installer runs its own.
+ARG CURL_OPTS="--retry 5 --retry-connrefused --connect-timeout 30 --speed-limit 1024 --speed-time 30"
 # Claude Code, installed as the agent, then copied where only root can change it.
 USER agent
-RUN curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_VERSION" \
+RUN printf 'retry = 5\nretry-connrefused\nconnect-timeout = 30\nspeed-limit = 1024\nspeed-time = 30\n' > ~/.curlrc \
+ && curl $CURL_OPTS -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_VERSION" \
+ && rm ~/.curlrc \
  && cp -L /home/agent/.local/bin/claude /tmp/claude
 USER root
 RUN install -o root -g root -m 0755 /tmp/claude /usr/local/bin/claude && rm /tmp/claude \
@@ -80,7 +86,7 @@ RUN install -o root -g root -m 0755 /tmp/claude /usr/local/bin/claude && rm /tmp
 RUN arch="$(uname -m)" \
  && case "$arch" in x86_64) asset=x64 sum="$OMP_SHA256_AMD64" ;; aarch64) asset=arm64 sum="$OMP_SHA256_ARM64" ;; \
       *) echo "no omp for $arch" >&2; exit 1 ;; esac \
- && curl -fsSL -o /tmp/omp "https://github.com/can1357/oh-my-pi/releases/download/v$OMP_VERSION/omp-linux-$asset" \
+ && curl $CURL_OPTS -fsSL -o /tmp/omp "https://github.com/can1357/oh-my-pi/releases/download/v$OMP_VERSION/omp-linux-$asset" \
  && echo "$sum  /tmp/omp" | sha256sum -c - \
  && install -o root -g root -m 0755 /tmp/omp /usr/local/bin/omp && rm /tmp/omp
 # Codex and agy, root's too.
@@ -88,11 +94,11 @@ RUN arch=$(uname -m) \
  && case "$arch" in x86_64) codex=x86_64 codex_sum="$CODEX_SHA256_AMD64" agy=x64 agy_sum="$AGY_SHA256_AMD64" ;; \
       aarch64) codex=aarch64 codex_sum="$CODEX_SHA256_ARM64" agy=arm64 agy_sum="$AGY_SHA256_ARM64" ;; \
       *) echo "no Codex or agy for $arch" >&2; exit 1 ;; esac \
- && curl -fsSL -o /tmp/codex.tar.gz "https://github.com/openai/codex/releases/download/rust-v$CODEX_VERSION/codex-$codex-unknown-linux-musl.tar.gz" \
+ && curl $CURL_OPTS -fsSL -o /tmp/codex.tar.gz "https://github.com/openai/codex/releases/download/rust-v$CODEX_VERSION/codex-$codex-unknown-linux-musl.tar.gz" \
  && echo "$codex_sum  /tmp/codex.tar.gz" | sha256sum -c - \
  && tar -xzf /tmp/codex.tar.gz -C /tmp \
  && install -o root -g root -m 0755 "/tmp/codex-$codex-unknown-linux-musl" /usr/local/bin/codex \
- && curl -fsSL -o /tmp/agy.tar.gz "https://github.com/google-antigravity/antigravity-cli/releases/download/$AGY_VERSION/agy_cli_linux_$agy.tar.gz" \
+ && curl $CURL_OPTS -fsSL -o /tmp/agy.tar.gz "https://github.com/google-antigravity/antigravity-cli/releases/download/$AGY_VERSION/agy_cli_linux_$agy.tar.gz" \
  && echo "$agy_sum  /tmp/agy.tar.gz" | sha256sum -c - \
  && tar -xzf /tmp/agy.tar.gz -C /tmp \
  && install -o root -g root -m 0755 /tmp/antigravity /usr/local/bin/agy \
