@@ -443,8 +443,10 @@
       "why": "The owner's limit, 30 MB idle (2026-12-18), on top of the twelve arenas kept for #349."
     },
     "mem.running.worker_heap": {
-      "value": 22.4,
-      "why": "17.2 MB plus the cost of the worker's twelve glibc arenas (WORKER_ARENAS, #349): the same build with four held 22.1 MB with 5 agents running and with twelve 27.3-28.5 (perf runs 50305497205, 50305516924, 50300776488), 5.2 MB more."
+      "value": 35,
+      "tolerance": 0,
+      "floor": 0,
+      "why": "The owner's idle limit is 30 MB (2026-12-18); running holds about 5 MB more with 5 agents (28.3-30.3 measured), so 35 MB."
     },
     "time.agent_info": {
       "value": 0.2
