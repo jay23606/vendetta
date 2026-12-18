@@ -260,6 +260,7 @@ enum ActionOutcome {
     },
     Uncertain {
         chat_id: i64,
+        message_id: i64,
         conversation_key: String,
     },
 }
@@ -420,6 +421,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
             // 1. Process inbound Telegram updates from the poller thread.
             while let Ok(updates) = poll_rx.try_recv() {
                 for update in updates {
+                    heartbeat.beat();
                     let decoded = decode_update(
                         &update,
                         &identity,
@@ -665,6 +667,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                                 );
                                 prompt.refusals += 1;
                                 let _ = bot.set_message_reaction(chat_id, message_id, "👀", false);
+                                waiting.held.insert(chat_id);
                                 waiting
                                     .queues
                                     .entry(chat_id)
@@ -704,12 +707,13 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                     }
                     ActionOutcome::Uncertain {
                         chat_id,
+                        message_id,
                         conversation_key,
-                        ..
                     } => {
                         in_flight_keys.remove(&conversation_key);
                         active_turns.remove(&conversation_key);
                         waiting.sent.remove(&conversation_key);
+                        let _ = bot.set_message_reaction(chat_id, message_id, "🤷", false);
                         tell_owner(
                             &feed,
                             Some(&conversation_key),
@@ -767,6 +771,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
 
             if refresh_agents {
                 agents = fetch_agents(&feed)?;
+                waiting.held.clear();
             }
             if refresh_history {
                 history = fetch_history(&feed, &settings, &heartbeat)?;
@@ -1245,6 +1250,7 @@ fn execute_deliver_prompt(
             Err(err) if uncertain(&err) => {
                 return ActionOutcome::Uncertain {
                     chat_id,
+                    message_id,
                     conversation_key: target_key.to_owned(),
                 };
             }
@@ -1373,11 +1379,13 @@ struct GroupPrompt {
 struct Waiting {
     queues: HashMap<i64, VecDeque<GroupPrompt>>,
     sent: HashMap<String, GroupPrompt>,
+    /// Groups whose agent refused a message although listed ready: theirs wait for a fresh list.
+    held: HashSet<i64>,
 }
 
 const MAX_WAITING_PER_GROUP: usize = 20;
 const MAX_REFUSALS: u8 = 3;
-const OWNER_NOTE_TIMEOUT: Duration = Duration::from_secs(5);
+const OWNER_NOTE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Tells the owner, never the group, about what kept a member's message from its agent: an alert
 /// in the agent's chat when one is known, else the root chat.
@@ -1396,8 +1404,8 @@ fn tell_owner(feed: &dyn WorkerClient, agent: Option<&str>, note: &str) {
     }
 }
 
-/// Whether a new message to this binding must wait: its agent is working, waiting on the owner,
-/// or still on a group turn that has not finished.
+/// Whether a new message to this binding must wait: its agent is working, waiting on the owner or
+/// a usage limit's reset, in a state not yet known, or still on a group turn that has not finished.
 fn binding_busy(
     status: &BindingStatus,
     resolved: &ResolvedBindings,
@@ -1410,7 +1418,10 @@ fn binding_busy(
         return false;
     }
     let live_busy = match target {
-        TargetAgent::Live(agent) => agent_is_busy_or_waiting(agent),
+        TargetAgent::Live(agent) => {
+            agent_is_busy_or_waiting(agent)
+                || matches!(agent.state, State::Limited | State::Unknown)
+        }
         TargetAgent::History(_) => false,
     };
     live_busy
@@ -1497,17 +1508,21 @@ fn release_waiting(
             waiting.queues.remove(&chat_id);
             continue;
         };
-        if let BindingStatus::Exact(target) = status {
-            let key = target.conversation_key();
-            if binding_busy(status, resolved, active_turns)
-                || active_turns.contains_key(key)
-                || in_flight_keys.contains(key)
-            {
-                continue;
-            }
-            if waiting.queues.get(&chat_id).is_some_and(|q| !q.is_empty()) {
-                cursors.remove(key);
-            }
+        // A binding matching no agent, several, or a conflicting one: wait until it is one again.
+        let BindingStatus::Exact(target) = status else {
+            continue;
+        };
+        let key = target.conversation_key();
+        if waiting.held.contains(&chat_id)
+            || resolved.conflicted_keys.contains(key)
+            || binding_busy(status, resolved, active_turns)
+            || active_turns.contains_key(key)
+            || in_flight_keys.contains(key)
+        {
+            continue;
+        }
+        if waiting.queues.get(&chat_id).is_some_and(|q| !q.is_empty()) {
+            cursors.remove(key);
         }
         let Some(queue) = waiting.queues.get_mut(&chat_id) else {
             continue;
@@ -4335,6 +4350,13 @@ mod tests {
                 .is_some_and(|t| t.contains("may not have reached") && t.contains("not sent again"))
         );
         assert!(bot_state.lock().sent_messages.is_empty());
+        assert!(
+            bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 20 && r["reaction"][0]["emoji"] == "🤷")
+        );
     }
 
     struct TestHarness {
@@ -6223,9 +6245,23 @@ mod tests {
             }),
         );
 
-        // Refused each time although listed idle: it waits again, then gives up and tells the owner.
+        // Refused each time although listed idle: it waits for a fresh list, goes again, then
+        // gives up and tells the owner.
         let deadline = Instant::now() + Duration::from_secs(3);
+        let mut lists = 0;
         while Instant::now() < deadline && harness.ctrl_state.lock().alerts.is_empty() {
+            let waits = harness
+                .bot_state
+                .lock()
+                .reactions
+                .iter()
+                .filter(|r| r["message_id"] == 60 && r["reaction"][0]["emoji"] == "👀")
+                .count();
+            if waits > lists {
+                assert_eq!(harness.ctrl_state.lock().prompts.len(), waits);
+                lists = waits;
+                harness.emit_event(100 + lists as u64, Event::Agents);
+            }
             thread::sleep(Duration::from_millis(15));
         }
 
@@ -6304,6 +6340,21 @@ mod tests {
                 "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
             }),
         );
+
+        // Refused: it waits for a fresh agent list before it goes again.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && !harness
+                .bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 61 && r["reaction"][0]["emoji"] == "👀")
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert_eq!(harness.ctrl_state.lock().prompts.len(), 1);
+        harness.emit_event(1, Event::Agents);
 
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline
@@ -6464,6 +6515,28 @@ mod tests {
         for entry in entries {
             let mode = entry.metadata().unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o600);
+        }
+    }
+
+    #[test]
+    fn limited_or_unknown_agent_holds_group_messages() {
+        let binding: GroupBinding =
+            serde_json::from_value(json!({"chat_id": -1001, "title": "^backend-api$"})).unwrap();
+        let bindings = vec![&binding];
+        for (state, busy) in [
+            ("input", false),
+            ("idle", false),
+            ("limited", true),
+            ("unknown", true),
+            ("running", true),
+        ] {
+            let agent: AgentInfo = serde_json::from_value(sample_agent(state, false)).unwrap();
+            let resolved = resolve_all_bindings(&bindings, &[agent], &[]);
+            assert_eq!(
+                binding_busy(&resolved.per_binding[0], &resolved, &HashMap::new()),
+                busy,
+                "{state}"
+            );
         }
     }
 

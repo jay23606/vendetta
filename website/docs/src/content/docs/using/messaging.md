@@ -339,17 +339,17 @@ title = "^backend-.*"                # regex matched against the agent's title
   `/status` and `/help` answer locally; other messages prompt the bound agent only while
   it is idle, and final replies are posted back to the group (and the same forum topic
   `message_thread_id` when sent in a supergroup with topics enabled).
-- **Waiting and failures.** While the agent is working, waiting on you, or on another
-  group turn, a message waits, marked 👀, and goes once the agent is free, oldest first, one
-  turn at a time; up to 20 wait per group, in memory only, so a plugin restart drops them.
-  The group never sees why a message waits or fails: a message no agent took gets 👎, and
-  the reason (delivery failed, binding conflicting, ambiguous, or matching no agent) comes
-  to you as an alert. Questions and approvals reach you as usual and
-  are not announced in the group.
   Turn the bot's privacy mode off in BotFather (`/setprivacy` → Disable), then remove and
   re-add it to the group: with privacy on, Telegram may withhold `@bot` mentions. The
   plugin still acts only on mentions and replies from listed users. Only replies to turns started from the group are posted back to the
   group (a prompt you send while a group turn is still running may be answered there too).
+- **Waiting and failures.** While the agent is working, waiting on you or a usage limit's
+  reset, or on another group turn, a message waits, marked 👀, and goes once the agent is
+  free, oldest first, one turn at a time; up to 20 wait per group, in memory only, so a
+  plugin restart drops them. The group never sees why a message waits or fails: a message
+  no agent took gets 👎 (🤷 when delivery is uncertain), and the reason (delivery failed,
+  binding conflicting, ambiguous, or matching no agent) comes to you as an alert. Questions
+  and approvals reach you as usual and are not announced in the group.
 - **Fleet lease.** On a fleet with a [coordinator](/running/coordinator/#jobs-that-run-once),
   `vendetta-telegram-group` runs under a single-worker lease (`telegram-group`) so only
   one host polls the bot token at a time; while the coordinator is unreachable, it keeps
