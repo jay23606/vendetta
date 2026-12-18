@@ -65,9 +65,12 @@ class Model(http.server.BaseHTTPRequestHandler):
         if 'count_tokens' in self.path:
             return self.reply('application/json', b'{"input_tokens":1}')
         text = body.decode()
-        with lock:
-            requests.append(text)
         request = json.loads(text)
+        # Only the turns': the title Vendetta asks for a fresh session's first
+        # prompt carries its text too, while that prompt is still held.
+        if request.get('stream'):
+            with lock:
+                requests.append(text)
         message = {'id': 'msg_owned', 'type': 'message', 'role': 'assistant',
                    'model': 'claude-sonnet-4-5', 'stop_sequence': None,
                    'usage': {'input_tokens': 1, 'output_tokens': 1}}
