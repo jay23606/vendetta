@@ -11,6 +11,19 @@ final class SerialWorkTests: XCTestCase {
         var all: [Int] { lock.withLock { items } }
     }
 
+    /// Asks for work from one actor: each task it starts runs on it, in the
+    /// order started, and queues its work before it suspends.
+    actor Asker {
+        func ask(_ work: SerialWork, _ piece: @escaping @Sendable (Int) -> Int?) -> [Task<Int?, Never>] {
+            (0..<8).map { index in
+                Task {
+                    self.preconditionIsolated()
+                    return await work.run { piece(index) }
+                }
+            }
+        }
+    }
+
     func testWorkRunsInOrderOnItsQueueOneAtATime() async {
         let queue = DispatchQueue(label: "test.frames")
         let key = DispatchSpecificKey<Bool>()
@@ -19,27 +32,18 @@ final class SerialWorkTests: XCTestCase {
         let log = Log()
         let busy = Log()
         // Started together: each still runs alone, on the queue, in the order asked.
-        let results = await withTaskGroup(of: (Int, Int?).self) { group in
-            for index in 0..<8 {
-                group.addTask {
-                    (index, await work.run { () -> Int? in
-                        XCTAssertEqual(DispatchQueue.getSpecific(key: key), true)
-                        busy.add(1)
-                        XCTAssertEqual(busy.all.count, log.all.count + 1, "two pieces of work at once")
-                        Thread.sleep(forTimeInterval: 0.005)
-                        log.add(index)
-                        return index * 10
-                    })
-                }
-                // Asked in order: each submit reaches the queue before the next.
-                try? await Task.sleep(nanoseconds: 2_000_000)
-            }
-            var results: [Int: Int?] = [:]
-            for await (index, value) in group { results[index] = value }
-            return results
+        let tasks = await Asker().ask(work) { index in
+            XCTAssertEqual(DispatchQueue.getSpecific(key: key), true)
+            busy.add(1)
+            XCTAssertEqual(busy.all.count, log.all.count + 1, "two pieces of work at once")
+            Thread.sleep(forTimeInterval: 0.005)
+            log.add(index)
+            return index * 10
         }
+        var results: [Int?] = []
+        for task in tasks { results.append(await task.value) }
         XCTAssertEqual(log.all, Array(0..<8))
-        for index in 0..<8 { XCTAssertEqual(results[index] ?? nil, index * 10) }
+        XCTAssertEqual(results, (0..<8).map { $0 * 10 })
     }
 
     func testACallerCancelledBeforeItsTurnNeverRuns() async {
