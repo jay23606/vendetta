@@ -1531,6 +1531,7 @@ impl Transitions {
     }
 
     fn observe(&mut self, listing: &[serde_json::Value], now: Instant) {
+        let baseline = self.states.is_none();
         let mut states = HashMap::new();
         let mut listed = HashMap::new();
         let now_ms = chrono::Utc::now().timestamp_millis();
@@ -1684,7 +1685,7 @@ impl Transitions {
         }
         // The first listing is a baseline, but for the turns kept running: a
         // restart never replays old turns.
-        if self.states.is_none() {
+        if baseline {
             self.baseline_ms = now_ms;
         }
         self.states = Some(states);

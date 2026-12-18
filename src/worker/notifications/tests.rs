@@ -513,7 +513,8 @@ fn questions_apart_in_time_alert_though_seen_together() {
 }
 
 /// An agent that starts and asks before any listing shows it idle still
-/// alerts; one asking since before the first listing, or first seen idle, does not.
+/// alerts, though other listings came between; one asking since before the
+/// first listing, or first seen idle, does not.
 #[test]
 fn an_agent_first_listed_asking_alerts() {
     vendetta_layers_testing::serve();
@@ -527,7 +528,10 @@ fn an_agent_first_listed_asking_alerts() {
         agents
     };
     let mut transitions = Transitions::default();
-    transitions.observe(&at(&[("old", "input", true, "")], now_ms - 1_000), start);
+    transitions.observe(&at(&[("old", "input", true, "")], now_ms - 9_000), start);
+    // That first listing was taken a while ago.
+    transitions.baseline_ms = now_ms - 5_000;
+    transitions.observe(&at(&[("old", "input", true, "")], now_ms - 9_000), start);
     transitions.observe(
         &at(
             &[
@@ -535,12 +539,12 @@ fn an_agent_first_listed_asking_alerts() {
                 ("new", "input", true, ""),
                 ("ready", "idle", false, ""),
             ],
-            now_ms + 1_000,
+            now_ms - 1_000,
         ),
         start,
     );
     transitions.observe(
-        &at(&[("stale", "approval", false, "")], now_ms - 1_000),
+        &at(&[("stale", "approval", false, "")], now_ms - 6_000),
         start,
     );
     assert_eq!(
