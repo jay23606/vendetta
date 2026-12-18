@@ -31,10 +31,6 @@ final class SandboxTests: XCTestCase {
         // Saved with the chat, for a resumed connection that sends no topics.
         let saved = try JSONDecoder().decode(ChatState.self, from: JSONEncoder().encode(state))
         XCTAssertEqual(saved.topics["t1"]?.sandbox, WireAgentSandbox(name: "groceries", state: .unreachable))
-        // A chat saved without one is local.
-        let old = try JSONDecoder().decode(
-            Topic.self, from: Data(#"{"id":"t","title":"a","state":"idle","master":false,"read":0,"createdMs":0}"#.utf8))
-        XCTAssertNil(old.sandbox)
     }
 
     func testOnlyARunningSandboxShowsUndimmedAndWithoutAState() {

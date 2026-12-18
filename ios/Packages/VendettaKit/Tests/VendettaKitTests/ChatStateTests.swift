@@ -587,15 +587,17 @@ final class ChatStateTests: XCTestCase {
         XCTAssertEqual(state.topics["t1"]?.currentTool?.others, 0)
     }
 
-    func testToolCallsInFlightAreNeverSaved() throws {
+    /// A resumed connection sends only what changed after the saved cursor, so
+    /// a saved state keeps the tool calls in flight with everything else.
+    func testASavedStateKeepsToolCallsInFlight() throws {
         var state = loaded()
-        state.topics["t1"]?.tools = [ToolCall(name: "Bash", detail: "cargo test")]
-        let data = try JSONEncoder().encode(state)
-        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("cargo test"))
-        let saved = try JSONDecoder().decode(ChatState.self, from: data)
-        XCTAssertEqual(saved.topics["t1"]?.tools, [])
-        state.topics["t1"]?.tools = []
-        XCTAssertEqual(saved, state, "everything else is kept")
+        guard case .object(var fields) = topic("t1", "tests", "running", group: "g1") else { return XCTFail() }
+        fields["tools"] = [["name": "Bash", "detail": "cargo test"]]
+        _ = state.apply(["type": "topic", "seq": 6, "topic": .object(fields)])
+        let saved = try JSONDecoder().decode(ChatState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(saved.topics["t1"]?.tools, [ToolCall(name: "Bash", detail: "cargo test")])
+        XCTAssertEqual(saved.topics["t1"]?.currentTool?.call, ToolCall(name: "Bash", detail: "cargo test"))
+        XCTAssertEqual(saved, state, "everything is kept")
     }
 
     func testAgentInfoDecodesAndFormats() throws {

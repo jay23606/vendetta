@@ -29,12 +29,12 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertNil(chat(["state": "idle", "background": work]).background)
     }
 
-    func testATopicEventCarriesItThroughTheKitAndItIsNeverSaved() throws {
+    func testATopicEventCarriesItThroughTheKitAndASavedStateKeepsIt() throws {
         var state = ChatState()
         _ = state.apply(["type": "topic", "seq": 1, "topic": topic(["background": ["jobs": 1, "since_ms": 5_000]])])
         XCTAssertEqual(state.topics["t1"]?.background, WireTopicBackground(jobs: 1, since_ms: 5_000))
         let saved = try JSONDecoder().decode(ChatState.self, from: JSONEncoder().encode(state))
-        XCTAssertNil(saved.topics["t1"]?.background)
+        XCTAssertEqual(saved.topics["t1"]?.background, WireTopicBackground(jobs: 1, since_ms: 5_000))
     }
 
     func testATopicCarriesItsTurnStartOnlyWhileItRunsATurn() throws {
@@ -42,12 +42,12 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertEqual(chat(["turn_started_ms": started]).turnStartedMs, nowMs - 15 * minute)
         XCTAssertNil(chat(["state": "idle", "turn_started_ms": started]).turnStartedMs)
         XCTAssertNil(chat(["background": ["jobs": 1, "since_ms": 5_000], "turn_started_ms": started]).turnStartedMs)
-        // Through the kit, live state, never saved.
+        // Through the kit, and kept by a saved state: a resumed connection sends only what changed.
         var state = ChatState()
         _ = state.apply(["type": "topic", "seq": 1, "topic": topic(["turn_started_ms": 4_000])])
         XCTAssertEqual(state.topics["t1"]?.turnStartedMs, 4_000)
         let saved = try JSONDecoder().decode(ChatState.self, from: JSONEncoder().encode(state))
-        XCTAssertNil(saved.topics["t1"]?.turnStartedMs)
+        XCTAssertEqual(saved.topics["t1"]?.turnStartedMs, 4_000)
     }
 
     func testItSaysItsJobsAndTheTimeSinceItsTurnEnded() {

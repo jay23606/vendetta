@@ -164,8 +164,7 @@ extension ToolCall {
     init(kit: KitTool) { self.init(name: kit.name, detail: kit.detail, done: kit.done) }
 }
 
-/// A subagent working for a chat's agent, as its harness lists it: live
-/// state, never saved.
+/// A subagent working for a chat's agent, as its harness lists it.
 public struct Subagent: Equatable, Hashable, Sendable, Identifiable {
     public enum Status: String, CaseIterable, Sendable {
         case pending, running, waiting
@@ -253,7 +252,7 @@ public struct PagePin: Codable, Equatable, Hashable, Sendable, Identifiable {
     }
 }
 
-public struct Topic: Codable, Equatable, Sendable, Identifiable {
+public struct Topic: Equatable, Sendable, Identifiable {
     public var id: String
     /// The agent's name, without status symbols, icons, or the project.
     public var title: String
@@ -269,15 +268,14 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
     public var createdMs: Int64
     public var picture: ChatPicture?
     /// The tool calls the running agent has started and not yet finished,
-    /// oldest first, or with none open the turn's newest, done: live state,
-    /// never saved.
+    /// oldest first, or with none open the turn's newest, done.
     public var tools: [ToolCall] = [] { didSet { currentTool = Self.current(state, tools) } }
     /// What the working line shows while the agent runs, as the kit decides
     /// it as `state` and `tools` change: the newest call in flight and how
     /// many others are; with none open the turn's newest, done, alone.
     public private(set) var currentTool: CurrentTool?
     /// The agent's subagents its harness lists as working, oldest started
-    /// first, whatever the chat's state: live state, never saved.
+    /// first, whatever the chat's state.
     public var subagents: [Subagent] = []
     /// The pages pinned to the chat, in the order they were pinned; the last is the newest.
     public var pins: [PagePin] = []
@@ -290,34 +288,30 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
     /// keeping it ends that.
     public var ephemeral = false
     /// The agent's Claude session reloads for new tools the admin shared once it
-    /// is idle; it is working, asking, or waiting on approval now. Live state,
-    /// never saved.
+    /// is idle; it is working, asking, or waiting on approval now.
     public var reloadPending = false
     /// When the agent's status was last reported, while it reports no more
-    /// (its native bridge stopped). Live state, never saved.
+    /// (its native bridge stopped).
     public var staleMs: Int64?
     /// While limited: when its usage limit resets, where the harness knows.
-    /// Live state, never saved.
     public var limitResetsMs: Int64?
     /// While running only for background work its ended turn left: how many
-    /// jobs (servers aside) and when the turn ended, by the worker. Live
-    /// state, never saved.
+    /// jobs (servers aside) and when the turn ended, by the worker.
     public var background: WireTopicBackground?
     /// While running a turn: when it began, by the worker, so its elapsed
-    /// time reads the same on every open. Live state, never saved.
+    /// time reads the same on every open.
     public var turnStartedMs: Int64?
     /// When the owner's Stop reached the agent, while that process runs on:
-    /// `stopControl` words the control from it. Live state, never saved.
+    /// `stopControl` words the control from it.
     public var stoppingMs: Int64?
     /// While its agent runs an older build of its harness than a launch starts
-    /// now: `updateLabel` words it, beside Restart. Live state, never saved.
+    /// now: `updateLabel` words it, beside Restart.
     public var staleBuild: WireStaleBuild?
     /// While its history could not be read (`failed`), or is read again at the
-    /// owner's Retry (`retrying`): the chat says so above its messages. Live
-    /// state, never saved.
+    /// owner's Retry (`retrying`): the chat says so above its messages.
     public var history: WireTopicHistory?
     /// Its exited conversation can't continue: why, shown with Delete in
-    /// place of the composer. Live state, never saved.
+    /// place of the composer.
     public var ended: String?
     /// When auto-delete will remove this stopped conversation, only while it
     /// is exited, not kept, and would be; or, for an ephemeral one, live or
@@ -338,10 +332,10 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
     /// Whom this person shares the chat with, its project's shares included.
     public var shares: [WireShareTo] = []
     /// A new agent's start, until it is ready: the chat shows it as
-    /// `startView` words it, and its composer queues. Live state, never saved.
+    /// `startView` words it, and its composer queues.
     public var start: WireStart?
     /// Its conversation's hash, as `vendetta://conversation/HASH` and command
-    /// mode's `looking_at` name it, while it has one. Live state, never saved.
+    /// mode's `looking_at` name it, while it has one.
     public var conversation: String?
     /// The same chat's key on every endpoint of a fleet: an endpoint switch carries the open chat and drafts by it.
     public var fleetKey: String?
@@ -350,11 +344,6 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
     /// What its menus read of it, as the kit reads the engine's chat
     /// (`chat_menu::Chat::of`); nothing for a chat the engine does not hold.
     public internal(set) var menu: KitMenuChat = .unknown
-
-    enum CodingKeys: String, CodingKey {
-        case id, title, state, group, master, manager, managers, read, createdMs, picture, pins, muted, kept, ephemeral, deletesMs
-        case sandbox, worker, checkout, declared, shared, shares
-    }
 
     public init(
         id: String, title: String, state: AgentState = .unknown, group: String? = nil,
@@ -420,33 +409,6 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
             pins: (wire.pins ?? []).map(PagePin.init(wire:)), muted: wire.muted, kept: wire.kept, ephemeral: wire.ephemeral,
             reloadPending: wire.reload_pending, staleMs: wire.stale_ms, stoppingMs: wire.stopping_ms, staleBuild: wire.stale_build, history: wire.history, ended: wire.ended, limitResetsMs: wire.limit_resets_ms, background: wire.background, turnStartedMs: wire.turn_started_ms, deletesMs: wire.deletes_ms, sandbox: wire.sandbox, worker: wire.worker, checkout: wire.checkout, declared: wire.declared, shared: wire.shared,
             shares: wire.shares ?? [], start: wire.start, conversation: wire.conversation, fleetKey: wire.fleet_key, provider: wire.provider)
-    }
-
-    /// Saved chats keep their pins and teams, so a resumed connection, which
-    /// sends no topics, still shows them; a chat saved without them has none.
-    public init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(
-            id: try values.decode(String.self, forKey: .id), title: try values.decode(String.self, forKey: .title),
-            state: try values.decode(AgentState.self, forKey: .state),
-            group: try values.decodeIfPresent(String.self, forKey: .group),
-            master: try values.decode(Bool.self, forKey: .master),
-            manager: try values.decodeIfPresent(Bool.self, forKey: .manager) ?? false,
-            managers: try values.decodeIfPresent([String].self, forKey: .managers) ?? [],
-            read: try values.decode(UInt64.self, forKey: .read),
-            createdMs: try values.decode(Int64.self, forKey: .createdMs),
-            picture: try values.decodeIfPresent(ChatPicture.self, forKey: .picture),
-            pins: try values.decodeIfPresent([PagePin].self, forKey: .pins) ?? [],
-            muted: try values.decodeIfPresent(Bool.self, forKey: .muted) ?? false,
-            kept: try values.decodeIfPresent(Bool.self, forKey: .kept) ?? false,
-            ephemeral: try values.decodeIfPresent(Bool.self, forKey: .ephemeral) ?? false,
-            deletesMs: try values.decodeIfPresent(Int64.self, forKey: .deletesMs),
-            sandbox: try? values.decodeIfPresent(WireAgentSandbox.self, forKey: .sandbox),
-            worker: try? values.decodeIfPresent(WireTopicWorker.self, forKey: .worker),
-            checkout: try? values.decodeIfPresent(WireTopicCheckout.self, forKey: .checkout),
-            declared: try? values.decodeIfPresent(WireDeclared.self, forKey: .declared),
-            shared: try? values.decodeIfPresent(WireSharedFrom.self, forKey: .shared),
-            shares: (try? values.decodeIfPresent([WireShareTo].self, forKey: .shares)) ?? [])
     }
 
     /// The pin of the page a blob holds: the same blob, or a later version of

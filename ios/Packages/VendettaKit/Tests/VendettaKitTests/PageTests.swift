@@ -32,14 +32,11 @@ final class PageTests: XCTestCase {
     }
 
     func testSavedChatsKeepTheirPins() throws {
-        let topic = Topic(id: "t1", title: "coach", pins: [PagePin(page: "log", title: "Log", blob: "b1")])
-        let saved = try JSONEncoder().encode(topic)
-        XCTAssertEqual(try JSONDecoder().decode(Topic.self, from: saved), topic)
-        // Chats saved before pins existed have none.
-        let older = #"{"id":"t1","title":"coach","state":"idle","master":false,"read":4,"createdMs":0}"#
-        let decoded = try JSONDecoder().decode(Topic.self, from: Data(older.utf8))
-        XCTAssertEqual(decoded.pins, [])
-        XCTAssertEqual(decoded.read, 4)
+        var state = ChatState()
+        _ = state.apply(["type": "topic", "seq": 1, "topic": pinned([pin("log", "Log", "b1")])])
+        let saved = try JSONDecoder().decode(ChatState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(saved.topics["t1"]?.pins, [PagePin(page: "log", title: "Log", blob: "b1")])
+        XCTAssertEqual(saved.topics["t1"], state.topics["t1"])
     }
 
     func testAPinMatchesItsBlobOrLaterVersionsOfItsFile() {

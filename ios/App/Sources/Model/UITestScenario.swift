@@ -432,6 +432,11 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
     /// `welcome` instead of a snapshot (`MUX_RESUME=1` for isim).
     nonisolated(unsafe) static var resumes = ProcessInfo.processInfo.environment["MUX_RESUME"] == "1"
     nonisolated(unsafe) static var welcomes = 0
+    /// Xcode runs every test in one process, and an earlier test's model stays connected: a
+    /// test that counts the main thread's work moves this on, and connections opened before
+    /// send nothing more.
+    nonisolated(unsafe) static var generation = 0
+    private let born = MockSocket.generation
     private let lock = NSLock()
     private var outbox: [String] = []
     private var waiter: CheckedContinuation<String, Error>?
@@ -2245,6 +2250,7 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
     }
 
     func push(_ frame: JSON) {
+        guard born == Self.generation else { return }
         let frame = MockFleet.fields(frame, self)
         // The list a snapshot or welcome carries is the last sent: a `list` event follows only a change.
         if ["snapshot", "welcome"].contains(frame["type"].string ?? "") { MockList.sent = frame["list"] }

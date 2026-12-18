@@ -38,7 +38,7 @@ final class SubagentTests: XCTestCase {
         XCTAssertEqual(Topic(wire: try topic().decode(WireTopic.self)).subagents, [])
     }
 
-    func testTheEngineCarriesThemLiveWhateverTheStateAndNeverSavesThem() throws {
+    func testTheEngineCarriesThemWhateverTheStateAndASavedStateKeepsThem() throws {
         var state = ChatState()
         _ = state.apply(["type": "topic", "seq": 1, "topic": topic(["subagents": working])])
         XCTAssertEqual(state.topics["t1"]?.subagents.map(\.id), ["a1", "a2"])
@@ -46,7 +46,7 @@ final class SubagentTests: XCTestCase {
         // The lists leave them out, as they do tool calls.
         XCTAssertEqual(Listing(state).topics["t1"]?.subagents, [])
         let saved = try JSONDecoder().decode(ChatState.self, from: JSONEncoder().encode(state))
-        XCTAssertEqual(saved.topics["t1"]?.subagents, [])
+        XCTAssertEqual(saved.topics["t1"]?.subagents, state.topics["t1"]?.subagents)
         _ = state.apply(["type": "topic", "seq": 2, "topic": topic()])
         XCTAssertEqual(state.topics["t1"]?.subagents, [])
     }

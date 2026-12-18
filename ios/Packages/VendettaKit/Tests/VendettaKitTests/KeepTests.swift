@@ -45,11 +45,6 @@ final class KeepTests: XCTestCase {
         XCTAssertEqual(state.topics["t1"]?.deletesMs, nowMs + hour)
         let saved = try JSONDecoder().decode(ChatState.self, from: JSONEncoder().encode(state))
         XCTAssertEqual(saved.topics["t1"], state.topics["t1"])
-        // A chat saved before keeping existed is not kept.
-        let old = try JSONDecoder().decode(
-            Topic.self, from: Data(#"{"id":"t","title":"a","state":"idle","master":false,"read":0,"createdMs":0}"#.utf8))
-        XCTAssertFalse(old.kept)
-        XCTAssertNil(old.deletesMs)
     }
 
     func testAHistoryEntryFollowsItsChatsNewerKeep() {
@@ -91,14 +86,16 @@ final class KeepTests: XCTestCase {
         XCTAssertFalse(ChatAction.menu(for: chat(["master": true]), interrupt: false).flatMap { $0 }.contains(.ephemeral))
     }
 
-    func testAStaleStatusShowsWhileLiveAndIsNeverSaved() throws {
+    func testAStaleStatusShowsWhileLiveAndASavedStateKeepsIt() throws {
         let stale = chat(["state": "unknown", "stale_ms": .number(Double(nowMs - 3 * hour))])
         XCTAssertEqual(stale.staleMs, nowMs - 3 * hour)
         XCTAssertNil(chat(["state": "idle"]).staleMs)
         XCTAssertEqual(staleFor(stale.staleMs, now: now), "Status stale for 3h")
         XCTAssertNil(staleFor(nil, now: now))
-        let saved = try JSONDecoder().decode(Topic.self, from: JSONEncoder().encode(stale))
-        XCTAssertNil(saved.staleMs)
+        var state = ChatState()
+        _ = state.apply(["type": "topic", "seq": 1, "topic": topic(["state": "unknown", "stale_ms": .number(Double(nowMs - 3 * hour))])])
+        let saved = try JSONDecoder().decode(ChatState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(saved.topics["t1"]?.staleMs, nowMs - 3 * hour)
     }
 
     /// A Stop the agent ran on after: its chat carries when, the control counts, then offers Force stop.
@@ -111,8 +108,8 @@ final class KeepTests: XCTestCase {
         var state = ChatState()
         _ = state.apply(["type": "topic", "seq": 1, "topic": topic(["state": "running", "stopping_ms": .number(Double(since))])])
         XCTAssertEqual(state.topics["t1"]?.stoppingMs, since)
-        let saved = try JSONDecoder().decode(Topic.self, from: JSONEncoder().encode(stopping))
-        XCTAssertNil(saved.stoppingMs, "live state, never saved")
+        let saved = try JSONDecoder().decode(ChatState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(saved.topics["t1"]?.stoppingMs, since, "a saved state keeps it")
         let counting = stopControl(stopping, now: now)
         XCTAssertEqual(counting.phase, "stopping")
         XCTAssertEqual(counting.label, "Stopping 0:07")
@@ -156,8 +153,8 @@ final class KeepTests: XCTestCase {
         var state = ChatState()
         _ = state.apply(["type": "topic", "seq": 1, "topic": topic(["state": "idle", "stale_build": build])])
         XCTAssertEqual(state.topics["t1"]?.staleBuild?.running, "2.1.330")
-        let saved = try JSONDecoder().decode(Topic.self, from: JSONEncoder().encode(stale))
-        XCTAssertNil(saved.staleBuild, "live state, never saved")
+        let saved = try JSONDecoder().decode(ChatState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(saved.topics["t1"]?.staleBuild, stale.staleBuild, "a saved state keeps it")
         _ = state.apply(["type": "topic", "seq": 2, "topic": topic(["state": "idle"])])
         XCTAssertNil(state.topics["t1"]?.staleBuild)
         XCTAssertEqual(updateLabel(provider: "Claude", running: "2.1.330"), "Claude 2.1.330 · update available")
