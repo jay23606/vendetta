@@ -75,7 +75,12 @@ LABEL = 'perf-regression'
 DEFAULTS = [
     ('count.', 0.25, 20),
     ('time.', 1.4, 3.0),
-    ('kit.', 1.0, 0.05),
+    # kit.* floor: timings under a few tenths of a ms are noise. kit.state_copy_with_one_edit (baseline
+    # 0.061 ms), calibrated, over 8 perf runs on 4 CPUs (2026-12-18): single runs 0.021-0.146 ms on the
+    # same code, medians 0.052-0.136 (+0.075 over the baseline; 0.05 failed it). The other kit rows
+    # under 1 ms moved their medians at most +0.03 over theirs. 0.15 passes the worst single run with
+    # 0.065 ms to spare; a regression in a kit row under 0.15 ms fails once it adds 0.15 ms.
+    ('kit.', 1.0, 0.15),
     ('cpu.', 1.4, 0.6),
     ('mem.', 0.3, 4.0),
     # Bytes to one app: how many frames a window holds varies with timing.
@@ -324,10 +329,21 @@ def file_issues(regressions):
             print(gh('issue', 'create', '-R', repo, '--title', title, '--label', LABEL, '--body', body).strip())
 
 
-def update_baseline(results, baseline):
+def updated(results, baseline):
+    """The baseline moved to these results. kit.calibration keeps its value once set: the kit
+    medians were scaled to that runner speed (calibrated), so it is what they are baselines at;
+    taking this run's calibration would rescale every kit baseline by the runner's speed."""
     metrics = baseline.setdefault('metrics', {})
     for name, result in results.items():
+        if name == CALIBRATION and 'value' in metrics.get(name, {}):
+            continue
         metrics.setdefault(name, {})['value'] = round(result['median'], 4)
+    return baseline
+
+
+def update_baseline(results, baseline):
+    baseline = updated(results, baseline)
+    metrics = baseline['metrics']
     BASELINE.write_text(json.dumps(baseline, indent=2, sort_keys=True) + '\n')
     print(f'wrote {len(metrics)} baselines to {BASELINE.relative_to(REPO)}')
 
@@ -376,6 +392,13 @@ counts per call overview: all=40  proc_stat=0  proc_other=0  stat=30  history_st
     assert calibrated({'kit.a': 10}, base) == {'kit.a': 10} and calibrated({CALIBRATION: 40, 'kit.a': 10}, {}) == {CALIBRATION: 40, 'kit.a': 10}
     regressions, new = compare({CALIBRATION: {'median': 99, 'runs': [99]}}, base)
     assert regressions == [] and new == [], (regressions, new)
+    # Updating from a run on a runner twice as slow: its kit medians are already at the
+    # baseline's speed, so the calibration they were scaled to stays; a first one is taken.
+    run = calibrated({CALIBRATION: 40, 'kit.a': 10}, base)
+    moved = updated(medians([run]), json.loads(json.dumps(base)))['metrics']
+    assert moved[CALIBRATION]['value'] == 20 and moved['kit.a']['value'] == 5, moved
+    first = updated(medians([{CALIBRATION: 40, 'kit.a': 10}]), {'metrics': {}})['metrics']
+    assert first[CALIBRATION]['value'] == 40 and first['kit.a']['value'] == 10, first
     print('nightly.py self-test passed')
 
 
