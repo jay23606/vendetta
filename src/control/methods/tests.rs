@@ -1731,3 +1731,27 @@ fn a_write_scans_afresh_where_a_read_reuses_the_shared_scan() {
         "a write's state guard read a scan from before it"
     );
 }
+
+#[test]
+fn previous_agent_moves_a_client_so_it_scans_afresh() {
+    vendetta_layers_testing::serve();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let shared = SharedScan::default();
+    let open = || {
+        let host =
+            vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+        Control::new(host).sharing_scans(shared.clone())
+    };
+    open()
+        .read(|control| control.call("list_agents", json!({})))
+        .unwrap();
+    let mut control = open();
+    let before = vendetta_protocol::process::opens();
+    control
+        .call("previous_agent", json!({"viewport": null}))
+        .unwrap();
+    assert!(
+        vendetta_protocol::process::opens() - before > 0,
+        "previous_agent chose from a scan from before it, which may name a pane since closed"
+    );
+}
