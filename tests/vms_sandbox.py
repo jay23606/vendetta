@@ -254,7 +254,7 @@ listen = "{relay_socket}"
         if not listed[kind]['available']:
             skip(f'{kind}: {listed[kind].get("reason")}')
 
-        run([*cli, 'sandbox', 'project', 'add', '--existing', str(repo), '--runtime', kind], env=env, timeout=1800)
+        run([*cli, 'sandbox', 'project', 'add', '--existing', str(repo), '--runtime', kind], env=env, timeout=900)
         projects = json.loads((scratch / 'state/vendetta/sandboxes/projects.json').read_text())
         assert projects[name]['runtime'] == kind, projects
         assert vms.exists(container), f'no VM {container}'

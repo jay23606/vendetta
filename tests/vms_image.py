@@ -68,8 +68,15 @@ def guest_binaries():
         '-w', '/src', sandbox_build.base(),
         'sh', '-c', 'cargo build --profile itest --locked -p vendetta-vm --bin vendetta-guest'
                     ' && cargo build --profile itest --locked -p vendetta-provision-podman',
-    ], check=True)
+    ], check=True, timeout=900)
     return [target / 'itest/vendetta-guest', target / 'itest/vendetta-provision-podman']
+
+
+def tail(output, size=3000):
+    """The end of what a stopped command printed: bytes even when it ran as text."""
+    if isinstance(output, bytes):
+        output = output.decode(errors='replace')
+    return (output or '')[-size:]
 
 
 def vm_tool():
@@ -117,8 +124,12 @@ min_free = "0"
     state = Path(tempfile.mkdtemp(prefix='vt-vmsl-'))
     env = dict(os.environ, XDG_STATE_HOME=str(state), PATH=f'{install}:{os.environ["PATH"]}')
     try:
-        done = subprocess.run([str(install / 'vendetta'), '--config', str(config), 'sandbox', 'image', 'build',
-                               '--local'], env=env, capture_output=True, text=True, timeout=1800)
+        try:
+            done = subprocess.run([str(install / 'vendetta'), '--config', str(config), 'sandbox', 'image', 'build',
+                                   '--local'], env=env, capture_output=True, text=True, timeout=900)
+        except subprocess.TimeoutExpired as error:
+            raise AssertionError(f'image build --local still ran after {error.timeout:.0f} s: '
+                                 f'{tail(error.stdout)}\n{tail(error.stderr)}') from None
     finally:
         shutil.rmtree(state, ignore_errors=True)
     assert done.returncode == 0, f'image build --local: {done.stdout[-2000:]}\n{done.stderr[-3000:]}'
@@ -131,7 +142,7 @@ min_free = "0"
     assert len(listed) == 1, listed
     tag = listed[0]
     kind = subprocess.run(['podman', 'run', '--rm', '--entrypoint', 'cat', tag, '/etc/vendetta-guest/kind'],
-                          capture_output=True, text=True, check=True).stdout.strip()
+                          capture_output=True, text=True, check=True, timeout=300).stdout.strip()
     assert kind == 'sandbox', kind
     return tag
 
@@ -148,8 +159,9 @@ def build_image(tag, target, binaries):
             shutil.copy(binary, context / binary.name)
         stages = [arg for stage in ('binaries', 'guest-binaries', 'host-binaries')
                   for arg in ('--build-context', f'{stage}={context}')]
-        subprocess.run(['podman', 'build', '-q', '--target', target, *stages,
-                        '-t', tag, str(context)], check=True, stdout=subprocess.DEVNULL)
+        # Its steps printed: a stalled one shows where it stalls.
+        subprocess.run(['podman', 'build', '--target', target, *stages, '-t', tag, str(context)],
+                       check=True, timeout=900)
     finally:
         shutil.rmtree(context)
 
