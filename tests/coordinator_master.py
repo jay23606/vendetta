@@ -201,7 +201,12 @@ def main():
         (temp / f'b/fixture/state-{agent_pid}').write_text(json.dumps(
             dict(state='input', question_pending=True, detail='FEED_FROM_B?')))
         fed = waiting.wait(lambda: (lambda new: FEED in new and 'FEED_FROM_B?' in new and new)(
-            read_input()[len(before):]), 'A\'s Master got no command feed prompt from B', 40)
+            read_input()[len(before):]), lambda: (
+                'A\'s Master got no command feed prompt from B; B lists its agent as '
+                f'{[(a["state"], a.get("question_pending")) for a in b["control"].call("list_agents")["agents"] if a["pid"] == agent_pid]}, '
+                f'command mode {b["control"].call("command_mode")}, A\'s Master typed {read_input()[len(before):][-500:]!r}\n'
+                f'--- a.log\n{(temp / "a.log").read_text(errors="replace")[-3000:]}\n'
+                f'--- b.log\n{(temp / "b.log").read_text(errors="replace")[-3000:]}'), 40)
         assert 'master_feed' not in fed, fed
         refused = a['control'].call('master_feed', {'text': 'x', 'name': 'Command feed'}, error=True)
         assert "coordinator's link" in refused, refused
