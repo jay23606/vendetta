@@ -22,6 +22,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned_worker  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 from fixtures import anthropic_model, build  # noqa: E402
 from fixtures.waiting import wait  # noqa: E402
 from fixtures import git_env  # noqa: E402
@@ -185,7 +186,7 @@ def main():
     finally:
         if control is not None:
             control.close()
-        subprocess.run(['tmux', '-S', socket, 'kill-server'], capture_output=True)
+        tmux_end.kill_server(['tmux', '-S', socket])
         server.shutdown()
         GATE.unlink(missing_ok=True)
         shutil.rmtree(root, ignore_errors=True)

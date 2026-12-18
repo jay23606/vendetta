@@ -43,6 +43,7 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned_worker  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 import tmux_control  # noqa: E402
 from fixtures import git_env  # noqa: E402
 from fixtures.waiting import free_port  # noqa: E402
@@ -747,7 +748,7 @@ public = ["voice-elevenlabs"]
             finally:
                 rpc.close()
     finally:
-        subprocess.run(['tmux', '-S', tmux_socket, 'kill-server'], capture_output=True, timeout=10)
+        tmux_end.kill_server(['tmux', '-S', tmux_socket])
         if env:
             tmux_control.cleanup_servers(tmux_socket, env)
         model.shutdown()

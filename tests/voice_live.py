@@ -30,6 +30,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned_worker  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 import team_relay  # noqa: E402
 import tmux_control  # noqa: E402
 import voice_brain  # noqa: E402
@@ -214,7 +215,7 @@ command = {json.dumps([sys.executable, str(temp / 'stand.py'), str(temp), CALL])
                 print(log.read_text()[-4000:], file=sys.stderr)
             raise
         finally:
-            subprocess.run([*tmux, 'kill-server'], env=env, capture_output=True, timeout=10)
+            tmux_end.kill_server(tmux, env)
             tmux_control.cleanup_servers(socket, env)
             shutil.rmtree(temp, ignore_errors=True)
 

@@ -18,6 +18,7 @@ import zlib
 
 import tmux_control
 from fixtures import openai_model, waiting, omp_extension  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -354,10 +355,7 @@ def main():
             release.set()
             if rpc:
                 rpc.close()
-            subprocess.run(tmux + ['kill-session', '-t', target], env=env,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            subprocess.run(tmux + ['kill-server'], env=env,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            tmux_end.kill_server(tmux, env)
             server.shutdown()
             server.server_close()
             server.thread.join(timeout=5)

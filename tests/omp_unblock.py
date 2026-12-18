@@ -23,6 +23,7 @@ import tempfile
 
 import tmux_control
 from fixtures import openai_model, waiting, omp_extension  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 
 
 def wait_for(predicate, description, timeout=30):
@@ -135,7 +136,7 @@ def main():
         finally:
             if rpc:
                 rpc.close()
-            subprocess.run(tmux + ['kill-server'], env=env, capture_output=True)
+            tmux_end.kill_server(tmux, env)
             server.shutdown()
 
 

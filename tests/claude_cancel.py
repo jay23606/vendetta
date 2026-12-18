@@ -24,6 +24,7 @@ import http.server
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import claude_slash as slash  # noqa: E402
 import owned_worker  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 from fixtures import git_env  # noqa: E402
 
 DROP = 'SYNTHETIC PROMPT THE OWNER CANCELS'
@@ -146,7 +147,7 @@ def main():
     finally:
         if control is not None:
             control.socket.close()
-        subprocess.run(['tmux', '-S', socket, 'kill-server'], capture_output=True)
+        tmux_end.kill_server(['tmux', '-S', socket])
         server.shutdown()
         slash.GATE.unlink(missing_ok=True)
         shutil.rmtree(root, ignore_errors=True)

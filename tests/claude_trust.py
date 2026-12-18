@@ -18,6 +18,7 @@ import time
 import tmux_control
 from fixtures.waiting import wait  # noqa: E402
 from fixtures import build  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 from fixtures import git_env  # noqa: E402
 
 BINARY = build.BIN / 'vendetta'
@@ -134,7 +135,7 @@ def main():
         print('PASS a managed launch through an env prefix starts without the trust dialog')
     finally:
         for socket in sockets:
-            subprocess.run(['tmux', '-S', socket, 'kill-server'], capture_output=True)
+            tmux_end.kill_server(['tmux', '-S', socket])
         server.shutdown()
         shutil.rmtree(root, ignore_errors=True)
 

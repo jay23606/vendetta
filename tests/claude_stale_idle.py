@@ -22,6 +22,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned_worker  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 import tmux_control  # noqa: E402
 from sandboxes import RELAY, Owner  # noqa: E402
 from fixtures import anthropic_model, build  # noqa: E402
@@ -152,14 +153,14 @@ def main():
         print('PASS cleared, the stop goes through and ends exactly that Claude')
         rpc.close()
         rpc = None
-        subprocess.run(['tmux', '-S', socket, 'kill-server'], capture_output=True)
+        tmux_end.kill_server(['tmux', '-S', socket])
         bridge.write_text(source)
         declared(root, env, bridge, source.replace(start, start + '    return;\n'))
     finally:
         if rpc is not None:
             rpc.close()
-        subprocess.run(['tmux', '-S', socket, 'kill-server'], capture_output=True)
-        subprocess.run(['tmux', '-S', str(root / 'declared.sock'), 'kill-server'], capture_output=True)
+        tmux_end.kill_server(['tmux', '-S', socket])
+        tmux_end.kill_server(['tmux', '-S', str(root / 'declared.sock')])
         server.shutdown()
         shutil.rmtree(root, ignore_errors=True)
 

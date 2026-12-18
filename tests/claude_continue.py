@@ -16,6 +16,7 @@ import threading
 import time
 from fixtures.waiting import soon, wait  # noqa: E402
 from fixtures import build  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 from fixtures import git_env  # noqa: E402
 
 BINARY = build.BIN / 'vendetta'
@@ -160,7 +161,7 @@ def main():
         assert all(r.get('type') not in ('user', 'assistant') for r in between), between
         print('PASS a turn cut off mid-response is continued once, as a framed Vendetta prompt')
     finally:
-        subprocess.run(['tmux', '-S', socket, 'kill-server'], capture_output=True)
+        tmux_end.kill_server(['tmux', '-S', socket])
         server.shutdown()
         shutil.rmtree(root, ignore_errors=True)
 

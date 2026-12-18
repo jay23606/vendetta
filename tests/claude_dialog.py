@@ -36,6 +36,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned_worker  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 import tmux_control  # noqa: E402
 from app_transport import Client, free_port  # noqa: E402
 from fixtures import anthropic_model, build  # noqa: E402
@@ -372,7 +373,7 @@ def main():
             device.client.close()
         if rpc is not None:
             rpc.close()
-        subprocess.run(['tmux', '-S', socket, 'kill-server'], capture_output=True)
+        tmux_end.kill_server(['tmux', '-S', socket])
         server.shutdown()
         shutil.rmtree(root, ignore_errors=True)
 

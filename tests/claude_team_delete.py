@@ -14,6 +14,7 @@ import sys
 import tempfile
 
 import owned_worker
+from fixtures import tmux_end  # noqa: E402
 from fixtures import anthropic_model, build, waiting
 
 BINARY = build.BIN / 'vendetta'
@@ -109,7 +110,7 @@ def main():
                 assert not set(keys) & teamed(), control.call('teams')
                 print('PASS an ended member that never took a prompt is released or deleted by its key')
         finally:
-            subprocess.run([*tmux, 'kill-server'], env=env, capture_output=True)
+            tmux_end.kill_server(tmux, env)
     finally:
         server.shutdown()
         shutil.rmtree(root, ignore_errors=True)

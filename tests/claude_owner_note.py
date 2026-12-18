@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 from fixtures import anthropic_model, build  # noqa: E402
+from fixtures import tmux_end  # noqa: E402
 from fixtures.waiting import wait  # noqa: E402
 from fixtures import git_env  # noqa: E402
 
@@ -81,7 +82,7 @@ def main():
         assert listing, 'Claude does not list the vendetta skill'
         print('PASS Claude lists the vendetta skill and its system prompt points at it once')
     finally:
-        subprocess.run(['tmux', '-S', socket, 'kill-server'], capture_output=True)
+        tmux_end.kill_server(['tmux', '-S', socket])
         server.shutdown()
         shutil.rmtree(root, ignore_errors=True)
 

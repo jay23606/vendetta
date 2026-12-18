@@ -58,6 +58,7 @@ import tempfile
 import time
 
 import owned_worker
+from fixtures import tmux_end  # noqa: E402
 from fixtures import build  # noqa: E402
 
 AGY = shutil.which('agy')
@@ -590,7 +591,7 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
 
             control.close()
     finally:
-        subprocess.run(['tmux', '-L', SERVER, 'kill-server'], env=ENV, capture_output=True, timeout=5)
+        tmux_end.kill_server(['tmux', '-L', SERVER], ENV)
         # agy holds its conversation's database until it exits; `clean` skips it till then.
         deadline = time.monotonic() + 15
         while process and Path(f'/proc/{process}').exists() and time.monotonic() < deadline:
