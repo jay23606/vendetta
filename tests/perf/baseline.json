@@ -434,10 +434,12 @@
       "value": 11.602
     },
     "mem.idle.worker_heap": {
-      "value": 16.5
+      "value": 20.2,
+      "why": "16.5 MB plus the cost of the worker's twelve glibc arenas (WORKER_ARENAS, kept for its malloc-lock waits under concurrent control calls, #349): the same build with four held 20.1 MB idle and with twelve 23.8-24.4 (perf runs 50305497205, 50305516924, 50300776488), 3.7 MB more."
     },
     "mem.running.worker_heap": {
-      "value": 17.2
+      "value": 22.4,
+      "why": "17.2 MB plus the cost of the worker's twelve glibc arenas (WORKER_ARENAS, #349): the same build with four held 22.1 MB with 5 agents running and with twelve 27.3-28.5 (perf runs 50305497205, 50305516924, 50300776488), 5.2 MB more."
     },
     "time.agent_info": {
       "value": 0.2
