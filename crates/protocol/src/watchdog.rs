@@ -71,8 +71,11 @@ fn hung(watches: &[Arc<Watch>], now: u64) -> Option<(&str, Duration)> {
     })
 }
 
-/// How often freed heap memory goes back to the system.
-const TRIM: Duration = Duration::from_secs(60);
+/// How often freed heap memory goes back to the system. Each arena keeps
+/// what its threads freed until then: every 5 s rather than each minute, the
+/// worker's twelve held 5-10 MB less under the bench's load, for a trim of
+/// ~0.6 ms (`server_bench`, PERFORMANCE.md).
+const TRIM: Duration = Duration::from_secs(5);
 
 /// Keeps glibc's allocator to `most` arenas: [`ARENAS`], or
 /// [`WORKER_ARENAS`] in the worker. By default each thread that allocates
