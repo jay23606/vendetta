@@ -1755,7 +1755,8 @@ fn refused_own_files(error: &anyhow::Error) -> bool {
 /// [`verify`]'s checks, once.
 fn checks(context: &Sandboxes, tag: &str, claude: Option<&str>) -> Result<()> {
     let mode = context.settings.claude_proxy;
-    // A host glibc newer than the image's shows here, not in a sandbox.
+    // A host glibc newer than the image's shows here, not in a sandbox. The
+    // image's first container: a rootless runtime maps all its files first.
     let check = context.runtime.run_once(
         tag,
         super::provisioner::VENDETTA,
@@ -1763,7 +1764,7 @@ fn checks(context: &Sandboxes, tag: &str, claude: Option<&str>) -> Result<()> {
         Vec::new(),
         Vec::new(),
         true,
-        Duration::from_secs(60),
+        super::provisioner::CREATE_DEADLINE,
     )?;
     if !check.success() {
         bail!(
