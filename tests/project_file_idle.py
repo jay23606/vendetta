@@ -199,6 +199,13 @@ def run(temp, env, shop):
         return next((agent for agent in agents()
                      if (agent.get('declared') or {}).get('id') == id), None)
 
+    def named(id):
+        # A declared agent once its provider named its session and the fixture
+        # recorded its start: first listed, it may still carry its process key.
+        agent = declared(id)
+        return agent if agent and agent['session_id'] \
+            and any(start['pid'] == agent['pid'] for start in starts()) else None
+
     def starts():
         path = temp / 'starts.jsonl'
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
@@ -214,13 +221,13 @@ def run(temp, env, shop):
     found = wait_for(lambda: (lambda file: file and file['agents'] and file)(ours()),
                      lambda: f'The project file was not found: {ours()}', timeout=90)
     owner.call('trust_project', {'folder': folder, 'trusted': True, 'hash': found['hash']})
-    # Each as first listed: solo, idle after its brief, stops 3 s later, which a loaded
+    # Each as first listed with its session named: solo, idle after its brief, stops 3 s later, which a loaded
     # host can take to read four listings.
     seen = {}
 
     def started():
         for id in ('lead', 'member', 'solo', 'always'):
-            if id not in seen and (found := declared(id)):
+            if id not in seen and (found := named(id)):
                 seen[id] = found
         return len(seen) == 4 and all(state(id) in ('running', 'idle_stopped') for id in seen)
     wait_for(started, lambda: f'The declared agents did not start: {states()}, listed {sorted(seen)}',
@@ -272,7 +279,7 @@ def run(temp, env, shop):
                 if (record['schedule'].get('source') or {}).get('id') == 'ping')
     count = len(starts())
     owner.call('run_schedule', {'id': ping}, timeout=120)
-    woken = wait_for(lambda: declared('solo'), 'The schedule did not start solo')
+    woken = wait_for(lambda: named('solo'), 'The schedule did not start solo')
     assert woken['conversation_key'] == solo['conversation_key'], (woken, solo)
     wait_for(lambda: 'PING SOLO' in typed(solo['session_id']), 'The schedule did not prompt solo')
     assert all('--resume' in start['args'] for start in starts()[count:]), starts()[count:]
@@ -288,7 +295,7 @@ def run(temp, env, shop):
     assert declared('member'), 'The member stopped with its manager'
     before = len(typed(lead['session_id']))
     set_state(member, state='input', question_pending=True, detail='WHICH BRANCH?')
-    woken = wait_for(lambda: declared('lead'), 'A team update did not start the manager', timeout=60)
+    woken = wait_for(lambda: named('lead'), 'A team update did not start the manager', timeout=60)
     assert woken['conversation_key'] == lead['conversation_key'], (woken, lead)
     wait_for(lambda: NOTICE in typed(lead['session_id'])[before:],
              'The woken manager did not get its team update', timeout=60)
