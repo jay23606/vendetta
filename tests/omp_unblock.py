@@ -86,8 +86,12 @@ def main():
                 return next((agent for agent in call('list_agents')['agents']
                              if agent['state'] in ('idle', 'input')), None)
 
+            def settled():
+                # Its id, once a turn the model was sent has ended.
+                return wait_for(ready, lambda: f'omp did not finish its turn:\n{screen()}')['id']
+
             def dialog(**extra):
-                return call('read_agent_dialog', {'id': ready()['id'], **extra})['dialog']
+                return call('read_agent_dialog', {'id': settled(), **extra})['dialog']
 
             def editor():
                 return any(line.startswith('╰─') and not line.rstrip().endswith('╯')
@@ -119,16 +123,16 @@ def main():
             assert dialog() is None, 'a selector told while nothing typed was refused'
             print('PASS a message goes natively past an open selector, which no chat is told of')
 
-            refused = call('send_message', {'id': ready()['id'], 'text': '/session'})
+            refused = call('send_message', {'id': settled(), 'text': '/session'})
             assert refused.get('rejected') is True and refused.get('reason') == 'terminal_prompt', refused
             assert 'Session Tree' in screen(), f'the refused command reached the selector:\n{screen()}'
             shown = wait_for(lambda: dialog(screen=True), lambda: f'No dialog read:\n{screen()}')
             assert [o['label'] for o in shown['options']] == ['Dismiss (Esc)', 'Leave it'], shown
             assert '\nSession Tree\n' in shown['question'], shown
-            dismissed = call('answer_agent_dialog', {'id': ready()['id'], 'dialog_id': shown['id'], 'option': 0})
+            dismissed = call('answer_agent_dialog', {'id': settled(), 'dialog_id': shown['id'], 'option': 0})
             assert dismissed.get('answered') is True, (dismissed, screen())
             wait_for(editor, lambda: f'the editor did not come back:\n{screen()}')
-            receipt = call('send_message', {'id': ready()['id'], 'text': '/session'})
+            receipt = call('send_message', {'id': settled(), 'text': '/session'})
             assert receipt.get('submitted') is True, (receipt, screen())
             assert 'Session Tree' not in screen(), screen()
             print('PASS a typed command is refused while a selector shows, which is dismissed from the chat, '

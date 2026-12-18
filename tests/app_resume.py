@@ -148,6 +148,11 @@ def main():
             key = agent['process_key']
             # A chat comes once OMP names its conversation, after its first turn.
             assert cli('send', key, 'Owned first prompt.')['submitted'] is True
+            # Its state reads idle until the prompt is taken, and OMP saves its transcript, which a
+            # resume needs, only with the turn's reply: a stop before that leaves nothing to resume.
+            wait_for(lambda: any('Owned short reply.' in path.read_text()
+                                 for path in (root / 'sessions').glob('*.jsonl')),
+                     'OMP did not save its first turn', timeout=60)
             agent = wait_for(lambda: next((a for a in cli('list')['agents']
                                            if a['process_key'] == key and a['session_id']
                                            and a['state'] in ('idle', 'input')), None),
@@ -174,8 +179,10 @@ def main():
             assert reply['ok'], reply
             wait_for(lambda: not any(a['conversation_key'] == conversation for a in cli('list')['agents']),
                      'the agent did not exit', timeout=60)
-            client.until(lambda f: f['type'] == 'topic' and f['topic']['id'] == chat
-                         and f['topic']['state'] == 'exited', 'the chat did not read exited', timeout=60)
+            # The stop's reply may come after the chat read exited, among the frames it read.
+            exited = lambda f: f['type'] == 'topic' and f['topic']['id'] == chat and f['topic']['state'] == 'exited'
+            if not any(map(exited, seen)):
+                client.until(exited, 'the chat did not read exited', timeout=60)
             print('PASS the app stops the agent; its chat stays')
 
             before = len(asked)
