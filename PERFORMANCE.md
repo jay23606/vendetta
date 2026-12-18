@@ -326,9 +326,13 @@ arenas) / with twelve / after:
   --connections-history`): 915–948 / 1173–1240 / 661–734 KB each; idle past a minute 851–888 /
   730–1062 / 100–486 KB; worker PSS once they closed 99.7–101.6 / 108.9–133.2 / 56.7–101.2 MB.
 - Tried: eight arenas held 5–10 MB less than twelve and made 1.4–1.5 M futex calls a window,
-  `list_history` p99 13–19 ms; four, 15 MB less and 7–10 M, 24–38 ms. Trimming every 10 s instead
-  of 60 s saved nothing that lasted. Mapping the worker's blocks from 64 KiB on their own saved
+  `list_history` p99 13–19 ms; four, 15 MB less and 7–10 M, 24–38 ms. Mapping the worker's blocks from 64 KiB on their own saved
   another 6 MB and cost 3 points of idle CPU (page faults).
+- Trimming every 5 s instead of 60 s (`watchdog::TRIM`, ~0.6 ms a trim): the nightly load
+  (`--history 1100 --processes 1500 --claude-records 12 --seconds 60`), anon PSS mean of each
+  second idle 33.5–36.5 → 24.1–24.2 MB, 5 running 31.9–35.4 → 27.0–28.0 MB; the load above, idle
+  56.2–59.8 → 53.2–55.9, 5 running 61.2–66.1 → 58.6–60.4, 90 s after it 36.0–36.6 → 30.1–30.9 MB;
+  worker CPU and `list_history` p99 unchanged (16.4–17.3% idle, 23–27 ms).
 
 ## Spawn and connect less
 
