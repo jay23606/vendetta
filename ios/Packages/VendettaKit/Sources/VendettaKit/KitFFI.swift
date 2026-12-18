@@ -26708,17 +26708,6 @@ public func mentionTyping(text: String) -> String?  {
 })
 }
 /**
- * A message frame's payload, as the engine reads it, packed as the engine's
- * reports pack messages; none when it is not one.
- */
-public func messageFromJson(json: String) -> Data?  {
-    return try!  FfiConverterOptionData.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_message_from_json(
-        FfiConverterString.lower(json),$0
-    )
-})
-}
-/**
  * The sound an agent's alert makes when it arrives live at `now_ms`, as
  * the wire names it: within a minute of when it was due, never as history.
  */
@@ -28755,9 +28744,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_mention_typing() != 5140) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_message_from_json() != 65034) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_message_live_alert() != 55382) {

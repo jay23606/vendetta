@@ -1907,11 +1907,6 @@ RustBuffer uniffi_vendetta_kit_fn_func_mention_shown(RustBuffer text, RustCallSt
 RustBuffer uniffi_vendetta_kit_fn_func_mention_typing(RustBuffer text, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_MESSAGE_FROM_JSON
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_MESSAGE_FROM_JSON
-RustBuffer uniffi_vendetta_kit_fn_func_message_from_json(RustBuffer json, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_MESSAGE_LIVE_ALERT
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_MESSAGE_LIVE_ALERT
 RustBuffer uniffi_vendetta_kit_fn_func_message_live_alert(RustBuffer from, int8_t history, RustBuffer alert, int64_t ts, RustBuffer timer_ends_ms, int64_t now_ms, RustCallStatus *_Nonnull out_status
@@ -3690,12 +3685,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_mention_shown(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_MENTION_TYPING
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_MENTION_TYPING
 uint16_t uniffi_vendetta_kit_checksum_func_mention_typing(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_MESSAGE_FROM_JSON
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_MESSAGE_FROM_JSON
-uint16_t uniffi_vendetta_kit_checksum_func_message_from_json(void
     
 );
 #endif

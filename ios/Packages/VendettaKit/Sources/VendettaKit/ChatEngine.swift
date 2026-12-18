@@ -368,12 +368,14 @@ extension ChatState {
 /// 0 or 1 byte, lists after their count.
 struct Pack {
     static func messages(_ data: Data) -> [Message] {
-        data.withUnsafeBytes { bytes in
-            var pack = Pack(bytes: bytes)
-            var messages: [Message] = []
-            while pack.offset < bytes.count { messages.append(pack.message()) }
-            return messages
-        }
+        data.withUnsafeBytes { messages($0) }
+    }
+
+    static func messages(_ bytes: UnsafeRawBufferPointer) -> [Message] {
+        var pack = Pack(bytes: bytes)
+        var messages: [Message] = []
+        while pack.offset < bytes.count { messages.append(pack.message()) }
+        return messages
     }
 
     let bytes: UnsafeRawBufferPointer

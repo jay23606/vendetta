@@ -2,7 +2,8 @@ import Foundation
 import VendettaKitFFI
 
 // The kit's plain C calls (FFI/include/VendettaKitC.h) for math run on every
-// touch of a stroke: points by pointer, where a UniFFI call would serialize each one.
+// touch of a stroke, and a message read from its JSON: points and bytes by
+// pointer, where a UniFFI call would serialize and copy each.
 
 enum KitC {
     /// The points as C reads them; Swift lays out a struct of two Doubles as C does, but says
@@ -35,5 +36,16 @@ enum KitC {
 
     static func strokePoints(_ list: [MarkPoint], aspect: Double) -> [MarkPoint] {
         written(list) { vendetta_kit_c_stroke_points($0, $1, aspect, $2, $3) }
+    }
+
+    /// The message JSON text holds, as the kit reads and packs it.
+    static func message(json: String) -> Message? {
+        var json = json
+        return json.withUTF8 { text in
+            var count = 0
+            guard let packed = vendetta_kit_c_message_from_json(text.baseAddress, text.count, &count) else { return nil }
+            defer { vendetta_kit_c_free(packed, count) }
+            return Pack.messages(UnsafeRawBufferPointer(start: packed, count: count)).first
+        }
     }
 }
