@@ -229,6 +229,16 @@ pub fn set_icon(set: &WorkerSetIcon) -> Result<()> {
     Ok(())
 }
 
+/// A fleet installs method (`plugin_install*`) on a worker: passed to the
+/// coordinator, which answers it.
+pub fn installs_call(method: &str, params: serde_json::Value) -> Result<serde_json::Value> {
+    ensure!(
+        enrollment().is_some(),
+        "{COORDINATOR_UNREACHABLE}: this worker has no coordinator"
+    );
+    vendetta_base::link::coordinator_call(method, params)
+}
+
 struct SuspendedPipeEntry {
     pipe: vendetta_link::pipes::SuspendedPipe,
     expires: Instant,

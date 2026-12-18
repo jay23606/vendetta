@@ -365,8 +365,9 @@ pub struct FleetInstallWorker {
 /// One `(plugin, source, commit)` some worker's config turns on and lacks:
 /// what it asks for, whether the owner confirmed it for every worker, and
 /// each target worker. `id` names it for `plugin_install_confirm`; new asks
-/// get a new one. `retry` rises with each `plugin_install_retry`: a worker
-/// that failed it reads it again when it sees a higher one.
+/// get a new one. `retry` is the store's version at its last
+/// `plugin_install_retry`: a worker that failed it reads it again when it
+/// sees one higher than at its last read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FleetInstall {

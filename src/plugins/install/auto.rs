@@ -4,8 +4,9 @@
 //! read, building nothing. It installs once the owner's confirmation in the
 //! coordinator's `installs` covers it (one confirmation for every worker);
 //! until then it waits, and `vendetta plugin install` installs it here. One
-//! it can't install says why until the config changes. Turning one off never
-//! removes it.
+//! it can't install says why until the config changes or the owner retries
+//! it (`vendetta plugin fleet retry`, a higher `retry` on its fleet entry).
+//! Turning one off never removes it.
 
 use super::{Reviewed, first_party, index, source::Source};
 use anyhow::{Context, Result, ensure};
@@ -50,6 +51,8 @@ struct Tracked {
     /// What it would install, once read.
     commit: String,
     asks: Vec<String>,
+    /// The highest `retry` of its fleet entries when it was last read.
+    retry: u64,
 }
 
 vendetta_instance::instance_local! {
@@ -309,6 +312,24 @@ fn covered(fleet: Option<&FleetInstalls>, tracked: &Tracked) -> bool {
     })
 }
 
+/// The highest `retry` of the fleet's entries of `want`'s plugin and source.
+fn retries(fleet: Option<&FleetInstalls>, want: &Want) -> u64 {
+    fleet
+        .into_iter()
+        .flat_map(|fleet| &fleet.entries)
+        .filter(|entry| entry.plugin == want.name && entry.source == want.source)
+        .map(|entry| entry.retry)
+        .max()
+        .unwrap_or(0)
+}
+
+/// The owner retried `tracked`, which failed here, since it was last read:
+/// the retry it is read again under.
+fn retried(fleet: Option<&FleetInstalls>, tracked: &Tracked) -> Option<u64> {
+    let retry = retries(fleet, &tracked.want);
+    (matches!(tracked.phase, Phase::Failed(_)) && retry > tracked.retry).then_some(retry)
+}
+
 vendetta_instance::instance_local! {
     /// What [`tick`] last looked at: none before its first pass.
     static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
@@ -421,8 +442,16 @@ pub fn reconcile() {
                     phase: Phase::Reading,
                     commit: String::new(),
                     asks: Vec::new(),
+                    retry: retries(fleet.as_ref(), want),
                 });
                 to_read.push(want.clone());
+            }
+        }
+        for tracked in tracked.iter_mut() {
+            if let Some(retry) = retried(fleet.as_ref(), tracked) {
+                tracked.phase = Phase::Reading;
+                tracked.retry = retry;
+                to_read.push(tracked.want.clone());
             }
         }
         for tracked in tracked.iter_mut() {
@@ -738,6 +767,7 @@ mod tests {
             phase: Phase::Reading,
             commit: "c1".into(),
             asks: vec!["Runs `./notes` as you".into()],
+            retry: 0,
         };
         let entry = |confirmed: bool, commit: &str, asks: &[&str]| FleetInstall {
             id: 1,
@@ -746,6 +776,7 @@ mod tests {
             commit: commit.into(),
             asks: asks.iter().map(|ask| (*ask).to_owned()).collect(),
             confirmed,
+            retry: 0,
             workers: Vec::new(),
         };
         let fleet = |entry: FleetInstall| FleetInstalls {
@@ -782,5 +813,44 @@ mod tests {
         assert!(covered(Some(&fleet(confirmed.clone())), &shipped));
         confirmed.confirmed = false;
         assert!(!covered(Some(&fleet(confirmed)), &shipped));
+    }
+
+    #[test]
+    fn a_failed_one_is_read_again_under_a_retry_newer_than_its_last_read() {
+        use vendetta_protocol::rpc::coordinator::FleetInstall;
+        let tracked = |phase: Phase, retry: u64| Tracked {
+            want: Want {
+                name: "notes".into(),
+                source: "me/notes".into(),
+                pinned: None,
+            },
+            phase,
+            commit: String::new(),
+            asks: Vec::new(),
+            retry,
+        };
+        let entry = |id: u64, source: &str, retry: u64| FleetInstall {
+            id,
+            plugin: "notes".into(),
+            source: source.into(),
+            commit: String::new(),
+            asks: Vec::new(),
+            confirmed: false,
+            retry,
+            workers: Vec::new(),
+        };
+        let fleet = FleetInstalls {
+            version: 9,
+            entries: vec![
+                entry(1, "me/notes", 4),
+                entry(2, "me/notes", 7),
+                entry(3, "you/notes", 8),
+            ],
+        };
+        let failed = || Phase::Failed("no commit".into());
+        assert_eq!(retried(Some(&fleet), &tracked(failed(), 4)), Some(7));
+        assert_eq!(retried(Some(&fleet), &tracked(failed(), 7)), None);
+        assert_eq!(retried(Some(&fleet), &tracked(Phase::Reading, 4)), None);
+        assert_eq!(retried(None, &tracked(failed(), 0)), None);
     }
 }

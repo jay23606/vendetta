@@ -5,9 +5,10 @@
 //! it, and each target worker's state. The owner confirms one with `vendetta
 //! plugin fleet confirm` (`plugin_install_confirm`, through their worker's
 //! link); a confirmation covers every worker, now and later, and changed asks
-//! get a new entry, which needs one again. A retry raises the entry's `retry`,
-//! which has each worker that failed it read it again. Every link hears the
-//! store whole at its welcome and whenever its version rises.
+//! get a new entry, which needs one again. A retry sets the entry's `retry`
+//! to the store's new version, which has each worker that failed it read it
+//! again. Every link hears the store whole at its welcome and whenever its
+//! version rises.
 
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -100,6 +101,7 @@ impl Installs {
     /// The owner asked each worker that failed entry `id` to read it again.
     pub fn retry(&self, id: u64) -> Result<FleetInstall> {
         let mut saved = self.saved.lock().unwrap();
+        let version = saved.version;
         let entry = entry(&mut saved, id)?;
         ensure!(
             entry
@@ -109,7 +111,9 @@ impl Installs {
             "install_refused: no worker failed {}",
             entry.plugin
         );
-        entry.retry += 1;
+        // The version this save gives the store: higher than any retry
+        // before, of this entry or one a worker failed before it.
+        entry.retry = version + 1;
         let entry = entry.clone();
         self.save(&mut saved);
         Ok(entry)
@@ -519,11 +523,11 @@ mod tests {
             },
         );
         let version = installs.version();
-        assert_eq!(installs.retry(0).unwrap().retry, 1);
-        assert_eq!(installs.retry(0).unwrap().retry, 2);
+        assert_eq!(installs.retry(0).unwrap().retry, version + 1);
+        assert_eq!(installs.retry(0).unwrap().retry, version + 2);
         assert_eq!(installs.version(), version + 2);
         let again = Installs::open(directory.path().join("installs.json")).unwrap();
-        assert_eq!(again.whole().entries[0].retry, 2);
+        assert_eq!(again.whole().entries[0].retry, version + 2);
     }
 
     #[test]
