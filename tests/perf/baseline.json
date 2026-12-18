@@ -437,8 +437,10 @@
       "value": 11.602
     },
     "mem.idle.worker_heap": {
-      "value": 20.2,
-      "why": "16.5 MB plus the cost of the worker's twelve glibc arenas (WORKER_ARENAS, kept for its malloc-lock waits under concurrent control calls, #349): the same build with four held 20.1 MB idle and with twelve 23.8-24.4 (perf runs 50305497205, 50305516924, 50300776488), 3.7 MB more."
+      "value": 30,
+      "tolerance": 0,
+      "floor": 0,
+      "why": "The owner's limit, 30 MB idle (2026-12-18), on top of the twelve arenas kept for #349."
     },
     "mem.running.worker_heap": {
       "value": 22.4,
