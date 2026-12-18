@@ -1201,6 +1201,18 @@ final class ChatScrollTests: XCTestCase {
 
         KitCalls.counting = true
         defer { KitCalls.counting = false }
+        // Xcode runs every test in one process: earlier tests' models stay connected, and
+        // their frames apply on this thread. Their connections go quiet, and what they had
+        // sent settles first.
+        MockSocket.generation += 1
+        let settling = KitCalls.count
+        var quiet = 0
+        for _ in 0..<160 where quiet < 12 {
+            let start = KitCalls.count
+            settle(0.05)
+            quiet = KitCalls.count == start ? quiet + 1 : 0
+        }
+        XCTAssertEqual(quiet, 12, "earlier tests' models settle: \(KitCalls.since(settling))")
         let before = KitCalls.count
         // Up to the top and back, long enough for the bar's elapsed time to tick.
         let bottom = view.contentOffset.y
