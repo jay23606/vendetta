@@ -66,6 +66,7 @@ final class SharingTests: XCTestCase {
             defer { KitCalls.counting = false }
             let before = KitCalls.count
             let listing = Listing(state)
+            listing.warm()
             return (KitCalls.count - before, listing)
         }
         var extra = 0

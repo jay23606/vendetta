@@ -587,7 +587,8 @@ impl Message {
     /// A message frame's payload, when it is one. An origin of a kind this
     /// app does not know yet leaves the rest of the message, shown as the owner's.
     pub fn from_json(mut value: serde_json::Value) -> Option<Message> {
-        if let Ok(message) = serde_json::from_value::<wire::Message>(value.clone()) {
+        // Read in place: only a message with an origin this kit doesn't know is read twice.
+        if let Ok(message) = <wire::Message as serde::Deserialize>::deserialize(&value) {
             return Some(Message::from_wire(message));
         }
         value.as_object_mut()?.remove("origin")?;

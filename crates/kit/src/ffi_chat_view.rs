@@ -129,16 +129,6 @@ pub(crate) fn items(sections: Vec<Vec<chat_menu::Item>>) -> Vec<Vec<KitMenuItem>
         .collect()
 }
 
-/// A message frame's payload, as the engine reads it, packed as the engine's
-/// reports pack messages; none when it is not one.
-#[uniffi::export]
-pub fn message_from_json(json: String) -> Option<Vec<u8>> {
-    // A null field is read as an absent one, as the engine reads frames.
-    let mut value = serde_json::from_str(&json).ok()?;
-    crate::chat::strip_nulls(&mut value);
-    crate::models::Message::from_json(value).map(|m| crate::ffi_chat::pack([&m]))
-}
-
 /// What a chat's menus call an action (`chat_menu::title`).
 #[uniffi::export]
 pub fn chat_action_title(action: String) -> String {

@@ -368,12 +368,14 @@ extension ChatState {
 /// 0 or 1 byte, lists after their count.
 struct Pack {
     static func messages(_ data: Data) -> [Message] {
-        data.withUnsafeBytes { bytes in
-            var pack = Pack(bytes: bytes)
-            var messages: [Message] = []
-            while pack.offset < bytes.count { messages.append(pack.message()) }
-            return messages
-        }
+        data.withUnsafeBytes { messages($0) }
+    }
+
+    static func messages(_ bytes: UnsafeRawBufferPointer) -> [Message] {
+        var pack = Pack(bytes: bytes)
+        var messages: [Message] = []
+        while pack.offset < bytes.count { messages.append(pack.message()) }
+        return messages
     }
 
     let bytes: UnsafeRawBufferPointer
@@ -420,8 +422,19 @@ struct Pack {
         return items
     }
 
-    mutating func ostr() -> String? { opt { $0.str() } }
-    mutating func ou32() -> Int? { opt { Int($0.u32()) } }
+    // Without `opt`'s closure: nearly every field read is one of these.
+    mutating func ostr() -> String? { u8() == 0 ? nil : str() }
+    mutating func ou32() -> Int? { u8() == 0 ? nil : Int(u32()) }
+
+    /// A list of strings, or none.
+    mutating func ostrs() -> [String]? {
+        guard u8() != 0 else { return nil }
+        let count = Int(u32())
+        var items: [String] = []
+        items.reserveCapacity(count)
+        for _ in 0..<count { items.append(str()) }
+        return items
+    }
 
     mutating func blob() -> Blob {
         let id = str(), mime = str(), size = Int(u32())
@@ -467,7 +480,7 @@ struct Pack {
         message.quiet = bool() ? true : nil
         message.transcript = ostr()
         message.interrupted = bool() ? true : nil
-        message.responses = opt { p in p.list { $0.str() } }
+        message.responses = ostrs()
         message.thinking = opt { p in p.list { Int($0.u32()) } }
         message.progress = decoded(ostr())
         message.progressUpdate = decoded(ostr())
@@ -476,8 +489,8 @@ struct Pack {
         message.answered = decoded(ostr())
         message.approval = decoded(ostr())
         message.secret = decoded(ostr())
-        message.links = opt { p in p.list { $0.str() } }
-        message.same = opt { p in p.list { $0.str() } }
+        message.links = ostrs()
+        message.same = ostrs()
         message.alert = ostr().flatMap(AlertSound.init(rawValue:))
         message.page = ostr()
         message.timer = opt { p in

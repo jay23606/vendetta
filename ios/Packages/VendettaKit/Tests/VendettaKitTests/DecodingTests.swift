@@ -220,6 +220,28 @@ final class DecodingTests: XCTestCase {
         }
     }
 
+    func testSerializingWritesWhatJSONEncoderWrites() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        func same(_ value: JSON, file: StaticString = #filePath, line: UInt = #line) {
+            let reference = (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? "null"
+            XCTAssertEqual(value.serialized(), reference, file: file, line: line)
+        }
+        let controls = String((0..<0x20).map { Character(Unicode.Scalar(UInt8($0))) })
+        let keys = ["b", "a", "B", "a10", "a2", "_x", "Z", "é", "e", "A", "aa", "a_b", "a-b", "1", "10", "2", "", "😀"]
+        same(.object(Dictionary(uniqueKeysWithValues: keys.enumerated().map { ($0.element, JSON.number(Double($0.offset))) })))
+        same(.array([.string(controls + "\u{7F}\"\\/\u{2028}é😀"), .string(""), .null, .bool(true), .bool(false)]))
+        same(.array([0.1, 1e-5, 1.5e20, 1e19, -0.0, -3, 123456789.125, 5e-320, 1.7976931348623157e308, 9007199254740993].map(JSON.number)))
+        same(.array([.number(.nan)]))
+        same(["a": ["b": [.number(.infinity)]]])
+        same(["nested": ["list": [["x": 1], [], [:], "s"]], "empty": [:]])
+        let snapshot = try JSON.parse(Bench.snapshot(chats: 4, messages: 9))
+        for value in values(snapshot) { same(value) }
+        let files = try FileManager.default.contentsOfDirectory(at: FixtureTests.directory, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }
+        for file in files { same(try JSON.parse(String(contentsOf: file, encoding: .utf8))) }
+    }
+
     /// Times parsing a snapshot both ways. Set VENDETTA_BENCHMARK=1.
     func testBenchmarkParsing() throws {
         guard ProcessInfo.processInfo.environment["VENDETTA_BENCHMARK"] != nil else {

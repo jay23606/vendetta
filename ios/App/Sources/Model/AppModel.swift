@@ -393,6 +393,7 @@ final class AppModel {
     /// in, asked as the listing, history, harnesses or colours change: never as a
     /// row first draws.
     func warmRows() {
+        listing.warm()
         _ = listing.tree()
         for topic in listing.topics.values {
             if let provider = topic.provider { _ = KnownHarnesses.name(provider) }

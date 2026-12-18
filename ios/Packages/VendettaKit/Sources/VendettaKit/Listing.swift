@@ -27,14 +27,16 @@ public struct Listing: Equatable, Sendable {
     /// The owner's pinned agents and projects.
     public private(set) var pins = Pins()
     /// The words of each member tag its chats can show, beneath no manager
-    /// or one of theirs: asked of the kit as the listing is made.
-    public private(set) var tags: [TeamTag: TeamTag.Words] = [:]
-    /// How each shared chat's header words its sharing, by chat: asked of the
-    /// kit as the listing is made, for chats shared with someone or by them.
-    public private(set) var sharing: [String: SharingWords] = [:]
+    /// or one of theirs: asked of the kit once for this listing, as it is
+    /// shown (`warm`), never for one only compared and dropped.
+    public var tags: [TeamTag: TeamTag.Words] { words.tags(topics) }
+    /// How each shared chat's header words its sharing, by chat, for chats
+    /// shared with someone or by them: asked once, as `tags` are.
+    public var sharing: [String: SharingWords] { words.sharing(topics) }
     /// The trees this listing made: a listing never changes, and one redraw
     /// of the home screen asks for the same tree several times.
     private let trees = Trees()
+    private let words = Worded()
 
     public init() {}
 
@@ -64,10 +66,13 @@ public struct Listing: Equatable, Sendable {
         admin = state.admin
         list = held ?? state.list
         pins = state.pins
-        tags = Self.tagWords(topics)
-        for topic in topics.values where topic.shared != nil || !topic.shares.isEmpty {
-            sharing[topic.id] = SharingWords.of(topic)
-        }
+    }
+
+    /// Asks the kit for what rows read of this listing, its tags' and sharing's
+    /// words, before they draw: the model calls it once a listing is shown.
+    public func warm() {
+        _ = tags
+        _ = sharing
     }
 
     static func tagWords(_ topics: [String: Topic]) -> [TeamTag: TeamTag.Words] {
@@ -168,6 +173,35 @@ private final class Trees: @unchecked Sendable {
             made[key] = tree
         }
         return tree
+    }
+}
+
+/// A listing's tag and sharing words, worked out on first asking: a listing is
+/// made and compared for every change, and kept only when it differs.
+private final class Worded: @unchecked Sendable {
+    private let lock = NSLock()
+    private var tagWords: [TeamTag: TeamTag.Words]?
+    private var sharingWords: [String: SharingWords]?
+
+    func tags(_ topics: [String: Topic]) -> [TeamTag: TeamTag.Words] {
+        lock.withLock {
+            if let tagWords { return tagWords }
+            let words = Listing.tagWords(topics)
+            tagWords = words
+            return words
+        }
+    }
+
+    func sharing(_ topics: [String: Topic]) -> [String: SharingWords] {
+        lock.withLock {
+            if let sharingWords { return sharingWords }
+            var words: [String: SharingWords] = [:]
+            for topic in topics.values where topic.shared != nil || !topic.shares.isEmpty {
+                words[topic.id] = SharingWords.of(topic)
+            }
+            sharingWords = words
+            return words
+        }
     }
 }
 
