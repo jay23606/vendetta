@@ -179,22 +179,22 @@
       "floor": 0.5
     },
     "cpu.idle.control_events": {
-      "value": 1.0
+      "value": 0.87
     },
     "cpu.idle.tree": {
-      "value": 3.8
+      "value": 2.3
     },
     "cpu.idle.worker": {
-      "value": 2.03
+      "value": 1.17
     },
     "cpu.running.control_events": {
-      "value": 1.88
+      "value": 1.5
     },
     "cpu.running.tree": {
-      "value": 9.4
+      "value": 7.2
     },
     "cpu.running.worker": {
-      "value": 5.37
+      "value": 4.05
     },
     "kit.1000_messages_read_from_the_value": {
       "value": 7.323
@@ -449,62 +449,68 @@
       "why": "The owner's idle limit is 30 MB (2026-12-18); running holds about 5 MB more with 5 agents (28.3-30.3 measured), so 35 MB."
     },
     "time.agent_info": {
-      "value": 0.2
+      "value": 0.1
     },
     "time.app_history": {
-      "value": 11.3
+      "value": 3.7
     },
     "time.app_options": {
-      "value": 7.0
+      "value": 2.0
     },
     "time.app_projects": {
-      "value": 2.3
+      "value": 2.0
     },
     "time.idle_agent_status": {
-      "value": 4.6
+      "value": 2.4
     },
     "time.list_agents": {
-      "value": 1.1
+      "value": 1.0
     },
     "time.list_agents_fresh": {
       "value": 10.6,
-      "tolerance": 2.2,
-      "why": "A fresh scan, as a CLI reads; its time follows the runner CPU. Main's worker, medians of three runs: 10.6 ms on a Xeon 6975P-C (perf run 50296057779), 25.5-32.2 ms on an EPYC 7763 (50292496032). The value is the faster CPU's; the tolerance lets 3.2x pass."
+      "tolerance": 2.75,
+      "why": "A fresh scan of /proc and the history files: its time follows the runner CPU more than the 1.4 time.* default allows. 16 perf runs on 6 CPUs (2026-12-18): medians 10.6 ms (Xeon 6975P-C) to 29.7 (EPYC 9V74), 2.8x. The value is the fastest CPU's; the limit, 3.75x it, passes the slowest with 24% or more to spare, so a 2x regression fails only on a runner already 1.9x slower than the fastest."
     },
     "time.list_history": {
-      "value": 0.9
+      "value": 0.6
     },
     "time.list_history_fresh": {
-      "value": 16.1,
-      "tolerance": 2.2,
-      "why": "A fresh scan, as a CLI reads; its time follows the runner CPU. Main's worker: 16.1 ms on a Xeon 6975P-C (perf run 50296057779), 34.1-34.6 ms on an EPYC 7763 (50292496032). The value is the faster CPU's; the tolerance lets 3.2x pass."
+      "value": 15.8,
+      "tolerance": 2.75,
+      "why": "A fresh scan of /proc and the history files: its time follows the runner CPU more than the 1.4 time.* default allows. 16 perf runs on 6 CPUs (2026-12-18): medians 15.8 ms (Xeon 6975P-C) to 39.3 (EPYC 9V74), 2.5x. The value is the fastest CPU's; the limit, 3.75x it, passes the slowest with 24% or more to spare, so a 2x regression fails only on a runner already 1.9x slower than the fastest."
     },
     "time.list_history_one_chat": {
-      "value": 23.3
+      "value": 13.5,
+      "tolerance": 2.75,
+      "why": "A fresh scan of /proc and the history files: its time follows the runner CPU more than the 1.4 time.* default allows. 16 perf runs on 6 CPUs (2026-12-18): medians 13.5 ms (Xeon 6975P-C) to 40.8 (EPYC 9V74), 3.0x. The value is the fastest CPU's; the limit, 3.75x it, passes the slowest with 24% or more to spare, so a 2x regression fails only on a runner already 1.9x slower than the fastest."
     },
     "time.list_tmux_sessions": {
-      "value": 32.6
+      "value": 14.6,
+      "tolerance": 2.75,
+      "why": "A fresh scan of /proc and the history files: its time follows the runner CPU more than the 1.4 time.* default allows. 16 perf runs on 6 CPUs (2026-12-18): medians 14.6 ms (Xeon 6975P-C) to 37.9 (EPYC 9V74), 2.6x. The value is the fastest CPU's; the limit, 3.75x it, passes the slowest with 24% or more to spare, so a 2x regression fails only on a runner already 1.9x slower than the fastest."
     },
     "time.overview": {
       "value": 0.4
     },
     "time.read_agent": {
-      "value": 1.9
+      "value": 1.8
     },
     "time.read_agent_history": {
-      "value": 0.7
+      "value": 0.6
     },
     "time.read_agent_messages": {
-      "value": 0.3
+      "value": 0.2
     },
     "time.read_agent_progress": {
-      "value": 0.4
+      "value": 0.3
     },
     "time.teams": {
       "value": 0.0
     },
     "time.transcribe_service": {
-      "value": 59.5
+      "value": 59.5,
+      "tolerance": 0.75,
+      "why": "Bound by the speech plugin's fixture, not the CPU: 58.8-63.7 ms over 16 perf runs on 6 CPUs (2026-12-18), so it keeps the tight tolerance and a 2x regression fails on every runner."
     }
   }
 }
