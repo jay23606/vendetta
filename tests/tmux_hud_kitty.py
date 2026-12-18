@@ -206,8 +206,16 @@ while True:
 
     def commands(kind):
         path = temp / 'kitten.jsonl'
-        return [r for line in (path.read_text().splitlines() if path.exists() else [])
+        lines = path.read_text().splitlines() if path.exists() else []
+        return [{**r, 'line': number} for number, line in enumerate(lines)
                 if (r := json.loads(line))['args'][0] == kind]
+
+    def placed():
+        """The newest placement's settings: a panel launched there, or one moved there. A
+        changed [plugins.hud-kitty] restarts the HUD, which launches its panel afresh."""
+        records = commands('panel') + commands('@')
+        newest = max(records, key=lambda r: r['line'], default=None)
+        return [arg.removeprefix('--') for arg in newest['args']] if newest else []
 
     def panels():
         return [r for r in commands('panel') if Path(f'/proc/{r["pid"]}').exists()]
@@ -466,10 +474,10 @@ while True:
         (hook_dir / f'{records[0]["pid"]}.json').write_text(json.dumps(records[0]))
         wait_for(lambda: any(r['state'] == 'approval' for r in summary()), 'hook status did not refresh')
         write_config('max_agents = 2\nwidth_px = 400\n')
-        wait_for(lambda: len(summary()) == 2 and commands('@'), 'config did not reload/reposition')
+        wait_for(lambda: len(summary()) == 2 and 'columns=400px' in placed(), 'config did not reload/reposition')
         window['at'] = [100, 100]
         set_window()
-        wait_for(lambda: 'margin-left=1288' in commands('@')[-1]['args'], 'rectangle did not follow terminal')
+        wait_for(lambda: 'margin-left=1288' in placed(), 'rectangle did not follow terminal')
         write_config('max_agents = 2\nwidth_px = 400\nfont_size = 16\nfont_family = "DejaVu Sans Mono"\n')
         wait_for(lambda: any('font_size=16' in panel['args'] and 'font_family=DejaVu Sans Mono' in panel['args'] for panel in panels()), 'font overrides did not reload')
         write_config('max_agents = 2\nwidth_px = 400\n')
