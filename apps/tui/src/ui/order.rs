@@ -454,6 +454,7 @@ impl App {
         match outcome {
             Ok((reply, list, said)) => {
                 self.notice = said;
+                self.changed();
                 // The worker's events confirm it; show it now.
                 self.teams.order.set_pins(reply);
                 if let Some(list) = list {

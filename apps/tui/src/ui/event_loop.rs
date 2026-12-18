@@ -49,11 +49,14 @@ pub fn run(
     let worker_state: std::sync::Arc<std::sync::Mutex<Option<WorkerRead>>> =
         std::sync::Arc::default();
     let (worker_read, worker_reads) = mpsc::sync_channel::<()>(1);
+    // Set as the chooser takes a change it asked for: the worker is read again
+    // at once, as what was read before is dropped.
+    let reread: std::sync::Arc<std::sync::atomic::AtomicBool> = std::sync::Arc::default();
     {
         let (state, terminals) = (worker_state.clone(), worker_terminals.clone());
-        let read = worker_read.clone();
+        let (read, reread) = (worker_read.clone(), reread.clone());
         std::thread::spawn(move || {
-            read_worker(&terminals, &history_config, &state, &read, refresh)
+            read_worker(&terminals, &history_config, &state, &read, &reread, refresh)
         });
     }
     // Schedules on their own, so a slow one holds nothing else up.
@@ -133,6 +136,7 @@ pub fn run(
                     false,
                     read.teams,
                     snapshot.server,
+                    read.asked,
                 ));
                 if sender.send(result).is_err() {
                     return;
@@ -175,6 +179,7 @@ pub fn run(
                             read.history_listed,
                             read.teams,
                             server,
+                            read.asked,
                         ))
                     })
                     .map_err(|e| e.to_string());
@@ -190,6 +195,7 @@ pub fn run(
     }
     let hub_receiver;
     let mut app = App::new(config);
+    app.reread = reread;
     app.viewport = viewport.clone();
     let _unfit = Unfit(terminals.clone(), app.held_fit.clone());
     app.wake = Some(wake_sender.clone());
@@ -440,28 +446,7 @@ pub fn run(
                     Restarted::Failed(message) => app.error = message,
                 }
             }
-            for mark in [Mark::Mute, Mark::Keep] {
-                let Some(outcome) = app.marking(mark).as_ref().and_then(|r| r.try_recv().ok())
-                else {
-                    continue;
-                };
-                match outcome {
-                    Ok((agents, on)) => {
-                        app.notice = mark.done(agents.len(), on);
-                        // The worker's change event confirms it; show it now.
-                        let set = mark.set_mut(&mut app.teams);
-                        for key in agents {
-                            if on {
-                                set.insert(key);
-                            } else {
-                                set.remove(&key);
-                            }
-                        }
-                    }
-                    Err(error) => app.error = error,
-                }
-                *app.marking(mark) = None;
-            }
+            app.poll_marks();
             app.poll_team_change();
             app.poll_pin();
             while let Some(result) = hub_receiver.as_ref().and_then(|r| r.try_recv().ok()) {
@@ -498,6 +483,10 @@ pub fn run(
                 app.agent_filter = View::All;
                 app.attention_only = false;
                 app.focus = Focus::Tree;
+                app.changed();
+                // Listed before the launch said where it went: selected now,
+                // in the frame that says it started.
+                app.reveal_launched();
             }
             if let Some(dialog) = &mut app.project_dialog
                 && dialog.outcome() == Some(true)
@@ -546,7 +535,9 @@ pub fn run(
                 while let Ok(result) = receiver.try_recv() {
                     app.reading = false;
                     match result {
-                        Ok((panes, unplaced, history, listed, teams, server)) => {
+                        // Asked before a change this chooser made: the next is newer.
+                        Ok((.., asked)) if app.stale_read(asked) => {}
+                        Ok((panes, unplaced, history, listed, teams, server, _)) => {
                             app.server = server;
                             app.panes = panes;
                             app.unplaced = unplaced;
@@ -626,14 +617,7 @@ pub fn run(
                                     }
                                 }
                             }
-                            if let Some(target) = app.launched_target.clone()
-                                && let Some(index) =
-                                    app.panes.iter().position(|pane| pane.location() == target)
-                            {
-                                app.reveal(index);
-                                app.launched_chat(index);
-                                app.launched_target = None;
-                            }
+                            app.reveal_launched();
                         }
                         Err(error) => app.error = error,
                     }
@@ -791,6 +775,11 @@ pub fn run(
                 && initial_project.as_ref().is_none_or(Option::is_some)
             {
                 keyed_before_origin = true;
+                // A launched agent not listed yet is not selected once the
+                // owner has moved on: a key may be a hint they read before.
+                if app.launch_dialog.is_none() {
+                    app.launched_target = None;
+                }
             }
             let abort = aborts(&app, &event);
             if let Event::Key(key) = &event
@@ -1121,6 +1110,8 @@ struct WorkerRead {
     /// Whether `history` is the worker's own listing, not a snapshot's kept
     /// until it lists one.
     history_listed: bool,
+    /// When the worker was asked for them; `None` for the saved snapshot's.
+    asked: Option<Instant>,
     /// The replies it came from.
     raw: std::sync::Arc<Replies>,
 }
@@ -1190,6 +1181,7 @@ impl WorkerRead {
             history,
             teams,
             history_listed: false,
+            asked: None,
             raw: std::sync::Arc::new(raw),
         }
     }
@@ -1272,6 +1264,7 @@ fn read_worker(
     history_config: &crate::config::History,
     state: &std::sync::Mutex<Option<WorkerRead>>,
     read: &mpsc::SyncSender<()>,
+    reread: &std::sync::atomic::AtomicBool,
     refresh: Duration,
 ) {
     let mut watcher: Option<crate::server::Server> = None;
@@ -1302,7 +1295,13 @@ fn read_worker(
     {
         std::thread::sleep(Duration::from_millis(delay));
     }
+    let held_listing = std::env::var("VENDETTA_TEST_CHOOSER_AGENTS_MS")
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+        .map(Duration::from_millis);
     let history_listed = std::cell::Cell::new(false);
+    // When the read under way began: its replies may predate a change made since.
+    let asked = std::cell::Cell::new(None);
     // This worker's name in its fleet, which its own agents' places name.
     let own_worker: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
     let publish = |raw: &Replies, files_error: &Option<String>| {
@@ -1311,6 +1310,7 @@ fn read_worker(
             worker.teams.files_error = files_error.clone();
         }
         worker.history_listed = history_listed.get();
+        worker.asked = asked.get();
         worker.teams.own_worker = own_worker.borrow().clone();
         *state.lock().unwrap() = Some(worker);
         let _ = read.try_send(());
@@ -1353,8 +1353,10 @@ fn read_worker(
             while let Some(event) = connection.next_event(Duration::ZERO)? {
                 seen(event);
             }
+            changed |= reread.swap(false, std::sync::atomic::Ordering::Relaxed);
             let due = read_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(10));
             if changed || due {
+                asked.set(Some(Instant::now()));
                 // A worker that cannot say keeps the options last read. Both
                 // before the agents are drawn: the harnesses name their badges and
                 // the views the tree cycles, and the options the provider a new
@@ -1379,6 +1381,10 @@ fn read_worker(
                     raw.list = Some(reply);
                 }
                 let listed = connection.call("list_agents", serde_json::json!({}))?;
+                // Tests hold each listing back, as a loaded host answers late.
+                if let Some(held) = held_listing {
+                    std::thread::sleep(held);
+                }
                 raw.agents = listed["agents"].as_array().cloned().unwrap_or_default();
                 // A worker that cannot list sandboxes keeps the last listing.
                 if let Ok(listing) = connection.call("list_sandboxes", serde_json::json!({})) {

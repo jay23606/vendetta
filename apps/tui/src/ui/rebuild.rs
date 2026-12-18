@@ -1090,12 +1090,21 @@ impl App {
                 self.rows.iter().position(|r| r.key == key).or_else(|| {
                     // A tab or pane that moved to another project, as its record
                     // is learned, is the same terminal: its key ends the same.
-                    let (_, terminal) = key.rsplit_once('\x1f')?;
-                    self.rows.iter().position(|r| {
-                        r.key
-                            .rsplit_once('\x1f')
-                            .is_some_and(|(_, other)| other == terminal)
-                    })
+                    // A member's pane row that became its tab's row, as its team
+                    // changed, or the other way, is the same tab.
+                    let terminal = row_terminal(&key)?;
+                    let same = |exact: bool| {
+                        self.rows.iter().position(|r| {
+                            row_terminal(&r.key).is_some_and(|other| {
+                                if exact {
+                                    other == terminal
+                                } else {
+                                    terminal_window(other) == terminal_window(terminal)
+                                }
+                            })
+                        })
+                    };
+                    same(true).or_else(|| same(false))
                 })
             })
             .unwrap_or(crate::select::within(self.selected, self.rows.len()));
@@ -1651,6 +1660,24 @@ type Members = (Vec<(usize, bool)>, Vec<(usize, bool)>);
 
 /// Between a copy's own key and the key of the row it is drawn beneath.
 pub(super) const BENEATH: &str = "\x1ebeneath\x1e";
+
+/// The terminal a tab's or pane's row key names, `SERVER/WINDOW` or
+/// `SERVER/WINDOW.PANE`, whatever project or manager it is beneath.
+fn row_terminal(key: &str) -> Option<&str> {
+    let own = key.split(BENEATH).next().unwrap_or(key);
+    Some(own.rsplit_once('\x1f')?.1)
+}
+
+/// A row terminal's tab: `SERVER/WINDOW`.
+fn terminal_window(terminal: &str) -> &str {
+    match terminal.rsplit_once('/') {
+        Some((_, window)) => match window.split_once('.') {
+            Some((tab, _)) => &terminal[..terminal.len() - window.len() + tab.len()],
+            None => terminal,
+        },
+        None => terminal,
+    }
+}
 
 /// Where the chooser remembers the teams folded.
 pub(super) const FOLDED_TEAMS: &str = "folded_teams";

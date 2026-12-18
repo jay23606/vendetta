@@ -36,6 +36,8 @@ from fixtures import git_env  # noqa: E402
 BINARY = build.BIN / 'vendetta'
 TUI = BINARY.with_name('vendetta-tui')
 ENV = {**os.environ, 'TERM': 'xterm-256color'}
+# How long the held chooser's agent listings take to answer.
+HELD_MS = int(os.environ.get('VENDETTA_TEST_TEAMS_HELD_MS', '1500'))
 for name in ('TMUX', 'TMUX_PANE', 'OPENCODE_PERMISSION', 'VENDETTA_NATIVE_FIXTURE', 'NO_COLOR'):
     ENV.pop(name, None)
 
@@ -515,16 +517,44 @@ def main():
             print('PASS M on a manager dissolves its team, its sub-manager keeping its own')
 
             # d mutes the selected agent through the worker, marked in the tree; again, unmutes it.
+            # In a chooser whose listings answer late, as on a loaded host: one asked for just
+            # before the mute, by another agent's change, lands after it and never undoes it.
+            tree_chooser = chooser
+            chooser = tmux('new-window', '-P', '-F', '#{pane_id}', '-t', 'chooser-home:', '-n', 'held',
+                           'env', f'XDG_STATE_HOME={state}', f'VENDETTA_TEST_CHOOSER_AGENTS_MS={HELD_MS}',
+                           str(TUI), '--socket', socket, '--client', client_name, '--config', str(config))
+            tmux('switch-client', '-c', client_name, '-t', chooser)
             muted = lambda name: listed()[pids[name]]['muted']
             select_row('Worker one')
+            trail.clear()
+            wait_for(lambda: '▶ 0' in screen(), 'an agent read running before the mute')
+            report('two', 'running')
+            # The chooser asks for a listing as the worker says Worker two changed.
+            wait_for(lambda: listed()[pids['two']]['state'] == 'running', 'the worker did not read Worker two running')
             key('d')
             wait_for(lambda: muted('one') and 'Muted 1 agent' in screen() and '⊘' in (line('Worker one') or ''),
                      'd did not mute the selected agent')
             assert not muted('two') and '⊘' not in (line('Worker two') or ''), screen()
+            # Until a listing asked for after the mute shows Worker two running, the mark stays.
+            undone = []
+
+            def settled():
+                shown = screen()
+                if '⊘' not in (line('Worker one') or ''):
+                    undone.append(shown)
+                return '▶ 1' in shown and '⊘' in (line('Worker one') or '')
+            wait_for(settled, 'Worker two did not read running', timeout=HELD_MS / 1000 * 3 + 5)
+            assert not undone, f'a late listing undid the mute\n{undone[0]}'
+            report('two', 'idle')
             key('d')
             wait_for(lambda: not muted('one') and '⊘' not in (line('Worker one') or ''),
-                     'd did not unmute the muted agent')
-            print('PASS d mutes and unmutes the selected agent, marked beside its status')
+                     lambda: 'd did not unmute the muted agent; selected since the mute:\n' + '\n'.join(map(str, trail)))
+            wait_for(lambda: '▶ 0' in screen(), 'Worker two did not read idle again')
+            tmux('kill-pane', '-t', chooser)
+            chooser = tree_chooser
+            tmux('switch-client', '-c', client_name, '-t', chooser)
+            print('PASS d mutes and unmutes the selected agent, marked beside its status; '
+                  'a late listing asked for before the mute never undoes it')
 
             # E works only on a manager.
             key('E')

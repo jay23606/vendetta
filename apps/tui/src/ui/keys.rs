@@ -1747,6 +1747,58 @@ impl App {
     }
 
     /// Takes a finished team change's outcome, if one came.
+    /// Selects the agent just launched once its pane is listed.
+    pub(super) fn reveal_launched(&mut self) {
+        if let Some(target) = self.launched_target.clone()
+            && let Some(index) = self.panes.iter().position(|pane| pane.location() == target)
+        {
+            self.reveal(index);
+            self.launched_chat(index);
+            self.launched_target = None;
+        }
+    }
+
+    /// Takes a change the worker made at this chooser's asking: a listing
+    /// asked for before now may not have it.
+    pub(super) fn changed(&mut self) {
+        self.changed_at = Some(Instant::now());
+        self.reread
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Whether a listing asked for at `asked` (`None`: the saved snapshot's)
+    /// may predate the last change taken, which it would undo.
+    pub(super) fn stale_read(&self, asked: Option<Instant>) -> bool {
+        self.changed_at
+            .is_some_and(|changed| asked.is_none_or(|asked| asked < changed))
+    }
+
+    /// Takes a mute's or keep's outcome, showing it before the worker's
+    /// listing does.
+    pub(super) fn poll_marks(&mut self) {
+        for mark in [Mark::Mute, Mark::Keep] {
+            let Some(outcome) = self.marking(mark).as_ref().and_then(|r| r.try_recv().ok()) else {
+                continue;
+            };
+            match outcome {
+                Ok((agents, on)) => {
+                    self.notice = mark.done(agents.len(), on);
+                    let set = mark.set_mut(&mut self.teams);
+                    for key in agents {
+                        if on {
+                            set.insert(key);
+                        } else {
+                            set.remove(&key);
+                        }
+                    }
+                    self.changed();
+                }
+                Err(error) => self.error = error,
+            }
+            *self.marking(mark) = None;
+        }
+    }
+
     pub(super) fn poll_team_change(&mut self) {
         let Some(changing) = &self.team_change else {
             return;
@@ -1759,8 +1811,14 @@ impl App {
             ),
         };
         match outcome {
-            Ok((notice, None)) => self.notice = notice,
-            Ok((notice, Some(warning))) => self.warning = format!("{notice} {warning}"),
+            Ok((notice, None)) => {
+                self.notice = notice;
+                self.changed();
+            }
+            Ok((notice, Some(warning))) => {
+                self.warning = format!("{notice} {warning}");
+                self.changed();
+            }
             Err(error) => self.error = error,
         }
         self.team_change = None;

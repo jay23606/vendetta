@@ -5916,3 +5916,39 @@ fn another_workers_agent_is_deleted_through_its_worker_after_a_confirmation() {
     assert!(matches!(app.mode, Mode::Normal));
     assert!(app.error.contains("one at a time"), "{}", app.error);
 }
+
+#[test]
+fn the_selection_follows_a_member_whose_team_is_dissolved_and_back() {
+    let mut app = team_fixture();
+    app.selected = row_of(&app, "Fix A");
+    let member = app.rows[app.selected].key.clone();
+    let listed = |pid: u32, title: &str, manager: bool, managed_by: Option<&str>| {
+        serde_json::json!({"provider": "omp", "pid": pid, "title": title,
+                "conversation_key": format!("k-{pid}"), "manager": manager,
+                "managers": managed_by.into_iter().collect::<Vec<_>>()})
+    };
+    let alone = Teams::listed(
+        &[
+            listed(200, "Lead", false, None),
+            listed(201, "Fix A", false, None),
+            listed(202, "Fix B", false, None),
+        ],
+        &[],
+    );
+    let team = std::mem::replace(&mut app.teams, alone);
+    app.rebuild();
+    // Its tab's row now, under another key: the selection stays on it.
+    assert_ne!(app.rows[app.selected].key, member);
+    assert!(
+        app.rows[app.selected].label.contains("Fix A"),
+        "{}",
+        app.rows[app.selected].label
+    );
+    app.teams = team;
+    app.rebuild();
+    assert!(
+        app.rows[app.selected].label.contains("Fix A"),
+        "{}",
+        app.rows[app.selected].label
+    );
+}
