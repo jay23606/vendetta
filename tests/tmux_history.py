@@ -1048,6 +1048,10 @@ with tempfile.TemporaryDirectory(prefix="vendetta-smoke-") as temp:
         survivors = pane_ids() - {owned, sibling}
         # X plans the deletion from the agents the chooser lists: both, first.
         wait_for(lambda: "Codex ○ 2" in screen(), "the chooser did not list both lifecycle agents")
+        # X names the conversations from the chooser's history, which comes apart from its
+        # panes: both must be in it, or the plan closes their terminals alone.
+        wait_for(lambda: re.search(r"Activity history  \d+/2\b", screen()),
+                 "the chooser's history did not list both lifecycle agents")
         key("t")
         press("X")
         wait_for(lambda: "local-deletion-0" in screen() and "local-deletion-1" in screen()
