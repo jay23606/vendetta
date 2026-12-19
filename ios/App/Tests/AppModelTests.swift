@@ -332,7 +332,7 @@ final class AppModelTests: XCTestCase {
         model.start()
         _ = await wait { model.isOnline && model.synced }
         let feed = model.feed("t-running")
-        let options = RowsOptions(rows: 60, showThinking: true, showToolCalls: true, foldResponses: false, running: true)
+        let options = RowsOptions(rows: 60, showThinking: true, showToolCalls: true, running: true)
         var made = 0
         let make = { (options: RowsOptions) -> ChatRows in
             made += 1
@@ -907,8 +907,8 @@ final class AppModelTests: XCTestCase {
         model.start()
         _ = await wait { model.isOnline && model.synced }
         let feed = model.feed("t-lead")
-        let chat = RowsOptions(rows: 60, showThinking: false, showToolCalls: true, foldResponses: true)
-        let peek = RowsOptions(rows: 12, showThinking: true, showToolCalls: true, foldResponses: false)
+        let chat = RowsOptions(rows: 60, showThinking: false, showToolCalls: true)
+        let peek = RowsOptions(rows: 12, showThinking: true, showToolCalls: true)
         var made = 0
         let make = { (options: RowsOptions) -> ChatRows in
             made += 1
@@ -947,7 +947,7 @@ final class AppModelTests: XCTestCase {
         let root = model.state.messages[ChatState.rootKey] ?? []
         let alert = try XCTUnwrap(root.first { $0.alert != nil && $0.timer == nil })
         XCTAssertEqual(alert.alertSource, "From bambu-watch-p1p")
-        let options = RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false)
+        let options = RowsOptions(rows: 1000, showThinking: true, showToolCalls: true)
         XCTAssertEqual(model.rows(nil, options).looks[alert.id]?.kind, .alert)
         XCTAssertEqual(root.first { $0.timer != nil }?.alertSource, "From shortcuts")
         // The owner's own prompt and a team update right after it are runs of their own.
@@ -1656,7 +1656,7 @@ final class AppModelTests: XCTestCase {
         // Every menu stays, resolved, and folds into one thread before the answer.
         let messages = model.state.messages["t-question"] ?? []
         XCTAssertTrue(menus(model).allSatisfy { $0.isResolvedQuestion && $0.question?.resolved == true && $0.buttons.isEmpty })
-        let drawn = model.rows("t-question", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false))
+        let drawn = model.rows("t-question", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true))
         let (shown, threads) = (drawn.shown, drawn.threads)
         let thread = try XCTUnwrap(threads[try XCTUnwrap(messages.last).id])
         XCTAssertEqual(thread.menus.map(\.id), menus(model).map(\.id))
@@ -1713,7 +1713,7 @@ final class AppModelTests: XCTestCase {
         let answer = try XCTUnwrap(receipt.answered)
         XCTAssertEqual(AnsweredQuestion.list(answer).map(\.custom), ["Redis", nil])
         XCTAssertEqual(AnsweredQuestion.list(answer).map(\.note), [nil, "Only what the dashboard shows"])
-        let drawn = model.rows("t-question", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false))
+        let drawn = model.rows("t-question", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true))
         let thread = try XCTUnwrap(drawn.threads[receipt.id])
         XCTAssertEqual(thread.menus.map(\.id), menus(model).map(\.id))
         XCTAssertEqual(thread.replies.map(\.text), ["Redis", "Only what the dashboard shows"])
@@ -1750,7 +1750,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(QuestionCard(message: now))
         let answer = try XCTUnwrap(model.state.messages["t-dialog"]?.last?.answered)
         XCTAssertEqual(AnsweredQuestion.list(answer).map(\.choices), [["Not now"]])
-        let drawn = model.rows("t-dialog", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false))
+        let drawn = model.rows("t-dialog", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true))
         XCTAssertFalse(drawn.shown.contains { $0.format == .question })
         XCTAssertEqual(drawn.threads.values.first?.ending, .answered)
     }
@@ -1945,7 +1945,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(cancelled)
         XCTAssertNil(QuestionCard(message: try XCTUnwrap(model.state.find("t-question", id: menu.id))))
         let receipt = try XCTUnwrap(model.state.messages["t-question"]?.last)
-        let drawn = model.rows("t-question", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false))
+        let drawn = model.rows("t-question", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true))
         XCTAssertEqual(drawn.threads[receipt.id]?.ending, .cancelled)
     }
 
@@ -3542,7 +3542,7 @@ extension AppModelTests {
         XCTAssertTrue(cleared)
         let closed = try XCTUnwrap(model.state.find("t-question", id: menu.id))
         // Its thread's note, as its last menu's look says it.
-        let rows = model.state.rows("t-question", RowsOptions(rows: 10_000, showThinking: true, showToolCalls: true, foldResponses: true, running: false))
+        let rows = model.state.rows("t-question", RowsOptions(rows: 10_000, showThinking: true, showToolCalls: true, running: false))
         let note = rows.threads.values.first { $0.menus.contains { $0.id == menu.id } }?.note ?? rows.looks[menu.id]?.askedNote
         XCTAssertEqual(note, "The agent exited. Send a message to continue its conversation.")
         XCTAssertNil(QuestionCard(message: closed)?.actions.first { $0.text == "Cancel" })

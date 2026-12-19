@@ -2847,12 +2847,11 @@ impl ChatView {
             let window = self.model.ui(&topic.id).window;
             let finding = self.find.is_some();
             let options = vendetta_kit::rows::RowsOptions {
-                // Finding shows every message held, none folded, as the apps.
+                // Finding shows every message held, as the apps.
                 rows: if finding { usize::MAX } else { window },
                 show_thinking: false,
                 show_tool_calls: true,
                 show_live_diffs: self.show_live_diffs,
-                fold_responses: !finding,
                 running: topic.state == AgentState::Running,
                 mode: vendetta_kit::transcript::ViewMode::All,
             };

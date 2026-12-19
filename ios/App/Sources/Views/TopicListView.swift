@@ -598,7 +598,7 @@ struct ChatPreview: View {
     var body: some View {
         let feed = model.feed(topic)
         // Worked out once its messages change, kept with the chat's own rows.
-        let drawn = feed.rows(RowsOptions(rows: Self.count, showThinking: true, showToolCalls: true, foldResponses: false)) {
+        let drawn = feed.rows(RowsOptions(rows: Self.count, showThinking: true, showToolCalls: true)) {
             model.rows(topic, $0)
         }
         let messages = drawn.shown
@@ -1059,7 +1059,6 @@ extension ChatAction {
         case .photos: "photo.on.rectangle"
         case .refresh: "arrow.clockwise"
         case .search: "magnifyingglass"
-        case .inBetween: "rectangle.expand.vertical"
         case .agents: "person.3"
         case .newInTeam: "person.badge.plus"
         case .plugins: ""
@@ -1348,7 +1347,7 @@ struct ChatActions: ViewModifier {
         case .stop, .pause: stop(topic)
         case .delete: modals?.dialog = .delete(topic: topic.id, title: title)
         // Only in the open chat's bar.
-        case .photos, .refresh, .search, .inBetween, .agents, .newInTeam, .plugins: break
+        case .photos, .refresh, .search, .agents, .newInTeam, .plugins: break
         }
     }
 }

@@ -190,12 +190,11 @@ pub(crate) fn transcript(
     // The row before's message, while it can head a run; the day it ended.
     let mut previous: Option<&Message> = None;
     let mut last_day: Option<i64> = None;
-    for (index, row) in rows.rows.iter().enumerate() {
-        let joined = !row.folded
-            && matches!(
-                places[row.messages[0]],
-                GroupPlace::Middle | GroupPlace::Last
-            );
+    for row in &rows.rows {
+        let joined = matches!(
+            places[row.messages[0]],
+            GroupPlace::Middle | GroupPlace::Last
+        );
         let first = &rows.shown[row.messages[0]];
         let new_day = last_day.is_none_or(|last| last != day(first.ts));
         last_day = row.messages.last().map(|&at| day(rows.shown[at].ts));
@@ -209,21 +208,12 @@ pub(crate) fn transcript(
             out.lines.push(Line::default());
         }
         // A run of one sender's messages names it once, as the apps head it.
-        let continues = previous.is_some_and(|p| !row.folded && rows::same_run(p, first, day));
-        previous = if row.folded {
-            None
-        } else {
-            row.messages.last().map(|&at| &rows.shown[at])
-        };
+        let continues = previous.is_some_and(|p| rows::same_run(p, first, day));
+        previous = row.messages.last().map(|&at| &rows.shown[at]);
         let start = out.lines.len();
-        let row_spanned = if row.folded {
-            out.folded(row, Some(index) == rows.working)
-        } else {
-            out.headed = !joined && !continues;
-            let spanned = out.message(&rows.shown[row.messages[0]]);
-            out.headed = false;
-            spanned
-        };
+        out.headed = !joined && !continues;
+        let row_spanned = out.message(&rows.shown[row.messages[0]]);
+        out.headed = false;
         // One mark a row, as the apps draw it.
         if row
             .messages
@@ -345,67 +335,6 @@ impl Drawing<'_> {
     fn one_line(&mut self, spans: Vec<Span<'static>>) {
         let lines = wrap(&spans, self.width, Vec::new(), vec![Span::raw("  ")]);
         self.lines.extend(lines);
-    }
-
-    /// A run of in-between responses: one line, opened to each of them.
-    /// Returns true when it recorded its own span(s) (live edit cards shown
-    /// below a collapsed working run).
-    fn folded(&mut self, row: &rows::Row, working: bool) -> bool {
-        let header_start = self.lines.len();
-        let open = self.view.unfolded.contains(&row.id);
-        let arrow = if open { "▾" } else { "▸" };
-        let mut spans = vec![Span::styled(
-            format!("{arrow} {}", rows::folded_label(row.messages.len())),
-            dim(),
-        )];
-        // While the turn works, the newest line of what it said.
-        if working && !open {
-            let last = &self.rows.shown[*row.messages.last().unwrap()];
-            let line = models::latest_line(&last.text);
-            if !line.is_empty() {
-                let style = dim();
-                spans.push(Span::styled(" · ", dim()));
-                let room = self.width.saturating_sub(spans_width(&spans));
-                spans.push(Span::styled(clip(&line, room), style));
-            }
-            self.lines.push(Line::from(spans));
-            let has_edits = row
-                .messages
-                .iter()
-                .any(|&at| !self.rows.shown[at].edits.is_empty());
-            if has_edits {
-                self.spans
-                    .push((row.id.clone(), header_start..self.lines.len()));
-                let mut edits_link: Option<&str> = None;
-                for &at in &row.messages {
-                    let message = &self.rows.shown[at];
-                    for edit in &message.edits {
-                        self.edit_card(edit_card_id(&message.id, &edit.key), edit);
-                    }
-                    if let Some(url) = message.edits_link.as_deref() {
-                        edits_link = Some(url);
-                    }
-                }
-                if let Some(url) = edits_link {
-                    self.edit_link(url);
-                }
-                return true;
-            }
-        } else {
-            self.one_line(spans);
-        }
-        if open {
-            for &at in &row.messages {
-                self.lines.push(Line::default());
-                let start = self.lines.len();
-                let message = &self.rows.shown[at];
-                if !self.message(message) {
-                    self.spans
-                        .push((message.id.clone(), start..self.lines.len()));
-                }
-            }
-        }
-        false
     }
 
     fn message(&mut self, message: &Message) -> bool {

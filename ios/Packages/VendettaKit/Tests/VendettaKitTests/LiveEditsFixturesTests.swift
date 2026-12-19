@@ -16,7 +16,7 @@ final class LiveEditsFixturesTests: XCTestCase {
             let state = RowsFixturesTests.state(c["messages"])
             let options = RowsOptions(
                 rows: 60, showThinking: true, showToolCalls: c["showToolCalls"].bool!, showLiveDiffs: c["showLiveDiffs"].bool!,
-                foldResponses: false, running: true)
+                running: true)
             let shown: [JSON] = state.rows(nil, options).shown.filter { $0.step == true }.map { m in
                 let edits = m.edits ?? []
                 return [

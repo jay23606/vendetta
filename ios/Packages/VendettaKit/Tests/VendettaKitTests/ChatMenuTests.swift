@@ -42,8 +42,7 @@ final class ChatMenuTests: XCTestCase {
         let sides = ChatAction.items(.swipes, for: idle, unread: true, pinned: true)
         XCTAssertEqual(sides.map { $0.map(\.action) }, [[.read], [.delete, .stop, .unpin, .voiceNote]])
         XCTAssertEqual(sides[1].map(\.title), ["Delete", "Stop", "Unpin", "Voice Note"])
-        let bar = ChatAction.items(.bar, for: nil, folds: true)
-        XCTAssertEqual(bar.map { $0.map(\.action) }, [[.photos, .refresh, .search, .inBetween, .agents]])
-        XCTAssertEqual(bar[0].first { $0.action == .inBetween }?.checked, false)
+        let bar = ChatAction.items(.bar, for: nil)
+        XCTAssertEqual(bar.map { $0.map(\.action) }, [[.photos, .refresh, .search, .agents]])
     }
 }
