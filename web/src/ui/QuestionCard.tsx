@@ -84,7 +84,6 @@ export function QuestionCard({ card, message, buttons = true, onReply, latest = 
     <section className="question" aria-label={card.review ? "Review answers" : "Question"}>
       <header className="question__head">
         <span className="question__label">
-          <span className="state-dot tone-ask" style={{ width: 9, height: 9 }} aria-hidden />
           {card.review ? "Review answers" : "Question"}
         </span>
         {card.step !== undefined && card.steps !== undefined && card.steps > 1 && (

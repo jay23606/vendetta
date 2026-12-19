@@ -245,9 +245,6 @@ export function WorkingBar({ working, progress, topic, accessory, since, label =
                   </span>
                 </span>
               )}
-              <span className="working__track" aria-hidden>
-                <i style={{ width: `${progress.summary.total ? Math.round((100 * progress.summary.done) / progress.summary.total) : 0}%` }} />
-              </span>
               {focus && <FocusItem item={focus} />}
             </>
           )}

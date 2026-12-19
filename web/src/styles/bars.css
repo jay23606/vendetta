@@ -485,21 +485,6 @@
   white-space: nowrap;
 }
 
-/* The plan's progress, a hairline beside its count. */
-.working__track {
-  flex: none;
-  width: 44px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--q-rule);
-  overflow: hidden;
-}
-.working__track i {
-  display: block;
-  height: 100%;
-  background: var(--q-ink-2);
-}
-
 /* Messages sent while the agent works: a card each above the composer. */
 .queued {
   display: grid;
@@ -514,8 +499,8 @@
   gap: var(--space-xs);
   min-width: 0;
   padding: 4px 10px;
-  border: var(--rule-hair) solid var(--q-rule);
   border-radius: var(--radius-control);
+  background: var(--q-paper-2);
   color: var(--q-muted);
   font: 400 var(--q-meta) / 1.4 var(--font-body);
 }

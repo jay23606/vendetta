@@ -123,31 +123,22 @@ export function AttachmentTray({ attachments, onRemove, onEdit }: { attachments:
   );
 }
 
-/** The agent's model and effort as small chips, and how full its context is as a ring: each opens Usage in the details. */
+/** The agent's model and effort as plain text, and how full its context is as a percent: each opens Usage in the details. */
 function ComposerChips({ topic, running, onUsage }: { topic: string; running: boolean; onUsage: () => void }) {
   const facts = useAgentFacts(topic, running);
   if (!facts?.supported || (!facts.model && !facts.context)) return null;
   const percent = facts.context?.window ? percentOf(facts.context.used, facts.context.window) : undefined;
-  const open = onUsage;
+  const setting = [facts.model && (facts.model.name || facts.model.id), facts.model?.effort].filter(Boolean).join(" · ");
   return (
     <div className="composer__chips">
-      {facts.model && (
-        <button type="button" className="composer__chip" onClick={open} title="Model: change it in Usage">
-          {facts.model.name || facts.model.id}
-        </button>
-      )}
-      {facts.model?.effort && (
-        <button type="button" className="composer__chip" onClick={open} title="Effort: change it in Usage">
-          {facts.model.effort}
+      {setting && (
+        <button type="button" className="composer__setting" onClick={onUsage} title="Model and effort: change them in Usage">
+          {setting}
         </button>
       )}
       {percent !== undefined && (
-        <button type="button" className="composer__ring" onClick={open} title={contextLine(facts.context)} aria-label={`Context ${percent}% used`}>
-          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden>
-            <circle cx="10" cy="10" r="7" fill="none" strokeWidth="2.5" className="composer__ring-track" />
-            <circle cx="10" cy="10" r="7" fill="none" strokeWidth="2.5" className="composer__ring-fill" strokeDasharray={`${(Math.min(100, percent) / 100) * 43.98} 43.98`} transform="rotate(-90 10 10)" />
-          </svg>
-          <span className="num">{percent}%</span>
+        <button type="button" className="composer__setting composer__context num" onClick={onUsage} title={contextLine(facts.context)} aria-label={`Context ${percent}% used`}>
+          {percent}%
         </button>
       )}
     </div>

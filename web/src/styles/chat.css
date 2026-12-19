@@ -17,7 +17,6 @@
   gap: 10px;
   min-height: 56px;
   padding: 0 var(--space-xs) 0 var(--space-md);
-  border-bottom: var(--rule-hair) solid var(--q-rule);
 }
 .chat__title {
   flex: 1;
@@ -982,6 +981,8 @@ button.thinking__label {
 
 /* The view switch beside the header's buttons: Reply, Normal or All. */
 .chat__actions .segmented {
+  box-shadow: none;
+  background: none;
   align-self: center;
   margin-right: var(--space-2xs);
 }

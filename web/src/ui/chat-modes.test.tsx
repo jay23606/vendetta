@@ -51,8 +51,8 @@ test("a running chat's queued messages show as cards above the composer, with a 
   await waitFor(() => expect(screen.queryByRole("list", { name: "Queued messages" })).toBeNull());
 });
 
-test("the composer shows the model and a context ring with its percent", async () => {
+test("the composer shows the model as text and the context as a percent", async () => {
   await openApp("#/topic/t2");
   await waitFor(() => expect(document.querySelector(".composer__chips")).not.toBeNull());
-  expect(all(".composer__ring")[0]).toHaveTextContent(/%$/);
+  expect(all(".composer__context")[0]).toHaveTextContent(/%$/);
 });

@@ -588,7 +588,7 @@ button.photo-ref:hover {
   display: none;
 }
 
-/* Model and effort as small chips, the context's fill as a ring with its percent. */
+/* Model and effort as plain text, the context's fill as a percent. */
 .composer__chips {
   display: flex;
   align-items: center;
@@ -597,30 +597,18 @@ button.photo-ref:hover {
   color: var(--q-muted);
   font: 400 var(--q-meta) / 1.4 var(--font-body);
 }
-.composer__chip,
-.composer__ring {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 1px 6px;
-  border: var(--rule-hair) solid var(--q-rule);
-  border-radius: var(--radius-tag);
+.composer__setting {
+  padding: 0;
+  border: 0;
   background: none;
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
-.composer__ring {
-  margin-left: auto;
-  border-color: transparent;
-}
-.composer__chip:hover,
-.composer__ring:hover {
+.composer__setting:hover {
   color: var(--q-ink);
 }
-.composer__ring-track {
-  stroke: var(--q-rule-2);
-}
-.composer__ring-fill {
-  stroke: var(--q-ink-2);
+.composer__context {
+  margin-left: auto;
+  font-family: var(--font-mono);
 }

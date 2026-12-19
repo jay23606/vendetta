@@ -3,7 +3,6 @@
 .inspector {
   min-height: 0;
   overflow-y: auto;
-  border-left: var(--rule-hair) solid var(--q-rule);
   background: var(--q-paper);
   padding: var(--space-md);
   display: grid;
@@ -301,8 +300,7 @@
 .inspector__tabs {
   display: flex;
   gap: var(--space-sm);
-  margin: calc(-1 * var(--space-xs)) 0 0;
-  border-bottom: var(--rule-hair) solid var(--q-rule);
+  margin: 0;
   overflow-x: auto;
 }
 .inspector__tab {
@@ -311,7 +309,6 @@
   gap: 5px;
   padding: 6px 0 8px;
   border: 0;
-  border-bottom: 2px solid transparent;
   background: none;
   color: var(--q-muted);
   font: 500 var(--text-sm) / 1.2 var(--font-body);
@@ -323,7 +320,6 @@
 }
 .inspector__tab.is-on {
   color: var(--q-ink);
-  border-bottom-color: var(--q-ink);
 }
 .inspector__tab-count {
   color: var(--q-muted);
@@ -341,5 +337,4 @@
 }
 .inspector__about {
   padding-top: var(--space-sm);
-  border-top: var(--rule-hair) solid var(--q-rule);
 }
