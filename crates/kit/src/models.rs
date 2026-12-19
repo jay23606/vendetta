@@ -220,6 +220,15 @@ pub struct Topic {
     #[serde(default)]
     pub fleet_key: Option<String>,
     pub provider: Option<String>,
+    /// While snoozed: when the chat comes back, unless something wakes it first.
+    #[serde(default)]
+    pub snoozed_until_ms: Option<i64>,
+    /// While settled: when and why.
+    #[serde(default)]
+    pub settled: Option<wire::Settled>,
+    /// Its agent's change totals and pull request, where the worker knows them.
+    #[serde(default)]
+    pub git: Option<wire::TopicGit>,
 }
 
 impl Topic {
@@ -286,6 +295,9 @@ impl Topic {
             conversation: topic.conversation,
             fleet_key: topic.fleet_key,
             provider: topic.provider,
+            snoozed_until_ms: topic.snoozed_until_ms,
+            settled: topic.settled,
+            git: topic.git,
         }
     }
 }

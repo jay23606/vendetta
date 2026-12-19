@@ -690,6 +690,31 @@ export function handleAgents(ws: any, frame: J) {
       mute(topic, frame.args.muted);
       return ok({ conversation_key: keyOf(topic), muted: frame.args.muted });
     }
+    case "snooze":
+    case "unsnooze":
+    case "settle":
+    case "unsettle": {
+      const topic = frame.args?.topic;
+      if (typeof topic !== "string" || !topics[topic]) return fail("Unknown chat");
+      if (topics[topic].master) return fail("The Master stays in view");
+      const chat = topics[topic] as Record<string, unknown>;
+      // As the server: a chat is never both snoozed and settled.
+      if (frame.action === "snooze") {
+        const until = frame.args?.until_ms;
+        if (typeof until !== "number" || until <= Date.now()) return fail("Pick a time ahead");
+        chat.snoozed_until_ms = until;
+        delete chat.settled;
+      } else if (frame.action === "unsnooze") {
+        delete chat.snoozed_until_ms;
+      } else if (frame.action === "settle") {
+        chat.settled = { at_ms: Date.now(), why: "manual" };
+        delete chat.snoozed_until_ms;
+      } else {
+        delete chat.settled;
+      }
+      emit({ type: "topic", topic: topics[topic] });
+      return ok({});
+    }
     case "reorder": {
       const list = Array.isArray(frame.args?.topics) ? frame.args.topics.filter((t: unknown): t is string => typeof t === "string") : [];
       if (!list.length) return fail("Missing topics");

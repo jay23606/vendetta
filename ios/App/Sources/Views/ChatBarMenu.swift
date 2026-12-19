@@ -113,6 +113,8 @@ struct ChatBarMenuItems: View {
         case .pin, .unpin: Task { await model.setPinned(topic: topic, action == .pin) }
         case .mute, .unmute: Task { await model.setMuted(topic: topic, action == .mute) }
         case .read: model.markRead(chats: [topic])
+        case .unsnooze: Task { await model.setSnoozed(topic: topic, until: nil) }
+        case .settle, .unsettle: Task { await model.setSettled(topic: topic, action == .settle) }
         case .keep, .unkeep: Task { await model.setKept(topic: topic, action == .keep) }
         case .ephemeral, .notEphemeral: Task { await model.setEphemeral(topic: topic, action == .ephemeral) }
         case .start:

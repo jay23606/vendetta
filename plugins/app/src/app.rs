@@ -118,6 +118,24 @@ pub(crate) struct TopicMeta {
     /// conversation that ended before its first message.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub master: bool,
+    /// The owner snoozed it until then (`lifecycle.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_until_ms: Option<i64>,
+    /// The owner settled it, or it settled on its own, and why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled: Option<wire::Settled>,
+    /// The pull request's number and state it last settled the chat for, so
+    /// the same one never settles it again after a new event brought it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr_settled: Option<String>,
+    /// When the owner last woke it by hand (unsnoozed or unsettled), so its
+    /// idle time counts from then, also after a restart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub woke_at_ms: Option<i64>,
+    /// When the sweep last saw it do something, to within `ACTIVE_GRAIN_MS`,
+    /// so a restart, which forgets its messages, still knows how long it sat idle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_active_ms: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -235,6 +253,18 @@ pub(crate) struct State {
     /// Queues stopped by a refused or failed send, until the owner resumes them.
     paused: std::collections::HashSet<String>,
     idle_since: HashMap<String, Instant>,
+    /// What the lifecycle sweep saw of each chat last; never persisted.
+    life: HashMap<String, lifecycle::Seen>,
+    life_swept: Option<Instant>,
+    /// `[plugins.app] settle_after`; none settles nothing on its own.
+    settle_after_ms: Option<i64>,
+    /// Whether a chat's checkout has nothing uncommitted, where known; never persisted.
+    clean: HashMap<String, bool>,
+    clean_pending: HashSet<String>,
+    /// Exited chats the owner read the last reply of, settled once their folder proves clean.
+    read_pending: HashSet<String>,
+    /// Each chat's change totals and pull request from the `diff` plugin; never persisted.
+    git: HashMap<String, wire::TopicGit>,
     /// Each running chat's tool calls in flight; never persisted.
     tools: HashMap<String, Vec<wire::ToolCall>>,
     /// Each chat's working subagents, whatever its state; never persisted.
@@ -511,6 +541,13 @@ impl Hub {
                 flights: HashMap::new(),
                 paused: Default::default(),
                 idle_since: HashMap::new(),
+                life: HashMap::new(),
+                life_swept: None,
+                settle_after_ms: None,
+                clean: HashMap::new(),
+                clean_pending: HashSet::new(),
+                read_pending: HashSet::new(),
+                git: HashMap::new(),
                 tools: HashMap::new(),
                 subagents: HashMap::new(),
                 progress: HashMap::new(),
@@ -795,6 +832,7 @@ mod firsts;
 mod live_diffs;
 pub(crate) use live_diffs::without_edits;
 pub(crate) mod ledger;
+pub(crate) mod lifecycle;
 pub(crate) mod list;
 pub(crate) mod live;
 mod media;

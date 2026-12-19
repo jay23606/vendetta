@@ -1885,6 +1885,75 @@ pub struct Topic {
     /// The harness provider ID (`claude`, `codex`, `omp`, `opencode`, …); absent while unbound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
+    /// While the owner has snoozed the chat: when it comes back, unless a
+    /// question, an approval, an error or a new reply wakes it first. The
+    /// owner's, the same on every device; absent once it wakes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_until_ms: Option<Millis>,
+    /// While the chat is settled (done with, never stopped or deleted): when
+    /// and why. The owner's, the same on every device; absent once any new
+    /// event brings it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled: Option<Settled>,
+    /// What its agent's changes add up to and its pull request, where the
+    /// worker knows them (the `diff` plugin's changes); live state, never history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git: Option<TopicGit>,
+}
+
+/// Where a pull request stands.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PullState {
+    Open,
+    Merged,
+    /// Closed without merging.
+    Closed,
+}
+
+/// A chat's pull request.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TopicPull {
+    pub number: u32,
+    pub state: PullState,
+}
+
+/// What a row shows of its agent's work in git: the lines its open change
+/// adds and removes (else its newest change's), and its pull request.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TopicGit {
+    pub added: u32,
+    pub removed: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<TopicPull>,
+}
+
+/// Why a chat settled.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SettledWhy {
+    /// The owner settled it.
+    Manual,
+    /// Its pull request merged.
+    PrMerged,
+    /// Its pull request closed unmerged.
+    PrClosed,
+    /// The owner read the final reply of an agent that exited with nothing uncommitted.
+    Read,
+    /// It sat idle for `[app] settle_after`.
+    Idle,
+}
+
+/// A settled chat: when it settled and why.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Settled {
+    pub at_ms: Millis,
+    pub why: SettledWhy,
 }
 
 /// Background work that keeps a chat's ended turn running.
