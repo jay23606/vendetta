@@ -15,6 +15,7 @@ fn options(running: bool) -> RowsOptions {
         show_live_diffs: true,
         fold_responses: true,
         running,
+        mode: vendetta_kit::transcript::ViewMode::All,
     }
 }
 
