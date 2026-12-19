@@ -1,0 +1,268 @@
+//! Snooze and Settle: what they save, what wakes and unsettles a chat, and
+//! what settles on its own.
+use super::*;
+
+const NOW: i64 = 1_800_000_000_000;
+const HOUR: i64 = 3_600_000;
+
+fn shown(hub: &Hub, topic: &str) -> (Option<i64>, Option<wire::Settled>) {
+    let state = hub.lock();
+    let wire = state.wire_topic(state.topic(topic).unwrap());
+    (wire.snoozed_until_ms, wire.settled)
+}
+
+fn last_topic(hub: &Hub) -> Value {
+    let state = hub.lock();
+    let (_, event) = state.recorded().pop().unwrap();
+    let event: Value = serde_json::from_str(&event).unwrap();
+    assert_eq!(event["type"], "topic", "{event}");
+    event["topic"].clone()
+}
+
+fn message(id: &str, topic: Option<&str>, from: Sender, text: &str) -> wire::Message {
+    let mut message = wire::Message::new(
+        id.into(),
+        topic.map(str::to_owned),
+        from,
+        NOW + id.parse::<i64>().unwrap_or(0),
+        Kind::Text,
+        text.into(),
+    );
+    if from == Sender::Agent {
+        message.format = TextFormat::Markdown;
+    }
+    message
+}
+
+fn sweep(hub: &Hub, now: i64) {
+    hub.lock().lifecycle_sweep(now);
+}
+
+#[test]
+fn a_snooze_is_saved_shown_and_bounded() {
+    let (directory, hub, mut app) = hub();
+    let id = topic(&mut app).thread.unwrap();
+    hub.lock().snooze(&id, NOW + HOUR, NOW).unwrap();
+    assert_eq!(last_topic(&hub)["snoozed_until_ms"], NOW + HOUR);
+    // It is the owner's: a new server with the same files still has it.
+    drop(app);
+    let reopened = Hub::open(directory.path().to_path_buf()).unwrap();
+    assert_eq!(shown(&reopened, &id).0, Some(NOW + HOUR));
+    // Ahead, and for a year at most.
+    assert!(hub.lock().snooze(&id, NOW, NOW).is_err());
+    assert!(hub.lock().snooze(&id, NOW + 400 * 24 * HOUR, NOW).is_err());
+    assert!(hub.lock().snooze("t-none", NOW + HOUR, NOW).is_err());
+    hub.lock().unsnooze(&id).unwrap();
+    assert!(last_topic(&hub).get("snoozed_until_ms").is_none());
+}
+
+#[test]
+fn a_chat_is_snoozed_or_settled_never_both_and_the_master_neither() {
+    let (_directory, hub, mut app) = hub();
+    let id = topic(&mut app).thread.unwrap();
+    hub.lock()
+        .settle(&id, wire::SettledWhy::Manual, NOW)
+        .unwrap();
+    assert_eq!(
+        last_topic(&hub)["settled"],
+        json!({"at_ms": NOW, "why": "manual"})
+    );
+    hub.lock().snooze(&id, NOW + HOUR, NOW).unwrap();
+    assert_eq!(shown(&hub, &id), (Some(NOW + HOUR), None));
+    hub.lock()
+        .settle(&id, wire::SettledWhy::Manual, NOW)
+        .unwrap();
+    assert_eq!(shown(&hub, &id).0, None);
+    let master = app.create("✓ Master", None).unwrap().thread.unwrap();
+    {
+        let mut state = hub.lock();
+        state.has_master = true;
+        state.masters.insert(master.clone());
+        assert!(state.snooze(&master, NOW + HOUR, NOW).is_err());
+        assert!(
+            state
+                .settle(&master, wire::SettledWhy::Manual, NOW)
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn a_snoozed_chat_wakes_when_its_time_comes_or_on_a_question_an_error_or_a_reply() {
+    let (_directory, hub, mut app) = hub();
+    let destination = app.create("▶ vendetta / a", None).unwrap();
+    let id = destination.thread.clone().unwrap();
+    sweep(&hub, NOW);
+    hub.lock().snooze(&id, NOW + 10 * HOUR, NOW).unwrap();
+    // Working on goes on asleep.
+    sweep(&hub, NOW + 1);
+    assert!(shown(&hub, &id).0.is_some());
+    // A question wakes it.
+    app.rename(&destination, "? vendetta / a").unwrap();
+    sweep(&hub, NOW + 2);
+    assert_eq!(shown(&hub, &id).0, None);
+    // So does an approval, and a usage limit.
+    for symbol in ["⚠", "◑"] {
+        app.rename(&destination, "▶ vendetta / a").unwrap();
+        sweep(&hub, NOW + 3);
+        hub.lock().snooze(&id, NOW + 10 * HOUR, NOW).unwrap();
+        sweep(&hub, NOW + 4);
+        app.rename(&destination, &format!("{symbol} vendetta / a"))
+            .unwrap();
+        sweep(&hub, NOW + 5);
+        assert_eq!(shown(&hub, &id).0, None, "{symbol}");
+    }
+    // A new reply wakes it; the owner's own message does not.
+    app.rename(&destination, "✓ vendetta / a").unwrap();
+    sweep(&hub, NOW + 6);
+    hub.lock().snooze(&id, NOW + 10 * HOUR, NOW).unwrap();
+    sweep(&hub, NOW + 7);
+    hub.lock()
+        .push_message(message("90001", Some(&id), Sender::Owner, "hi"));
+    sweep(&hub, NOW + 8);
+    assert!(shown(&hub, &id).0.is_some());
+    hub.lock()
+        .push_message(message("90002", Some(&id), Sender::Agent, "done"));
+    sweep(&hub, NOW + 9);
+    assert_eq!(shown(&hub, &id).0, None);
+    // Its time comes.
+    hub.lock().snooze(&id, NOW + HOUR, NOW).unwrap();
+    sweep(&hub, NOW + 10);
+    sweep(&hub, NOW + HOUR);
+    assert_eq!(shown(&hub, &id).0, None);
+}
+
+#[test]
+fn a_chat_that_asks_while_the_server_was_down_wakes_on_its_first_look() {
+    let (_directory, hub, mut app) = hub();
+    let destination = app.create("? vendetta / a", None).unwrap();
+    let id = destination.thread.clone().unwrap();
+    hub.lock().snooze(&id, NOW + 10 * HOUR, NOW).unwrap();
+    // Nothing is known of it yet: what it asks now wakes it.
+    hub.lock().life.clear();
+    sweep(&hub, NOW + 1);
+    assert_eq!(shown(&hub, &id).0, None);
+}
+
+#[test]
+fn any_new_event_brings_a_settled_chat_back() {
+    let (_directory, hub, mut app) = hub();
+    let destination = app.create("✓ vendetta / a", None).unwrap();
+    let id = destination.thread.clone().unwrap();
+    sweep(&hub, NOW);
+    let settle = |now: i64| {
+        hub.lock()
+            .settle(&id, wire::SettledWhy::Manual, now)
+            .unwrap();
+        sweep(&hub, now);
+    };
+    // Quiet: it stays settled.
+    settle(NOW);
+    sweep(&hub, NOW + 1);
+    assert!(shown(&hub, &id).1.is_some());
+    // A new prompt.
+    hub.lock()
+        .push_message(message("90001", Some(&id), Sender::Owner, "again"));
+    sweep(&hub, NOW + 2);
+    assert!(shown(&hub, &id).1.is_none());
+    // A new reply.
+    settle(NOW + 3);
+    hub.lock()
+        .push_message(message("90002", Some(&id), Sender::Agent, "ok"));
+    sweep(&hub, NOW + 4);
+    assert!(shown(&hub, &id).1.is_none());
+    // A new turn, and a question.
+    for symbol in ["▶", "?", "⚠"] {
+        app.rename(&destination, "✓ vendetta / a").unwrap();
+        sweep(&hub, NOW + 5);
+        settle(NOW + 5);
+        app.rename(&destination, &format!("{symbol} vendetta / a"))
+            .unwrap();
+        sweep(&hub, NOW + 6);
+        assert!(shown(&hub, &id).1.is_none(), "{symbol}");
+    }
+}
+
+#[test]
+fn a_chat_idle_for_settle_after_settles_and_a_busy_one_does_not() {
+    let (_directory, hub, mut app) = hub();
+    let idle = app
+        .create("✓ vendetta / idle", None)
+        .unwrap()
+        .thread
+        .unwrap();
+    let busy = app
+        .create("▶ vendetta / busy", None)
+        .unwrap()
+        .thread
+        .unwrap();
+    // Off: nothing settles.
+    sweep(&hub, NOW);
+    sweep(&hub, NOW + 1);
+    assert!(shown(&hub, &idle).1.is_none());
+    hub.lock().set_settle_after(Some(0));
+    sweep(&hub, NOW + 2);
+    assert_eq!(
+        shown(&hub, &idle).1,
+        Some(wire::Settled {
+            at_ms: NOW + 2,
+            why: wire::SettledWhy::Idle
+        })
+    );
+    assert!(shown(&hub, &busy).1.is_none());
+    // Settling is quiet: a settled chat stays settled on the next look.
+    sweep(&hub, NOW + 3);
+    assert!(shown(&hub, &idle).1.is_some());
+}
+
+#[test]
+fn an_exited_agents_final_reply_read_with_nothing_uncommitted_settles_it() {
+    let (_directory, hub, mut app) = hub();
+    let destination = app.create("▶ vendetta / task", None).unwrap();
+    let id = destination.thread.clone().unwrap();
+    let reply = app
+        .send_tracked(
+            &destination,
+            &rendered(json!({"text":"Done.","format":"markdown"})),
+        )
+        .unwrap();
+    app.rename(&destination, "■ vendetta / task").unwrap();
+    sweep(&hub, NOW);
+    // Unread: it stays. Read, with changes still uncommitted: it stays.
+    hub.lock()
+        .mark_reads(&[(Some(id.clone()), reply.parse().unwrap())])
+        .unwrap();
+    sweep(&hub, NOW + 1);
+    assert!(shown(&hub, &id).1.is_none());
+    // Read with a clean tree.
+    let other = app.create("▶ vendetta / task2", None).unwrap();
+    let id2 = other.thread.clone().unwrap();
+    let reply = app
+        .send_tracked(
+            &other,
+            &rendered(json!({"text":"Done.","format":"markdown"})),
+        )
+        .unwrap();
+    app.rename(&other, "■ vendetta / task2").unwrap();
+    hub.lock().clean.insert(id2.clone(), true);
+    sweep(&hub, NOW + 2);
+    hub.lock()
+        .mark_reads(&[(Some(id2.clone()), reply.parse().unwrap())])
+        .unwrap();
+    sweep(&hub, NOW + 3);
+    assert_eq!(
+        shown(&hub, &id2).1.map(|s| s.why),
+        Some(wire::SettledWhy::Read)
+    );
+}
+
+#[test]
+fn settle_after_reads_days_hours_and_off() {
+    use crate::app::lifecycle::parse_settle_after;
+    assert_eq!(parse_settle_after("7d").unwrap(), Some(7 * 24 * HOUR));
+    assert_eq!(parse_settle_after("1d12h").unwrap(), Some(36 * HOUR));
+    assert_eq!(parse_settle_after("off").unwrap(), None);
+    for bad in ["", "7", "5m", "d", "7w"] {
+        assert!(parse_settle_after(bad).is_err(), "{bad}");
+    }
+}

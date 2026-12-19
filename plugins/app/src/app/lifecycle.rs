@@ -8,7 +8,10 @@ use super::*;
 /// The longest a chat may be snoozed.
 const MAX_SNOOZE_MS: i64 = 366 * 24 * 60 * 60 * 1000;
 /// How often the sweep looks at every chat.
+#[cfg(not(test))]
 const SWEEP_EVERY: Duration = Duration::from_secs(1);
+#[cfg(test)]
+const SWEEP_EVERY: Duration = Duration::ZERO;
 
 /// What the sweep saw of a chat last, to tell what is new.
 #[derive(Clone, Debug)]
