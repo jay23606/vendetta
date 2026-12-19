@@ -1303,7 +1303,7 @@ fn tool_input<'v>(provider: &Kit, input: &'v Value) -> std::borrow::Cow<'v, Valu
 
 /// The most edits a poll returns, the newest, and the most open ones its cursor keeps.
 const MAX_EDITS: usize = 48;
-const MAX_EDIT_KEYS: usize = 8;
+const MAX_EDIT_KEYS: usize = 32;
 
 /// Appends each tool call's line; with `marking`, a call that edits files
 /// also puts its key after its line and its diff in the edits.

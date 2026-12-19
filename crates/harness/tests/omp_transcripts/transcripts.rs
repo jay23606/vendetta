@@ -900,6 +900,30 @@ vendetta_harness::both_ways! {
         assert!(later.edits[0].files.is_empty());
     }
 
+    fn many_parallel_edits_all_settle_in_a_later_poll() {
+        let selected = ProgressContent {
+            tool_calls: true,
+            edits: true,
+            ..ProgressContent::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+        write!(file, "{}{}", omp_header("many", dir.path()), progress_user()).unwrap();
+        let calls: Vec<_> = (0..20)
+            .map(|n| json!({"type":"toolCall","id":format!("e{n}"),"name":"edit",
+                "arguments":{"path":format!("src/{n}.rs"),"old_text":"a\n","new_text":"b\n"}}))
+            .collect();
+        write!(file, "{}", omp_message(None, "toolUse", json!(calls))).unwrap();
+        let first = read_progress("omp", "many", "conversation", Some(file.path()), None, true, selected).unwrap();
+        assert_eq!(first.edits.len(), 20);
+        for n in 0..20 {
+            write!(file, "{}\n", json!({"type":"message","message":{"role":"toolResult","toolCallId":format!("e{n}"),"content":[]}})).unwrap();
+        }
+        let later = read_progress("omp", "many", "conversation", Some(file.path()), Some(&first.cursor), false, selected).unwrap();
+        assert_eq!(later.edits.len(), 20);
+        assert!(later.edits.iter().all(|edit| edit.status == vendetta_protocol::relayed::EditStatus::Applied));
+    }
+
     fn progress_tool_calls_are_one_line_summaries_and_never_output() {
         let selected = ProgressContent {
             commentary: true,

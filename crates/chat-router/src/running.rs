@@ -29,7 +29,10 @@ impl Router {
         let Some(mut live) = self.live_text.remove(&key) else {
             return;
         };
-        if live.process_key == agent.process_key && live.text.len() > live.shown {
+        // A change that settled while paced out shows too: its text is already shown.
+        if live.process_key == agent.process_key
+            && (live.text.len() > live.shown || !live.edits.is_empty())
+        {
             live.next_edit = None;
             // Progress is optional; a failed edit waits out its backoff as any does.
             let _ = self.update_running(index, agent, &mut live, false);
@@ -106,7 +109,7 @@ impl Router {
                 .map(|mut batch| {
                     // A change outside the bounds is dropped; the rest of the batch stands.
                     batch.edits.retain(shown_edit);
-                    batch.edits.truncate(64);
+                    batch.edits.truncate(96);
                     batch
                 })
                 .filter(|batch| {

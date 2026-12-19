@@ -397,6 +397,26 @@ impl Plugin for Codex {
         output["call_id"].as_str().into_iter().collect()
     }
 
+    /// A patch that did not apply, or a command that exited nonzero.
+    fn failed<'v>(&self, value: &'v Value) -> Vec<&'v str> {
+        let output = &value["payload"];
+        let text = output["output"].as_str().unwrap_or_default();
+        let nonzero = serde_json::from_str::<Value>(text)
+            .ok()
+            .and_then(|json| json["metadata"]["exit_code"].as_i64())
+            .is_some_and(|code| code != 0)
+            || text.starts_with("apply_patch verification failed")
+            || text
+                .split_once("Process exited with code ")
+                .and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_digit()).next())
+                .is_some_and(|code| !code.is_empty() && code != "0");
+        if nonzero {
+            self.answered(value)
+        } else {
+            Vec::new()
+        }
+    }
+
     fn parse_final(&self, value: &Value, context: &ParseContext<'_>) -> Result<Option<Message>> {
         Ok(parse_final(value, context.line_start, context.line_hash))
     }
