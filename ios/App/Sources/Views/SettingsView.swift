@@ -142,6 +142,10 @@ struct SettingsView: View {
         .background(Quiet.paper)
         .navigationTitle("Settings")
         .task { await refresh() }
+        // The setting is the server's: read when the link is up, again when it comes back.
+        .task(id: model.isOnline) {
+            if model.isOnline { teamUpdates = await model.teamUpdatesSetting() ?? teamUpdates }
+        }
         // Back from iOS Settings, where Live Activities may have been allowed.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             Task { await refresh() }
@@ -200,7 +204,6 @@ struct SettingsView: View {
     }
 
     func refresh() async {
-        teamUpdates = await model.teamUpdatesSetting() ?? teamUpdates
         notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         liveSystem = LiveActivities.system
         #if DEBUG
