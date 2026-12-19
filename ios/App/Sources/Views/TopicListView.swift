@@ -302,9 +302,9 @@ private struct ChatsTabView: View, Equatable {
         switch grouping {
         case .state: stateRows(listing)
         case .projects:
-            // Each chat once: a member beneath a manager elsewhere leaves its own project's top level.
-            let tree = listing.tree(exited: true, starting: model.resumingTopics, once: true).withStatuses(groups: listing.groups)
-            projectRows(tree)
+            // Each chat once, as the kit orders it: Needs you first in a project, snoozed and settled chats after the projects.
+            projectRows(model.projectLayout.tree)
+            sections(model.projectLayout.away, listing)
         }
         if master == nil && listing.topics.isEmpty {
             if !model.synced && model.link != .online {
@@ -326,7 +326,13 @@ private struct ChatsTabView: View, Equatable {
     /// Every chat once, in its state's section across all projects.
     @ViewBuilder
     private func stateRows(_ listing: Listing) -> some View {
-        ForEach(model.stateGroups) { group in
+        sections(model.stateGroups, listing)
+    }
+
+    /// The kit's sections of chats, the folding ones opened by their header.
+    @ViewBuilder
+    private func sections(_ groups: [StateGroup], _ listing: Listing) -> some View {
+        ForEach(groups) { group in
             let open = !group.folds || opened.contains(group.id)
             Section {
                 if open {
@@ -1274,6 +1280,7 @@ struct ChatActions: ViewModifier {
     /// The manager the chat is drawn beneath: Remove from Manager takes it out
     /// of that team alone. Elsewhere it leaves every team.
     var under: String? = nil
+    @State private var moreOpen = false
 
     func body(content: Content) -> some View {
         Group {
@@ -1298,11 +1305,13 @@ struct ChatActions: ViewModifier {
         return content
             // The kit's swipe actions, as the chat's model holds them.
             .swipeActions(edge: .leading) {
-                ChatSwipes(items: menu.swipes[0], stopShown: menu.stop, perform: perform, stop: { stop(topic) })
+                ChatSwipes(items: menu.swipes[0], stopShown: menu.stop, perform: perform, stop: { stop(topic) }, more: { moreOpen = true })
             }
             .swipeActions(edge: .trailing) {
-                ChatSwipes(items: menu.swipes[1], stopShown: menu.stop, perform: perform, stop: { stop(topic) })
+                ChatSwipes(items: menu.swipes[1], stopShown: menu.stop, perform: perform, stop: { stop(topic) }, more: { moreOpen = true })
             }
+            // More on a swipe: what did not fit the row, as the row's own menu.
+            .confirmationDialog(title, isPresented: $moreOpen, titleVisibility: .visible) { items }
             .contextMenu {
                 items
             } preview: {
@@ -1367,9 +1376,14 @@ private struct ChatSwipes: View {
     var stopShown: StopShown?
     var perform: (ChatAction) -> Void
     var stop: () -> Void
+    var more: () -> Void
+
+    /// What a phone's row fits: Delete, Stop and Pin, then More for the rest, so a full swipe still deletes.
+    static let fits = 4
 
     var body: some View {
-        ForEach(items, id: \.action) { item in
+        let shown = items.count > Self.fits ? Array(items.prefix(Self.fits - 1)) : items
+        ForEach(shown, id: \.action) { item in
             switch item.action {
             case .read:
                 Button { perform(.read) } label: { Label(item.title, systemImage: "envelope.open") }.tint(.blue)
@@ -1402,6 +1416,11 @@ private struct ChatSwipes: View {
             default:
                 EmptyView()
             }
+        }
+        if items.count > Self.fits {
+            Button(action: more) { Label("More", systemImage: "ellipsis.circle") }
+                .tint(.gray)
+                .accessibilityIdentifier("swipe-more")
         }
     }
 }

@@ -3892,4 +3892,29 @@ extension AppModelTests {
         let back = await wait { !(model.stateGroups.first { $0.id == "snoozed" }?.topics.contains("t-pantry") ?? false) }
         XCTAssertTrue(back)
     }
+
+    func testByProjectFoldsSnoozedAndSettledOutOfTheirProjectsAndCountsTheRest() async throws {
+        MockSocket.snoozed = ["t-pantry": MockSocket.base + 3_600_000]
+        MockSocket.settledChats = ["t-docs"]
+        defer {
+            MockSocket.snoozed = [:]
+            MockSocket.settledChats = []
+        }
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let away = await wait { model.projectLayout.away.contains { $0.id == "snoozed" } }
+        XCTAssertTrue(away, "\(model.projectLayout.away.map { "\($0.id)=\($0.topics)" })")
+        let layout = model.projectLayout
+        XCTAssertEqual(layout.away.first { $0.id == "snoozed" }?.topics, ["t-pantry"])
+        XCTAssertEqual(layout.away.first { $0.id == "settled" }?.topics, ["t-docs"])
+        XCTAssertTrue(layout.away.allSatisfy(\.folds))
+        let shown = layout.tree.sections.flatMap { $0.topics.map(\.id) }
+        XCTAssertFalse(shown.contains("t-pantry"))
+        XCTAssertFalse(shown.contains("t-docs"))
+        // A project's chat count is what it shows.
+        for section in layout.tree.sections {
+            XCTAssertEqual(model.summaries[section.title]?.chats.count, section.topics.count, section.title)
+        }
+    }
 }

@@ -59,10 +59,10 @@ one box for jumping and doing: empty, it lists what needs you, recent chats, and
 actions; typing searches chats, projects, and messages; `>` lists only actions, which
 include every screen. Ctrl+1 to 9 open the numbered chats. Row keys show while Alt is held.
 
-On the iPhone and iPad, the home screen's and a project's options sit behind one round
-button at the bottom right: New Agent, Chats, plugin pages such as the Overview, Tasks,
-Schedules, and Settings. Closed, it shows how many agents need you. On a phone the web client
-has a tab bar instead: Inbox (with how many need you), Tasks, Voice, and More.
+On the iPhone and iPad a tab bar holds Inbox (with how many agents need you), Tasks, Voice,
+and More: Schedules, History, Settings, and plugin pages such as the Overview. The Inbox header
+has the State and Projects switch, search, and New Agent. Swiping a row left shows Delete, Stop,
+and Pin, and **More** for the rest of the row's menu; a full swipe deletes.
 
 A chat's menu holds, among others:
 

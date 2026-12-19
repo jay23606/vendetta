@@ -40,8 +40,8 @@ final class ChatMenuTests: XCTestCase {
     func testTheKitsSwipesAndBarMenuRead() {
         let idle = engineTopic("t", "Fix", "idle")
         let sides = ChatAction.items(.swipes, for: idle, unread: true, pinned: true)
-        XCTAssertEqual(sides.map { $0.map(\.action) }, [[.read], [.snooze, .settle, .delete, .stop, .unpin, .voiceNote]])
-        XCTAssertEqual(sides[1].map(\.title), ["Snooze…", "Settle", "Delete", "Stop", "Unpin", "Voice Note"])
+        XCTAssertEqual(sides.map { $0.map(\.action) }, [[.read], [.delete, .stop, .unpin, .snooze, .settle, .voiceNote]])
+        XCTAssertEqual(sides[1].map(\.title), ["Delete", "Stop", "Unpin", "Snooze…", "Settle", "Voice Note"])
         let bar = ChatAction.items(.bar, for: nil)
         XCTAssertEqual(bar.map { $0.map(\.action) }, [[.photos, .refresh, .search, .agents]])
     }
