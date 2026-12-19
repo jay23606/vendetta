@@ -1285,6 +1285,7 @@ final class AppModel {
             },
             endpoints: endpoints,
             onEndpoint: { [weak self] worker in await self?.endpointChanged(worker, endpoints) },
+            liveDiffs: { Self.liveDiffsOn },
             onFrame: { [weak self] frame, text in await self?.handle(frame, text: text) },
             onState: { [weak self] state in await self?.linkChanged(state) })
         self.session = session
@@ -2792,6 +2793,16 @@ final class AppModel {
                 self.sendPresence()
             }
         }
+    }
+
+    /// Whether this device shows live diffs (Settings → Chats); the server sends them only then.
+    nonisolated static var liveDiffsOn: Bool {
+        UserDefaults.standard.object(forKey: ChatView.liveDiffsKey) as? Bool ?? true
+    }
+
+    /// Tells the server whether to send live diffs on this connection.
+    func setLiveDiffs(_ on: Bool) {
+        send(["type": "live_diffs", "on": .bool(on)])
     }
 
     func sendPresence() {

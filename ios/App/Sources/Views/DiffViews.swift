@@ -1010,7 +1010,7 @@ private struct LineMarks {
 private let codeFont = Font.system(size: 12, design: .monospaced)
 private let numberFont = Font.system(size: 11, design: .monospaced)
 
-private func lineTint(_ op: HunkLine.Op?) -> Color {
+func lineTint(_ op: HunkLine.Op?) -> Color {
     switch op {
     case .added: return Quiet.live.opacity(0.11)
     case .removed: return Quiet.alarm.opacity(0.10)
@@ -1028,7 +1028,7 @@ private func sign(_ op: HunkLine.Op) -> String {
 }
 
 /// A line's code: its sign and text, wrapped.
-private struct Code: View {
+struct Code: View {
     var line: HunkLine?
 
     var body: some View {

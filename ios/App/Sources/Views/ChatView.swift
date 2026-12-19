@@ -61,6 +61,8 @@ struct ChatView: View {
     @AppStorage(ChatView.thinkingKey) private var thinkingSetting = true
     /// The tool calls agents made, between their responses, on this device.
     @AppStorage(ChatView.toolCallsKey) private var toolCallsSetting = true
+    /// A running turn's code changes as cards, on this device; off, the server sends no diffs.
+    @AppStorage(ChatView.liveDiffsKey) private var liveDiffsSetting = true
     private var foldResponses: Bool { foldSetting }
     private var showThinking: Bool { thinkingSetting }
     private var showToolCalls: Bool { toolCallsSetting }
@@ -75,6 +77,7 @@ struct ChatView: View {
     static let foldKey = "foldResponses"
     static let thinkingKey = "showThinking"
     static let toolCallsKey = "showToolCalls"
+    static let liveDiffsKey = "showLiveDiffs"
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// This chat's part of the state: the chat redraws when it changes, not when any chat does.
@@ -87,7 +90,7 @@ struct ChatView: View {
     /// message, so each match can be scrolled to.
     private func options(rows: Int) -> RowsOptions {
         RowsOptions(
-            rows: rows, showThinking: showThinking, showToolCalls: showToolCalls,
+            rows: rows, showThinking: showThinking, showToolCalls: showToolCalls, showLiveDiffs: liveDiffsSetting,
             foldResponses: foldResponses && finding == nil, running: info?.state == .running)
     }
 
