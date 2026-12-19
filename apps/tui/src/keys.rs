@@ -62,6 +62,9 @@ actions! {
     Chats: "Switch between the agents and the chats, as the apps show them" => ["Ctrl+g"],
     MarkRead: "Mark the selected agent's chat as read" => ["Alt+r"],
     MarkAllRead: "Mark every chat as read" => ["Alt+R"],
+    ByState: "Show the agents by what they need from you (needs you, review, working), or return to the projects" => ["u"],
+    Peek: "Peek at the selected agent's question or approval and answer it in place with 1-9" => ["K"],
+    ApproveTagged: "Allow the tagged agents' open approvals once, after listing them" => ["B"],
     NextWaiting: "The next agent needing you: a question or approval, then unread replies" => ["Alt+Shift+Down"],
     PreviousWaiting: "The previous agent needing you" => ["Alt+Shift+Up"],
     NewAgent: "Launch a new agent in its project's Agents tab" => ["n"],
@@ -445,6 +448,9 @@ impl<'de> Deserialize<'de> for Keys {
             (Action::Trust, "A"),
             (Action::EditProject, "Y"),
             (Action::OtherPlace, "'"),
+            (Action::ByState, "u"),
+            (Action::Peek, "K"),
+            (Action::ApproveTagged, "B"),
         ] {
             if !overrides.bindings.contains_key(&action)
                 && overrides
@@ -641,6 +647,7 @@ impl Keys {
                     FocusMaster,
                     NextWaiting,
                     PreviousWaiting,
+                    Peek,
                 ],
             ),
             ("Create", &[NewAgent, NewSession, Schedule, Tasks, Calendar]),
@@ -648,6 +655,7 @@ impl Keys {
                 "View",
                 &[
                     Overview,
+                    ByState,
                     Chats,
                     MarkRead,
                     MarkAllRead,
@@ -683,6 +691,7 @@ impl Keys {
                     ClearTags,
                     Close,
                     CloseTagged,
+                    ApproveTagged,
                     Stop,
                     Restart,
                     Rename,

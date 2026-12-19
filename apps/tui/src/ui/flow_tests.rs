@@ -474,3 +474,153 @@ fn trusting_a_project_file_sends_the_hash_confirmed_and_a_paused_agent_starts_on
         app.error
     );
 }
+
+/// Three agents: an approval, a question, and one working.
+fn waiting_app(flow: &Flow) -> App {
+    let mut app = history_app();
+    for (i, (state, detail)) in [
+        (State::Approval, "cargo test"),
+        (State::Input, "Per key or per IP?"),
+        (State::Running, "editing"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let agent = &mut app.panes[i].agents[0];
+        agent.state = state;
+        agent.question_pending = state == State::Input;
+        agent.detail = detail.into();
+        agent.title = format!("Agent {i}");
+        agent.updated_ms = 1000 * (i as i64 + 1);
+    }
+    app.rebuild();
+    flow.worker.reply(
+        "list_agents",
+        json!({"agents": (0..3).map(|i| json!({
+            "id": format!("h{i}"), "provider": "codex", "pid": 100 + i,
+        })).collect::<Vec<_>>()}),
+    );
+    flow.worker.reply(
+        "read_agent_question",
+        json!({"id": "h1", "question_pending": true, "images_supported": false,
+            "question": {"id": "q1", "questions": [{"id": "i1",
+                "question": "Per key or per IP?",
+                "options": [{"label": "Per key"}, {"label": "Per IP"}]}]}}),
+    );
+    flow.worker.reply(
+        "read_agent_approval",
+        json!({"id": "h0", "approval": {"id": "a1", "tool": "Bash",
+            "input": {"command": "cargo test"}, "full": {"command": "cargo test --all"}}}),
+    );
+    flow.worker.reply(
+        "answer_agent_question",
+        json!({"id": "h1", "submitted": true}),
+    );
+    flow.worker.reply(
+        "answer_agent_approval",
+        json!({"id": "h0", "answered": true, "allow": true}),
+    );
+    app
+}
+
+#[test]
+fn by_state_lists_what_needs_you_first_and_back_returns_to_the_lists() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    flow.key(&mut app, KeyCode::Char('u'));
+    let screen = rendered(&mut app, 100, 24);
+    let needs = screen.find("NEEDS YOU").expect(&screen);
+    let working = screen.find("WORKING").expect(&screen);
+    assert!(needs < working, "{screen}");
+    // The longest wait leads: the approval, updated first.
+    assert!(
+        screen.find("Agent 0").unwrap() < screen.find("Agent 1").unwrap(),
+        "{screen}"
+    );
+    assert!(screen.contains("Per key or per IP?"), "{screen}");
+    flow.key(&mut app, KeyCode::Char('u'));
+    assert!(app.by_state.is_none());
+}
+
+#[test]
+fn space_peeks_at_a_question_and_a_number_answers_it() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    flow.key(&mut app, KeyCode::Char('u'));
+    // The approval leads; move to the question.
+    flow.key(&mut app, KeyCode::Char('j'));
+    flow.key(&mut app, KeyCode::Char(' '));
+    let screen = rendered(&mut app, 100, 24);
+    assert!(
+        screen.contains("1 Per key") && screen.contains("2 Per IP"),
+        "{screen}"
+    );
+    flow.key(&mut app, KeyCode::Char('2'));
+    assert!(matches!(app.mode, Mode::Normal));
+    assert_eq!(
+        flow.worker.calls_of("answer_agent_question"),
+        vec![json!({"id": "h1", "question_id": "q1", "answers": [
+            {"id": "i1", "selected_options": ["Per IP"]}], "cancel": false})]
+    );
+    assert!(app.notice.contains("Per IP"), "{}", app.notice);
+}
+
+#[test]
+fn k_peeks_at_the_selected_approval_in_the_tree_and_escape_sends_nothing() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    app.select_position(0);
+    let row = app
+        .rows
+        .iter()
+        .position(|row| row.pane == Some(0) && row.kind != Kind::Session)
+        .expect("a row for the approval");
+    app.selected = row;
+    flow.key_with(&mut app, KeyCode::Char('K'), KeyModifiers::SHIFT);
+    let screen = rendered(&mut app, 100, 24);
+    assert!(
+        screen.contains("cargo test --all") && screen.contains("Allow once"),
+        "{screen}"
+    );
+    flow.key(&mut app, KeyCode::Esc);
+    assert!(matches!(app.mode, Mode::Normal));
+    assert!(flow.worker.calls_of("answer_agent_approval").is_empty());
+    // Asking a quiet agent says so and opens nothing.
+    app.selected = app
+        .rows
+        .iter()
+        .position(|row| row.pane == Some(2) && row.kind != Kind::Session)
+        .unwrap();
+    flow.key_with(&mut app, KeyCode::Char('K'), KeyModifiers::SHIFT);
+    assert!(matches!(app.mode, Mode::Normal));
+    assert!(app.notice.contains("asks nothing"), "{}", app.notice);
+}
+
+#[test]
+fn b_lists_the_tagged_approvals_and_enter_allows_each_once() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    // Nothing tagged: nothing to approve.
+    flow.key_with(&mut app, KeyCode::Char('B'), KeyModifiers::SHIFT);
+    assert!(app.error.contains("None of the selected"), "{}", app.error);
+    app.tags = app
+        .rows
+        .iter()
+        .filter(|row| row.kind != Kind::Session && matches!(row.pane, Some(0 | 2)))
+        .map(|row| row.key.clone())
+        .collect();
+    flow.key_with(&mut app, KeyCode::Char('B'), KeyModifiers::SHIFT);
+    let screen = rendered(&mut app, 100, 24);
+    assert!(
+        screen.contains("Allow 1 approvals once") && screen.contains("cargo test --all"),
+        "{screen}"
+    );
+    assert!(flow.worker.calls_of("answer_agent_approval").is_empty());
+    flow.key(&mut app, KeyCode::Enter);
+    assert_eq!(
+        flow.worker.calls_of("answer_agent_approval"),
+        vec![json!({"id": "h0", "approval_id": "a1", "allow": true})]
+    );
+    assert!(app.tags.is_empty());
+    assert!(app.notice.contains("Allowed 1"), "{}", app.notice);
+}

@@ -746,6 +746,10 @@ enum Mode {
     ProjectFile(crate::project_file_ui::Confirm),
     /// What a project's `vendetta.toml` declares and where it stands, by folder.
     FileInfo(String),
+    /// An agent's open question or approval, answered in place.
+    Peek(Box<states::Peek>),
+    /// Confirming that the tagged agents' open approvals are allowed once.
+    Approve(Vec<states::Pending>),
 }
 
 /// A live agent to stop, pinned by PID and process start.
@@ -897,6 +901,8 @@ struct App {
     hub: crate::tasks_ui::Hub,
     hub_refresh: Option<mpsc::SyncSender<()>>,
     tasks_screen: Option<crate::tasks_ui::Screen>,
+    /// The By state view, shown in place of the lists.
+    by_state: Option<states::StateView>,
     overview: Option<crate::pages_ui::Screen>,
     /// The Chats view, kept once opened so its link stays up.
     pub(crate) chats: Option<crate::chat::ChatView>,
@@ -1349,6 +1355,7 @@ impl App {
             hub: crate::tasks_ui::Hub::Off,
             hub_refresh: None,
             tasks_screen: None,
+            by_state: None,
             overview: None,
             chats: None,
             chats_shown: false,
@@ -3687,6 +3694,7 @@ mod keys;
 mod order;
 mod rebuild;
 mod screen;
+mod states;
 mod switcher;
 
 pub use event_loop::run;

@@ -47,6 +47,10 @@ fn handle(
         }
         return Ok(Flow::Stay);
     }
+    // The By state view takes only keys, and those a peek or confirm over it does not.
+    if app.by_state.is_some() && !matches!(event, Event::Key(_)) {
+        return Ok(Flow::Stay);
+    }
     if let Event::Mouse(mouse) = event {
         if matches!(app.mode, Mode::Normal) {
             let over_preview = app
@@ -282,6 +286,14 @@ fn handle(
             if matches!(action, Some(Action::Cancel | Action::Help | Action::Quit)) {
                 app.mode = Mode::Normal;
             }
+            return Ok(Flow::Stay);
+        }
+        Mode::Peek(_) => {
+            app.peek_key(key, terminals.socket());
+            return Ok(Flow::Stay);
+        }
+        Mode::Approve(_) => {
+            app.approve_key(key, terminals.socket());
             return Ok(Flow::Stay);
         }
         Mode::Jump { input, hints } => {
@@ -523,6 +535,9 @@ fn handle(
             return Ok(Flow::Stay);
         }
         Mode::Normal => {}
+    }
+    if app.by_state.is_some() {
+        return Ok(app.states_key(key, terminals).unwrap_or(Flow::Stay));
     }
     if app.focus == Focus::History
         && matches!(
@@ -767,6 +782,9 @@ fn handle(
         }
         Some(Action::MarkRead) => app.mark_selected_read(),
         Some(Action::MarkAllRead) => app.mark_all_read(),
+        Some(Action::ByState) => app.open_states(),
+        Some(Action::Peek) => app.peek_selected(terminals.socket()),
+        Some(Action::ApproveTagged) => app.approve_mode(terminals.socket()),
         Some(Action::NextWaiting) => app.step_waiting(true),
         Some(Action::PreviousWaiting) => app.step_waiting(false),
         Some(Action::Overview) => {

@@ -572,6 +572,10 @@ impl App {
             screen.draw(frame, &self.context());
             return;
         }
+        if self.by_state.is_some() && self.overview.is_none() && !self.chats_shown {
+            self.draw_states(frame);
+            return;
+        }
         // Beneath the schedules and tasks it opens, which return to it.
         // Selected from the frame after its first, which says what it drew.
         if let Some(screen) = self.overview.as_mut() {
@@ -915,6 +919,7 @@ impl App {
                 (Action::Tasks, "tasks"),
                 (Action::Calendar, "calendar"),
                 (Action::Overview, "overview"),
+                (Action::ByState, "by state"),
                 (Action::Chats, "chats"),
                 (Action::FocusHistory, self.focus_hint()),
                 (Action::Down, "move"),
@@ -1066,6 +1071,8 @@ impl App {
             Mode::Name { .. } | Mode::Kill { .. } | Mode::Stop(_) | Mode::Restart { .. } => {
                 self.draw_mode_overlay(frame)
             }
+            Mode::Peek(_) => self.draw_peek(frame),
+            Mode::Approve(_) => self.draw_approve(frame),
             Mode::Switcher(switcher) => {
                 let switcher = switcher.clone();
                 self.draw_switcher(frame, &switcher);
@@ -2115,7 +2122,7 @@ impl App {
 
     /// The confirmations and name prompt that show over both the tree and
     /// the overview: closing, stopping, and naming.
-    fn draw_mode_overlay(&mut self, frame: &mut Frame) {
+    pub(super) fn draw_mode_overlay(&mut self, frame: &mut Frame) {
         match &self.mode {
             Mode::Kill { deletion, .. } => {
                 let deletion = deletion.clone();
@@ -2130,6 +2137,8 @@ impl App {
                 self.draw_restart(frame, &target, force);
             }
             Mode::Name { .. } => self.draw_name(frame),
+            Mode::Peek(_) => self.draw_peek(frame),
+            Mode::Approve(_) => self.draw_approve(frame),
             _ => {}
         }
     }
