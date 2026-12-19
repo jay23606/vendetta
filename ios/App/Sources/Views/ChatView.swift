@@ -94,7 +94,7 @@ struct ChatView: View {
     private func options(rows: Int) -> RowsOptions {
         RowsOptions(
             rows: rows, showThinking: showThinking, showToolCalls: showToolCalls, showLiveDiffs: showLiveDiffs,
-            running: info?.state == .running, mode: ViewMode(name: modeSetting))
+            running: info?.state == .running, mode: mode.kit)
     }
 
     private var chatMedia: [MediaItem] { feed.media }

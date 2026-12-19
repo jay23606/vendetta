@@ -35,6 +35,8 @@ struct ChangesScreen: View {
     /// The chat's changes when it has several, to pick from before one opens.
     @State private var choices: [ChangeChoice] = []
     @State private var chosen = false
+    /// The change being opened from the list, cancelled by Back and by leaving.
+    @State private var opening: Task<Void, Never>?
 
     private static let plugin = "diff"
 
@@ -44,7 +46,7 @@ struct ChangesScreen: View {
                 if choices.count > 1, !chosen {
                     ChangeChoices(choices: choices) { choice in
                         chosen = true
-                        Task { await open(choice.page) }
+                        opening = Task { await open(choice.page) }
                     }
                 } else if let page = pages[source] ?? pages[.branch] {
                     if pages.count > 1 {
@@ -97,6 +99,8 @@ struct ChangesScreen: View {
         }
         .task { await resolve() }
         .onDisappear {
+            opening?.cancel()
+            opening = nil
             for page in held { model.closeUiPage(Self.plugin, page) }
             held = []
         }
@@ -140,39 +144,54 @@ struct ChangesScreen: View {
     /// Back from a change to the list of changes, else out of the screen.
     private func back() {
         if choices.count > 1, chosen {
+            opening?.cancel()
+            opening = nil
             for page in held { model.closeUiPage(Self.plugin, page) }
             held = []
             pages = [:]
             title = ""
+            source = .branch
+            problem = nil
             chosen = false
         } else {
             dismiss()
         }
     }
 
-    /// A change's own page and the one view of it that holds uncommitted work.
+    /// A change's own page, shown as soon as it is read, and the views of it that hold uncommitted
+    /// work and this turn, read beside each other and added as they arrive.
     private func open(_ change: String) async {
-        if let page = await read(change) {
-            held.append(change)
-            title = page.title
-            let work = page.nodes.values.lazy
+        guard let page = await read(change) else {
+            if !Task.isCancelled { problem = "This change could not be read." }
+            return
+        }
+        if Task.isCancelled {
+            model.closeUiPage(Self.plugin, change)
+            return
+        }
+        held.append(change)
+        title = page.title
+        pages[.branch] = change
+        func view(_ prefix: String) -> String? {
+            page.nodes.values.lazy
                 .flatMap { ($0["options"].array ?? []).compactMap { $0["on"]["page"].string } }
-                .first { $0.hasPrefix("work-") }
-            if let work {
-                pages[.uncommitted] = work
-                if await read(work) != nil { held.append(work) }
+                .first { $0.hasPrefix(prefix) }
+        }
+        let others: [(ChangesSource, String)] = [(.uncommitted, view("work-")), (.turn, view("turn-"))].compactMap { source, id in
+            id.map { (source, $0) }
+        }
+        await withTaskGroup(of: (ChangesSource, String, Bool).self) { group in
+            for (source, id) in others {
+                group.addTask { (source, id, await self.read(id) != nil) }
             }
-            // The plugin's fourth view, where it offers one.
-            let turn = page.nodes.values.lazy
-                .flatMap { ($0["options"].array ?? []).compactMap { $0["on"]["page"].string } }
-                .first { $0.hasPrefix("turn-") }
-            if let turn {
-                pages[.turn] = turn
-                if await read(turn) != nil { held.append(turn) }
+            for await (source, id, loaded) in group where loaded {
+                if Task.isCancelled {
+                    model.closeUiPage(Self.plugin, id)
+                } else {
+                    held.append(id)
+                    pages[source] = id
+                }
             }
-            pages[.branch] = change
-        } else {
-            problem = "This change could not be read."
         }
     }
 

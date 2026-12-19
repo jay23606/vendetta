@@ -120,8 +120,8 @@ extension AppModelTests {
         XCTAssertTrue(ChatViewMode.all.resolves(false, reply: false, all: true))
         XCTAssertTrue(ChatViewMode.normal.resolves(true, reply: false, all: true))
         XCTAssertFalse(ChatViewMode.normal.resolves(false, reply: false, all: true))
-        XCTAssertEqual(ViewMode(name: "reply"), .reply)
-        XCTAssertEqual(ViewMode(name: "nonsense"), .normal)
+        XCTAssertEqual(ChatViewMode.reply.kit, .reply)
+        XCTAssertEqual(ChatViewMode(rawValue: "nonsense") ?? .normal, .normal)
     }
 
     func testNormalFoldsToolCallsIntoARunAndReplyDropsThem() async {

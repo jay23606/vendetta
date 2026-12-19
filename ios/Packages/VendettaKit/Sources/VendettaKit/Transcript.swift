@@ -91,14 +91,3 @@ extension ChatState {
         return (try? JSONDecoder().decode(Queued.self, from: Data(json.utf8))) ?? Queued(cards: [], paused: false)
     }
 }
-
-extension ViewMode {
-    /// The stored name's mode; anything else is Normal.
-    public init(name: String) {
-        switch viewModeName(name: name) {
-        case "reply": self = .reply
-        case "all": self = .all
-        default: self = .normal
-        }
-    }
-}

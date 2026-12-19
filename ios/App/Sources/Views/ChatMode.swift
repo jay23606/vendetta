@@ -1,4 +1,5 @@
 import SwiftUI
+import VendettaKit
 
 /// How much of a chat shows, on this device: only what the owner and the
 /// agent said to each other, the chat as settings leave it, or every call and
@@ -7,6 +8,15 @@ enum ChatViewMode: String, CaseIterable, Identifiable {
     case reply, normal, all
 
     static let key = "chatViewMode"
+
+    /// The kit's mode of the same name, by a plain switch: nothing crosses the FFI while a view draws.
+    var kit: ViewMode {
+        switch self {
+        case .reply: .reply
+        case .normal: .normal
+        case .all: .all
+        }
+    }
     var id: String { rawValue }
 
     var label: String {

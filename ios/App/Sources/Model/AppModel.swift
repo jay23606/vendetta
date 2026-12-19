@@ -1243,7 +1243,7 @@ final class AppModel {
     /// differs, so only the views showing it redraw.
     /// Whether a chat's agent runs on a harness that takes Send now.
     private func deliversNow(_ topic: String) -> Bool {
-        providerByTopic[topic].map { harnesses.has($0, "delivers_now") } ?? false
+        (chat.topics[topic]?.provider ?? providerByTopic[topic]).map { harnesses.has($0, "delivers_now") } ?? false
     }
 
     /// Every chat's cards, as the harnesses or the agents' providers become known.
