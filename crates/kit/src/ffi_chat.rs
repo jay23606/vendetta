@@ -1151,6 +1151,19 @@ impl ChatEngine {
         self.with(|chat| chat.row_preview(topic.as_deref(), state))
     }
 
+    /// The cards above a chat's composer for messages sent while its agent works,
+    /// as JSON (`queued::Queued`).
+    pub fn queued(&self, topic: String, running: bool, delivers_now: bool) -> String {
+        self.with(|chat| {
+            serde_json::to_string(&chat.queued(&topic, running, delivers_now)).unwrap_or_default()
+        })
+    }
+
+    /// A chat's pinned plan as one bar, as JSON (`plan_bar::PlanBar`); none without a plan.
+    pub fn plan_bar(&self, topic: String) -> Option<String> {
+        self.with(|chat| serde_json::to_string(&chat.plan_bar(&topic)?).ok())
+    }
+
     /// The prose a message the chat shows reads aloud, by its ID or a
     /// running turn's response's `id~index`.
     pub fn spoken_text(&self, topic: Option<String>, id: String, tool_calls: bool) -> String {
@@ -1207,6 +1220,8 @@ pub struct KitQuestionThread {
     /// `answered`, `cancelled`, or `resolved`.
     pub ending: String,
     pub receipt: Option<Vec<u8>>,
+    /// The receipt's one line (`question::receipt`).
+    pub receipt_line: Option<crate::question::Receipt>,
     /// Each question as last shown, by its menu's place in `menus`, with the
     /// owner's typed replies to it (`asked`).
     pub asked: Vec<KitAsked>,
@@ -1268,6 +1283,11 @@ fn kit_rows(list: &[Message], day_starts: &[i64], drawn: rows::ChatRows) -> KitC
                 replies: pack(t.replies()),
                 ending: name(&t.ending),
                 receipt: t.receipt.as_ref().map(|m| pack([m])),
+                receipt_line: t
+                    .receipt
+                    .as_ref()
+                    .and_then(|m| m.answered.as_ref())
+                    .map(crate::question::receipt),
                 asked: {
                     let menus: Vec<_> = t.menus().collect();
                     t.asked()

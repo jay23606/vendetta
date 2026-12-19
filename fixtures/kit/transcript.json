@@ -646,5 +646,506 @@
         }
       ]
     }
+  ],
+  "questions": [
+    {
+      "name": "numbered, picking answers at once",
+      "question": {
+        "review": false,
+        "prompt": "Per key or per IP?",
+        "multi": false,
+        "freeform": false,
+        "options": [
+          {
+            "number": 1,
+            "label": "Per key",
+            "recommended": true,
+            "selected": false,
+            "data": "q:1:0"
+          },
+          {
+            "number": 2,
+            "label": "Per IP",
+            "detail": "Shared NATs share a limit",
+            "recommended": false,
+            "selected": false,
+            "data": "q:1:1"
+          }
+        ],
+        "actions": [],
+        "extras": [],
+        "submits_on_pick": true,
+        "resolved": false
+      },
+      "options": [
+        {
+          "number": 1,
+          "key": "1",
+          "label": "Per key",
+          "recommended": true,
+          "selected": false,
+          "data": "q:1:0"
+        },
+        {
+          "number": 2,
+          "key": "2",
+          "label": "Per IP",
+          "detail": "Shared NATs share a limit",
+          "recommended": false,
+          "selected": false,
+          "data": "q:1:1"
+        }
+      ],
+      "digits": {
+        "1": {
+          "data": "q:1:0",
+          "submits": true
+        },
+        "2": {
+          "data": "q:1:1",
+          "submits": true
+        },
+        "3": null,
+        "0": null
+      }
+    },
+    {
+      "name": "a pick that needs Done",
+      "question": {
+        "review": false,
+        "prompt": "Per key or per IP?",
+        "multi": false,
+        "freeform": false,
+        "options": [
+          {
+            "number": 1,
+            "label": "Per key",
+            "recommended": true,
+            "selected": false,
+            "data": "q:1:0"
+          },
+          {
+            "number": 2,
+            "label": "Per IP",
+            "detail": "Shared NATs share a limit",
+            "recommended": false,
+            "selected": false,
+            "data": "q:1:1"
+          }
+        ],
+        "actions": [],
+        "extras": [],
+        "submits_on_pick": false,
+        "resolved": false
+      },
+      "digits": {
+        "1": {
+          "data": "q:1:0",
+          "submits": false
+        }
+      }
+    },
+    {
+      "name": "a resolved card has none",
+      "question": {
+        "review": false,
+        "prompt": "Per key or per IP?",
+        "multi": false,
+        "freeform": false,
+        "options": [
+          {
+            "number": 1,
+            "label": "Per key",
+            "recommended": true,
+            "selected": false,
+            "data": "q:1:0"
+          },
+          {
+            "number": 2,
+            "label": "Per IP",
+            "detail": "Shared NATs share a limit",
+            "recommended": false,
+            "selected": false,
+            "data": "q:1:1"
+          }
+        ],
+        "actions": [],
+        "extras": [],
+        "submits_on_pick": true,
+        "resolved": true
+      },
+      "options": [],
+      "digits": {
+        "1": null
+      }
+    }
+  ],
+  "options_note": "options is checked when present",
+  "receipts": [
+    {
+      "answered": {
+        "cancelled": false,
+        "items": [
+          {
+            "header": "Limits",
+            "question": "Per key or per IP?",
+            "choices": [
+              "Per key"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "lead": "You answered",
+        "items": [
+          {
+            "question": "Per key or per IP?",
+            "answer": "Per key"
+          }
+        ],
+        "text": "You answered Per key or per IP? · Per key"
+      }
+    },
+    {
+      "answered": {
+        "cancelled": false,
+        "items": [
+          {
+            "question": "Name?",
+            "choices": [],
+            "custom": "Zed"
+          },
+          {
+            "question": "Size?\nS, M or L",
+            "choices": [
+              "M"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "lead": "You answered",
+        "items": [
+          {
+            "question": "Name?",
+            "answer": "Zed"
+          },
+          {
+            "question": "Size?",
+            "answer": "M"
+          }
+        ],
+        "text": "You answered Name? · Zed; Size? · M"
+      }
+    },
+    {
+      "answered": {
+        "cancelled": true,
+        "items": [
+          {
+            "question": "Per key or per IP?",
+            "choices": [
+              "Per key"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "lead": "You cancelled",
+        "items": [
+          {
+            "question": "Per key or per IP?",
+            "answer": null
+          }
+        ],
+        "text": "You cancelled Per key or per IP?"
+      }
+    }
+  ],
+  "plans": [
+    {
+      "name": "a step in hand",
+      "progress": {
+        "id": "p",
+        "rev": 1,
+        "phases": [],
+        "summary": {
+          "done": 3,
+          "total": 5,
+          "active": 1,
+          "pending": 1,
+          "blocked": 0,
+          "abandoned": 0,
+          "now": {
+            "id": "a",
+            "text": "Wire the limiter into AuthLayer",
+            "status": "active"
+          },
+          "next": {
+            "id": "b",
+            "text": "Tests",
+            "status": "pending"
+          }
+        }
+      },
+      "expected": {
+        "done": 3,
+        "total": 5,
+        "step": "Wire the limiter into AuthLayer",
+        "fraction": 0.6,
+        "finished": false,
+        "blocked": false
+      }
+    },
+    {
+      "name": "nothing active shows the next step",
+      "progress": {
+        "id": "p",
+        "rev": 1,
+        "phases": [],
+        "summary": {
+          "done": 1,
+          "total": 3,
+          "active": 0,
+          "pending": 2,
+          "blocked": 0,
+          "abandoned": 0,
+          "next": {
+            "id": "b",
+            "text": "Tests",
+            "status": "pending"
+          }
+        }
+      },
+      "expected": {
+        "done": 1,
+        "total": 3,
+        "step": "Tests",
+        "fraction": 0.3333333333333333,
+        "finished": false,
+        "blocked": false
+      }
+    },
+    {
+      "name": "done",
+      "progress": {
+        "id": "p",
+        "rev": 1,
+        "phases": [],
+        "summary": {
+          "done": 2,
+          "total": 2,
+          "active": 0,
+          "pending": 0,
+          "blocked": 0,
+          "abandoned": 0
+        }
+      },
+      "expected": {
+        "done": 2,
+        "total": 2,
+        "step": null,
+        "fraction": 1.0,
+        "finished": true,
+        "blocked": false
+      }
+    },
+    {
+      "name": "no steps",
+      "progress": {
+        "id": "p",
+        "rev": 1,
+        "phases": [],
+        "summary": {
+          "done": 0,
+          "total": 0,
+          "active": 0,
+          "pending": 0,
+          "blocked": 0,
+          "abandoned": 0
+        }
+      },
+      "expected": null
+    }
+  ],
+  "queued": [
+    {
+      "name": "a running agent whose harness delivers now",
+      "running": true,
+      "deliversNow": true,
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1,
+          "kind": "text",
+          "format": "plain",
+          "text": "first",
+          "receipt": "waiting",
+          "cancellable": true,
+          "rev": 1
+        },
+        {
+          "id": "2",
+          "from": "owner",
+          "ts": 2,
+          "kind": "text",
+          "format": "plain",
+          "text": "second",
+          "receipt": "read",
+          "cancellable": false,
+          "rev": 1
+        },
+        {
+          "id": "3",
+          "from": "owner",
+          "ts": 3,
+          "kind": "text",
+          "format": "plain",
+          "text": "third",
+          "receipt": "waiting",
+          "cancellable": false,
+          "rev": 1
+        }
+      ],
+      "queue": {
+        "topic": "t",
+        "items": [
+          {
+            "id": "q1",
+            "text": "sending"
+          },
+          {
+            "id": "q2",
+            "text": "later"
+          }
+        ],
+        "sending": "q1",
+        "paused": false
+      },
+      "expected": {
+        "cards": [
+          {
+            "id": "1",
+            "text": "first",
+            "waits": "harness",
+            "sending": false,
+            "actions": [
+              "send_now",
+              "remove"
+            ]
+          },
+          {
+            "id": "3",
+            "text": "third",
+            "waits": "harness",
+            "sending": false,
+            "actions": [
+              "send_now"
+            ]
+          },
+          {
+            "id": "q1",
+            "text": "sending",
+            "waits": "queue",
+            "sending": true,
+            "actions": []
+          },
+          {
+            "id": "q2",
+            "text": "later",
+            "waits": "queue",
+            "sending": false,
+            "actions": [
+              "edit",
+              "remove"
+            ]
+          }
+        ],
+        "paused": false
+      }
+    },
+    {
+      "name": "a harness that takes it at its next step, a paused queue",
+      "running": true,
+      "deliversNow": false,
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1,
+          "kind": "text",
+          "format": "plain",
+          "text": "first",
+          "receipt": "waiting",
+          "cancellable": true,
+          "rev": 1
+        }
+      ],
+      "queue": {
+        "topic": "t",
+        "items": [
+          {
+            "id": "q1",
+            "text": "stopped"
+          }
+        ],
+        "paused": true
+      },
+      "expected": {
+        "cards": [
+          {
+            "id": "1",
+            "text": "first",
+            "waits": "harness",
+            "sending": false,
+            "actions": [
+              "remove"
+            ]
+          },
+          {
+            "id": "q1",
+            "text": "stopped",
+            "waits": "queue",
+            "sending": false,
+            "actions": [
+              "edit",
+              "remove"
+            ]
+          }
+        ],
+        "paused": true
+      }
+    },
+    {
+      "name": "an idle agent",
+      "running": false,
+      "deliversNow": true,
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1,
+          "kind": "text",
+          "format": "plain",
+          "text": "first",
+          "receipt": "waiting",
+          "cancellable": false,
+          "rev": 1
+        }
+      ],
+      "expected": {
+        "cards": [
+          {
+            "id": "1",
+            "text": "first",
+            "waits": "harness",
+            "sending": false,
+            "actions": []
+          }
+        ],
+        "paused": false
+      }
+    }
   ]
 }

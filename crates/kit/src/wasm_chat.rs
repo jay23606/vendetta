@@ -481,6 +481,9 @@ struct WebThread<'a> {
     /// Each question as last shown, with the ids of the owner's replies to it (`asked`).
     asked: Vec<WebAsked<'a>>,
     titles: Vec<String>,
+    /// The answer's one line (`question::receipt`), when the thread has its receipt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receipt_line: Option<crate::question::Receipt>,
 }
 
 #[derive(Serialize)]
@@ -504,6 +507,11 @@ fn threads(list: &[rows::QuestionThread]) -> Vec<WebThread<'_>> {
                 })
                 .collect(),
             titles: t.titles(),
+            receipt_line: t
+                .receipt
+                .as_ref()
+                .and_then(|m| m.answered.as_ref())
+                .map(crate::question::receipt),
         })
         .collect()
 }
@@ -673,6 +681,18 @@ impl WebChatEngine {
     pub fn row_preview(&self, topic: Option<String>, state: &str) -> Option<String> {
         let state = crate::models::AgentState::parse(state);
         self.chat.row_preview(topic.as_deref(), state)
+    }
+
+    /// The cards above a chat's composer for messages sent while its agent works,
+    /// as JSON (`queued::Queued`).
+    pub fn queued(&self, topic: &str, running: bool, delivers_now: bool) -> String {
+        serde_json::to_string(&self.chat.queued(topic, running, delivers_now)).unwrap_or_default()
+    }
+
+    /// A chat's pinned plan as one bar, as JSON (`plan_bar::PlanBar`); none without a plan.
+    #[wasm_bindgen(js_name = planBar)]
+    pub fn plan_bar(&self, topic: &str) -> Option<String> {
+        serde_json::to_string(&self.chat.plan_bar(topic)?).ok()
     }
 
     /// A shown message's one-line preview, as a quote or a notification shows it.

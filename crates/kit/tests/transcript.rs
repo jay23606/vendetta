@@ -69,3 +69,76 @@ fn modes_show_and_fold_as_listed() {
         .unwrap();
     }
 }
+
+#[test]
+fn question_options_number_and_digits_answer() {
+    use vendetta_kit::question;
+    for case in common::kit("transcript")["questions"].as_array().unwrap() {
+        let card = serde_json::from_value(case["question"].clone()).unwrap();
+        if let Some(expected) = case.get("options") {
+            assert_eq!(
+                &json!(question::options(&card)),
+                expected,
+                "{}",
+                case["name"]
+            );
+        }
+        for (digit, expected) in case["digits"].as_object().unwrap() {
+            let got = question::answer_for_digit(&card, digit.parse().unwrap());
+            assert_eq!(&json!(got), expected, "{} digit {digit}", case["name"]);
+        }
+    }
+}
+
+#[test]
+fn an_answer_reads_as_one_line() {
+    for case in common::kit("transcript")["receipts"].as_array().unwrap() {
+        let answered = serde_json::from_value(case["answered"].clone()).unwrap();
+        assert_eq!(
+            json!(vendetta_kit::question::receipt(&answered)),
+            case["expected"]
+        );
+    }
+}
+
+#[test]
+fn a_plan_is_one_bar() {
+    for case in common::kit("transcript")["plans"].as_array().unwrap() {
+        let plan = serde_json::from_value(case["progress"].clone()).unwrap();
+        assert_eq!(
+            json!(vendetta_kit::plan_bar::bar(&plan)),
+            case["expected"],
+            "{}",
+            case["name"]
+        );
+    }
+}
+
+#[test]
+fn waiting_messages_and_the_queue_are_cards() {
+    for case in common::kit("transcript")["queued"].as_array().unwrap() {
+        let mut chat = Chat::new();
+        let queues = case.get("queue").map(|q| json!([q])).unwrap_or(json!([]));
+        let messages: Vec<Value> = case["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| {
+                let mut m = m.clone();
+                m["topic"] = json!("t");
+                m
+            })
+            .collect();
+        chat.apply(&json!({
+            "type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "groups": [], "topics": [], "root_read": "0", "queues": queues,
+            "features": {"personal_hub": false, "narration": false, "narration_rewrite": false, "voice_max_seconds": 900},
+            "messages": messages,
+        }));
+        let queued = chat.queued(
+            "t",
+            case["running"].as_bool().unwrap(),
+            case["deliversNow"].as_bool().unwrap(),
+        );
+        assert_eq!(json!(queued), case["expected"], "{}", case["name"]);
+    }
+}
