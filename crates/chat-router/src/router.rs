@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use std::{
+    cell::Cell,
     collections::{BTreeMap, HashMap, HashSet},
     fs::{self, File, OpenOptions},
     io::{Read, Write},
@@ -1025,12 +1026,13 @@ impl Topic {
 }
 
 impl State {
-    /// The state as it loads: one topic out of step with its key never keeps
-    /// the rest from loading. A delivered final's reference follows its
-    /// topic's key, or is cleared when it names another conversation; records
-    /// naming no topic of theirs go; and if the state still fails, the one
-    /// topic whose removal lets the rest load goes. Each is logged. A deleted
-    /// topic forgets its delivery ([`Topic::forget_delivery`]).
+    /// The state as it loads: topics out of step never keep the rest from
+    /// loading. A delivered final's reference follows its topic's key, or is
+    /// cleared when it names another conversation; a retired twin sharing a
+    /// live topic's key goes; records naming no topic of theirs go; each topic
+    /// the checks fail on goes, with its history cursor; and if the state
+    /// still fails, the one topic whose removal lets the rest load goes. Each
+    /// is logged. A deleted topic forgets its delivery ([`Topic::forget_delivery`]).
     pub(crate) fn repaired(mut self, transport: &dyn Transport) -> Result<Self> {
         let platform = self.platform.clone();
         for topic in &mut self.topics {
@@ -1066,8 +1068,26 @@ impl State {
             );
         }
         self.drop_orphan_idle_records();
-        let Err(error) = self.validate(transport) else {
-            return Ok(self);
+        // Each topic the checks fail on goes, with what names its chat, until
+        // the checks pass or fail on no topic.
+        let error = loop {
+            let failing = Cell::new(None);
+            let Err(error) = self.validate_at(transport, &failing) else {
+                return Ok(self);
+            };
+            let Some(index) = failing.get() else {
+                break error;
+            };
+            let topic = self.topics.remove(index);
+            if let Some(destination) = &topic.destination {
+                self.history
+                    .retain(|cursor| cursor.destination != *destination);
+            }
+            self.drop_orphan_idle_records();
+            let hash = vendetta_protocol::reference::conversation_hash(&topic.conversation_key);
+            eprintln!(
+                "{platform} messaging: dropped conversation {hash}'s topic, which kept the state from loading: {error:#}"
+            );
         };
         // The rest of the state as it would load without one topic: the first
         // whose removal lets it load goes.
@@ -1128,13 +1148,19 @@ impl State {
     }
 
     pub(crate) fn validate(&self, transport: &dyn Transport) -> Result<()> {
-        self.validate_scope(
+        self.validate_at(transport, &Cell::new(None))
+    }
+
+    /// As [`State::validate`]; when a topic fails it, `failing` names it.
+    fn validate_at(&self, transport: &dyn Transport, failing: &Cell<Option<usize>>) -> Result<()> {
+        self.validate_scope_at(
             transport.platform(),
             transport.account(),
             transport.owner(),
             transport.capabilities().groups_projects,
             transport.capabilities().opens_chats,
             transport.status_root().as_ref(),
+            failing,
         )
     }
 
@@ -1146,6 +1172,29 @@ impl State {
         groups_projects: bool,
         opens_chats: bool,
         status_root: Option<&Destination>,
+    ) -> Result<()> {
+        self.validate_scope_at(
+            platform,
+            account,
+            owner,
+            groups_projects,
+            opens_chats,
+            status_root,
+            &Cell::new(None),
+        )
+    }
+
+    /// The state's checks; `failing` is the topic being checked when one fails.
+    #[allow(clippy::too_many_arguments)]
+    fn validate_scope_at(
+        &self,
+        platform: &str,
+        account: &str,
+        owner: &str,
+        groups_projects: bool,
+        opens_chats: bool,
+        status_root: Option<&Destination>,
+        failing: &Cell<Option<usize>>,
     ) -> Result<()> {
         self.validate_sessions()?;
         Router::validate_albums(self)?;
@@ -1191,7 +1240,8 @@ impl State {
                 ensure!(&page.destination == root, "Dashboard destination changed");
             }
         }
-        for topic in &self.topics {
+        for (index, topic) in self.topics.iter().enumerate() {
+            failing.set(Some(index));
             if let Some(reference) = &topic.final_reference {
                 reference.validate()?;
                 ensure!(
@@ -1221,6 +1271,7 @@ impl State {
                 "Invalid status identity metadata"
             );
         }
+        failing.set(None);
         let mut projects = HashSet::new();
         let mut groups = HashSet::new();
         for group in &self.projects {
@@ -1272,7 +1323,8 @@ impl State {
                 "Invalid pending messaging notice"
             );
         }
-        for topic in &self.topics {
+        for (index, topic) in self.topics.iter().enumerate() {
+            failing.set(Some(index));
             ensure!(
                 ProviderId::valid(&topic.provider)
                     && bounded(&topic.conversation_key, 8192)
@@ -1442,6 +1494,7 @@ impl State {
                 _ => {}
             }
         }
+        failing.set(None);
         if groups_projects {
             let bound_destination = |destination: &Destination| {
                 destination.thread.is_none()

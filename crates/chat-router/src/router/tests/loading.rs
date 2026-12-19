@@ -63,6 +63,57 @@ fn one_inconsistent_topic_never_keeps_the_rest_from_loading() {
     assert_eq!(reopen(&directory, &harness).state.topics.len(), 2);
 }
 
+/// Several topics no load could take, as the coordinator's app held six
+/// (2026-12-19): each goes, with the history cursor naming its chat, and the
+/// rest loads.
+#[test]
+fn every_inconsistent_topic_goes_and_the_rest_loads() {
+    let (directory, harness, mut router) = fixture("idle");
+    router.tick().unwrap();
+    drop(router);
+    let path = directory.path().join("state.json");
+    let mut state = on_disk(&path);
+    let topic = state["topics"][0].clone();
+    let broken = |key: &str, thread: &str| {
+        let mut copy = topic.clone();
+        copy["conversation_key"] = json!(vendetta_protocol::serialized_key(
+            "conversation",
+            &["omp", key]
+        ));
+        copy["process_key"] = json!(format!("{}-{key}", topic["process_key"].as_str().unwrap()));
+        copy["destination"]["thread"] = json!(thread);
+        copy["final_reference"] = Value::Null;
+        copy["name"] = json!("x".repeat(600));
+        copy
+    };
+    let mut bad_provider = broken("session-d", "thread-d");
+    bad_provider["name"] = json!("fine");
+    bad_provider["provider"] = json!("Not A Provider");
+    let topics = state["topics"].as_array_mut().unwrap();
+    topics.push(broken("session-b", "thread-b"));
+    topics.push(broken("session-c", "thread-c"));
+    topics.push(bad_provider);
+    let cursor = json!({"destination": state["topics"][1]["destination"], "message_id": 7});
+    state["history"].as_array_mut().unwrap().push(cursor);
+    fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
+
+    let router = reopen(&directory, &harness);
+    assert_eq!(router.state.topics.len(), 1);
+    assert_eq!(
+        router.state.topics[0].conversation_key,
+        topic["conversation_key"].as_str().unwrap()
+    );
+    assert!(
+        router
+            .state
+            .history
+            .iter()
+            .all(|cursor| cursor.destination.thread.as_deref() != Some("thread-b"))
+    );
+    drop(router);
+    assert_eq!(reopen(&directory, &harness).state.topics.len(), 1);
+}
+
 #[test]
 fn a_state_no_topic_explains_still_refuses_to_load() {
     let (directory, harness, mut router) = fixture("idle");
