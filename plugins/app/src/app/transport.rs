@@ -556,6 +556,7 @@ impl Transport for App {
         }
         let seq = state.seq;
         state.watch_pins();
+        state.lifecycle_sweep(crate::app_devices::now_ms());
         if state.seq != seq {
             self.hub.changed.notify_all();
         }

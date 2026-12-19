@@ -122,7 +122,7 @@ Events (`type`):
   for Pin or Unpin and for moving a pinned project, never to sort: the `list` is in order.
 - `projects` `{}`: a project record changed (its name, colour, default place, or checkouts):
   read `agents projects` again.
-- `topic` `{topic:{id,title,state,group,master,manager,managers?,read,created_ms,avatar?,tools?,pins?,muted,kept,ephemeral,reload_pending,stale_ms?,stopping_ms?,stale_build?,history?,ended?,deletes_ms?,sandbox?,worker?,checkout?,start?,conversation?,fleet_key?,provider?}}`:
+- `topic` `{topic:{id,title,state,group,master,manager,managers?,read,created_ms,avatar?,tools?,pins?,muted,kept,ephemeral,reload_pending,stale_ms?,stopping_ms?,stale_build?,history?,ended?,deletes_ms?,sandbox?,worker?,checkout?,start?,conversation?,fleet_key?,provider?,snoozed_until_ms?,settled?}}`:
   created, renamed, given a picture, muted, unmuted, kept, or no longer kept. `checkout`
   `{place, path, name, branch?, cwd?}` is the checkout or worktree its agent works in, `name` its folder's, `branch` the branch it has out (a detached one's short commit), `cwd` the agent's own folder with the home folder written `~`:
   apps group a project's chats by it (`place` and `path`), absent in Chats and for another
@@ -490,6 +490,29 @@ connection that sent the request, the `list` event the change caused always come
 the request's reply; when the list did not change, only the reply comes. Every server keeps
 this, a client's test mock included. A client keeps its own move until that reply, then
 shows its newest `list`, so the row never jumps back.
+
+### Chat lifecycle
+
+The owner snoozes and settles chats; the server keeps both for the owner, so every device
+shows the same. Only times and reasons are saved, never content. Neither stops or deletes an
+agent, and the Master takes neither.
+
+- **Snooze** hides a chat until a time. `agents` `snooze {topic, until_ms}` (ahead, within a
+  year; it replaces a settle) and `unsnooze {topic}`; each replies `{}`. The chat's `topic`
+  carries `snoozed_until_ms` while snoozed. It wakes at that time, and early when its agent
+  asks a question or for an approval, reaches its usage limit, or sends a new reply.
+- **Settle** is done with it. `settle {topic}` and `unsettle {topic}` reply `{}`. The `topic`
+  carries `settled {at_ms, why}` while settled, `why` one of `manual`, `pr_merged`,
+  `pr_closed`, `read` (the owner read the final reply of an exited agent with nothing
+  uncommitted), `idle` (`[plugins.app] settle_after`, default `7d`, `off` to never). Any new
+  event (a prompt, a reply, a question, an approval, a new turn) unsettles it. A chat is
+  never both snoozed and settled.
+
+Another worker's chat may be snoozed or settled too: the state is the owner's, here.
+
+The list sections are the kit's (`list_state`): By state puts the Master first, then Needs
+you, Review, Working, Snoozed and Settled; By project is the list above, each project's
+Needs you rows first.
 
 ### Workers
 

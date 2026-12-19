@@ -844,7 +844,12 @@ pub(super) fn handle(
                 }
                 // Mute is the owner's own; whatever else changes another
                 // worker's chat is refused here, before it is recorded.
-                if kind == "agents" && !matches!(action.as_str(), "mute" | "reorder" | "pin") {
+                if kind == "agents"
+                    && !matches!(
+                        action.as_str(),
+                        "mute" | "reorder" | "pin" | "snooze" | "unsnooze" | "settle" | "unsettle"
+                    )
+                {
                     for topic in named_chats(args) {
                         refuse_elsewhere(shared, topic)?;
                     }
@@ -1111,6 +1116,25 @@ fn command_request(
             move |worker| keep(worker, arguments),
         )?;
         return Ok(None);
+    }
+    if kind == "agents" && matches!(action, "snooze" | "unsnooze" | "settle" | "unsettle") {
+        let topic = args["topic"].as_str().context("Missing chat")?;
+        let now = crate::app_devices::now_ms();
+        {
+            let mut state = shared.hub.lock();
+            match action {
+                "snooze" => state.snooze(
+                    topic,
+                    args["until_ms"].as_i64().context("Missing until_ms")?,
+                    now,
+                )?,
+                "unsnooze" => state.unsnooze(topic)?,
+                "settle" => state.settle(topic, wire::SettledWhy::Manual, now)?,
+                _ => state.unsettle(topic)?,
+            }
+        }
+        shared.hub.changed.notify_all();
+        return Ok(Some(agents_answer(request, action, json!({}))));
     }
     if kind == "agents" && action == "avatar" {
         set_avatar(shared, args)?;

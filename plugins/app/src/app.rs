@@ -118,6 +118,12 @@ pub(crate) struct TopicMeta {
     /// conversation that ended before its first message.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub master: bool,
+    /// The owner snoozed it until then (`lifecycle.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_until_ms: Option<i64>,
+    /// The owner settled it, or it settled on its own, and why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled: Option<wire::Settled>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -233,6 +239,13 @@ pub(crate) struct State {
     /// Queues stopped by a refused or failed send, until the owner resumes them.
     paused: std::collections::HashSet<String>,
     idle_since: HashMap<String, Instant>,
+    /// What the lifecycle sweep saw of each chat last; never persisted.
+    life: HashMap<String, lifecycle::Seen>,
+    life_swept: Option<Instant>,
+    /// `[plugins.app] settle_after`; none settles nothing on its own.
+    settle_after_ms: Option<i64>,
+    /// Whether a chat's checkout has nothing uncommitted, where known; never persisted.
+    clean: HashMap<String, bool>,
     /// Each running chat's tool calls in flight; never persisted.
     tools: HashMap<String, Vec<wire::ToolCall>>,
     /// Each chat's working subagents, whatever its state; never persisted.
@@ -509,6 +522,10 @@ impl Hub {
                 flights: HashMap::new(),
                 paused: Default::default(),
                 idle_since: HashMap::new(),
+                life: HashMap::new(),
+                life_swept: None,
+                settle_after_ms: None,
+                clean: HashMap::new(),
                 tools: HashMap::new(),
                 subagents: HashMap::new(),
                 progress: HashMap::new(),
@@ -793,6 +810,7 @@ mod firsts;
 mod live_diffs;
 pub(crate) use live_diffs::without_edits;
 pub(crate) mod ledger;
+pub(crate) mod lifecycle;
 pub(crate) mod list;
 pub(crate) mod live;
 mod media;

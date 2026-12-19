@@ -1,0 +1,268 @@
+//! Snooze and Settle (docs/app-protocol.md, Chat lifecycle): the owner's
+//! own, kept here so every device shows the same. A snoozed chat wakes when
+//! its time comes or early on a question, an approval, an error or a new
+//! reply; a settled one is brought back by any new event. Only times and
+//! reasons are saved, never content.
+use super::*;
+
+/// The longest a chat may be snoozed.
+const MAX_SNOOZE_MS: i64 = 366 * 24 * 60 * 60 * 1000;
+/// How often the sweep looks at every chat.
+const SWEEP_EVERY: Duration = Duration::from_secs(1);
+
+/// What the sweep saw of a chat last, to tell what is new.
+#[derive(Clone, Debug)]
+pub(super) struct Seen {
+    state: TopicState,
+    /// The newest agent reply, owner prompt or question: a new one is an event.
+    event: Option<String>,
+    /// The newest agent reply alone: a new one wakes a snooze.
+    reply: Option<String>,
+    /// Unread messages, counted from the saved list.
+    unread: bool,
+    /// Since when nothing of the above changed.
+    since: Instant,
+}
+
+/// The states that ask for the owner, or report an error.
+fn calls_owner(state: TopicState) -> bool {
+    matches!(
+        state,
+        TopicState::Question | TopicState::Approval | TopicState::Limited
+    )
+}
+
+/// The states a new turn or question moves a chat into.
+fn is_activity(state: TopicState) -> bool {
+    calls_owner(state) || matches!(state, TopicState::Running | TopicState::Starting)
+}
+
+impl State {
+    /// `[plugins.app] settle_after`, in milliseconds; none leaves idle chats alone.
+    pub(crate) fn set_settle_after(&mut self, ms: Option<i64>) {
+        self.settle_after_ms = ms;
+    }
+
+    fn lifecycle_meta(&mut self, topic: &str) -> Result<&mut TopicMeta> {
+        let master = self.has_master && self.masters.contains(topic);
+        ensure!(!master, "The Master stays in view");
+        self.persisted
+            .topics
+            .get_mut(topic)
+            .filter(|meta| !meta.deleted)
+            .context("Unknown or deleted app topic")
+    }
+
+    /// Saves and announces what `change` did to a chat; puts it back when the
+    /// save fails.
+    fn lifecycle_change(&mut self, topic: &str, change: impl FnOnce(&mut TopicMeta)) -> Result<()> {
+        let meta = self.lifecycle_meta(topic)?;
+        let before = (meta.snoozed_until_ms, meta.settled);
+        change(meta);
+        if (meta.snoozed_until_ms, meta.settled) == before {
+            return Ok(());
+        }
+        let shown = meta.clone();
+        if let Err(error) = self.save() {
+            let meta = self.persisted.topics.get_mut(topic).expect("checked");
+            (meta.snoozed_until_ms, meta.settled) = before;
+            return Err(error);
+        }
+        self.emit_topic(&shown);
+        Ok(())
+    }
+
+    /// Snoozes a chat until `until_ms`, which must lie ahead and within a year.
+    /// A settled chat is no longer settled.
+    pub(crate) fn snooze(&mut self, topic: &str, until_ms: i64, now_ms: i64) -> Result<()> {
+        ensure!(until_ms > now_ms, "Pick a time ahead");
+        ensure!(
+            until_ms <= now_ms + MAX_SNOOZE_MS,
+            "A chat is snoozed for a year at most"
+        );
+        self.lifecycle_change(topic, |meta| {
+            meta.snoozed_until_ms = Some(until_ms);
+            meta.settled = None;
+        })?;
+        self.observe_lifecycle(topic);
+        Ok(())
+    }
+
+    pub(crate) fn unsnooze(&mut self, topic: &str) -> Result<()> {
+        self.lifecycle_change(topic, |meta| meta.snoozed_until_ms = None)
+    }
+
+    /// Settles a chat: done with it. It is no longer snoozed.
+    pub(crate) fn settle(&mut self, topic: &str, why: wire::SettledWhy, now_ms: i64) -> Result<()> {
+        self.lifecycle_change(topic, |meta| {
+            meta.settled = Some(wire::Settled { at_ms: now_ms, why });
+            meta.snoozed_until_ms = None;
+        })?;
+        self.observe_lifecycle(topic);
+        Ok(())
+    }
+
+    pub(crate) fn unsettle(&mut self, topic: &str) -> Result<()> {
+        self.lifecycle_change(topic, |meta| meta.settled = None)
+    }
+
+    /// Notes what a chat shows now, so only what comes after counts as new.
+    fn observe_lifecycle(&mut self, topic: &str) {
+        if let Some(seen) = self.seen_now(topic, None) {
+            self.life.insert(topic.to_owned(), seen);
+        }
+    }
+
+    fn seen_now(&self, topic: &str, before: Option<&Seen>) -> Option<Seen> {
+        let meta = self.topic(topic)?;
+        let state = self.topic_state(meta);
+        let (mut event, mut reply) = (None, None);
+        if let Some(messages) = self.messages.get(&Some(topic.to_owned())) {
+            for message in messages.iter().rev() {
+                let is_reply = reads::counts_unread(message);
+                if reply.is_none() && is_reply {
+                    reply = Some(message.id.clone());
+                }
+                if event.is_none() && (is_reply || message.from == Sender::Owner) {
+                    event = Some(message.id.clone());
+                }
+                if reply.is_some() && event.is_some() {
+                    break;
+                }
+            }
+        }
+        let unread = meta.unread.iter().any(|id| *id > meta.read);
+        let same = before.is_some_and(|b| {
+            b.state == state && b.event == event && b.reply == reply && b.unread == unread
+        });
+        Some(Seen {
+            state,
+            event,
+            reply,
+            unread,
+            since: if same {
+                before.map_or_else(Instant::now, |b| b.since)
+            } else {
+                Instant::now()
+            },
+        })
+    }
+
+    /// Wakes and unsettles what the owner's chats did since the last look,
+    /// and settles what finished or sat idle: the clock's and the events'
+    /// rules together. Looks at every chat once a second at most.
+    pub(crate) fn lifecycle_sweep(&mut self, now_ms: i64) {
+        if self.life_swept.is_some_and(|at| at.elapsed() < SWEEP_EVERY) {
+            return;
+        }
+        self.life_swept = Some(Instant::now());
+        let topics: Vec<String> = self
+            .persisted
+            .topics
+            .values()
+            .filter(|meta| !meta.deleted && meta.start.is_none())
+            .map(|meta| meta.id.clone())
+            .collect();
+        self.life.retain(|topic, _| topics.contains(topic));
+        for topic in topics {
+            let Some(meta) = self.topic(&topic) else {
+                continue;
+            };
+            let (snoozed, settled) = (meta.snoozed_until_ms, meta.settled.is_some());
+            let previous = self.life.get(&topic).cloned();
+            let Some(seen) = self.seen_now(&topic, previous.as_ref()) else {
+                continue;
+            };
+            let master = self.has_master && self.masters.contains(&topic);
+            let mut act = None;
+            if let (Some(until), false) = (snoozed, master) {
+                let woken = match &previous {
+                    // Nothing seen yet, as after a restart: only what asks now.
+                    None => calls_owner(seen.state),
+                    Some(before) => {
+                        (calls_owner(seen.state) && before.state != seen.state)
+                            || before.reply != seen.reply
+                    }
+                };
+                if woken || until <= now_ms {
+                    act = Some(Act::Unsnooze);
+                }
+            } else if settled {
+                let back = previous.as_ref().is_some_and(|before| {
+                    (is_activity(seen.state) && before.state != seen.state)
+                        || before.event != seen.event
+                });
+                if back || (previous.is_none() && is_activity(seen.state)) {
+                    act = Some(Act::Unsettle);
+                }
+            } else if !master && let Some(before) = &previous {
+                let idle = seen.state.turn_ended() || seen.state == TopicState::Exited;
+                if idle
+                    && self
+                        .settle_after_ms
+                        .is_some_and(|after| seen.since.elapsed().as_millis() as i64 >= after)
+                {
+                    act = Some(Act::Settle(wire::SettledWhy::Idle));
+                } else if seen.state == TopicState::Exited
+                    && before.unread
+                    && !seen.unread
+                    && self.clean.get(&topic) == Some(&true)
+                {
+                    act = Some(Act::Settle(wire::SettledWhy::Read));
+                }
+            }
+            let outcome = match act {
+                Some(Act::Unsnooze) => self.unsnooze(&topic),
+                Some(Act::Unsettle) => self.unsettle(&topic),
+                Some(Act::Settle(why)) => self.settle(&topic, why, now_ms),
+                None => Ok(()),
+            };
+            if let Err(error) = outcome {
+                eprintln!("app: chat lifecycle not saved: {error:#}");
+            }
+            // A change above noted the chat afresh; otherwise this look is the newest.
+            if act.is_none() {
+                self.life.insert(topic, seen);
+            }
+        }
+    }
+}
+
+enum Act {
+    Unsnooze,
+    Unsettle,
+    Settle(wire::SettledWhy),
+}
+
+/// `[plugins.app] settle_after` as milliseconds: `7d`, `72h`, `90m`, `1d12h`;
+/// `off` leaves idle chats alone.
+pub(crate) fn parse_settle_after(text: &str) -> Result<Option<i64>> {
+    let text = text.trim();
+    if text == "off" {
+        return Ok(None);
+    }
+    let (mut total, mut number) = (0i64, String::new());
+    for ch in text.chars() {
+        if ch.is_ascii_digit() {
+            number.push(ch);
+            continue;
+        }
+        let unit = match ch {
+            'd' => 24 * 60,
+            'h' => 60,
+            'm' => 1,
+            _ => bail!("plugins.app.settle_after: use a form like 7d, 72h, 90m, 1d12h, or off"),
+        };
+        ensure!(
+            !number.is_empty() && number.len() <= 6,
+            "plugins.app.settle_after: use a form like 7d, 72h, 90m, 1d12h, or off"
+        );
+        total += number.parse::<i64>()? * unit * 60_000;
+        number.clear();
+    }
+    ensure!(
+        number.is_empty() && total >= 60 * 60_000,
+        "plugins.app.settle_after must be an hour or more, or off"
+    );
+    Ok(Some(total))
+}

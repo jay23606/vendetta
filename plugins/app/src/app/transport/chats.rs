@@ -140,6 +140,8 @@ impl App {
             picture: None,
             unread: Vec::new(),
             master: false,
+            snoozed_until_ms: None,
+            settled: None,
         };
         state.persisted.topics.insert(id.clone(), topic.clone());
         state.save()?;
