@@ -4,7 +4,7 @@ import SwiftUI
 #if DEBUG
 
 /// `-UITestScenario liveactivity` with `MUX_LIVE_GALLERY` one of `status`,
-/// `many`, `needs`, `needs-busy`, `long`, `quiet`, `coach`, `print`, `ended`, `command`, `command-muted`, and with usage `usage`,
+/// `many`, `needs`, `needs-busy`, `approval`, `private`, `failure`, `long`, `quiet`, `coach`, `print`, `ended`, `command`, `command-muted`, and with usage `usage`,
 /// `usage-low`, `usage-critical`, `usage-critical-needs`, `usage-two`: the Live Activity views as the
 /// lock screen and the Dynamic Island place them, over a busy wallpaper, for
 /// screenshots where WidgetKit cannot run.
@@ -20,16 +20,27 @@ struct LiveActivityGallery: View {
 
     static func ms(_ seconds: Double) -> Int64 { Int64((Date().timeIntervalSince1970 + seconds) * 1000) }
 
-    static func row(_ name: String, _ color: Int?, _ needs: Int, _ working: Int) -> LiveContent.ProjectRow {
-        .init(name: name, color: color, needs: needs, working: working)
+    static func question(_ since: Double = -2640, options: [String] = ["Redis", "In-memory"]) -> LiveContent.Ask {
+        .init(
+            kind: "question", topic: "t-rate", message: "m1", agent: "Add rate limiting", text: "Which limiter backend?",
+            since: ms(since), options: options.enumerated().map { .init(label: $1, data: "q:\($0 + 1)") })
     }
 
-    static func status(_ needs: Int, _ working: Int, _ rows: [LiveContent.ProjectRow], more: Int? = nil,
-                       question: String? = nil, usage: [LiveContent.Usage]? = nil) -> LiveActivityGallery {
-        .init(kind: .status, content: LiveContent(
-            title: rows.first?.name ?? "All quiet", subtitle: question,
-            icon: needs > 0 ? "questionmark.bubble" : "gearshape.2", tone: needs > 0 ? "ask" : "accent",
-            summary: .init(needs: needs, working: working), projects: rows, more: more, usage: usage, topic: "t-running"))
+    static func approval(_ since: Double = -900) -> LiveContent.Ask {
+        .init(
+            kind: "approval", topic: "t-checkout", message: "m2", agent: "Checkout redesign", text: "git push origin checkout",
+            since: ms(since), options: [.init(label: "Allow", data: "a:m2:allow")])
+    }
+
+    /// The status activity as the server sends it: the fleet's counts and the asks waiting.
+    static func status(
+        needs: Int = 0, approvals: Int = 0, working: Int, ready: Int = 0, machines: Int = 1,
+        asks: [LiveContent.Ask] = [], failure: String? = nil, usage: [LiveContent.Usage]? = nil
+    ) -> LiveActivityGallery {
+        let summary = LiveContent.Summary(needs: needs, working: working, approvals: approvals, ready: ready, machines: machines)
+        return .init(kind: .status, content: LiveContent(
+            title: LiveFleet(summary).headline, icon: needs > 0 ? "questionmark.bubble" : "gearshape.2",
+            tone: needs > 0 ? "ask" : "accent", summary: summary, asks: asks, failure: failure, usage: usage, topic: "t-rate"))
     }
 
     /// A provider's usage, its window resetting `hours` from now.
@@ -37,29 +48,32 @@ struct LiveActivityGallery: View {
         .init(name: name, left: left, window: window, resets: ms(hours * 3600))
     }
 
-    static let status = Self.status(0, 4, [row("vendetta", 6, 0, 2), row("dot", 0, 0, 1), row("fit", 2, 0, 1)])
+    static let status = Self.status(working: 4, ready: 2, machines: 2)
 
     static let scenarios: [String: LiveActivityGallery] = [
         "status": status,
-        "many": Self.status(0, 9, [row("vendetta", 6, 0, 3), row("web", 9, 0, 2), row("dot", 0, 0, 1), row("fit", 2, 0, 1)], more: 2),
-        "needs": Self.status(1, 3, [row("vendetta", 6, 1, 2), row("dot", 0, 0, 1)], question: "Run the migration now?"),
-        "needs-busy": Self.status(2, 5, [row("vendetta", 6, 1, 2), row("fit", 2, 1, 0), row("web", 9, 0, 2), row("dot", 0, 0, 1)],
-                                  question: "Run the migration now?"),
-        "long": Self.status(1, 7, [row("infrastructure-provisioning-tools", 4, 1, 3), row("dot", 0, 0, 2), row("vendetta", 6, 0, 2)], more: 1,
-                            question: "Should I also migrate the Discord adapter to the new checkpoint format now?"),
-        "usage": Self.status(0, 4, [row("vendetta", 6, 0, 2), row("dot", 0, 0, 1), row("fit", 2, 0, 1)],
-                             usage: [usage("Claude", 70, "wk", hours: 52), usage("Claude", 62, "5h", hours: 2.3)]),
-        "usage-low": Self.status(0, 4, [row("vendetta", 6, 0, 2), row("dot", 0, 0, 1), row("fit", 2, 0, 1)],
-                                 usage: [usage("Claude", 18, "wk", hours: 52), usage("Claude", 55, "5h", hours: 2.3)]),
-        "usage-critical": Self.status(0, 3, [row("vendetta", 6, 0, 2), row("dot", 0, 0, 1)],
-                                      usage: [usage("Claude", 7, "wk", hours: 30), usage("Claude", 40, "5h", hours: 1.2)]),
-        "usage-critical-needs": Self.status(1, 3, [row("vendetta", 6, 1, 2), row("dot", 0, 0, 1)],
-                                            question: "Run the migration now?", usage: [usage("Claude", 7, "wk", hours: 30), usage("Claude", 40, "5h", hours: 1.2)]),
-        "usage-two": Self.status(1, 7, [row("vendetta", 6, 1, 3), row("web", 9, 0, 2), row("dot", 0, 0, 1), row("fit", 2, 0, 1)],
-                                 more: 1, question: "Run the migration now?",
+        "many": Self.status(working: 27, ready: 4, machines: 3),
+        "needs": Self.status(needs: 1, working: 3, ready: 2, machines: 2, asks: [question()]),
+        "needs-busy": Self.status(needs: 2, approvals: 1, working: 3, ready: 2, machines: 2, asks: [question(), approval()]),
+        "approval": Self.status(needs: 1, approvals: 1, working: 2, ready: 1, asks: [approval()]),
+        "private": Self.status(
+            needs: 2, approvals: 1, working: 3, ready: 2, machines: 2,
+            asks: [{ var ask = question(options: []); ask.text = nil; return ask }(), { var ask = approval(); ask.text = nil; return ask }()]),
+        "failure": Self.status(needs: 1, working: 3, ready: 2, machines: 2, asks: [question()], failure: "Not sent: Vendetta is offline"),
+        "long": Self.status(
+            needs: 1, working: 7, machines: 2,
+            asks: [.init(kind: "question", topic: "t-1", message: "m1", agent: "infrastructure-provisioning-tools",
+                         text: "Should I also migrate the Discord adapter to the new checkpoint format now?",
+                         since: ms(-7300), options: [.init(label: "Yes, migrate", data: "q:1"), .init(label: "Not now", data: "q:2")])]),
+        "usage": Self.status(working: 4, ready: 1, usage: [usage("Claude", 70, "wk", hours: 52), usage("Claude", 62, "5h", hours: 2.3)]),
+        "usage-low": Self.status(working: 4, usage: [usage("Claude", 18, "wk", hours: 52), usage("Claude", 55, "5h", hours: 2.3)]),
+        "usage-critical": Self.status(working: 3, usage: [usage("Claude", 7, "wk", hours: 30), usage("Claude", 40, "5h", hours: 1.2)]),
+        "usage-critical-needs": Self.status(needs: 1, working: 3, asks: [question()],
+                                            usage: [usage("Claude", 7, "wk", hours: 30), usage("Claude", 40, "5h", hours: 1.2)]),
+        "usage-two": Self.status(working: 7, ready: 1, machines: 2,
                                  usage: [usage("Claude", 70, "wk", hours: 52), usage("Codex", 15, "wk", hours: 75)]),
         "quiet": .init(kind: .status, content: LiveContent(title: "All quiet", icon: "checkmark.circle", tone: "ok",
-                                                          summary: .init(needs: 0, working: 0))),
+                                                          summary: .init(needs: 0, working: 0, machines: 1))),
         "coach": .init(
             kind: .agent,
             content: LiveContent(

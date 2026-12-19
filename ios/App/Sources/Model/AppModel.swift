@@ -1,4 +1,5 @@
 import Foundation
+import LiveActivity
 import VendettaKit
 import Network
 import Observation
@@ -1237,6 +1238,10 @@ final class AppModel {
         // Sends the agent accepted while the app was away settle from the saved state.
         if !markSends.isEmpty { settleAcceptedMarks() }
         if !VendettaApp.testing { liveActivities.begin { [weak self] in self?.sendLiveActivities() } }
+        // The lock screen's answers run here, even when iOS started the app only for one.
+        LiveAnswer.handler = { [weak self] topic, message, data in
+            await self?.answerFromLiveActivity(topic: topic, message: message, data: data) ?? "Not sent: Vendetta is not running"
+        }
         guard session == nil, let credentials = keychain.load() else { return }
         connect(url: credentials.server, credentials: .token(credentials.token))
     }
@@ -2609,6 +2614,43 @@ final class AppModel {
         }
     }
 
+    /// An answer pressed on the lock screen or in the island, the press a question card sends.
+    /// Waits for the connection (the app may have just been started for it), then for the
+    /// card to close; the failure's words, or nil once the agent has it. A failure shows on
+    /// the status activity too.
+    func answerFromLiveActivity(topic: String, message id: String, data: String) async -> String? {
+        let failure = await sendLiveAnswer(topic: topic, message: id, data: data)
+        if let failure { liveActivities.showFailure(failure) }
+        return failure
+    }
+
+    private func sendLiveAnswer(topic: String, message id: String, data: String) async -> String? {
+        let card = { [self] in state.messages[ChatState.key(topic)]?.last { $0.id == id } }
+        var waited = 0
+        while !isOnline, waited < 100 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            waited += 1
+        }
+        guard isOnline else { return "Not sent: Vendetta is offline" }
+        // Held already answered, in the terminal or on another device: nothing to send.
+        if let held = card(), held.buttons.isEmpty { return nil }
+        guard !refusedUnreachable(topic) else { return "Not sent: that agent is unreachable" }
+        let before = toast?.text
+        let frame: JSON = .object([
+            "type": "press", "topic": .string(topic), "message": .string(id), "data": .string(data),
+            "request": .string(UUID().uuidString),
+        ])
+        guard await send(frame).value else { return "Not sent: Vendetta is offline" }
+        waited = 0
+        while waited < 50 {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            waited += 1
+            if let held = card(), held.buttons.isEmpty { return nil }
+            if let shown = toast, shown.isError, shown.text != before { return String(shown.text.prefix(60)) }
+        }
+        return "Not answered: no reply from Vendetta"
+    }
+
     // MARK: Collapsed messages
 
     static let collapsedKey = "collapsed"
@@ -3164,10 +3206,7 @@ final class AppModel {
     private func ensureLiveStatus() {
         guard foreground, liveSupported, !VendettaApp.testing else { return }
         liveActivities.ensureStatus(
-            LiveActivities.status(chat.topics.values.map { $0 }) { [self] topic in
-                let name = listing.projectName(topic)
-                return (name.isEmpty ? "No project" : name, projectColor(name, group: topic.group).map { Int($0) })
-            })
+            LiveActivities.status(chat.topics.values.map { $0 }))
     }
 
     func open(topic: String?) {

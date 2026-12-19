@@ -8,9 +8,11 @@ ActivityKit and APNs documentation.
 
 ## Two kinds of activity
 
-- **Status**: one per paired iPhone, built by messaging. Counts (needs you · working ·
-  ready), the agent that most needs the owner, and its question or approval. Tapping
-  opens that chat (`vendetta://topic/ID`, the existing deep link).
+- **Status**: one per paired iPhone, built by messaging: the fleet view. A ring with one
+  segment per agent in its state colour (approval, question, working, ready), "N need you",
+  "3 working · 2 ready · across 2 machines", then the longest-waiting question with up to
+  two answers plus Open, and the longest-waiting approval with Allow. Tapping opens that
+  chat (`vendetta://topic/ID`, the existing deep link).
 - **Agent**: published by an agent (`vendetta live`) or a plugin, from a small typed
   schema. The coach's "Squats · set 3 of 5", a rest countdown, progress. Tapping opens
   the agent's chat.
@@ -37,9 +39,9 @@ Content {
   counters? [{label ≤ 12, value ≤ 8}]          // at most 3
   icon?                       // an SF Symbol name; unknown draws a square
   tone?                       // ask | alarm | ok | accent | muted
-  summary?  {needs, working}                   // the status activity only
-  projects? [{name ≤ 32, color? 0–11, needs, working}]   // its busy projects, at most 4
-  more?                       // how many more busy projects
+  summary?  {needs, working, approvals?, ready?, machines?}   // the status activity only: the fleet's ring
+  asks?     [{kind: question|approval, topic, message, agent ≤ 32, text? ≤ 80, since?, options ≤ 2 [{label ≤ 20, data ≤ 64}]}]   // the status activity's longest-waiting question and approval
+  failure?                    // ≤ 60; the phone's own update when an answer did not go through; the next push clears it
   usage?    [{name ≤ 12, left 0–100, window ≤ 8, resets?}]  // the status activity only, at most 2
   topic?                      // the chat a tap opens; messaging sets it
   source?                     // ≤ 40; the agent's title, or the plugin's or process's name; messaging sets it, never on the status activity
@@ -115,14 +117,11 @@ New `plugins/app/src/live_activity.rs`; `apns.rs` grows a second push type.
   after agents change (at most every 2 s, at least each minute) and splits it with
   `vendetta_protocol::overview::lanes`, the rule the dashboard plugin draws its lanes
   with (each conversation once, in its first lane; a team-working manager, listed in
-  `running`, counts as working: its whole tree is not done yet). Beside the count, a row per project
-  with agents needing the owner or working (owner, 2026-11-15: "how many per project"):
-  its colour (the app's 12, `project_colors`, reread each minute or when a project has
-  none; the widget's `LivePalette` copies the app's palette), name, and counts; needing
-  the owner first, then the busiest. The question or approval waiting longest follows
-  the rows when they leave room. A tap opens that chat, else the most recently active
-  working agent's.
-- Under the rows, each provider's usage left (owner, 2026-11-15), Claude then Codex: the
+  `running`, counts as working: its whole tree is not done yet). The ring's counts are the lanes' (approvals among the needing agents,
+  the ready lane, and the distinct machines the agents run on); beside them the longest-waiting
+  question and the longest-waiting approval, each with its chat, message, and up to two
+  answers. A tap opens the chat that waits longest, else the most recently active working agent's.
+- Under the asks (shown when none waits), each provider's usage left (owner, 2026-11-15), Claude then Codex: the
   router reads `agent_info` of the Master's conversation for its provider, as the apps'
   usage strip does, and of the provider's first agent in the lanes for the other (this
   host's before a sandbox's, never another person's), at most each minute or
@@ -259,3 +258,17 @@ worker and the iOS widget can go in parallel once the schema is committed.
   one replaces the old.
 - **D6 Images in agent activities.** (a) symbols only (recommended); (b) small images,
   needing an App Group on the widget's App ID (portal step).
+
+## Answering from the lock screen
+
+- An answer is an App Intent (`LiveActivityIntent`, `Widgets/CommandIntent.swift`) that runs in the app and sends the
+  `press` a question card sends, with the ask's `topic`, `message`, and the option's `data`. An approval's
+  Allow is its own intent with `authenticationPolicy` `requiresLocalDeviceAuthentication`: iOS asks for Face ID
+  or the passcode before it runs.
+- The app waits for its connection (it may have been started for the press), sends, then waits for the card to
+  close. A failure (offline, refused, no reply in 10 s) updates the status activity's `failure`, shown above the
+  asks until the server's next push. Never silent.
+- With `[plugins.app.apns] preview` off an ask carries no text and a question no options (Open only); Allow stays,
+  behind Face ID.
+- Sound: live pushes never sound. A push notice rings only for a question, an approval, a secret request, a
+  mention, or an alert's own sound; a reply arrives silently. No push while any device is in the foreground.

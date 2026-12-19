@@ -24,4 +24,55 @@ struct CommandLineIntent: LiveActivityIntent {
         return .result()
     }
 }
+
+/// A question's answer, pressed from the lock screen or the island: the same
+/// press a question card sends. It runs in the app; a failure shows on the
+/// activity.
+struct AnswerLineIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Answer"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Chat") var topic: String
+    @Parameter(title: "Message") var message: String
+    @Parameter(title: "Answer") var data: String
+
+    init() {}
+
+    init(_ ask: LiveContent.Ask, _ option: LiveContent.Option) {
+        topic = ask.topic
+        message = ask.message
+        data = option.data
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        _ = await LiveAnswer.perform(topic: topic, message: message, data: data)
+        return .result()
+    }
+}
+
+/// An approval's Allow: the device authenticates (Face ID) before it runs.
+struct AllowLineIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Allow"
+    static let isDiscoverable = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+
+    @Parameter(title: "Chat") var topic: String
+    @Parameter(title: "Message") var message: String
+    @Parameter(title: "Answer") var data: String
+
+    init() {}
+
+    init(_ ask: LiveContent.Ask, _ option: LiveContent.Option) {
+        topic = ask.topic
+        message = ask.message
+        data = option.data
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        _ = await LiveAnswer.perform(topic: topic, message: message, data: data)
+        return .result()
+    }
+}
 #endif
