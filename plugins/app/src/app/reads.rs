@@ -162,10 +162,16 @@ impl State {
 pub(crate) const RELAY_LAG_MS: u64 = 2_000;
 
 /// Whether a message counts as unread once past its chat's read marker, as
-/// the apps count it: an agent's, not a history copy, a worker's note, or a
-/// Progress card or update. A timer is news as it starts, as the apps show it.
+/// the apps count it: an agent's, not a history copy, a worker's note, a
+/// Progress card or update, a turn's running Progress copy, or its in-between
+/// responses. A timer is news as it starts, as the apps show it.
 pub(super) fn counts_unread(message: &wire::Message) -> bool {
-    message.from == Sender::Agent && !message.history && !message.quiet && !is_progress(message)
+    message.from == Sender::Agent
+        && !message.history
+        && !message.quiet
+        && !is_progress(message)
+        && message.format != TextFormat::Progress
+        && message.responses.is_empty()
 }
 
 /// A Progress card or update: it notifies no one and counts as read.
@@ -185,6 +191,21 @@ pub(super) fn pushes(message: &wire::Message) -> bool {
             || !(message.format == TextFormat::Progress
                 || !message.responses.is_empty()
                 || is_progress(message)))
+}
+
+/// Whether a message is an agent's final reply, as the kit's `Message::is_final`
+/// reads it: Markdown, not a worker's note (`note`) or an approval's alert
+/// (`alerting`), and carrying no responses, question, approval, secret or alert.
+pub(super) fn is_final_reply(message: &wire::Message, note: bool, alerting: bool) -> bool {
+    !note
+        && !alerting
+        && message.from == Sender::Agent
+        && message.format == TextFormat::Markdown
+        && message.responses.is_empty()
+        && message.question.is_none()
+        && message.approval.is_none()
+        && message.secret.is_none()
+        && message.alert.is_none()
 }
 
 /// The log line for a reply a quiet turn keeps from pushing, when a push
