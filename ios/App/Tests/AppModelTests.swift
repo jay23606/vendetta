@@ -723,6 +723,33 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(moved.muted.contains { $0.topic == "t-running" })
     }
 
+    /// A manager's menu offers Notify on Team Updates, then Quiet Team Updates once they notify;
+    /// the global setting reads and writes through the app, and a chat's own follows the topic event.
+    func testAManagersTeamUpdatesSettingIsTheGlobalOneOrItsOwn() async throws {
+        let seeded = (MockSocket.teamUpdates, MockSocket.teamUpdatesOwn)
+        defer { (MockSocket.teamUpdates, MockSocket.teamUpdatesOwn) = seeded }
+        MockSocket.teamUpdates = false
+        MockSocket.teamUpdatesOwn = [:]
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let titles = { (id: String) in
+            ChatAction.items(.row, for: model.listing.topics[id]).flatMap { $0 }.filter { [.teamUpdatesOn, .teamUpdatesOff].contains($0.action) }.map(\.title)
+        }
+        XCTAssertEqual(titles("t-lead"), ["Notify on Team Updates"])
+        XCTAssertEqual(titles("t-running"), [], "a member leads no team")
+        await model.setTeamUpdates(topic: "t-lead", true)
+        let on = await wait { titles("t-lead") == ["Quiet Team Updates"] }
+        XCTAssertTrue(on)
+        let global = await model.teamUpdatesSetting()
+        XCTAssertEqual(global, false)
+        let set = await model.setTeamUpdatesSetting(true)
+        XCTAssertEqual(set, true)
+        let read = await model.teamUpdatesSetting()
+        XCTAssertEqual(read, true)
+        XCTAssertTrue(MockSocket.teamUpdatesOwn.isEmpty, "a manager's own setting equal to the global one is removed")
+    }
+
     /// The search lists the chats and projects this device showed last first:
     /// each screen shown is a visit, kept across launches; Cmd+K and the
     /// list's field open it, the field with what was typed.
