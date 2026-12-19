@@ -648,7 +648,7 @@ export interface QueuedCard {
 }
 
 /** The cards above a chat's composer: waiting messages, then its queue; `paused` when a refused message stopped the queue. */
-export function queued(state: ChatState, topic: string, running: boolean, deliversNow: boolean): { cards: QueuedCard[]; paused: boolean } {
+export function queued(state: ChatState, topic: string | undefined, running: boolean, deliversNow: boolean): { cards: QueuedCard[]; paused: boolean } {
   const json = engines.get(state)?.queued(topic, running, deliversNow);
   return json ? JSON.parse(json) : { cards: [], paused: false };
 }
@@ -663,7 +663,7 @@ export interface PlanBar {
   blocked: boolean;
 }
 
-export function planBar(state: ChatState, topic: string): PlanBar | undefined {
+export function planBar(state: ChatState, topic: string | undefined): PlanBar | undefined {
   const json = engines.get(state)?.planBar(topic);
   return json ? JSON.parse(json) : undefined;
 }
@@ -753,6 +753,10 @@ export interface MessageLook {
   quoteFrom: string | null;
   /** An answered question's one line (`question::Receipt`). */
   receipt?: AnswerReceipt;
+  /** A live question's options numbered with the digit key that picks each; none when it shows no buttons. */
+  options?: { number: number; key?: string; label: string; detail?: string; recommended: boolean; selected: boolean; data: string }[];
+  /** Picking an option, or its digit key, answers at once. */
+  submitsOnPick?: boolean;
   /** Where its Markdown cuts collapsed: from the start, or for live progress from the end. */
   collapse: "start" | "end" | null;
   /** Its other text, or a transcript, as it shows collapsed, when it is long enough to collapse. */

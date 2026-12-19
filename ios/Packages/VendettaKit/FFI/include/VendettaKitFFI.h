@@ -2136,16 +2136,6 @@ RustBuffer uniffi_vendetta_kit_fn_func_project_summaries(RustBuffer sections, Ru
 int8_t uniffi_vendetta_kit_fn_func_push_cleared(RustBuffer topic, RustBuffer message, RustBuffer clear_topic, RustBuffer upto, RustBuffer clear_message, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_QUESTION_KEY_ANSWER
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_QUESTION_KEY_ANSWER
-RustBuffer uniffi_vendetta_kit_fn_func_question_key_answer(RustBuffer question, uint32_t digit, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_QUESTION_OPTIONS
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_QUESTION_OPTIONS
-RustBuffer uniffi_vendetta_kit_fn_func_question_options(RustBuffer question, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_RANK_HITS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_RANK_HITS
 RustBuffer uniffi_vendetta_kit_fn_func_rank_hits(RustBuffer times, RustBuffer muted, uint32_t limit, RustCallStatus *_Nonnull out_status
@@ -3977,18 +3967,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_project_summaries(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PUSH_CLEARED
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PUSH_CLEARED
 uint16_t uniffi_vendetta_kit_checksum_func_push_cleared(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_QUESTION_KEY_ANSWER
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_QUESTION_KEY_ANSWER
-uint16_t uniffi_vendetta_kit_checksum_func_question_key_answer(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_QUESTION_OPTIONS
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_QUESTION_OPTIONS
-uint16_t uniffi_vendetta_kit_checksum_func_question_options(void
     
 );
 #endif

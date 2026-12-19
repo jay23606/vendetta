@@ -23,70 +23,106 @@ fn parts(parts: &[vendetta_app_wire::Part]) -> Vec<Value> {
         .collect()
 }
 
+fn engine(messages: &Value) -> Chat {
+    let mut chat = Chat::new();
+    chat.apply(&json!({
+        "type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "groups": [], "topics": [], "root_read": "0", "queues": [],
+        "features": {"personal_hub": false, "narration": false, "narration_rewrite": false, "voice_max_seconds": 900},
+        "messages": messages,
+    }));
+    chat
+}
+
+fn options_of(case: &Value, rows: usize) -> RowsOptions {
+    RowsOptions {
+        rows,
+        show_thinking: false,
+        show_tool_calls: true,
+        show_live_diffs: true,
+        fold_responses: case["foldResponses"].as_bool().unwrap_or(false),
+        running: case["running"].as_bool().unwrap_or(false),
+        mode: ViewMode::parse(case["mode"].as_str().unwrap()),
+    }
+}
+
 #[test]
 fn modes_show_and_fold_as_listed() {
-    let print = std::env::var_os("PRINT_TRANSCRIPT").is_some();
-    let mut collected: Vec<Value> = Vec::new();
     for case in common::kit("transcript")["cases"].as_array().unwrap() {
-        let mut chat = Chat::new();
-        chat.apply(&json!({
-            "type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "groups": [], "topics": [], "root_read": "0", "queues": [],
-            "features": {"personal_hub": false, "narration": false, "narration_rewrite": false, "voice_max_seconds": 900},
-            "messages": case["messages"],
-        }));
+        let chat = engine(&case["messages"]);
         let list = chat.list(&chat::key(None));
-        let options = RowsOptions {
-            rows: 60,
-            show_thinking: case["showThinking"].as_bool().unwrap_or(false),
-            show_tool_calls: true,
-            show_live_diffs: true,
-            fold_responses: false,
-            running: case["running"].as_bool().unwrap_or(false),
-            mode: ViewMode::parse(case["mode"].as_str().unwrap()),
-        };
-        let drawn = rows::chat_rows(list, &options);
+        let drawn = rows::chat_rows(list, &options_of(case, 60));
         let shown: Vec<Value> = drawn
             .shown
             .iter()
             .map(|m| json!({"id": m.id, "text": m.text, "parts": parts(&m.parts)}))
             .collect();
-        if print {
-            println!(
-                "== {}\n{}",
-                case["name"],
-                serde_json::to_string_pretty(&shown).unwrap()
-            );
-            collected.push(json!(shown));
-            continue;
-        }
         assert_eq!(json!(shown), case["expected"], "{}", case["name"]);
     }
-    if print {
-        std::fs::write(
-            "/tmp/transcript-expected.json",
-            serde_json::to_string(&collected).unwrap(),
-        )
-        .unwrap();
+}
+
+/// A window of the newest rows never cuts a run, and counts what the chat draws.
+#[test]
+fn windows_keep_runs_whole_in_every_mode() {
+    for case in common::kit("transcript")["windows"].as_array().unwrap() {
+        let chat = engine(&case["messages"]);
+        let list = chat.list(&chat::key(None));
+        for expected in case["expected"].as_array().unwrap() {
+            let options = options_of(
+                &json!({"mode": expected["mode"]}),
+                expected["rows"].as_u64().unwrap() as usize,
+            );
+            let start = rows::window_start(list, &options);
+            assert_eq!(
+                json!(start),
+                expected["start"],
+                "{} {expected}",
+                case["name"]
+            );
+            let drawn = rows::chat_rows(list, &options);
+            assert_eq!(
+                drawn.rows.len(),
+                expected["drawn"].as_u64().unwrap() as usize,
+                "{} {expected}",
+                case["name"]
+            );
+            assert_eq!(
+                rows::row_count(list, 0, &options),
+                expected["count"].as_u64().unwrap() as usize,
+                "{} {expected}",
+                case["name"]
+            );
+        }
     }
 }
 
 #[test]
-fn question_options_number_and_digits_answer() {
-    use vendetta_kit::question;
+fn a_live_questions_look_numbers_its_options() {
     for case in common::kit("transcript")["questions"].as_array().unwrap() {
-        let card = serde_json::from_value(case["question"].clone()).unwrap();
-        if let Some(expected) = case.get("options") {
-            assert_eq!(
-                &json!(question::options(&card)),
-                expected,
-                "{}",
-                case["name"]
-            );
+        let mut message = json!({
+            "id": "1", "from": "agent", "ts": 1, "kind": "text", "format": "question", "text": "Per key or per IP?", "rev": 1,
+            "question": case["question"],
+        });
+        if case["buttons"].as_bool().unwrap_or(true) {
+            message["buttons"] = json!([[{"text": "Per key", "data": "q:1:0"}]]);
         }
-        for (digit, expected) in case["digits"].as_object().unwrap() {
-            let got = question::answer_for_digit(&card, digit.parse().unwrap());
-            assert_eq!(&json!(got), expected, "{} digit {digit}", case["name"]);
-        }
+        let chat = engine(&json!([message]));
+        let list = chat.list(&chat::key(None));
+        let drawn = rows::chat_rows(list, &options_of(&json!({"mode": "normal"}), 60));
+        let looks =
+            vendetta_kit::row_look::looks(list, &drawn, vendetta_kit::row_look::day_of(&[0]));
+        let look = serde_json::to_value(&looks[0]).unwrap();
+        assert_eq!(
+            look.get("options").unwrap_or(&json!([])),
+            &case["options"],
+            "{}",
+            case["name"]
+        );
+        assert_eq!(
+            look["submitsOnPick"].as_bool().unwrap_or(false),
+            case["submitsOnPick"].as_bool().unwrap(),
+            "{}",
+            case["name"]
+        );
     }
 }
 
@@ -135,7 +171,7 @@ fn waiting_messages_and_the_queue_are_cards() {
             "messages": messages,
         }));
         let queued = chat.queued(
-            "t",
+            Some("t"),
             case["running"].as_bool().unwrap(),
             case["deliversNow"].as_bool().unwrap(),
         );

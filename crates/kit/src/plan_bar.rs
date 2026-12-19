@@ -9,6 +9,7 @@ pub struct PlanBar {
     pub done: u32,
     pub total: u32,
     /// The step in progress, else the next one; none when the plan is done.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
     /// Done over total, 0 to 1.
     pub fraction: f64,

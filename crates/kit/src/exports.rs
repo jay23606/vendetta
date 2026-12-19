@@ -355,25 +355,6 @@ pub fn team_shortened(name: &str, limit: u32) -> String {
     crate::team::shortened(name, limit as usize)
 }
 
-/// A question card's options numbered, as JSON (`question::options`), from its wire JSON.
-#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = questionOptions))]
-#[cfg_attr(feature = "ffi", uniffi::export)]
-pub fn question_options(question: &str) -> String {
-    let Ok(question) = serde_json::from_str(question) else {
-        return "[]".into();
-    };
-    serde_json::to_string(&crate::question::options(&question)).unwrap_or_default()
-}
-
-/// What a digit key does on a question card, as JSON (`question::KeyAnswer`);
-/// none when it numbers no option.
-#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = questionKeyAnswer))]
-#[cfg_attr(feature = "ffi", uniffi::export)]
-pub fn question_key_answer(question: &str, digit: u32) -> Option<String> {
-    let question = serde_json::from_str(question).ok()?;
-    serde_json::to_string(&crate::question::answer_for_digit(&question, digit)?).ok()
-}
-
 /// A view mode's name when it is stored: `reply`, `normal`, or `all`; anything else reads as Normal.
 #[cfg_attr(feature = "wasm", wasm_bindgen(js_name = viewModeName))]
 #[cfg_attr(feature = "ffi", uniffi::export)]

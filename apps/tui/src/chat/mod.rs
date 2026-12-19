@@ -2853,6 +2853,7 @@ impl ChatView {
                 show_live_diffs: self.show_live_diffs,
                 fold_responses: !finding,
                 running: topic.state == AgentState::Running,
+                mode: vendetta_kit::transcript::ViewMode::All,
             };
             let messages = self.model.chat.list(&topic.id);
             let earlier = vendetta_kit::rows::window_start(messages, &options) > 0;

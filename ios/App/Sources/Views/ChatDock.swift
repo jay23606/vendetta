@@ -52,7 +52,7 @@ struct PlanBarLine: View {
 struct QueuedCardsView: View {
     @Environment(AppModel.self) private var model
     let topic: String
-    let queued: QueuedCards
+    let queued: Queued
     @State private var editing: QueuedCard?
     @State private var text = ""
 

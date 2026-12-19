@@ -1,47 +1,62 @@
 import Foundation
 
-/// A chat's plan as the one bar above the composer, as the kit words it (`plan_bar.rs`).
-public struct PlanBar: Decodable, Equatable, Sendable {
+/// The pinned plan above the composer: done of total, the step in hand, and the bar's fill
+/// (`crates/kit/src/plan_bar.rs`).
+public struct PlanBar: Codable, Equatable, Sendable {
     public var done: Int
     public var total: Int
-    /// The step in hand, or the next one.
+    /// The step in progress, else the next one; none when the plan is done.
     public var step: String?
+    /// Done over total, 0 to 1.
     public var fraction: Double
     public var finished: Bool
     public var blocked: Bool
 }
 
-/// A message sent while the agent works, as a card with the actions its place allows (`queued.rs`).
-public struct QueuedCard: Decodable, Equatable, Sendable, Identifiable {
-    public enum Waits: String, Decodable, Sendable { case queue, harness }
-    public enum Action: String, Decodable, Sendable {
-        case sendNow = "send_now", edit, remove
+/// A message sent while the agent works, as the card above the composer shows it
+/// (`crates/kit/src/queued.rs`).
+public struct QueuedCard: Codable, Equatable, Sendable, Identifiable {
+    public enum Waits: String, Codable, Sendable {
+        /// Goes after the turn: `queue` requests.
+        case queue
+        /// The agent's harness has it: `press` on the message.
+        case harness
     }
+
+    public enum Action: String, Codable, Sendable {
+        /// `press` with `n:now` on a harness card.
+        case sendNow = "send_now"
+        /// `queue` edit on a queue card.
+        case edit
+        /// `queue` remove on a queue card, `press` with `n:cancel` on a harness card.
+        case remove
+    }
+
     public var id: String
     public var text: String
     public var waits: Waits
+    /// A queue item handed to the agent, whose turn is still going.
     public var sending: Bool
     public var actions: [Action]
 }
 
-public struct QueuedCards: Decodable, Equatable, Sendable {
+public struct Queued: Codable, Equatable, Sendable {
     public var cards: [QueuedCard]
+    /// A refused message stopped the queue: Resume goes on.
     public var paused: Bool
 }
 
 extension ChatState {
-    /// The chat's pinned plan bar; nil without a plan.
+    /// A chat's plan as one bar; none without a plan. Read when the plan changes, not while drawing.
     public func planBar(_ topic: String?) -> PlanBar? {
-        guard let topic, let json = engine.engine.planBar(topic: topic) else { return nil }
-        return try? JSONDecoder().decode(PlanBar.self, from: Data(json.utf8))
+        engine.engine.planBar(topic: topic).flatMap { try? JSONDecoder().decode(PlanBar.self, from: Data($0.utf8)) }
     }
 
-    /// The cards for messages waiting while the agent works.
-    public func queued(_ topic: String?, running: Bool, deliversNow: Bool) -> QueuedCards? {
-        guard let topic else { return nil }
+    /// The cards above a chat's composer: its waiting messages, then its queue.
+    /// `deliversNow`: its harness takes Send now. Read when they change, not while drawing.
+    public func queued(_ topic: String?, running: Bool, deliversNow: Bool) -> Queued {
         let json = engine.engine.queued(topic: topic, running: running, deliversNow: deliversNow)
-        guard let cards = try? JSONDecoder().decode(QueuedCards.self, from: Data(json.utf8)), !cards.cards.isEmpty else { return nil }
-        return cards
+        return (try? JSONDecoder().decode(Queued.self, from: Data(json.utf8))) ?? Queued(cards: [], paused: false)
     }
 }
 

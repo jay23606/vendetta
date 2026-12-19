@@ -145,9 +145,9 @@ extension AppModelTests {
         XCTAssertEqual(bar?.total, 4)
         XCTAssertEqual(bar?.done, 1)
         let queued = model.state.queued("t-running", running: true, deliversNow: false)
-        XCTAssertEqual(queued?.cards.count, 2)
-        XCTAssertEqual(queued?.cards.first?.actions, [.edit, .remove])
-        XCTAssertNil(model.state.queued("t-docs", running: false, deliversNow: false))
+        XCTAssertEqual(queued.cards.count, 2)
+        XCTAssertEqual(queued.cards.first?.actions, [.edit, .remove])
+        XCTAssertTrue(model.state.queued("t-docs", running: false, deliversNow: false).cards.isEmpty)
     }
 
     func testChangeCommentsCountAcrossItsPages() async {
