@@ -385,46 +385,6 @@ a.origin__name {
 .bubble--final {
   color: var(--q-ink);
 }
-/* A run of in-between responses, folded: one quiet line under the turn's rule. */
-.folded {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  max-width: 100%;
-  margin-top: var(--space-xs);
-  padding: 4px 8px 4px var(--space-sm);
-  border: 0;
-  border-left: var(--rule-hair) solid var(--q-rule-2);
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
-  background: transparent;
-  color: var(--q-muted);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color var(--q-dur) var(--q-ease);
-}
-.folded:hover {
-  background: var(--q-paper-2);
-}
-.folded__text {
-  display: grid;
-  min-width: 0;
-  flex: 1;
-  gap: 1px;
-}
-.folded__count {
-  font: 500 var(--q-meta) / 1.4 var(--font-body);
-  color: var(--q-ink-2);
-}
-.folded.is-active .folded__count {
-  color: var(--tone-live);
-}
-.folded__line {
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  font-size: var(--text-xs);
-}
 /* The agent's thinking: set apart from what it says, quiet, and short until opened. */
 .thinking {
   display: grid;
@@ -464,23 +424,6 @@ button.thinking__label {
   border: 0;
   background: none;
   cursor: pointer;
-}
-.folded__line.is-thinking {
-  font-style: italic;
-}
-/* A tool call in flight: its icon, verb, and argument on one line. */
-.folded__line.folded__tool {
-  display: flex;
-}
-.folded__chevron {
-  flex: none;
-  transition: transform var(--dur-short) var(--ease-out);
-}
-.folded__chevron.is-open {
-  transform: rotate(180deg);
-}
-.folded__edits {
-  margin-left: var(--space-sm);
 }
 
 /* Live diff cards in a working turn: compact `.ui-file` cards reusing diff viewer line styles. */
