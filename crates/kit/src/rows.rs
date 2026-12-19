@@ -5,6 +5,7 @@
 //! working row, and where "Interrupted" marks go.
 use crate::markdown::without_tool_calls;
 use crate::models::{Format, Kind, Message, Sender};
+use crate::transcript::{self, ViewMode};
 use serde::Serialize;
 
 /// How the chat shows its messages.
@@ -18,9 +19,37 @@ pub struct RowsOptions {
     /// lines were (`Message::edits`); off, those lines show as any tool line.
     pub show_live_diffs: bool,
     /// Runs of in-between responses fold into one row; off while searching.
+    /// Normal mode shows them as text, runs and cards instead and ignores it.
     pub fold_responses: bool,
     /// The chat's agent is running a turn.
     pub running: bool,
+    /// How much of the agent's work shows (`transcript`); each device keeps its own.
+    pub mode: ViewMode,
+}
+
+impl RowsOptions {
+    fn thinking(&self) -> bool {
+        self.show_thinking && self.mode != ViewMode::Reply
+    }
+
+    /// Runs of in-between responses fold into one row; Normal mode shows
+    /// them as text, runs and cards instead.
+    fn folds(&self) -> bool {
+        self.fold_responses && self.mode != ViewMode::Normal
+    }
+
+    /// Tool-only responses fold into the run before them.
+    fn joins_runs(&self) -> bool {
+        self.mode == ViewMode::Normal && self.tools()
+    }
+
+    fn tools(&self) -> bool {
+        self.show_tool_calls && self.mode != ViewMode::Reply
+    }
+
+    fn diffs(&self) -> bool {
+        self.show_live_diffs && self.mode != ViewMode::Reply
+    }
 }
 
 /// One row: a message, or a run of in-between responses shown folded, as
@@ -131,10 +160,15 @@ pub struct ChatRows {
 /// What the chat draws of `messages`, a chat's whole list.
 pub fn chat_rows(messages: &[Message], options: &RowsOptions) -> ChatRows {
     let start = window_start(messages, options);
-    let expanded: Vec<Message> = messages[start..]
+    let mut expanded: Vec<Message> = messages[start..]
         .iter()
         .flat_map(|m| shown_of(m, options))
         .collect();
+    match options.mode {
+        ViewMode::Reply => expanded.retain(transcript::reply_keeps),
+        ViewMode::Normal => expanded = transcript::fold_runs(expanded, options.running),
+        ViewMode::All => {}
+    }
     // A finished turn's empty status says nothing; a running one's shows in the working bar.
     let status = options
         .running
@@ -142,7 +176,7 @@ pub fn chat_rows(messages: &[Message], options: &RowsOptions) -> ChatRows {
         .flatten();
     let albums = grouping_images(expanded.iter().filter(|m| !m.is_status()));
     let (shown, threads) = question_threads(albums);
-    let rows = if options.fold_responses {
+    let rows = if options.folds() {
         folding_responses(&shown)
     } else {
         (0..shown.len())
@@ -193,7 +227,7 @@ pub fn shown_of(message: &Message, options: &RowsOptions) -> Vec<Message> {
         .into_iter()
         .filter_map(|mut shown| {
             if shown.is_thinking {
-                return options.show_thinking.then_some(shown);
+                return options.thinking().then_some(shown);
             }
             if !shown.step {
                 return Some(shown);
@@ -202,17 +236,17 @@ pub fn shown_of(message: &Message, options: &RowsOptions) -> Vec<Message> {
                 &shown.text,
                 &shown.tool_keys,
                 &shown.edits,
-                options.show_tool_calls,
-                options.show_live_diffs,
+                options.tools(),
+                options.diffs(),
             );
-            if options.show_live_diffs {
+            if options.diffs() {
                 shown.text = crate::live_edits::without_lines(&shown.text, &shown.edit_lines);
             } else {
                 shown.edits.clear();
             }
             shown.edit_lines.clear();
             shown.tool_keys.clear();
-            if options.show_tool_calls {
+            if options.tools() {
                 return Some(shown);
             }
             shown.text = without_tool_calls(&shown.text);
@@ -223,10 +257,10 @@ pub fn shown_of(message: &Message, options: &RowsOptions) -> Vec<Message> {
 
 /// Of each message `shown_of` gives, whether it draws (not a status) and
 /// whether it is in between, without making them.
-fn drawn(message: &Message, options: &RowsOptions, mut each: impl FnMut(bool)) {
+fn drawn(message: &Message, options: &RowsOptions, mut each: impl FnMut(bool, Shape)) {
     let Some(responses) = message.responses.as_ref().filter(|list| !list.is_empty()) else {
-        if !message.is_status() {
-            each(message.is_in_between());
+        if !message.is_status() && (options.mode != ViewMode::Reply || !message.is_in_between()) {
+            each(message.is_in_between(), Shape::Plain);
         }
         return;
     };
@@ -235,40 +269,75 @@ fn drawn(message: &Message, options: &RowsOptions, mut each: impl FnMut(bool)) {
             .thinking
             .as_ref()
             .is_some_and(|list| list.contains(&(index as u32)));
-        let shows = if thought {
-            options.show_thinking
+        let shows = if options.mode == ViewMode::Reply {
+            false
+        } else if thought {
+            options.thinking()
         } else {
-            let cards = options.show_live_diffs
+            let cards = options.diffs()
                 && message.tool_keys.iter().any(|(response, _, key)| {
                     *response as usize == index && message.edits.iter().any(|e| &e.key == key)
                 });
-            options.show_tool_calls || cards || !without_tool_calls(text).is_empty()
+            options.tools() || cards || !without_tool_calls(text).is_empty()
         };
         if shows {
-            each(true);
+            each(true, shape(text, thought, options));
         }
     }
     // The status left of a turn: drawn unless it is progress.
     if message.format != Format::Progress {
-        each(false);
+        each(false, Shape::Plain);
     }
 }
 
-/// Counts rows as the chat draws them, in either direction: each run of
-/// in-between responses one when folding, a status none.
+/// What a response's tool lines do to the rows around it in Normal mode.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    /// Text, or tool lines that fold nothing.
+    Plain,
+    /// Nothing but tool lines: joins the run before it, else starts one.
+    ToolOnly,
+    /// Text, then tool lines last: a run starts or goes on at its end.
+    ToolEnd,
+}
+
+fn shape(text: &str, thought: bool, options: &RowsOptions) -> Shape {
+    if thought || !options.joins_runs() {
+        return Shape::Plain;
+    }
+    let (clean, _) = crate::live_edits::split(text);
+    let last = clean.lines().rev().find(|line| !line.trim().is_empty());
+    if !last.is_some_and(|line| crate::markdown::tool_call(line).is_some()) {
+        return Shape::Plain;
+    }
+    if without_tool_calls(&clean).trim().is_empty() {
+        Shape::ToolOnly
+    } else {
+        Shape::ToolEnd
+    }
+}
+
+/// Counts rows as the chat draws them, going forward: each run of
+/// in-between responses one when folding, a status none; in Normal mode a
+/// response of tool lines alone joins the run before it.
 struct Counter {
     folding: bool,
     rows: usize,
     in_run: bool,
+    open: bool,
 }
 
 impl Counter {
-    fn add(&mut self, in_between: bool) {
+    fn add(&mut self, in_between: bool, shape: Shape) {
         let joins = self.folding && in_between;
+        if shape == Shape::ToolOnly && self.open {
+            return;
+        }
         if !(joins && self.in_run) {
             self.rows += 1;
         }
         self.in_run = joins;
+        self.open = in_between && shape != Shape::Plain;
     }
 }
 
@@ -276,16 +345,22 @@ impl Counter {
 /// `messages`. A run reaching past the start comes whole, and the start is
 /// 0 when nothing earlier would show.
 pub fn window_start(messages: &[Message], options: &RowsOptions) -> usize {
+    if options.joins_runs() {
+        return window_start_joining(messages, options);
+    }
     let mut counter = Counter {
-        folding: options.fold_responses,
+        folding: options.folds(),
         rows: 0,
         in_run: false,
+        open: false,
     };
     for index in (0..messages.len()).rev() {
         let mut parts = Vec::new();
-        drawn(&messages[index], options, |between| parts.push(between));
-        for between in parts.into_iter().rev() {
-            counter.add(between);
+        drawn(&messages[index], options, |between, shape| {
+            parts.push((between, shape))
+        });
+        for (between, shape) in parts.into_iter().rev() {
+            counter.add(between, shape);
         }
         if counter.rows > options.rows {
             return index + 1;
@@ -294,15 +369,48 @@ pub fn window_start(messages: &[Message], options: &RowsOptions) -> usize {
     0
 }
 
+/// `window_start` in Normal mode, where tool-only responses join the run
+/// before them: going back, they wait for what comes before to say whether
+/// they stand alone, and a run is never cut.
+fn window_start_joining(messages: &[Message], options: &RowsOptions) -> usize {
+    let mut rows = 0;
+    let mut waiting = false;
+    for index in (0..messages.len()).rev() {
+        let mut parts = Vec::new();
+        drawn(&messages[index], options, |between, shape| {
+            parts.push((between, shape))
+        });
+        for (between, shape) in parts.into_iter().rev() {
+            if between && shape == Shape::ToolOnly {
+                waiting = true;
+                continue;
+            }
+            let joined = waiting && between && shape == Shape::ToolEnd;
+            if waiting && !joined {
+                rows += 1;
+            }
+            waiting = false;
+            rows += 1;
+            if rows > options.rows {
+                return if joined { index } else { index + 1 };
+            }
+        }
+    }
+    0
+}
+
 /// How many rows `messages` from `from` on draw, as `window_start` counts them.
 pub fn row_count(messages: &[Message], from: usize, options: &RowsOptions) -> usize {
     let mut counter = Counter {
-        folding: options.fold_responses,
+        folding: options.folds(),
         rows: 0,
         in_run: false,
+        open: false,
     };
     for message in &messages[from.min(messages.len())..] {
-        drawn(message, options, |between| counter.add(between));
+        drawn(message, options, |between, shape| {
+            counter.add(between, shape)
+        });
     }
     counter.rows
 }

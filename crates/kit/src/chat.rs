@@ -1302,6 +1302,29 @@ impl Chat {
         self.list(&key(topic)).last().map(|m| m.row_preview(state))
     }
 
+    /// The cards above a chat's composer for messages sent while its agent works (`queued`).
+    pub fn queued(
+        &self,
+        topic: Option<&str>,
+        running: bool,
+        delivers_now: bool,
+    ) -> crate::queued::Queued {
+        crate::queued::cards(
+            self.state.queues.get(&key(topic)),
+            self.list(&key(topic)),
+            running,
+            delivers_now,
+        )
+    }
+
+    /// A chat's pinned plan as one bar (`plan_bar`); none while it has no plan or the plan has no steps.
+    pub fn plan_bar(&self, topic: Option<&str>) -> Option<crate::plan_bar::PlanBar> {
+        self.state
+            .progress
+            .get(&key(topic))
+            .and_then(crate::plan_bar::bar)
+    }
+
     /// When a chat's running turn began, over every message it holds
     /// (`models::turn_start`).
     pub fn turn_start(&self, topic: Option<&str>, started: Option<i64>, seen_ms: i64) -> i64 {

@@ -31,6 +31,7 @@ fn options(case: &Value) -> RowsOptions {
             .or(case["folding"].as_bool())
             .unwrap(),
         running: case["running"].as_bool().unwrap_or(false),
+        mode: vendetta_kit::transcript::ViewMode::parse(case["mode"].as_str().unwrap_or("all")),
     }
 }
 

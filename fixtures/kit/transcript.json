@@ -1,0 +1,1625 @@
+{
+  "cases": [
+    {
+      "name": "a live turn, normal",
+      "mode": "normal",
+      "running": true,
+      "messages": [
+        {
+          "id": "o0",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "fix it",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "t1",
+          "ts": 1700000100000,
+          "responses": [
+            "Looking.\n\n⏺ Read(src/a.rs)﷑kr1﷑\n\n⏺ Grep(old)\n\nFound it, fixing.\n\n⏺ Edit(src/a.rs)﷑ka1﷑\n\n⏺ Bash(cargo test)﷑kb2﷑",
+            "⏺ Read(b.rs)﷑kr3﷑\n\nDone."
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "src/a.rs",
+                  "added": 14,
+                  "removed": 2,
+                  "lines": [
+                    "@",
+                    "-x",
+                    "+y"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "o0",
+          "parts": [],
+          "text": "fix it"
+        },
+        {
+          "id": "t1~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Looking."
+            },
+            {
+              "kind": "run",
+              "run": {
+                "added": 0,
+                "label": "Worked · 2 tools",
+                "parts": [
+                  "⏺ Read(src/a.rs)",
+                  "⏺ Grep(old)"
+                ],
+                "removed": 0,
+                "tools": 2
+              },
+              "text": ""
+            },
+            {
+              "kind": "text",
+              "text": "Found it, fixing."
+            },
+            {
+              "kind": "run",
+              "run": {
+                "added": 14,
+                "label": "Worked · 3 tools · +14 −2",
+                "parts": [
+                  "⏺ Bash(cargo test)",
+                  "⏺ Read(b.rs)"
+                ],
+                "removed": 2,
+                "tools": 3
+              },
+              "text": ""
+            },
+            {
+              "edit": "ka1",
+              "key": "ka1",
+              "kind": "edit",
+              "text": ""
+            }
+          ],
+          "text": "Looking.\n\nFound it, fixing."
+        },
+        {
+          "id": "t1~1",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Done."
+            }
+          ],
+          "text": "Done."
+        }
+      ]
+    },
+    {
+      "name": "a live turn, all",
+      "mode": "all",
+      "running": true,
+      "messages": [
+        {
+          "id": "o0",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "fix it",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "t1",
+          "ts": 1700000100000,
+          "responses": [
+            "Looking.\n\n⏺ Read(src/a.rs)﷑kr1﷑\n\n⏺ Grep(old)\n\nFound it, fixing.\n\n⏺ Edit(src/a.rs)﷑ka1﷑\n\n⏺ Bash(cargo test)﷑kb2﷑",
+            "⏺ Read(b.rs)﷑kr3﷑\n\nDone."
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "src/a.rs",
+                  "added": 14,
+                  "removed": 2,
+                  "lines": [
+                    "@",
+                    "-x",
+                    "+y"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "o0",
+          "parts": [],
+          "text": "fix it"
+        },
+        {
+          "id": "t1~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Looking."
+            },
+            {
+              "key": "kr1",
+              "kind": "tool",
+              "text": "⏺ Read(src/a.rs)"
+            },
+            {
+              "kind": "text",
+              "text": "⏺ Grep(old)\n\nFound it, fixing."
+            },
+            {
+              "edit": "ka1",
+              "key": "ka1",
+              "kind": "edit",
+              "text": ""
+            },
+            {
+              "key": "kb2",
+              "kind": "tool",
+              "text": "⏺ Bash(cargo test)"
+            }
+          ],
+          "text": "Looking.\n\n⏺ Read(src/a.rs)\n\n⏺ Grep(old)\n\nFound it, fixing.\n\n⏺ Bash(cargo test)"
+        },
+        {
+          "id": "t1~1",
+          "parts": [
+            {
+              "key": "kr3",
+              "kind": "tool",
+              "text": "⏺ Read(b.rs)"
+            },
+            {
+              "kind": "text",
+              "text": "Done."
+            }
+          ],
+          "text": "⏺ Read(b.rs)\n\nDone."
+        }
+      ]
+    },
+    {
+      "name": "a live turn, reply",
+      "mode": "reply",
+      "running": true,
+      "messages": [
+        {
+          "id": "o0",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "fix it",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "t1",
+          "ts": 1700000100000,
+          "responses": [
+            "Looking.\n\n⏺ Read(src/a.rs)﷑kr1﷑\n\n⏺ Grep(old)\n\nFound it, fixing.\n\n⏺ Edit(src/a.rs)﷑ka1﷑\n\n⏺ Bash(cargo test)﷑kb2﷑",
+            "⏺ Read(b.rs)﷑kr3﷑\n\nDone."
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "src/a.rs",
+                  "added": 14,
+                  "removed": 2,
+                  "lines": [
+                    "@",
+                    "-x",
+                    "+y"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "o0",
+          "parts": [],
+          "text": "fix it"
+        }
+      ]
+    },
+    {
+      "name": "a finished turn's tool messages fold across messages, seconds from their times",
+      "mode": "normal",
+      "running": false,
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "go",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "2",
+          "ts": 1700000060000,
+          "responses": [
+            "Let me look.\n\n⏺ Read(a.rs)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "3",
+          "ts": 1700000120000,
+          "responses": [
+            "⏺ Grep(foo)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "4",
+          "ts": 1700000300000,
+          "responses": [
+            "⏺ Bash(cargo test)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "5",
+          "ts": 1700000600000,
+          "responses": [
+            "All green.\n\n⏺ Read(z.rs)"
+          ],
+          "history": true
+        },
+        {
+          "id": "6",
+          "from": "agent",
+          "ts": 1700000700000,
+          "kind": "text",
+          "format": "markdown",
+          "text": "Done.",
+          "rev": 1
+        }
+      ],
+      "expected": [
+        {
+          "id": "1",
+          "parts": [],
+          "text": "go"
+        },
+        {
+          "id": "2~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Let me look."
+            },
+            {
+              "kind": "run",
+              "run": {
+                "added": 0,
+                "label": "Worked 4m · 3 tools",
+                "parts": [
+                  "⏺ Read(a.rs)",
+                  "⏺ Grep(foo)",
+                  "⏺ Bash(cargo test)"
+                ],
+                "removed": 0,
+                "seconds": 240,
+                "tools": 3
+              },
+              "text": ""
+            }
+          ],
+          "text": "Let me look."
+        },
+        {
+          "id": "5~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "All green.\n\n⏺ Read(z.rs)"
+            }
+          ],
+          "text": "All green.\n\n⏺ Read(z.rs)"
+        },
+        {
+          "id": "6",
+          "parts": [],
+          "text": "Done."
+        }
+      ]
+    },
+    {
+      "name": "reply mode keeps prompts and final replies",
+      "mode": "reply",
+      "running": false,
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "go",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "2",
+          "ts": 1700000060000,
+          "responses": [
+            "Let me look.\n\n⏺ Read(a.rs)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "3",
+          "ts": 1700000120000,
+          "responses": [
+            "⏺ Grep(foo)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "4",
+          "ts": 1700000300000,
+          "responses": [
+            "⏺ Bash(cargo test)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "5",
+          "ts": 1700000600000,
+          "responses": [
+            "All green.\n\n⏺ Read(z.rs)"
+          ],
+          "history": true
+        },
+        {
+          "id": "6",
+          "from": "agent",
+          "ts": 1700000700000,
+          "kind": "text",
+          "format": "markdown",
+          "text": "Done.",
+          "rev": 1
+        }
+      ],
+      "expected": [
+        {
+          "id": "1",
+          "parts": [],
+          "text": "go"
+        },
+        {
+          "id": "6",
+          "parts": [],
+          "text": "Done."
+        }
+      ]
+    },
+    {
+      "name": "a running turn's newest run is still working, its edit counted",
+      "mode": "normal",
+      "running": true,
+      "messages": [
+        {
+          "id": "o0",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "go",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "t2",
+          "ts": 1700000100000,
+          "responses": [
+            "Checking.\n\n⏺ Read(a.rs)﷑kr1﷑\n\n⏺ Edit(a.rs)﷑ka1﷑\n\n⏺ Bash(ls)﷑kb2﷑"
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "src/a.rs",
+                  "added": 14,
+                  "removed": 2,
+                  "lines": [
+                    "@",
+                    "-x",
+                    "+y"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "o0",
+          "parts": [],
+          "text": "go"
+        },
+        {
+          "id": "t2~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Checking."
+            },
+            {
+              "kind": "run",
+              "run": {
+                "added": 14,
+                "label": "Working · 3 tools · +14 −2",
+                "parts": [
+                  "⏺ Read(a.rs)",
+                  "⏺ Bash(ls)"
+                ],
+                "removed": 2,
+                "tools": 3,
+                "working": true
+              },
+              "text": ""
+            },
+            {
+              "edit": "ka1",
+              "key": "ka1",
+              "kind": "edit",
+              "text": ""
+            }
+          ],
+          "text": "Checking."
+        }
+      ]
+    },
+    {
+      "name": "a finished turn's last run is done",
+      "mode": "normal",
+      "running": false,
+      "messages": [
+        {
+          "id": "o0",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "go",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "t2",
+          "ts": 1700000100000,
+          "responses": [
+            "Checking.\n\n⏺ Read(a.rs)﷑kr1﷑\n\n⏺ Edit(a.rs)﷑ka1﷑\n\n⏺ Bash(ls)﷑kb2﷑"
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "src/a.rs",
+                  "added": 14,
+                  "removed": 2,
+                  "lines": [
+                    "@",
+                    "-x",
+                    "+y"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "o0",
+          "parts": [],
+          "text": "go"
+        },
+        {
+          "id": "t2~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Checking."
+            },
+            {
+              "kind": "run",
+              "run": {
+                "added": 14,
+                "label": "Worked · 3 tools · +14 −2",
+                "parts": [
+                  "⏺ Read(a.rs)",
+                  "⏺ Bash(ls)"
+                ],
+                "removed": 2,
+                "tools": 3
+              },
+              "text": ""
+            },
+            {
+              "edit": "ka1",
+              "key": "ka1",
+              "kind": "edit",
+              "text": ""
+            }
+          ],
+          "text": "Checking."
+        }
+      ]
+    },
+    {
+      "name": "a run that starts with a live edit and goes on in the next response keeps its line",
+      "mode": "normal",
+      "running": false,
+      "messages": [
+        {
+          "id": "o0",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "go",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "t3",
+          "ts": 1700000100000,
+          "responses": [
+            "Looking.\n\n⏺ Edit(a.rs)﷑ka1﷑",
+            "⏺ Bash(ls)﷑kb2﷑\n\nDone."
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "a.rs",
+                  "added": 3,
+                  "removed": 1,
+                  "lines": [
+                    "@",
+                    "-x",
+                    "+y"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "o0",
+          "parts": [],
+          "text": "go"
+        },
+        {
+          "id": "t3~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Looking."
+            },
+            {
+              "kind": "run",
+              "run": {
+                "added": 3,
+                "label": "Worked · 2 tools · +3 −1",
+                "parts": [
+                  "⏺ Bash(ls)"
+                ],
+                "removed": 1,
+                "tools": 2
+              },
+              "text": ""
+            },
+            {
+              "edit": "ka1",
+              "key": "ka1",
+              "kind": "edit",
+              "text": ""
+            }
+          ],
+          "text": "Looking."
+        },
+        {
+          "id": "t3~1",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Done."
+            }
+          ],
+          "text": "Done."
+        }
+      ]
+    },
+    {
+      "name": "Normal ignores fold_responses: text, runs and cards stay",
+      "mode": "normal",
+      "running": true,
+      "foldResponses": true,
+      "messages": [
+        {
+          "id": "o0",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "go",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "t3",
+          "ts": 1700000100000,
+          "responses": [
+            "Looking.\n\n⏺ Edit(a.rs)﷑ka1﷑",
+            "⏺ Bash(ls)﷑kb2﷑\n\nDone."
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "a.rs",
+                  "added": 3,
+                  "removed": 1,
+                  "lines": [
+                    "@",
+                    "-x",
+                    "+y"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "o0",
+          "parts": [],
+          "text": "go"
+        },
+        {
+          "id": "t3~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Looking."
+            },
+            {
+              "kind": "run",
+              "run": {
+                "added": 3,
+                "label": "Worked · 2 tools · +3 −1",
+                "parts": [
+                  "⏺ Bash(ls)"
+                ],
+                "removed": 1,
+                "tools": 2
+              },
+              "text": ""
+            },
+            {
+              "edit": "ka1",
+              "key": "ka1",
+              "kind": "edit",
+              "text": ""
+            }
+          ],
+          "text": "Looking."
+        },
+        {
+          "id": "t3~1",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Done."
+            }
+          ],
+          "text": "Done."
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "name": "numbered, picking answers at once",
+      "question": {
+        "review": false,
+        "prompt": "Per key or per IP?",
+        "multi": false,
+        "freeform": false,
+        "options": [
+          {
+            "number": 1,
+            "label": "Per key",
+            "recommended": true,
+            "selected": false,
+            "data": "q:1:0"
+          },
+          {
+            "number": 2,
+            "label": "Per IP",
+            "detail": "Shared NATs share a limit",
+            "recommended": false,
+            "selected": false,
+            "data": "q:1:1"
+          }
+        ],
+        "actions": [],
+        "extras": [],
+        "submits_on_pick": true,
+        "resolved": false
+      },
+      "options": [
+        {
+          "number": 1,
+          "key": "1",
+          "label": "Per key",
+          "recommended": true,
+          "selected": false,
+          "data": "q:1:0"
+        },
+        {
+          "number": 2,
+          "key": "2",
+          "label": "Per IP",
+          "detail": "Shared NATs share a limit",
+          "recommended": false,
+          "selected": false,
+          "data": "q:1:1"
+        }
+      ],
+      "submitsOnPick": true
+    },
+    {
+      "name": "a pick that needs Done",
+      "question": {
+        "review": false,
+        "prompt": "Per key or per IP?",
+        "multi": false,
+        "freeform": false,
+        "options": [
+          {
+            "number": 1,
+            "label": "Per key",
+            "recommended": true,
+            "selected": false,
+            "data": "q:1:0"
+          },
+          {
+            "number": 2,
+            "label": "Per IP",
+            "detail": "Shared NATs share a limit",
+            "recommended": false,
+            "selected": false,
+            "data": "q:1:1"
+          }
+        ],
+        "actions": [],
+        "extras": [],
+        "submits_on_pick": false,
+        "resolved": false
+      },
+      "options": [
+        {
+          "number": 1,
+          "key": "1",
+          "label": "Per key",
+          "recommended": true,
+          "selected": false,
+          "data": "q:1:0"
+        },
+        {
+          "number": 2,
+          "key": "2",
+          "label": "Per IP",
+          "detail": "Shared NATs share a limit",
+          "recommended": false,
+          "selected": false,
+          "data": "q:1:1"
+        }
+      ],
+      "submitsOnPick": false
+    },
+    {
+      "name": "a resolved card has none",
+      "question": {
+        "review": false,
+        "prompt": "Per key or per IP?",
+        "multi": false,
+        "freeform": false,
+        "options": [
+          {
+            "number": 1,
+            "label": "Per key",
+            "recommended": true,
+            "selected": false,
+            "data": "q:1:0"
+          },
+          {
+            "number": 2,
+            "label": "Per IP",
+            "detail": "Shared NATs share a limit",
+            "recommended": false,
+            "selected": false,
+            "data": "q:1:1"
+          }
+        ],
+        "actions": [],
+        "extras": [],
+        "submits_on_pick": true,
+        "resolved": true
+      },
+      "options": [],
+      "submitsOnPick": false,
+      "buttons": false
+    },
+    {
+      "name": "a card answerable only in the terminal has none",
+      "question": {
+        "review": false,
+        "prompt": "Per key or per IP?",
+        "multi": false,
+        "freeform": false,
+        "options": [
+          {
+            "number": 1,
+            "label": "Per key",
+            "recommended": true,
+            "selected": false,
+            "data": "q:1:0"
+          },
+          {
+            "number": 2,
+            "label": "Per IP",
+            "detail": "Shared NATs share a limit",
+            "recommended": false,
+            "selected": false,
+            "data": "q:1:1"
+          }
+        ],
+        "actions": [],
+        "extras": [],
+        "submits_on_pick": true,
+        "resolved": false,
+        "answerable": {
+          "by": "no_longer",
+          "reason": "closed"
+        }
+      },
+      "options": [],
+      "submitsOnPick": false
+    },
+    {
+      "name": "a card answerable by message has none",
+      "question": {
+        "review": false,
+        "prompt": "Per key or per IP?",
+        "multi": false,
+        "freeform": false,
+        "options": [
+          {
+            "number": 1,
+            "label": "Per key",
+            "recommended": true,
+            "selected": false,
+            "data": "q:1:0"
+          },
+          {
+            "number": 2,
+            "label": "Per IP",
+            "detail": "Shared NATs share a limit",
+            "recommended": false,
+            "selected": false,
+            "data": "q:1:1"
+          }
+        ],
+        "actions": [],
+        "extras": [],
+        "submits_on_pick": true,
+        "resolved": false,
+        "answerable": {
+          "by": "message",
+          "reason": "exited"
+        }
+      },
+      "options": [],
+      "submitsOnPick": false
+    }
+  ],
+  "receipts": [
+    {
+      "answered": {
+        "cancelled": false,
+        "items": [
+          {
+            "header": "Limits",
+            "question": "Per key or per IP?",
+            "choices": [
+              "Per key"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "lead": "You answered",
+        "items": [
+          {
+            "question": "Per key or per IP?",
+            "answer": "Per key"
+          }
+        ],
+        "text": "You answered Per key or per IP? · Per key"
+      }
+    },
+    {
+      "answered": {
+        "cancelled": false,
+        "items": [
+          {
+            "question": "Name?",
+            "choices": [],
+            "custom": "Zed"
+          },
+          {
+            "question": "Size?\nS, M or L",
+            "choices": [
+              "M"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "lead": "You answered",
+        "items": [
+          {
+            "question": "Name?",
+            "answer": "Zed"
+          },
+          {
+            "question": "Size?",
+            "answer": "M"
+          }
+        ],
+        "text": "You answered Name? · Zed; Size? · M"
+      }
+    },
+    {
+      "answered": {
+        "cancelled": true,
+        "items": [
+          {
+            "question": "Per key or per IP?",
+            "choices": [
+              "Per key"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "lead": "You cancelled",
+        "items": [
+          {
+            "question": "Per key or per IP?",
+            "answer": null
+          }
+        ],
+        "text": "You cancelled Per key or per IP?"
+      }
+    },
+    {
+      "answered": {
+        "cancelled": false,
+        "items": [
+          {
+            "header": " ",
+            "question": " \nPer key?",
+            "choices": [
+              "Per key",
+              " "
+            ],
+            "custom": ""
+          }
+        ]
+      },
+      "expected": {
+        "lead": "You answered",
+        "items": [
+          {
+            "question": "Per key?",
+            "answer": "Per key"
+          }
+        ],
+        "text": "You answered Per key? · Per key"
+      }
+    }
+  ],
+  "plans": [
+    {
+      "name": "a step in hand",
+      "progress": {
+        "id": "p",
+        "rev": 1,
+        "phases": [],
+        "summary": {
+          "done": 3,
+          "total": 5,
+          "active": 1,
+          "pending": 1,
+          "blocked": 0,
+          "abandoned": 0,
+          "now": {
+            "id": "a",
+            "text": "Wire the limiter into AuthLayer",
+            "status": "active"
+          },
+          "next": {
+            "id": "b",
+            "text": "Tests",
+            "status": "pending"
+          }
+        }
+      },
+      "expected": {
+        "done": 3,
+        "total": 5,
+        "step": "Wire the limiter into AuthLayer",
+        "fraction": 0.6,
+        "finished": false,
+        "blocked": false
+      }
+    },
+    {
+      "name": "nothing active shows the next step",
+      "progress": {
+        "id": "p",
+        "rev": 1,
+        "phases": [],
+        "summary": {
+          "done": 1,
+          "total": 3,
+          "active": 0,
+          "pending": 2,
+          "blocked": 0,
+          "abandoned": 0,
+          "next": {
+            "id": "b",
+            "text": "Tests",
+            "status": "pending"
+          }
+        }
+      },
+      "expected": {
+        "done": 1,
+        "total": 3,
+        "step": "Tests",
+        "fraction": 0.3333333333333333,
+        "finished": false,
+        "blocked": false
+      }
+    },
+    {
+      "name": "done",
+      "progress": {
+        "id": "p",
+        "rev": 1,
+        "phases": [],
+        "summary": {
+          "done": 2,
+          "total": 2,
+          "active": 0,
+          "pending": 0,
+          "blocked": 0,
+          "abandoned": 0
+        }
+      },
+      "expected": {
+        "done": 2,
+        "total": 2,
+        "fraction": 1.0,
+        "finished": true,
+        "blocked": false
+      }
+    },
+    {
+      "name": "no steps",
+      "progress": {
+        "id": "p",
+        "rev": 1,
+        "phases": [],
+        "summary": {
+          "done": 0,
+          "total": 0,
+          "active": 0,
+          "pending": 0,
+          "blocked": 0,
+          "abandoned": 0
+        }
+      },
+      "expected": null
+    }
+  ],
+  "queued": [
+    {
+      "name": "a running agent whose harness delivers now",
+      "running": true,
+      "deliversNow": true,
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1,
+          "kind": "text",
+          "format": "plain",
+          "text": "first",
+          "receipt": "waiting",
+          "cancellable": true,
+          "rev": 1
+        },
+        {
+          "id": "2",
+          "from": "owner",
+          "ts": 2,
+          "kind": "text",
+          "format": "plain",
+          "text": "second",
+          "receipt": "read",
+          "cancellable": false,
+          "rev": 1
+        },
+        {
+          "id": "3",
+          "from": "owner",
+          "ts": 3,
+          "kind": "text",
+          "format": "plain",
+          "text": "third",
+          "receipt": "waiting",
+          "cancellable": false,
+          "rev": 1
+        }
+      ],
+      "queue": {
+        "topic": "t",
+        "items": [
+          {
+            "id": "q1",
+            "text": "sending"
+          },
+          {
+            "id": "q2",
+            "text": "later"
+          }
+        ],
+        "sending": "q1",
+        "paused": false
+      },
+      "expected": {
+        "cards": [
+          {
+            "id": "1",
+            "text": "first",
+            "waits": "harness",
+            "sending": false,
+            "actions": [
+              "send_now",
+              "remove"
+            ]
+          },
+          {
+            "id": "3",
+            "text": "third",
+            "waits": "harness",
+            "sending": false,
+            "actions": [
+              "send_now"
+            ]
+          },
+          {
+            "id": "q1",
+            "text": "sending",
+            "waits": "queue",
+            "sending": true,
+            "actions": []
+          },
+          {
+            "id": "q2",
+            "text": "later",
+            "waits": "queue",
+            "sending": false,
+            "actions": [
+              "edit",
+              "remove"
+            ]
+          }
+        ],
+        "paused": false
+      }
+    },
+    {
+      "name": "a harness that takes it at its next step, a paused queue",
+      "running": true,
+      "deliversNow": false,
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1,
+          "kind": "text",
+          "format": "plain",
+          "text": "first",
+          "receipt": "waiting",
+          "cancellable": true,
+          "rev": 1
+        }
+      ],
+      "queue": {
+        "topic": "t",
+        "items": [
+          {
+            "id": "q1",
+            "text": "stopped"
+          }
+        ],
+        "paused": true
+      },
+      "expected": {
+        "cards": [
+          {
+            "id": "1",
+            "text": "first",
+            "waits": "harness",
+            "sending": false,
+            "actions": [
+              "remove"
+            ]
+          },
+          {
+            "id": "q1",
+            "text": "stopped",
+            "waits": "queue",
+            "sending": false,
+            "actions": [
+              "edit",
+              "remove"
+            ]
+          }
+        ],
+        "paused": true
+      }
+    },
+    {
+      "name": "an idle agent",
+      "running": false,
+      "deliversNow": true,
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1,
+          "kind": "text",
+          "format": "plain",
+          "text": "first",
+          "receipt": "waiting",
+          "cancellable": false,
+          "rev": 1
+        }
+      ],
+      "expected": {
+        "cards": [
+          {
+            "id": "1",
+            "text": "first",
+            "waits": "harness",
+            "sending": false,
+            "actions": []
+          }
+        ],
+        "paused": false
+      }
+    }
+  ],
+  "windows": [
+    {
+      "name": "tool-only messages join the run before them",
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "go",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "2",
+          "ts": 1700000060000,
+          "responses": [
+            "Looking.\n\n⏺ Read(a.rs)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "3",
+          "ts": 1700000120000,
+          "responses": [
+            "⏺ Grep(x)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "4",
+          "ts": 1700000180000,
+          "responses": [
+            "⏺ Bash(ls)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "5",
+          "ts": 1700000240000,
+          "responses": [
+            "Found it."
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "6",
+          "ts": 1700000300000,
+          "responses": [
+            "⏺ Read(b.rs)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "7",
+          "ts": 1700000360000,
+          "responses": [
+            "⏺ Read(c.rs)"
+          ],
+          "history": true
+        },
+        {
+          "id": "8",
+          "from": "agent",
+          "ts": 1700000400000,
+          "kind": "text",
+          "format": "markdown",
+          "text": "Done.",
+          "rev": 1
+        }
+      ],
+      "expected": [
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "reply",
+          "rows": 2,
+          "start": 0
+        },
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "reply",
+          "rows": 3,
+          "start": 0
+        },
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "reply",
+          "rows": 4,
+          "start": 0
+        },
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "reply",
+          "rows": 60,
+          "start": 0
+        },
+        {
+          "count": 5,
+          "drawn": 2,
+          "mode": "normal",
+          "rows": 2,
+          "start": 5
+        },
+        {
+          "count": 5,
+          "drawn": 4,
+          "mode": "normal",
+          "rows": 3,
+          "start": 1
+        },
+        {
+          "count": 5,
+          "drawn": 4,
+          "mode": "normal",
+          "rows": 4,
+          "start": 1
+        },
+        {
+          "count": 5,
+          "drawn": 5,
+          "mode": "normal",
+          "rows": 60,
+          "start": 0
+        },
+        {
+          "count": 8,
+          "drawn": 2,
+          "mode": "all",
+          "rows": 2,
+          "start": 6
+        },
+        {
+          "count": 8,
+          "drawn": 3,
+          "mode": "all",
+          "rows": 3,
+          "start": 5
+        },
+        {
+          "count": 8,
+          "drawn": 4,
+          "mode": "all",
+          "rows": 4,
+          "start": 4
+        },
+        {
+          "count": 8,
+          "drawn": 8,
+          "mode": "all",
+          "rows": 60,
+          "start": 0
+        }
+      ]
+    }
+  ]
+}
