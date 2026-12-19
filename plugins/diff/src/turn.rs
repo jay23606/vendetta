@@ -36,7 +36,7 @@ const MAX_PATHS: usize = 20_000;
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 /// A work tree held at a turn's start.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Turn {
     /// The snapshot's own folder: its `objects`.
     pub dir: PathBuf,

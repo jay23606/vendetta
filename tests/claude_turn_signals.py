@@ -16,10 +16,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
+import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import owned_worker  # noqa: E402
 from fixtures import tmux_end  # noqa: E402
 import tmux_control  # noqa: E402
 from fixtures import anthropic_model, build  # noqa: E402
@@ -32,7 +31,7 @@ OPEN_PROMPT = 'SYNTHETIC OPEN THE CHANGE'
 EDIT_PROMPT = 'SYNTHETIC EDIT ONE FILE'
 TITLE_ASK = 'Write a title of 3 to 6 words'
 CHANGE_TITLE = 'Turn signals fixture'
-SLOW = 6.0
+HELD = threading.Event()
 
 
 def reply_with(project):
@@ -45,9 +44,8 @@ def reply_with(project):
             if 'toolu_owned_write' in text:
                 answer = 'SYNTHETIC EDITED'
             else:
-                # Late enough that the plugin has held the work tree as the turn began.
-                # sleep-ok: the model must answer after the plugin has held the work tree; there is no event to wait on
-                time.sleep(SLOW)
+                # Answer once the plugin has held the work tree as the turn began.
+                HELD.wait(60)
                 tool = ('toolu_owned_write', 'Write', {
                     'file_path': str(project / 'this-turn.txt'), 'content': 'made in this turn\n'})
         elif OPEN_PROMPT in text:
@@ -129,6 +127,9 @@ def main():
 
         receipt = call('send_message', {'id': agent['id'], 'text': OPEN_PROMPT})
         assert receipt.get('submitted') is True, receipt
+        first = wait(lambda: (lambda a: a if a and a['state'] == 'running' and a.get('turn_started_ms') else None)(claude()),
+                     lambda: f'No first turn listed: {claude()}\n{screen()}', timeout=30)
+        turn1_started = first['turn_started_ms']
         wait(lambda: 'SYNTHETIC OPENED' in screen() and idle(), lambda: f'The change was not opened:\n{screen()}', timeout=60)
         listed = subprocess.run([str(BINARY), 'diff', '--json', 'list', '--all'], capture_output=True,
                                 text=True, env=env, check=True).stdout
@@ -140,22 +141,28 @@ def main():
         (project / 'app.txt').write_text('one\nolder edit\n')
         (project / 'older.txt').write_text('older untracked\n')
         agent = wait(idle, lambda: 'Not idle again')
-        before = agent.get('turn_started_ms')
         receipt = call('send_message', {'id': agent['id'], 'text': EDIT_PROMPT})
         assert receipt.get('submitted') is True, receipt
         running = wait(lambda: (lambda a: a if a and a['state'] == 'running' and a.get('turn_started_ms') else None)(claude()),
                        lambda: f'No running turn listed: {claude()}\n{screen()}', timeout=30)
-        assert running['turn_started_ms'] != before, running
-        assert running['permission_mode'] == 'acceptEdits', running
-        wait(lambda: 'SYNTHETIC EDITED' in screen() and idle(), lambda: f'The edit turn did not end:\n{screen()}', timeout=90)
-        assert (project / 'this-turn.txt').exists()
-
         def page():
             return call('ui_page', {'plugin': 'diff', 'page': f"turn-{change['id']}"})
 
         def entries():
             nodes = page().get('nodes', {})
             return sorted(e['path'] for n in nodes.values() if n.get('kind') == 'file_tree' for e in n['entries'])
+
+        # The model writes once the page says the work tree was held as this turn began.
+        def held():
+            began = page().get('nodes', {}).get('began')
+            return began and began['spans'][0]['time'] == running['turn_started_ms']
+
+        wait(held, lambda: f'The turn snapshot was never ready: {json.dumps(page())[:600]}', timeout=60)
+        HELD.set()
+        assert running['turn_started_ms'] > turn1_started, (running, turn1_started)
+        assert running['permission_mode'] == 'acceptEdits', running
+        wait(lambda: 'SYNTHETIC EDITED' in screen() and idle(), lambda: f'The edit turn did not end:\n{screen()}', timeout=90)
+        assert (project / 'this-turn.txt').exists()
 
         found = wait(lambda: entries() or None, lambda: f'This turn listed nothing: {json.dumps(page())[:600]}', timeout=30)
         assert found == ['this-turn.txt'], found

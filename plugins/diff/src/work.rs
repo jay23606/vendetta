@@ -67,11 +67,13 @@ pub struct Snapshot {
 
 /// Every filter driver the repo's config names: git may run one wherever it
 /// reads a file's content to compare it, attributes or not.
-fn filters(top: &Path) -> Vec<String> {
-    let Ok((_, out)) = git::run(
+fn filters(top: &Path, limit: std::time::Duration) -> Vec<String> {
+    let Ok((_, out)) = git::run_env(
         Some(top),
         &["config", "--null", "--get-regexp", r"^filter\."],
         None,
+        &[],
+        limit,
     ) else {
         return Vec::new();
     };
@@ -106,7 +108,8 @@ pub(crate) fn git_in_env(
     limit: Option<std::time::Duration>,
 ) -> Result<(bool, Vec<u8>)> {
     // Each configured filter's commands, blank: none runs.
-    let blank: Vec<String> = filters(top)
+    let limit = limit.unwrap_or(git::LIMIT);
+    let blank: Vec<String> = filters(top, limit)
         .iter()
         .flat_map(|name| {
             ["clean=", "smudge=", "process=", "required=false"]
@@ -130,7 +133,7 @@ pub(crate) fn git_in_env(
     ];
     all.extend(blank.iter().map(String::as_str));
     all.extend_from_slice(args);
-    let (ok, out) = git::run_env(Some(top), &all, input, env, limit.unwrap_or(git::LIMIT))?;
+    let (ok, out) = git::run_env(Some(top), &all, input, env, limit)?;
     Ok((ok, out))
 }
 
@@ -205,13 +208,14 @@ pub(crate) fn blobs(
         input.push_str(path);
         input.push('\n');
     }
-    let (_, out) = git::run_env(
+    let (ok, out) = git::run_env(
         Some(top),
         &["cat-file", "--batch"],
         Some(input.as_bytes()),
         env,
         limit,
     )?;
+    anyhow::ensure!(ok, "git cat-file failed");
     let mut blobs = HashMap::new();
     let mut rest = out.as_slice();
     for path in paths {
