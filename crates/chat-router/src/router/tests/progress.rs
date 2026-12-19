@@ -484,3 +484,32 @@ fn live_edits_ride_with_the_text_that_names_them_and_settle_in_place() {
     // The files stay as they were.
     assert_eq!(edited["files"][0]["path"], "a.rs");
 }
+
+#[test]
+fn a_change_the_router_rejects_is_dropped_and_the_batch_still_shows() {
+    let (_directory, harness, mut router) = fixture("idle");
+    router.configure_progress(vendetta_protocol::ProgressContent {
+        tool_calls: true,
+        edits: true,
+        ..vendetta_protocol::ProgressContent::default()
+    });
+    router.tick().unwrap();
+    harness.lock().agents[0]["state"] = json!("running");
+    let mark = crate::app_wire::EDIT_MARK;
+    harness.lock().commentary.push_back(json!({
+        "supported":true,"cursor":"p1","turn_id":"user","reset":false,
+        "text": format!("Fixing\n\n⏺ Edit(a.rs){mark}kone{mark}\n\n⏺ Write(b){mark}kbad{mark}"),
+        "edits": [
+            {"key":"kone","status":"pending","files":[{"path":"a.rs","added":1,"removed":0,"lines":["+x"]}]},
+            {"key":"kbad","status":"pending","files":[{"path":"","added":1,"removed":0,"lines":["+y"]}]},
+        ],
+    }));
+    allow_progress_edit(&mut router);
+    router.tick().unwrap();
+    let h = harness.lock();
+    let sent = h.sent.last().expect("the batch was shown");
+    assert!(sent["text"].as_str().unwrap().contains("Fixing"));
+    let shown = sent["edits"].as_array().unwrap();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0]["key"], "kone");
+}

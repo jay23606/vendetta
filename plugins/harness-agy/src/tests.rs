@@ -581,3 +581,20 @@ fn live_progress_reads_agy_thinking_commentary_and_tool_calls() {
         assert!(!closed.text.contains("Stray"));
     }
 }
+
+#[test]
+fn the_real_edit_and_write_tools_are_edit_calls() {
+    let record = json!({"step_index": 5, "type": "PLANNER_RESPONSE", "tool_calls": [
+        {"name": "edit_file", "args": {"Path": "/w/a.rs", "Target": "x", "Replacement": "y"}},
+        {"name": "edit_file", "args": {"Path": "/w/b.rs", "Edits": [
+            {"Target": "1", "Replacement": "2"}]}},
+        {"name": "write_file", "args": {"Path": "/w/c.rs", "Content": "hi", "Overwrite": true}},
+        {"name": "read_file", "args": {"Path": "/w/d.rs"}}]});
+    let calls = Agy.edit_calls(&record);
+    assert_eq!(
+        calls.iter().map(|call| call.index).collect::<Vec<_>>(),
+        [0, 1, 2]
+    );
+    assert_eq!(calls[0].id.as_deref(), Some("agy-5-0"));
+    assert!(calls.iter().all(|call| !call.confirmed));
+}

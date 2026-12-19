@@ -103,13 +103,17 @@ impl Router {
                 .call("read_agent_progress", args)
                 .ok()
                 .and_then(|value| serde_json::from_value::<Commentary>(value).ok())
+                .map(|mut batch| {
+                    // A change outside the bounds is dropped; the rest of the batch stands.
+                    batch.edits.retain(shown_edit);
+                    batch.edits.truncate(64);
+                    batch
+                })
                 .filter(|batch| {
                     batch.id == agent.id
                         && batch.cursor.len() <= 16 * 1024
                         && batch.text.len() <= 64 * 1024
                         && batch.turn_id.as_deref().is_none_or(|id| bounded(id, 256))
-                        && batch.edits.len() <= 64
-                        && batch.edits.iter().all(shown_edit)
                         && batch.tools.len() <= 4
                         && batch.tools.iter().all(shown_tool)
                         && batch.subagents.len() <= 16

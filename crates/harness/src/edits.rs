@@ -72,7 +72,24 @@ pub fn live_edit(key: String, call: &EditCall) -> Option<LiveEdit> {
     })
 }
 
+/// A path a client can show: no control characters, at most 1,024 bytes; none left, none shown.
+fn clean_path(path: &str) -> Option<String> {
+    let clean: String = path.chars().filter(|c| !c.is_control()).collect();
+    let clean = clean.trim();
+    let mut end = clean.len().min(1024);
+    while !clean.is_char_boundary(end) {
+        end -= 1;
+    }
+    (end > 0).then(|| clean[..end].to_owned())
+}
+
 fn file(change: &FileChange) -> Option<EditFile> {
+    let mut file = file_of(change)?;
+    file.path = clean_path(&file.path)?;
+    Some(file)
+}
+
+fn file_of(change: &FileChange) -> Option<EditFile> {
     match change {
         FileChange::Replace { path, old, new } => {
             Some(replaced(path, old, new)).filter(|file| file.added + file.removed > 0)
@@ -270,23 +287,32 @@ pub fn text<'v>(input: &'v Value, names: &[&str]) -> Option<&'v str> {
     names.iter().find_map(|name| input[*name].as_str())
 }
 
-const PATHS: [&str; 5] = ["file_path", "path", "TargetFile", "target_file", "filePath"];
-const OLD: [&str; 5] = [
+const PATHS: [&str; 6] = [
+    "file_path",
+    "path",
+    "Path",
+    "TargetFile",
+    "target_file",
+    "filePath",
+];
+const OLD: [&str; 6] = [
+    "Target",
     "old_string",
     "old_text",
     "oldText",
     "TargetContent",
     "oldString",
 ];
-const NEW: [&str; 5] = [
+const NEW: [&str; 6] = [
+    "Replacement",
     "new_string",
     "new_text",
     "newText",
     "ReplacementContent",
     "newString",
 ];
-const CONTENT: [&str; 3] = ["content", "CodeContent", "file_text"];
-const CHUNKS: [&str; 3] = ["edits", "ReplacementChunks", "replacements"];
+const CONTENT: [&str; 4] = ["content", "Content", "CodeContent", "file_text"];
+const CHUNKS: [&str; 4] = ["edits", "Edits", "ReplacementChunks", "replacements"];
 
 fn replaces(path: &str, part: &Value, into: &mut Vec<FileChange>) {
     if let (Some(old), Some(new)) = (text(part, &OLD), text(part, &NEW)) {
@@ -296,6 +322,27 @@ fn replaces(path: &str, part: &Value, into: &mut Vec<FileChange>) {
             new: new.into(),
         });
     }
+}
+
+/// An Antigravity call's arguments as its transcript may hold them: each value
+/// JSON text (`"\"a.rs\""`, `"[{...}]"`), read back to what it encodes.
+fn unquoted(input: Value) -> Value {
+    let Value::Object(map) = input else {
+        return input;
+    };
+    Value::Object(
+        map.into_iter()
+            .map(|(key, value)| {
+                let decoded = match &value {
+                    Value::String(raw) if raw.starts_with(['"', '[']) => {
+                        serde_json::from_str(raw).unwrap_or(value)
+                    }
+                    _ => value,
+                };
+                (key, decoded)
+            })
+            .collect(),
+    )
 }
 
 /// What the tool `name` called with `input` changes in files, for the edit
@@ -319,7 +366,9 @@ pub fn from_input(name: &str, input: &Value) -> Vec<FileChange> {
         | "multiedit"
         | "replace_file_content"
         | "multi_replace_file_content"
+        | "edit_file"
         | "str_replace" => {
+            let input = unquoted(input);
             let Some(path) = text(&input, &PATHS) else {
                 return changes;
             };
@@ -330,7 +379,8 @@ pub fn from_input(name: &str, input: &Value) -> Vec<FileChange> {
                 }
             }
         }
-        "write" | "write_to_file" | "create_file" => {
+        "write" | "write_to_file" | "create_file" | "write_file" => {
+            let input = unquoted(input);
             if let (Some(path), Some(content)) = (text(&input, &PATHS), text(&input, &CONTENT)) {
                 changes.push(FileChange::Write {
                     path: path.into(),
@@ -441,6 +491,51 @@ mod tests {
         );
         assert_eq!(agy.len(), 1);
         assert!(from_input("Bash", &json!({"command": "ls"})).is_empty());
+    }
+
+    #[test]
+    fn antigravity_cli_edit_and_write_tools_read() {
+        use serde_json::json;
+        let one = from_input(
+            "edit_file",
+            &json!({"Path": "a.rs", "Target": "x", "Replacement": "y"}),
+        );
+        assert_eq!(one.len(), 1);
+        let many = from_input(
+            "edit_file",
+            &json!({"Path": "a.rs", "Edits": [
+                {"Target": "1", "Replacement": "2"}, {"Target": "3", "Replacement": "4"}]}),
+        );
+        assert_eq!(many.len(), 2);
+        let encoded = from_input(
+            "edit_file",
+            &json!({"Path": "\"a.rs\"", "Target": "\"x\"", "Replacement": "\"y\"",
+                "Edits": "[{\"Target\": \"1\", \"Replacement\": \"2\"}]"}),
+        );
+        assert_eq!(encoded.len(), 2);
+        assert!(
+            matches!(&encoded[0], FileChange::Replace { path, old, .. } if path == "a.rs" && old == "x")
+        );
+        let written = from_input(
+            "write_file",
+            &json!({"Path": "b.rs", "Content": "hi", "Overwrite": true}),
+        );
+        assert!(
+            matches!(&written[..], [FileChange::Write { path, content }] if path == "b.rs" && content == "hi")
+        );
+    }
+
+    #[test]
+    fn a_path_a_client_cannot_show_is_cleaned_or_the_file_dropped() {
+        assert_eq!(clean_path("a\n/b\t.rs").as_deref(), Some("a/b.rs"));
+        assert_eq!(clean_path(" \n "), None);
+        assert_eq!(clean_path(""), None);
+        assert_eq!(clean_path(&"é".repeat(2000)).unwrap().len(), 1024);
+        let write = FileChange::Write {
+            path: "\n".into(),
+            content: "x".into(),
+        };
+        assert!(file(&write).is_none());
     }
 
     #[test]
