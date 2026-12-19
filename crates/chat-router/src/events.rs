@@ -279,6 +279,7 @@ impl Router {
                     limit_resets_ms: None,
                     background: None,
                     turn_started_ms: None,
+                    permission_mode: None,
                     stopping_ms: None,
                     stale_build: None,
                     // The teams' listing places exited ones.

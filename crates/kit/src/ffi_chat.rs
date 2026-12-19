@@ -326,6 +326,7 @@ pub struct KitTopic {
     pub background_jobs: Option<u32>,
     pub background_since_ms: Option<i64>,
     pub turn_started_ms: Option<i64>,
+    pub permission_mode: Option<String>,
     pub stopping_ms: Option<i64>,
     /// `wire::StaleBuild` as JSON, while its agent runs an older build.
     pub stale_build: Option<String>,
@@ -404,6 +405,7 @@ fn topic(t: &Topic) -> KitTopic {
         background_jobs: t.background_jobs,
         background_since_ms: t.background_since_ms,
         turn_started_ms: t.turn_started_ms,
+        permission_mode: t.permission_mode.clone(),
         stopping_ms: t.stopping_ms,
         stale_build: some_json(&t.stale_build),
         history: t.history.map(|history| match history {

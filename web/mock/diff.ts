@@ -782,7 +782,7 @@ function labels(hunk: Hunk): string[] {
   });
 }
 
-type View = "branch" | "commits" | "work";
+type View = "branch" | "commits" | "work" | "turn";
 
 /**
  * The control joining a change's three views; this page's is selected, without a way to open it again.
@@ -800,9 +800,10 @@ function views(c: Change, selected: View, n: number | undefined, commits: number
     kind: "segmented",
     label: "Views",
     options: [
+      option("turn", "This turn", undefined, `turn-${c.id}`, c.work.sandbox ? undefined : turnFiles(c).length),
+      option("work", "Uncommitted", undefined, `work-${c.id}`, c.work.sandbox ? undefined : c.work.files.length),
       option("branch", `Branch vs ${c.base}`, "Branch", `change-${c.id}${at}`),
       option("commits", "Commits", undefined, `commits-${c.id}${at}`, commits),
-      option("work", "Uncommitted", undefined, `work-${c.id}`, c.work.sandbox ? undefined : c.work.files.length),
     ],
   };
 }
@@ -1026,6 +1027,35 @@ function workPage(c: Change): J {
   return { title: `Uncommitted · ${c.title}`, root: "top", nodes };
 }
 
+/** What the agent changed since its latest turn began: the work tree's files after the first, which were there at its start. */
+function turnFiles(c: Change): File[] {
+  return c.work.files.slice(1).map((f) => ({ ...f, tree: undefined }));
+}
+
+function turnPage(c: Change): J {
+  const w = c.work;
+  const page = `turn-${c.id}`;
+  const nodes: Record<string, J> = {};
+  nodes.top = { kind: "stack", chat: c.topic, children: ["head", "views", "began"] };
+  nodes.head = { kind: "header", title: c.title, subtitle: `this turn in ${w.path}` };
+  nodes.views = views(c, "turn", undefined, latest(c).commits.length);
+  if (w.sandbox) {
+    nodes.began = { kind: "notice", kicker: "Not on this host", tone: "muted", text: "This change's work tree is not on this host: This turn shows only work trees on this host." };
+    return { title: `This turn · ${c.title}`, root: "top", nodes };
+  }
+  nodes.began = { kind: "row", kicker: "Turn began", spans: [{ time: w.read, style: "age" }, { text: "read again when you open this view or the agent's turn ends", faint: true }] };
+  const files = turnFiles(c);
+  if (!files.length) {
+    nodes.none = { kind: "empty", title: "Nothing changed this turn", text: "The work tree is as it was when the turn began." };
+    nodes.top.children.push("none");
+    return { title: `This turn · ${c.title}`, root: "top", nodes };
+  }
+  const keys = filesInto(nodes, page, files, [], (path) => `change ${c.id} this turn · ${path}`);
+  nodes.files = { kind: "section", title: `${plural(files.length, "file")} changed this turn`, children: keys };
+  nodes.top.children.push("files");
+  return { title: `This turn · ${c.title}`, root: "top", nodes };
+}
+
 /** A page of the plugin by id: `changes`, `agent-TOPIC`, `team-TOPIC`, `change-ID[-rN]`, `commits-ID[-rN]`, `commit-ID-SHA12`, `work-ID`; nothing for any other. */
 export function diffPage(page: string): { title: string; root: string; nodes: Record<string, J> } | undefined {
   if (page === "changes") return listPage();
@@ -1048,6 +1078,11 @@ export function diffPage(page: string): { title: string; root: string; nodes: Re
   if (one) {
     const c = find(one[1]);
     return c && commitPage(c, one[2]);
+  }
+  const turn = /^turn-([a-z0-9]+)$/.exec(page);
+  if (turn) {
+    const c = find(turn[1]);
+    return c && turnPage(c);
   }
   const work = /^work-([a-z0-9]+)$/.exec(page);
   if (work) {

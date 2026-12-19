@@ -88,12 +88,17 @@ pub enum Shows {
     Revision(Option<u32>),
     Commit(String),
     Work,
+    /// The work tree against its state when the agent's turn began.
+    Turn,
 }
 
 /// The change a page id names, and what it shows.
 pub fn page_of(page: &str) -> Option<(String, Shows)> {
     if let Some(rest) = page.strip_prefix("work-") {
         return Some((rest.to_owned(), Shows::Work));
+    }
+    if let Some(rest) = page.strip_prefix("turn-") {
+        return Some((rest.to_owned(), Shows::Turn));
     }
     if let Some(rest) = page.strip_prefix("commit-") {
         let (id, sha) = rest.split_once('-')?;
@@ -229,6 +234,7 @@ mod tests {
             Some(("ab".into(), Shows::Commit("0123456789ab".into())))
         );
         assert_eq!(page_of("work-ab"), Some(("ab".into(), Shows::Work)));
+        assert_eq!(page_of("turn-ab"), Some(("ab".into(), Shows::Turn)));
         assert_eq!(
             page_of("commits-ab-r3"),
             Some(("ab".into(), Shows::Revision(Some(3))))

@@ -305,6 +305,7 @@ fn topic(t: &Topic) -> Value {
     set("backgroundJobs", json!(t.background_jobs));
     set("backgroundSinceMs", json!(t.background_since_ms));
     set("turnStartedMs", json!(t.turn_started_ms));
+    set("permissionMode", json!(t.permission_mode));
     set("stoppingMs", json!(t.stopping_ms));
     set("staleBuild", json!(t.stale_build));
     set("history", json!(t.history));

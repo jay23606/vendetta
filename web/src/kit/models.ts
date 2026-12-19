@@ -109,6 +109,8 @@ export interface Topic {
   backgroundSinceMs?: number;
   /** While running a turn: when it began, by the worker, for its elapsed time. */
   turnStartedMs?: number;
+  /** Its harness's permission mode, shown after the effort; absent where it reports none. */
+  permissionMode?: string;
   /** When the owner's Stop reached its agent, while that process runs on: Stopping, then Force stop. */
   stoppingMs?: number;
   /** Its agent runs an older build of its harness than a launch starts now, with each version where known: Restart moves it. */

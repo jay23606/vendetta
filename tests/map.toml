@@ -1151,6 +1151,14 @@ needs = "claude"
 note = "Real Claude Code with the Mod, an owned worker, and a synthetic model: `vendetta agent answer` answers AskUserQuestion with a note and multi-select words, then --cancel dismisses the next."
 
 [[test]]
+run = "python3 tests/claude_turn_signals.py"
+tier = "nightly"
+paths = ["plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/src/bridge.rs", "plugins/diff/src/turn.rs", "crates/agents/src/agents/discovery/turns.rs", "plugins/harness-claude/integrations/hooks/register.js", "crates/harness/src/status.rs"]
+before = ["itest"]
+needs = "claude"
+note = "Real Claude Code with the Mod, an owned worker with the diff plugin, and a synthetic model: the session lists its permission mode, and the This turn page shows the turn's one edit and nothing older."
+
+[[test]]
 run = "python3 tests/claude_permission.py"
 tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/src/bridge.rs", "crates/harness/src/native.rs", "crates/agents/src/agents/native.rs"]
