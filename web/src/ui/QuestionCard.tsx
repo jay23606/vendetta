@@ -1,20 +1,28 @@
 // Native cards for the router's question menus, the answers the agent took,
 // and plain button rows. Every click sends exactly the router's own button;
 // nothing is answered automatically.
-import { ChevronDown } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { Check, ChevronDown } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { answerableNote } from "../kit/approval";
 import type { Answered, Choice, Message } from "../kit/models";
+import type { AnswerReceipt, MessageLook } from "../kit/chatState";
 import { type AskedPage as AskedPageData, type QuestionCard as Card, askedOf } from "../kit/question";
 import { store } from "../model/store";
 import { AnswerableNote } from "./ApprovalCard";
 import { Button, cx } from "./common";
+import { takeDigits } from "./questionKeys";
+import { stepWaiting } from "./shortcuts";
+import { isTextField } from "./viewport";
 
 /**
  * `onReply` puts the composer in reply to the card: Other / custom and the note are typed there.
  * Without `buttons` (`showsButtons`) its options show but take no answer from here.
  */
-export function QuestionCard({ card, message, buttons = true, onReply }: { card: Card; message: Message; buttons?: boolean; onReply?: (m: Message) => void }) {
+export function QuestionCard({ card: shown, message, buttons = true, onReply, latest = false, look }: { card: Card; message: Message; buttons?: boolean; onReply?: (m: Message) => void; latest?: boolean; look?: MessageLook }) {
+  // The kit numbers the options and says which digit key picks each, and whether a pick answers at once.
+  const card: Card = look?.options
+    ? { ...shown, submitsOnPick: look.submitsOnPick ?? shown.submitsOnPick, options: look.options.map((o) => ({ number: o.number, key: o.key, label: o.label, detail: o.detail, recommended: o.recommended, selected: o.selected, button: { text: String(o.number), data: o.data } })) }
+    : shown;
   const [pending, setPending] = useState<string | null>(null);
   const note = buttons ? undefined : answerableNote(message.question?.answerable);
   // Multi-select ticks the router acknowledges only with a toast; keep the card live.
@@ -35,11 +43,67 @@ export function QuestionCard({ card, message, buttons = true, onReply }: { card:
     // A press the router answers only with a toast must not lock the card.
     setTimeout(() => setPending((current) => (current === button.data ? null : current)), 8000);
   };
+  const pick = (option: Card["options"][number]) => {
+    if (card.multi) {
+      setToggled((current) => {
+        const next = new Set(current);
+        if (next.has(option.button.data)) next.delete(option.button.data);
+        else next.add(option.button.data);
+        return next;
+      });
+      store.press(option.button, message);
+    } else tap(option.button);
+  };
+  // The newest waiting question takes 1–9 and Ctrl+Enter: the digit's option answers, Ctrl+Enter the focused,
+  // else the recommended, else the first, and the owner goes on to the next chat that needs them.
+  const keys = buttons && latest && pending === null && card.options.length > 0;
+  const live = useRef({ pick, card, tap });
+  live.current = { pick, card, tap };
+  useEffect(() => {
+    if (!keys) return;
+    return takeDigits((number) => {
+      const option = live.current.card.options.find((o) => o.number === number && o.key !== undefined);
+      if (!option) return false;
+      live.current.pick(option);
+      return true;
+    });
+  }, [keys]);
+  useEffect(() => {
+    if (!keys) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.defaultPrevented || event.isComposing || store.recordingShortcut) return;
+      // Behind a dialog or an open menu the keyboard is theirs.
+      if (document.querySelector("dialog[open], .menu-layer")) return;
+      // From the message box or no field at all: a note, a search or another field keeps its own Ctrl+Enter.
+      const at = document.activeElement;
+      if (isTextField(at) && !at?.closest(".composer__field")) return;
+      // A draft or an attachment waiting in the box is the box's to send, wherever the focus is.
+      if (document.querySelector(".chat .composer .composer__field")?.textContent?.trim() || document.querySelector(".chat .composer .tray")) return;
+      const { card: now, pick: choose, tap: press } = live.current;
+      const focused = at?.closest<HTMLElement>(".question .option")?.dataset.number;
+      const option = now.options.find((o) => String(o.number) === focused) ?? now.options.find((o) => o.recommended) ?? now.options[0];
+      if (now.multi) {
+        const done = now.actions.find((b) => b.text === "Submit" || b.text === "Done");
+        if (!done) return;
+        press(done);
+      } else if (option) {
+        choose(option);
+        // Another page of the same question comes next: the owner stays to answer it.
+        if (!now.submitsOnPick) {
+          event.preventDefault();
+          return;
+        }
+      } else return;
+      event.preventDefault();
+      stepWaiting(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [keys]);
   return (
     <section className="question" aria-label={card.review ? "Review answers" : "Question"}>
       <header className="question__head">
         <span className="question__label">
-          <span className="state-dot tone-ask" style={{ width: 9, height: 9 }} aria-hidden />
           {card.review ? "Review answers" : "Question"}
         </span>
         {card.step !== undefined && card.steps !== undefined && card.steps > 1 && (
@@ -62,19 +126,13 @@ export function QuestionCard({ card, message, buttons = true, onReply }: { card:
                 aria-checked={ticked}
                 className={cx("option", ticked && "is-on")}
                 disabled={!buttons || pending !== null}
-                onClick={() => {
-                  if (card.multi) {
-                    setToggled((current) => {
-                      const next = new Set(current);
-                      if (next.has(option.button.data)) next.delete(option.button.data);
-                      else next.add(option.button.data);
-                      return next;
-                    });
-                    store.press(option.button, message);
-                  } else tap(option.button);
-                }}
+                data-number={option.number}
+                onClick={() => pick(option)}
               >
                 <span className={cx("option__mark", card.multi ? "is-box" : "is-round")} aria-hidden />
+                <span className="option__number num" aria-hidden>
+                  {option.number}
+                </span>
                 <span className="option__text">
                   <span className="option__label">
                     {option.label}
@@ -103,6 +161,11 @@ export function QuestionCard({ card, message, buttons = true, onReply }: { card:
             );
           })}
         </div>
+      )}
+      {keys && card.options.length > 0 && (
+        <p className="question__keys">
+          <span className="mono">{card.options.length > 1 ? `1–${Math.min(9, card.options.length)}` : "1"}</span> answers · <span className="mono">Ctrl+Enter</span> answers and opens the next agent waiting on you
+        </p>
       )}
       {!buttons && note && <AnswerableNote note={note} />}
     </section>
@@ -183,50 +246,74 @@ export function ResolvedQuestion({ message, highlighted }: { message: Message; h
  * typed; or, cancelled, what it asked on one line. Standing for the menus it
  * answered, it opens to each question as it was asked, with its options.
  */
-export function AnsweredCard({ answered, pages, highlighted }: { answered: Answered; pages?: AskedPageData[]; highlighted?: boolean }) {
+export function AnsweredCard({ answered, pages, highlighted, receipt }: { answered: Answered; pages?: AskedPageData[]; highlighted?: boolean; receipt?: AnswerReceipt }) {
   const [open, setOpen] = useState(false);
   const { cancelled, items } = answered;
   const asked = pages?.map(({ page }) => page) ?? [];
+  const [askedOpen, setAskedOpen] = useState(false);
+  // The kit words the line; without one the card words it from the answer.
+  const first = items[0];
+  const line = receipt?.items[0];
+  const lead = receipt?.lead ?? "You answered";
+  const asking = line ? line.question : first?.question;
+  const firstAnswer = line ? line.answer ?? "Nothing picked" : first ? [...(first.choices ?? []), ...(first.custom ? [first.custom] : [])].join(", ") || "Nothing picked" : "";
+  const count = receipt ? receipt.items.length : items.length;
   return (
-    <section className={cx("answered", cancelled && "is-cancelled", highlighted && "is-found")} aria-label={cancelled ? "Question cancelled" : "Answered"}>
-      <span className="answered__label">{cancelled ? "Question cancelled" : "Answered"}</span>
+    <section className={cx("answered", cancelled && "is-cancelled", !cancelled && "is-receipt", open && "is-open", highlighted && "is-found")} aria-label={cancelled ? "Question cancelled" : "Answered"}>
       {cancelled ? (
-        items.length > 0 && <p className="answered__asked">{items.map((item) => item.header ?? item.question).join(" · ")}</p>
-      ) : (
-        <ol className="answered__items">
-          {items.map((item, index) => (
-            <li className="answered__item" key={index}>
-              {item.header && <span className="answered__header">{item.header}</span>}
-              <p className="answered__question">{item.question}</p>
-              <div className="answered__answer">
-                {item.choices?.map((choice) => (
-                  <p key={choice} className="answered__choice">
-                    {choice}
-                  </p>
-                ))}
-                {item.custom && (
-                  <blockquote className="answered__custom" aria-label="Custom answer">
-                    <q>{item.custom}</q>
-                  </blockquote>
-                )}
-                {!item.choices?.length && !item.custom && <p className="answered__none">Nothing picked</p>}
-                {item.note && (
-                  <p className="answered__note">
-                    <span className="answered__note-label">Note</span> {item.note}
-                  </p>
-                )}
-              </div>
-            </li>
-          ))}
-        </ol>
-      )}
-      {asked.length > 0 && (
         <>
-          <button type="button" className="answered__toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? "Hide what was asked" : "Show what was asked"}
+          <span className="answered__label">Question cancelled</span>
+          {items.length > 0 && <p className="answered__asked">{items.map((item) => item.header ?? item.question).join(" · ")}</p>}
+        </>
+      ) : (
+        <>
+          {/* One quiet line: what was asked and what was picked; opened, every question with its answer. */}
+          <button type="button" className="answered__line" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <Check size={14} className="answered__tick" aria-hidden />
+            <span className="answered__lead">{lead}</span>
+            {asking && <span className="answered__what">{asking}</span>}
+            {asking && <span className="answered__sep">·</span>}
+            <span className="answered__pick">{firstAnswer}</span>
+            {count > 1 && <span className="answered__more num">+{count - 1}</span>}
             <ChevronDown size={14} className={cx("asked__chevron", open && "is-open")} aria-hidden />
           </button>
           {open && (
+            <ol className="answered__items">
+              {items.map((item, index) => (
+                <li className="answered__item" key={index}>
+                  {item.header && <span className="answered__header">{item.header}</span>}
+                  <p className="answered__question">{item.question}</p>
+                  <div className="answered__answer">
+                    {item.choices?.map((choice) => (
+                      <p key={choice} className="answered__choice">
+                        {choice}
+                      </p>
+                    ))}
+                    {item.custom && (
+                      <blockquote className="answered__custom" aria-label="Custom answer">
+                        <q>{item.custom}</q>
+                      </blockquote>
+                    )}
+                    {!item.choices?.length && !item.custom && <p className="answered__none">Nothing picked</p>}
+                    {item.note && (
+                      <p className="answered__note">
+                        <span className="answered__note-label">Note</span> {item.note}
+                      </p>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </>
+      )}
+      {(open || cancelled) && asked.length > 0 && (
+        <>
+          <button type="button" className="answered__toggle" aria-expanded={askedOpen} onClick={() => setAskedOpen(!askedOpen)}>
+            {askedOpen ? "Hide what was asked" : "Show what was asked"}
+            <ChevronDown size={14} className={cx("asked__chevron", askedOpen && "is-open")} aria-hidden />
+          </button>
+          {askedOpen && (
             <div className="answered__asked-pages">
               {asked.map((page, index) => (
                 <AskedPage key={index} page={page} />

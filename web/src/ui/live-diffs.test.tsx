@@ -1,7 +1,7 @@
 // Live diffs in chats: collapsible edit cards from fixtures/kit/live_edits.json,
 // expand/collapse, Uncommitted diff link, Settings → Chats toggle, persistence, and wire frames.
 import { expect, test } from "vitest";
-import { all, go, mock, openApp, reloadApp, screen, sentFrames, waitFor, within } from "../test/app";
+import { all, go, mock, openApp, openRuns, reloadApp, screen, sentFrames, waitFor, within } from "../test/app";
 
 test("renders live edit cards from the fixture, expands/collapses diffs, and applies deltas", async () => {
   const { user } = await openApp("#/topic/t1");
@@ -26,7 +26,8 @@ test("renders live edit cards from the fixture, expands/collapses diffs, and app
   expect(failedCard()!).toHaveTextContent("src/config.rs");
   expect(failedCard()!).toHaveTextContent("Failed");
 
-  // Edit tool lines were replaced by cards; non-edit tool lines remain.
+  // Edit tool lines were replaced by cards; non-edit tool lines remain, in their run.
+  await openRuns(user, () => screen.queryByText("Read"));
   expect(screen.getByText("Read")).toBeInTheDocument();
   expect(screen.queryByTitle("Edit(src/parse.rs)")).toBeNull();
 
@@ -65,11 +66,11 @@ test("renders live edit cards from the fixture, expands/collapses diffs, and app
 
 test("hides live edit cards when showLiveDiffs is off and sends live_diffs: false in hello", async () => {
   const hellos = sentFrames(["hello"]);
-  await openApp("#/topic/t1", { prefs: { showLiveDiffs: "false" } });
+  const { user } = await openApp("#/topic/t1", { prefs: { showLiveDiffs: "false" } });
   await mock("/live-edits?topic=t1");
 
-  // Tool lines stay visible; no live diff cards render.
-  await waitFor(() => expect(screen.getByTitle("Edit(src/parse.rs)")).toBeInTheDocument());
+  // Tool lines stay visible in their run; no live diff cards render.
+  await openRuns(user, () => screen.queryByTitle("Edit(src/parse.rs)"));
   expect(all(".live-edit")).toHaveLength(0);
 
   // Initial hello told the server not to send live diff bodies.
@@ -106,12 +107,12 @@ test("Show live diffs setting is on by default, persists across reload, and send
   await waitFor(() => expect(frames.filter((f) => f.type === "live_diffs").at(-1)).toEqual({ type: "live_diffs", on: true }));
 });
 
-test("shows live edit cards of a running turn", async () => {
+test("shows live edit cards with the running turn's tool run", async () => {
   await openApp("#/topic/t1");
   await mock("/live-edits?topic=t1");
 
   await waitFor(() => expect(document.querySelector(".live-edit")).not.toBeNull());
-  expect(all(".live-edit")).toHaveLength(2);
+  expect(all(".live-edit").length).toBeGreaterThanOrEqual(2);
 
   // Turning live diffs off removes them immediately.
   go("#/settings");

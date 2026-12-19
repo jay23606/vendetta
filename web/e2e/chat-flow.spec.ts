@@ -141,11 +141,12 @@ test("Send now on a prompt waiting mid-turn stops the turn so it goes next", asy
   await page.keyboard.press("Enter");
   const waiting = page.locator(".message--owner", { hasText: "Actually, shorter please" });
   await expect(waiting.locator(".receipt")).toContainText("Waiting");
-  await waiting.getByRole("button", { name: "Send now" }).click();
+  const cards = page.getByRole("list", { name: "Queued messages" });
+  await cards.locator("li", { hasText: "Actually, shorter please" }).getByRole("button", { name: "Send now" }).click();
   await expect(page.locator(".toast")).toHaveText("Stopping the turn: your message goes next.");
   expect(presses.at(-1)).toMatchObject({ data: "n:now", topic: "t4" });
   await expect(waiting.locator(".receipt")).toHaveText("Read");
-  await expect(waiting.getByRole("button", { name: "Send now" })).toHaveCount(0);
+  await expect(cards.locator("li", { hasText: "Actually, shorter please" })).toHaveCount(0);
   await expect(page.locator(".message--agent", { hasText: "Here is my answer to Actually, shorter please" })).toBeVisible();
   await expect(page.locator(".message--agent", { hasText: "Here is my answer to Start on the copy" })).toHaveCount(0);
 });
@@ -221,6 +222,8 @@ test("shows the agent's tool calls between its responses, and hides them from Se
   await open(page, "#/topic/t1");
   const chat = page.getByRole("main", { name: "Web client parity" });
   const said = chat.locator(".message", { hasText: "Ported the ranking" });
+  // Normal folds them into a run line; opened, each is a call.
+  for (const line of await said.locator('.tool-run__line[aria-expanded="false"]').all()) await line.click();
   const calls = said.locator(".tool-line");
   await expect(calls).toHaveCount(2);
   await expect(calls.nth(0).locator(".tool-line__name")).toHaveText("Bash");
@@ -315,6 +318,7 @@ test("answers a question card with the router's own button", async ({ page }) =>
   // The answer's card stands for the menu, and opens to what it asked.
   await expect(page.getByRole("region", { name: "Question answered", exact: true })).toHaveCount(0);
   const answered = page.getByRole("region", { name: "Answered", exact: true });
+  await answered.getByRole("button", { name: /^You answered/ }).click();
   await expect(answered.locator(".answered__choice")).toHaveText("Top right");
   await answered.getByRole("button", { name: "Show what was asked" }).click();
   await expect(answered.locator(".asked__prompt")).toContainText("Where should the HUD anchor?");
@@ -349,6 +353,8 @@ test("answers a two-question menu, then shows the answer as one card that holds 
   await expect(page.locator(".message--owner", { hasText: "Yesterday" })).toHaveCount(0);
 
   const answered = page.getByRole("region", { name: "Answered", exact: true });
+
+  await answered.getByRole("button", { name: /^You answered/ }).click();
   const items = answered.locator(".answered__item");
   await expect(items).toHaveCount(2);
   await expect(items.nth(0).locator(".answered__header")).toHaveText("Target");
@@ -368,11 +374,12 @@ test("answers a two-question menu, then shows the answer as one card that holds 
   await expect(answered.locator(".asked__page").nth(0)).toContainText("1 of 2");
   await expect(answered.locator(".asked__page").nth(0).locator(".asked__options li")).toHaveCount(3);
   await expect(answered.getByRole("radio")).toHaveCount(0);
-  await expect(answered.getByRole("button")).toHaveCount(1);
+  await expect(answered.getByRole("button")).toHaveCount(2);
 
   // After a reload the menus come back resolved, as the server keeps them, folded again.
   await page.reload();
   await online(page);
+  await page.getByRole("region", { name: "Answered", exact: true }).getByRole("button", { name: /^You answered/ }).click();
   await expect(page.getByRole("region", { name: "Answered", exact: true }).getByRole("button", { name: "Show what was asked" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Question answered", exact: true })).toHaveCount(0);
   await expect(page.locator(".question")).toHaveCount(0);
@@ -389,6 +396,7 @@ test("a reply to a question card is its custom answer, without pressing Other / 
   await page.keyboard.press("Enter");
   await expect(card).toHaveCount(0);
   const answered = page.getByRole("region", { name: "Answered", exact: true });
+  await answered.getByRole("button", { name: /^You answered/ }).click();
   await expect(answered.getByLabel("Custom answer")).toHaveText("Bottom centre");
   await expect(page.locator(".message--agent", { hasText: "Reply to this message" })).toHaveCount(0);
 });

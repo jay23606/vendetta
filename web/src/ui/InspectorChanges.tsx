@@ -1,18 +1,17 @@
-// The inspector's Changes: the reviewable changes of the chat's agent, and a
-// manager's team's, as the diff plugin's pages for them list them. Hidden when
-// there are none, or no plugin offers them.
+// The inspector's Changes tab: the reviewable changes of the chat's agent, and a
+// manager's team's, as the diff plugin's pages for them list them. A change opens
+// in place as the plugin's own page: its views (revisions, Uncommitted), line
+// comments, and Send to agent.
+import { ChevronLeft } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { UiNode, UiPage } from "../kit/ui";
 import { pageKey } from "../model/slices/ui";
 import { store, useApp } from "../model/store";
 import { Button } from "./common";
-import { toneClass } from "./plugin/PluginPage";
+import { PluginScreen, toneClass } from "./plugin/PluginPage";
 
 /** The plugin whose chat menu opens a chat's changes. */
 const PLUGIN = "diff";
-/** Rows shown before the rest are left to the full page. */
-const SHOWN = 8;
-
 export interface ChangeRow {
   /** The change's page, which a click opens. */
   page: string;
@@ -56,7 +55,8 @@ export function changeRows(pages: (UiPage | undefined)[]): ChangeRow[] {
   return rows;
 }
 
-export function InspectorChanges({ topic, manager }: { topic: string; manager: boolean }) {
+/** The chat's change rows, and the plugin's page for its own work: none while no plugin offers them. */
+export function useChangeRows(topic: string, manager: boolean): { rows: ChangeRow[]; own?: string } {
   const menu = useApp((s) => s.uiSlots.find((c) => c.slot === "chat_menu" && c.plugin === PLUGIN && "action" in c.on));
   const online = useApp((s) => s.link.kind === "online");
   const menuId = menu?.id;
@@ -87,31 +87,39 @@ export function InspectorChanges({ topic, manager }: { topic: string; manager: b
   }, [pagesKey]);
   const uiPages = useApp((s) => s.uiPages);
   const rows = useMemo(() => changeRows(pages.map((page) => uiPages.get(pageKey(PLUGIN, page))?.data)), [uiPages, pages]);
-  if (!rows.length) return null;
+  return { rows, own };
+}
+
+/** The Changes tab: the change rows, each opening in place; a lone change opens at once. */
+export function ChangesPane({ rows }: { rows: ChangeRow[] }) {
+  const [chosen, setChosen] = useState<string>();
+  const page = rows.find((r) => r.page === chosen)?.page ?? (rows.length === 1 ? rows[0].page : undefined);
+  if (!rows.length) return <p className="muted small">No changes yet. What the agent commits or leaves uncommitted shows here.</p>;
+  if (page) {
+    return (
+      <div className="changes-pane">
+        {rows.length > 1 && (
+          <Button variant="ghost" size="sm" icon={<ChevronLeft size={14} />} onClick={() => setChosen(undefined)}>
+            All {rows.length} changes
+          </Button>
+        )}
+        <PluginScreen plugin={PLUGIN} page={page} narrow embedded label="Changes" />
+      </div>
+    );
+  }
   return (
-    <section className="inspector__section" aria-label="Changes">
-      <header>
-        <h3>Changes</h3>
-        <span className="muted small num">{rows.length}</span>
-      </header>
-      <ul className="inspector__changes">
-        {rows.slice(0, SHOWN).map((row) => (
-          <li key={row.page}>
-            <button type="button" onClick={() => store.show({ kind: "plugin", plugin: PLUGIN, page: row.page })}>
-              <span className="inspector__change-title">{row.title}</span>
-              <span className="inspector__change-meta small">
-                {row.state && <span className={toneClass(row.state.tone) ?? "muted"}>{row.state.text}</span>}
-                {row.counts && <span className="num muted">{row.counts}</span>}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {rows.length > SHOWN && own && (
-        <Button variant="ghost" size="sm" onClick={() => store.show({ kind: "plugin", plugin: PLUGIN, page: manager ? `team-${own.slice("agent-".length)}` : own })}>
-          All {rows.length} changes
-        </Button>
-      )}
-    </section>
+    <ul className="inspector__changes">
+      {rows.map((row) => (
+        <li key={row.page}>
+          <button type="button" onClick={() => setChosen(row.page)}>
+            <span className="inspector__change-title">{row.title}</span>
+            <span className="inspector__change-meta small">
+              {row.state && <span className={toneClass(row.state.tone) ?? "muted"}>{row.state.text}</span>}
+              {row.counts && <span className="num muted">{row.counts}</span>}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }

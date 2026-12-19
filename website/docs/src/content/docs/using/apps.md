@@ -1,7 +1,7 @@
 ---
 title: "iOS and web apps"
 description: "The iPhone app and the web client show the Master and each project's agents as chats: live state, replies as they stream, questions and approvals as cards, voice notes, photos, videos, audio…"
-lastUpdated: 2026-12-17
+lastUpdated: 2026-12-19
 lead: false
 ---
 
@@ -153,6 +153,16 @@ queued.
 
 A running Claude or omp agent switches model or effort from **Usage & Context**: Claude
 waits for a running turn to end, omp takes it only while idle.
+
+On the web, the chat's header has a **Reply · Normal · All** switch for this device: Reply shows your
+prompts, final replies, questions and approvals; Normal folds tool calls between two pieces of agent
+text into one line ("Worked 9m · 17 tools · +14 −2") that opens to the calls; All shows every tool call
+opened. The newest
+question numbers its options: **1–9** answers, **Ctrl+Enter** answers the recommended one and goes
+to the next chat that needs you. An answered question is one line, "You answered …", that opens to
+the answers. Messages waiting for the agent show above the composer with Send now, Edit and ✕ or Cancel, and the
+composer names the model and effort and the context used. The panel beside the chat has the tabs
+**Changes**, **Plan**, **Terminal**, **Team** and **Usage**.
 
 ## Media
 

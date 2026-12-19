@@ -10,11 +10,11 @@ import { isResolvedMenu, showsButtons } from "../kit/question";
 import type * as Wire from "../kit/wire";
 import { groupPlaces } from "../kit/approval";
 import { canShare, shareText } from "./share";
-import { store, useApp, voiceModeOn, type Outgoing } from "../model/store";
-import { ApprovalBanner, ConnectionBanner, FindBar, ListenBar, QueueBar, WorkingBar } from "./Bars";
+import { type ChatMode, store, useApp, voiceModeOn, type Outgoing } from "../model/store";
+import { ApprovalBanner, ConnectionBanner, FindBar, ListenBar, QueueBar, QueuedCards, WorkingBar } from "./Bars";
 import { belowButton } from "../kit/press";
 import { useShortcut } from "./shortcuts";
-import { Button, ChatMark, Chip, GlyphCounts, LimitedWords, type Confirmation, ConfirmDialog, type MenuItem, DeclaredMark, DeletesIn, Dialog, Empty, MutedMark, Menu, RowHost, RELOAD_WORDS, Spinner, StaleFor, UnreadBadge, TeamTags, cx, separator, useMenu } from "./common";
+import { Button, ChatMark, Chip, Segmented, GlyphCounts, LimitedWords, type Confirmation, ConfirmDialog, type MenuItem, DeclaredMark, DeletesIn, Dialog, Empty, MutedMark, Menu, RowHost, RELOAD_WORDS, Spinner, StaleFor, UnreadBadge, TeamTags, cx, separator, useMenu } from "./common";
 import { Composer, ComposerModes, prepareFiles } from "./Composer";
 import { Markdown, StyledText } from "./Markdown";
 import { ChatPictureDialog } from "./ChatPicture";
@@ -30,12 +30,15 @@ import { type ChatAction, type ChatMenuItem, chatMenu } from "../kit/chatMenu";
 import { NewChat } from "./NewChat";
 import { TeamChoicesDialog } from "./TeamChoices";
 import { UsageDialog } from "./Usage";
+import { useAgentFacts } from "./agentFacts";
+import { providerName } from "../kit/usage";
 import { StartCard, StartStatus, useStartView } from "./Start";
 import { VoicePanel, VoicePill } from "./Voice";
 import { type ChatAction as ShareAction, allows, inputBlocked, sharedWith } from "../kit/sharing";
 import { SharedInputLine, SharedMark } from "./Sharing";
 import { usePullUpToRefresh } from "./touch";
 import { useChatMenuItems } from "./plugin/slots";
+import { usePhone } from "./viewport";
 
 const PAGE = 60;
 
@@ -160,6 +163,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const provider = info?.provider ?? historyProvider;
   const stoppedEntry = useApp((s) => (topic && shared && info?.sandbox?.state === "stopped" ? s.history?.find((e) => e.topic === topic && e.exited) : undefined));
   const unreadCount = useApp((s) => unread(s.state, topic));
+  // Its queued messages show as cards above the composer; the working line counts them only when none show.
+  const queuedItems = useApp((s) => !!topic && (s.state.queues[topic]?.items.length ?? 0) > 0);
   const hasQueue = useApp((s) => !!topic && (!!s.state.queues[topic] || !!s.state.droppedQueues[topic]));
   const voiceTopic = useApp((s) => (s.voiceMode ? s.voiceMode.topic ?? "" : s.voiceCall ? s.voiceCallTopic ?? "" : null));
   const speakingHere = useApp((s) => !!s.speaker.current && s.speaker.current.topic === topic);
@@ -174,9 +179,9 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     );
     return { counts: words.counts.map(([state, count]) => ({ state, count })), label: words.spoken };
   }, [topic, info, state]);
-  const showThinking = useApp((s) => s.showThinking);
-  const showToolCalls = useApp((s) => s.showToolCalls);
-  const showLiveDiffs = useApp((s) => s.showLiveDiffs);
+  const showThinking = useApp((s) => s.thinkingShown);
+  const showToolCalls = useApp((s) => s.toolCallsShown);
+  const showLiveDiffs = useApp((s) => s.liveDiffsShown);
   const progress = useApp((s) => (topic ? s.state.progress[topic] : undefined));
   const progressReply = useApp((s) => (topic && s.progressReply?.topic === topic ? s.progressReply : undefined));
   const nameRow = useRef<HTMLDivElement>(null);
@@ -201,6 +206,10 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     return () => observer.disconnect();
   }, [name, topic]);
   const voiceOn = useApp(voiceModeOn);
+  const chatMode = useApp((s) => s.chatMode);
+  const facts = useAgentFacts(topic, info?.state === "running");
+  /** Harness and model, as the header's meta line names them. */
+  const harnessModel = [provider ? providerName(provider) : undefined, facts?.model?.name || facts?.model?.id].filter(Boolean).join(" · ");
   const [replyTo, setReplyToMessage] = useState<Message>();
   // One reference at a time: a replied-to message clears a Progress item, and the other way round.
   const setReplyTo = useCallback((m?: Message) => {
@@ -253,24 +262,24 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const [flash, setFlash] = useState<string>();
 
   const list = all ?? [];
-  // The window holds `shown` rows as drawn, never raw messages: a long run of
-  // hidden thinking never pushes the rest behind Show earlier.
+  // The window holds `shown` rows as drawn, never raw messages: hidden thinking
+  // never pushes the rest behind Show earlier.
   const running = info?.state === "running";
   // Each response on its own, albums, a resolved question's pages and typed replies
-  // as one, and the running turn's status, which lives in a bar above
+  // as one, folded runs, and the running turn's status, which lives in a bar above
   // the composer, not in the list: as the kit works them out, again only as they change.
   // Days follow the reader's calendar: a new zone works them out again.
   const zone = chat.readerZone();
   const drawn = useMemo(
-    () => chat.rows(store.state, topic, { rows: shown, showThinking, showToolCalls, showLiveDiffs, running }),
+    () => chat.rows(store.state, topic, { rows: shown, showThinking, showToolCalls, showLiveDiffs, running, mode: chatMode }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, topic, shown, showThinking, showToolCalls, showLiveDiffs, running, zone],
+    [list, topic, shown, showThinking, showToolCalls, showLiveDiffs, running, zone, chatMode],
   );
   const { start, rows } = drawn;
   const messages = drawn.shown;
   /** How the window counts rows, for a jump to an older reply. */
-  const counting = useRef({ showThinking, showToolCalls, showLiveDiffs });
-  counting.current = { showThinking, showToolCalls, showLiveDiffs };
+  const counting = useRef({ showThinking, showToolCalls, showLiveDiffs, mode: chatMode });
+  counting.current = { showThinking, showToolCalls, showLiveDiffs, mode: chatMode };
   // When this device first saw the turn run, for the working line's elapsed time.
   const [seen, setSeen] = useState(() => Date.now());
   useEffect(() => {
@@ -297,7 +306,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   }, [finding, messages]);
 
   // Approvals in a row share one panel.
-  const places = useMemo(() => groupPlaces(rows.map((row) => row.message)), [rows]);
+  const places = useMemo(() => groupPlaces(rows.map((row) => ("message" in row ? row.message : {}))), [rows]);
 
   useEffect(() => {
     store.clearToolDetails();
@@ -398,6 +407,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
 
   // Open at the bottom, and follow new content while the reader is there or just sent something.
   const lastId = messages[messages.length - 1]?.id;
+  // The newest question still waiting takes 1–9 and Ctrl+Enter, whatever came after it.
+  const waitingId = [...messages].reverse().find((m) => !!m.question && !m.answered && !isResolvedMenu(m) && showsButtons(m, shared))?.id;
   // This device ended the turn: marked under it until a newer message.
   const interruptedHere = useApp((s) => !!topic && !!lastId && s.interrupted.get(topic) === lastId) && !running;
   // Vendetta marks the message too, for every device and a reload: the mark then sits under it.
@@ -625,7 +636,16 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     if ((action === "stop" || action === "pause") && topic) return [stopItem(topic, stopControl, item, forcing, setConfirm)];
     return [item];
   };
-  const menuItems = barSections.flatMap((section, i) => [...(i ? [separator] : []), ...section.flatMap(barItem)]);
+  // On a phone the header has no room for the View switch: its three choices lead the menu.
+  const phone = usePhone();
+  const viewItems: MenuItem[] =
+    phone && topic && !info?.start
+      ? [
+          ...(["reply", "normal", "all"] as const).map((mode) => ({ label: `View: ${mode[0].toUpperCase()}${mode.slice(1)}`, selected: chatMode === mode, checked: chatMode === mode, onSelect: () => store.setChatMode(mode) })),
+        ]
+      : [];
+  const barItems = barSections.flatMap((section, i) => [...(i ? [separator] : []), ...section.flatMap(barItem)]);
+  const menuItems = [...viewItems, ...(viewItems.length && barItems.length ? [separator] : []), ...barItems];
 
   if (topic && !info) {
     return (
@@ -709,6 +729,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                 ) : !(isManager(info) && info.state === "team_working") && (
                   <span className={cx("chat__state", info.state === "limited" && "tone-limit-text")}>{info.state === "limited" ? <LimitedWords resetsMs={info.limitResetsMs} /> : stateLabel[info.state]}</span>
                 )}
+                {(project || harnessModel) && <span className="chat__project">{[project, harnessModel].filter(Boolean).join(" · ")}</span>}
                 <StaleFor staleMs={info.staleMs} className="chat__stale" />
                 {!info.start && <DeletesIn deletesMs={info.deletesMs} className="chat__deletes" />}
                 {team && team.counts.length > 0 && <GlyphCounts counts={team.counts} label={team.label} />}
@@ -748,6 +769,19 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
             <Button size="sm" icon={<Play size={14} />} onClick={() => void store.resumeAgent(stoppedEntry)}>
               Start
             </Button>
+          )}
+          {topic && !info?.start && (
+            <Segmented<ChatMode>
+              label="View"
+              size="sm"
+              value={chatMode}
+              onChange={(mode) => store.setChatMode(mode)}
+              options={[
+                { value: "reply", label: "Reply", title: "Your prompts, final replies, questions and approvals" },
+                { value: "normal", label: "Normal" },
+                { value: "all", label: "All", title: "Every tool call, expanded" },
+              ]}
+            />
           )}
           {voiceOn && can("send") && !info?.start && !away && <Button variant="ghost" label="Voice mode" icon={<AudioLines size={18} />} onClick={() => store.startVoiceMode(topic)} />}
           <Button variant="ghost" label="Search in chat" icon={<Search size={18} />} onClick={() => setFinding((f) => (f === null ? "" : null))} pressed={finding !== null} />
@@ -849,6 +883,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                 message={message}
                 look={look}
                 latest={message.id === lastId}
+                waiting={message.id === waitingId}
                 running={running}
                 gallery={gallery}
                 highlighted={found[match] === message.id}
@@ -856,7 +891,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                 onReply={onReply}
                 onRead={onRead}
                 onJump={jumpTo}
-                place={row.message === message ? place : "none"}
+                place={"message" in row && row.message === message ? place : "none"}
                 shared={shared}
               />
               );
@@ -868,7 +903,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                     <span>{dayLabel(first.ts)}</span>
                   </div>
                 )}
-                {render(row.message)}
+                {"message" in row && render(row.message)}
                 {rowMessages(row).some((m) => marked.has(m.id)) && <InterruptedMark />}
               </div>
             );
@@ -897,7 +932,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         {speakingHere && !voiceHere && !command && !beside && <ListenBar />}
         {topic && info?.start && <StartCard topic={topic} start={info.start} />}
         {topic && hasQueue && !running && !away && <QueueBar topic={topic} />}
-        {(running || !!progress) && <WorkingBar working={running} since={running ? since : undefined} progress={progress} topic={topic} queued={topic && hasQueue && running ? topic : undefined} background={background} accessory={!voiceHere && !blocked && !away ? <ComposerModes topic={topic} compact /> : undefined} />}
+        {(running || !!progress) && <WorkingBar working={running} since={running ? since : undefined} progress={progress} topic={topic} queued={topic && hasQueue && running && !queuedItems ? topic : undefined} background={background} accessory={!voiceHere && !blocked && !away ? <ComposerModes topic={topic} compact /> : undefined} />}
+        {topic && !away && <QueuedCards topic={topic} running={running} waitingOnly={!running && hasQueue} />}
         {topic && info?.subagents?.length ? <SubagentStrip subagents={info.subagents} /> : null}
         {topic && info?.ended && info.state === "exited" ? (
           <div className="shared-line ended-line" role="status">
@@ -925,6 +961,12 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
             queuing={!!startView?.queues}
             pending={pending}
             clearPending={clearPending}
+            onUsage={() => {
+              if (inspectorRoom) {
+                store.showInspectorView("usage", topic);
+                store.toggleInspector(true);
+              } else setUsage(true);
+            }}
           />
         )}
       </div>

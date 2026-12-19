@@ -468,7 +468,7 @@ test("adds to the queue with Ctrl+Enter", async () => {
   const { user } = await openApp("#/topic/t1");
   await user.type(composer(), "after this turn");
   await user.keyboard("{Control>}{Enter}{/Control}");
-  await waitFor(() => expect(document.querySelector(".working__queue")).toHaveTextContent("1 queued"));
+  await waitFor(() => expect(all(".queued__card")).toHaveLength(1));
 });
 
 test("opens the chat a notification names by conversation hash", async () => {
