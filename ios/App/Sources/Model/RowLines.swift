@@ -39,8 +39,18 @@ struct RowLines: Equatable {
 
     /// The text's first lines run together: Markdown marks, fences and runs of blanks gone.
     static func oneLine(_ text: String) -> String {
-        var line = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && !$0.hasPrefix("```") }.prefix(2).joined(separator: " · ")
+        // Code fenced off is not a line of prose.
+        var fenced = false
+        var kept: [String] = []
+        for raw in text.split(whereSeparator: \.isNewline) {
+            let row = raw.trimmingCharacters(in: .whitespaces)
+            if row.hasPrefix("```") {
+                fenced.toggle()
+            } else if !fenced && !row.isEmpty {
+                kept.append(row)
+            }
+        }
+        var line = kept.prefix(2).joined(separator: " · ")
         line = line.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")
         while line.hasPrefix("#") || line.hasPrefix(">") { line.removeFirst() }
         return String(line.trimmingCharacters(in: .whitespaces).prefix(160))

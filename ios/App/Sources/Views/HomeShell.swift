@@ -197,7 +197,10 @@ struct MoreContent: View {
 
     var body: some View {
         let listing = model.homeListing
-        let items = HomePlaces.items(model).filter { !["compose", "chats", "tasks", "settings"].contains($0.id) }
+        // Review in the list replaces the Changes page.
+        let items = HomePlaces.items(model).filter {
+            !["compose", "chats", "tasks", "settings"].contains($0.id) && $0.label != "Changes"
+        }
         List {
             Section {
                 if listing.personalHub { row("Calendar", "calendar", "calendar", .calendar) }
