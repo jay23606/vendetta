@@ -11,6 +11,8 @@
       "sections": [
         [
           "voiceNote",
+          "snooze",
+          "settle",
           "pin",
           "mute",
           "keep",
@@ -48,6 +50,8 @@
       "context": {},
       "sections": [
         [
+          "snooze",
+          "settle",
           "pin",
           "mute",
           "keep",
@@ -84,6 +88,8 @@
         ],
         [
           "read",
+          "snooze",
+          "settle",
           "pin",
           "mute",
           "keep",
@@ -118,6 +124,8 @@
           "interrupt"
         ],
         [
+          "snooze",
+          "settle",
           "pin",
           "mute",
           "keep",
@@ -155,6 +163,8 @@
           "interrupt"
         ],
         [
+          "snooze",
+          "settle",
           "pin",
           "mute",
           "keep",
@@ -196,6 +206,8 @@
       },
       "sections": [
         [
+          "snooze",
+          "settle",
           "unpin",
           "unmute",
           "unkeep",
@@ -274,6 +286,8 @@
       "context": {},
       "sections": [
         [
+          "snooze",
+          "settle",
           "pin",
           "mute",
           "keep",
@@ -304,6 +318,8 @@
       },
       "sections": [
         [
+          "snooze",
+          "settle",
           "pin",
           "mute",
           "keep",
@@ -342,6 +358,8 @@
       },
       "sections": [
         [
+          "snooze",
+          "settle",
           "pin",
           "mute",
           "keep",
@@ -374,6 +392,8 @@
       "context": {},
       "sections": [
         [
+          "snooze",
+          "settle",
           "pin",
           "mute",
           "keep",
@@ -406,6 +426,8 @@
       "context": {},
       "sections": [
         [
+          "snooze",
+          "settle",
           "pin",
           "mute",
           "keep",
@@ -435,6 +457,8 @@
       "context": {},
       "sections": [
         [
+          "snooze",
+          "settle",
           "pin",
           "mute",
           "keep",
@@ -464,6 +488,8 @@
       "context": {},
       "sections": [
         [
+          "snooze",
+          "settle",
           "pin",
           "mute",
           "keep",
@@ -487,6 +513,8 @@
       },
       "sections": [
         [
+          "snooze",
+          "settle",
           "pin",
           "mute",
           "keep",
@@ -515,6 +543,8 @@
           "open"
         ],
         [
+          "snooze",
+          "settle",
           "pin",
           "mute",
           "keep",
@@ -554,6 +584,8 @@
         [
           "voiceNote",
           "read",
+          "snooze",
+          "settle",
           "mute",
           "usage",
           "terminal",
@@ -577,6 +609,8 @@
           "voiceNote"
         ],
         [
+          "snooze",
+          "settle",
           "mute",
           "usage",
           "terminal"
@@ -596,6 +630,8 @@
       },
       "sections": [
         [
+          "snooze",
+          "settle",
           "mute",
           "usage",
           "terminal"
@@ -622,6 +658,8 @@
         ],
         [
           "read",
+          "snooze",
+          "settle",
           "unmute"
         ]
       ]
@@ -636,6 +674,8 @@
       "context": {},
       "sections": [
         [
+          "snooze",
+          "settle",
           "pin",
           "mute",
           "keep",
@@ -668,8 +708,7 @@
         "running": true
       },
       "context": {
-        "voiceMode": true,
-        "folds": true
+        "voiceMode": true
       },
       "sections": [
         [
@@ -679,11 +718,12 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
+          "snooze",
+          "settle",
           "mute",
           "plugins"
         ],
@@ -706,9 +746,6 @@
         "delete": {
           "title": "Delete agent and chat…"
         },
-        "inBetween": {
-          "checked": false
-        },
         "interrupt": {
           "enabled": true
         }
@@ -729,11 +766,12 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
+          "snooze",
+          "settle",
           "mute",
           "plugins"
         ],
@@ -779,11 +817,12 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
+          "snooze",
+          "settle",
           "mute",
           "plugins"
         ],
@@ -811,9 +850,6 @@
         },
         "keep": {
           "enabled": false
-        },
-        "inBetween": {
-          "checked": true
         }
       }
     },
@@ -831,7 +867,6 @@
           "photos",
           "refresh",
           "search",
-          "inBetween",
           "agents"
         ]
       ]
@@ -853,11 +888,12 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
+          "snooze",
+          "settle",
           "mute",
           "plugins"
         ],
@@ -885,11 +921,12 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
+          "snooze",
+          "settle",
           "mute",
           "plugins"
         ],
@@ -923,11 +960,12 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
+          "snooze",
+          "settle",
           "mute",
           "plugins"
         ],
@@ -964,10 +1002,11 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
+          "snooze",
+          "settle",
           "mute",
           "plugins"
         ]
@@ -986,10 +1025,11 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
+          "snooze",
+          "settle",
           "mute",
           "read"
         ]
@@ -1009,6 +1049,8 @@
           "read"
         ],
         [
+          "snooze",
+          "settle",
           "delete",
           "stop",
           "unpin",
@@ -1044,6 +1086,8 @@
       "sections": [
         [],
         [
+          "snooze",
+          "settle",
           "delete",
           "pause",
           "pin"
@@ -1067,6 +1111,8 @@
       "sections": [
         [],
         [
+          "snooze",
+          "settle",
           "delete",
           "pin"
         ]
@@ -1084,6 +1130,8 @@
       "sections": [
         [],
         [
+          "snooze",
+          "settle",
           "voiceNote"
         ]
       ]
@@ -1115,7 +1163,87 @@
         [
           "read"
         ],
-        []
+        [
+          "snooze",
+          "settle"
+        ]
+      ]
+    },
+    {
+      "name": "a snoozed chat offers Unsnooze, a settled one Unsettle",
+      "chat": {
+        "snoozed": true,
+        "settled": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "unsnooze",
+          "unsettle",
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "managers",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ]
+    },
+    {
+      "name": "the Master is never snoozed or settled",
+      "chat": {
+        "master": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "mute",
+          "usage",
+          "terminal",
+          "picture",
+          "restart",
+          "stop"
+        ]
+      ]
+    },
+    {
+      "name": "a read-only chat keeps Snooze and Settle with its read marker and mute",
+      "chat": {
+        "shared": null
+      },
+      "context": {
+        "unreachable": true,
+        "unread": true
+      },
+      "sections": [
+        [
+          "read",
+          "snooze",
+          "settle",
+          "mute"
+        ]
+      ]
+    },
+    {
+      "name": "swipes offer Snooze and Settle first on the trailing side",
+      "chat": {},
+      "context": {},
+      "menu": "swipes",
+      "sections": [
+        [],
+        [
+          "snooze",
+          "settle",
+          "delete",
+          "stop",
+          "pin"
+        ]
       ]
     }
   ]

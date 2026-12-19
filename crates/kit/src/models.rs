@@ -180,6 +180,9 @@ pub struct Topic {
     /// time.
     #[serde(default)]
     pub turn_started_ms: Option<i64>,
+    /// Its harness's permission mode, shown after the effort.
+    #[serde(default)]
+    pub permission_mode: Option<String>,
     /// When the owner's Stop reached its agent, while it runs on.
     #[serde(default)]
     pub stopping_ms: Option<i64>,
@@ -217,6 +220,15 @@ pub struct Topic {
     #[serde(default)]
     pub fleet_key: Option<String>,
     pub provider: Option<String>,
+    /// While snoozed: when the chat comes back, unless something wakes it first.
+    #[serde(default)]
+    pub snoozed_until_ms: Option<i64>,
+    /// While settled: when and why.
+    #[serde(default)]
+    pub settled: Option<wire::Settled>,
+    /// Its agent's change totals and pull request, where the worker knows them.
+    #[serde(default)]
+    pub git: Option<wire::TopicGit>,
 }
 
 impl Topic {
@@ -265,6 +277,7 @@ impl Topic {
             turn_started_ms: topic
                 .turn_started_ms
                 .filter(|_| state == AgentState::Running && topic.background.is_none()),
+            permission_mode: topic.permission_mode.clone(),
             stopping_ms: topic.stopping_ms,
             stale_build: topic.stale_build.clone(),
             history: topic.history,
@@ -282,6 +295,9 @@ impl Topic {
             conversation: topic.conversation,
             fleet_key: topic.fleet_key,
             provider: topic.provider,
+            snoozed_until_ms: topic.snoozed_until_ms,
+            settled: topic.settled,
+            git: topic.git,
         }
     }
 }

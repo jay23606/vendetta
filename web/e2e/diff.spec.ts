@@ -249,7 +249,8 @@ test("the segmented control switches between a change's views, and back", async 
   await expect(option(page, "Commits")).toHaveAttribute("aria-current", "page");
   // By keyboard: the arrows move between the options, Enter opens one.
   await option(page, "Commits").focus();
-  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
   await expect(option(page, "Uncommitted")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#\/p\/diff\/work-c7f3a$/);

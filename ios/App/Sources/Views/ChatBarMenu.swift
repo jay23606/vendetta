@@ -21,7 +21,6 @@ struct ChatBarMenuItems: View {
     @Binding var confirmForceStop: Bool
     @Binding var restartAsking: String?
     @Binding var confirmDelete: Bool
-    @AppStorage(ChatView.foldKey) private var foldSetting = false
 
     var body: some View {
         let info = model.feed(topic).topic
@@ -33,7 +32,7 @@ struct ChatBarMenuItems: View {
         let sections = ChatAction.items(
             .bar, for: chat, voiceMode: model.voiceModeOn, unread: topic.map { model.hasUnread(chats: [$0]) } ?? false,
             unreachable: model.unreachableWorker(info) != nil, pinned: topic.map { model.pins.pinned(agent: $0) } ?? false,
-            pending: pending, folds: foldSetting)
+            pending: pending)
         ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
             if index > 0 { Divider() }
             ForEach(section, id: \.action) { item in
@@ -48,11 +47,6 @@ struct ChatBarMenuItems: View {
         switch action {
         case .plugins:
             if let topic { PluginMenuItems(topic: topic, live: (info?.state ?? .unknown) != .exited) }
-        case .inBetween:
-            // Stored as folding, which Off here turns on.
-            Toggle(isOn: Binding(get: { !foldSetting }, set: { foldSetting = !$0 })) {
-                Label(item.title, systemImage: action.symbol)
-            }
         case .stop, .pause:
             let control = stopControl(info, now: stopNow)
             if control.phase == "stop" {
@@ -119,6 +113,8 @@ struct ChatBarMenuItems: View {
         case .pin, .unpin: Task { await model.setPinned(topic: topic, action == .pin) }
         case .mute, .unmute: Task { await model.setMuted(topic: topic, action == .mute) }
         case .read: model.markRead(chats: [topic])
+        case .unsnooze: Task { await model.setSnoozed(topic: topic, until: nil) }
+        case .settle, .unsettle: Task { await model.setSettled(topic: topic, action == .settle) }
         case .keep, .unkeep: Task { await model.setKept(topic: topic, action == .keep) }
         case .ephemeral, .notEphemeral: Task { await model.setEphemeral(topic: topic, action == .ephemeral) }
         case .start:

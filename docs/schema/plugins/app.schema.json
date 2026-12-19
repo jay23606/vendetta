@@ -209,6 +209,11 @@
       "description": "Secret requests' approval cards show here; the apps' policy can turn\nthem off too.",
       "type": "boolean"
     },
+    "settle_after": {
+      "default": "7d",
+      "description": "How long a chat sits idle before it settles on its own, as `7d`, `72h`\nor `1d12h`; `off` settles only what the owner settles or what finishes.",
+      "type": "string"
+    },
     "voice": {
       "additionalProperties": false,
       "description": "Voice notes' longest, and the services that hold voice calls.",

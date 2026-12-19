@@ -124,16 +124,23 @@ export function AttachmentTray({ attachments, onRemove, onEdit }: { attachments:
 }
 
 /** The agent's model and effort as plain text, and how full its context is as a percent: each opens Usage in the details. */
+/** A harness's permission mode in words: Claude's `acceptEdits` reads "accept edits", `bypassPermissions` "bypass"; any other name as lowercase words. */
+export function permissionWords(mode: string): string {
+  const known: Record<string, string> = { default: "default", acceptEdits: "accept edits", plan: "plan", bypassPermissions: "bypass", dontAsk: "don't ask", auto: "auto" };
+  return known[mode] ?? mode.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase();
+}
+
 function ComposerChips({ topic, running, onUsage }: { topic: string; running: boolean; onUsage: () => void }) {
   const facts = useAgentFacts(topic, running);
+  const mode = useApp((s) => s.state.topics[topic]?.permissionMode);
   // Its line holds its place while the facts come, so the box does not move when they do.
   if (!facts?.supported || (!facts.model && !facts.context)) return <div className="composer__chips" aria-hidden />;
   const percent = facts.context?.window ? percentOf(facts.context.used, facts.context.window) : undefined;
-  const setting = [facts.model && (facts.model.name || facts.model.id), facts.model?.effort].filter(Boolean).join(" · ");
+  const setting = [facts.model && (facts.model.name || facts.model.id), facts.model?.effort, mode && permissionWords(mode)].filter(Boolean).join(" · ");
   return (
     <div className="composer__chips">
       {setting && (
-        <button type="button" className="composer__setting" onClick={onUsage} title="Model and effort: change them in Usage">
+        <button type="button" className="composer__setting" onClick={onUsage} title="Model, effort and permission mode: change them in Usage">
           {setting}
         </button>
       )}

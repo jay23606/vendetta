@@ -14,6 +14,8 @@ pub struct KitMenuChat {
     pub muted: bool,
     pub kept: bool,
     pub ephemeral: bool,
+    pub snoozed: bool,
+    pub settled: bool,
     pub declared: bool,
     pub startable: bool,
     pub starting: bool,
@@ -38,7 +40,6 @@ pub struct KitMenuContext {
     pub under: Option<String>,
     pub pending: Vec<String>,
     pub root: bool,
-    pub folds: bool,
 }
 
 /// Which of a chat's menus.
@@ -78,6 +79,8 @@ pub fn chat_menu(
         muted: chat.muted,
         kept: chat.kept,
         ephemeral: chat.ephemeral,
+        snoozed: chat.snoozed,
+        settled: chat.settled,
         declared: chat.declared,
         startable: chat.startable,
         starting: chat.starting,
@@ -99,7 +102,6 @@ pub fn chat_menu(
         under: context.under,
         pending: context.pending,
         root: context.root,
-        folds: context.folds,
     };
     let sections = match kind {
         KitMenuKind::Row => chat_menu::menu(&chat, &context, &|id| names.get(id).cloned()),

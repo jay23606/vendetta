@@ -28,7 +28,6 @@ fn cards_stand_where_their_tool_lines_were() {
             show_thinking: true,
             show_tool_calls: case["showToolCalls"].as_bool().unwrap(),
             show_live_diffs: case["showLiveDiffs"].as_bool().unwrap(),
-            fold_responses: false,
             running: true,
             mode: vendetta_kit::transcript::ViewMode::All,
         };
@@ -96,7 +95,6 @@ fn a_response_with_only_an_edit_is_not_blank() {
         show_thinking: true,
         show_tool_calls: false,
         show_live_diffs: true,
-        fold_responses: false,
         running: true,
         mode: vendetta_kit::transcript::ViewMode::All,
     };
@@ -143,7 +141,6 @@ fn parts_keep_text_tools_and_cards_in_the_order_they_were_made() {
             show_thinking: true,
             show_tool_calls: case["showToolCalls"].as_bool().unwrap(),
             show_live_diffs: case["showLiveDiffs"].as_bool().unwrap(),
-            fold_responses: false,
             running: true,
             mode: vendetta_kit::transcript::ViewMode::All,
         };

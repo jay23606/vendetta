@@ -68,9 +68,6 @@ pub struct MessageLook {
     /// A permission dialog's card (`approval::card`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approval: Option<ApprovalCard>,
-    /// The newest line of the folded run it ends, as the run's row shows it while the turn works.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub latest: Option<LatestLine>,
     /// A question that takes no more answers: what it asked (`asked::title`),
     /// for its card when no thread stands for it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -98,37 +95,6 @@ pub struct MessageLook {
     /// their names (`words::file_size`).
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub sizes: HashMap<String, String>,
-}
-
-/// A folded run's newest line: a tool call as its tool and what it was given.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
-#[serde(rename_all = "camelCase")]
-pub struct LatestLine {
-    pub text: String,
-    pub tool: Option<String>,
-    pub detail: Option<String>,
-}
-
-impl LatestLine {
-    pub fn of(message: &Message) -> LatestLine {
-        let text = crate::models::latest_line(
-            message
-                .responses
-                .as_ref()
-                .and_then(|r| r.last())
-                .unwrap_or(&message.text),
-        );
-        let call = text
-            .contains('\u{23FA}')
-            .then(|| crate::markdown::tool_call(&text))
-            .flatten();
-        let (tool, detail) = match call {
-            Some((name, detail)) => (Some(name), detail),
-            None => (None, None),
-        };
-        LatestLine { text, tool, detail }
-    }
 }
 
 /// A time's day, by the reader's local day starts (ms, ascending), as the
@@ -159,23 +125,9 @@ pub fn days(drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Vec<bool> {
 pub fn looks(list: &[Message], drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Vec<MessageLook> {
     let mut runs = vec![(false, false); drawn.shown.len()];
     for (index, row) in drawn.rows.iter().enumerate() {
-        if row.folded {
-            // An opened run's messages head nothing; each ends its run as it goes.
-            for (offset, &at) in row.messages.iter().enumerate() {
-                let next = row.messages.get(offset + 1).map(|&n| &drawn.shown[n]);
-                runs[at] = (
-                    false,
-                    next.is_none_or(|n| !same_run(&drawn.shown[at], n, &day)),
-                );
-            }
-            continue;
-        }
         let at = row.messages[0];
         let message = &drawn.shown[at];
-        let single = |row: Option<&crate::rows::Row>| {
-            row.filter(|r| !r.folded)
-                .map(|r| &drawn.shown[r.messages[0]])
-        };
+        let single = |row: Option<&crate::rows::Row>| row.map(|r| &drawn.shown[r.messages[0]]);
         let before = index.checked_sub(1).and_then(|i| single(drawn.rows.get(i)));
         let after = single(drawn.rows.get(index + 1));
         runs[at] = (
@@ -184,7 +136,7 @@ pub fn looks(list: &[Message], drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Ve
         );
     }
     let mut ids: Option<HashMap<&str, &Message>> = None;
-    let mut looks: Vec<MessageLook> = drawn
+    let looks: Vec<MessageLook> = drawn
         .shown
         .iter()
         .zip(runs)
@@ -197,11 +149,6 @@ pub fn looks(list: &[Message], drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Ve
             look(message, target, first, last)
         })
         .collect();
-    for row in drawn.rows.iter().filter(|row| row.folded) {
-        if let Some(&at) = row.messages.last() {
-            looks[at].latest = Some(LatestLine::of(&drawn.shown[at]));
-        }
-    }
     looks
 }
 
@@ -245,13 +192,13 @@ pub fn look(message: &Message, target: Option<&Message>, first: bool, last: bool
     let live = buttons
         .is_some()
         .then_some(message.question.as_ref())
-        .flatten();
+        .flatten()
+        .filter(|q| !q.resolved);
     MessageLook {
         kind,
         options: live.map(crate::question::options).unwrap_or_default(),
         submits_on_pick: live.is_some_and(|q| q.submits_on_pick),
         approval: message.approval.as_ref().map(crate::approval::card),
-        latest: None,
         receipt: message.answered.as_ref().map(crate::question::receipt),
         asked: resolved.map(crate::asked::title),
         asked_note: asked_note(message),

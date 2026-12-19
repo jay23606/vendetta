@@ -76,6 +76,7 @@ fn fixture_idle(control: Option<&str>, idle: Duration) -> Fixture {
         rewrite: None,
         has_master: true,
         idle,
+        settle_after_ms: None,
         watch_worker: false,
     };
     let address = start(&settings, &options, hub.clone(), stop.clone()).unwrap();

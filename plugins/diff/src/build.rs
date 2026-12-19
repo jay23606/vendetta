@@ -86,6 +86,7 @@ impl Plugin {
             (_, comments::Shows::Revision(n)) => self.branch_page(page, &change, n)?,
             (_, comments::Shows::Commit(short)) => self.commit_page(page, &change, &short)?,
             (_, comments::Shows::Work) => self.work_page(page, &change)?,
+            (_, comments::Shows::Turn) => self.turn_page(page, &change)?,
         }))
     }
 
@@ -97,12 +98,13 @@ impl Plugin {
     }
 
     /// The pages each view of this change opens as, at revision `n` if named.
-    fn view_pages(change: &Change, n: Option<u32>) -> [String; 3] {
+    fn view_pages(change: &Change, n: Option<u32>) -> [String; 4] {
         let suffix = n.map(|n| format!("-r{n}")).unwrap_or_default();
         [
             format!("change-{}{suffix}", change.id),
             format!("commits-{}{suffix}", change.id),
             format!("work-{}", change.id),
+            format!("turn-{}", change.id),
         ]
     }
 
@@ -115,9 +117,10 @@ impl Plugin {
         views::segmented(
             selected,
             &change.base,
-            [&pages[0], &pages[1], &pages[2]],
+            [&pages[0], &pages[1], &pages[2], &pages[3]],
             commits,
             uncommitted,
+            self.turn_counts.get(&change.id).copied(),
         )
     }
 
@@ -619,6 +622,215 @@ impl Plugin {
                 threads: &threads,
                 after: Self::more_files(hidden),
                 extra,
+                chat_key: &change.owner,
+            },
+            item,
+        );
+        self.index.insert(page.to_owned(), index);
+        Ok(built)
+    }
+
+    /// This turn: the agent's work tree now against how it was when its
+    /// latest turn began, untracked files counted and ignored ones not.
+    /// Read whenever the page is built (it is `fresh`).
+    fn turn_page(&mut self, page: &str, change: &Change) -> Result<Value> {
+        let latest = change.latest().map_or(0, |r| r.n);
+        let header = json!({"kind": "header", "title": Self::header_title(change),
+            "subtitle": format!("{} · this turn in {}", self.context.title_of(change), change.repo.top.display())});
+        let commits = change.latest().map_or(0, |r| r.commit_count() as usize);
+        let slot = self.turns.get(&change.owner);
+        let on_host = change.repo.sandbox.is_none() && change.repo.top.is_dir();
+        // What stands in for the file list when there is none to show.
+        let said = |kicker: &str, text: &str| json!({"kind": "notice", "kicker": kicker, "tone": "muted", "text": text});
+        let (turn, absent) = match slot {
+            _ if !on_host => (
+                None,
+                Some(said(
+                    "Not on this host",
+                    "This change's work tree is not on this host: This turn shows only work trees on this host.",
+                )),
+            ),
+            Some(crate::turn::Slot::Ready(turn)) if turn.top == change.repo.top => {
+                (Some(turn), None)
+            }
+            Some(crate::turn::Slot::Ready(_)) => (
+                None,
+                Some(said(
+                    "Another work tree",
+                    "The agent's turn began in another work tree than this change's.",
+                )),
+            ),
+            Some(crate::turn::Slot::Reading(_)) => (
+                None,
+                Some(said("Reading", "Reading the work tree as this turn began…")),
+            ),
+            Some(crate::turn::Slot::TooLarge(_)) => (
+                None,
+                Some(said(
+                    "Too large",
+                    "This work tree has too many or too large changed files to compare with how it was at the turn's start.",
+                )),
+            ),
+            Some(crate::turn::Slot::Failed(_)) => (
+                None,
+                Some(said(
+                    "Not read",
+                    "The work tree could not be read when this turn began.",
+                )),
+            ),
+            None => (
+                None,
+                Some(said(
+                    "No turn yet",
+                    "The agent's work tree is held when each of its turns begins. This view fills with its next turn.",
+                )),
+            ),
+        };
+        let compared = turn
+            .as_ref()
+            .map(|turn| crate::turn::compare(turn, &self.root.join("scratch")));
+        let (changes, failure) = match compared {
+            Some(Ok(changes)) => (Some(changes), None),
+            Some(Err(error)) => {
+                eprintln!(
+                    "vendetta-diff: this turn in {}: {error:#}",
+                    change.repo.top.display()
+                );
+                (
+                    None,
+                    Some(said(
+                        "Not compared",
+                        "The work tree could not be compared with how it was at the turn's start.",
+                    )),
+                )
+            }
+            None => (None, None),
+        };
+        let segmented = {
+            if let Some(changes) = &changes {
+                self.turn_counts
+                    .insert(change.id.clone(), changes.files.len() + changes.more);
+            }
+            self.segmented(change, None, View::Turn, commits)
+        };
+        let Some(changes) = changes else {
+            let notice = absent.or(failure).expect("a view with no files says why");
+            let built = views::page(
+                views::Page {
+                    id: page,
+                    title: &change.title,
+                    header,
+                    segmented: Some(segmented),
+                    notices: vec![("missing".into(), notice)],
+                    tree: Vec::new(),
+                    files: &[],
+                    threads: &[],
+                    after: Vec::new(),
+                    extra: Vec::new(),
+                    chat_key: &change.owner,
+                },
+                |_| String::new(),
+            );
+            self.index.insert(
+                page.to_owned(),
+                PageIndex {
+                    rev: latest,
+                    ..PageIndex::default()
+                },
+            );
+            return Ok(built);
+        };
+        let turn = turn.expect("compared");
+        let files: Vec<Listed> = changes
+            .files
+            .iter()
+            .map(|f| Listed {
+                path: f.path.clone(),
+                old_path: None,
+                status: match (f.binary, f.letter) {
+                    (true, _) => "binary",
+                    (_, 'A') => "added",
+                    (_, 'D') => "deleted",
+                    _ => "modified",
+                },
+                add: f.add,
+                del: f.del,
+                binary: f.binary,
+                generated: false,
+                skipped: f.skipped,
+            })
+            .collect();
+        let (files, hidden) = self.shown_files(page, files);
+        let chosen = self.choose(page, &files);
+        let item = |path: &str| format!("change {} this turn · {path}", change.id);
+        let mut index = PageIndex {
+            rev: latest,
+            head: Some(turn.tree.clone()),
+            ..PageIndex::default()
+        };
+        let patches: HashMap<String, Rc<diff::File>> = changes
+            .files
+            .iter()
+            .filter_map(|f| f.hunks.clone().map(|h| (f.path.clone(), Rc::new(h))))
+            .collect();
+        let view_files = Self::view_files(
+            &files,
+            &chosen,
+            |p| patches.get(p).cloned(),
+            &item,
+            &mut index,
+        );
+        let threads = self.threads(change, &view_files, |c| {
+            (c.work.is_some() && c.rev == 0).then(|| (String::new(), true))
+        });
+        let mut notices = vec![(
+            "began".to_owned(),
+            json!({"kind": "row", "kicker": "Turn began",
+            "spans": [{"time": turn.began_ms, "style": "age"}, {"text": "read again when you open this view or the agent's turn ends", "faint": true}]}),
+        )];
+        if turn.late() {
+            notices.push((
+                "late".into(),
+                said("Seen late", "This view started after the turn began: what the agent changed before then is not shown."),
+            ));
+        }
+        if changes.files.is_empty() {
+            notices.push((
+                "clean".into(),
+                json!({"kind": "empty", "title": "Nothing changed this turn",
+                "text": "The work tree is as it was when the turn began."}),
+            ));
+        }
+        if changes.more > 0 {
+            notices.push((
+                "more".into(),
+                json!({"kind": "text", "style": "caption",
+                "text": format!("{} more files changed, not shown", changes.more)}),
+            ));
+        }
+        if changes.skipped > 0 {
+            notices.push((
+                "skipped".into(),
+                json!({"kind": "text", "style": "caption",
+                "text": format!("{} too large to compare, left out", plural(changes.skipped, "file", "files"))}),
+            ));
+        }
+        let tree: Vec<(String, &'static str, u32, u32)> = view_files
+            .iter()
+            .map(|f| (f.path.clone(), f.status, f.add, f.del))
+            .collect();
+        let built = views::page(
+            views::Page {
+                id: page,
+                title: &change.title,
+                header,
+                segmented: Some(segmented),
+                notices,
+                tree,
+                files: &view_files,
+                threads: &threads,
+                after: Self::more_files(hidden),
+                extra: Vec::new(),
                 chat_key: &change.owner,
             },
             item,

@@ -1,0 +1,574 @@
+[
+  {
+    "name": "by state: Needs you longest wait first, Review unread first, Working, folded Snoozed and Settled",
+    "view": "state",
+    "now_ms": 10000,
+    "list": {
+      "master": "m",
+      "sections": [
+        {
+          "id": "g1",
+          "title": "web",
+          "rows": [
+            {
+              "topic": "q1",
+              "depth": 0,
+              "band": "live"
+            },
+            {
+              "topic": "ap",
+              "depth": 0,
+              "band": "live"
+            },
+            {
+              "topic": "w1",
+              "depth": 0,
+              "band": "live"
+            },
+            {
+              "topic": "r1",
+              "depth": 0,
+              "band": "live"
+            },
+            {
+              "topic": "r2",
+              "depth": 0,
+              "band": "live"
+            }
+          ]
+        },
+        {
+          "id": "g2",
+          "title": "api",
+          "rows": [
+            {
+              "topic": "w2",
+              "depth": 0,
+              "band": "live"
+            },
+            {
+              "topic": "sn",
+              "depth": 0,
+              "band": "live"
+            },
+            {
+              "topic": "st",
+              "depth": 0,
+              "band": "live"
+            },
+            {
+              "topic": "ex",
+              "depth": 0,
+              "band": "live"
+            },
+            {
+              "topic": "exu",
+              "depth": 0,
+              "band": "live"
+            }
+          ]
+        }
+      ]
+    },
+    "chats": [
+      {
+        "topic": "m",
+        "state": "idle"
+      },
+      {
+        "topic": "q1",
+        "state": "question",
+        "sinceMs": 500
+      },
+      {
+        "topic": "ap",
+        "state": "approval",
+        "sinceMs": 100
+      },
+      {
+        "topic": "w1",
+        "state": "running"
+      },
+      {
+        "topic": "w2",
+        "state": "team_working"
+      },
+      {
+        "topic": "r1",
+        "state": "idle"
+      },
+      {
+        "topic": "r2",
+        "state": "idle",
+        "unread": true
+      },
+      {
+        "topic": "sn",
+        "state": "idle",
+        "snoozedUntilMs": 70000
+      },
+      {
+        "topic": "st",
+        "state": "running",
+        "settled": true
+      },
+      {
+        "topic": "ex",
+        "state": "exited"
+      },
+      {
+        "topic": "exu",
+        "state": "exited",
+        "unread": true
+      }
+    ],
+    "master": "m",
+    "want": [
+      {
+        "kind": "needs_you",
+        "count": 2,
+        "rows": [
+          "ap",
+          "q1"
+        ]
+      },
+      {
+        "kind": "review",
+        "count": 3,
+        "rows": [
+          "r2",
+          "exu",
+          "r1"
+        ]
+      },
+      {
+        "kind": "working",
+        "count": 2,
+        "rows": [
+          "w1",
+          "w2"
+        ]
+      },
+      {
+        "kind": "snoozed",
+        "count": 1,
+        "folded": true,
+        "rows": [
+          "sn"
+        ]
+      },
+      {
+        "kind": "settled",
+        "count": 2,
+        "folded": true,
+        "rows": [
+          "st",
+          "ex"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a snooze that has passed no longer hides the chat; a usage limit needs the owner",
+    "view": "state",
+    "now_ms": 10000,
+    "list": {
+      "sections": [
+        {
+          "id": "g",
+          "title": "p",
+          "rows": [
+            {
+              "topic": "a",
+              "depth": 0,
+              "band": "live"
+            },
+            {
+              "topic": "b",
+              "depth": 0,
+              "band": "live"
+            }
+          ]
+        }
+      ]
+    },
+    "chats": [
+      {
+        "topic": "a",
+        "state": "idle",
+        "snoozedUntilMs": 10000
+      },
+      {
+        "topic": "b",
+        "state": "limited"
+      }
+    ],
+    "master": null,
+    "want": [
+      {
+        "kind": "needs_you",
+        "count": 1,
+        "rows": [
+          "b"
+        ]
+      },
+      {
+        "kind": "review",
+        "count": 1,
+        "rows": [
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a manager goes with its most urgent member, its team beneath it",
+    "view": "state",
+    "now_ms": 10000,
+    "list": {
+      "sections": [
+        {
+          "id": "g",
+          "title": "p",
+          "rows": [
+            {
+              "topic": "boss",
+              "depth": 0,
+              "band": "live"
+            },
+            {
+              "topic": "m1",
+              "depth": 1,
+              "band": "live"
+            },
+            {
+              "topic": "m2",
+              "depth": 1,
+              "band": "live"
+            },
+            {
+              "topic": "calm",
+              "depth": 0,
+              "band": "live"
+            }
+          ]
+        }
+      ]
+    },
+    "chats": [
+      {
+        "topic": "boss",
+        "state": "running"
+      },
+      {
+        "topic": "m1",
+        "state": "running"
+      },
+      {
+        "topic": "m2",
+        "state": "question",
+        "sinceMs": 1
+      },
+      {
+        "topic": "calm",
+        "state": "idle"
+      }
+    ],
+    "master": null,
+    "want": [
+      {
+        "kind": "needs_you",
+        "count": 3,
+        "rows": [
+          "boss",
+          "  m1",
+          "  m2"
+        ]
+      },
+      {
+        "kind": "review",
+        "count": 1,
+        "rows": [
+          "calm"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a settled manager with a working member shows under Working",
+    "view": "state",
+    "now_ms": 10000,
+    "list": {
+      "sections": [
+        {
+          "id": "g",
+          "title": "p",
+          "rows": [
+            {
+              "topic": "boss",
+              "depth": 0,
+              "band": "live"
+            },
+            {
+              "topic": "m1",
+              "depth": 1,
+              "band": "live"
+            },
+            {
+              "topic": "m2",
+              "depth": 1,
+              "band": "live"
+            },
+            {
+              "topic": "calm",
+              "depth": 0,
+              "band": "live"
+            }
+          ]
+        }
+      ]
+    },
+    "chats": [
+      {
+        "topic": "boss",
+        "state": "idle",
+        "settled": true
+      },
+      {
+        "topic": "m1",
+        "state": "running"
+      },
+      {
+        "topic": "m2",
+        "state": "idle",
+        "settled": true
+      },
+      {
+        "topic": "calm",
+        "state": "idle",
+        "settled": true
+      }
+    ],
+    "master": null,
+    "want": [
+      {
+        "kind": "working",
+        "count": 3,
+        "rows": [
+          "boss",
+          "  m1",
+          "  m2"
+        ]
+      },
+      {
+        "kind": "settled",
+        "count": 1,
+        "folded": true,
+        "rows": [
+          "calm"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "each chat once across projects; a chat this device does not hold is left out",
+    "view": "state",
+    "now_ms": 10000,
+    "list": {
+      "sections": [
+        {
+          "id": "g1",
+          "title": "a",
+          "rows": [
+            {
+              "topic": "x",
+              "depth": 0,
+              "band": "live"
+            },
+            {
+              "topic": "ghost",
+              "depth": 0,
+              "band": "live"
+            }
+          ]
+        },
+        {
+          "id": "g2",
+          "title": "b",
+          "rows": [
+            {
+              "topic": "x",
+              "depth": 0,
+              "band": "live"
+            }
+          ]
+        }
+      ]
+    },
+    "chats": [
+      {
+        "topic": "x",
+        "state": "running"
+      }
+    ],
+    "master": null,
+    "want": [
+      {
+        "kind": "working",
+        "count": 1,
+        "rows": [
+          "x"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "by project: Needs you blocks first in each project, the tree kept, the most urgent mark, snoozed apart",
+    "view": "project",
+    "now_ms": 10000,
+    "list": {
+      "master": "m",
+      "sections": [
+        {
+          "id": "chats",
+          "title": "Chats",
+          "rows": []
+        },
+        {
+          "id": "g1",
+          "title": "web",
+          "rows": [
+            {
+              "topic": "w1",
+              "depth": 0,
+              "band": "live"
+            },
+            {
+              "topic": "w2",
+              "depth": 0,
+              "band": "live"
+            },
+            {
+              "topic": "boss",
+              "depth": 0,
+              "band": "live"
+            },
+            {
+              "topic": "m1",
+              "depth": 1,
+              "band": "live"
+            },
+            {
+              "topic": "w3",
+              "depth": 0,
+              "band": "live"
+            }
+          ]
+        },
+        {
+          "id": "g2",
+          "title": "api",
+          "rows": [
+            {
+              "topic": "a1",
+              "depth": 0,
+              "band": "live"
+            },
+            {
+              "topic": "sn",
+              "depth": 0,
+              "band": "live"
+            }
+          ]
+        },
+        {
+          "id": "project:old",
+          "title": "old",
+          "rows": []
+        }
+      ]
+    },
+    "chats": [
+      {
+        "topic": "m",
+        "state": "idle"
+      },
+      {
+        "topic": "w1",
+        "state": "running"
+      },
+      {
+        "topic": "w2",
+        "state": "idle"
+      },
+      {
+        "topic": "boss",
+        "state": "idle"
+      },
+      {
+        "topic": "m1",
+        "state": "approval",
+        "sinceMs": 3
+      },
+      {
+        "topic": "w3",
+        "state": "question",
+        "sinceMs": 9
+      },
+      {
+        "topic": "a1",
+        "state": "idle"
+      },
+      {
+        "topic": "sn",
+        "state": "idle",
+        "snoozedUntilMs": 10005
+      }
+    ],
+    "master": "m",
+    "want": [
+      {
+        "kind": "project",
+        "id": "chats",
+        "count": 0,
+        "rows": []
+      },
+      {
+        "kind": "project",
+        "id": "g1",
+        "count": 5,
+        "mark": "approval",
+        "rows": [
+          "boss",
+          "  m1",
+          "w3",
+          "w1",
+          "w2"
+        ]
+      },
+      {
+        "kind": "project",
+        "id": "g2",
+        "count": 1,
+        "mark": "idle",
+        "rows": [
+          "a1"
+        ]
+      },
+      {
+        "kind": "project",
+        "id": "project:old",
+        "count": 0,
+        "rows": []
+      },
+      {
+        "kind": "snoozed",
+        "count": 1,
+        "folded": true,
+        "rows": [
+          "sn"
+        ]
+      }
+    ]
+  }
+]

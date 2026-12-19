@@ -33,8 +33,6 @@ pub struct Context {
     pub pending: Vec<String>,
     /// The bar's chat is the root chat, with no agent of its own.
     pub root: bool,
-    /// The chat folds in-between responses away.
-    pub folds: bool,
 }
 
 /// What the menu reads of the chat itself.
@@ -48,6 +46,10 @@ pub struct Chat {
     pub muted: bool,
     pub kept: bool,
     pub ephemeral: bool,
+    /// The owner snoozed it.
+    pub snoozed: bool,
+    /// The owner settled it, or it settled on its own.
+    pub settled: bool,
     /// Its project's vendetta.toml declares it.
     pub declared: bool,
     /// A declared agent paused, idle-stopped, or failed, which Start starts again.
@@ -78,6 +80,8 @@ impl Chat {
             muted: topic.muted,
             kept: topic.kept,
             ephemeral: topic.ephemeral,
+            snoozed: topic.snoozed_until_ms.is_some(),
+            settled: topic.settled.is_some(),
             declared: declared.is_some(),
             startable: declared.is_some_and(|d| d.paused || d.idle_stopped || d.failed.is_some()),
             starting: topic.start.is_some(),
@@ -102,7 +106,7 @@ impl Chat {
 #[serde(rename_all = "camelCase")]
 pub struct Item {
     /// What it does: `open`, `voiceNote`, `interrupt`, `read`, `pin`, `unpin`,
-    /// `mute`, `unmute`, `keep`, `unkeep`, `ephemeral`, `notEphemeral`,
+    /// `mute`, `unmute`, `snooze`, `unsnooze`, `settle`, `unsettle`, `keep`, `unkeep`, `ephemeral`, `notEphemeral`,
     /// `usage`, `terminal`, `voiceMode`, `rename`, `picture`,
     /// `removeFromManager`, `managers`, `teamChoices`, `stopManaging`,
     /// `start`, `retry`, `restart`, `pause`, `stop`, `delete`.
@@ -113,7 +117,7 @@ pub struct Item {
     pub enabled: bool,
     /// Counted on the menu's button: a waiting update for Restart.
     pub badge: Option<String>,
-    /// A toggle's state: Show In-Between Responses.
+    /// A toggle's state, for an action that is one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checked: Option<bool>,
 }
@@ -129,7 +133,9 @@ const STARTING_HIDDEN: &[&str] = &[
 ];
 /// What a read-only chat keeps while its worker is out of reach: reading it,
 /// and the owner's own mute and read marker.
-const UNREACHABLE_KEPT: &[&str] = &["open", "read", "mute", "unmute"];
+const UNREACHABLE_KEPT: &[&str] = &[
+    "open", "read", "mute", "unmute", "snooze", "unsnooze", "settle", "unsettle",
+];
 
 /// The base action a pending entry names for a toggled one.
 fn base(action: &str) -> &str {
@@ -137,6 +143,8 @@ fn base(action: &str) -> &str {
         "unpin" => "pin",
         "unmute" => "mute",
         "unkeep" => "keep",
+        "unsnooze" => "snooze",
+        "unsettle" => "settle",
         "notEphemeral" => "ephemeral",
         "pause" => "stop",
         other => other,
@@ -154,6 +162,10 @@ pub fn title(action: &str) -> &'static str {
         "unpin" => "Unpin",
         "mute" => "Mute",
         "unmute" => "Unmute",
+        "snooze" => "Snooze…",
+        "unsnooze" => "Unsnooze",
+        "settle" => "Settle",
+        "unsettle" => "Unsettle",
         "keep" => "Keep",
         "unkeep" => "Don’t Keep",
         "ephemeral" => "Make Ephemeral",
@@ -176,7 +188,6 @@ pub fn title(action: &str) -> &'static str {
         "photos" => "Photos and Videos",
         "refresh" => "Refresh",
         "search" => "Search in Chat",
-        "inBetween" => "Show In-Between Responses",
         "agents" => "Agents",
         "newInTeam" => "New Agent in Team…",
         _ => "",
@@ -190,6 +201,17 @@ pub fn leaving<'a>(topic: &'a Chat, under: Option<&str>) -> Option<&'a str> {
         .and_then(|under| topic.managers.iter().find(|m| *m == under))
         .or_else(|| (topic.managers.len() == 1).then(|| &topic.managers[0]))
         .map(String::as_str)
+}
+
+/// Snooze and Settle, or what undoes them: the owner's own, for any chat but the Master.
+fn lifecycle(topic: &Chat) -> Vec<&'static str> {
+    if topic.master {
+        return vec![];
+    }
+    vec![
+        if topic.snoozed { "unsnooze" } else { "snooze" },
+        if topic.settled { "unsettle" } else { "settle" },
+    ]
 }
 
 /// The actions of a chat's menu in sections: Open Chat and a voice note
@@ -212,6 +234,7 @@ pub fn actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
     if c.unread {
         rest.push("read");
     }
+    rest.extend(lifecycle(topic));
     let mute = if topic.muted { "unmute" } else { "mute" };
     let declared = topic.declared;
     if !manages {
@@ -351,7 +374,7 @@ fn item(
         destructive: matches!(action, "stop" | "pause" | "delete"),
         enabled,
         badge: update.then(|| "1".to_owned()),
-        checked: (action == "inBetween").then_some(!c.folds),
+        checked: None,
     }
 }
 
@@ -395,7 +418,6 @@ pub fn bar_actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
     if agent {
         reads.push("usage");
     }
-    reads.push("inBetween");
     if c.root {
         reads.push("agents");
     }
@@ -405,6 +427,7 @@ pub fn bar_actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
         if !topic.master && manages && !away {
             own.push(if c.pinned { "unpin" } else { "pin" });
         }
+        own.extend(lifecycle(topic));
         own.push(if topic.muted { "unmute" } else { "mute" });
         if away {
             if c.unread {
@@ -477,16 +500,16 @@ pub fn bar(topic: &Chat, c: &Context) -> Vec<Vec<Item>> {
 }
 
 /// A row's swipe actions: Read toward the leading edge while it has
-/// something unread; Delete, Stop or Pause, Pin or Unpin, and a voice note
-/// toward the trailing one. A shared chat keeps only its voice note while the
-/// sharer answers; a read-only one, only Read. The apps word Stop by its
+/// something unread; Snooze, Settle, Delete, Stop or Pause, Pin or Unpin, and
+/// a voice note toward the trailing one. Snooze and Settle stay on any chat but the Master; a shared chat otherwise
+/// keeps only its voice note while the sharer answers; a read-only one, only Read. The apps word Stop by its
 /// stop control while a stop is on its way.
 pub fn swipes(topic: &Chat, c: &Context) -> [Vec<Item>; 2] {
     let drives = topic.shared.unwrap_or(true);
     let manages = topic.shared.is_none();
     let away = c.unreachable;
     let leading = if c.unread { vec!["read"] } else { vec![] };
-    let mut trailing = vec![];
+    let mut trailing = lifecycle(topic);
     if !away {
         if manages && !topic.master {
             trailing.push("delete");

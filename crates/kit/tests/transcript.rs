@@ -39,7 +39,6 @@ fn options_of(case: &Value, rows: usize) -> RowsOptions {
         show_thinking: false,
         show_tool_calls: true,
         show_live_diffs: true,
-        fold_responses: case["foldResponses"].as_bool().unwrap_or(false),
         running: case["running"].as_bool().unwrap_or(false),
         mode: ViewMode::parse(case["mode"].as_str().unwrap()),
     }

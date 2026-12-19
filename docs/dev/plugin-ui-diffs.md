@@ -46,6 +46,21 @@ open a `change-` page by their title, toned state span, and mono `+N −M` span:
 the rows. A lone change, or the one picked, shows in the tab as the plugin's own page (its views,
 line comments, and Send to agent).
 
+## This turn
+
+`turn-ID` is a change's fourth view. `plugins/diff` holds one snapshot per live agent
+(`turn.rs`): a git tree written when the worker reports a new `turn_started_ms`, from a
+copy of the repo's index (the index and work tree are never touched) with changed and new
+files added, `.gitignore` respected, and filters, hooks and monitors blanked. Its objects
+sit in a folder of its own beside the repo's, replaced each turn, removed with the agent
+and on plugin start. Every git call has a 10 s limit and the whole read 30 s; past 20,000
+changed or new files or 64 MiB the work tree is "too large", and a file over 1 MiB is left
+out and counted. The view builds the tree now the same way and diffs the two. The worker's
+`turn_started_ms` moves on the harness's turn id (Claude's `turn.start`; Codex's and Agy's
+hooks when their payload has `turn_id`) and otherwise on the state turning to running. Each
+snapshot has a folder of its own, removed with its last holder; sandbox agents are never
+snapshotted.
+
 ## Pages on request
 
 `ui_set_contributions` may name `on_demand` page id prefixes. Opening an unpublished page

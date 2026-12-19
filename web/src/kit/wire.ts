@@ -1080,6 +1080,34 @@ export interface Start {
 	manager?: boolean;
 }
 
+/** Why a chat settled. */
+export type SettledWhy = "manual" | "pr_merged" | "pr_closed" | "read" | "idle";
+
+/** A settled chat: when it settled and why. */
+export interface Settled {
+	at_ms: number;
+	why: SettledWhy;
+}
+
+/** Where a pull request stands. */
+export type PullState = "open" | "merged" | "closed";
+
+/** A chat's pull request. */
+export interface TopicPull {
+	number: number;
+	state: PullState;
+}
+
+/**
+ * What a row shows of its agent's work in git: the lines its open change
+ * adds and removes (else its newest change's), and its pull request.
+ */
+export interface TopicGit {
+	added: number;
+	removed: number;
+	pr?: TopicPull;
+}
+
 /** An agent chat. */
 export interface Topic {
 	id: string;
@@ -1149,6 +1177,11 @@ export interface Topic {
 	 */
 	turn_started_ms?: number;
 	/**
+	 * Its harness's permission mode (`default`, `plan`, …) as it reports it,
+	 * for the composer; absent where the harness reports none.
+	 */
+	permission_mode?: string;
+	/**
 	 * When the owner's Stop reached its agent, while it has not exited: clients
 	 * show it stopping, and Force stop (`agents force_stop`) once
 	 * `FORCE_STOP_AFTER_MS` passed; live state, never history.
@@ -1217,6 +1250,23 @@ export interface Topic {
 	fleet_key?: string;
 	/** The harness provider ID (`claude`, `codex`, `omp`, `opencode`, …); absent while unbound. */
 	provider?: string;
+	/**
+	 * While the owner has snoozed the chat: when it comes back, unless a
+	 * question, an approval, an error or a new reply wakes it first. The
+	 * owner's, the same on every device; absent once it wakes.
+	 */
+	snoozed_until_ms?: number;
+	/**
+	 * While the chat is settled (done with, never stopped or deleted): when
+	 * and why. The owner's, the same on every device; absent once any new
+	 * event brings it back.
+	 */
+	settled?: Settled;
+	/**
+	 * What its agent's changes add up to and its pull request, where the
+	 * worker knows them (the `diff` plugin's changes); live state, never history.
+	 */
+	git?: TopicGit;
 }
 
 /**

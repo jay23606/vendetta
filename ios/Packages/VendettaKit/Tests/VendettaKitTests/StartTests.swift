@@ -78,11 +78,11 @@ final class StartTests: XCTestCase {
         let starting = engineTopic("t", "Claude", "starting", ["start": ["phase": "launching", "since_ms": 0]])
         XCTAssertEqual(
             ChatAction.menu(for: starting, interrupt: true),
-            [[.pin, .mute, .keep, .ephemeral, .usage, .terminal, .rename, .picture, .managers, .delete]])
+            [[.snooze, .settle, .pin, .mute, .keep, .ephemeral, .usage, .terminal, .rename, .picture, .managers, .delete]])
         let failed = engineTopic(
             "t", "Claude", "exited", ["start": ["phase": "failed", "reason": "It exited.", "since_ms": 0, "retry": true]])
         XCTAssertEqual(
             ChatAction.menu(for: failed, interrupt: false, open: true),
-            [[.open], [.pin, .mute, .keep, .ephemeral, .usage, .terminal, .rename, .picture, .managers, .retry, .delete]])
+            [[.open], [.snooze, .settle, .pin, .mute, .keep, .ephemeral, .usage, .terminal, .rename, .picture, .managers, .retry, .delete]])
     }
 }

@@ -80,6 +80,8 @@ pub(super) struct Flags {
     pub(crate) background: Option<vendetta_protocol::agent::BackgroundWork>,
     /// While it runs a turn: when the turn began.
     pub(crate) turn_started_ms: Option<i64>,
+    /// Its harness's permission mode.
+    pub(crate) permission_mode: Option<String>,
     /// When a Stop reached its agent, which has not exited since.
     pub(crate) stopping_ms: Option<i64>,
     /// Its agent runs an older build of its harness than a launch starts now.
@@ -263,6 +265,7 @@ impl Router {
                     limit_resets_ms: agent.limit_resets_ms,
                     background: agent.background,
                     turn_started_ms: agent.turn_started_ms,
+                    permission_mode: agent.permission_mode.clone(),
                     stopping_ms: agent.stopping_ms,
                     stale_build: agent.stale_build.clone(),
                     master: self.is_master(agent),
@@ -295,6 +298,7 @@ impl Router {
                 limit_resets_ms: listed.limit_resets_ms,
                 background: listed.background,
                 turn_started_ms: listed.turn_started_ms,
+                permission_mode: listed.permission_mode,
                 stopping_ms: listed.stopping_ms,
                 stale_build: listed.stale_build,
                 master: listed.master,

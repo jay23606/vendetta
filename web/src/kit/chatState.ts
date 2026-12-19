@@ -666,7 +666,10 @@ export function queued(state: ChatState, topic: string | undefined, running: boo
 export interface PlanBar {
   done: number;
   total: number;
+  /** The step in progress, else the first blocked one, else the next; none when the plan is done. */
   step?: string;
+  /** That step's status. */
+  stepStatus?: "running" | "blocked" | "pending";
   fraction: number;
   finished: boolean;
   blocked: boolean;
@@ -736,8 +739,6 @@ export interface RowsOptions {
   showToolCalls: boolean;
   /** Code changes of a running turn show as diff cards; true when absent. */
   showLiveDiffs?: boolean;
-  /** Runs of in-between responses fold into one row; off while searching. */
-  foldResponses: boolean;
   /** The chat's agent is running a turn. */
   running: boolean;
   /** How much of the agent's work shows (`ViewMode`); "all" when absent. */
@@ -763,7 +764,7 @@ export interface MessageLook {
   /** An answered question's one line (`question::Receipt`). */
   receipt?: AnswerReceipt;
   /** A live question's options numbered with the digit key that picks each; none when it shows no buttons. */
-  options?: { number: number; key?: string; label: string; detail?: string; recommended: boolean; selected: boolean; data: string }[];
+  options?: NumberedOption[];
   /** Picking an option, or its digit key, answers at once. */
   submitsOnPick?: boolean;
   /** Where its Markdown cuts collapsed: from the start, or for live progress from the end. */
@@ -773,6 +774,18 @@ export interface MessageLook {
   /** Its time, delivery and receipt show under it. */
   footer: boolean;
   edited: boolean;
+}
+
+/** An option as its card draws it: its number, the digit key that picks it (1 to 9), and its flags. */
+export interface NumberedOption {
+  number: number;
+  key?: string;
+  label: string;
+  detail?: string;
+  recommended: boolean;
+  selected: boolean;
+  /** The button data that picks it. */
+  data: string;
 }
 
 /** "You answered *Per key or per IP?* · Per key": the lead, then each question with its answer. */
@@ -794,8 +807,6 @@ export interface ChatRows {
   status?: Message;
   /** The shown messages an "Interrupted" mark goes under. */
   interrupted: Set<string>;
-  /** The running turn's folded run's row; -1 for none. */
-  working: number;
   /** How each shown message's row draws, by message, as the kit decides it. */
   looks: Map<string, MessageLook>;
   /** Each row starts a day: the row before it ends on another. */
@@ -860,32 +871,30 @@ export function dayStarts(messages: readonly Message[]): number[] {
   return starts.slice(Math.max(0, pastIndex(starts, oldest) - 1), Math.min(starts.length, pastIndex(starts, newest) + 1));
 }
 
-const NO_ROWS: ChatRows = { start: 0, earlier: false, shown: [], rows: [], interrupted: new Set(), working: -1, looks: new Map(), days: [] };
+const NO_ROWS: ChatRows = { start: 0, earlier: false, shown: [], rows: [], interrupted: new Set(), looks: new Map(), days: [] };
 
-/** What a chat draws: the window of its newest `options.rows` rows, each running turn's responses on their own, albums, question threads, folded runs, the running turn's status and working row, and where "Interrupted" marks go. */
+/** What a chat draws: the window of its newest `options.rows` rows, each running turn's responses on their own, albums, question threads, the running turn's status, and where "Interrupted" marks go. */
 export function rows(state: ChatState, topic: string | undefined, options: RowsOptions): ChatRows {
   const engine = engines.get(state);
   if (!engine) return NO_ROWS;
-  const drawn = JSON.parse(engine.rows(topic, options.rows, options.showThinking, options.showToolCalls, options.showLiveDiffs ?? true, options.foldResponses, options.running, options.mode ?? "all", new Float64Array(dayStarts(state.messages[key(topic)] ?? [])))) as {
+  const drawn = JSON.parse(engine.rows(topic, options.rows, options.showThinking, options.showToolCalls, options.showLiveDiffs ?? true, options.running, options.mode ?? "all", new Float64Array(dayStarts(state.messages[key(topic)] ?? [])))) as {
     start: number;
     earlier: boolean;
     shown: Message[];
     looks: MessageLook[];
-    rows: { id: string; folded: boolean; messages: number[]; day: boolean }[];
+    rows: { id: string; messages: number[]; day: boolean }[];
     status: Message | null;
     threads: KitThread[];
     interrupted: string[];
-    working: number | null;
   };
   const shown = threaded(drawn.shown, drawn.threads);
   return {
     start: drawn.start,
     earlier: drawn.earlier,
     shown,
-    rows: drawn.rows.map((row) => (row.folded ? { id: row.id, responses: row.messages.map((i) => shown[i]) } : { id: row.id, message: shown[row.messages[0]] })),
+    rows: drawn.rows.map((row) => ({ id: row.id, message: shown[row.messages[0]] })),
     status: drawn.status ?? undefined,
     interrupted: new Set(drawn.interrupted),
-    working: drawn.working ?? -1,
     looks: new Map(shown.map((m, i) => [m.id, drawn.looks[i]])),
     days: drawn.rows.map((row) => row.day),
   };
@@ -893,7 +902,7 @@ export function rows(state: ChatState, topic: string | undefined, options: RowsO
 
 /** How many rows a chat's messages from `from` on draw, as the window counts them. */
 export function rowCount(state: ChatState, topic: string | undefined, from: number, options: Omit<RowsOptions, "rows" | "running">): number {
-  return engines.get(state)?.rowCount(topic, Math.max(0, from), options.showThinking, options.showToolCalls, options.showLiveDiffs ?? true, options.foldResponses, options.mode ?? "all") ?? 0;
+  return engines.get(state)?.rowCount(topic, Math.max(0, from), options.showThinking, options.showToolCalls, options.showLiveDiffs ?? true, options.mode ?? "all") ?? 0;
 }
 
 /** A chat's newest `last` messages, each question's resolved menus as one message carrying its `questionRun` and `resolution`. */

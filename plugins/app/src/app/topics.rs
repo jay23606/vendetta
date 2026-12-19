@@ -67,6 +67,10 @@ impl State {
                         .or_else(|| self.turns.get(&topic.id).copied())
                 })
                 .flatten(),
+            permission_mode: self
+                .live_states
+                .get(&topic.id)
+                .and_then(|live| live.permission_mode.clone()),
             stopping_ms: self.stopping.get(&topic.id).copied(),
             stale_build: self
                 .stale_builds
@@ -99,6 +103,9 @@ impl State {
                 .fleet_key(&topic.id)
                 .or_else(|| topic.fleet_key.clone()),
             provider: self.providers.get(&topic.id).cloned(),
+            snoozed_until_ms: topic.snoozed_until_ms,
+            settled: topic.settled,
+            git: self.git.get(&topic.id).copied(),
         }
     }
 
@@ -1205,7 +1212,7 @@ impl State {
         let live: HashMap<String, Live> = self
             .conversation_keys
             .iter()
-            .filter_map(|(topic, key)| Some((topic.clone(), *states.get(key)?)))
+            .filter_map(|(topic, key)| Some((topic.clone(), states.get(key)?.clone())))
             .collect();
         let mut changed: Vec<String> = Vec::new();
         for topic in self.live_states.keys().chain(live.keys()) {

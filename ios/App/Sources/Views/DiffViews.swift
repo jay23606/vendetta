@@ -1012,8 +1012,8 @@ private let numberFont = Font.system(size: 11, design: .monospaced)
 
 func lineTint(_ op: HunkLine.Op?) -> Color {
     switch op {
-    case .added: return Quiet.live.opacity(0.11)
-    case .removed: return Quiet.alarm.opacity(0.10)
+    case .added: return Quiet.diffAdd
+    case .removed: return Quiet.diffRemove
     case .context: return .clear
     case nil: return Quiet.paper2.opacity(0.6)
     }

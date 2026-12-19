@@ -14,6 +14,11 @@ struct VendettaWidgets: WidgetBundle {
 }
 
 struct VendettaLiveActivity: Widget {
+    /// An answer's button runs its intent in the app; an approval's behind Face ID.
+    static let answers = LiveAnswerButton { ask, option, primary, island in
+        AnyView(AnswerButton(ask: ask, option: option, primary: primary, island: island))
+    }
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: VendettaActivity.self) { context in
             let presentation = LivePresentation(kind: context.attributes.kind, content: context.state)
@@ -22,6 +27,7 @@ struct VendettaLiveActivity: Widget {
                     LiveCommandView(content: context.state) { action, muted in CommandButton(action: action, muted: muted) }
                 } else {
                     LiveLockScreenView(kind: context.attributes.kind, content: context.state)
+                        .environment(\.liveAnswerButton, Self.answers)
                 }
             }
             // The system's own material, legible over any wallpaper.
@@ -43,6 +49,7 @@ struct VendettaLiveActivity: Widget {
                         }
                     } else {
                         LiveExpandedBottom(kind: kind, content: content)
+                            .environment(\.liveAnswerButton, Self.answers)
                     }
                 }
             } compactLeading: {
@@ -72,6 +79,33 @@ struct CommandButton: View {
             .buttonStyle(.plain)
         #else
             LiveCommandLabel(action, muted: muted, island: island)
+        #endif
+    }
+}
+
+/// An answer's button: an App Intent, so it works from the lock screen. The
+/// simulator's App Intents lack what this needs, so it draws only the label.
+struct AnswerButton: View {
+    let ask: LiveContent.Ask
+    let option: LiveContent.Option
+    let primary: Bool
+    let island: Bool
+
+    var body: some View {
+        #if !targetEnvironment(simulator)
+            if ask.approval {
+                Button(intent: AllowLineIntent(ask, option)) {
+                    LiveAnswerLabel(option.label, primary: primary, locked: true, island: island)
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button(intent: AnswerLineIntent(ask, option)) {
+                    LiveAnswerLabel(option.label, primary: primary, island: island)
+                }
+                .buttonStyle(.plain)
+            }
+        #else
+            LiveAnswerLabel(option.label, primary: primary, locked: ask.approval, island: island)
         #endif
     }
 }

@@ -23,7 +23,7 @@ final class WindowFixturesTests: XCTestCase {
         for case_ in windows {
             let start = state.rows(nil, RowsOptions(
                 rows: case_["rows"].int ?? -1, showThinking: case_["showThinking"].bool ?? true,
-                showToolCalls: true, foldResponses: case_["folding"].bool ?? true)).start
+                showToolCalls: true)).start
             XCTAssertEqual(start, case_["start"].int, "\(case_)")
         }
         let counts = fixture["counts"].array ?? []
@@ -31,7 +31,7 @@ final class WindowFixturesTests: XCTestCase {
         for case_ in counts {
             let count = state.rowCount(nil, from: case_["from"].int ?? -1, RowsOptions(
                 rows: 0, showThinking: case_["showThinking"].bool ?? true,
-                showToolCalls: true, foldResponses: case_["folding"].bool ?? true))
+                showToolCalls: true))
             XCTAssertEqual(count, case_["count"].int, "\(case_)")
         }
     }

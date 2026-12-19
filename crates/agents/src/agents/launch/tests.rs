@@ -325,6 +325,7 @@ fn master_launch_and_old_restore_reject_live_nested_replacement() {
         auth_failed: None,
         background: None,
         turn_started_ms: None,
+        permission_mode: None,
     });
     let processes = [
         (100, (1, "fish".into())),

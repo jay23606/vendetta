@@ -8,7 +8,6 @@ struct SettingsView: View {
     @State private var notifications: UNAuthorizationStatus = .notDetermined
     @State private var liveSystem = LiveActivities.system
     @AppStorage(Appearance.key) private var appearance = Appearance.system
-    @AppStorage(ChatView.foldKey) private var foldResponses = false
     @AppStorage(ChatView.thinkingKey) private var showThinking = true
     @AppStorage(ChatView.toolCallsKey) private var showToolCalls = true
     @AppStorage(ChatView.liveDiffsKey) private var showLiveDiffs = true
@@ -155,12 +154,6 @@ struct SettingsView: View {
             SettingsLabel("Agents per Project", symbol: "rectangle.stack", color: .orange)
         }
         .accessibilityIdentifier("project-limit")
-        .quietSettingsRow()
-        // Stored as folding, which Off here turns on.
-        Toggle(isOn: Binding(get: { !foldResponses }, set: { foldResponses = !$0 })) {
-            SettingsLabel("Show In-Between Responses", symbol: "rectangle.expand.vertical", color: .teal)
-        }
-        .accessibilityIdentifier("fold-responses")
         .quietSettingsRow()
         Toggle(isOn: $showThinking) {
             SettingsLabel("Show Thinking", symbol: "brain", color: .purple)

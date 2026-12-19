@@ -52,10 +52,10 @@ test("on a worker's pairing another worker's chat is listed and reads, but takes
   // Listed, its icon and an unreachable mark; desk's own chats take input.
   await waitFor(() => expect(within(row("Checkout copy")).getByRole("img", { name: "On vm, unreachable" })).toBeInTheDocument());
   expect(within(row("Product photos")).queryByRole("img", { name: /unreachable/ })).toBeNull();
-  // Its menu keeps opening, muting, and marking read; nothing that changes it.
+  // Its menu keeps opening, muting, marking read, and the owner's own Snooze and Settle; nothing that changes it.
   await user.pointer({ keys: "[MouseRight]", target: row("Checkout copy") });
   const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent?.trim());
-  expect(items.filter((label) => !["Open Chat", "Open in new window", "Mute", "Unmute", "Mark as Read"].includes(label ?? ""))).toEqual([]);
+  expect(items.filter((label) => !["Open Chat", "Open in new window", "Mute", "Unmute", "Mark as Read", "Snooze…", "Settle"].includes(label ?? ""))).toEqual([]);
   expect(items).toContain("Mute");
   await user.keyboard("{Escape}");
   // Opened, it reads: its messages show, with the kit's note in the composer's place.

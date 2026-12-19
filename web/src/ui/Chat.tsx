@@ -1,7 +1,7 @@
 // One conversation: its messages, the bars beneath them, and the composer.
 import { above, isManager } from "../kit/teams";
 import { type RowFacts, rowLook, teamWords } from "../kit/rowLook";
-import { MailOpen, Pin as PinIcon, PinOff, UsersRound, ArrowDown, ArrowUpRight, AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, ChevronDown, UnfoldVertical, Gauge, Hand, ImageIcon, Images, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Search, Server, Share, Square, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserPlus, Users, X } from "lucide-react";
+import { MailOpen, Pin as PinIcon, PinOff, UsersRound, ArrowDown, ArrowUpRight, AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, ChevronDown, Gauge, Hand, ImageIcon, Images, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Search, Server, Share, Square, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserPlus, Users, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { displayName, unread } from "../kit/chatState";
@@ -271,15 +271,15 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   // Days follow the reader's calendar: a new zone works them out again.
   const zone = chat.readerZone();
   const drawn = useMemo(
-    () => chat.rows(store.state, topic, { rows: shown, showThinking, showToolCalls, showLiveDiffs, foldResponses: false, running, mode: chatMode }),
+    () => chat.rows(store.state, topic, { rows: shown, showThinking, showToolCalls, showLiveDiffs, running, mode: chatMode }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [list, topic, shown, showThinking, showToolCalls, showLiveDiffs, running, zone, chatMode],
   );
   const { start, rows } = drawn;
   const messages = drawn.shown;
   /** How the window counts rows, for a jump to an older reply. */
-  const counting = useRef({ showThinking, showToolCalls, showLiveDiffs, foldResponses: false, mode: chatMode });
-  counting.current = { showThinking, showToolCalls, showLiveDiffs, foldResponses: false, mode: chatMode };
+  const counting = useRef({ showThinking, showToolCalls, showLiveDiffs, mode: chatMode });
+  counting.current = { showThinking, showToolCalls, showLiveDiffs, mode: chatMode };
   // When this device first saw the turn run, for the working line's elapsed time.
   const [seen, setSeen] = useState(() => Date.now());
   useEffect(() => {
@@ -524,7 +524,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     search: <Search size={15} />,
     usage: <Gauge size={15} />,
     terminal: <SquareTerminal size={15} />,
-    inBetween: <UnfoldVertical size={15} />,
     agents: <Users size={15} />,
     pin: <PinIcon size={15} />,
     unpin: <PinOff size={15} />,
@@ -562,9 +561,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         return setUsage(true);
       case "terminal":
         return topic && store.inspect(topic);
-      case "inBetween":
-        // The View switch replaced it; the menu never offers it.
-        return;
       case "agents":
         return store.send("/agents");
     }
@@ -629,15 +625,13 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const barPendingKey = barPending.join(" ");
   // Worked out again only when what it reads changes, not on each frame that redraws the chat.
   const barSections = useMemo(
-    () => chatMenu(info, { voiceMode: voiceOn, unread: barUnread, unreachable: !!away, pinned: agentPinned, root: !topic, folds: false, pending: barPendingKey ? (barPendingKey.split(" ") as ChatAction[]) : [] }, {}, "bar"),
+    () => chatMenu(info, { voiceMode: voiceOn, unread: barUnread, unreachable: !!away, pinned: agentPinned, root: !topic, pending: barPendingKey ? (barPendingKey.split(" ") as ChatAction[]) : [] }, {}, "bar"),
     [info, voiceOn, barUnread, away, agentPinned, topic, barPendingKey],
   );
   // A waiting update, which leads the menu, is counted on its button.
   const barBadge = barSections.some((section) => section.some((item) => item.badge));
   const barItem = ({ action, title: label, destructive, enabled, badge, checked }: ChatMenuItem): MenuItem[] => {
     if (action === "plugins") return pluginItems;
-    // The header's View switch (the phone's menu choices) is the one control for what the chat shows.
-    if (action === "inBetween") return [];
     const item: MenuItem = { label, icon: barIcons[action], danger: destructive, disabled: !enabled, badge: badge ?? undefined, checked, onSelect: () => barRun(action) };
     if ((action === "stop" || action === "pause") && topic) return [stopItem(topic, stopControl, item, forcing, setConfirm)];
     return [item];

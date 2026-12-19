@@ -1772,6 +1772,64 @@ public struct WireStart: Codable, Equatable, Sendable {
 	}
 }
 
+/// Why a chat settled.
+public enum WireSettledWhy: String, Codable, Equatable, Sendable {
+	/// The owner settled it.
+	case manual
+	/// Its pull request merged.
+	case prMerged = "pr_merged"
+	/// Its pull request closed unmerged.
+	case prClosed = "pr_closed"
+	/// The owner read the final reply of an agent that exited with nothing uncommitted.
+	case read
+	/// It sat idle for `[app] settle_after`.
+	case idle
+}
+
+/// A settled chat: when it settled and why.
+public struct WireSettled: Codable, Equatable, Sendable {
+	public let at_ms: Int64
+	public let why: WireSettledWhy
+
+	public init(at_ms: Int64, why: WireSettledWhy) {
+		self.at_ms = at_ms
+		self.why = why
+	}
+}
+
+/// Where a pull request stands.
+public enum WirePullState: String, Codable, Equatable, Sendable {
+	case open
+	case merged
+	/// Closed without merging.
+	case closed
+}
+
+/// A chat's pull request.
+public struct WireTopicPull: Codable, Equatable, Sendable {
+	public let number: UInt32
+	public let state: WirePullState
+
+	public init(number: UInt32, state: WirePullState) {
+		self.number = number
+		self.state = state
+	}
+}
+
+/// What a row shows of its agent's work in git: the lines its open change
+/// adds and removes (else its newest change's), and its pull request.
+public struct WireTopicGit: Codable, Equatable, Sendable {
+	public let added: UInt32
+	public let removed: UInt32
+	public let pr: WireTopicPull?
+
+	public init(added: UInt32, removed: UInt32, pr: WireTopicPull?) {
+		self.added = added
+		self.removed = removed
+		self.pr = pr
+	}
+}
+
 /// An agent chat.
 public struct WireTopic: Codable, Equatable, Sendable {
 	public let id: String
@@ -1824,6 +1882,9 @@ public struct WireTopic: Codable, Equatable, Sendable {
 	/// worker, so its elapsed time reads the same on every client and open;
 	/// live state, never history.
 	public let turn_started_ms: Int64?
+	/// Its harness's permission mode (`default`, `plan`, …) as it reports it,
+	/// for the composer; absent where the harness reports none.
+	public let permission_mode: String?
 	/// When the owner's Stop reached its agent, while it has not exited: clients
 	/// show it stopping, and Force stop (`agents force_stop`) once
 	/// `FORCE_STOP_AFTER_MS` passed; live state, never history.
@@ -1873,8 +1934,19 @@ public struct WireTopic: Codable, Equatable, Sendable {
 	public let fleet_key: String?
 	/// The harness provider ID (`claude`, `codex`, `omp`, `opencode`, …); absent while unbound.
 	public let provider: String?
+	/// While the owner has snoozed the chat: when it comes back, unless a
+	/// question, an approval, an error or a new reply wakes it first. The
+	/// owner's, the same on every device; absent once it wakes.
+	public let snoozed_until_ms: Int64?
+	/// While the chat is settled (done with, never stopped or deleted): when
+	/// and why. The owner's, the same on every device; absent once any new
+	/// event brings it back.
+	public let settled: WireSettled?
+	/// What its agent's changes add up to and its pull request, where the
+	/// worker knows them (the `diff` plugin's changes); live state, never history.
+	public let git: WireTopicGit?
 
-	public init(id: String, title: String, state: WireTopicState, group: String?, master: Bool, manager: Bool, managers: [String]?, read: String, created_ms: Int64, avatar: WireAvatar?, tools: [WireToolCall]?, subagents: [WireSubagent]?, pins: [WirePin]?, muted: Bool, kept: Bool, ephemeral: Bool, reload_pending: Bool, stale_ms: Int64?, limit_resets_ms: Int64?, background: WireTopicBackground?, turn_started_ms: Int64?, stopping_ms: Int64?, stale_build: WireStaleBuild?, history: WireTopicHistory?, ended: String?, deletes_ms: Int64?, sandbox: WireAgentSandbox?, worker: WireTopicWorker?, checkout: WireTopicCheckout?, declared: WireDeclared?, shared: WireSharedFrom?, shares: [WireShareTo]?, start: WireStart?, conversation: String?, fleet_key: String?, provider: String?) {
+	public init(id: String, title: String, state: WireTopicState, group: String?, master: Bool, manager: Bool, managers: [String]?, read: String, created_ms: Int64, avatar: WireAvatar?, tools: [WireToolCall]?, subagents: [WireSubagent]?, pins: [WirePin]?, muted: Bool, kept: Bool, ephemeral: Bool, reload_pending: Bool, stale_ms: Int64?, limit_resets_ms: Int64?, background: WireTopicBackground?, turn_started_ms: Int64?, permission_mode: String?, stopping_ms: Int64?, stale_build: WireStaleBuild?, history: WireTopicHistory?, ended: String?, deletes_ms: Int64?, sandbox: WireAgentSandbox?, worker: WireTopicWorker?, checkout: WireTopicCheckout?, declared: WireDeclared?, shared: WireSharedFrom?, shares: [WireShareTo]?, start: WireStart?, conversation: String?, fleet_key: String?, provider: String?, snoozed_until_ms: Int64?, settled: WireSettled?, git: WireTopicGit?) {
 		self.id = id
 		self.title = title
 		self.state = state
@@ -1896,6 +1968,7 @@ public struct WireTopic: Codable, Equatable, Sendable {
 		self.limit_resets_ms = limit_resets_ms
 		self.background = background
 		self.turn_started_ms = turn_started_ms
+		self.permission_mode = permission_mode
 		self.stopping_ms = stopping_ms
 		self.stale_build = stale_build
 		self.history = history
@@ -1911,6 +1984,9 @@ public struct WireTopic: Codable, Equatable, Sendable {
 		self.conversation = conversation
 		self.fleet_key = fleet_key
 		self.provider = provider
+		self.snoozed_until_ms = snoozed_until_ms
+		self.settled = settled
+		self.git = git
 	}
 }
 

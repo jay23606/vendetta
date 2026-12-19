@@ -2,7 +2,7 @@
 //! every discovery, so a client opening a chat mid-turn, reconnecting, or
 //! relaunched reads the same start, never its own first sight of the turn.
 use super::Signal;
-use std::{collections::HashMap, sync::Mutex};
+use std::{collections::HashMap, ops::Not, sync::Mutex};
 use vendetta_protocol::State;
 
 /// An agent's pid, process start, and conversation.
@@ -12,7 +12,7 @@ pub(super) type Key = (u32, String, String);
 const LIMIT: usize = 512;
 
 vendetta_instance::instance_local! {
-    static TURNS: Mutex<Option<HashMap<Key, i64>>> = Mutex::new(None);
+    static TURNS: Mutex<Option<HashMap<Key, (i64, Option<String>)>>> = Mutex::new(None);
 }
 
 /// When the turn `signal` runs began, while it runs one: not while it runs
@@ -20,10 +20,20 @@ vendetta_instance::instance_local! {
 pub(super) fn started(key: Key, signal: &Signal, now: i64) -> Option<i64> {
     let mut turns = TURNS.lock().unwrap();
     let turns = turns.get_or_insert_with(HashMap::new);
-    let (kept, shown) = step(turns.get(&key).copied(), signal, now);
+    // A new turn id while running is a new turn, with no idle between: its
+    // start is its first record's time.
+    let known = turns
+        .get(&key)
+        .filter(|(_, id)| renewed(id.as_deref(), signal).not())
+        .map(|(at, _)| *at);
+    let id = signal
+        .turn
+        .clone()
+        .or_else(|| turns.get(&key).and_then(|(_, id)| id.clone()));
+    let (kept, shown) = step(known, signal, now);
     match kept {
         Some(at) => {
-            turns.insert(key, at);
+            turns.insert(key, (at, id));
         }
         None => {
             turns.remove(&key);
@@ -33,6 +43,13 @@ pub(super) fn started(key: Key, signal: &Signal, now: i64) -> Option<i64> {
         turns.retain(|(pid, start, _), _| !crate::agents::history::process_exited(*pid, start));
     }
     shown
+}
+
+/// A running record names another turn than the one kept.
+fn renewed(kept: Option<&str>, signal: &Signal) -> bool {
+    signal.state == State::Running
+        && signal.background.is_none()
+        && matches!((kept, signal.turn.as_deref()), (Some(was), Some(now)) if was != now)
 }
 
 /// The turn start kept after `signal`, and the one shown with it, given the
@@ -149,6 +166,38 @@ mod tests {
         assert_eq!(
             started(key, &signal(State::Running, 3_200), 3_300),
             Some(3_200)
+        );
+    }
+
+    #[test]
+    fn a_new_turn_id_while_running_starts_a_new_turn_with_no_idle_between() {
+        let key: Key = (u32::MAX - 8, "start".into(), "turns-test-id".into());
+        let turn = |state, updated_ms, id: &str| Signal {
+            turn: Some(id.into()),
+            ..signal(state, updated_ms)
+        };
+        assert_eq!(
+            started(key.clone(), &turn(State::Running, 1_000, "a"), 1_100),
+            Some(1_000)
+        );
+        // Republished in the same turn: kept.
+        assert_eq!(
+            started(key.clone(), &turn(State::Running, 1_050, "a"), 1_100),
+            Some(1_000)
+        );
+        // A record with no id (another event) keeps it too.
+        assert_eq!(
+            started(key.clone(), &signal(State::Running, 1_060), 1_100),
+            Some(1_000)
+        );
+        // Another id: a new turn, from its first record.
+        assert_eq!(
+            started(key.clone(), &turn(State::Running, 2_000, "b"), 2_100),
+            Some(2_000)
+        );
+        assert_eq!(
+            started(key, &turn(State::Approval, 2_500, "b"), 2_600),
+            None
         );
     }
 }

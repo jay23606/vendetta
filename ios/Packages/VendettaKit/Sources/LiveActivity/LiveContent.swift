@@ -18,10 +18,14 @@ public struct LiveContent: Codable, Hashable, Sendable {
     public var tone: String?
     /// The status activity's counts.
     public var summary: Summary?
-    /// The status activity's busy projects: needing the owner first, then the busiest.
-    public var projects: [ProjectRow]?
-    /// How many more busy projects there are than `projects` lists.
+    /// The status activity's open questions and approvals: the longest-waiting question, and the longest-waiting approval.
+    public var asks: [Ask]?
+    /// The status activity's projects with agents that need the owner or work, as plain text.
+    public var projects: [ProjectCount]?
+    /// How many more such projects there are than `projects` lists.
     public var more: Int?
+    /// A failure to answer from the lock screen, set by the phone's own update; the next push clears it.
+    public var failure: String?
     /// The status activity's usage: one provider's weekly then 5-hour window, or each provider's weekly, Claude first.
     public var usage: [Usage]?
     /// What made an agent activity: the agent's title, or the plugin's or
@@ -33,7 +37,7 @@ public struct LiveContent: Codable, Hashable, Sendable {
     public init(
         title: String, subtitle: String? = nil, status: Status? = nil, progress: Progress? = nil,
         timer: Timer? = nil, counters: [Counter]? = nil, icon: String? = nil, tone: String? = nil,
-        summary: Summary? = nil, projects: [ProjectRow]? = nil, more: Int? = nil, usage: [Usage]? = nil,
+        summary: Summary? = nil, asks: [Ask]? = nil, projects: [ProjectCount]? = nil, more: Int? = nil, failure: String? = nil, usage: [Usage]? = nil,
         source: String? = nil, topic: String? = nil
     ) {
         self.title = title
@@ -45,8 +49,10 @@ public struct LiveContent: Codable, Hashable, Sendable {
         self.icon = icon
         self.tone = tone
         self.summary = summary
+        self.asks = asks
         self.projects = projects
         self.more = more
+        self.failure = failure
         self.usage = usage
         self.source = source
         self.topic = topic
@@ -91,27 +97,66 @@ public struct LiveContent: Codable, Hashable, Sendable {
         }
     }
 
+    /// The fleet, as the Overview's lanes count it: the ring has one segment
+    /// per agent. `needs` includes the `approvals` among them.
     public struct Summary: Codable, Hashable, Sendable {
         public var needs: Int
         public var working: Int
-        public init(needs: Int, working: Int) {
+        public var approvals: Int?
+        public var ready: Int?
+        public var machines: Int?
+        public init(needs: Int, working: Int, approvals: Int? = nil, ready: Int? = nil, machines: Int? = nil) {
             self.needs = needs
             self.working = working
+            self.approvals = approvals
+            self.ready = ready
+            self.machines = machines
         }
     }
 
-    /// One busy project: its name as the apps show it, its colour (0 to 11,
-    /// `LivePalette`), and its agents that need the owner and work.
-    public struct ProjectRow: Codable, Hashable, Sendable {
+    /// A question or approval the lock screen answers: the chat and the
+    /// message holding its buttons, what it asks, and the buttons' own data.
+    public struct Ask: Codable, Hashable, Sendable {
+        public var kind: String
+        public var topic: String
+        public var message: String
+        public var agent: String
+        public var text: String?
+        /// Milliseconds; its wait counts up from there.
+        public var since: Int64?
+        public var options: [Option]?
+        public init(kind: String, topic: String, message: String, agent: String, text: String? = nil, since: Int64? = nil, options: [Option]? = nil) {
+            self.kind = kind
+            self.topic = topic
+            self.message = message
+            self.agent = agent
+            self.text = text
+            self.since = since
+            self.options = options
+        }
+        public var approval: Bool { kind == "approval" }
+        /// The chat a tap opens.
+        public var link: URL? {
+            guard let escaped = topic.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
+            return URL(string: "vendetta://topic/\(escaped)")
+        }
+    }
+
+    public struct ProjectCount: Codable, Hashable, Sendable {
         public var name: String
-        public var color: Int?
-        public var needs: Int
-        public var working: Int
-        public init(name: String, color: Int? = nil, needs: Int, working: Int) {
+        public var count: Int
+        public init(name: String, count: Int) {
             self.name = name
-            self.color = color
-            self.needs = needs
-            self.working = working
+            self.count = count
+        }
+    }
+
+    public struct Option: Codable, Hashable, Sendable {
+        public var label: String
+        public var data: String
+        public init(label: String, data: String) {
+            self.label = label
+            self.data = data
         }
     }
 

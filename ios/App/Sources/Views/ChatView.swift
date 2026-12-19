@@ -56,25 +56,20 @@ struct ChatView: View {
     @State private var finding: String?
     @State private var match = 0
     /// What agents write between a prompt and the final reply folds into one row, in every chat.
-    @AppStorage(ChatView.foldKey) private var foldSetting = false
     /// The agents' thinking in chats, on this device.
     @AppStorage(ChatView.thinkingKey) private var thinkingSetting = true
     /// The tool calls agents made, between their responses, on this device.
     @AppStorage(ChatView.toolCallsKey) private var toolCallsSetting = true
     /// A running turn's code changes as cards, on this device; off, the server sends no diffs.
     @AppStorage(ChatView.liveDiffsKey) private var liveDiffsSetting = true
-    private var foldResponses: Bool { foldSetting }
     private var showThinking: Bool { thinkingSetting }
     private var showToolCalls: Bool { toolCallsSetting }
-    /// Folded runs opened in this chat.
-    @State private var unfolded: Set<String> = []
     /// A pinned page open full screen.
     @State private var openPage: PageRef?
     /// The list of the chat's pinned pages, opened from its bar.
     @State private var pinsOpen = false
     /// The reply a reference link opened, highlighted for a moment.
     @State private var highlighted: String?
-    static let foldKey = "foldResponses"
     static let thinkingKey = "showThinking"
     static let toolCallsKey = "showToolCalls"
     static let liveDiffsKey = "showLiveDiffs"
@@ -91,7 +86,7 @@ struct ChatView: View {
     private func options(rows: Int) -> RowsOptions {
         RowsOptions(
             rows: rows, showThinking: showThinking, showToolCalls: showToolCalls, showLiveDiffs: liveDiffsSetting,
-            foldResponses: foldResponses && finding == nil, running: info?.state == .running)
+            running: info?.state == .running)
     }
 
     private var chatMedia: [MediaItem] { feed.media }
@@ -121,15 +116,13 @@ struct ChatView: View {
         let ruled: Bool = !(running || starting || limited || feed.progress != nil)
         let title = feed.title
         // The window, each response on its own, albums, a question's resolved
-        // pages as one card, folded runs, and the running turn's status, which
+        // pages as one card, and the running turn's status, which
         // shows in a bar above the composer, not in the list.
         let drawn = feed.rows(options(rows: window)) { model.rows(topic, $0) }
         let messages = drawn.shown
         let threads = drawn.threads
         let found = matches(in: messages)
         let rows = drawn.rows
-        // The running turn's run: nothing the owner or a final reply said follows it.
-        let working = drawn.working
         // Where an app interrupted a turn: under the last shown message at or before it.
         let interruptMarks = drawn.interrupted
         let lastMarked = messages.last.map { interruptMarks.contains($0.id) } ?? false
@@ -307,7 +300,6 @@ struct ChatView: View {
             model.sendPresence()
         }
         .onDisappear(perform: closed)
-        .onChange(of: foldResponses) { _, _ in unfolded = [] }
         .environment(\.hidesToolCalls, !showToolCalls)
         .sensoryFeedback(.impact(weight: .light), trigger: messages.last?.id)
     }
@@ -413,9 +405,6 @@ struct ChatView: View {
         var match: String?
         /// Its message a reference link opened, lit up for a moment.
         var highlighted: String?
-        /// A folded run, opened; the turn's run while it works.
-        var open = false
-        var active = false
         /// Where an app interrupted the turn.
         var marked = false
         /// Read aloud now.
@@ -451,7 +440,6 @@ struct ChatView: View {
     static func steady(_ row: ChatRow) -> ChatRow {
         switch row {
         case .message(let message): .message(steady(message))
-        case .responses(let run): .responses(run.map(steady))
         }
     }
 
@@ -468,7 +456,6 @@ struct ChatView: View {
     /// the search match or a highlight, nor the color scheme: those keep its height.
     static func revision(_ row: ChatRow, _ look: RowLook) -> UInt64 {
         var hasher = Hasher()
-        hasher.combine(row.isFolded)
         for message in row.messages {
             hasher.combine(message.revision)
             layout(of: message, into: &hasher)
@@ -494,8 +481,6 @@ struct ChatView: View {
         hasher.combine(look.shared?.by)
         hasher.combine(look.shared?.state)
         hasher.combine(look.readOnly)
-        hasher.combine(look.open)
-        hasher.combine(look.active)
         hasher.combine(look.marked)
         hasher.combine(look.speaking != nil)
         hasher.combine(look.tools)
@@ -670,15 +655,10 @@ struct ChatView: View {
             var look = RowLook(row: Self.steady(row))
             if drawn.days[index] { look.day = start.date }
             let ids = row.messages.map(\.id)
-            if case .message = row {
-                look.first = drawn.looks[start.id]?.first ?? true
-                look.last = drawn.looks[start.id]?.last ?? true
-                look.thread = drawn.threads[start.id]
-                look.place = places[index]
-            } else {
-                look.open = unfolded.contains(row.id)
-                look.active = index == drawn.working
-            }
+            look.first = drawn.looks[start.id]?.first ?? true
+            look.last = drawn.looks[start.id]?.last ?? true
+            look.thread = drawn.threads[start.id]
+            look.place = places[index]
             if let newest, ids.contains(newest) {
                 look.latest = newest
                 look.running = running
@@ -788,29 +768,6 @@ struct ChatView: View {
             switch look.row {
             case .message(let message):
                 messageRow(message, look, first: look.first)
-            case .responses(let run):
-                let id = look.row.id
-                FoldedResponses(run: run, latest: run.last.flatMap { look.looks[$0.id]?.latest }, active: look.active, open: look.open) {
-                    puller.holdPlace()
-                    withAnimation(.quietMotion) {
-                        if unfolded.contains(id) { unfolded.remove(id) } else { unfolded.insert(id) }
-                    }
-                }
-                .padding(.top, 8)
-                if look.open {
-                    ForEach(Array(run.enumerated()), id: \.element.id) { offset, message in
-                        messageRow(message, look, first: false)
-                    }
-                } else if look.active {
-                    // The changes stay in view under the working run, as on web.
-                    let edits = run.flatMap { message in
-                        message.parts.map { $0.compactMap(\.edit) } ?? message.edits ?? []
-                    }
-                    if !edits.isEmpty {
-                        LiveEditCards(edits: edits, link: run.last(where: { $0.editsLink != nil })?.editsLink)
-                            .padding(.horizontal, 16)
-                    }
-                }
             }
             // Where an app interrupted the turn, kept with the chat for every device.
             if look.marked { InterruptedMark() }
@@ -943,7 +900,6 @@ struct ChatMenu: View {
     @Binding var confirmForceStop: Bool
     @Binding var confirmDelete: Bool
     @Binding var restartAsking: String?
-    @AppStorage(ChatView.foldKey) private var foldSetting = false
     private var info: Topic? { model.feed(topic).topic }
 
     var body: some View {
@@ -1168,9 +1124,9 @@ extension ChatView {
     /// Rows render their text one at a time on this thread. The newest rows not ready
     /// yet render here first on every core, once per message until the chat's messages
     /// change; the rest render in the background, and as the reader scrolls to them
-    /// (`prefetch`). A folded run draws its messages only once opened.
+    /// (`prefetch`).
     func prerender(_ rows: [ChatRow]) {
-        let pending = rows.flatMap { $0.isFolded && !unfolded.contains($0.id) ? [] : $0.messages }
+        let pending = rows.flatMap(\.messages)
             .filter { !feed.prerendered.contains($0.id) }
         guard !pending.isEmpty else { return }
         // In the background, newest first: what shows first. Never on the main thread
@@ -1183,7 +1139,7 @@ extension ChatView {
     func prefetch(_ ids: [String]) {
         let wanted = Set(ids)
         let rows = feed.rows(options(rows: window)) { model.rows(topic, $0) }.rows
-        let messages = rows.filter { wanted.contains($0.id) && !($0.isFolded && !unfolded.contains($0.id)) }.flatMap(\.messages)
+        let messages = rows.filter { wanted.contains($0.id) }.flatMap(\.messages)
         Prerender.soon(messages)
     }
 
@@ -1248,59 +1204,6 @@ extension ChatView {
         guard model.hasOlder(topic), !model.loadingOlder(topic) else { return }
         withTransaction(transaction) { shown = total + Self.page }
         model.loadOlder(topic)
-    }
-}
-
-/// A run of in-between responses as one row. While the turn works, it shows
-/// the newest line; tapping opens or folds the run.
-struct FoldedResponses: View {
-    var run: [Message]
-    /// Its newest line, as the kit worked it out with the chat's rows.
-    var latest: LatestLine?
-    var active: Bool
-    var open: Bool
-    var toggle: () -> Void
-
-    var body: some View {
-        let line = active ? latest?.text ?? "" : ""
-        Button {
-            Haptics.select()
-            toggle()
-        } label: {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        if active { StateGlyph(state: .running, size: 8) }
-                        Text(run.count == 1 ? "1 in-between response" : "\(run.count) in-between responses")
-                            .font(Quiet.Fonts.kicker)
-                            .foregroundStyle(active ? Quiet.ink2 : Quiet.muted)
-                    }
-                    // A tool call shows as one, with its icon, never as its line's mark.
-                    if !open, active, let tool = latest?.tool {
-                        ToolCallLine(name: tool, detail: latest?.detail)
-                    } else if !open, !line.isEmpty {
-                        Text(line)
-                            .font(.footnote)
-                            .foregroundStyle(Quiet.muted)
-                            .lineLimit(2)
-                            .contentTransition(.opacity)
-                    }
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Quiet.muted)
-                    .rotationEffect(.degrees(open ? 180 : 0))
-            }
-            .turnRule()
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityLabel(
-            "\(run.count) in-between \(run.count == 1 ? "response" : "responses")\(line.isEmpty ? "" : ", working: \(line)")")
-        .accessibilityHint(open ? "Folds them" : "Shows them")
-        .accessibilityIdentifier("folded-responses")
     }
 }
 
