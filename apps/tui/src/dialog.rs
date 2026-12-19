@@ -18,13 +18,13 @@ pub const MUTED: Color = Color::Rgb(118, 118, 122);
 /// The faintest ink: section labels, a project name beside a title.
 pub const FAINT: Color = Color::Rgb(88, 88, 92);
 /// The one faint fill step: the selection, across the full row.
-pub const SURFACE: Color = Color::Rgb(33, 33, 35);
+pub const SURFACE: Color = Color::Rgb(44, 44, 48);
 /// A primary button's fill: one step stronger than a plain one, never inverted.
-pub const STRONG: Color = Color::Rgb(46, 46, 49);
+pub const STRONG: Color = Color::Rgb(54, 54, 58);
 /// A focused button's fill, a step past a primary one.
-pub const FOCUS: Color = Color::Rgb(58, 58, 62);
+pub const FOCUS: Color = Color::Rgb(66, 66, 70);
 /// A modal or overlay's fill, a step off `BG`.
-pub const RAISED: Color = Color::Rgb(30, 30, 32);
+pub const RAISED: Color = Color::Rgb(35, 35, 38);
 /// Ready, and the keys that are acted on.
 pub const BLUE: Color = Color::Rgb(134, 166, 198);
 /// Running.
@@ -80,8 +80,23 @@ pub fn quiet_panel<'a>(active: bool, compact: bool) -> Block<'a> {
 pub fn plain_box<'a>(title: Line<'a>) -> Block<'a> {
     Block::bordered()
         .border_set(BLANK)
-        .style(Style::default().bg(SURFACE))
+        .style(Style::default().bg(BG))
         .title(title)
+}
+
+/// What a modal or overlay does to the screen: everything behind it drops to
+/// the faint tone, and `rect` is cleared for the modal's own fill.
+pub fn scrim(frame: &mut Frame, rect: Rect) {
+    let area = frame.area();
+    let buffer = frame.buffer_mut();
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            let cell = &mut buffer[(x, y)];
+            cell.fg = FAINT;
+            cell.modifier = Modifier::empty();
+        }
+    }
+    frame.render_widget(Clear, rect);
 }
 
 /// Draws a modal of at most `width` × `height` centered in the screen
@@ -107,7 +122,13 @@ pub fn modal_colored(
         width,
         height,
     );
-    frame.render_widget(Clear, rect);
+    // A modal that fills the screen is a page: its own ground, nothing to dim.
+    let page = rect == area;
+    if page {
+        frame.render_widget(Clear, rect);
+    } else {
+        scrim(frame, rect);
+    }
     let block = Block::default()
         .borders(Borders::TOP | Borders::BOTTOM)
         .border_set(BLANK)
@@ -115,7 +136,7 @@ pub fn modal_colored(
             format!(" {title} "),
             Style::default().fg(color),
         ))
-        .style(Style::default().bg(RAISED).fg(FG));
+        .style(Style::default().bg(if page { BG } else { RAISED }).fg(FG));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     // One column of padding when there is room for it.
@@ -658,6 +679,31 @@ mod tests {
         assert_eq!(pasted_line("a\r\nb\tc"), "a b c");
         assert_eq!(pasted_line("plain"), "plain");
         assert_eq!(pasted_line("pasted\rproject\r"), "pasted project");
+    }
+
+    #[test]
+    fn a_modal_dims_everything_behind_it_and_fills_its_own_rect_a_step_lighter() {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 20)).unwrap();
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                frame.render_widget(
+                    Paragraph::new("behind").style(Style::default().fg(FG).bold()),
+                    area,
+                );
+                modal(frame, "Edit", 30, 8);
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let outside = &buffer[(0, 0)];
+        assert_eq!((outside.fg, outside.bg), (FAINT, Color::Reset));
+        assert!(!outside.modifier.contains(Modifier::BOLD));
+        // The modal's whole rect, its padding rows and columns included.
+        for (x, y) in [(15, 6), (44, 6), (15, 13), (44, 13), (30, 10)] {
+            assert_eq!(buffer[(x, y)].bg, RAISED, "{x},{y}");
+        }
+        assert_eq!(buffer[(14, 10)].bg, Color::Reset);
     }
 
     #[test]

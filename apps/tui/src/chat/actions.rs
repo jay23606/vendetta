@@ -225,7 +225,7 @@ pub(crate) fn draw_list(
         height,
         ..area
     };
-    frame.render_widget(Clear, rect);
+    crate::dialog::scrim(frame, rect);
     let block = Block::default()
         .borders(ratatui::widgets::Borders::TOP)
         .border_set(crate::dialog::BLANK)

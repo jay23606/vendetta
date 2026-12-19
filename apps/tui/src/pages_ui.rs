@@ -3931,7 +3931,7 @@ fn draw_composer(
         height,
         ..area
     };
-    frame.render_widget(Clear, rect);
+    crate::dialog::scrim(frame, rect);
     let block = Block::default()
         .borders(Borders::ALL)
         .border_set(dialog::BLANK)
@@ -4087,7 +4087,7 @@ fn draw_prompt(frame: &mut Frame, keys: &Keys, area: Rect, prompt: &Prompt) {
         height: 3,
         ..area
     };
-    frame.render_widget(Clear, rect);
+    crate::dialog::scrim(frame, rect);
     let sending = prompt.sending.is_some();
     let block = Block::default()
         .borders(Borders::ALL)
@@ -4181,7 +4181,7 @@ fn draw_menu(frame: &mut Frame, keys: &Keys, menu: &Menu, title: &str) -> Rect {
         ),
     };
     let rect = Rect::new(x, y, width, height).intersection(screen);
-    frame.render_widget(Clear, rect);
+    crate::dialog::scrim(frame, rect);
     let block = Block::default()
         .borders(Borders::ALL)
         .border_set(dialog::BLANK)

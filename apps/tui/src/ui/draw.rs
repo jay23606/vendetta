@@ -2388,7 +2388,7 @@ impl App {
             )
             .right_aligned()
         });
-        frame.render_widget(Clear, rect);
+        crate::dialog::scrim(frame, rect);
         let mut block = Block::default()
             .borders(Borders::TOP | Borders::BOTTOM)
             .border_set(crate::dialog::BLANK)

@@ -80,7 +80,7 @@ pub(crate) fn draw_help(
         width,
         height,
     );
-    frame.render_widget(Clear, rect);
+    crate::dialog::scrim(frame, rect);
     let block = Block::default()
         .borders(ratatui::widgets::Borders::TOP | ratatui::widgets::Borders::BOTTOM)
         .border_set(crate::dialog::BLANK)
