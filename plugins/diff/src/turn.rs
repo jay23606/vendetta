@@ -126,14 +126,14 @@ impl Snapshots {
             .name("turn-snapshot".into())
             .spawn(move || {
                 let (key, dir) = (key_owned, dir_owned);
-                let taken_ms = now_ms();
                 let slot = match snapshot(&top, &dir) {
+                    // Read when it was done: edits made while it ran are in it.
                     Ok(Taken::Tree { tree, skipped }) => Slot::Ready(Arc::new(Turn {
                         dir,
                         top,
                         tree,
                         began_ms,
-                        taken_ms,
+                        taken_ms: now_ms(),
                         skipped,
                     })),
                     Ok(Taken::TooLarge) => {

@@ -346,7 +346,9 @@ with tempfile.TemporaryDirectory(prefix='vt-dp-') as temp:
         lazy = next(node for node in held['nodes'].values()
                     if node['kind'] == 'diff_file' and node['path'] == 'many/f44.txt')
         assert lazy.get('lazy'), 'f44 is past the first diffs, so its lines came on request'
-        key('Home')  # The first option that opens a view: Commits.
+        key('Home')  # The first option that opens a view: This turn; Commits is the third.
+        key('Right')
+        key('Right')
         key('Enter')
         wait_for(lambda: 'Retry three times' in screen() and 'Many files' in screen()
                  and 'let tries' not in screen(), 'the Commits view did not open')
@@ -364,7 +366,7 @@ with tempfile.TemporaryDirectory(prefix='vt-dp-') as temp:
                  'Esc did not come back to the change')
         (project / 'app.rs').write_text('fn main() {\n    let tries = 4;\n    run(tries);\n}\n')
         key('Home')
-        key('Right')  # Uncommitted.
+        key('Right')  # Uncommitted, after This turn.
         key('Enter')
         wait_for(lambda: 'let tries = 4;' in screen(), 'the Uncommitted view did not show the work tree')
         show('uncommitted')
