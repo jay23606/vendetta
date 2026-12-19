@@ -141,11 +141,12 @@ test("Send now on a prompt waiting mid-turn stops the turn so it goes next", asy
   await page.keyboard.press("Enter");
   const waiting = page.locator(".message--owner", { hasText: "Actually, shorter please" });
   await expect(waiting.locator(".receipt")).toContainText("Waiting");
-  await waiting.getByRole("button", { name: "Send now" }).click();
+  const cards = page.getByRole("list", { name: "Queued messages" });
+  await cards.locator("li", { hasText: "Actually, shorter please" }).getByRole("button", { name: "Send now" }).click();
   await expect(page.locator(".toast")).toHaveText("Stopping the turn: your message goes next.");
   expect(presses.at(-1)).toMatchObject({ data: "n:now", topic: "t4" });
   await expect(waiting.locator(".receipt")).toHaveText("Read");
-  await expect(waiting.getByRole("button", { name: "Send now" })).toHaveCount(0);
+  await expect(cards.locator("li", { hasText: "Actually, shorter please" })).toHaveCount(0);
   await expect(page.locator(".message--agent", { hasText: "Here is my answer to Actually, shorter please" })).toBeVisible();
   await expect(page.locator(".message--agent", { hasText: "Here is my answer to Start on the copy" })).toHaveCount(0);
 });
@@ -167,43 +168,6 @@ test("an untracked prompt, or one the server stopped knowing, shows only how it 
   await fetch(`${MOCK}/receipt?topic=t4&receipt=`);
   await expect(tracked.locator(".receipt")).toHaveCount(0);
   await expect(tracked.locator(".message__meta").getByLabel("Accepted").first()).toBeVisible();
-});
-
-test("collapses in-between responses in every chat, still showing work, and outlines final replies", async ({ page }) => {
-  await open(page, "#/topic/t4");
-  // The turn takes each step after its first only once the test has read the one before.
-  await fetch(`${MOCK}/turn-hold`);
-  await page.getByLabel("Message", { exact: true }).fill("Shorter please");
-  await page.keyboard.press("Enter");
-  await expect(page.locator(".message--agent", { hasText: "Looking at that now." })).toBeVisible();
-  await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Show In-Between Responses" }).click();
-  const folded = page.locator(".folded").last();
-  await expect(folded).toContainText("1 in-between response");
-  await expect(folded).toHaveClass(/is-active/);
-  await expect(page.locator(".message--agent", { hasText: "Looking at that now." })).toHaveCount(0);
-  // Its next step reads a file: a tool call shows with its icon, never its line's mark.
-  await fetch(`${MOCK}/turn-hold?go`);
-  await expect(folded.locator(".folded__line")).toHaveText("Read(src/ui.rs)");
-  await expect(folded.locator(".folded__line [data-kind=read]")).toHaveCount(1);
-  await expect(folded).toHaveClass(/is-active/);
-  await fetch(`${MOCK}/turn-hold?go`);
-  const answer = page.locator(".message--agent", { hasText: "Here is my answer" });
-  await expect(answer.locator(".bubble--final")).toBeVisible({ timeout: 8000 });
-  await expect(folded).not.toHaveClass(/is-active/);
-  await expect(folded.locator(".folded__line")).toHaveCount(0);
-  await folded.click();
-  await expect(page.locator(".message--agent", { hasText: "Looking at that now." }).locator(".bubble--final")).toHaveCount(0);
-  // The choice holds in other chats and after a reload.
-  await page.goto("/#/topic/t1");
-  await page.reload();
-  await online(page);
-  const working = page.locator(".folded");
-  await expect(working).toHaveClass(/is-active/);
-  // The newest of them is the agent's thinking, and shows as thinking.
-  await expect(working.locator(".folded__line")).toHaveText("The recorder already keeps the selected row, so the composer only has to pass it through.");
-  await expect(working.locator(".folded__line")).toHaveClass(/is-thinking/);
-  await expect(page.locator(".message--agent", { hasText: "I read the protocol" }).locator(".bubble--final")).toBeVisible();
 });
 
 test("shows the agent's thinking set apart, never to listen to, and hides it from Settings for this browser", async ({ page }) => {
@@ -232,11 +196,7 @@ test("shows the agent's thinking set apart, never to listen to, and hides it fro
   // A history copy of thinking shows too.
   await row(page, "Master").click();
   await expect(page.getByRole("main", { name: "Master" }).locator(".message--thinking")).toContainText("Blocked agents come first");
-  // Folded, thinking counts among the in-between responses while it shows.
   await row(page, "Web client parity").click();
-  await chat.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Show In-Between Responses" }).click();
-  await expect(chat.locator(".folded")).toContainText("4 in-between responses");
 
   await page.goto("/#/settings");
   const toggle = page.getByRole("switch", { name: "Show thinking" });
@@ -244,50 +204,26 @@ test("shows the agent's thinking set apart, never to listen to, and hides it fro
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await page.goto("/#/topic/t1");
-  await expect(chat.locator(".folded")).toContainText("2 in-between responses");
-  await expect(chat.locator(".folded__line")).toHaveText("Edit(web/src/ui/Composer.tsx)");
-  await chat.locator(".folded").click();
   await expect(chat.locator(".message", { hasText: "to match the chooser" })).toHaveCount(1);
   await expect(chat.locator(".message--thinking")).toHaveCount(0);
   // The choice holds after a reload, and history thinking is hidden too.
   await page.reload();
   await online(page);
-  await expect(chat.locator(".folded")).toContainText("2 in-between responses");
   await expect(chat.locator(".message--thinking")).toHaveCount(0);
   await row(page, "Master").click();
   const master = page.getByRole("main", { name: "Master" });
   await expect(master.locator(".message--agent", { hasText: "Three things" })).toBeVisible();
   await expect(master.locator(".message--thinking")).toHaveCount(0);
-  await expect(master.locator(".folded")).toHaveCount(0);
   await page.goto("/#/settings");
   await expect(page.getByRole("switch", { name: "Show thinking" })).toHaveAttribute("aria-checked", "false");
-});
-
-test("shows in-between responses until Settings hides them, folded into one row", async ({ page }) => {
-  await open(page, "#/settings");
-  const toggle = page.getByRole("switch", { name: "Show in-between responses" });
-  await expect(toggle).toHaveAttribute("aria-checked", "true");
-  await page.goto("/#/topic/t1");
-  const chat = page.getByRole("main", { name: "Web client parity" });
-  await expect(chat.locator(".message", { hasText: "Ported the ranking" })).toBeVisible();
-  await expect(chat.locator(".folded")).toHaveCount(0);
-  await page.goto("/#/settings");
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", "false");
-  await page.goto("/#/topic/t1");
-  await expect(chat.locator(".folded")).toContainText("4 in-between responses");
-  // The same choice as the chat menu's folding: it holds after a reload.
-  await page.reload();
-  await online(page);
-  await expect(chat.locator(".folded")).toContainText("4 in-between responses");
-  await page.goto("/#/settings");
-  await expect(toggle).toHaveAttribute("aria-checked", "false");
 });
 
 test("shows the agent's tool calls between its responses, and hides them from Settings for this browser", async ({ page }) => {
   await open(page, "#/topic/t1");
   const chat = page.getByRole("main", { name: "Web client parity" });
   const said = chat.locator(".message", { hasText: "Ported the ranking" });
+  // Normal folds them into a run line; opened, each is a call.
+  for (const line of await said.locator('.tool-run__line[aria-expanded="false"]').all()) await line.click();
   const calls = said.locator(".tool-line");
   await expect(calls).toHaveCount(2);
   await expect(calls.nth(0).locator(".tool-line__name")).toHaveText("Bash");
@@ -382,6 +318,7 @@ test("answers a question card with the router's own button", async ({ page }) =>
   // The answer's card stands for the menu, and opens to what it asked.
   await expect(page.getByRole("region", { name: "Question answered", exact: true })).toHaveCount(0);
   const answered = page.getByRole("region", { name: "Answered", exact: true });
+  await answered.getByRole("button", { name: /^You answered/ }).click();
   await expect(answered.locator(".answered__choice")).toHaveText("Top right");
   await answered.getByRole("button", { name: "Show what was asked" }).click();
   await expect(answered.locator(".asked__prompt")).toContainText("Where should the HUD anchor?");
@@ -416,6 +353,8 @@ test("answers a two-question menu, then shows the answer as one card that holds 
   await expect(page.locator(".message--owner", { hasText: "Yesterday" })).toHaveCount(0);
 
   const answered = page.getByRole("region", { name: "Answered", exact: true });
+
+  await answered.getByRole("button", { name: /^You answered/ }).click();
   const items = answered.locator(".answered__item");
   await expect(items).toHaveCount(2);
   await expect(items.nth(0).locator(".answered__header")).toHaveText("Target");
@@ -435,11 +374,12 @@ test("answers a two-question menu, then shows the answer as one card that holds 
   await expect(answered.locator(".asked__page").nth(0)).toContainText("1 of 2");
   await expect(answered.locator(".asked__page").nth(0).locator(".asked__options li")).toHaveCount(3);
   await expect(answered.getByRole("radio")).toHaveCount(0);
-  await expect(answered.getByRole("button")).toHaveCount(1);
+  await expect(answered.getByRole("button")).toHaveCount(2);
 
   // After a reload the menus come back resolved, as the server keeps them, folded again.
   await page.reload();
   await online(page);
+  await page.getByRole("region", { name: "Answered", exact: true }).getByRole("button", { name: /^You answered/ }).click();
   await expect(page.getByRole("region", { name: "Answered", exact: true }).getByRole("button", { name: "Show what was asked" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Question answered", exact: true })).toHaveCount(0);
   await expect(page.locator(".question")).toHaveCount(0);
@@ -456,6 +396,7 @@ test("a reply to a question card is its custom answer, without pressing Other / 
   await page.keyboard.press("Enter");
   await expect(card).toHaveCount(0);
   const answered = page.getByRole("region", { name: "Answered", exact: true });
+  await answered.getByRole("button", { name: /^You answered/ }).click();
   await expect(answered.getByLabel("Custom answer")).toHaveText("Bottom centre");
   await expect(page.locator(".message--agent", { hasText: "Reply to this message" })).toHaveCount(0);
 });

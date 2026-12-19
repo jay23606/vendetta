@@ -84,7 +84,7 @@ final class ParsingTests: XCTestCase {
         XCTAssertEqual(drawn([plain]).shown.map(\.id), ["9"])
     }
 
-    func testInBetweenResponsesFoldAroundFinals() {
+    func testFinalRepliesAreMarkedAmongTheResponses() {
         var progress = Message(id: "2", topic: "t", from: .agent, ts: 2, text: "", format: .progress)
         progress.responses = ["First look", "Then a fix"]
         let live = Message(id: "5", topic: "t", from: .agent, ts: 5, text: "Reading", format: .progress)
@@ -94,12 +94,12 @@ final class ParsingTests: XCTestCase {
             Message(id: "4", topic: "t", from: .agent, ts: 4, text: "Exited", format: .styled),
             live,
         ]
-        let folded = RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: true)
+        let folded = RowsOptions(rows: 1000, showThinking: true, showToolCalls: true)
         let shown = drawn(messages, folded).shown
         XCTAssertEqual(shown.map(\.isFinal), [false, false, false, true, false, false])
         let rows = drawn(messages, folded).rows
-        XCTAssertEqual(rows.map(\.id), ["1", "responses-2~0", "3", "4", "responses-5"])
-        XCTAssertEqual(rows[1].messages.map(\.text), ["First look", "Then a fix"])
+        XCTAssertEqual(rows.map(\.id), ["1", "2~0", "2~1", "3", "4", "5"])
+        XCTAssertEqual(rows[1...2].flatMap(\.messages).map(\.text), ["First look", "Then a fix"])
         var thinking = live
         thinking.text = "Reading the **logs**\n\n> Checking `cache` keys\n>\n"
         XCTAssertEqual(thinking.latestLine, "Checking cache keys")

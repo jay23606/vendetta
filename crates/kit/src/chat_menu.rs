@@ -33,8 +33,6 @@ pub struct Context {
     pub pending: Vec<String>,
     /// The bar's chat is the root chat, with no agent of its own.
     pub root: bool,
-    /// The chat folds in-between responses away.
-    pub folds: bool,
 }
 
 /// What the menu reads of the chat itself.
@@ -119,7 +117,7 @@ pub struct Item {
     pub enabled: bool,
     /// Counted on the menu's button: a waiting update for Restart.
     pub badge: Option<String>,
-    /// A toggle's state: Show In-Between Responses.
+    /// A toggle's state, for an action that is one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checked: Option<bool>,
 }
@@ -190,7 +188,6 @@ pub fn title(action: &str) -> &'static str {
         "photos" => "Photos and Videos",
         "refresh" => "Refresh",
         "search" => "Search in Chat",
-        "inBetween" => "Show In-Between Responses",
         "agents" => "Agents",
         "newInTeam" => "New Agent in Team…",
         _ => "",
@@ -377,7 +374,7 @@ fn item(
         destructive: matches!(action, "stop" | "pause" | "delete"),
         enabled,
         badge: update.then(|| "1".to_owned()),
-        checked: (action == "inBetween").then_some(!c.folds),
+        checked: None,
     }
 }
 
@@ -421,7 +418,6 @@ pub fn bar_actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
     if agent {
         reads.push("usage");
     }
-    reads.push("inBetween");
     if c.root {
         reads.push("agents");
     }

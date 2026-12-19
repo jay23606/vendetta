@@ -31,7 +31,6 @@ struct ChatItem: Equatable {
         var hasher = Hasher()
         switch look {
         case .row(let look):
-            hasher.combine(look.row.isFolded)
             hasher.combine(look.row.messages.count)
         case .line(let line):
             hasher.combine(line)

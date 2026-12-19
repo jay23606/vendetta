@@ -639,37 +639,16 @@
  "windows": [
   {
    "rows": 15,
-   "folding": true,
-   "showThinking": true,
-   "start": 0
-  },
-  {
-   "rows": 2,
-   "folding": true,
-   "showThinking": true,
-   "start": 1
-  },
-  {
-   "rows": 1,
-   "folding": true,
-   "showThinking": true,
-   "start": 2
-  },
-  {
-   "rows": 15,
-   "folding": false,
    "showThinking": true,
    "start": 49
   },
   {
    "rows": 15,
-   "folding": false,
    "showThinking": false,
    "start": 48
   },
   {
    "rows": 64,
-   "folding": false,
    "showThinking": true,
    "start": 0
   }
@@ -677,31 +656,11 @@
  "counts": [
   {
    "from": 0,
-   "folding": true,
-   "showThinking": true,
-   "count": 3
-  },
-  {
-   "from": 1,
-   "folding": true,
-   "showThinking": true,
-   "count": 2
-  },
-  {
-   "from": 2,
-   "folding": true,
-   "showThinking": true,
-   "count": 1
-  },
-  {
-   "from": 0,
-   "folding": false,
    "showThinking": true,
    "count": 64
   },
   {
    "from": 0,
-   "folding": false,
    "showThinking": false,
    "count": 63
   }

@@ -40,7 +40,6 @@ pub struct KitMenuContext {
     pub under: Option<String>,
     pub pending: Vec<String>,
     pub root: bool,
-    pub folds: bool,
 }
 
 /// Which of a chat's menus.
@@ -103,7 +102,6 @@ pub fn chat_menu(
         under: context.under,
         pending: context.pending,
         root: context.root,
-        folds: context.folds,
     };
     let sections = match kind {
         KitMenuKind::Row => chat_menu::menu(&chat, &context, &|id| names.get(id).cloned()),

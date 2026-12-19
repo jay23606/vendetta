@@ -31,29 +31,10 @@ struct TasksView: View {
                 list
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) { header }
         .navigationTitle(project ?? "Tasks")
-        .toolbar {
-            if model.tasks?.available == true {
-                ToolbarItem(placement: .principal) {
-                    Picker("View", selection: $calendar) {
-                        Image(systemName: "list.bullet").tag(false).accessibilityLabel("List")
-                        Image(systemName: "calendar").tag(true).accessibilityLabel("Calendar")
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 120)
-                    .accessibilityIdentifier("tasks-view")
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        editing = .new(project)
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("New Task")
-                    .accessibilityIdentifier("task-new")
-                }
-            }
-        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(project == nil ? .hidden : .automatic, for: .navigationBar)
         // Both views edit through the same sheet and stay fresh.
         .sheet(item: $editing) { target in
             TaskEditor(target: target, zone: model.tasks?.timezone ?? TimeZone.current.identifier)
@@ -67,6 +48,57 @@ struct TasksView: View {
             try? await Task.sleep(for: .seconds(max(0, boundary.timeIntervalSinceNow) + 0.5))
             if !Task.isCancelled { readSections() }
         }
+    }
+
+    /// Title, a plain List/Calendar switch and a plain "+", as the Inbox header.
+    private var header: some View {
+        HStack(spacing: 8) {
+            if project == nil {
+                Text("Tasks")
+                    .font(Quiet.Fonts.title)
+                    .foregroundStyle(Quiet.ink)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            if model.tasks?.available == true {
+                Menu {
+                    Picker("View", selection: $calendar) {
+                        Text("List").tag(false)
+                        Text("Calendar").tag(true)
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(calendar ? "Calendar" : "List")
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                    }
+                    .font(Quiet.Fonts.meta)
+                    .foregroundStyle(Quiet.muted)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 28)
+                    .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.controlRadius, style: .continuous))
+                }
+                .accessibilityLabel("View")
+                .accessibilityValue(calendar ? "Calendar" : "List")
+                .accessibilityIdentifier("tasks-view")
+                Spacer(minLength: 0)
+                Button {
+                    Haptics.select()
+                    editing = .new(project)
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 19, weight: .medium))
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .foregroundStyle(Quiet.ink)
+                .accessibilityLabel("New Task")
+                .accessibilityIdentifier("task-new")
+            } else {
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.leading, Quiet.Metrics.gutter)
+        .padding(.trailing, Quiet.Metrics.gutter - 10)
+        .padding(.vertical, 2)
+        .background(Quiet.paper)
     }
 
     private func openNamedTask() {

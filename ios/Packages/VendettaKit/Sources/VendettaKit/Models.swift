@@ -601,27 +601,20 @@ public enum Delivery: String, Codable, Sendable {
     case sending, queued, delivered, accepted, rejected, failed
 }
 
-/// A chat row: one message, or a run of in-between responses shown folded.
+/// A chat row: one message.
 public enum ChatRow: Equatable, Sendable, Identifiable {
     case message(Message)
-    case responses([Message])
 
     public var id: String {
         switch self {
         case .message(let message): message.id
-        case .responses(let run): "responses-\(run[0].id)"
         }
-    }
-
-    public var isFolded: Bool {
-        if case .responses = self { true } else { false }
     }
 
     /// The messages it shows, oldest first.
     public var messages: [Message] {
         switch self {
         case .message(let message): [message]
-        case .responses(let run): run
         }
     }
 }

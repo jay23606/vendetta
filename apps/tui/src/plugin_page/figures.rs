@@ -8,7 +8,7 @@ use ratatui::prelude::*;
 use serde_json::Value;
 
 /// The neutral ink of a bar or a line, a little softer than text.
-const INK: Color = Color::Rgb(166, 173, 200);
+const INK: Color = crate::dialog::SECONDARY;
 /// A compact meter's title, figure, and bar, in columns.
 const COMPACT_TITLE: usize = 4;
 const COMPACT_FIGURE: usize = 4;

@@ -4,7 +4,7 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { IDBFactory } from "fake-indexeddb";
 import userEvent from "@testing-library/user-event";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import { MOCK } from "./dom";
 
 export { MOCK };
@@ -216,4 +216,16 @@ export async function startNewChat(user: Opened["user"], { project, provider, te
   }
   await user.type(chat.getByRole("textbox", { name: /^(First message|Request)$/ }), text);
   await user.click(chat.getByRole("button", { name: /^Start in / }));
+}
+
+/** Normal folds tool calls into run lines: open them until `find` shows what a test wants (the lines come and go as the chat loads). */
+export async function openRuns(user: { click: (el: Element) => Promise<void> }, find: () => Element | null) {
+  await waitFor(
+    async () => {
+      if (find()) return;
+      for (const line of document.querySelectorAll<HTMLElement>('.tool-run__line[aria-expanded="false"]')) await user.click(line);
+      expect(find()).not.toBeNull();
+    },
+    { timeout: 8000 },
+  );
 }

@@ -2,7 +2,7 @@
 // on-demand tool_detail requests, loading state, status/input/output/truncation, absent detail,
 // in-memory open-chat cache (and refresh of running calls), and showToolCalls/showLiveDiffs settings.
 import { expect, test } from "vitest";
-import { all, go, mock, openApp, sentFrames, waitFor, within } from "../test/app";
+import { all, go, mock, openApp, openRuns, sentFrames, waitFor, within } from "../test/app";
 
 test("renders Message.parts in order with tool lines and live-diff cards in place", async () => {
   await openApp("#/topic/t1");
@@ -15,9 +15,7 @@ test("renders Message.parts in order with tool lines and live-diff cards in plac
   // 1. text ("Looking.")
   // 2. tool (kr1: Read(src/a.rs))
   // 3. text ("Found it, fixing.")
-  // 4. edit (ka1: src/a.rs)
-  // 5. tool (kb2: Bash(cargo test))
-  // 6. text (unkeyed Grep(old) + "Done.")
+  // 4. the run of the calls after it (kb2 Bash, unkeyed Grep) and 5. the edit (ka1), 6. text ("Done.")
   const children = [...partsEl()!.children];
   expect(children).toHaveLength(6);
   expect(children[0]).toHaveClass("md");
@@ -31,19 +29,15 @@ test("renders Message.parts in order with tool lines and live-diff cards in plac
   expect(children[2]).toHaveClass("md");
   expect(children[2]).toHaveTextContent("Found it, fixing.");
 
-  expect(children[3]).toHaveClass("live-edits");
-  expect(children[3].querySelector('.live-edit[data-edit="ka1"]')).not.toBeNull();
+  // Normal folds the calls after it into one run line; the edit's card follows it.
+  expect(children[3]).toHaveClass("tool-run");
+  expect(children[3]).toHaveTextContent("3 tools");
 
-  expect(children[4]).toHaveClass("tool-call");
-  expect(children[4]).toHaveAttribute("data-tool-key", "kb2");
-  expect(children[4]).toHaveTextContent("Bash");
-  expect(children[4]).toHaveTextContent("(cargo test)");
+  expect(children[4]).toHaveClass("live-edits");
+  expect(children[4].querySelector('.live-edit[data-edit="ka1"]')).not.toBeNull();
 
   expect(children[5]).toHaveClass("md");
-  expect(children[5]).toHaveTextContent("Grep");
   expect(children[5]).toHaveTextContent("Done.");
-  // Unkeyed tool line stays static in markdown (not an expandable button).
-  expect(children[5].querySelector(".tool-call__toggle")).toBeNull();
 });
 
 test("expands on demand, sends tool_detail, shows loading, input, output, status, and truncation notes", async () => {
@@ -56,7 +50,7 @@ test("expands on demand, sends tool_detail, shows loading, input, output, status
   const truncCall = () => document.querySelector<HTMLElement>('.tool-call[data-tool-key="ktrunc1"]');
   const missCall = () => document.querySelector<HTMLElement>('.tool-call[data-tool-key="kmiss1"]');
 
-  await waitFor(() => expect(readCall()).not.toBeNull());
+  await openRuns(user, () => (readCall() && failCall() && truncCall() && missCall() ? readCall() : null));
   // Nothing fetched before the owner expands a line.
   expect(frames).toHaveLength(0);
 
@@ -115,7 +109,7 @@ test("refreshes a running tool call when re-expanded and clears cache when leavi
 
   const runCall = () => document.querySelector<HTMLElement>('.tool-call[data-tool-key="krun1"]');
   const readCall = () => document.querySelector<HTMLElement>('.tool-call[data-tool-key="kr1"]');
-  await waitFor(() => expect(runCall()).not.toBeNull());
+  await openRuns(user, runCall);
 
   // First expand: running with input only, no output yet.
   await user.click(within(runCall()!).getByRole("button"));
@@ -144,7 +138,7 @@ test("refreshes a running tool call when re-expanded and clears cache when leavi
   await waitFor(() => expect(document.querySelector(".message-parts")).toBeNull());
 
   go("#/topic/t1");
-  await waitFor(() => expect(readCall()).not.toBeNull());
+  await openRuns(user, readCall);
   await user.click(within(readCall()!).getByRole("button"));
   await waitFor(() => expect(frames.filter((f) => f.key === "kr1")).toHaveLength(2));
 });
@@ -168,7 +162,7 @@ test("renders edit as an expandable tool line when showLiveDiffs is off", async 
   await mock("/tool-parts?topic=t1");
 
   const editTool = () => document.querySelector<HTMLElement>('.tool-call[data-tool-key="ka1"]');
-  await waitFor(() => expect(editTool()).not.toBeNull());
+  await openRuns(user, editTool);
   expect(all(".live-edit")).toHaveLength(0);
   expect(editTool()!).toHaveTextContent("Edit");
   expect(editTool()!).toHaveTextContent("(src/a.rs)");

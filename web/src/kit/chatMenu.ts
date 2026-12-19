@@ -40,7 +40,6 @@ export type ChatAction =
   | "photos"
   | "refresh"
   | "search"
-  | "inBetween"
   | "agents"
   | "newInTeam"
   /** Where the plugins' items go. */
@@ -54,7 +53,7 @@ export interface ChatMenuItem {
   enabled: boolean;
   /** Counted on the menu's button: a waiting update for Restart. */
   badge?: string | null;
-  /** A toggle's state: Show In-Between Responses. */
+  /** A toggle's state, for an action that is one. */
   checked?: boolean;
 }
 
@@ -80,8 +79,6 @@ export interface ChatMenuContext {
   pending?: ChatAction[];
   /** The bar's chat is the root chat, with no agent. */
   root?: boolean;
-  /** The chat folds in-between responses away. */
-  folds?: boolean;
 }
 
 /** Which menu: a row's (the default), the open chat's bar, or a row's swipes (leading, then trailing). */

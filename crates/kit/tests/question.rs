@@ -53,8 +53,6 @@ fn headings_and_labels() {
         ("Question".to_owned(), Some("2 of 3".to_owned()))
     );
     assert!(question::is_primary("Submit") && !question::is_primary("Cancel"));
-    assert_eq!(rows::folded_label(1), "1 in-between response");
-    assert_eq!(rows::folded_label(3), "3 in-between responses");
     assert_eq!(rows::Ending::Cancelled.name(), "cancelled");
     assert_eq!(words::file_size(512), "512 bytes");
     assert_eq!(words::file_size(1536), "2 KB");

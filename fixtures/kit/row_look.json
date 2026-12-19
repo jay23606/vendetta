@@ -1,5 +1,5 @@
 {
- "about": "What each shown message's row shows (`vendetta_kit::row_look`), as iOS's chat chose it: its card, the day and run it heads or ends, the quote of what it replies to and who wrote that, how its text collapses (`short` is shown here by its length), its footer and \"edited\", its files' sizes, an approval's card, the newest line of a folded run it ends, and a lone resolved question's title and note. Days are by `dayStarts`, where the reader's local days start, as the app's calendar works them out.",
+ "about": "What each shown message's row shows (`vendetta_kit::row_look`), as iOS's chat chose it: its card, the day and run it heads or ends, the quote of what it replies to and who wrote that, how its text collapses (`short` is shown here by its length), its footer and \"edited\", its files' sizes, an approval's card, and a lone resolved question's title and note. Days are by `dayStarts`, where the reader's local days start, as the app's calendar works them out.",
  "cases": [
   {
    "name": "a day of replies, runs, an origin card and an alert",
@@ -397,7 +397,7 @@
    ]
   },
   {
-   "name": "a folded run's newest line, an approval's card, and a lone resolved question's title",
+   "name": "an approval's card and a lone resolved question's title",
    "dayStarts": [
     1699920000000,
     1700006400000
@@ -508,6 +508,9 @@
     false,
     false,
     false,
+    false,
+    false,
+    false,
     false
    ],
    "looks": [
@@ -526,7 +529,7 @@
     {
      "collapse": "start",
      "edited": false,
-     "first": false,
+     "first": true,
      "footer": false,
      "id": "2~0",
      "kind": "bubble",
@@ -551,15 +554,10 @@
      "collapse": "start",
      "edited": false,
      "first": false,
-     "footer": true,
+     "footer": false,
      "id": "2~2",
      "kind": "bubble",
-     "last": true,
-     "latest": {
-      "detail": null,
-      "text": "All pass.",
-      "tool": null
-     },
+     "last": false,
      "quote": null,
      "quoteFrom": null,
      "short": null
@@ -567,7 +565,7 @@
     {
      "collapse": "start",
      "edited": false,
-     "first": true,
+     "first": false,
      "footer": false,
      "id": "2",
      "kind": "bubble",
@@ -591,6 +589,7 @@
       "title": "List all call/request sites and topics",
       "tool": "Bash"
      },
+     "buttons": "approve",
      "collapse": null,
      "edited": false,
      "first": false,
@@ -600,8 +599,7 @@
      "last": false,
      "quote": null,
      "quoteFrom": null,
-     "short": null,
-     "buttons": "approve"
+     "short": null
     },
     {
      "asked": "Colour",
@@ -609,10 +607,10 @@
      "collapse": null,
      "edited": false,
      "first": false,
-     "footer": true,
+     "footer": false,
      "id": "4",
      "kind": "resolved",
-     "last": true,
+     "last": false,
      "quote": null,
      "quoteFrom": null,
      "short": null
@@ -633,15 +631,10 @@
      "collapse": "start",
      "edited": false,
      "first": false,
-     "footer": true,
+     "footer": false,
      "id": "2b~1",
      "kind": "bubble",
-     "last": true,
-     "latest": {
-      "detail": "cargo test --all",
-      "text": "⏺ Bash(cargo test --all)",
-      "tool": "Bash"
-     },
+     "last": false,
      "quote": null,
      "quoteFrom": null,
      "short": null
@@ -649,7 +642,7 @@
     {
      "collapse": "start",
      "edited": false,
-     "first": true,
+     "first": false,
      "footer": true,
      "id": "2b",
      "kind": "bubble",

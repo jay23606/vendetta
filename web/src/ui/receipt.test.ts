@@ -1,5 +1,4 @@
-// An accepted prompt's receipt mark: Cancel beside a waiting one Vendetta can still
-// keep from the agent, and a quiet Cancelled mark, without Resend, once taken back.
+// An accepted prompt's receipt mark: Waiting, and a quiet Cancelled mark, without Resend, once taken back.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -25,25 +24,12 @@ const owner = (extra: Partial<Message>): Message =>
 const mark = (extra: Partial<Message>) => renderToStaticMarkup(createElement(DeliveryMark, { message: owner(extra) }));
 
 describe("receipt mark", () => {
-  it("offers Cancel after Send now on a cancellable waiting prompt", () => {
+  it("marks a waiting prompt with no buttons: Send now and Cancel are its queue card's", () => {
     const html = mark({ receipt: "waiting", cancellable: true });
     expect(html).toContain("Waiting");
-    expect(html).toMatch(/Send now<\/button>.*data-testid="cancel-waiting"/);
-    expect(html).toMatch(/<button type="button" class="receipt__resend" title="Takes it back; it is never sent" aria-label="Cancel this message" data-testid="cancel-waiting">Cancel<\/button>/);
+    expect(html).not.toContain("<button");
     expect(CANCEL_WAITING).toBe("n:cancel");
     expect(SEND_NOW).toBe("n:now");
-  });
-
-  it("offers Cancel without Send now, and none on a waiting prompt that is not cancellable", () => {
-    fake.state.topics.t1.state = "idle";
-    try {
-      const html = mark({ receipt: "waiting", cancellable: true });
-      expect(html).not.toContain("Send now");
-      expect(html).toContain('data-testid="cancel-waiting"');
-      expect(mark({ receipt: "waiting" })).not.toContain("cancel-waiting");
-    } finally {
-      fake.state.topics.t1.state = "running";
-    }
   });
 
   it("marks a cancelled prompt quietly, with no Resend", () => {

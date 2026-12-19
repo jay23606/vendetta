@@ -6,7 +6,7 @@ import XCTest
 /// running chat shows them unless `options` says otherwise.
 func drawn(
     _ messages: [Message], topic: String? = "t",
-    _ options: RowsOptions = RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false, running: true)
+    _ options: RowsOptions = RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, running: true)
 ) -> ChatRows {
     var state = ChatState()
     state.upsert(contentsOf: messages)
@@ -38,7 +38,7 @@ final class RowsFixturesTests: XCTestCase {
     func options(_ c: JSON) -> RowsOptions {
         RowsOptions(
             rows: c["rows"].int ?? 60, showThinking: c["showThinking"].bool!, showToolCalls: c["showToolCalls"].bool!,
-            foldResponses: c["foldResponses"].bool!, running: c["running"].bool ?? false)
+            running: c["running"].bool ?? false)
     }
 
     func testChatsDrawTheirRowsAsBefore() throws {
@@ -48,14 +48,14 @@ final class RowsFixturesTests: XCTestCase {
         var chats: [String: ChatState] = [:]
         for chat in fixture["chats"].array ?? [] { chats[chat["name"].string!] = Self.state(chat["messages"]) }
         let cases = fixture["cases"].array ?? []
-        XCTAssertGreaterThan(cases.count, 50)
+        XCTAssertGreaterThan(cases.count, 30)
         for c in cases {
             let drawn = chats[c["chat"].string!]!.rows(nil, options(c))
             var index = 0
             let rows: [JSON] = drawn.rows.map { row in
                 let indexes = row.messages.indices.map { $0 + index }
                 index += row.messages.count
-                return ["id": .string(row.id), "folded": .bool(row.isFolded), "messages": .array(indexes.map { .number(Double($0)) })]
+                return ["id": .string(row.id), "messages": .array(indexes.map { .number(Double($0)) })]
             }
             XCTAssertEqual(drawn.rows.flatMap(\.messages), drawn.shown)
             func ending(_ e: QuestionThread.Ending) -> String {
@@ -74,9 +74,8 @@ final class RowsFixturesTests: XCTestCase {
                 "shown": .array(drawn.shown.map(view)), "rows": .array(rows),
                 "status": drawn.status.map(view) ?? .null, "threads": .array(threads),
                 "interrupted": .array(drawn.interrupted.sorted().map { .string($0) }),
-                "working": drawn.working.map { .number(Double($0)) } ?? .null,
             ]
-            XCTAssertEqual(actual, c["expected"], "\(c["chat"]) \(c["rows"]) \(c["showThinking"]) \(c["showToolCalls"]) \(c["foldResponses"]) \(c["running"])")
+            XCTAssertEqual(actual, c["expected"], "\(c["chat"]) \(c["rows"]) \(c["showThinking"]) \(c["showToolCalls"]) \(c["running"])")
         }
         for c in fixture["counts"].array ?? [] {
             let count = chats[c["chat"].string!]!.rowCount(nil, from: c["from"].int!, options(c))

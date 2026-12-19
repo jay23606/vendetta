@@ -32,8 +32,7 @@ final class TranscriptFixturesTests: XCTestCase {
     func testModesFoldRunsAsListed() throws {
         for c in try fixture()["cases"].array ?? [] {
             let options = RowsOptions(
-                rows: 60, showThinking: false, showToolCalls: true, foldResponses: c["foldResponses"].bool ?? false,
-                running: c["running"].bool ?? false, mode: mode(c["mode"].string))
+                rows: 60, showThinking: false, showToolCalls: true, running: c["running"].bool ?? false, mode: mode(c["mode"].string))
             let shown: [JSON] = state(c["messages"]).rows(nil, options).shown.map { m in
                 .array((m.parts ?? []).map { part in
                     var fields: [String: JSON] = ["kind": .string(part.kind.rawValue), "text": .string(part.text)]
@@ -63,6 +62,7 @@ final class TranscriptFixturesTests: XCTestCase {
             XCTAssertEqual(bar?.done, c["expected"]["done"].int, "\(c["name"])")
             XCTAssertEqual(bar?.total, c["expected"]["total"].int, "\(c["name"])")
             XCTAssertEqual(bar?.step, c["expected"]["step"].string, "\(c["name"])")
+            XCTAssertEqual(bar?.stepStatus?.rawValue, c["expected"]["stepStatus"].string, "\(c["name"])")
             XCTAssertEqual(bar?.finished, c["expected"]["finished"].bool, "\(c["name"])")
         }
     }
@@ -91,7 +91,7 @@ final class TranscriptFixturesTests: XCTestCase {
                 "question": c["question"],
             ]
             if c["buttons"].bool ?? true { message["buttons"] = [[["text": "Per key", "data": "q:1:0"]]] }
-            let rows = state([.object(message)]).rows(nil, RowsOptions(rows: 60, showThinking: false, showToolCalls: true, foldResponses: false))
+            let rows = state([.object(message)]).rows(nil, RowsOptions(rows: 60, showThinking: false, showToolCalls: true))
             let look = rows.looks["1"]
             XCTAssertEqual(look?.options.map(\.label), (c["options"].array ?? []).compactMap { $0["label"].string }, "\(c["name"])")
             XCTAssertEqual(look?.options.map(\.key), (c["options"].array ?? []).map { $0["key"].string }, "\(c["name"])")

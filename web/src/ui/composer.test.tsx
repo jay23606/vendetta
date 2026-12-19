@@ -7,7 +7,8 @@ import { all, mock, openApp, screen, waitFor, within } from "../test/app";
 const field = () => screen.getByRole("textbox", { name: "Message" });
 const buttons = () => all(".composer__row button").map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim());
 const send = () => within(document.querySelector<HTMLElement>(".composer__row")!).getByRole("button", { name: "Send" });
-const queued = () => document.querySelector(".working__queue")?.textContent ?? "";
+/** The queued messages, one card each above the composer, as a count. */
+const queued = () => (all(".queued__card").length ? `${all(".queued__card").length} queued` : "");
 
 for (const size of [
   { name: "desktop", width: 1600, height: 1000 },
