@@ -284,6 +284,7 @@ relative_jumps = true  # hints count from the selection
 large_icons = true     # two-column provider badges where the terminal draws images
 refresh_ms = 1000
 chat_width = 0         # an open chat's widest, at least 40, centered; 0 is the panel's width
+show_live_diffs = true # collapsible diff cards for a running agent's file edits in chat
 
 [tui.compact]
 mode = "auto"          # auto, always, never

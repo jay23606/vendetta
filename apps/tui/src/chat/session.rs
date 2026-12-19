@@ -83,6 +83,8 @@ pub(crate) struct Settings {
     pub keep: bool,
     /// When a coordinator pairing falls back to a worker and tries again.
     pub timers: Timers,
+    /// Whether this connection asks the server for live diffs (`hello` `live_diffs`).
+    pub live_diffs: bool,
 }
 
 /// What the chat view starts from, as the worker's control socket says it.
@@ -132,6 +134,7 @@ pub(crate) fn plan() -> Plan {
             credentials: Credentials::Token(token),
             keep: false,
             timers: Timers::default(),
+            live_diffs: true,
         });
     }
     match plan_with_worker(load_device()) {
@@ -161,6 +164,7 @@ fn plan_with(control: Result<vendetta_protocol::Client>, saved: Option<Device>) 
                 credentials: Credentials::Token(saved.token),
                 keep: true,
                 timers: Timers::default(),
+                live_diffs: true,
             }));
         }
         Err(error) => {
@@ -190,6 +194,7 @@ fn plan_with(control: Result<vendetta_protocol::Client>, saved: Option<Device>) 
             credentials: Credentials::Token(saved.token),
             keep: true,
             timers: Timers::default(),
+            live_diffs: true,
         }));
     }
     let paired = control.call(
@@ -224,6 +229,7 @@ fn plan_with(control: Result<vendetta_protocol::Client>, saved: Option<Device>) 
         },
         keep: true,
         timers: Timers::default(),
+        live_diffs: true,
     }))
 }
 
@@ -362,7 +368,12 @@ pub(crate) fn frame_text(message: Message) -> Result<Option<String>> {
 }
 
 /// The first frame: `pair`, or `hello` resuming where the model is.
-pub(crate) fn first_frame(credentials: &Credentials, resume: &Resume, fresh: bool) -> Value {
+pub(crate) fn first_frame(
+    credentials: &Credentials,
+    resume: &Resume,
+    fresh: bool,
+    live_diffs: bool,
+) -> Value {
     match credentials {
         Credentials::Pair { code, device_name } => {
             json!({"type": "pair", "code": code, "device_name": device_name})
@@ -377,6 +388,9 @@ pub(crate) fn first_frame(credentials: &Credentials, resume: &Resume, fresh: boo
                 json!({"type": "hello", "token": token, "epoch": epoch, "cursor": seq.to_string()});
             if !resume.known.is_empty() {
                 hello["known"] = json!(resume.known);
+            }
+            if !live_diffs {
+                hello["live_diffs"] = json!(false);
             }
             hello
         }
@@ -567,7 +581,13 @@ impl Connection {
 
     fn serve(&mut self, mut socket: Socket) -> Ended {
         let resume = self.resume.lock().map(|r| r.clone()).unwrap_or_default();
-        let first = first_frame(&self.credentials, &resume, self.fresh);
+        let paired_first = matches!(self.credentials, Credentials::Pair { .. });
+        let first = first_frame(
+            &self.credentials,
+            &resume,
+            self.fresh,
+            self.settings.live_diffs,
+        );
         self.fresh = false;
         if socket.send(Message::text(first.to_string())).is_err() {
             return Ended::Dropped;
@@ -664,6 +684,17 @@ impl Connection {
             if !authenticated && matches!(kind.as_str(), "snapshot" | "welcome") {
                 authenticated = true;
                 self.backoff.reset();
+                // A `pair` frame carries no `live_diffs` field; turn them off once welcomed.
+                if paired_first
+                    && !self.settings.live_diffs
+                    && socket
+                        .send(Message::text(
+                            json!({"type": "live_diffs", "on": false}).to_string(),
+                        ))
+                        .is_err()
+                {
+                    return Ended::Dropped;
+                }
                 if !self.reporter.report(Incoming::Link(Link::Online)) {
                     return Ended::Stopped;
                 }
@@ -922,21 +953,29 @@ mod tests {
         };
         let token = Credentials::Token("t".into());
         assert_eq!(
-            first_frame(&token, &resume, false),
+            first_frame(&token, &resume, false, true),
             json!({"type": "hello", "token": "t", "epoch": "e1", "cursor": "42", "known": ["k2", "k1"]})
         );
+        // Off asks the server for no live edits.
+        assert_eq!(
+            first_frame(&token, &resume, false, false),
+            json!({"type": "hello", "token": "t", "epoch": "e1", "cursor": "42", "known": ["k2", "k1"], "live_diffs": false})
+        );
         // A fresh start asks for the whole state.
-        assert_eq!(first_frame(&token, &resume, true)["cursor"], json!("0"));
+        assert_eq!(
+            first_frame(&token, &resume, true, true)["cursor"],
+            json!("0")
+        );
         let pair = Credentials::Pair {
             code: "123456".into(),
             device_name: "Terminal on box".into(),
         };
         assert_eq!(
-            first_frame(&pair, &resume, false),
+            first_frame(&pair, &resume, false, false),
             json!({"type": "pair", "code": "123456", "device_name": "Terminal on box"})
         );
         assert!(
-            first_frame(&token, &Resume::default(), false)
+            first_frame(&token, &Resume::default(), false, true)
                 .get("known")
                 .is_none()
         );

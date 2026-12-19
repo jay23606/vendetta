@@ -603,6 +603,9 @@ refresh_ms = 1000
 # The widest an open chat runs, in columns (at least 40), centered in a wider
 # panel; 0 runs it the panel's whole width.
 chat_width = 0
+# Show a running agent's file edits as collapsible diff cards in chat.
+# Set false to hide them and ask the app server not to send diff bodies.
+show_live_diffs = true
 # steady: the apps' order, never moved by activity: a project's agents pinned,
 # declared, live, exited; projects pinned, then the newest. Or activity, name, or
 # status (approval/input first). O cycles them.

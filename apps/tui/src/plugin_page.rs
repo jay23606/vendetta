@@ -2258,6 +2258,7 @@ pub(crate) enum Direction {
 
 mod controls;
 mod document;
+pub(crate) use document::{ADD_BG, DEL_BG};
 mod figures;
 pub(crate) use controls::{Ask, call_params, draw_ask};
 pub(crate) use document::wrap;

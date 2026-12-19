@@ -7,14 +7,18 @@
 //! word them; the running turn ends in its working row.
 use super::cards::{self, CardHit};
 use super::markdown::{
-    clip, dim, emphasis, inline, link_of, markdown_lines, paragraph, spans_width, take_links, wrap,
+    clip, dim, emphasis, inline, link_of, link_style, markdown_lines, paragraph, spans_width,
+    take_links, wrap,
 };
 use crate::dialog::{BLUE, FG, GREEN, MAUVE, MUTED, RAISED, RED, YELLOW};
-use ratatui::style::{Modifier, Style};
+use crate::plugin_page::{ADD_BG, DEL_BG};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use vendetta_app_wire::{OriginKind, PlanStatus, ProgressChangeKind, Receipt, TimerState};
+use vendetta_app_wire::{
+    EditStatus, LiveEdit, OriginKind, PlanStatus, ProgressChangeKind, Receipt, TimerState,
+};
 use vendetta_kit::approval::{self, GroupPlace};
 use vendetta_kit::models::{self, Delivery, Format, Kind, Message, Sender};
 use vendetta_kit::rows::{self, ChatRows, RowsOptions};
@@ -102,6 +106,16 @@ pub(crate) struct LinkHit {
 /// right.
 const GUTTER: usize = 2;
 
+/// Prefix of a live-edit card's span ID in `Transcript.spans` and `TranscriptView.unfolded`.
+pub(crate) const EDIT_PREFIX: &str = "edit:";
+/// Prefix of an `edits_link` span ID in `Transcript.spans`.
+pub(crate) const EDIT_LINK_PREFIX: &str = "edit-link:";
+
+/// The span ID of one live-edit card: unique per message step and edit key.
+pub(crate) fn edit_card_id(message: &str, key: &str) -> String {
+    format!("{EDIT_PREFIX}{message}:{key}")
+}
+
 /// `messages`, a chat's whole list as the engine holds it, drawn `width`
 /// columns wide at `now_ms`.
 pub(crate) fn transcript(
@@ -171,13 +185,14 @@ pub(crate) fn transcript(
             row.messages.last().map(|&at| &rows.shown[at])
         };
         let start = out.lines.len();
-        if row.folded {
-            out.folded(row, Some(index) == rows.working);
+        let row_spanned = if row.folded {
+            out.folded(row, Some(index) == rows.working)
         } else {
             out.headed = !joined && !continues;
-            out.message(&rows.shown[row.messages[0]]);
+            let spanned = out.message(&rows.shown[row.messages[0]]);
             out.headed = false;
-        }
+            spanned
+        };
         // One mark a row, as the apps draw it.
         if row
             .messages
@@ -186,7 +201,9 @@ pub(crate) fn transcript(
         {
             out.lines.push(Line::styled("■ Interrupted", dim()));
         }
-        out.spans.push((row.id.clone(), start..out.lines.len()));
+        if !row_spanned {
+            out.spans.push((row.id.clone(), start..out.lines.len()));
+        }
     }
     if options.running {
         let since = models::turn_start(
@@ -300,7 +317,10 @@ impl Drawing<'_> {
     }
 
     /// A run of in-between responses: one line, opened to each of them.
-    fn folded(&mut self, row: &rows::Row, working: bool) {
+    /// Returns true when it recorded its own span(s) (live edit cards shown
+    /// below a collapsed working run).
+    fn folded(&mut self, row: &rows::Row, working: bool) -> bool {
+        let header_start = self.lines.len();
         let open = self.view.unfolded.contains(&row.id);
         let arrow = if open { "▾" } else { "▸" };
         let mut spans = vec![Span::styled(
@@ -318,6 +338,28 @@ impl Drawing<'_> {
                 spans.push(Span::styled(clip(&line, room), style));
             }
             self.lines.push(Line::from(spans));
+            let has_edits = row
+                .messages
+                .iter()
+                .any(|&at| !self.rows.shown[at].edits.is_empty());
+            if has_edits {
+                self.spans
+                    .push((row.id.clone(), header_start..self.lines.len()));
+                let mut edits_link: Option<&str> = None;
+                for &at in &row.messages {
+                    let message = &self.rows.shown[at];
+                    for edit in &message.edits {
+                        self.edit_card(edit_card_id(&message.id, &edit.key), edit);
+                    }
+                    if let Some(url) = message.edits_link.as_deref() {
+                        edits_link = Some(url);
+                    }
+                }
+                if let Some(url) = edits_link {
+                    self.edit_link(url);
+                }
+                return true;
+            }
         } else {
             self.one_line(spans);
         }
@@ -326,14 +368,17 @@ impl Drawing<'_> {
                 self.lines.push(Line::default());
                 let start = self.lines.len();
                 let message = &self.rows.shown[at];
-                self.message(message);
-                self.spans
-                    .push((message.id.clone(), start..self.lines.len()));
+                if !self.message(message) {
+                    self.spans
+                        .push((message.id.clone(), start..self.lines.len()));
+                }
             }
         }
+        false
     }
 
-    fn message(&mut self, message: &Message) {
+    fn message(&mut self, message: &Message) -> bool {
+        let start = self.lines.len();
         let open = self.view.unfolded.contains(&message.id);
         let thread = self.rows.threads.iter().find(|t| t.id == message.id);
         if let Some(note) = &message.note {
@@ -353,17 +398,17 @@ impl Drawing<'_> {
             self.one_line(head);
             let lines = markdown_lines(&message.text, self.width as u16);
             self.lines.extend(lines);
-            return;
+            return false;
         }
         if message.from == Sender::Owner
             && let Some(origin) = &message.origin
         {
             self.origin_card(message, origin);
-            return;
+            return false;
         }
         if message.is_own() {
             self.own(message);
-            return;
+            return false;
         }
         if self.headed && is_reply(message) {
             let name = self
@@ -393,7 +438,7 @@ impl Drawing<'_> {
                         .collect::<Vec<_>>(),
                 )
             }));
-            return;
+            return false;
         }
         if let Some(timer) = &message.timer {
             let state = match timer.state {
@@ -413,7 +458,7 @@ impl Drawing<'_> {
             ];
             spans.extend(self.sounded_by(message));
             self.one_line(spans);
-            return;
+            return false;
         }
         if let Some(sound) = message.alert {
             let mut spans = vec![
@@ -423,7 +468,7 @@ impl Drawing<'_> {
             ];
             spans.extend(self.sounded_by(message));
             self.one_line(spans);
-            return;
+            return false;
         }
         if rows::is_resolved_question(message) {
             let lone;
@@ -441,12 +486,12 @@ impl Drawing<'_> {
             };
             let lines = cards::resolved_question(thread, open, self.width);
             self.lines.extend(lines);
-            return;
+            return false;
         }
         if let Some(answered) = &message.answered {
             let lines = cards::answered_card(answered, thread, open, self.width);
             self.lines.extend(lines);
-            return;
+            return false;
         }
         if message.approval.is_some() {
             let answerable = message
@@ -463,13 +508,13 @@ impl Drawing<'_> {
             let (lines, hit) = cards::approval_card(message, open, buttons, self.width);
             self.lines.extend(lines);
             self.cards.extend(hit);
-            return;
+            return false;
         }
         if message.format == Format::ProgressCard
             && let Some(progress) = &message.progress
         {
             self.progress_card(progress);
-            return;
+            return false;
         }
         if message.format == Format::ProgressUpdate
             && let Some(update) = &message.progress_update
@@ -486,7 +531,7 @@ impl Drawing<'_> {
                 ),
                 Span::raw(format!(" · {}", changes.join(", "))),
             ]);
-            return;
+            return false;
         }
         if let Some(page) = message
             .question
@@ -505,7 +550,7 @@ impl Drawing<'_> {
             let (lines, hit) = cards::question_card(message, page, toggled, buttons, self.width);
             self.lines.extend(lines);
             self.cards.extend(hit);
-            return;
+            return false;
         }
         if message.secret.is_some() {
             self.one_line(vec![
@@ -523,6 +568,20 @@ impl Drawing<'_> {
         if message.reply_prompt && !self.view.read_only {
             self.lines.push(Line::styled("↩ Reply to answer", dim()));
         }
+        if !message.edits.is_empty() {
+            if self.lines.len() > start {
+                self.spans
+                    .push((message.id.clone(), start..self.lines.len()));
+            }
+            for edit in &message.edits {
+                self.edit_card(edit_card_id(&message.id, &edit.key), edit);
+            }
+            if let Some(url) = message.edits_link.as_deref() {
+                self.edit_link(url);
+            }
+            return true;
+        }
+        false
     }
 
     /// What a root-chat alert or timer says sounded it.
@@ -791,6 +850,188 @@ impl Drawing<'_> {
             }
         }
     }
+
+    /// A live-edit card: compact header with file path, +N −M, and subtle status;
+    /// expanded with Enter to show its bounded diff lines using `plugin_page` colours.
+    fn edit_card(&mut self, id: String, edit: &LiveEdit) {
+        let open = self.view.unfolded.contains(&id);
+        let start = self.lines.len();
+        let bar = Span::styled(
+            "▎ ",
+            if edit.status == EditStatus::Failed {
+                Style::default().fg(RED)
+            } else {
+                dim()
+            },
+        );
+        let inner = self.width.saturating_sub(2).max(8);
+        let arrow = if open { "▾ " } else { "▸ " };
+        let added: u32 = edit.files.iter().map(|f| f.added).sum();
+        let removed: u32 = edit.files.iter().map(|f| f.removed).sum();
+        let mut tail: Vec<Span<'static>> = Vec::new();
+        if !edit.files.is_empty() {
+            tail.push(Span::styled(
+                format!("  +{added}"),
+                Style::default().fg(GREEN),
+            ));
+            tail.push(Span::styled(
+                format!(" −{removed}"),
+                Style::default().fg(RED),
+            ));
+            if edit.files.len() == 1 && edit.files[0].new_file {
+                tail.push(Span::styled(" · new", dim()));
+            }
+        }
+        match edit.status {
+            EditStatus::Pending => tail.push(Span::styled(" · pending", dim())),
+            EditStatus::Applied => tail.push(Span::styled("  ✓", Style::default().fg(GREEN))),
+            EditStatus::Failed => tail.push(Span::styled("  ✗ failed", Style::default().fg(RED))),
+        }
+        let title = match edit.files.as_slice() {
+            [] => "Edit".to_owned(),
+            [file] => clean_code(&file.path),
+            [first, rest @ ..] => format!("{} (+{} more)", clean_code(&first.path), rest.len()),
+        };
+        let path_room = inner.saturating_sub(2 + spans_width(&tail)).max(4);
+        let path_style = if edit.status == EditStatus::Failed {
+            dim().add_modifier(Modifier::CROSSED_OUT)
+        } else {
+            Style::default().fg(FG).add_modifier(Modifier::BOLD)
+        };
+        let mut head = vec![
+            bar.clone(),
+            Span::styled(arrow, dim()),
+            Span::styled(clip(&title, path_room), path_style),
+        ];
+        head.extend(tail);
+        self.lines.push(Line::from(head));
+
+        if open {
+            for (index, file) in edit.files.iter().enumerate() {
+                if edit.files.len() > 1 {
+                    if index > 0 {
+                        self.lines.push(Line::from(vec![bar.clone()]));
+                    }
+                    let mut sub_tail = vec![
+                        Span::styled(format!("  +{}", file.added), Style::default().fg(GREEN)),
+                        Span::styled(format!(" −{}", file.removed), Style::default().fg(RED)),
+                    ];
+                    if file.new_file {
+                        sub_tail.push(Span::styled(" · new", dim()));
+                    }
+                    let sub_room = inner.saturating_sub(2 + spans_width(&sub_tail)).max(4);
+                    let mut sub = vec![
+                        bar.clone(),
+                        Span::raw("  "),
+                        Span::styled(
+                            clip(&clean_code(&file.path), sub_room),
+                            Style::default().fg(FG).add_modifier(Modifier::BOLD),
+                        ),
+                    ];
+                    sub.extend(sub_tail);
+                    self.lines.push(Line::from(sub));
+                }
+                for raw in &file.lines {
+                    let line = match raw.chars().next() {
+                        Some('@') => {
+                            let heading = clean_code(raw[1..].trim());
+                            let text = if heading.is_empty() {
+                                "@@".to_owned()
+                            } else {
+                                format!("@@ {heading}")
+                            };
+                            Line::from(vec![
+                                bar.clone(),
+                                Span::styled(clip(&text, inner), Style::default().fg(BLUE)),
+                            ])
+                        }
+                        Some('+') => diff_line(
+                            &bar,
+                            "+",
+                            &clean_code(&raw[1..]),
+                            GREEN,
+                            Some(ADD_BG),
+                            inner,
+                        ),
+                        Some('-') => {
+                            diff_line(&bar, "−", &clean_code(&raw[1..]), RED, Some(DEL_BG), inner)
+                        }
+                        Some(' ') => diff_line(&bar, " ", &clean_code(&raw[1..]), FG, None, inner),
+                        _ => diff_line(&bar, " ", &clean_code(raw), FG, None, inner),
+                    };
+                    self.lines.push(line);
+                }
+                if file.truncated {
+                    self.lines.push(Line::from(vec![
+                        bar.clone(),
+                        Span::styled("  … truncated", dim()),
+                    ]));
+                }
+            }
+        }
+        self.spans.push((id, start..self.lines.len()));
+    }
+
+    /// Link to the running turn's full Uncommitted diff page (`vendetta://page/diff/work-…`).
+    fn edit_link(&mut self, url: &str) {
+        let start = self.lines.len();
+        let style = link_style(
+            Style::default().fg(BLUE).add_modifier(Modifier::UNDERLINED),
+            url,
+        );
+        self.lines.push(Line::from(vec![
+            Span::styled("▎ ", dim()),
+            Span::styled("↗ Uncommitted diff", style),
+        ]));
+        self.spans
+            .push((format!("{EDIT_LINK_PREFIX}{url}"), start..self.lines.len()));
+    }
+}
+
+/// One unified-diff line inside an edit card, styled with `plugin_page` colours.
+fn diff_line(
+    bar: &Span<'static>,
+    sign: &'static str,
+    text: &str,
+    color: Color,
+    background: Option<Color>,
+    inner: usize,
+) -> Line<'static> {
+    let text_room = inner.saturating_sub(2);
+    let shown = clip(text, text_room);
+    let used = 2 + spans_width(&[Span::raw(shown.clone())]);
+    let pad = inner.saturating_sub(used);
+    let mut sign_style = Style::default().fg(color).add_modifier(Modifier::BOLD);
+    let mut text_style = Style::default().fg(color);
+    let mut pad_style = Style::default();
+    if let Some(bg) = background {
+        sign_style = sign_style.bg(bg);
+        text_style = text_style.bg(bg);
+        pad_style = pad_style.bg(bg);
+    }
+    let mut spans = vec![
+        bar.clone(),
+        Span::styled(format!("{sign} "), sign_style),
+        Span::styled(shown, text_style),
+    ];
+    if pad > 0 && background.is_some() {
+        spans.push(Span::styled(" ".repeat(pad), pad_style));
+    }
+    Line::from(spans)
+}
+
+/// Expands tabs and strips control characters from code or paths so terminal
+/// layout stays exact.
+fn clean_code(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ch == '\t' {
+            out.push_str("    ");
+        } else if !ch.is_control() {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 /// Whether `message` is an agent's reply in words, its name above it;

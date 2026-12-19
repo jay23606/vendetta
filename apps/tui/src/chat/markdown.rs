@@ -58,7 +58,7 @@ thread_local! {
 /// `style` marked as the link to `url`: its id in the underline colour, which
 /// nothing else in the chat sets, for `link_of` to read off once the line is
 /// placed.
-fn link_style(style: Style, url: &str) -> Style {
+pub(crate) fn link_style(style: Style, url: &str) -> Style {
     let id = LINKS.with(|links| {
         let mut links = links.borrow_mut();
         match links.iter().position(|known| known == url) {
