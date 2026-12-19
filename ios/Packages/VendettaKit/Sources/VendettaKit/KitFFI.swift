@@ -2495,6 +2495,11 @@ public protocol KitLinkProtocol: AnyObject, Sendable {
     
     func retryDelay(jitter: Double, hasWorkers: Bool)  -> Double
     
+    /**
+     * Whether the device shows live edits; every later hello says when off.
+     */
+    func setLiveDiffs(on: Bool) 
+    
     func token()  -> String?
     
     func trialHello()  -> String?
@@ -2640,6 +2645,16 @@ open func retryDelay(jitter: Double, hasWorkers: Bool) -> Double  {
         FfiConverterBool.lower(hasWorkers),$0
     )
 })
+}
+    
+    /**
+     * Whether the device shows live edits; every later hello says when off.
+     */
+open func setLiveDiffs(on: Bool)  {try! rustCall() {
+    uniffi_vendetta_kit_fn_method_kitlink_set_live_diffs(self.uniffiClonePointer(),
+        FfiConverterBool.lower(on),$0
+    )
+}
 }
     
 open func token() -> String?  {
@@ -26212,6 +26227,16 @@ public func linkEnteredPairing(code: String, server: String, last: String?, loop
     )
 })
 }
+/**
+ * The request that turns live edits on or off for the open connection.
+ */
+public func linkLiveDiffsFrame(on: Bool) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_link_live_diffs_frame(
+        FfiConverterBool.lower(on),$0
+    )
+})
+}
 public func linkNeedsCheck(lastFrameMs: Int64, nowMs: Int64, afterMs: Int64) -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_link_needs_check(
@@ -28598,6 +28623,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_link_entered_pairing() != 16903) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_link_live_diffs_frame() != 14694) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_link_needs_check() != 4610) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -29508,6 +29536,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_kitlink_retry_delay() != 56643) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_method_kitlink_set_live_diffs() != 17404) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_kitlink_token() != 38695) {

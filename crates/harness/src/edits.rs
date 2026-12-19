@@ -61,7 +61,7 @@ pub fn key_of(id: &str) -> String {
 /// The wire edit of a call, pending or as applied at once.
 pub fn live_edit(key: String, call: &EditCall) -> Option<LiveEdit> {
     let files: Vec<EditFile> = call.files.iter().take(MAX_FILES).filter_map(file).collect();
-    (!files.is_empty()).then(|| LiveEdit {
+    (!files.is_empty()).then_some(LiveEdit {
         key,
         status: if call.confirmed {
             EditStatus::Pending

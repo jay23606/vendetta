@@ -1076,6 +1076,7 @@ fn baseline_progress(
     Ok(turn_start)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn scan_progress(
     file: &mut File,
     len: u64,

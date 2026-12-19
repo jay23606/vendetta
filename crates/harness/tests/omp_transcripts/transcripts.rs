@@ -878,12 +878,9 @@ vendetta_harness::both_ways! {
         assert!(plain.edits.is_empty() && !plain.text.contains(mark));
         write!(
             file,
-            "{}",
-            format!(
-                "{}\n{}\n",
-                json!({"type":"message","message":{"role":"toolResult","toolCallId":"b1","content":[]}}),
-                json!({"type":"message","message":{"role":"toolResult","toolCallId":"e1","isError":true,"content":[]}}),
-            )
+            "{}\n{}\n",
+            json!({"type":"message","message":{"role":"toolResult","toolCallId":"b1","content":[]}}),
+            json!({"type":"message","message":{"role":"toolResult","toolCallId":"e1","isError":true,"content":[]}}),
         )
         .unwrap();
         let later = read_progress(

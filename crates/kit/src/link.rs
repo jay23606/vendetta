@@ -228,6 +228,8 @@ pub struct Link {
     device: String,
     fresh: bool,
     welcomed: bool,
+    /// Live edits on (the default) or off: what every hello says.
+    live_diffs: bool,
     backoff: Backoff,
 }
 
@@ -240,6 +242,7 @@ impl Link {
             device: String::new(),
             fresh: false,
             welcomed: false,
+            live_diffs: true,
             backoff: Backoff::default(),
         }
     }
@@ -252,6 +255,7 @@ impl Link {
             device: device.to_owned(),
             fresh: false,
             welcomed: false,
+            live_diffs: true,
             backoff: Backoff::default(),
         }
     }
@@ -294,7 +298,21 @@ impl Link {
         if stream {
             hello["deflate"] = json!("stream");
         }
+        if !self.live_diffs {
+            hello["live_diffs"] = json!(false);
+        }
         hello.to_string()
+    }
+
+    /// Whether the device shows live edits: every later hello says so when
+    /// off. Send [`live_diffs_frame`] too while connected.
+    pub fn set_live_diffs(&mut self, on: bool) {
+        self.live_diffs = on;
+    }
+
+    /// The `live_diffs` request that turns live edits on or off for the open connection.
+    pub fn live_diffs_frame(on: bool) -> String {
+        json!({"type": "live_diffs", "on": on}).to_string()
     }
 
     /// Whether the next hello asks for the full state (it resumes from nothing).
@@ -474,6 +492,14 @@ mod tests {
                 .opened("", 0, &[], false)
                 .contains(r#""token":"new""#)
         );
+        link.set_live_diffs(false);
+        let off: Value = serde_json::from_str(&link.opened("e1", 7, &[], false)).unwrap();
+        assert_eq!(off["live_diffs"], false);
+        assert_eq!(
+            serde_json::from_str::<Value>(&Link::live_diffs_frame(true)).unwrap(),
+            json!({"type": "live_diffs", "on": true})
+        );
+        link.set_live_diffs(true);
     }
 
     #[test]

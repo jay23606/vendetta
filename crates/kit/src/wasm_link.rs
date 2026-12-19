@@ -282,6 +282,18 @@ impl KitLink {
         self.0.fresh()
     }
 
+    /// Whether the device shows live edits; every later hello says when off.
+    #[wasm_bindgen(js_name = setLiveDiffs)]
+    pub fn set_live_diffs(&mut self, on: bool) {
+        self.0.set_live_diffs(on);
+    }
+
+    /// The request that turns live edits on or off for the open connection.
+    #[wasm_bindgen(js_name = liveDiffsFrame)]
+    pub fn live_diffs_frame(on: bool) -> String {
+        crate::link::Link::live_diffs_frame(on)
+    }
+
     /// A connection opened: its first frame, as JSON; `known` as a JSON array.
     pub fn opened(&mut self, epoch: &str, seq: f64, known: &str, stream: bool) -> String {
         let known: Vec<String> = serde_json::from_str(known).unwrap_or_default();

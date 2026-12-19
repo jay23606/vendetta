@@ -799,6 +799,11 @@ void uniffi_vendetta_kit_fn_method_kitlink_resync(void*_Nonnull ptr, RustCallSta
 double uniffi_vendetta_kit_fn_method_kitlink_retry_delay(void*_Nonnull ptr, double jitter, int8_t has_workers, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITLINK_SET_LIVE_DIFFS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITLINK_SET_LIVE_DIFFS
+void uniffi_vendetta_kit_fn_method_kitlink_set_live_diffs(void*_Nonnull ptr, int8_t on, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITLINK_TOKEN
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITLINK_TOKEN
 RustBuffer uniffi_vendetta_kit_fn_method_kitlink_token(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -1641,6 +1646,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_launch_typed_model(RustBuffer typed, Rust
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LINK_ENTERED_PAIRING
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LINK_ENTERED_PAIRING
 RustBuffer uniffi_vendetta_kit_fn_func_link_entered_pairing(RustBuffer code, RustBuffer server, RustBuffer last, int8_t loopback_plain, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LINK_LIVE_DIFFS_FRAME
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LINK_LIVE_DIFFS_FRAME
+RustBuffer uniffi_vendetta_kit_fn_func_link_live_diffs_frame(int8_t on, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LINK_NEEDS_CHECK
@@ -3373,6 +3383,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_launch_typed_model(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LINK_ENTERED_PAIRING
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LINK_ENTERED_PAIRING
 uint16_t uniffi_vendetta_kit_checksum_func_link_entered_pairing(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LINK_LIVE_DIFFS_FRAME
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LINK_LIVE_DIFFS_FRAME
+uint16_t uniffi_vendetta_kit_checksum_func_link_live_diffs_frame(void
     
 );
 #endif
@@ -5197,6 +5213,12 @@ uint16_t uniffi_vendetta_kit_checksum_method_kitlink_resync(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITLINK_RETRY_DELAY
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITLINK_RETRY_DELAY
 uint16_t uniffi_vendetta_kit_checksum_method_kitlink_retry_delay(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITLINK_SET_LIVE_DIFFS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITLINK_SET_LIVE_DIFFS
+uint16_t uniffi_vendetta_kit_checksum_method_kitlink_set_live_diffs(void
     
 );
 #endif
