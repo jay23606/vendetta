@@ -612,7 +612,7 @@ fn b_lists_the_tagged_approvals_and_enter_allows_each_once() {
     flow.key_with(&mut app, KeyCode::Char('B'), KeyModifiers::SHIFT);
     let screen = rendered(&mut app, 100, 24);
     assert!(
-        screen.contains("Allow 1 approvals once") && screen.contains("cargo test --all"),
+        screen.contains("Allow 1 approval once") && screen.contains("cargo test --all"),
         "{screen}"
     );
     assert!(flow.worker.calls_of("answer_agent_approval").is_empty());

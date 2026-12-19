@@ -755,7 +755,11 @@ impl App {
             ),
             Style::default().fg(MUTED),
         ));
-        let title = format!("Allow {} approvals once", pending.len());
+        let title = if pending.len() == 1 {
+            "Allow 1 approval once".to_owned()
+        } else {
+            format!("Allow {} approvals once", pending.len())
+        };
         self.overlay(frame, &title, lines, 90);
     }
 }
