@@ -1987,10 +1987,9 @@ struct TopicRow: View, Equatable {
                             .foregroundStyle(look.unread || look.state.asks ? Quiet.ink : Quiet.ink2)
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .layoutPriority(1)
                         // Its unread count, small and faint, right after the title.
                         if let count = look.count {
-                            Text(count).font(Quiet.Fonts.time).foregroundStyle(Quiet.faint).lineLimit(1)
+                            Text(count).font(Quiet.Fonts.time).foregroundStyle(Quiet.faint).lineLimit(1).fixedSize()
                         }
                         busy(look.mark)
                         HostIcon(topic: topic)

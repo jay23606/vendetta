@@ -451,7 +451,7 @@ struct HistoryScreen: View {
     }
 }
 
-/// The times Snooze offers, from the kit, and a time of the owner's own.
+/// The times Snooze offers, from the kit, and a time of the owner's own. Sized to its content.
 struct SnoozeSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -460,8 +460,19 @@ struct SnoozeSheet: View {
     @State private var choosing = false
 
     var body: some View {
-        NavigationStack {
-            List {
+        VStack(spacing: 0) {
+            ZStack {
+                Text("Snooze until").font(.headline).foregroundStyle(Quiet.ink)
+                HStack {
+                    Button("Cancel") { dismiss() }
+                        .foregroundStyle(Quiet.ink)
+                        .accessibilityIdentifier("snooze-cancel")
+                    Spacer()
+                }
+            }
+            .padding(.horizontal, Quiet.Metrics.gutter)
+            .frame(height: Self.header)
+            VStack(spacing: 0) {
                 ForEach(pick.choices) { choice in
                     Button {
                         if let ms = choice.untilMs {
@@ -477,34 +488,39 @@ struct SnoozeSheet: View {
                                 Text(Self.when(ms)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint)
                             }
                         }
+                        .padding(.horizontal, Quiet.Metrics.gutter)
+                        .frame(height: Self.row)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .accessibilityIdentifier("snooze-\(choice.id)")
                 }
                 if choosing {
-                    DatePicker("Until", selection: $custom, in: Date()..., displayedComponents: [.date, .hourAndMinute])
-                        .datePickerStyle(.compact)
-                        .accessibilityIdentifier("snooze-picker")
+                    HStack {
+                        DatePicker("Until", selection: $custom, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                            .datePickerStyle(.compact)
+                            .accessibilityIdentifier("snooze-picker")
+                    }
+                    .padding(.horizontal, Quiet.Metrics.gutter)
+                    .frame(height: Self.row)
                     Button("Snooze") { snooze(custom) }
                         .fontWeight(.semibold)
+                        .foregroundStyle(Quiet.ink)
+                        .frame(maxWidth: .infinity, minHeight: Self.row, alignment: .leading)
+                        .padding(.horizontal, Quiet.Metrics.gutter)
                         .accessibilityIdentifier("snooze-custom-done")
                 }
             }
-            .listStyle(.insetGrouped)
-            .navigationTitle("Snooze until")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.foregroundStyle(Quiet.ink) }
-            }
+            Spacer(minLength: 0)
         }
-        .presentationDetents([.height(Self.height(choosing: choosing, count: pick.choices.count))])
+        .background(Quiet.paper)
+        .presentationDetents([.height(Self.header + CGFloat(pick.choices.count + (choosing ? 2 : 0)) * Self.row + 20)])
         .presentationDragIndicator(.hidden)
         .tint(Quiet.ink)
     }
 
-    /// The sheet's height: its title, each choice, and the time controls when they show.
-    private static func height(choosing: Bool, count: Int) -> CGFloat {
-        66 + CGFloat(count) * 46 + (choosing ? 112 : 0) + 24
-    }
+    private static let header: CGFloat = 56
+    private static let row: CGFloat = 48
 
     private func snooze(_ until: Date) {
         Haptics.select()
