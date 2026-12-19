@@ -4,7 +4,7 @@
 // the agent; progress and the reply are spoken by the provider's nudges, each sent only
 // after both sides were quiet for half a second.
 import { type Page, expect } from "@playwright/test";
-import { MOCK, frames as framesOf, online, open, sentFrames, test } from "./helpers";
+import { MOCK, action, frames as framesOf, online, open, sentFrames, test } from "./helpers";
 
 type Entry = { kind: string; at: number; [key: string]: unknown };
 
@@ -50,7 +50,7 @@ async function startCall(page: Page, script: Record<string, unknown> = {}) {
   // Features arrive with the next snapshot.
   await page.reload();
   await online(page);
-  await page.getByRole("button", { name: "Talk to Master" }).click();
+  await action(page, "Talk to Master");
   const panel = page.getByRole("region", { name: "Voice conversation" });
   await expect(panel).toHaveAttribute("data-phase", "listening", { timeout: 20_000 });
   return { panel, frames };
@@ -193,7 +193,7 @@ test("the server ending it says why and closes the screen; End stops it", async 
   await expect(panel).toHaveCount(0);
   await expect(page.getByText("The conversation reached its time limit.")).toBeVisible();
   await expect.poll(() => entries("el_close")).toHaveLength(1);
-  await page.getByRole("button", { name: "Talk to Master" }).click();
+  await action(page, "Talk to Master");
   await expect(panel).toHaveAttribute("data-phase", "listening", { timeout: 20_000 });
   await page.getByRole("button", { name: "End voice mode" }).first().click();
   await expect(panel).toHaveCount(0);

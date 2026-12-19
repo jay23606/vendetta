@@ -1,22 +1,19 @@
 // The home list: Master, projects and their agents, history, and search. Its rows
 // and dialogs are TopicRow, HistoryRow, NewAgentDialog, AddToManagerDialog, and PinsDialog.
-import { navIcon, runContribution, useSlot } from "./plugin/slots";
-import { AudioLines, Headset, MailOpen, CalendarClock, Layers, CalendarDays, ChevronDown, Clock, Folder, ListChecks, MessagesSquare, MoreHorizontal, Pin, PinOff, Plus, Search, Settings, SquareCheck, SquarePen, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, AudioLines, CheckCheck, Headset, ChevronRight, History, Inbox, MailOpen, CalendarClock, Layers, ChevronDown, Folder, ListChecks, MoreHorizontal, Pin, PinOff, Plus, Search, Settings, SquareCheck, SquarePen, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
-import { type AgentState, needsAttention } from "../kit/models";
-import type { BindingId } from "../kit/keymap";
-import type { UiStatus } from "../kit/ui";
 import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable } from "../kit/search";
 import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
 import { type FileNeed, type ProjectSummary, COUNTED_STATES, fileNeedSpoken, fileNeedTag, homeTree, projectSummaries } from "../kit/projects";
-import { countIn, overdue } from "../kit/tasks";
+import type { SectionKind } from "../kit/lists";
+import { arrangeProjects, useSections } from "./sections";
+import { countIn } from "../kit/tasks";
 import { between, foldTeams, inTeams } from "../kit/teams";
 import { relative } from "../kit/time";
-import { readLocal, writeLocal } from "../model/storage";
 import { routePath, store, useApp, useVersion, voiceModeOn } from "../model/store";
 import { ConnectionBanner } from "./Bars";
-import { Button, type Confirmation, ConfirmDialog, Empty, Menu, SandboxMark, Segmented, TeamTags, SkeletonRows, cx, separator, useMenu, StateGlyph, TintedStatus, ProjectBar, projectColorItem, useBoardColors, useColorTarget, useDark, useProjectColor } from "./common";
+import { Button, type Confirmation, ConfirmDialog, Empty, Menu, SandboxMark, Segmented, TeamTags, SkeletonRows, cx, useMenu, StateGlyph, projectColorItem, useBoardColors, useColorTarget, useDark, useProjectColor } from "./common";
 import { usePhone } from "./viewport";
 import { usePullToRefresh } from "./touch";
 import { ProjectName, useSharedStart } from "./Sharing";
@@ -25,72 +22,37 @@ import { AddToManagerDialog } from "./AddToManagerDialog";
 import { useFlip } from "./flip";
 import { HistoryRow, HistoryList } from "./HistoryRow";
 import { NewAgentDialog } from "./NewAgentDialog";
-import { MarkAllRead } from "./MarkAllRead";
 import { NewChat } from "./NewChat";
 import { PinsDialog } from "./PinsDialog";
 import { highlight, siblingsOf, teamProps, TopicRow } from "./TopicRow";
 import { chatTarget, deleteConfirmation, removeFromManager, resumeConfirmation } from "./chatActions";
-import { ActionHint, HintChip, Hinted, revealList, useHint, useShortcut } from "./shortcuts";
-import { NavStatus, SidebarNav } from "./SidebarNav";
+import { HintChip, revealList, useActionKey, useShortcut } from "./shortcuts";
+import { type Screen, ScreenKeys, useScreens } from "./screens";
+import { SidebarFoot } from "./SidebarFoot";
 
 type Tab = "chats" | "history";
 
+/** How the chat list groups: by what it needs from the owner, or by project as the tree always has. */
+export type ListBy = "state" | "project";
+
 /** Which counts a narrow place keeps, in the order it gives them up: exited first, then all but what needs the owner. */
-const COUNT_TIERS: ((state: AgentState) => boolean)[] = [() => true, (state) => state !== "exited", needsAttention, () => false];
 
 /**
- * A project's agents by state beside its name: each count before its state's
- * icon, only the states it has, then its exited conversations. With `fit`, it
- * keeps only what fits beside its siblings at their full width, so the name
- * stays whole; its label and tooltip always say every count.
+ * A project's chat count, faint, and the one state mark that matters most (what needs the
+ * owner first), whether it is open or folded. The label and tooltip say every count.
  */
-function StateCounts({ summary, className, fit = false }: { summary?: ProjectSummary; className?: string; fit?: boolean }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [tier, setTier] = useState(0);
-  const items: { state: AgentState; count: number }[] = summary
-    ? [...COUNTED_STATES.filter((state) => summary.counts[state]).map((state) => ({ state, count: summary.counts[state] ?? 0 })), ...(summary.exited ? [{ state: "exited" as const, count: summary.exited }] : [])]
-    : [];
-  const key = items.map((i) => `${i.state}${i.count}`).join(" ");
-  useLayoutEffect(() => {
-    const own = ref.current;
-    const parent = own?.parentElement;
-    if (!fit || !own || !parent) return;
-    const measure = () => {
-      const style = getComputedStyle(parent);
-      const gap = parseFloat(style.columnGap) || 0;
-      // Inline marks (such as the pin icon) are SVGs, with no offset sizes of their own.
-      const siblings = [...parent.children].filter((el) => el !== own && (el instanceof SVGElement || (el instanceof HTMLElement && el.offsetParent !== null)));
-      // Each sibling at its whole width: a clipped name counts as unclipped.
-      const whole = (el: Element) => (el instanceof HTMLElement ? Math.max(el.scrollWidth, el.offsetWidth) : el.getBoundingClientRect().width);
-      const taken = siblings.reduce((sum, el) => sum + whole(el) + gap, 0) + gap;
-      const room = parent.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0) - taken - (parseFloat(getComputedStyle(own).marginLeft) || 0);
-      const cells = [...own.querySelectorAll<HTMLElement>("[data-state]")];
-      const inner = parseFloat(getComputedStyle(own).columnGap) || 0;
-      const width = (keep: (state: AgentState) => boolean) => {
-        const kept = cells.filter((cell) => keep(cell.dataset.state as AgentState));
-        return kept.reduce((sum, cell) => sum + cell.offsetWidth, 0) + Math.max(0, kept.length - 1) * inner;
-      };
-      const next = COUNT_TIERS.findIndex((keep) => width(keep) <= room + 0.5);
-      setTier(next < 0 ? COUNT_TIERS.length - 1 : next);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(parent);
-    // The name settles once its font has loaded: measure again then too.
-    for (const el of parent.children) if (el !== own) observer.observe(el);
-    return () => observer.disconnect();
-  }, [fit, key]);
+function StateCounts({ summary, className }: { summary?: ProjectSummary; className?: string }) {
   if (!summary) return null;
-  const label = summary.spoken;
-  const keep = COUNT_TIERS[fit ? tier : 0];
+  const urgent = COUNTED_STATES.find((state) => summary.counts[state]);
+  const total = COUNTED_STATES.reduce((sum, state) => sum + (summary.counts[state] ?? 0), 0) + summary.exited;
   return (
-    <span ref={ref} className={cx("state-counts", fit && "is-fitted", className)} role="img" aria-label={label} title={label}>
-      {items.map(({ state, count }) => (
-        <span key={state} data-state={state} className={cx("state-count", "num", `is-${state}`, state === "exited" && "state-count--exited", !keep(state) && "is-dropped")} aria-hidden>
-          {count}
-          <StateGlyph state={state} size={9} />
+    <span className={cx("state-counts", className)} role="img" aria-label={summary.spoken} title={summary.spoken}>
+      {total > 0 && (
+        <span className="num project__total" aria-hidden>
+          {total}
         </span>
-      ))}
+      )}
+      {urgent && <StateGlyph state={urgent} size={9} />}
     </span>
   );
 }
@@ -188,12 +150,11 @@ function ProjectHeader({ section, summary, collapsed, pinned, onNewAgent }: { se
           store.show({ kind: "project", project: section.title });
         }}
       >
-        <ProjectBar project={section.title} />
         <ProjectName title={section.title} group={section.group} className="project__name" />
         {pinned && <Pin size={11} className="project__pin" aria-label="Pinned" />}
         {summary?.fileNeed && <FileNeedTag need={summary.fileNeed} />}
         {section.group?.sandbox && <SandboxMark sandbox={section.group.sandbox} named={false} className="project__sandbox" />}
-        <StateCounts summary={summary} className="project__counts" fit />
+        <StateCounts summary={summary} className="project__counts" />
       </button>
       <ProjectLinks project={section.title} />
       <NewHere project={section.title} group={section.group} onNewAgent={onNewAgent} />
@@ -227,24 +188,29 @@ function useSummaries() {
   // Every project home lists, in this order, each chat once under its manager when shown.
   const all = useMemo(() => homeTree(state), [state]);
   const summaries = useMemo(() => projectSummaries(state, all, history ?? [], files), [state, all, history, files]);
-  return { all, summaries };
+  return { all, summaries, history: history ?? [], files };
 }
 
-function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: string; scope: SearchScope; onNewAgent: (p?: string) => void; onResume: (e: HistoryEntry) => void; onConfirm: (c: Confirmation) => void }) {
+function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: ListBy; query: string; scope: SearchScope; onNewAgent: (p?: string) => void; onResume: (e: HistoryEntry) => void; onConfirm: (c: Confirmation) => void }) {
   const s = useVersion();
   const state = s.view;
-  const { all: home, summaries } = useSummaries();
-  // By its section: two projects may share a name, as on two workers.
-  const summaryOf = useMemo(() => new Map(summaries.map((p) => [p.section?.id ?? p.name, p])), [summaries]);
+  const { all: home, summaries: allSummaries, history, files } = useSummaries();
   const route = s.route;
   const selected = route.kind === "topic" ? route.topic : undefined;
   const searching = searchable(query);
   const titles = !searching || findsTitles(scope);
   // All agents (live and exited) stay in one unified list; status dot distinguishes them.
-  const tree = useMemo(
+  const rawTree = useMemo(
     () => chat.tree(state, titles ? query : "", true, { once: true, dropEmpty: searching && titles }),
     [state, titles, searching, query, s.state.pinned, home],
   );
+  // By project: the kit's order, Needs you first in each project, snoozed and settled chats in folded sections after them.
+  const projectSections = useSections("project");
+  const { tree, away } = useMemo(() => (searching ? { tree: rawTree, away: [] } : arrangeProjects(state, rawTree, projectSections)), [searching, state, rawTree, projectSections]);
+  // A project's header counts the chats it lists: snoozed and settled ones are in their own sections.
+  const summaries = useMemo(() => (searching ? allSummaries : projectSummaries(state, tree, history, files)), [searching, allSummaries, state, tree, history, files]);
+  // By its section: two projects may share a name, as on two workers.
+  const summaryOf = useMemo(() => new Map(summaries.map((p) => [p.section?.id ?? p.name, p])), [summaries]);
   // Titles filter as the owner types; messages wait for a pause, and a newer query cancels them.
   const [found, setFound] = useState<MessageResults>(NO_MESSAGES);
   useEffect(() => searchMessages(() => store.view, query, scope, setFound), [query, scope]);
@@ -262,7 +228,32 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
     // Searching also finds exited conversations, such as a paused coach.
     if (searching && !s.history && s.isOnline) store.refreshHistory();
   }, [searching, s]);
-  const empty = chat.noAgents(tree) && !query;
+  const empty = chat.noAgents(rawTree) && !query;
+  // By state lists every chat once, in its band; a search lists matches under their projects.
+  const grouped = by === "state" && !searching;
+  const kitSections = useSections("state");
+  const listed = useMemo(
+    () =>
+      grouped
+        ? kitSections.sections
+            .map((section) => ({ ...section, topics: section.rows.flatMap((r) => (state.topics[r.topic] && !state.topics[r.topic].master ? [state.topics[r.topic]] : [])) }))
+            .filter((section) => section.topics.length > 0)
+        : [],
+    [grouped, kitSections, state],
+  );
+  // By project's trailing Snoozed and Settled, flat as By state lists them.
+  const awayListed = useMemo(
+    () =>
+      !grouped && !searching
+        ? away
+            .map((section) => ({ ...section, topics: section.rows.flatMap((r) => (state.topics[r.topic] && !state.topics[r.topic].master ? [state.topics[r.topic]] : [])) }))
+            .filter((section) => section.topics.length > 0)
+        : [],
+    [grouped, searching, away, state],
+  );
+  const [opened, setOpened] = useState<SectionKind[]>([]);
+  const bandOpen = (band: { kind: SectionKind; folded: boolean; topics: { id: string }[] }) =>
+    !band.folded || opened.includes(band.kind) || band.topics.some((t) => t.id === selected);
   const folded = (section: chat.TreeSection) => !query && s.collapsedProjects.includes(section.id);
   // Folded teams show only their managers, but a search shows every match.
   const filtering = !!query.trim();
@@ -280,13 +271,40 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
   };
   /** The agents' rows as listed, for choosing a range of them. */
   const order = useRef<string[]>([]);
-  order.current = titles ? tree.sections.flatMap((section) => (folded(section) ? [] : rowsOf(section).slice(0, limitOf(section)).map((row) => row.topic.id))) : [];
+  order.current = grouped
+    ? listed.flatMap((b) => (bandOpen(b) ? b.topics.map((t) => t.id) : []))
+    : titles ? [...tree.sections.flatMap((section) => (folded(section) ? [] : rowsOf(section).slice(0, limitOf(section)).map((row) => row.topic.id))), ...awayListed.flatMap((b) => (bandOpen(b) ? b.topics.map((t) => t.id) : []))] : [];
   const anchor = useRef<string>(undefined);
   const pick = useCallback((topic: string, event: React.MouseEvent) => {
     if (event.shiftKey && anchor.current) return store.select(between(order.current, anchor.current, topic), true);
     store.select([topic], !store.selection?.includes(topic));
     anchor.current = topic;
   }, []);
+  const band = (sect: (typeof listed)[number]) => {
+    const { kind, title, topics } = sect;
+    const open = bandOpen(sect);
+    const folding = sect.folded;
+    return (
+      <section key={sect.id} className="band" aria-label={title} data-band={kind}>
+        {folding ? (
+          <button type="button" className="band__head is-fold" aria-expanded={open} onClick={() => setOpened(open ? opened.filter((b) => b !== kind) : [...opened, kind])}>
+            <ChevronRight size={12} className={cx("band__chevron", open && "is-open")} aria-hidden />
+            {title}
+            <span className="band__count num">{topics.length}</span>
+          </button>
+        ) : (
+          <h2 className="band__head">
+            {title}
+            <span className="band__count num">{topics.length}</span>
+          </h2>
+        )}
+        {open &&
+          topics.map((topic) => (
+            <TopicRow key={topic.id} topic={topic} title={topic.title} selected={selected === topic.id} onConfirm={onConfirm} query={query} onPick={pick} by="state" {...teamProps(undefined, false)} />
+          ))}
+      </section>
+    );
+  };
   return (
     <div className="list" aria-busy={scanning && found.query !== query}>
       {hits.length > 0 && (
@@ -311,7 +329,9 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
       {titles && tree.master && (
         <TopicRow topic={tree.master} title="Master" selected={selected === tree.master.id} onConfirm={onConfirm} query={query} />
       )}
+      {titles && grouped && listed.map(band)}
       {titles &&
+        !grouped &&
         tree.sections.map((section) => {
           const hidden = folded(section);
           const limit = limitOf(section);
@@ -336,7 +356,7 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
                           onConfirm={onConfirm}
                           query={query}
                           depth={depth}
-                                                          siblings={siblings}
+                          siblings={siblings}
                           // Its project's header marks the sandbox: a member from another project keeps its own.
                           onPick={pick}
                           {...teamProps(shownRows.get(section.id)?.teams.get(topic.id), !filtering)}
@@ -353,6 +373,7 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
             </section>
           );
         })}
+      {titles && !grouped && awayListed.map(band)}
       {exited.length > 0 && (
         <>
           <div className="list__label">Exited</div>
@@ -422,117 +443,73 @@ function SelectionBar({ chosen, onNewManager, onAddTo, onConfirm }: { chosen: re
   );
 }
 
-/** One of the screens beside the chats, named as well as drawn. */
-/**
- * What needs the owner and what is at work, in the header where a title would be: display only, never a filter,
- * and nothing when all are none. Narrow, the states that need the owner stay; the others go first, then the
- * words, leaving each state's mark and count, as on iOS.
- */
-function StatusSummary() {
-  const key = useApp((s) => {
-    const n = { question: 0, approval: 0, running: 0 };
-    for (const t of Object.values(s.view.topics)) if (t.state === "question" || t.state === "approval" || t.state === "running") n[t.state]++;
-    const now = new Date();
-    const late = s.tasks?.tasks.filter((t) => t.status !== "done" && t.status !== "canceled" && overdue(t, now)).length ?? 0;
-    return `${n.question} ${n.approval} ${n.running} ${late}`;
-  });
-  const [question, approval, running, late] = key.split(" ").map(Number);
-  const none = !question && !approval && !running && !late;
-  const line = useRef<HTMLParagraphElement>(null);
-  // 0: every count in words; 1: without the overdue tasks; 2: marks and counts; 3: marks of what needs the owner.
-  const [level, setLevel] = useState(0);
-  useLayoutEffect(() => setLevel(0), [key]);
-  useLayoutEffect(() => {
-    const el = line.current;
-    if (el && level < 3 && el.scrollWidth > el.clientWidth + 1) setLevel(level + 1);
-  });
-  useEffect(() => {
-    const el = line.current;
-    if (!el) return;
-    let width = el.clientWidth;
-    const observer = new ResizeObserver(() => {
-      if (el.clientWidth === width) return;
-      width = el.clientWidth;
-      setLevel(0);
-    });
-    observer.observe(el.parentElement ?? el);
-    return () => observer.disconnect();
-  }, [none]);
-  if (none) return null;
-  const words = level < 2;
-  const spoken = [
-    question > 0 && `${question} asking`,
-    approval > 0 && `${approval} ${approval === 1 ? "approval" : "approvals"}`,
-    running > 0 && `${running} running`,
-    late > 0 && `${late} overdue`,
-  ].filter(Boolean).join(", ");
-  return (
-    <p ref={line} className={cx("sidebar__summary", !words && "is-marks")} role="status" aria-label={spoken}>
-      {question > 0 && <TintedStatus state="question">{words ? `${question} asking` : question}</TintedStatus>}
-      {approval > 0 && <TintedStatus state="approval">{words ? `${approval} ${approval === 1 ? "approval" : "approvals"}` : approval}</TintedStatus>}
-      {running > 0 && level < 3 && <TintedStatus state="running">{words ? `${running} running` : running}</TintedStatus>}
-      {late > 0 && level === 0 && <span className="sidebar__late">{late} overdue</span>}
-    </p>
+/** The phone's tab bar, as iOS has it: Inbox with what needs the owner, Tasks, Voice, and More for the rest. */
+function TabBar({ screens, onNewAgent, onSelect, onHistory, onConfirm, onChats }: { screens: Screen[]; onNewAgent: () => void; onSelect: () => void; onHistory: () => void; onConfirm: (c: Confirmation) => void; onChats: () => void }) {
+  const route = useApp((s) => s.route);
+  // As many as the list's Needs you holds.
+  const needs = useSections("state").sections.find((x) => x.kind === "needs_you")?.count ?? 0;
+  const talk = useApp(voiceModeOn);
+  const voiceHere = useApp((s) => !!s.voiceMode);
+  const voiceOn = useApp((s) => !!s.state.transcription);
+  const unread = useApp((s) => s.unreadChats());
+  const more = useMenu();
+  const tasks = screens.find((x) => x.id === "tasks");
+  const others = screens.filter((x) => x.id !== "tasks" && !x.home);
+  const tab = (label: string, icon: React.ReactNode, props: { current?: boolean; badge?: number; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; pressed?: boolean }) => (
+    <button key={label} type="button" className="tabbar__item" aria-current={props.current ? "page" : undefined} aria-label={props.badge ? `${label}, ${props.badge}` : label} aria-haspopup={props.pressed ? "menu" : undefined} onClick={props.onClick}>
+      {icon}
+      <span className="tabbar__label">{label}</span>
+      {!!props.badge && (
+        <span className="tabbar__badge num" aria-hidden>
+          {props.badge}
+        </span>
+      )}
+    </button>
   );
-}
-
-/**
- * The plugins' screens a phone's dock has no room for, at 44 px a button beside New
- * agent: the last in order of those but the home page, as many as must go; the list's
- * ⋯ menu holds them, and the app's own screens keep their places.
- */
-function useDockExtra(personalHub: boolean) {
-  const nav = useSlot("nav");
-  const width = useApp(() => window.innerWidth);
-  const count = 1 + nav.length + (personalHub ? 1 : 0) + 2;
-  const room = Math.max(3, Math.floor((width - 2 * 16 - 56 - 8 - 8 + 2) / 46));
-  if (count <= room) return [];
-  // The app's own screens and the home page keep their places; the plugins' others fill what is left, in order.
-  const others = nav.filter((c) => !c.home);
-  return others.slice(Math.max(0, others.length - (count - room)));
-}
-
-/** The chat list's floating dock on a phone, as on iOS: the other screens, and a new agent in its own circle. */
-function Dock({ personalHub, openTasks, onNewAgent }: { personalHub: boolean; openTasks: number; onNewAgent: () => void }) {
-  const nav = useSlot("nav").map((c) => ({ label: c.label, icon: navIcon(c, 20), count: c.status ? undefined : c.badge, status: c.status, onClick: () => runContribution(c) }));
-  const extra = useDockExtra(personalHub);
-  const chats = { label: "Chats", icon: <MessagesSquare size={20} />, current: true, onClick: () => document.querySelector(".sidebar__list")?.scrollTo({ top: 0, behavior: "smooth" }) };
-  const settings = { label: "Settings", icon: <Settings size={20} />, action: "settings" as const, onClick: () => store.show({ kind: "settings" }) };
-  const items: { label: string; icon: React.ReactNode; current?: boolean; count?: number; status?: UiStatus; onClick: () => void; action?: BindingId }[] = [
-    chats,
-    ...nav,
-    ...(personalHub
-      ? [
-          {
-            label: "Tasks",
-            icon: <ListChecks size={20} />,
-            action: "tasks" as const,
-            count: openTasks,
-            onClick: () => {
-              writeLocal("tasksCalendar", false);
-              store.show({ kind: "tasks" });
-            },
-          },
-        ]
-      : []),
-    { label: "Schedules", icon: <Clock size={20} />, action: "schedules" as const, onClick: () => store.show({ kind: "schedules" }) },
-    settings,
-  ];
-  const crowded = extra.length > 0;
-  const shown = crowded ? items.filter((item) => !extra.some((c) => c.label === item.label)) : items;
   return (
-    <div className="dock">
-      <nav className={cx("dock__bar", crowded && "is-crowded")} aria-label="Screens">
-        {shown.map((item) => (
-          <button key={item.label} type="button" className="dock__item" data-action={item.action} aria-label={item.status ? `${item.label}, ${item.status.text}` : item.label} aria-current={item.current ? "page" : undefined} onClick={item.onClick}>
-            {item.icon}
-            {item.status ? <NavStatus status={item.status} className="dock__status" /> : !!item.count && <span className="dock__count num" aria-hidden>{item.count}</span>}
-          </button>
-        ))}
+    <div className="tabbar">
+      <nav className="tabbar__bar" aria-label="Screens">
+        {tab("Inbox", <Inbox size={20} />, { current: route.kind === "home", badge: needs, onClick: () => {
+          onChats();
+          document.querySelector(".sidebar__list")?.scrollTo({ top: 0, behavior: "smooth" });
+        } })}
+        {tasks && tab("Tasks", <ListChecks size={20} />, { current: route.kind === "tasks" && !route.project, onClick: tasks.run })}
+        {talk && tab("Voice", <AudioLines size={20} />, { current: voiceHere, onClick: () => store.startVoiceMode(store.masterTopic) })}
+        {tab("More", <MoreHorizontal size={20} />, { pressed: true, onClick: more.fromButton })}
       </nav>
-      <button type="button" className="dock__action" aria-label="New agent" onClick={onNewAgent}>
+      <button type="button" className="tabbar__compose" aria-label="New agent" onClick={onNewAgent}>
         <SquarePen size={20} />
       </button>
+      {more.at && (
+        <Menu
+          at={more.at}
+          onClose={more.close}
+          items={[
+            ...others.map((x) => ({ label: x.label, icon: x.icon(15), onSelect: x.run })),
+            { label: "History", icon: <History size={15} />, onSelect: onHistory },
+            { label: "Select agents", icon: <SquareCheck size={15} />, onSelect: onSelect },
+            ...(voiceOn ? [{ label: "Command mode", icon: <Headset size={15} />, onSelect: () => store.enterCommand() }] : []),
+            ...(unread > 0
+              ? [
+                  {
+                    label: "Mark all as read",
+                    icon: <CheckCheck size={15} />,
+                    onSelect: () =>
+                      onConfirm({
+                        title: "Mark all as read?",
+                        message: unread === 1 ? "Mark 1 chat as read." : `Mark ${unread} chats as read.`,
+                        confirm: "Mark as read",
+                        onConfirm: () => void store.markAllRead(),
+                      }),
+                  },
+                ]
+              : []),
+            { label: "Edit pins", icon: <Pin size={15} />, onSelect: () => store.editPins(true) },
+            { label: "", separator: true },
+            { label: "Settings", icon: <Settings size={15} />, onSelect: () => store.show({ kind: "settings" }) },
+          ]}
+        />
+      )}
     </div>
   );
 }
@@ -552,11 +529,7 @@ export function Sidebar() {
   const personalHub = useApp((s) => s.state.personalHub);
   const link = useApp((s) => s.link);
   const route = useApp((s) => s.route);
-  const openTasks = useApp((s) => s.tasks?.tasks.filter((t) => t.status !== "done" && t.status !== "canceled").length ?? 0);
-  const schedules = useApp((s) => s.schedules?.schedules.length ?? 0);
-  const narrow = useApp(() => window.innerWidth < 900);
   const phone = usePhone();
-  const dockExtra = useDockExtra(!!personalHub);
   const voiceOn = useApp((s) => s.state.transcription);
   const talkOn = useApp(voiceModeOn);
   // Projects' colours: read once online, and again when a listed project has none yet.
@@ -572,10 +545,13 @@ export function Sidebar() {
     setQueryText(value);
     if (!value) setScope(INITIAL_SCOPE);
   };
-  const [tab, setTabState] = useState<Tab>(() => readLocal("homeTab", "chats"));
+  const [tab, setTabState] = useState<Tab>("chats");
+  const by = useApp((s) => s.listBy);
+  const setBy = (value: ListBy) => store.setListBy(value);
+  const screens = useScreens();
   const [newAgent, setNewAgent] = useState<{ project?: string; members?: string[]; manager?: boolean } | null>(null);
   const [addingTo, setAddingTo] = useState<string[] | null>(null);
-  const [pins, setPins] = useState(false);
+  const pins = useApp((s) => s.pinsOpen);
   const selection = useApp((s) => s.selection);
   const [confirm, setConfirm] = useState<Confirmation>();
   const search = useRef<HTMLInputElement>(null);
@@ -643,7 +619,6 @@ export function Sidebar() {
     return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownTopic, shownProject, hasShownTopic, tab, route.kind, jumpSeq, jumpedTopic]);
-  const more = useMenu();
   const online = link.kind === "online";
   useEffect(() => {
     // Project headers show task and schedule buttons when a project has any.
@@ -653,7 +628,6 @@ export function Sidebar() {
   }, [online, personalHub]);
   const setTab = (value: Tab) => {
     setTabState(value);
-    writeLocal("homeTab", value);
     // Agents are chosen on the chat list only.
     if (value !== "chats") store.endSelecting();
   };
@@ -702,97 +676,20 @@ export function Sidebar() {
       store.startSelecting();
     },
   );
+  useShortcut("markAllRead", () => {
+    if (!store.unreadChats()) return false;
+    store.paletteArmed = "mark-all-read";
+    store.openSearch(">mark all");
+  });
   useShortcut("talkToMaster", () => store.startVoiceMode(store.masterTopic), talkOn);
   useShortcut("command", () => store.enterCommand(), !!voiceOn);
-  const searchHint = useHint("searchChats");
+  const switcherKey = useActionKey("switcher");
   // Pulled down, the chat list reconnects at once and the history rereads, as on iOS.
   const pull = usePullToRefresh(() => (tab === "history" ? store.refreshHistory() : store.reconnectNow()), { scroller: list });
   const onResume = (entry: HistoryEntry) => setConfirm(resumeConfirmation(entry));
   return (
     <nav className="sidebar" aria-label="Chats">
-      <header className="sidebar__head">
-        {/* No title shows: the counts take its place; the name stays for screen readers. */}
-        <h1 className="visually-hidden">Vendetta</h1>
-        <span className={cx("link-dot", `link-${link.kind}`)} title={link.kind === "online" ? "Connected" : link.kind === "refused" ? link.message : "Not connected"} role="img" aria-label={link.kind === "online" ? "Connected" : "Not connected"} />
-        <StatusSummary />
-        <div className="sidebar__actions">
-          {!selecting && <MarkAllRead />}
-          {/* The open line to the Master: in the corner, so the nav and the dock keep their places. */}
-          {voiceOn && (
-            <Hinted action="command">
-              <Button variant="ghost" label="Command" icon={<Headset size={16} />} onClick={() => store.enterCommand()} />
-            </Hinted>
-          )}
-          {talkOn && (
-            <Hinted action="talkToMaster">
-              <Button variant="ghost" label="Talk to Master" icon={<AudioLines size={16} />} onClick={() => store.startVoiceMode(store.masterTopic)} />
-            </Hinted>
-          )}
-          {/* On a phone the dock starts agents and the menu selects them, as on iOS. */}
-          {!phone && (
-            <Hinted action="newAgent">
-              <Button variant="ghost" label="New agent" icon={<SquarePen size={16} />} onClick={() => setNewAgent({})} />
-            </Hinted>
-          )}
-          {(!phone || selecting) && (
-            <Hinted action="selectAgents">
-            <Button
-              variant="ghost"
-              label={selecting ? "Stop selecting" : "Select agents"}
-              icon={<SquareCheck size={16} />}
-              pressed={selecting}
-              onClick={() => {
-                if (selecting) return store.endSelecting();
-                setTab("chats");
-                store.startSelecting();
-              }}
-            />
-            </Hinted>
-          )}
-          <Hinted action="settings">
-            <Button variant="ghost" label="More" icon={<MoreHorizontal size={16} />} onClick={more.fromButton} />
-          </Hinted>
-        </div>
-        {more.at && (
-          <Menu
-            at={more.at}
-            onClose={more.close}
-            items={[
-              ...(phone && !selecting
-                ? [
-                    {
-                      label: "Select agents",
-                      icon: <SquareCheck size={15} />,
-                      onSelect: () => {
-                        setTab("chats");
-                        store.startSelecting();
-                      },
-                    },
-                  ]
-                : []),
-              // A phone has no sidebar nav: Calendar is in this menu, as on iOS.
-              ...(phone && personalHub
-                ? [
-                    {
-                      label: "Calendar",
-                      icon: <CalendarDays size={15} />,
-                      onSelect: () => {
-                        writeLocal("tasksCalendar", true);
-                        store.show({ kind: "tasks" });
-                      },
-                    },
-                  ]
-                : []),
-              // The plugins' screens the dock has no room for.
-              ...(phone ? dockExtra.map((c) => ({ label: c.label, icon: navIcon(c, 15), onSelect: () => runContribution(c) })) : []),
-              { label: "Edit pins", icon: <Pin size={15} />, onSelect: () => setPins(true) },
-              separator,
-              { label: "Settings", icon: <Settings size={15} />, onSelect: () => store.show({ kind: "settings" }) },
-            ]}
-          />
-        )}
-      </header>
-      <SidebarNav personalHub={!!personalHub} openTasks={openTasks} schedules={schedules} narrow={narrow} />
+      {phone && tab === "chats" && <h1 className="phone-title">{by === "state" ? "Inbox" : "Projects"}</h1>}
       <div className="sidebar__search">
         <span className="search">
           <Search size={15} aria-hidden />
@@ -817,7 +714,7 @@ export function Sidebar() {
                 else first.focus();
               }
             }}
-            placeholder={pops ? "Chats, projects, messages" : tab !== "chats" ? "History" : searchPrompt(scope)}
+            placeholder={pops ? "Search or jump" : tab !== "chats" ? "Search history" : searchPrompt(scope)}
             aria-label={tab !== "chats" ? "Search history" : "Search chats"}
           />
           {listQuery ? (
@@ -825,7 +722,7 @@ export function Sidebar() {
               <X size={14} />
             </button>
           ) : (
-            searchHint && <HintChip keys={searchHint} />
+            switcherKey && <HintChip keys={switcherKey} className="key-hint--always" />
           )}
         </span>
         {tab === "chats" && listQuery && (
@@ -837,22 +734,23 @@ export function Sidebar() {
             options={SCOPES}
           />
         )}
-        <div className="sidebar__views">
-          <span className="hinted hinted--views">
-          <Segmented
-            label="View"
-            value={tab}
-            onChange={setTab}
-            options={[
-              { value: "chats", label: "Chats" },
-              { value: "history", label: "History" },
-            ]}
-          />
-          {/* The tabs' keys: the tabs themselves have no room for them. */}
-          <ActionHint action="chats" className="key-hint--caption chats-hint" />
-          <ActionHint action="history" className="key-hint--caption history-hint" />
+        {tab === "chats" ? (
+          <span className="list-by" role="radiogroup" aria-label="Group chats">
+            {(["state", "project"] as const).map((value) => (
+              <button key={value} type="button" role="radio" aria-checked={by === value} className={cx("list-by__option", by === value && "is-on")} onClick={() => setBy(value)}>
+                {value === "state" ? "By state" : "By project"}
+              </button>
+            ))}
           </span>
-        </div>
+        ) : (
+          <span className="list-by">
+            <button type="button" className="list-by__back" onClick={() => setTab("chats")}>
+              <ArrowLeft size={13} aria-hidden /> Chats
+            </button>
+            <span className="list-by__title">History</span>
+          </span>
+        )}
+        <span className={cx("link-dot", `link-${link.kind}`)} title={link.kind === "online" ? "Connected" : link.kind === "refused" ? link.message : "Not connected"} role="img" aria-label={link.kind === "online" ? "Connected" : "Not connected"} />
       </div>
       <ConnectionBanner />
       <div className="sidebar__list" ref={list}>
@@ -860,10 +758,24 @@ export function Sidebar() {
         {tab === "history" ? (
           <HistoryList query={listQuery} onResume={onResume} onConfirm={setConfirm} />
         ) : (
-          <ChatsList query={listQuery} scope={scope} onNewAgent={(project) => setNewAgent({ project })} onResume={onResume} onConfirm={setConfirm} />
+          <ChatsList by={by} query={listQuery} scope={scope} onNewAgent={(project) => setNewAgent({ project })} onResume={onResume} onConfirm={setConfirm} />
         )}
       </div>
-      {phone && !selecting && <Dock personalHub={!!personalHub} openTasks={openTasks} onNewAgent={() => setNewAgent({})} />}
+      <ScreenKeys screens={screens} />
+      {!phone && <SidebarFoot screens={screens} />}
+      {phone && !selecting && (
+        <TabBar
+          screens={screens}
+          onNewAgent={() => setNewAgent({})}
+          onHistory={() => setTab("history")}
+          onChats={() => setTab("chats")}
+          onConfirm={setConfirm}
+          onSelect={() => {
+            setTab("chats");
+            store.startSelecting();
+          }}
+        />
+      )}
       {selecting && <SelectionBar chosen={selection} onNewManager={(members) => setNewAgent({ members, manager: true })} onAddTo={setAddingTo} onConfirm={setConfirm} />}
       {/* A manager of chosen chats keeps its dialog, with its team; every other new chat is the new chat screen. */}
       {newAgent &&
@@ -873,7 +785,7 @@ export function Sidebar() {
           <NewChat project={newAgent.project} onClose={() => setNewAgent(null)} />
         ))}
       {addingTo && <AddToManagerDialog members={addingTo} onClose={() => setAddingTo(null)} />}
-      {pins && <PinsDialog onClose={() => setPins(false)} />}
+      {pins && <PinsDialog onClose={() => store.editPins(false)} />}
       {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}
     </nav>
   );

@@ -4,7 +4,7 @@
 // Endpoint examples, beneath both (all muted), runs. How a card's meta, a tree's indent, and a
 // nested disclosure sit are layout: e2e/team-tree.spec.ts.
 import { describe, expect, test } from "vitest";
-import { all, mock, openApp, poll, reloadApp, screen, waitFor, within } from "../test/app";
+import { all, mock, openApp, poll, reloadApp, screen, waitFor, within, doAction } from "../test/app";
 
 const dashEl = () => screen.getByRole("main", { name: "Overview" });
 const dash = () => within(dashEl());
@@ -17,7 +17,7 @@ const toggles = () => all(".dash-tree__toggle", dashEl());
 const focused = () => document.activeElement?.getAttribute("aria-label");
 
 describe("desktop", () => {
-  const open = () => openApp("#/", { width: 1280, height: 800 });
+  const open = () => openApp("#/p/dashboard/overview", { width: 1280, height: 800 });
 
   test("Hide muted is active by default (including team members); Show muted reveals them and their trees", async () => {
     const { user } = await open();
@@ -119,8 +119,8 @@ describe("desktop", () => {
       if (!found) throw new Error("no Docs lead row");
       return found;
     };
-    // Its avatar's state ring turns green.
-    await waitFor(() => expect(lead().querySelector(".q-mark__ring.is-team-working")).toHaveAccessibleName("Team working"));
+    // Its state mark shows the team working.
+    await waitFor(() => expect(lead().querySelector(".state-dot.is-team")).toHaveAccessibleName("Team working"));
     await user.click(lead().querySelector<HTMLElement>(".row__link") ?? lead());
     // The header draws the same avatar, its green ring standing for the state's words.
     await waitFor(() => expect(document.querySelector(".chat__head .q-mark__ring.is-team-working")).not.toBeNull());
@@ -130,15 +130,15 @@ describe("desktop", () => {
     // The last of the tree finishes: both leads are done.
     await mock("/state?topic=t14&state=idle");
     await waitFor(() => expect(document.querySelector(".chat__state")).toHaveTextContent(/^Ready$/));
-    await waitFor(() => expect(lead().querySelector(".q-mark__ring.is-team-working")).toBeNull());
-    expect(lead().querySelector(".q-mark__ring")).toHaveAccessibleName("Ready");
+    await waitFor(() => expect(lead().querySelector(".state-dot.is-team")).toBeNull());
+    expect(lead().querySelector(".state-dot")).toHaveAccessibleName("Ready");
   });
 });
 
 describe("phone", () => {
   test("picks Show muted in the filter sheet and opens a tree on the Working page", async () => {
-    const { user } = await openApp("#/", { width: 390, height: 844 });
-    await user.click(screen.getAllByRole("button", { name: "Overview" })[0]);
+    const { user } = await openApp("#/p/dashboard/overview", { width: 390, height: 844 });
+    await doAction(user, "Overview");
     await user.click(await waitFor(() => dash().getByRole("button", { name: "Filter" })));
     const sheet = () => within(screen.getByRole("dialog", { name: "Filter" }));
     await user.click(await waitFor(() => sheet().getByRole("radio", { name: "Show muted" })));

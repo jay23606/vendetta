@@ -98,11 +98,7 @@ test("files tasks under projects and opens a project's tasks", async () => {
 
 test("opens tasks from the toolbar", async () => {
   const { user } = await openApp("#/", { prefs: { tasksCalendar: "true" } });
-  await user.click(screen.getAllByRole("button", { name: "More" })[0]);
-  await screen.findAllByRole("menuitem");
-  expect(screen.queryByRole("menuitem", { name: "Tasks" })).toBeNull();
-  await user.keyboard("{Escape}");
-  await user.click(screen.getByRole("button", { name: "Tasks" }));
+  await user.click(within(screen.getByRole("navigation", { name: "Screens" })).getByRole("button", { name: /^Tasks/ }));
   await waitFor(() => expect(location.hash).toMatch(/#\/tasks$/));
   await waitFor(() => expect($(".tasks")).not.toBeNull());
 });

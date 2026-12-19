@@ -86,36 +86,36 @@
   --q-ease: ease-out;
   /* Quiet surfaces and ink, dark measured from Linear's inbox. Screens adopt them as they are restyled. */
   --q-paper: #171719;
-  --q-paper-2: #242426;
-  --q-paper-3: #363638;
-  --q-ink: #eeeeef;
-  --q-ink-2: #a4a4a6;
-  --q-muted: #848486;
-  --q-faint: #666668;
-  --q-rule: #262628;
-  --q-rule-2: #3a3a3c;
+  --q-paper-2: #1e1e20;
+  --q-paper-3: #2a2a2d;
+  --q-ink: #d9d9dc;
+  --q-ink-2: #a3a3a7;
+  --q-muted: #76767a;
+  --q-faint: #58585c;
+  --q-rule: transparent;
+  --q-rule-2: #2a2a2d;
 
   /* Night: neutral carbon. */
   --color-paper: oklch(16.5% 0.004 264);
   --color-paper-2: oklch(19.5% 0.005 264);
   --color-paper-3: oklch(24% 0.006 264);
-  --color-ink: oklch(95% 0.003 264);
-  --color-ink-2: oklch(84% 0.005 264);
-  --color-muted: oklch(68% 0.008 264);
-  --color-rule: oklch(26.5% 0.006 264);
-  --color-rule-2: oklch(35% 0.008 264);
+  --color-ink: oklch(88% 0.003 264);
+  --color-ink-2: oklch(71% 0.005 264);
+  --color-muted: oklch(58% 0.008 264);
+  --color-rule: transparent;
+  --color-rule-2: oklch(25% 0.006 264);
 
   --color-accent: var(--color-ink);
   --color-accent-ink: var(--color-paper);
   --color-focus: var(--color-ink);
 
   /* What the terminal chooser's status icons mean, in the same colors. */
-  --tone-live: oklch(78% 0.17 150);
-  --tone-ready: oklch(76% 0.11 245);
-  --tone-ask: oklch(84% 0.15 88);
-  --tone-alarm: oklch(70% 0.19 25);
+  --tone-live: #6fae86;
+  --tone-ready: #86a6c6;
+  --tone-ask: #c4ab6a;
+  --tone-alarm: #c58676;
   /* At its usage limit: orange, apart from the question's yellow and the alarm's red. */
-  --tone-limit: oklch(76% 0.14 58);
+  --tone-limit: oklch(74% 0.09 58);
   /* Thinking, apart from what the agent says: the board's violet, project colour 8 (COLOR-DECISIONS.md 5c). */
   --tone-think: #c05ae2;
   --tone-quiet: var(--color-muted);
@@ -172,16 +172,16 @@
   --color-paper: oklch(99% 0.001 264);
   --color-paper-2: oklch(97% 0.002 264);
   --color-paper-3: oklch(93.5% 0.003 264);
-  --color-ink: oklch(20% 0.006 264);
-  --color-ink-2: oklch(35% 0.008 264);
-  --color-muted: oklch(49% 0.01 264);
-  --color-rule: oklch(91% 0.003 264);
-  --color-rule-2: oklch(82% 0.005 264);
-  --tone-live: oklch(50% 0.15 150);
-  --tone-ready: oklch(50% 0.13 250);
-  --tone-ask: oklch(55% 0.13 75);
-  --tone-alarm: oklch(52% 0.2 27);
-  --tone-limit: oklch(58% 0.15 52);
+  --color-ink: oklch(26% 0.005 264);
+  --color-ink-2: oklch(42% 0.006 264);
+  --color-muted: oklch(62% 0.008 264);
+  --color-rule: transparent;
+  --color-rule-2: oklch(93% 0.003 264);
+  --tone-live: #5a9271;
+  --tone-ready: #6286ab;
+  --tone-ask: #a8904c;
+  --tone-alarm: #ad6b5b;
+  --tone-limit: oklch(58% 0.1 52);
   --tone-think: #8e25b1;
   --color-scrim: oklch(25% 0.006 264 / 0.32);
   --color-code: oklch(97% 0.002 264);
@@ -195,14 +195,14 @@
   --owner-edge-l: 85%;
   --owner-c: 0.14;
   --q-paper: #fbfbfc;
-  --q-paper-2: #f0f0f2;
-  --q-paper-3: #e2e2e5;
-  --q-ink: #151619;
-  --q-ink-2: #4a4c51;
-  --q-muted: #6e7076;
-  --q-faint: #8e9096;
-  --q-rule: #e4e4e7;
-  --q-rule-2: #c8c9cc;
+  --q-paper-2: #f6f6f7;
+  --q-paper-3: #ececee;
+  --q-ink: #2a2a2d;
+  --q-ink-2: #55555a;
+  --q-muted: #86868b;
+  --q-faint: #b0b0b4;
+  --q-rule: transparent;
+  --q-rule-2: #ececee;
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-mode]) {
@@ -210,16 +210,16 @@
     --color-paper: oklch(99% 0.001 264);
     --color-paper-2: oklch(97% 0.002 264);
     --color-paper-3: oklch(93.5% 0.003 264);
-    --color-ink: oklch(20% 0.006 264);
-    --color-ink-2: oklch(35% 0.008 264);
-    --color-muted: oklch(49% 0.01 264);
-    --color-rule: oklch(91% 0.003 264);
-    --color-rule-2: oklch(82% 0.005 264);
-    --tone-live: oklch(50% 0.15 150);
-    --tone-ready: oklch(50% 0.13 250);
-    --tone-ask: oklch(55% 0.13 75);
-    --tone-alarm: oklch(52% 0.2 27);
-    --tone-limit: oklch(58% 0.15 52);
+    --color-ink: oklch(26% 0.005 264);
+    --color-ink-2: oklch(42% 0.006 264);
+    --color-muted: oklch(62% 0.008 264);
+    --color-rule: transparent;
+    --color-rule-2: oklch(93% 0.003 264);
+    --tone-live: #5a9271;
+    --tone-ready: #6286ab;
+    --tone-ask: #a8904c;
+    --tone-alarm: #ad6b5b;
+    --tone-limit: oklch(58% 0.1 52);
     --tone-think: #8e25b1;
     --color-scrim: oklch(25% 0.006 264 / 0.32);
     --color-code: oklch(97% 0.002 264);
@@ -233,13 +233,13 @@
     --owner-edge-l: 85%;
     --owner-c: 0.14;
     --q-paper: #fbfbfc;
-    --q-paper-2: #f0f0f2;
-    --q-paper-3: #e2e2e5;
-    --q-ink: #151619;
-    --q-ink-2: #4a4c51;
-    --q-muted: #6e7076;
-    --q-faint: #8e9096;
-    --q-rule: #e4e4e7;
-    --q-rule-2: #c8c9cc;
+    --q-paper-2: #f6f6f7;
+    --q-paper-3: #ececee;
+    --q-ink: #2a2a2d;
+    --q-ink-2: #55555a;
+    --q-muted: #86868b;
+    --q-faint: #b0b0b4;
+    --q-rule: transparent;
+    --q-rule-2: #ececee;
   }
 }

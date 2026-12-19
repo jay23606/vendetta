@@ -106,8 +106,6 @@ public struct QuestionThread: Equatable, Sendable, Identifiable {
     public let note: String?
     /// The answer's receipt right after the menus, shown in their place.
     public var receipt: Message?
-    /// The answer as one line (`question::receipt`), when the thread has its receipt.
-    public var receiptLine: Receipt?
 
     /// Each question as last shown, in order, the owner's typed replies to
     /// each, and what each asked as one line, as the kit chose them
@@ -116,6 +114,8 @@ public struct QuestionThread: Equatable, Sendable, Identifiable {
     public let questions: [WireQuestion]
     public let answers: [[Message]]
     public let titles: [String]
+    /// The answer as one line, "You answered Q · A", as the kit words it.
+    public var receiptLine: Receipt?
 
     /// `asked`: each question's menu, by its place in `menus`, and the IDs of its replies among `replies`.
     public init(

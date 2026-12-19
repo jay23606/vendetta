@@ -633,8 +633,17 @@ export function latest(state: ChatState, topic?: string): Message | undefined {
 
 /** What a chat's row says under its title while its agent is in `agent`, from its newest message; none while it holds none. */
 export function rowPreview(state: ChatState, topic: string | undefined, agent: AgentState): string | undefined {
-  return engines.get(state)?.rowPreview(topic, agent);
+  // Once per state and chat: every row asks on each change of the store, and the state rarely changes.
+  let known = previews.get(state);
+  if (!known) previews.set(state, (known = new Map()));
+  const key = `${topic ?? ""}\u0000${agent}`;
+  if (known.has(key)) return known.get(key);
+  const line = engines.get(state)?.rowPreview(topic, agent) ?? undefined;
+  known.set(key, line);
+  return line;
 }
+
+const previews = new WeakMap<ChatState, Map<string, string | undefined>>();
 
 /** A message sent while a chat's agent works, as the card above the composer shows it (`queued::Card`). */
 export interface QueuedCard {

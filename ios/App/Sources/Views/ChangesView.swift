@@ -1,0 +1,513 @@
+import SwiftUI
+import VendettaKit
+
+// A chat's Changes screen: the diff plugin's pages for the chat's change, read
+// one hunk at a time. The source switch picks the page (uncommitted work or the
+// branch against its base); a long press on a line starts a comment; the
+// comments of the page in view go to the agent as one message.
+
+/// Where a chat's changes are read from.
+enum ChangesSource: String, CaseIterable, Identifiable {
+    case turn, uncommitted, branch
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .turn: "This turn"
+        case .uncommitted: "Uncommitted"
+        case .branch: "Branch"
+        }
+    }
+}
+
+struct ChangesScreen: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let topic: String
+    @State private var source = ChangesSource.branch
+    /// The change's pages by source, once its first page is read.
+    @State private var pages: [ChangesSource: String] = [:]
+    @State private var title = ""
+    @State private var problem: String?
+    @State private var resolving = true
+    /// The change's pages kept open, so every one's comments can go in one message.
+    @State private var held: [String] = []
+    /// The chat's changes when it has several, to pick from before one opens.
+    @State private var choices: [ChangeChoice] = []
+    @State private var chosen = false
+    /// The change being opened from the list, cancelled by Back and by leaving.
+    @State private var opening: Task<Void, Never>?
+
+    private static let plugin = "diff"
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                if choices.count > 1, !chosen {
+                    ChangeChoices(choices: choices) { choice in
+                        chosen = true
+                        opening = Task { await open(choice.page) }
+                    }
+                } else if let page = pages[source] ?? pages[.branch] {
+                    if pages.count > 1 {
+                        // Plain text: the one shown is in ink, the others faint.
+                        HStack(spacing: 20) {
+                            ForEach(ChangesSource.allCases.filter { pages[$0] != nil }) { choice in
+                                Button { source = choice } label: {
+                                    Text(choice.label)
+                                        .font(.subheadline.weight(source == choice ? .semibold : .regular))
+                                        .foregroundStyle(source == choice ? Quiet.ink : Quiet.faint)
+                                        .frame(minHeight: 36)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(source == choice ? .isSelected : [])
+                                .accessibilityIdentifier("changes-source-\(choice.rawValue)")
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, Quiet.Metrics.gutter)
+                        .accessibilityIdentifier("changes-source")
+                    }
+                    ChangesPager(topic: topic, pageID: page, change: Array(pages.values), dismiss: { dismiss() })
+                        .id(page)
+                } else if let problem {
+                    ContentUnavailableView("No Changes", systemImage: "plusminus", description: Text(problem))
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .background { Quiet.paper.ignoresSafeArea() }
+            .navigationTitle("Changes")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { back() } label: { Image(systemName: "chevron.left") }
+                        .accessibilityLabel("Back")
+                        .accessibilityIdentifier("changes-back")
+                }
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 0) {
+                        Text("Changes").font(.headline)
+                        if !title.isEmpty {
+                            Text(title).font(.caption).foregroundStyle(Quiet.muted).lineLimit(1)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .task { await resolve() }
+        .onDisappear {
+            opening?.cancel()
+            opening = nil
+            for page in held { model.closeUiPage(Self.plugin, page) }
+            held = []
+        }
+    }
+
+    /// The chat's change: its first page from the plugin's chat menu action, then the change's own
+    /// page and the one view of it that holds uncommitted work.
+    private func resolve() async {
+        defer {
+            // Left while it worked: nothing stays open.
+            if Task.isCancelled {
+                for page in held { model.closeUiPage(Self.plugin, page) }
+                held = []
+            }
+        }
+        guard let item = model.uiSlot("chat_menu").first(where: { $0.plugin == Self.plugin }) else {
+            problem = "The diff plugin is not running."
+            return
+        }
+        let outcome = await model.uiCall(Self.plugin, node: item.name, context: ["topic": .string(topic)])
+        guard case .done(let reply) = outcome, case .page(let list)? = UiOn(reply["on"]) else {
+            problem = "This chat has no changes to show."
+            return
+        }
+        let first = await read(list)
+        model.closeUiPage(Self.plugin, list)
+        guard let first, !Self.changes(in: first).isEmpty else {
+            problem = "This chat has no changes to show."
+            return
+        }
+        let found = Self.changes(in: first)
+        // One change opens at once; several are listed first.
+        if found.count == 1 {
+            chosen = true
+            await open(found[0].page)
+        } else {
+            choices = found
+        }
+    }
+
+    /// Back from a change to the list of changes, else out of the screen.
+    private func back() {
+        if choices.count > 1, chosen {
+            opening?.cancel()
+            opening = nil
+            for page in held { model.closeUiPage(Self.plugin, page) }
+            held = []
+            pages = [:]
+            title = ""
+            source = .branch
+            problem = nil
+            chosen = false
+        } else {
+            dismiss()
+        }
+    }
+
+    /// A change's own page, shown as soon as it is read, and the views of it that hold uncommitted
+    /// work and this turn, read beside each other and added as they arrive.
+    private func open(_ change: String) async {
+        guard let page = await read(change) else {
+            if !Task.isCancelled { problem = "This change could not be read." }
+            return
+        }
+        if Task.isCancelled {
+            model.closeUiPage(Self.plugin, change)
+            return
+        }
+        held.append(change)
+        title = page.title
+        pages[.branch] = change
+        func view(_ prefix: String) -> String? {
+            page.nodes.values.lazy
+                .flatMap { ($0["options"].array ?? []).compactMap { $0["on"]["page"].string } }
+                .first { $0.hasPrefix(prefix) }
+        }
+        let others: [(ChangesSource, String)] = [(.uncommitted, view("work-")), (.turn, view("turn-"))].compactMap { source, id in
+            id.map { (source, $0) }
+        }
+        await withTaskGroup(of: (ChangesSource, String, Bool).self) { group in
+            for (source, id) in others {
+                group.addTask { (source, id, await self.read(id) != nil) }
+            }
+            for await (source, id, loaded) in group where loaded {
+                if Task.isCancelled {
+                    model.closeUiPage(Self.plugin, id)
+                } else {
+                    held.append(id)
+                    pages[source] = id
+                }
+            }
+        }
+    }
+
+    /// A page's first reading, waiting while the plugin builds it; the page stays open for the screen.
+    private func read(_ id: String) async -> UiPage? {
+        model.openUiPage(Self.plugin, id)
+        let key = AppModel.uiKey(Self.plugin, id)
+        for _ in 0..<80 {
+            if let data = model.uiPages[key]?.data { return data }
+            if model.uiPages[key]?.status == .gone { return nil }
+            do { try await Task.sleep(nanoseconds: 100_000_000) } catch { break }
+        }
+        model.closeUiPage(Self.plugin, id)
+        return nil
+    }
+
+    /// The changes a list page holds, in order: each row that opens a change page, with its title and +/−.
+    private static func changes(in page: UiPage) -> [ChangeChoice] {
+        var seen: Set<String> = []
+        var found: [ChangeChoice] = []
+        func walk(_ key: String) {
+            guard seen.insert(key).inserted, let node = page.nodes[key] else { return }
+            if let target = node["on"]["page"].string, target.hasPrefix("change-"), !found.contains(where: { $0.page == target }) {
+                let stat = (node["spans"].array ?? []).first { $0["mono"].bool == true }?["text"].string
+                found.append(ChangeChoice(page: target, title: node["title"].string ?? target, stat: stat))
+            }
+            for child in page.keys(node) { walk(child) }
+        }
+        walk(page.root)
+        return found
+    }
+}
+
+/// One change of a chat, as the list before it opens shows it.
+private struct ChangeChoice: Identifiable, Equatable {
+    var page: String
+    var title: String
+    /// Its lines added and removed, as the plugin words them: `+34 −12`.
+    var stat: String?
+    var id: String { page }
+}
+
+/// The chat's changes, one row each, as web's panel lists them: a tap opens the change.
+private struct ChangeChoices: View {
+    let choices: [ChangeChoice]
+    let pick: (ChangeChoice) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(choices) { choice in
+                    Button { pick(choice) } label: {
+                        HStack(spacing: 8) {
+                            Text(choice.title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if let stat = choice.stat {
+                                Text(stat).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).fixedSize()
+                            }
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Quiet.faint)
+                        }
+                        .padding(.horizontal, Quiet.Metrics.gutter).padding(.vertical, 14)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("change-choice")
+                }
+            }
+        }
+        .accessibilityIdentifier("change-choices")
+    }
+}
+
+/// One page of a change as a pager: a hunk at a time, the files beneath it.
+private struct ChangesPager: View {
+    @Environment(AppModel.self) private var model
+    let topic: String
+    let pageID: String
+    /// Every page of the change: their comments go together.
+    var change: [String]
+    var dismiss: () -> Void
+    @State private var doc: DiffDocument?
+    @State private var at = 0
+
+    private static let plugin = "diff"
+
+    private var held: UiPage? { model.uiPages[AppModel.uiKey(Self.plugin, pageID)]?.data }
+
+    var body: some View {
+        Group {
+            if let doc {
+                content(doc)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .onAppear {
+            model.openUiPage(Self.plugin, pageID)
+            model.loadPageMarks(Self.plugin, pageID)
+        }
+        .onChange(of: held?.rev, initial: true) { _, _ in
+            guard let held else { return }
+            guard let doc else {
+                doc = DiffDocument(plugin: Self.plugin, pageID: pageID, page: held)
+                return
+            }
+            doc.page = held
+            for key in doc.loads.keys where !doc.waiting(key) { doc.loads[key] = nil }
+            doc.dropGone(model: model)
+        }
+        .onDisappear { model.closeUiPage(Self.plugin, pageID) }
+    }
+
+    /// A step of the pager: a hunk, or a file whose hunks have not come.
+    private struct Step: Hashable {
+        var file: String
+        var hunk: String?
+    }
+
+    private func steps(_ doc: DiffDocument) -> [Step] {
+        files(doc).flatMap { file -> [Step] in
+            let hunks = doc.hunks(of: file)
+            return hunks.isEmpty ? [Step(file: file, hunk: nil)] : hunks.map { Step(file: file, hunk: $0) }
+        }
+    }
+
+    private func files(_ doc: DiffDocument) -> [String] {
+        var out: [String] = []
+        var seen: Set<String> = []
+        func walk(_ key: String) {
+            guard seen.insert(key).inserted else { return }
+            let node = doc.node(key)
+            if node["kind"] == "diff_file" {
+                out.append(key)
+            } else {
+                for child in doc.page.keys(node) { walk(child) }
+            }
+        }
+        walk(doc.page.root)
+        return out
+    }
+
+    private func content(_ doc: DiffDocument) -> some View {
+        let all = steps(doc)
+        let files = files(doc)
+        let step = all.indices.contains(at) ? all[at] : all.first
+        let number = step.flatMap { all.firstIndex(of: $0) } ?? 0
+        let drafts = model.markCount(Self.plugin, pages: change)
+        return VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    summary(doc, files: files)
+                    if let step {
+                        hunk(doc, step)
+                            .simultaneousGesture(
+                                DragGesture(minimumDistance: 30).onEnded { drag in
+                                    guard abs(drag.translation.width) > abs(drag.translation.height) * 1.5 else { return }
+                                    move(drag.translation.width < 0 ? 1 : -1, count: all.count)
+                                })
+                    } else {
+                        Text("Nothing changed here yet.").font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.muted)
+                            .frame(maxWidth: .infinity).padding(.top, 40)
+                    }
+                    ForEach(files, id: \.self) { file in
+                        fileRow(doc, file, current: step?.file == file) {
+                            at = all.firstIndex { $0.file == file } ?? 0
+                        }
+                    }
+                }
+                .padding(.horizontal, Quiet.Metrics.gutter)
+                .padding(.bottom, 16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            // The note box, above the keyboard once it shows.
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                guard doc.editing != nil else { return }
+                withAnimation(.snappy) { proxy.scrollTo(UiDocumentView.noteBox, anchor: .center) }
+            }
+            }
+            bar(doc, number: number, count: all.count, drafts: drafts)
+        }
+    }
+
+    private func move(_ by: Int, count: Int) {
+        guard count > 0 else { return }
+        Haptics.select()
+        withAnimation(.quietMotion) { at = min(count - 1, max(0, at + by)) }
+    }
+
+    private func summary(_ doc: DiffDocument, files: [String]) -> some View {
+        var add = 0
+        var del = 0
+        for file in files {
+            add += doc.node(file)["add"].int ?? 0
+            del += doc.node(file)["del"].int ?? 0
+        }
+        return HStack(spacing: 6) {
+            Text("\(files.count) file\(files.count == 1 ? "" : "s")").foregroundStyle(Quiet.ink2)
+            Text("·").foregroundStyle(Quiet.faint)
+            Text("+\(add)").foregroundStyle(Quiet.live)
+            Text("−\(del)").foregroundStyle(Quiet.alarm)
+        }
+        .font(Quiet.Fonts.time)
+        .padding(.top, 4)
+        .accessibilityIdentifier("changes-summary")
+    }
+
+    @ViewBuilder
+    private func hunk(_ doc: DiffDocument, _ step: Step) -> some View {
+        let file = doc.node(step.file)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(file["path"].string ?? "").font(Quiet.Fonts.time).foregroundStyle(Quiet.ink)
+                    .lineLimit(1).truncationMode(.head)
+                Spacer(minLength: 8)
+                Text("+\(file["add"].int ?? 0)").foregroundStyle(Quiet.live)
+                Text("−\(file["del"].int ?? 0)").foregroundStyle(Quiet.alarm)
+            }
+            .font(Quiet.Fonts.time)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            if let key = step.hunk {
+                if let header = doc.node(key)["header"].string, !header.isEmpty {
+                    Text(header).font(.system(.caption, design: .monospaced)).foregroundStyle(Quiet.muted).lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 4)
+                }
+                ForEach(doc.lines(key).indices, id: \.self) { index in
+                    UnifiedLine(doc: doc, hunk: key, index: index, marks: true)
+                        .contentShape(Rectangle())
+                        .onLongPressGesture(minimumDuration: 0.35) {
+                            guard let line = doc.lines(key)[safe: index], line.label != nil else { return }
+                            doc.pick(key, line.index, model: model)
+                        }
+                }
+            } else if doc.waiting(step.file) {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Loading the diff…").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                }
+                .padding(12)
+                .onAppear { doc.load(step.file, model: model) }
+            } else {
+                Text(file["status"] == "binary" ? "Binary file: no lines to show." : "No lines to show here.")
+                    .font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint).padding(12)
+            }
+        }
+        .background(Quiet.paper2.opacity(0.5), in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius))
+        .accessibilityIdentifier("changes-hunk")
+    }
+
+    private func fileRow(_ doc: DiffDocument, _ file: String, current: Bool, open: @escaping () -> Void) -> some View {
+        let node = doc.node(file)
+        return Button {
+            Haptics.select()
+            open()
+        } label: {
+            HStack(spacing: 8) {
+                Text(node["path"].string ?? "").font(Quiet.Fonts.time)
+                    .foregroundStyle(current ? Quiet.ink : Quiet.ink2).lineLimit(1).truncationMode(.head)
+                Spacer(minLength: 8)
+                Text("+\(node["add"].int ?? 0)").foregroundStyle(Quiet.live)
+                Text("−\(node["del"].int ?? 0)").foregroundStyle(Quiet.alarm)
+            }
+            .font(Quiet.Fonts.time)
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func bar(_ doc: DiffDocument, number: Int, count: Int, drafts: Int) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                stepper("chevron.left", label: "Previous hunk", enabled: number > 0) { move(-1, count: count) }
+                Text(count == 0 ? "No hunks" : "Hunk \(number + 1) of \(count)")
+                    .font(Quiet.Fonts.time).foregroundStyle(Quiet.ink2)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("changes-position")
+                stepper("chevron.right", label: "Next hunk", enabled: number < count - 1) { move(1, count: count) }
+                if drafts > 0 {
+                    let ready = doc.problem(change.flatMap { model.pageMarks(Self.plugin, $0).marks }) == nil
+                    Button {
+                        Haptics.select()
+                        // The screen stays until Vendetta has taken them; a refusal leaves them to send again.
+                        Task { if await model.sendChangeMarks(Self.plugin, pages: change) { dismiss() } }
+                    } label: {
+                        Text("Send \(drafts) comment\(drafts == 1 ? "" : "s")")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(ready ? Quiet.ink : Quiet.muted)
+                            .fixedSize()
+                            .padding(.horizontal, 12).frame(minHeight: 44)
+                            .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!ready)
+                    .accessibilityIdentifier("changes-send")
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 6)
+        }
+        .background(Quiet.paper)
+    }
+
+    private func stepper(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(enabled ? Quiet.ink : Quiet.faint)
+                .frame(width: 44, height: 44)
+                .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}

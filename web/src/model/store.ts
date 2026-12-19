@@ -422,6 +422,8 @@ export class AppStore {
   keyboard?: "switcher" | "cheatSheet";
   /** What the switcher opens with, once: the text typed in the chat list's search box. */
   switcherQuery = "";
+  /** An action the palette opens already asking, by its key: the Mark all as read key. */
+  paletteArmed: string | undefined;
   /** Settings is recording a shortcut: no shortcut runs meanwhile. */
   recordingShortcut = false;
   /** The inspector's view beside a chat, kept across chats and reloads. */
@@ -2003,6 +2005,31 @@ export class AppStore {
 
   setRecordingShortcut(on: boolean) {
     this.recordingShortcut = on;
+    this.changed();
+  }
+
+  /** The pins dialog is open: from the palette, as from the chat list's menu once. */
+  pinsOpen = false;
+  editPins(open: boolean) {
+    this.pinsOpen = open;
+    this.changed();
+  }
+
+  /** How this device groups the chat list: by what needs the owner, or by project. */
+  listBy: "state" | "project" = readLocal<string>("listBy", "state") === "project" ? "project" : "state";
+  setListBy(value: "state" | "project") {
+    if (this.listBy === value) return;
+    this.listBy = value;
+    writeLocal("listBy", value);
+    this.changed();
+  }
+
+  /** Whether the Tasks screen shows its calendar instead of its list, remembered. */
+  tasksCalendar = readLocal<boolean>("tasksCalendar", false);
+  setTasksCalendar(value: boolean) {
+    if (this.tasksCalendar === value) return;
+    this.tasksCalendar = value;
+    writeLocal("tasksCalendar", value);
     this.changed();
   }
 

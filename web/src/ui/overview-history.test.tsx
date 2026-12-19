@@ -4,7 +4,7 @@
 // for now:
 // e2e/overview-history.spec.ts.
 import { expect, test } from "vitest";
-import { agentsSent, all, mock, openApp, row, screen, waitFor, within } from "../test/app";
+import { agentsSent, all, mock, openApp, row, screen, waitFor, within, doAction } from "../test/app";
 
 const overviewEl = () => screen.getByRole("main", { name: "Overview" });
 const overview = () => within(overviewEl());
@@ -18,11 +18,11 @@ const historyRow = (text: string) => {
 };
 const toast = () => document.querySelector(".toast");
 type User = Awaited<ReturnType<typeof openApp>>["user"];
-const showHistory = (user: User) => user.click(screen.getByRole("radio", { name: "History" }));
-const showChats = (user: User) => user.click(screen.getByRole("radio", { name: "Chats" }));
+const showHistory = (user: User) => doAction(user, "History");
+const showChats = (user: User) => user.click(screen.getByRole("button", { name: "Chats" }));
 
 test("shows the overview at home and opens what it lists", async () => {
-  const { user } = await openApp();
+  const { user } = await openApp("#/p/dashboard/overview");
   await waitFor(() => expect(verdict()?.textContent).toMatch(/^2 agents need you/));
   const needs = () => within(overview().getByRole("region", { name: "Needs you" }));
   await waitFor(() => expect(needs().getByRole("group", { name: "Release notes" })).toBeInTheDocument());
@@ -38,14 +38,14 @@ test("shows the overview at home and opens what it lists", async () => {
   expect(within(overview().getByRole("region", { name: "Ended today" })).getByRole("group", { name: "Personal coach" })).toBeInTheDocument();
   await user.click(needs().getByRole("group", { name: "Fix the HUD resize" }).querySelector<HTMLElement>(".dash-card__title")!);
   await waitFor(() => expect(location.hash).toMatch(/#\/topic\/t2$/));
-  await user.click(screen.getAllByRole("button", { name: "Overview" })[0]);
+  await doAction(user, "Overview");
   await waitFor(() => expect(verdict()?.textContent).toMatch(/^2 agents need you/));
   await user.click(await waitFor(() => within(overview().getByRole("list", { name: "Notices" })).getByText(/Research Tesla news\./)));
   await waitFor(() => expect(location.hash).toMatch(/#\/schedule\/tesla-news$/));
 });
 
 test("acts on an agent from its card's menu as from its chat row", async () => {
-  const { user } = await openApp();
+  const { user } = await openApp("#/p/dashboard/overview");
   // A right click offers the card's items, its chat row's menu, then its project's.
   await user.pointer({ keys: "[MouseRight]", target: await waitFor(() => overview().getByRole("group", { name: "Web client parity" })) });
   await waitFor(() => {
@@ -64,8 +64,8 @@ test("acts on an agent from its card's menu as from its chat row", async () => {
 });
 
 test("opens the overview on a phone, where home is the chat list", async () => {
-  const { user } = await openApp("#/", { width: 390, height: 844 });
-  await user.click(screen.getAllByRole("button", { name: "Overview" })[0]);
+  const { user } = await openApp("#/p/dashboard/overview", { width: 390, height: 844 });
+  await doAction(user, "Overview");
   await waitFor(() => expect(location.hash).toMatch(/#\/p\/dashboard\/overview$/));
   await waitFor(() => expect(overview().getByRole("tablist", { name: "Lanes" })).toBeInTheDocument());
   await waitFor(() => expect(within(overview().getByRole("tabpanel", { name: "Needs you" })).getByRole("group", { name: "Release notes" })).toBeInTheDocument());
@@ -74,9 +74,9 @@ test("opens the overview on a phone, where home is the chat list", async () => {
 });
 
 test("shows an agent still starting with a loader in its row, chat, history, and its overview card", async () => {
-  const { user } = await openApp();
+  const { user } = await openApp("#/p/dashboard/overview");
   const starting = await waitFor(() => row("Resumed audit"));
-  await waitFor(() => expect(starting.querySelector(".q-mark__ring.is-starting")).not.toBeNull());
+  await waitFor(() => expect(starting.querySelector(".row__glyph .state-dot.is-starting")).not.toBeNull());
   // Resumed audit is muted: reveal muted cards on the Overview first.
   await user.click(await waitFor(() => within(overview().getByRole("radiogroup", { name: "Hide muted or Show muted" })).getByRole("radio", { name: "Show muted" })));
   await waitFor(() => expect(overview().getByRole("group", { name: "Resumed audit" }).querySelector(".dash-card__head .state-dot.is-starting")).not.toBeNull());
@@ -96,7 +96,7 @@ test("shows an agent still starting with a loader in its row, chat, history, and
 
 test("shows loaders, never empty states, until history, the overview, schedules, and tasks arrive", async () => {
   // The chat list reads history at once for its exited counts: it is still loading when the tab opens.
-  let { user } = await openApp("#/", { delays: { ui_open: 1500, "agents.history": 4000 } });
+  let { user } = await openApp("#/p/dashboard/overview", { delays: { ui_open: 1500, "agents.history": 4000 } });
   await waitFor(() => expect(overview().getByRole("status", { name: "Reading the overview" })).toBeInTheDocument());
   await waitFor(() => expect(verdict()?.textContent).toMatch(/^2 agents need you/));
   expect(overview().queryByRole("status", { name: "Reading the overview" })).toBeNull();
@@ -122,7 +122,7 @@ test("shows loaders, never empty states, until history, the overview, schedules,
 });
 
 test("shows a resumed conversation starting in history and its chat before Vendetta answers", async () => {
-  const { user } = await openApp("#/", { delays: { "agents.resume": 1500 } });
+  const { user } = await openApp("#/p/dashboard/overview", { delays: { "agents.resume": 1500 } });
   await mock("/exit?topic=t5");
   // Exited and read, it stays in the one list with the live agents.
   await user.pointer({ keys: "[MouseRight]", target: await waitFor(() => row("Product photos")) });
@@ -137,14 +137,14 @@ test("shows a resumed conversation starting in history and its chat before Vende
   expect(history("Product photos")?.querySelector(".row__bottom .state-dot.is-starting")).not.toBeNull();
   await showChats(user);
   // Its dot says it is starting.
-  await waitFor(() => expect(row("Product photos").querySelector(".q-mark__ring.is-starting")).not.toBeNull());
+  await waitFor(() => expect(row("Product photos").querySelector(".row__glyph .state-dot.is-starting")).not.toBeNull());
   await waitFor(() => expect(toast()).toHaveTextContent("Resuming Product photos"));
   // The agent comes up in the same chat.
-  await waitFor(() => expect(row("Product photos").querySelector(".q-mark__ring.is-starting")).toBeNull(), { timeout: 10_000 });
+  await waitFor(() => expect(row("Product photos").querySelector(".row__glyph .state-dot.is-starting")).toBeNull(), { timeout: 10_000 });
 });
 
 test("shows a conversation resumed from the overview as starting until it runs", async () => {
-  const { user } = await openApp("#/", { delays: { "agents.resume": 1500 } });
+  const { user } = await openApp("#/p/dashboard/overview", { delays: { "agents.resume": 1500 } });
   const ended = () => within(overview().getByRole("region", { name: "Ended today" }));
   const coach = () => ended().getByRole("group", { name: "Personal coach" });
   await user.click(await waitFor(() => within(coach()).getByRole("button", { name: "Actions for Personal coach" })));
@@ -165,7 +165,7 @@ test("shows a conversation resumed from the overview as starting until it runs",
 });
 
 test("moves a conversation to the top of History with a fresh age when its turn ends", async () => {
-  const { user } = await openApp();
+  const { user } = await openApp("#/p/dashboard/overview");
   await showHistory(user);
   const live = () => all(".row--history:not(.is-exited)");
   const pantry = () => live().find((el) => el.querySelector(".row__title")?.textContent === "Pantry sync");
@@ -181,7 +181,7 @@ test("moves a conversation to the top of History with a fresh age when its turn 
 });
 
 test("reads a conversation as exited again when resuming it fails", async () => {
-  const { user } = await openApp("#/", { delays: { "agents.resume": 1500 } });
+  const { user } = await openApp("#/p/dashboard/overview", { delays: { "agents.resume": 1500 } });
   await mock(`/fail?request=agents.resume&message=${encodeURIComponent("The project session is gone")}`);
   await showHistory(user);
   const coach = () => historyRow("Personal coach");
@@ -195,7 +195,7 @@ test("reads a conversation as exited again when resuming it fails", async () => 
 
 test("keeps an exited conversation when its deletion is cancelled or refused", async () => {
   const deletes = agentsSent("delete");
-  const { user } = await openApp();
+  const { user } = await openApp("#/p/dashboard/overview");
   await showHistory(user);
   const entry = () => historyRow("Old pricing experiment");
   await waitFor(() => expect(entry()).toBeTruthy());

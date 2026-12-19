@@ -54,7 +54,7 @@ test("on a worker's pairing another worker's chat is listed and reads, but takes
   expect(within(row("Product photos")).queryByRole("img", { name: /unreachable/ })).toBeNull();
   // Its menu keeps opening, muting, marking read, and the owner's own Snooze and Settle; nothing that changes it.
   await user.pointer({ keys: "[MouseRight]", target: row("Checkout copy") });
-  const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent?.trim());
+  const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent?.trim().replace(/\+$/, ""));
   expect(items.filter((label) => !["Open Chat", "Open in new window", "Mute", "Unmute", "Mark as Read", "Snooze…", "Settle"].includes(label ?? ""))).toEqual([]);
   expect(items).toContain("Mute");
   await user.keyboard("{Escape}");

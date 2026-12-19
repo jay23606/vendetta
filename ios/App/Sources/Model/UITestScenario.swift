@@ -588,7 +588,8 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         "2026-10-31-training-log": ["sets": [["exercise": "Bench press", "kg": 60, "reps": 8]]]
     ]
     /// Chats whose agent is working on a page's message, shown running.
-    nonisolated(unsafe) static var running: Set<String> = []
+    /// (`MUX_HOLD=t-running` has that chat hold what is sent to it for the turn's end, for isim.)
+    nonisolated(unsafe) static var running: Set<String> = MockSocket.held
     /// Chats whose agent never answers on its own: a test sends its frames.
     nonisolated(unsafe) static var scriptedAgents: Set<String> = []
     /// Each manager's team, by chat, as the worker keeps it: Release lead runs
@@ -1816,7 +1817,8 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
     // MARK: A turn the mock plays, and Send now
 
     /// Chats where a send starts a turn this mock plays: Review the release checklist (Claude).
-    static let turnChats: Set<String> = ["t-checklist"]
+    static let turnChats: Set<String> = Set(["t-checklist"]).union(MockSocket.held)
+    static let held: Set<String> = ProcessInfo.processInfo.environment["MUX_HOLD"].map { [$0] } ?? []
     /// Each chat's turn, counted, so a stopped turn's end does nothing.
     nonisolated(unsafe) static var turnRuns: [String: Int] = [:]
     /// Prompts sent mid-turn, which Claude and omp hold for the turn's end:

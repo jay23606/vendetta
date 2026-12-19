@@ -43,7 +43,7 @@ test.describe("desktop", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
   test("moves a card to its new lane when the agent changes state, animated", async ({ page }) => {
-    await open(page, "#/");
+    await open(page, "#/p/dashboard/overview");
     await expect(lane(page, "Ready").getByRole("group", { name: "Checkout copy" })).toBeVisible();
     const working = Number(await count(page, "Working").textContent());
     await watchGhosts(page);
@@ -64,7 +64,7 @@ test.describe("desktop", () => {
 
   test("sorts by last reply newest first, defaults to Hide muted, manages inline, and opens Projects", async ({ page }) => {
     await fetch(`${MOCK}/reset`);
-    await open(page, "#/");
+    await open(page, "#/p/dashboard/overview");
     const readyTitles = () => lane(page, "Ready").locator(".dash-card__title").allTextContents();
 
     // Hide muted is selected by default; Resumed audit is hidden.
@@ -132,7 +132,7 @@ test.describe("many agents", () => {
 
   test("120 more cards still move smoothly between lanes", async ({ page }) => {
     await fetch(`${MOCK}/reset`);
-    await open(page, "#/");
+    await open(page, "#/p/dashboard/overview");
     await fetch(`${MOCK}/many?n=120`);
     await expect(lane(page, "Working").getByRole("group", { name: "Agent 001" })).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => dash(page).getByRole("group").count()).toBeGreaterThan(120);

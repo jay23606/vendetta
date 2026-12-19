@@ -1,6 +1,6 @@
 // The web client against the mock endpoint: pairing, sending, following a turn, tool calls, drafts, questions, and replies.
 import { expect } from "@playwright/test";
-import { MOCK, online, open, row, inFlight, holdToRecord, sentFrames, test } from "./helpers";
+import { MOCK, online, open, row, inFlight, holdToRecord, sentFrames, test, showHistory } from "./helpers";
 
 test("pairs with a code and shows the chat list", async ({ page }) => {
   await fetch(`${MOCK}/reset`);
@@ -61,9 +61,9 @@ test("orders Master first, then live agents newest first with each team beneath 
   const titles = await page.locator(".sidebar .row__title").allTextContents();
   expect(titles.slice(0, 5)).toEqual(["Master", "Fix the HUD resize", "Resumed audit", "Web client parity", "Release notes"]);
   expect(titles.indexOf("Health check")).toBeGreaterThan(titles.indexOf("Release notes"));
-  // What each waits on is its avatar's state ring.
-  await expect(row(page, "Release notes").locator('.q-mark .q-mark__ring[aria-label="Approval required"]')).toBeVisible();
-  await expect(row(page, "Fix the HUD resize").locator('.q-mark .q-mark__ring[aria-label="Question waiting"]')).toBeVisible();
+  // What each waits on is its state mark.
+  await expect(row(page, "Release notes").locator('.row__glyph .state-dot[aria-label="Approval required"]')).toBeVisible();
+  await expect(row(page, "Fix the HUD resize").locator('.row__glyph .state-dot[aria-label="Question waiting"]')).toBeVisible();
   await expect(row(page, "Checkout copy").locator(".badge")).toHaveText("2");
 });
 
@@ -288,11 +288,11 @@ test("shows tool calls in flight only in the overview card, never above the comp
   await expect(page.locator(".working")).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText(needle);
   // The overview's card shows it as that agent's line, as its chat does, and nowhere else.
-  await page.goto("/#/");
+  await page.goto("/#/p/dashboard/overview");
   const overview = page.getByRole("main", { name: "Overview" });
   await expect(overview.getByRole("group", { name: "Web client parity", exact: true }).locator(".dash-card__line.is-mono")).toContainText(needle);
   await expect(page.locator(".sidebar")).not.toContainText(needle);
-  await page.getByRole("radio", { name: "History" }).click();
+  await showHistory(page);
   await expect(page.locator(".sidebar")).toContainText("Web client parity");
   await expect(page.locator(".sidebar")).not.toContainText(needle);
 });

@@ -22,10 +22,9 @@ struct QuestionCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                StateGlyph(state: .question, size: 9)
                 Text(card.review ? "Review answers" : "Question")
                     .font(Quiet.Fonts.kicker)
-                    .foregroundStyle(Quiet.ask)
+                    .foregroundStyle(Quiet.muted)
                 Spacer()
                 if let step = card.step, let steps = card.steps, steps > 1 {
                     Text("\(step) of \(steps)").font(Quiet.Fonts.time).monospacedDigit().foregroundStyle(Quiet.muted)
@@ -43,7 +42,6 @@ struct QuestionCardView: View {
             }
             VStack(spacing: 0) {
                 ForEach(card.options) { option in
-                    Hairline()
                     let ticked = option.selected != toggled.contains(option.button.data)
                     OptionRow(option: option, selected: ticked, multi: card.multi, busy: !buttons || pending != nil) {
                         if card.multi {
@@ -55,7 +53,6 @@ struct QuestionCardView: View {
                         }
                     }
                 }
-                Hairline()
             }
             ForEach(card.extras, id: \.self) { extra in
                 Text(extra).font(.footnote).foregroundStyle(Quiet.muted)
@@ -68,9 +65,7 @@ struct QuestionCardView: View {
             }
         }
         .padding(14)
-        .overlay(
-            RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous)
-                .strokeBorder(Quiet.rule2, lineWidth: 1))
+        .background(Quiet.paper2.opacity(0.6), in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
         .frame(maxWidth: 420, alignment: .leading)
         .onChange(of: message.text) { _, _ in
             pending = nil
@@ -117,14 +112,20 @@ struct OptionRow: View {
     var body: some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: multi
-                    ? (selected ? "checkmark.square.fill" : "square")
-                    : (selected ? "largecircle.fill.circle" : "circle"))
-                    .font(.body)
-                    .foregroundStyle(selected ? Quiet.ink : Quiet.muted)
+                if multi {
+                    Image(systemName: selected ? "checkmark.square.fill" : "square")
+                        .font(.body)
+                        .foregroundStyle(selected ? Quiet.ink : Quiet.muted)
+                } else {
+                    // Numbered; web answers with the digit keys.
+                    Text("\(option.number)")
+                        .font(Quiet.Fonts.time)
+                        .foregroundStyle(selected ? Quiet.ink : Quiet.muted)
+                        .frame(width: 18, alignment: .trailing)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     AdaptiveStack(spacing: 6) {
-                        Text(option.label).font(.body.weight(.medium)).foregroundStyle(Quiet.ink)
+                        Text(option.label).font(.body).foregroundStyle(Quiet.ink)
                             .multilineTextAlignment(.leading)
                         if option.recommended {
                             Text("Recommended").font(.footnote).foregroundStyle(Quiet.muted).fixedSize()
@@ -171,6 +172,8 @@ struct FlowButtons: View {
                 } label: {
                     Text(button.text)
                         .font(.subheadline.weight(primary ? .semibold : .regular))
+                        .lineLimit(1)
+                        .fixedSize()
                         .frame(minHeight: 32)
                 },
                 primary: primary
@@ -185,7 +188,11 @@ extension FlowButtons {
     /// Submit and Done stay the strong button; the rest are text buttons.
     @ViewBuilder func styled(_ button: some View, primary: Bool) -> some View {
         if primary {
-            button.buttonStyle(.borderedProminent)
+            // A faint fill, one step stronger than the rest: never inverted.
+            button.buttonStyle(.plain)
+                .foregroundStyle(Quiet.ink)
+                .padding(.horizontal, 14)
+                .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
         } else {
             button.buttonStyle(.borderless)
         }
@@ -265,9 +272,8 @@ struct ResolvedQuestionView: View {
                 .transition(.opacity)
             }
         }
-        .overlay(
-            RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous)
-                .strokeBorder(Quiet.rule, lineWidth: 1))
+        .background(
+            RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous).fill(Quiet.paper2.opacity(0.6)))
         .frame(maxWidth: 420, alignment: .leading)
     }
 
@@ -365,20 +371,47 @@ struct AskedQuestion: View {
 struct AnsweredCard: View {
     let answered: WireAnswered
     var thread: QuestionThread? = nil
+    /// The answer as one line, from the message's look when no thread holds it.
+    var receipt: Receipt? = nil
     @State private var open = false
+    /// The receipt's line opened to the card.
+    @State private var expanded = false
     @Environment(\.chatScroll) private var scroll
     /// On the canvas, nothing takes a touch.
     @Environment(\.staticMessages) private var staticMessages
 
     var body: some View {
+        if !expanded, let line = thread?.receiptLine ?? receipt {
+            ReceiptLine(receipt: line) {
+                scroll?.holdPlace()
+                withAnimation(.quietMotion) { expanded = true }
+            }
+        } else {
+            card
+        }
+    }
+
+    @ViewBuilder private var card: some View {
         let items = AnsweredQuestion.list(answered)
         let cancelled = answered.cancelled
         let asked = staticMessages ? [] : thread?.questions ?? []
         VStack(alignment: .leading, spacing: 10) {
-            Label(cancelled ? "Question cancelled" : "Answered", systemImage: cancelled ? "xmark.circle.fill" : "checkmark.circle.fill")
-                .font(Quiet.Fonts.kicker)
-                .foregroundStyle(cancelled ? Quiet.muted : Quiet.ink2)
-                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Label(cancelled ? "Question cancelled" : "Answered", systemImage: cancelled ? "xmark.circle.fill" : "checkmark.circle.fill")
+                    .font(Quiet.Fonts.kicker)
+                    .foregroundStyle(cancelled ? Quiet.muted : Quiet.ink2)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if thread?.receiptLine ?? receipt != nil {
+                    Button("Hide") {
+                        scroll?.holdPlace()
+                        withAnimation(.quietMotion) { expanded = false }
+                    }
+                    .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("answered-hide")
+                }
+            }
             if cancelled {
                 // What it asked, on a line: nothing was answered.
                 Text(items.map { $0.header ?? $0.question }.joined(separator: " · "))
@@ -423,9 +456,7 @@ struct AnsweredCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(
-            RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous)
-                .strokeBorder(Quiet.rule, lineWidth: 1))
+        .background(Quiet.paper2.opacity(0.6), in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
         .frame(maxWidth: 420, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(cancelled ? "question-cancelled" : "answered-card")
@@ -477,5 +508,40 @@ struct AnsweredItem: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.spoken)
+    }
+}
+
+
+/// An answered question as one line: "You answered *Which backend?* · SQLite"; a tap opens the card.
+struct ReceiptLine: View {
+    let receipt: Receipt
+    var open: () -> Void
+
+    private var text: AttributedString {
+        var line = AttributedString(receipt.lead + " ")
+        for (index, item) in receipt.items.enumerated() {
+            if index > 0 { line += AttributedString("; ") }
+            var question = AttributedString(item.question)
+            question.inlinePresentationIntent = .emphasized
+            line += question
+            if let answer = item.answer { line += AttributedString(" · " + answer) }
+        }
+        return line
+    }
+
+    var body: some View {
+        Button {
+            Haptics.select()
+            open()
+        } label: {
+            Text(text).font(.footnote).foregroundStyle(Quiet.muted).lineLimit(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minHeight: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(receipt.text)
+        .accessibilityHint("Shows the answer in full")
+        .accessibilityIdentifier("answer-receipt")
     }
 }

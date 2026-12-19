@@ -70,8 +70,15 @@ test("a running chat's Stop and mic, then Send in the mic's place, are centred",
   expect(await send.boundingBox(), "Send takes the mic's place exactly").toEqual(before);
 });
 
-test("the dock's buttons are centred", async ({ page }) => {
+test("the tab bar's buttons are centred", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await open(page, "#/");
-  const dock = page.locator(".dock");
-  for (const name of ["Chats", "Overview", "Tasks", "Schedules", "Settings", "New agent"]) await expectCentred(dock.getByRole("button", { name, exact: true }), name);
+  const bar = page.locator(".tabbar");
+  // Each button's icon is centred across it; its label sits beneath.
+  for (const name of ["Inbox", "Tasks", "Voice", "More", "New agent"]) {
+    const button = bar.getByRole("button", { name: new RegExp(`^${name}`) });
+    await expect(button, name).toBeVisible();
+    const [outer, icon] = [(await button.boundingBox())!, (await button.locator("svg").first().boundingBox())!];
+    expect(Math.abs(centre(outer).x - centre(icon).x), `${name}: icon across`).toBeLessThanOrEqual(1);
+  }
 });

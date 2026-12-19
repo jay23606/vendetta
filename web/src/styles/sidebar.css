@@ -234,44 +234,17 @@
   gap: var(--space-xs);
 }
 
-/* A project's agents by state: each count and its glyph in the state's tone; exited stays grey. */
+/* A project's chat count, faint, and its one most urgent state mark. */
 .state-counts {
   display: inline-flex;
   align-items: center;
-  column-gap: 6px;
+  column-gap: 5px;
   flex: none;
-  position: relative;
-  font: 600 var(--q-count) / 1 var(--font-mono);
+  font: 500 var(--q-count) / 1 var(--font-mono);
   font-variant-numeric: tabular-nums;
-  color: var(--q-muted);
-}
-.state-count.is-running {
-  color: var(--tone-live);
-}
-.state-count.is-idle {
-  color: var(--tone-ready);
-}
-.state-count.is-question {
-  color: var(--tone-ask);
-}
-.state-count.is-approval {
-  color: var(--tone-alarm);
-}
-/* A count a narrow place gives up: out of the way, still measured. */
-.state-count.is-dropped {
-  position: absolute;
-  visibility: hidden;
-}
-.state-count {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-.state-count--exited {
   color: var(--q-faint);
 }
-/* The name keeps its room: counts drop via fit, and badges/labels give way before the name shrinks. */
+/* The name keeps its room: the count and mark never shrink, badges and labels give way before the name does. */
 .project__counts {
   margin-left: 0;
 }
@@ -1244,14 +1217,16 @@ a.team-tag--member:hover {
   --q-row-pad: 6px;
 }
 .row--chat .row__link {
-  align-items: center;
+  align-items: flex-start;
   min-height: 0;
   padding: var(--q-row-pad) 6px;
 }
 .row--chat .row__body {
-  display: flex;
+  display: grid;
+  gap: 1px;
+}
+.row--master .row__link {
   align-items: center;
-  gap: 5px;
 }
 .row--chat .row__end {
   height: auto;

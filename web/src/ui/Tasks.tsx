@@ -31,7 +31,6 @@ import {
   nextBoundary,
 } from "../kit/tasks";
 import { addDays, dayString, formatDay, formatMoment, formatTime, localZone, sameDay, startOfDay, startOfWeek, validZone, zonedInstant, zonedParts } from "../kit/time";
-import { readLocal, writeLocal } from "../model/storage";
 import * as chat from "../kit/chatState";
 import { routePath, store, useApp } from "../model/store";
 import { Button, Dialog, Empty, Menu, type MenuItem, Segmented, Spinner, Switch, cx, separator, useMenu } from "./common";
@@ -479,7 +478,7 @@ export function Tasks({ project, open }: { project?: string; open?: string }) {
   const tasks = useMemo(() => (all && project !== undefined ? { ...all, tasks: all.tasks.filter((t) => t.projectIds.includes(project)) } : all), [all, project]);
   const loading = useApp((s) => s.tasksLoading);
   const online = useApp((s) => s.link.kind === "online");
-  const [calendar, setCalendar] = useState<boolean>(() => readLocal("tasksCalendar", false));
+  const calendar = useApp((s) => s.tasksCalendar);
   const [editing, setEditing] = useState<{ task?: PersonalTask } | null>(null);
   // A task named in the address opens once the list has it.
   const [opened, setOpened] = useState<string>();
@@ -498,11 +497,6 @@ export function Tasks({ project, open }: { project?: string; open?: string }) {
     // Reconnects already reread the list.
     if (online && !store.tasksLoading) store.refreshTasks();
   }, [online]);
-  useEffect(() => {
-    const sync = () => setCalendar(readLocal("tasksCalendar", false));
-    window.addEventListener("hashchange", sync);
-    return () => window.removeEventListener("hashchange", sync);
-  }, []);
   const zone = tasks?.timezone ?? localZone();
   const busy = (id: string, on: boolean) =>
     setWorking((w) => {
@@ -558,8 +552,7 @@ export function Tasks({ project, open }: { project?: string; open?: string }) {
             label="View"
             value={calendar ? "calendar" : "list"}
             onChange={(v) => {
-              setCalendar(v === "calendar");
-              writeLocal("tasksCalendar", v === "calendar");
+              store.setTasksCalendar(v === "calendar");
             }}
             options={[
               { value: "list", label: <List size={15} aria-label="List" />, title: "List" },

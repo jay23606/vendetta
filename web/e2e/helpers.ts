@@ -16,6 +16,8 @@ export async function open(page: Page, route = "#/", prefs: Record<string, strin
   await page.goto("/");
   await page.evaluate((prefs) => {
     localStorage.setItem("vendetta.credentials", JSON.stringify({ server: `ws://${location.host}/v1`, token: "mock-token" }));
+    // The tests of the project tree start there; By state, the default, is a pref away (`listBy`).
+    localStorage.setItem("vendetta.listBy", JSON.stringify("project"));
     for (const [k, v] of Object.entries(prefs)) localStorage.setItem(`vendetta.${k}`, v);
   }, prefs);
   await page.goto("/" + route);
@@ -273,3 +275,37 @@ export async function shown(page: Page, selector: string): Promise<string[]> {
 
 /** A mock project's record id, which `agents create` names it by (mock/projects.ts). */
 export const recordId = (name: string): string => `git:https://forge.example/me/${name}`;
+
+/** Runs an action from the palette: Ctrl+K, `>` and the action's name, then its row. */
+export async function action(page: Page, name: string) {
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: "Search" });
+  await palette.getByRole("combobox").fill(`>${name}`);
+  await palette.getByRole("option", { name: new RegExp(`^${name}`, "i") }).first().click();
+  await expect(palette).toHaveCount(0);
+}
+
+/** Shows History in the chat list, and back to the chats. */
+export const showHistory = (page: Page) => action(page, "History");
+export const showChats = (page: Page) => page.locator(".sidebar .list-by__back").click();
+
+/** Opens the new agent flow: the phone's tab bar button, else the palette's action. */
+export async function newAgent(page: Page) {
+  const compose = page.locator(".tabbar__compose");
+  if (await compose.isVisible()) await compose.click();
+  else await action(page, "New agent");
+}
+
+/** Opens Command mode from the palette. */
+export const commandMode = (page: Page) => action(page, "Command mode");
+
+/** A screen's button in the sidebar's foot. */
+export const screenButton = (page: Page, name: string | RegExp) => page.getByRole("navigation", { name: "Screens" }).getByRole("button", { name });
+
+/** Opens the palette on `>name` and returns the action's option, to read its status or click it. */
+export async function actionOption(page: Page, name: string) {
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: "Search" });
+  await palette.getByRole("combobox").fill(`>${name}`);
+  return palette.getByRole("option", { name: new RegExp(`^${name}`, "i") }).first();
+}

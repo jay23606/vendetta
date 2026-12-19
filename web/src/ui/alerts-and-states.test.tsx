@@ -2,7 +2,7 @@
 // Where a reply shows in the chat's scroll, a card's height until Show more, a timer's size as it
 // ticks, and an alarm that rings only once: e2e/alerts-and-states.spec.ts.
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { type Opened, all, fireAlert, go, mock, openApp, openRow, poll, row, screen, waitFor, within } from "../test/app";
+import { type Opened, all, fireAlert, go, mock, openApp, openRow, poll, row, screen, waitFor, within, showHistory } from "../test/app";
 
 const composer = () => screen.getByRole("textbox", { name: "Message" });
 const rightClick = (user: Opened["user"], target: Element) => user.pointer({ keys: "[MouseRight]", target });
@@ -118,7 +118,6 @@ test("mutes and unmutes a chat from its row and its chat: a muted glyph, no noti
   const { user } = await openApp("#/", { prefs: { notifications: "true" } });
   // Resumed audit's manager started it, so it came muted (only its avatar picture dimmed, no bell).
   expect(row("Resumed audit")).toHaveClass("is-muted");
-  expect(row("Resumed audit").querySelector(".q-mark")).toHaveClass("is-muted");
   expect(row("Resumed audit").querySelector(".muted-mark")).toBeNull();
   expect(row("Checkout copy")).not.toHaveClass("is-muted");
   expect(row("Checkout copy").querySelector(".badge")).toHaveTextContent(/^2$/);
@@ -128,7 +127,6 @@ test("mutes and unmutes a chat from its row and its chat: a muted glyph, no noti
   await pick(user, "Mute");
   await toasted("Muted Checkout copy");
   await waitFor(() => expect(row("Checkout copy")).toHaveClass("is-muted"));
-  expect(row("Checkout copy").querySelector(".q-mark")).toHaveClass("is-muted");
   expect(row("Checkout copy").querySelector(".badge")).toHaveTextContent(/^2$/);
   await waitFor(() => expect(titleCount()).toBe(before - 2));
   // Over another chat, a reply in a muted chat notifies nothing; an unmuted chat's shows in the
@@ -224,7 +222,7 @@ test("a stopped conversation says when auto-delete removes it, a kept one never 
   const { user } = await openApp();
   const history = (title: string) => all(".sidebar .row--history").find((el) => el.textContent?.includes(title))!;
   const deletesIn = (title: string) => history(title).querySelector(".deletes-in");
-  await user.click(screen.getByRole("radio", { name: "History" }));
+  await showHistory(user);
   // The coach is kept, so it never goes; a project auto-delete skips shows nothing either.
   await waitFor(() => expect(hasImg(history("Personal coach"), "Kept")).toBe(true));
   expect(history("Personal coach")).not.toHaveTextContent("Deletes in");
@@ -267,8 +265,8 @@ test("a stopped conversation says when auto-delete removes it, a kept one never 
 
 test("a chat at its usage limit says so and when it resets in its header, its row's mark in its own colour; back to work it says nothing of it", async () => {
   const { user } = await openApp();
-  // The row is one line: its ring wears the limit's colour.
-  const limited = (title: string) => row(title).querySelector(".q-mark .q-mark__ring.tone-limit");
+  // Its state mark wears the limit's colour.
+  const limited = (title: string) => row(title).querySelector(".state-dot.tone-limit");
   expect(limited("Invoice export")).toHaveAttribute("aria-label", "Usage limit");
   await openRow(user, "Invoice export");
   // Its header says so and when it resets.

@@ -2,13 +2,12 @@
 // what the agent runs on, Send to start it, and To Master. Where its buttons sit, a voice
 // note, and a pasted photo: e2e/new-chat.spec.ts.
 import { describe, expect, test } from "vitest";
-import { type Opened, all, launched, mock, newChatScreen, openApp, poll, recordId, screen, waitFor, within } from "../test/app";
+import { type Opened, newAgent, all, launched, mock, newChatScreen, openApp, poll, recordId, screen, waitFor, within } from "../test/app";
 
 const chat = () => newChatScreen();
 
-async function newChat(user: Opened["user"], phone: boolean) {
-  const scope = document.querySelector<HTMLElement>(phone ? ".dock" : ".sidebar__head")!;
-  await user.click(within(scope).getByRole("button", { name: "New agent" }));
+async function newChat(user: Opened["user"]) {
+  await newAgent(user);
   await screen.findByRole("dialog", { name: "New chat" });
 }
 
@@ -17,11 +16,9 @@ for (const size of [
   { name: "desktop", width: 1600, height: 1000 },
 ]) {
   describe(size.name, () => {
-    const phone = size.name === "phone";
-
     test(`starts an ephemeral agent in the chosen project with the text as its first message (${size.name})`, async () => {
       const { user } = await openApp("#/", { width: size.width, height: size.height });
-      await newChat(user, phone);
+      await newChat(user);
       const field = chat().getByRole("textbox", { name: "First message" });
       // Focused, ready to type.
       await waitFor(() => expect(field).toHaveFocus());
@@ -69,7 +66,7 @@ for (const size of [
     test(`To Master sends the text to the Master's chat and opens it (${size.name})`, async () => {
       // An older, exited Master chat listed first: the text goes to the current one.
       const { user } = await openApp("#/", { width: size.width, height: size.height, before: () => mock("/old-master") });
-      await newChat(user, phone);
+      await newChat(user);
       await user.click(chat().getByRole("textbox", { name: "First message" }));
       await user.paste("Remind me what is due this week");
       await user.click(chat().getByRole("button", { name: "To Master" }));
