@@ -67,10 +67,10 @@ Each card on the [overview](/using/overview/) shows a thin bar and done of total
 
 On an iPhone, a status :term[Live Activity] sits on the lock screen and in the Dynamic Island. It needs push set up on the host, which the TestFlight build can't use with a key of your own: see [The iPhone app](/running/iphone-app/#push-notifications). It shows:
 
-- how many agents need you, or else how many work;
-- a row per busy project in its colour, those needing you first, up to three and "+N more";
-- with room left, the question or approval waiting longest;
-- how much usage is left, a row per window, such as "62% left · 5h resets 14:20";
+- a ring with one segment per agent in its state's colour;
+- how many agents need you, or else how many work, with the ready count and the machines they run on;
+- the question and the approval waiting longest, each with its agent and wait, up to two answer buttons for a question, and Open; Allow sits behind Face ID, and a failed answer says so on the activity;
+- with no ask waiting, one plain line of busy projects, such as "atlas-api 2 · infra 1 · shop 1", and how much usage is left, a row per window, such as "62% left · 5h resets 14:20";
 - "All quiet" when nothing is going on.
 
 Tap it to open the chat. Settings → Notifications → **Live Activities** turns it off on that iPhone.
