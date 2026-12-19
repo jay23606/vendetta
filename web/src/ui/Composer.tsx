@@ -126,7 +126,8 @@ export function AttachmentTray({ attachments, onRemove, onEdit }: { attachments:
 /** The agent's model and effort as plain text, and how full its context is as a percent: each opens Usage in the details. */
 function ComposerChips({ topic, running, onUsage }: { topic: string; running: boolean; onUsage: () => void }) {
   const facts = useAgentFacts(topic, running);
-  if (!facts?.supported || (!facts.model && !facts.context)) return null;
+  // Its line holds its place while the facts come, so the box does not move when they do.
+  if (!facts?.supported || (!facts.model && !facts.context)) return <div className="composer__chips" aria-hidden />;
   const percent = facts.context?.window ? percentOf(facts.context.used, facts.context.window) : undefined;
   const setting = [facts.model && (facts.model.name || facts.model.id), facts.model?.effort].filter(Boolean).join(" · ");
   return (

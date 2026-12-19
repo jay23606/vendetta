@@ -589,6 +589,7 @@ button.photo-ref:hover {
   align-items: center;
   gap: var(--space-xs);
   padding: 0 var(--space-2xs);
+  min-height: calc(var(--q-meta) * 1.4);
   color: var(--q-muted);
   font: 400 var(--q-meta) / 1.4 var(--font-body);
 }
