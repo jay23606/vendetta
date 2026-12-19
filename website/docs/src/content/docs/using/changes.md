@@ -41,8 +41,8 @@ manager's team's, each with its state and line counts. A change has three views:
   its sandbox, so Uncommitted does not show it; its commits show as any agent's.
 - **This turn**: what the agent changed since its latest turn began, untracked files
   included and ignored ones not. The work tree is held as each turn begins, from the
-  harness's own turn signal where it sends one and from the agent's state turning to
-  running where it does not. Files over 1 MiB are left out and counted; a work tree with
+  harness's own turn signal where it sends one (Claude; Codex and Agy when their hooks carry
+  a turn id) and from the agent's state turning to running where it does not. Files over 1 MiB are left out and counted; a work tree with
   over 20,000 changed or new files is too large to compare. A turn first seen partway
   says so. Only this host's work trees show.
 

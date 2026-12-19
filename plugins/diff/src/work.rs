@@ -238,11 +238,16 @@ pub(crate) fn blobs(
 }
 
 /// The unified diff of two byte strings, as git makes it outside any repo.
-pub(crate) fn diff_bytes(scratch: &Path, old: &[u8], new: &[u8]) -> Result<Option<File>> {
+pub(crate) fn diff_bytes(
+    scratch: &Path,
+    old: &[u8],
+    new: &[u8],
+    limit: std::time::Duration,
+) -> Result<Option<File>> {
     let (a, b) = (scratch.join("a"), scratch.join("b"));
     std::fs::write(&a, old)?;
     std::fs::write(&b, new)?;
-    let (_, out) = git::run(
+    let (_, out) = git::run_env(
         Some(scratch),
         &[
             "-c",
@@ -257,6 +262,8 @@ pub(crate) fn diff_bytes(scratch: &Path, old: &[u8], new: &[u8]) -> Result<Optio
             "b",
         ],
         None,
+        &[],
+        limit,
     )?;
     Ok(diff::parse(&String::from_utf8_lossy(&out))
         .into_iter()
@@ -336,7 +343,16 @@ pub fn read(top: &Path, scratch_root: &Path, now_ms: i64) -> Result<Snapshot> {
             read_file(&top.join(&path))
         };
         let Some(new) = new else { continue };
-        if let Some(file) = render(&path, kind, letter, old, new, &mut total, &scratch.0)? {
+        if let Some(file) = render(
+            &path,
+            kind,
+            letter,
+            old,
+            new,
+            &mut total,
+            &scratch.0,
+            git::LIMIT,
+        )? {
             files.push(file);
         }
     }
@@ -359,6 +375,7 @@ pub(crate) fn render(
     new: Option<Vec<u8>>,
     total: &mut u64,
     scratch: &Path,
+    limit: std::time::Duration,
 ) -> Result<Option<WorkFile>> {
     let mut file = WorkFile {
         path: path.to_owned(),
@@ -385,7 +402,7 @@ pub(crate) fn render(
             } else if old == new {
                 // Its stats changed, not its content.
                 return Ok(None);
-            } else if let Some(mut parsed) = diff_bytes(scratch, &old, &new)? {
+            } else if let Some(mut parsed) = diff_bytes(scratch, &old, &new, limit)? {
                 parsed.path = path.to_owned();
                 parsed.old_path = None;
                 parsed.status = match (letter, kind) {

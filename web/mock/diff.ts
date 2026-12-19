@@ -800,10 +800,10 @@ function views(c: Change, selected: View, n: number | undefined, commits: number
     kind: "segmented",
     label: "Views",
     options: [
+      option("turn", "This turn", undefined, `turn-${c.id}`, c.work.sandbox ? undefined : turnFiles(c).length),
+      option("work", "Uncommitted", undefined, `work-${c.id}`, c.work.sandbox ? undefined : c.work.files.length),
       option("branch", `Branch vs ${c.base}`, "Branch", `change-${c.id}${at}`),
       option("commits", "Commits", undefined, `commits-${c.id}${at}`, commits),
-      option("work", "Uncommitted", undefined, `work-${c.id}`, c.work.sandbox ? undefined : c.work.files.length),
-      option("turn", "This turn", undefined, `turn-${c.id}`, c.work.sandbox ? undefined : turnFiles(c).length),
     ],
   };
 }

@@ -431,15 +431,15 @@ fn an_agent_s_change_opens_follows_its_branch_and_shows_every_view() {
         .collect();
     assert_eq!(
         labels,
-        ["Branch vs main", "Commits", "Uncommitted", "This turn"]
+        ["This turn", "Uncommitted", "Branch vs main", "Commits"]
     );
-    assert_eq!(views["options"][0]["short"], "Branch");
-    assert_eq!(views["options"][0]["selected"], true);
+    assert_eq!(views["options"][2]["short"], "Branch");
+    assert_eq!(views["options"][2]["selected"], true);
     assert_eq!(
-        views["options"][1]["on"],
+        views["options"][3]["on"],
         json!({"page": format!("commits-{id}")})
     );
-    assert_eq!(views["options"][1]["count"], 3);
+    assert_eq!(views["options"][3]["count"], 3);
 
     // Commits, newest first; one opens its own diff, marks on it name that commit.
     let commits = rig.open(&format!("commits-{id}"));

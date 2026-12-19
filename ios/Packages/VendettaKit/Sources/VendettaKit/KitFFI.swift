@@ -15266,6 +15266,7 @@ public struct KitTopic {
     public var backgroundJobs: UInt32?
     public var backgroundSinceMs: Int64?
     public var turnStartedMs: Int64?
+    public var permissionMode: String?
     public var stoppingMs: Int64?
     /**
      * `wire::StaleBuild` as JSON, while its agent runs an older build.
@@ -15312,7 +15313,7 @@ public struct KitTopic {
          */generated: Bool, tools: [KitTool], 
         /**
          * The working subagents, as their wire JSON array; none when empty.
-         */subagents: String?, pins: [KitPin], muted: Bool, kept: Bool, ephemeral: Bool, reloadPending: Bool, staleMs: Int64?, limitResetsMs: Int64?, backgroundJobs: UInt32?, backgroundSinceMs: Int64?, turnStartedMs: Int64?, stoppingMs: Int64?, 
+         */subagents: String?, pins: [KitPin], muted: Bool, kept: Bool, ephemeral: Bool, reloadPending: Bool, staleMs: Int64?, limitResetsMs: Int64?, backgroundJobs: UInt32?, backgroundSinceMs: Int64?, turnStartedMs: Int64?, permissionMode: String?, stoppingMs: Int64?, 
         /**
          * `wire::StaleBuild` as JSON, while its agent runs an older build.
          */staleBuild: String?, 
@@ -15358,6 +15359,7 @@ public struct KitTopic {
         self.backgroundJobs = backgroundJobs
         self.backgroundSinceMs = backgroundSinceMs
         self.turnStartedMs = turnStartedMs
+        self.permissionMode = permissionMode
         self.stoppingMs = stoppingMs
         self.staleBuild = staleBuild
         self.history = history
@@ -15456,6 +15458,9 @@ extension KitTopic: Equatable, Hashable {
         if lhs.turnStartedMs != rhs.turnStartedMs {
             return false
         }
+        if lhs.permissionMode != rhs.permissionMode {
+            return false
+        }
         if lhs.stoppingMs != rhs.stoppingMs {
             return false
         }
@@ -15532,6 +15537,7 @@ extension KitTopic: Equatable, Hashable {
         hasher.combine(backgroundJobs)
         hasher.combine(backgroundSinceMs)
         hasher.combine(turnStartedMs)
+        hasher.combine(permissionMode)
         hasher.combine(stoppingMs)
         hasher.combine(staleBuild)
         hasher.combine(history)
@@ -15584,6 +15590,7 @@ public struct FfiConverterTypeKitTopic: FfiConverterRustBuffer {
                 backgroundJobs: FfiConverterOptionUInt32.read(from: &buf), 
                 backgroundSinceMs: FfiConverterOptionInt64.read(from: &buf), 
                 turnStartedMs: FfiConverterOptionInt64.read(from: &buf), 
+                permissionMode: FfiConverterOptionString.read(from: &buf), 
                 stoppingMs: FfiConverterOptionInt64.read(from: &buf), 
                 staleBuild: FfiConverterOptionString.read(from: &buf), 
                 history: FfiConverterOptionString.read(from: &buf), 
@@ -15628,6 +15635,7 @@ public struct FfiConverterTypeKitTopic: FfiConverterRustBuffer {
         FfiConverterOptionUInt32.write(value.backgroundJobs, into: &buf)
         FfiConverterOptionInt64.write(value.backgroundSinceMs, into: &buf)
         FfiConverterOptionInt64.write(value.turnStartedMs, into: &buf)
+        FfiConverterOptionString.write(value.permissionMode, into: &buf)
         FfiConverterOptionInt64.write(value.stoppingMs, into: &buf)
         FfiConverterOptionString.write(value.staleBuild, into: &buf)
         FfiConverterOptionString.write(value.history, into: &buf)

@@ -175,6 +175,7 @@ export const register = on => {
     bridge.authFailed = false;
     bridge.state = 'running';
     await bind(api);
+    await bridge.readMode(api);
     turn = e.turnId;
     bridge.currentTurn = e.turnId;
     bridge.loopStarted();

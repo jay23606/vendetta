@@ -454,12 +454,22 @@ impl Plugin {
             if self.turns.began(key) == Some(began) {
                 continue;
             }
-            match self.agent_place(key, agent) {
+            // The last turn's count goes with its snapshot.
+            self.clear_turn_counts(|owner| owner == key);
+            // A sandbox's work tree is its container's: never read from the host.
+            let place = if vendetta_protocol::sandbox_identity(key).is_some() {
+                None
+            } else {
+                self.agent_place(key, agent)
+            };
+            match place {
                 Some(place) => self.turns.begin(&self.root, key, place.top, began),
-                None => self.turns.forget(&self.root, key),
+                None => self.turns.forget(key),
             }
         }
-        self.turns.retain(&self.root, |key| live.contains_key(key));
+        self.turns.retain(|key| live.contains_key(key));
+        // An exited agent takes its count.
+        self.clear_turn_counts(|owner| !live.contains_key(owner));
         // A turn ended: seen running, now idle; or, too quick for two reads to
         // see it run, an idle time that moved on with a new final reply. An
         // idle agent's time also moves without a turn, as when it is renamed.
@@ -492,6 +502,7 @@ impl Plugin {
         self.context.people = people;
         self.context.managers = managers;
         for (key, ended_ms) in ended {
+            self.clear_turn_counts(|owner| owner == key);
             // Its open Uncommitted views read the work tree again.
             let pages: Vec<String> = self
                 .held
@@ -518,6 +529,14 @@ impl Plugin {
             self.check_pulls(false, Some(&key));
         }
         Ok(())
+    }
+
+    /// Forgets the This turn count of each change whose owner `gone` names:
+    /// the tab shows none until the view is built again.
+    fn clear_turn_counts(&mut self, gone: impl Fn(&str) -> bool) {
+        let changes = &self.store.changes;
+        self.turn_counts
+            .retain(|id, _| changes.get(id).is_none_or(|c| !gone(&c.owner)));
     }
 
     /// Where an agent works. A sandbox's agent: its sandbox says, and the

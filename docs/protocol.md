@@ -316,9 +316,13 @@ only while its `state` is `limited` and its harness knows; `background`,
 turn left: how many jobs, servers not counted, and when the turn ended; and `turn_started_ms`,
 present only while it runs a turn: when the worker first saw that turn running, kept through
 approvals and questions, and after a worker restart when its status record last changed
-state; a harness that names its turns (Claude, Codex) starts a new turn when the name
-changes, with no idle between); `permission_mode`, the harness's permission mode (`default`,
-`plan`, …) where it reports one, kept across records that omit it; and its place in tmux:
+state; a harness that names its turns starts a new turn when the name changes, with no idle
+between); `permission_mode`, the harness's permission mode (`default`, `plan`, …), kept
+across records that omit it. Only Claude reports both, from its Mod (read at each turn's
+start and every beat). Codex's and Agy's hooks pass `turn_id` and `permission_mode` through
+when their payload carries those snake_case fields (Agy's camelCase ones are not read);
+omp and opencode report neither, so their turns start on the state turning to running.
+And its place in tmux:
 `pane`, `pane_index`, `window`, `window_index`, `window_name`, `project`,
 `tmux_session_id`, `managed`, and `sessions`. A window linked into several
 sessions lists the agent once; `sessions` has one `{tmux_session_id, project,

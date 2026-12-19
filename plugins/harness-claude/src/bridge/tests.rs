@@ -1983,6 +1983,15 @@ fn the_permission_mode_and_a_new_turn_reach_the_record() {
     let second = read(&host);
     assert_eq!(second.turn.as_deref(), Some("turn-2"));
     assert!(second.updated_ms > first.updated_ms);
+    // A snapshot that omits the mode keeps the one last said.
+    {
+        let s = host.snapshot.as_mut().unwrap();
+        s.permission_mode = None;
+        s.state = State::Idle;
+    }
+    next_ms();
+    host.persist().unwrap();
+    assert_eq!(read(&host).permission_mode.as_deref(), Some("acceptEdits"));
     // A mode that is not a short token is dropped on arrival.
     let wire = br#"{"v":1,"seq":2,"session_id":"s","cwd":"/","state":"idle","can_submit":true,"permission_mode":"not a token"}"#;
     assert_eq!(Snapshot::read(wire).unwrap().permission_mode, None);

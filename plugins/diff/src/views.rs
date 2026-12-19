@@ -208,10 +208,10 @@ pub fn segmented(
             option
         };
     json!({"kind": "segmented", "label": "Views", "options": [
+        option(View::Turn, "This turn", None, pages[3], this_turn),
+        option(View::Uncommitted, "Uncommitted", None, pages[2], uncommitted),
         option(View::Branch, &format!("Branch vs {base}"), Some("Branch"), pages[0], None),
         option(View::Commits, "Commits", None, pages[1], Some(commits)),
-        option(View::Uncommitted, "Uncommitted", None, pages[2], uncommitted),
-        option(View::Turn, "This turn", None, pages[3], this_turn),
     ]})
 }
 

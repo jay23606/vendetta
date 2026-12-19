@@ -516,6 +516,8 @@ struct Observed {
     dialog: Option<Option<String>>,
     /// The turn it was in, where the Mod named one.
     turn: Option<String>,
+    /// The permission mode last reported, kept while a snapshot omits it.
+    permission_mode: Option<String>,
     at: i64,
 }
 
@@ -549,6 +551,7 @@ fn carried(records: &[(PathBuf, bool)], root: u32, start: &str) -> Option<Observ
                 session: record.hook.session_id,
                 dialog: None,
                 turn: record.hook.turn.clone(),
+                permission_mode: record.hook.permission_mode.clone(),
                 at: record.hook.updated_ms,
             })
         })
@@ -1265,7 +1268,11 @@ impl Host {
             .map(|dialog| dialog.id.clone());
         let fresh = self.snapshot.as_ref().filter(|_| self.fresh());
         let turn = fresh.and_then(|s| s.turn.clone());
-        let permission_mode = fresh.and_then(|s| s.permission_mode.clone());
+        let permission_mode = fresh.and_then(|s| s.permission_mode.clone()).or_else(|| {
+            self.observed
+                .as_ref()
+                .and_then(|was| was.permission_mode.clone())
+        });
         let updated_ms = match &self.observed {
             Some(was) if state == State::Unknown => was.at,
             Some(was)
@@ -1393,6 +1400,7 @@ impl Host {
                 session: self.identity.session_id.clone(),
                 dialog: Some(dialog),
                 turn: turn.clone(),
+                permission_mode: record.hook.permission_mode.clone(),
                 at: updated_ms,
             });
         }

@@ -27,6 +27,9 @@ const STEP: Duration = Duration::from_secs(10);
 /// The longest a whole snapshot or comparison runs: well under the plugin's
 /// 120 s heartbeat, which a comparison made while building a page holds up.
 const BUDGET: Duration = Duration::from_secs(30);
+/// The longest a comparison runs, which holds up the plugin's main loop while
+/// a page is built.
+const COMPARE_BUDGET: Duration = Duration::from_secs(15);
 /// The most files a snapshot reads in: past it the work tree is too large.
 const MAX_PATHS: usize = 20_000;
 /// The most bytes of changed and new files a snapshot reads in.
@@ -48,6 +51,14 @@ pub struct Turn {
     pub taken_ms: i64,
     /// Files left out of it for their size.
     pub skipped: usize,
+}
+
+impl Drop for Turn {
+    /// The snapshot's folder goes with its last holder: a comparison under
+    /// way keeps it, and a superseded or forgotten one frees it.
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
 }
 
 impl Turn {
@@ -100,21 +111,21 @@ impl Snapshots {
     }
 
     /// Reads `top`'s work tree for the agent `key`, whose turn began at
-    /// `began_ms`, in a thread of its own, replacing its last snapshot.
+    /// `began_ms`, in a thread of its own, replacing its last snapshot. Each
+    /// snapshot has a folder of its own, so a turn that starts before the
+    /// last one is read shares nothing with it.
     pub fn begin(&self, root: &Path, key: &str, top: PathBuf, began_ms: i64) {
         let dir = root.join(folder(key));
-        let old = self
-            .slots
+        self.slots
             .lock()
             .unwrap()
             .insert(key.to_owned(), Slot::Reading(began_ms));
         let slots = self.slots.clone();
-        let key = key.to_owned();
+        let (key_owned, dir_owned) = (key.to_owned(), dir.clone());
         let spawned = std::thread::Builder::new()
             .name("turn-snapshot".into())
             .spawn(move || {
-                // The last turn's objects go before this one's are written.
-                let _ = std::fs::remove_dir_all(&dir);
+                let (key, dir) = (key_owned, dir_owned);
                 let taken_ms = now_ms();
                 let slot = match snapshot(&top, &dir) {
                     Ok(Taken::Tree { tree, skipped }) => Slot::Ready(Arc::new(Turn {
@@ -135,7 +146,8 @@ impl Snapshots {
                         Slot::Failed(began_ms)
                     }
                 };
-                // A later turn already replaced this one: leave its slot.
+                // A later turn already replaced this one, or the agent went:
+                // the unused slot drops here, and a `Turn` removes its folder.
                 let mut slots = slots.lock().unwrap();
                 if slots
                     .get(&key)
@@ -144,34 +156,36 @@ impl Snapshots {
                     slots.insert(key, slot);
                 }
             });
-        if old.is_some() && spawned.is_err() {
-            // No thread to read it: the last one's folder stays until the agent goes.
+        if spawned.is_err() {
+            let mut slots = self.slots.lock().unwrap();
+            if matches!(slots.get(key), Some(Slot::Reading(at)) if *at == began_ms) {
+                slots.insert(key.to_owned(), Slot::Failed(began_ms));
+            }
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 
     /// Drops one agent's snapshot: its work tree is not on this host.
-    pub fn forget(&self, root: &Path, key: &str) {
-        if self.slots.lock().unwrap().remove(key).is_some() {
-            let _ = std::fs::remove_dir_all(root.join(folder(key)));
-        }
+    pub fn forget(&self, key: &str) {
+        self.slots.lock().unwrap().remove(key);
     }
 
-    /// Drops the snapshots of agents no longer in `live`, folders included.
-    pub fn retain(&self, root: &Path, live: impl Fn(&str) -> bool) {
-        let mut slots = self.slots.lock().unwrap();
-        slots.retain(|key, _| {
-            let keep = live(key);
-            if !keep {
-                let _ = std::fs::remove_dir_all(root.join(folder(key)));
-            }
-            keep
-        });
+    /// Drops the snapshots of agents no longer in `live`; each folder goes
+    /// with the last holder of its snapshot.
+    pub fn retain(&self, live: impl Fn(&str) -> bool) {
+        self.slots.lock().unwrap().retain(|key, _| live(key));
     }
 }
 
-/// An agent's snapshot folder, named from its key.
+/// A new snapshot folder, named from the agent's key and unique in this run.
 fn folder(key: &str) -> String {
-    format!("turn-{}", crate::views::h12(key))
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    format!(
+        "turn-{}-{}",
+        crate::views::h12(key),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
 }
 
 /// Removes every snapshot folder under `root`: a plugin that restarted
@@ -204,12 +218,16 @@ pub enum Taken {
     TooLarge,
 }
 
-struct Clock(Instant);
+struct Clock(Instant, Duration);
 
 impl Clock {
+    fn new(budget: Duration) -> Self {
+        Self(Instant::now(), budget)
+    }
+
     /// The time a next call may take: a step, or what the budget has left.
     fn step(&self) -> Result<Duration> {
-        let left = BUDGET.saturating_sub(self.0.elapsed());
+        let left = self.1.saturating_sub(self.0.elapsed());
         if left.is_zero() {
             bail!("Reading the work tree took too long");
         }
@@ -220,22 +238,19 @@ impl Clock {
 /// Reads `top`'s work tree into the snapshot folder `dir`.
 pub fn snapshot(top: &Path, dir: &Path) -> Result<Taken> {
     let store = dir.join("objects");
-    let common = common_objects(top)?;
-    write_tree(
-        top,
-        &store,
-        &[common],
-        &dir.join("index"),
-        &Clock(Instant::now()),
-    )
+    let clock = Clock::new(BUDGET);
+    let common = common_objects(top, &clock)?;
+    write_tree(top, &store, &[common], &dir.join("index"), &clock)
 }
 
 /// The repo's own object store.
-fn common_objects(top: &Path) -> Result<PathBuf> {
-    let (ok, out) = git::run(
+fn common_objects(top: &Path, clock: &Clock) -> Result<PathBuf> {
+    let (ok, out) = git::run_env(
         Some(top),
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
         None,
+        &[],
+        clock.step()?,
     )?;
     if !ok {
         bail!("{} is not a work tree", top.display());
@@ -284,10 +299,12 @@ fn write_tree(
     // The repo's index, so staged work, tracked files that are ignored, and
     // file stats are as the repo has them; a split or unreadable index falls
     // back to HEAD's tree.
-    let (_, real) = git::run(
+    let (_, real) = git::run_env(
         Some(top),
         &["rev-parse", "--path-format=absolute", "--git-path", "index"],
         None,
+        &[],
+        clock.step()?,
     )?;
     let real = PathBuf::from(String::from_utf8_lossy(&real).trim());
     let listing = [
@@ -302,18 +319,24 @@ fn write_tree(
         Err(error) => Err(error.into()),
     };
     let listed = match listed {
-        Ok((_, listed)) => listed,
-        Err(_) => {
+        Ok((true, listed)) => listed,
+        _ => {
             let _ = std::fs::remove_file(index);
-            let (head, _) = git::run(
+            let (head, _) = git::run_env(
                 Some(top),
                 &["rev-parse", "--verify", "--quiet", "HEAD"],
                 None,
+                &[],
+                clock.step()?,
             )?;
-            if head {
-                git(&["read-tree", "HEAD"], None)?;
+            if head && !git(&["read-tree", "HEAD"], None)?.0 {
+                bail!("git read-tree failed");
             }
-            git(&listing, None)?.1
+            let (ok, listed) = git(&listing, None)?;
+            if !ok {
+                bail!("git ls-files failed");
+            }
+            listed
         }
     };
     // What `add` would read: files changed since the index, and new ones.
@@ -383,10 +406,10 @@ pub struct Changes {
 /// The work tree now against `turn`'s snapshot of it. `scratch_root` holds
 /// the comparison's objects, removed after.
 pub fn compare(turn: &Turn, scratch_root: &Path) -> Result<Changes> {
-    let clock = Clock(Instant::now());
+    let clock = Clock::new(COMPARE_BUDGET);
     let scratch = work::tempdir(scratch_root)?;
     let now_store = scratch.0.join("objects");
-    let stores = [turn.dir.join("objects"), common_objects(&turn.top)?];
+    let stores = [turn.dir.join("objects"), common_objects(&turn.top, &clock)?];
     let now = match write_tree(
         &turn.top,
         &now_store,
@@ -411,7 +434,7 @@ pub fn compare(turn: &Turn, scratch_root: &Path) -> Result<Changes> {
             skipped: turn.skipped.max(now.1),
         });
     }
-    let (_, out) = work::git_in_env(
+    let (ok, out) = work::git_in_env(
         &turn.top,
         &[
             "diff-tree",
@@ -426,6 +449,9 @@ pub fn compare(turn: &Turn, scratch_root: &Path) -> Result<Changes> {
         &env,
         Some(clock.step()?),
     )?;
+    if !ok {
+        bail!("git diff-tree failed");
+    }
     let named = work::named(&out);
     let more = named.len().saturating_sub(work::MAX_FILES);
     let named: Vec<(char, String)> = named.into_iter().take(work::MAX_FILES).collect();
@@ -452,6 +478,7 @@ pub fn compare(turn: &Turn, scratch_root: &Path) -> Result<Changes> {
             new,
             &mut total,
             &scratch.0,
+            clock.step()?,
         )? {
             files.push(file);
         }
@@ -605,6 +632,21 @@ mod tests {
     }
 
     #[test]
+    fn a_comparison_that_git_refuses_is_an_error_not_an_empty_view() {
+        let (temp, repo) = fixture();
+        let mut turn = turn_of(temp.path(), &repo);
+        turn.tree = "0123456789012345678901234567890123456789".into();
+        std::fs::write(repo.join("x.txt"), "x\n").unwrap();
+        assert!(compare(&turn, temp.path()).is_err());
+    }
+
+    #[test]
+    fn two_snapshots_of_one_agent_use_two_folders() {
+        let root = Path::new("/r");
+        assert_ne!(root.join(folder("key")), root.join(folder("key")));
+    }
+
+    #[test]
     fn staged_work_and_a_repo_with_no_commit_snapshot_too() {
         let temp = tempfile::tempdir().unwrap();
         let repo = temp.path().join("fresh");
@@ -644,9 +686,14 @@ mod tests {
             panic!("no snapshot");
         };
         assert!(turn.dir.exists());
-        slots.retain(&root, |_| false);
+        // Each turn has a folder of its own.
+        slots.retain(|_| false);
         assert!(slots.get("key").is_none());
-        assert!(!turn.dir.exists());
+        // The snapshot goes with its last holder: one being compared stays whole.
+        assert!(turn.dir.exists());
+        let dir = turn.dir.clone();
+        drop(turn);
+        assert!(!dir.exists());
         clear(&root);
     }
 }
