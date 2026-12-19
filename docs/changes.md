@@ -30,6 +30,12 @@ manager's team's, each with its state and line counts. A change has three views:
 - **Uncommitted**: staged, unstaged, and untracked changes in the agent's work tree,
   read when you open it and when the agent's turn ends. A sandbox agent's work tree is in
   its sandbox, so Uncommitted does not show it; its commits show as any agent's.
+- **This turn**: what the agent changed since its latest turn began, untracked files
+  included and ignored ones not. The work tree is held as each turn begins, from the
+  harness's own turn signal where it sends one and from the agent's state turning to
+  running where it does not. Files over 1 MiB are left out and counted; a work tree with
+  over 20,000 changed or new files is too large to compare. A turn first seen partway
+  says so. Only this host's work trees show.
 
 Diffs are unified when narrow and side by side when wide. A view shows its first 300
 files, and the first files' diffs; the rest load when you open them. Lockfiles,
