@@ -41,6 +41,24 @@ enum Quiet {
     /// `rule2` for UIKit, as a working line's rule.
     static let rule2UI = dynamicUI(0xe6e6e9, 0x272729)
 
+    /// Bars carry no rule under or over them: the navigation bar and the tab bar separate by spacing alone.
+    @MainActor static func flattenBars() {
+        let bar = UINavigationBarAppearance()
+        bar.configureWithDefaultBackground()
+        bar.shadowColor = .clear
+        let scrolled = UINavigationBarAppearance()
+        scrolled.configureWithDefaultBackground()
+        scrolled.shadowColor = .clear
+        UINavigationBar.appearance().standardAppearance = bar
+        UINavigationBar.appearance().compactAppearance = bar
+        UINavigationBar.appearance().scrollEdgeAppearance = scrolled
+        let tabs = UITabBarAppearance()
+        tabs.configureWithDefaultBackground()
+        tabs.shadowColor = .clear
+        UITabBar.appearance().standardAppearance = tabs
+        UITabBar.appearance().scrollEdgeAppearance = tabs
+    }
+
     // MARK: State tones, the terminal chooser's colours
 
     static let live = dynamic(0x5a9271, 0x6fae86)

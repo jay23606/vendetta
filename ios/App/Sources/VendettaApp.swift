@@ -12,6 +12,7 @@ struct VendettaApp: App {
     @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     init() {
+        Quiet.flattenBars()
         #if DEBUG
             // A simulator pairs with a worker on the same host over plain ws://.
             PairingLink.loopbackPlainText = true
