@@ -3,10 +3,11 @@
 //! draft). Requests go out through `outbox` as the apps send them; what a
 //! frame changed comes back as [`Changed`], so the view redraws only that.
 use super::session::{Incoming, Link, Resume};
-use super::transcript::TranscriptView;
+use super::transcript::{ToolDetailState, TranscriptView};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use vendetta_app_wire::{ToolDetailResult, ToolStatus};
 use vendetta_kit::agent_toasts::ToastSubject;
 use vendetta_kit::chat::{Chat, Effect, KNOWN_KEYS, RequestResult};
 use vendetta_kit::chat_row::Busy;
@@ -160,6 +161,8 @@ pub(crate) struct Model {
     fetching: HashMap<String, outgoing::Fetching>,
     /// `media` requests to open what they answer.
     opening_media: HashSet<String>,
+    /// In-flight `tool_detail` requests by `request` ID: `(topic, key)`.
+    tool_detail_requests: HashMap<String, (String, String)>,
     /// Images whose preview was asked for.
     previews_asked: HashSet<String>,
     /// What arrived for the view to open or preview, taken by it.
@@ -208,6 +211,7 @@ impl Model {
             local_files: HashMap::new(),
             fetching: HashMap::new(),
             opening_media: HashSet::new(),
+            tool_detail_requests: HashMap::new(),
             previews_asked: HashSet::new(),
             arrived: Vec::new(),
             open_folder: crate::chat::attach::folder("open"),
@@ -327,6 +331,22 @@ impl Model {
                     )),
                 );
             }
+            for (_, (topic, key)) in self.tool_detail_requests.drain() {
+                if let Some(ui) = self.chats.get_mut(&topic)
+                    && matches!(
+                        ui.view.tool_details.get(&key),
+                        Some(ToolDetailState::Loading)
+                    )
+                {
+                    ui.view.tool_details.remove(&key);
+                    ui.view
+                        .unfolded
+                        .retain(|id| super::transcript::tool_part_key(id) != Some(key.as_str()));
+                    if self.open.as_deref() == Some(topic.as_str()) {
+                        changed.open = true;
+                    }
+                }
+            }
             self.keep_resume(true);
         }
         if link == Link::Online && self.link != Link::Online {
@@ -399,6 +419,9 @@ impl Model {
         // app's, not the chat engine's.
         if matches!(frame["type"].as_str(), Some("ui" | "ui_action_result")) {
             return self.plugin_frame(frame);
+        }
+        if frame["type"] == "tool_detail_result" {
+            return self.tool_detail_result(frame);
         }
         let effects = vendetta_kit::passed::expand(self.chat.apply(frame), frame);
         let mut changed = self.changes();
@@ -1154,12 +1177,89 @@ impl Model {
 
     /// Opens a chat: marks it read and asks for its commands.
     pub(crate) fn open_chat(&mut self, topic: &str) {
+        if let Some(previous) = self.open.clone().filter(|prev| prev != topic) {
+            self.clear_tool_details(&previous);
+        }
         self.open = Some(topic.to_owned());
         self.ui(topic);
         self.mark_read(topic);
         self.ask_commands(topic);
         // Who shares it may have changed since: asked again once named.
         self.people.remove(topic);
+    }
+
+    /// Drops in-memory fetched tool details for `topic` and collapses its
+    /// expanded tool rows, so tool details live in memory only for the open chat.
+    pub(crate) fn clear_tool_details(&mut self, topic: &str) {
+        if let Some(ui) = self.chats.get_mut(topic) {
+            ui.view.tool_details.clear();
+            ui.view
+                .unfolded
+                .retain(|id| !id.starts_with(super::transcript::TOOL_PREFIX));
+        }
+        self.tool_detail_requests.retain(|_, (t, _)| t != topic);
+    }
+
+    /// Fetches a tool call's full input and capped output on demand when expanded.
+    /// Reuses a cached completed/unavailable reply in memory for the open chat,
+    /// and refreshes a `running` call when re-expanded.
+    pub(crate) fn request_tool_detail(&mut self, topic: &str, key: &str) {
+        match self.ui(topic).view.tool_details.get(key) {
+            Some(ToolDetailState::Loading) | Some(ToolDetailState::Unavailable) => return,
+            Some(ToolDetailState::Loaded(detail)) if detail.status != ToolStatus::Running => {
+                return;
+            }
+            Some(ToolDetailState::Loaded(_)) | None => {}
+        }
+        if !self.online() {
+            self.ui(topic)
+                .view
+                .tool_details
+                .insert(key.to_owned(), ToolDetailState::Unavailable);
+            return;
+        }
+        self.ui(topic)
+            .view
+            .tool_details
+            .insert(key.to_owned(), ToolDetailState::Loading);
+        let request = self.next_id("tool-detail");
+        self.tool_detail_requests
+            .insert(request.clone(), (topic.to_owned(), key.to_owned()));
+        let mut frame = json!({
+            "type": "tool_detail",
+            "request": request,
+            "key": key,
+        });
+        if !topic.is_empty() {
+            frame["topic"] = json!(topic);
+        }
+        self.outbox.push(frame);
+    }
+
+    /// Applies a `tool_detail_result` reply into the open chat's in-memory cache.
+    fn tool_detail_result(&mut self, frame: &Value) -> Changed {
+        let Ok(reply) = serde_json::from_value::<ToolDetailResult>(frame.clone()) else {
+            return Changed::default();
+        };
+        let target_topic = match self.tool_detail_requests.remove(&reply.request) {
+            Some((topic, _)) => topic,
+            None => reply.topic.unwrap_or_default(),
+        };
+        if self.open.as_deref() != Some(target_topic.as_str()) {
+            return Changed::default();
+        }
+        let state = match reply.detail {
+            Some(detail) => ToolDetailState::Loaded(detail),
+            None => ToolDetailState::Unavailable,
+        };
+        self.ui(&target_topic)
+            .view
+            .tool_details
+            .insert(reply.key, state);
+        Changed {
+            open: true,
+            ..Changed::default()
+        }
     }
 
     /// Marks the chat read up to its newest agent message, as the apps do

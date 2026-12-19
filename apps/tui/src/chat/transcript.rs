@@ -17,21 +17,37 @@ use ratatui::text::{Line, Span};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use vendetta_app_wire::{
-    EditStatus, LiveEdit, OriginKind, PlanStatus, ProgressChangeKind, Receipt, TimerState,
+    EditStatus, LiveEdit, OriginKind, PartKind, PlanStatus, ProgressChangeKind, Receipt,
+    TimerState, ToolDetail, ToolStatus,
 };
 use vendetta_kit::approval::{self, GroupPlace};
 use vendetta_kit::models::{self, Delivery, Format, Kind, Message, Sender};
 use vendetta_kit::rows::{self, ChatRows, RowsOptions};
 use vendetta_kit::{question, row_look, team, words};
 
+/// Cached in-memory state of one tool call's fetched detail, by tool key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ToolDetailState {
+    /// `tool_detail` request is in flight.
+    Loading,
+    /// Reply arrived with the tool call's full input and capped output.
+    Loaded(ToolDetail),
+    /// Reply arrived without detail, or the call could not be fetched.
+    Unavailable,
+}
+
 /// What the owner did to the transcript: the rows and cards opened, the
 /// message selected, and how far it is scrolled; and what of the chat it
 /// draws by.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TranscriptView {
-    /// Folded runs (`responses-…` row IDs), settled approvals, and resolved
-    /// questions opened, by ID; team updates, open by default, folded.
+    /// Folded runs (`responses-…` row IDs), live-edit cards, expandable tool
+    /// rows, settled approvals, and resolved questions opened, by ID; team
+    /// updates, open by default, folded.
     pub unfolded: HashSet<String>,
+    /// In-memory fetched tool details for the open chat, keyed by tool key.
+    /// Never persisted.
+    pub tool_details: HashMap<String, ToolDetailState>,
     pub selected: Option<String>,
     /// Lines from the bottom; the caller draws the window.
     pub scroll: usize,
@@ -110,10 +126,25 @@ const GUTTER: usize = 2;
 pub(crate) const EDIT_PREFIX: &str = "edit:";
 /// Prefix of an `edits_link` span ID in `Transcript.spans`.
 pub(crate) const EDIT_LINK_PREFIX: &str = "edit-link:";
+/// Prefix of an expandable tool row's span ID in `Transcript.spans` and `TranscriptView.unfolded`.
+pub(crate) const TOOL_PREFIX: &str = "tool:";
 
 /// The span ID of one live-edit card: unique per message step and edit key.
 pub(crate) fn edit_card_id(message: &str, key: &str) -> String {
     format!("{EDIT_PREFIX}{message}:{key}")
+}
+
+/// The span ID of one expandable tool row: unique per message step and tool key.
+pub(crate) fn tool_part_id(message: &str, key: &str) -> String {
+    format!("{TOOL_PREFIX}{message}:{key}")
+}
+
+/// The tool key of a `tool:` span ID, if `id` names an expandable tool row.
+pub(crate) fn tool_part_key(id: &str) -> Option<&str> {
+    id.strip_prefix(TOOL_PREFIX)
+        .and_then(|rest| rest.rsplit_once(':'))
+        .map(|(_, key)| key)
+        .filter(|key| !key.is_empty())
 }
 
 /// `messages`, a chat's whole list as the engine holds it, drawn `width`
@@ -557,6 +588,27 @@ impl Drawing<'_> {
                 Span::styled("🔑 ", Style::default().fg(YELLOW)),
                 Span::raw(plain(&message.text)),
             ]);
+        } else if !message.parts.is_empty() {
+            self.attachments(message, self.width);
+            let spanned = self.parts(message, start);
+            self.marks(message);
+            if !message.buttons.is_empty() && !self.view.read_only {
+                let (lines, hit) = cards::choice_buttons(message, self.width);
+                self.lines.extend(lines);
+                self.cards.push(hit);
+            }
+            if message.reply_prompt && !self.view.read_only {
+                self.lines.push(Line::styled("↩ Reply to answer", dim()));
+            }
+            if spanned {
+                if !message.edits.is_empty()
+                    && let Some(url) = message.edits_link.as_deref()
+                {
+                    self.edit_link(url);
+                }
+                return true;
+            }
+            return false;
         } else {
             self.content(message, self.width);
         }
@@ -598,8 +650,8 @@ impl Drawing<'_> {
             .unwrap_or_default()
     }
 
-    /// Its text and attachments: Markdown, or plain text as sent.
-    fn content(&mut self, message: &Message, width: usize) {
+    /// Attachments and voice transcript, before text or parts.
+    fn attachments(&mut self, message: &Message, width: usize) {
         for blob in &message.blobs {
             // A photo inline where the terminal draws it, else its line.
             if models::is_image(blob) && self.view.graphics {
@@ -619,15 +671,10 @@ impl Drawing<'_> {
         {
             self.text(transcript, emphasis(Style::default()));
         }
-        if !message.text.is_empty() {
-            let lines = match message.format {
-                Format::Plain | Format::Styled if message.from == Sender::Agent => {
-                    paragraph(&message.text, Style::default(), width, &[], &[])
-                }
-                _ => markdown_lines(&message.text, width as u16),
-            };
-            self.lines.extend(lines);
-        }
+    }
+
+    /// Marks summary line, when the message carries marks.
+    fn marks(&mut self, message: &Message) {
         let marks = message.marks.as_ref().map_or(0, Vec::len)
             + message.page_marks.as_ref().map_or(0, Vec::len);
         if marks > 0 {
@@ -638,6 +685,90 @@ impl Drawing<'_> {
             };
             self.lines.push(Line::styled(format!("✎ {words}"), dim()));
         }
+    }
+
+    /// Ordered `Message.parts`: Markdown text, expandable tool rows, and live-edit
+    /// cards in the order the agent made them. Returns true when it emitted its
+    /// own spans (at least one keyed tool row or edit card).
+    fn parts(&mut self, message: &Message, message_start: usize) -> bool {
+        let interactive = message.parts.iter().any(|part| {
+            part.kind == PartKind::Edit || (part.kind == PartKind::Tool && part.key.is_some())
+        });
+        let mut used_message_id = false;
+        for (index, part) in message.parts.iter().enumerate() {
+            match part.kind {
+                PartKind::Text => {
+                    if part.text.is_empty() {
+                        continue;
+                    }
+                    let seg_start = if !used_message_id {
+                        message_start
+                    } else {
+                        self.lines.len()
+                    };
+                    let lines = match message.format {
+                        Format::Plain | Format::Styled if message.from == Sender::Agent => {
+                            paragraph(&part.text, Style::default(), self.width, &[], &[])
+                        }
+                        _ => markdown_lines(&part.text, self.width as u16),
+                    };
+                    self.lines.extend(lines);
+                    if interactive && self.lines.len() > seg_start {
+                        let span_id = if !used_message_id {
+                            used_message_id = true;
+                            message.id.clone()
+                        } else {
+                            format!("{}:part:{index}", message.id)
+                        };
+                        self.spans.push((span_id, seg_start..self.lines.len()));
+                    }
+                }
+                PartKind::Tool => {
+                    if interactive && !used_message_id && self.lines.len() > message_start {
+                        used_message_id = true;
+                        self.spans
+                            .push((message.id.clone(), message_start..self.lines.len()));
+                    }
+                    if let Some(key) = part.key.as_deref() {
+                        self.tool_row(tool_part_id(&message.id, key), &part.text, key);
+                    } else if !part.text.is_empty() {
+                        let lines = wrap(
+                            &[Span::styled(part.text.clone(), dim())],
+                            self.width,
+                            Vec::new(),
+                            vec![Span::raw("  ")],
+                        );
+                        self.lines.extend(lines);
+                    }
+                }
+                PartKind::Edit => {
+                    if interactive && !used_message_id && self.lines.len() > message_start {
+                        used_message_id = true;
+                        self.spans
+                            .push((message.id.clone(), message_start..self.lines.len()));
+                    }
+                    if let Some(edit) = part.edit.as_ref() {
+                        self.edit_card(edit_card_id(&message.id, &edit.key), edit);
+                    }
+                }
+            }
+        }
+        interactive
+    }
+
+    /// Its text and attachments: Markdown, or plain text as sent.
+    fn content(&mut self, message: &Message, width: usize) {
+        self.attachments(message, width);
+        if !message.text.is_empty() {
+            let lines = match message.format {
+                Format::Plain | Format::Styled if message.from == Sender::Agent => {
+                    paragraph(&message.text, Style::default(), width, &[], &[])
+                }
+                _ => markdown_lines(&message.text, width as u16),
+            };
+            self.lines.extend(lines);
+        }
+        self.marks(message);
     }
 
     /// The message it replies to, as a quiet line above it: its sender and
@@ -966,6 +1097,124 @@ impl Drawing<'_> {
                         bar.clone(),
                         Span::styled("  … truncated", dim()),
                     ]));
+                }
+            }
+        }
+        self.spans.push((id, start..self.lines.len()));
+    }
+
+    /// An expandable tool call line (`⏺ Bash(…)` etc.): quiet one-line summary
+    /// when collapsed; expanded with Enter to show its on-demand fetched input,
+    /// capped output, status, and truncation notes.
+    fn tool_row(&mut self, id: String, text: &str, key: &str) {
+        let open = self.view.unfolded.contains(&id);
+        let start = self.lines.len();
+        let state = self.view.tool_details.get(key);
+        let arrow = if open { "▾ " } else { "▸ " };
+        let mut head = vec![
+            Span::styled(arrow, dim()),
+            Span::styled(
+                clean_code(text),
+                if open { Style::default().fg(FG) } else { dim() },
+            ),
+        ];
+        if open && let Some(ToolDetailState::Loaded(detail)) = state {
+            match detail.status {
+                ToolStatus::Running => {
+                    head.push(Span::styled("  ● running", Style::default().fg(YELLOW)));
+                }
+                ToolStatus::Ok => {
+                    head.push(Span::styled("  ✓", Style::default().fg(GREEN)));
+                }
+                ToolStatus::Failed => {
+                    head.push(Span::styled("  ✗ failed", Style::default().fg(RED)));
+                }
+            }
+        }
+        let lines = wrap(&head, self.width, Vec::new(), vec![Span::raw("  ")]);
+        self.lines.extend(lines);
+
+        if open {
+            let failed = matches!(
+                state,
+                Some(ToolDetailState::Loaded(detail)) if detail.status == ToolStatus::Failed
+            );
+            let bar = Span::styled(
+                "▎ ",
+                if failed {
+                    Style::default().fg(RED)
+                } else {
+                    dim()
+                },
+            );
+            match state {
+                None | Some(ToolDetailState::Loading) => {
+                    self.lines
+                        .push(Line::from(vec![bar, Span::styled("Loading…", dim())]));
+                }
+                Some(ToolDetailState::Unavailable) => {
+                    self.lines.push(Line::from(vec![
+                        bar,
+                        Span::styled("details unavailable", dim()),
+                    ]));
+                }
+                Some(ToolDetailState::Loaded(detail)) => {
+                    let show_input = !detail.input.is_empty() || detail.input_truncated;
+                    let output_text = detail.output.as_deref().unwrap_or("");
+                    let show_output = !output_text.is_empty() || detail.output_truncated;
+                    if show_input {
+                        self.lines
+                            .push(Line::from(vec![bar.clone(), Span::styled("Input", dim())]));
+                        for raw in detail.input.split('\n') {
+                            let cleaned = clean_code(raw);
+                            if cleaned.is_empty() {
+                                self.lines.push(Line::from(vec![bar.clone()]));
+                            } else {
+                                let wrapped = wrap(
+                                    &[Span::styled(cleaned, Style::default().fg(FG))],
+                                    self.width,
+                                    vec![bar.clone(), Span::raw("  ")],
+                                    vec![bar.clone(), Span::raw("  ")],
+                                );
+                                self.lines.extend(wrapped);
+                            }
+                        }
+                        if detail.input_truncated {
+                            self.lines.push(Line::from(vec![
+                                bar.clone(),
+                                Span::styled("  … truncated", dim()),
+                            ]));
+                        }
+                    }
+                    if show_output {
+                        if show_input {
+                            self.lines.push(Line::from(vec![bar.clone()]));
+                        }
+                        self.lines
+                            .push(Line::from(vec![bar.clone(), Span::styled("Output", dim())]));
+                        if detail.output_truncated {
+                            self.lines.push(Line::from(vec![
+                                bar.clone(),
+                                Span::styled("  … truncated", dim()),
+                            ]));
+                        }
+                        if !output_text.is_empty() {
+                            for raw in output_text.split('\n') {
+                                let cleaned = clean_code(raw);
+                                if cleaned.is_empty() {
+                                    self.lines.push(Line::from(vec![bar.clone()]));
+                                } else {
+                                    let wrapped = wrap(
+                                        &[Span::styled(cleaned, dim())],
+                                        self.width,
+                                        vec![bar.clone(), Span::raw("  ")],
+                                        vec![bar.clone(), Span::raw("  ")],
+                                    );
+                                    self.lines.extend(wrapped);
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
