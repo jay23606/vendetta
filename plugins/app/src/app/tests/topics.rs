@@ -543,7 +543,7 @@ fn a_chat_the_worker_lists_running_says_since_when_at_once() {
         turn_started_ms: Some(1_000),
         permission_mode: None,
     };
-    let topics = emitted(&mut state, running);
+    let topics = emitted(&mut state, running.clone());
     assert_eq!(topics.len(), 1);
     assert_eq!(topics[0]["state"], "running");
     assert_eq!(topics[0]["turn_started_ms"], 1_000);
