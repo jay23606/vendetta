@@ -1144,7 +1144,7 @@ struct UnifiedLine: View {
                     Gutter(doc: doc, hunk: hunk, line: line, numbers: [line.old, line.new], marks: marks)
                     Code(line: line)
                 }
-                .background(state.selected ? Color.app.opacity(0.22) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line.op))
+                .background(state.selected ? Quiet.ink.opacity(0.12) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line.op))
                 UnderLine(doc: doc, hunk: hunk, indices: [line.index], marks: marks)
             }
         }
@@ -1189,7 +1189,7 @@ private struct SplitLine: View {
             Code(line: line)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(state.selected ? Color.app.opacity(0.22) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line?.op))
+        .background(state.selected ? Quiet.ink.opacity(0.12) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line?.op))
     }
 }
 

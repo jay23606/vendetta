@@ -274,7 +274,7 @@ struct Composer: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Quiet.ink)
                     .frame(width: 44, height: 44)
-                    .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
+                    .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
