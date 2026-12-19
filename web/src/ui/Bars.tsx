@@ -14,7 +14,7 @@ import { readLocal, writeLocal } from "../model/storage";
 import { store, useApp } from "../model/store";
 import { CANCEL_WAITING, SEND_NOW } from "./MessageRow";
 import { Button, Dialog, Spinner, cx } from "./common";
-import { ProgressList, ProgressMark, progressFocus } from "./Progress";
+import { ProgressList, ProgressMark } from "./Progress";
 
 /** The link when it is not online, as iOS words it: above the chat list and in a chat. */
 export function ConnectionBanner() {
@@ -217,7 +217,8 @@ export function WorkingBar({ working, progress, topic, accessory, since, label =
   // The plan as one line, as the kit counts it.
   const bar = useMemo(() => (topic ? chat.planBar(store.state, topic) : undefined), [topic, progress]);
   const blocked = bar?.blocked ? progress?.summary.blocked ?? 1 : 0;
-  const focus = progress && progressFocus(progress);
+  // The step is the kit's (none once the plan is done); its status mark is the plan's item for it.
+  const focus = bar?.step && progress ? progress.summary.now ?? progress.summary.next : undefined;
   return (
     <div className={cx("working", !working && "is-idle")}>
       <div className="working__line">
@@ -235,10 +236,10 @@ export function WorkingBar({ working, progress, topic, accessory, since, label =
           {working && <Dots />}
           {working && background ? <BackgroundLabel jobs={background.jobs} sinceMs={background.sinceMs} /> : <span className="working__label">{working ? label : "Plan"}</span>}
           {working && !background && since !== undefined && <Elapsed since={since} />}
-          {progress && (
+          {bar && (
             <>
-              <span className="working__count num" role="img" aria-label={`${bar?.done ?? progress.summary.done} of ${bar?.total ?? progress.summary.total} done`}>
-                {bar?.done ?? progress.summary.done}/{bar?.total ?? progress.summary.total}
+              <span className="working__count num" role="img" aria-label={`${bar.done} of ${bar.total} done`}>
+                {bar.done}/{bar.total}
               </span>
               {blocked > 0 && (
                 <span className="working__blocked" title={`${blocked} blocked`}>
@@ -320,19 +321,32 @@ export function QueueBar({ topic }: { topic: string }) {
 }
 
 /** What the chat's agent has not read yet, one card each above the composer, as the kit lists them: Send now, Edit, and ✕ take one back. */
-export function QueuedCards({ topic, running }: { topic: string; running: boolean }) {
+export function QueuedCards({ topic, running, waitingOnly = false }: { topic: string; running: boolean; waitingOnly?: boolean }) {
   const queue = useApp((s) => s.state.queues[topic]);
   const messages = useApp((s) => s.state.messages[chat.key(topic)]);
   // The array changes in place; what the cards read of it is each owner message's receipt.
   const waitingKey = useApp((s) => (s.state.messages[chat.key(topic)] ?? []).map((m) => (m.from === "owner" ? `${m.id}${m.receipt ?? ""}${m.cancellable ? "c" : ""}${m.text}` : "")).join("|"));
   const deliversNow = useApp((s) => {
     if (s.link.kind !== "online") return false;
-    const provider = s.history?.find((e) => e.topic === topic)?.provider;
+    const provider = s.state.topics[topic]?.provider ?? s.history?.find((e) => e.topic === topic)?.provider;
     return !!provider && !!s.harnesses.find((h) => h.id === provider)?.capabilities.includes("delivers_now");
   });
   const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
   const [busy, setBusy] = useState<string>();
-  const { cards, paused } = useMemo(() => chat.queued(store.state, topic, running, deliversNow), [topic, queue, waitingKey, running, deliversNow]);
+  const drawn = useMemo(() => chat.queued(store.state, topic, running, deliversNow), [topic, queue, waitingKey, running, deliversNow]);
+  // The queue bar shows the queue itself while the agent is idle; the cards keep what the harness is holding.
+  const cards = waitingOnly ? drawn.cards.filter((c) => c.waits !== "queue") : drawn.cards;
+  const paused = drawn.paused && !waitingOnly;
+  // A press the worker refuses leaves the card as it was: it frees again with the card's state, or after a while.
+  useEffect(() => {
+    setBusy(undefined);
+  }, [waitingKey]);
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setTimeout(() => setBusy(undefined), 8000);
+    return () => clearTimeout(timer);
+  }, [busy]);
   if (!cards.length && !paused) return null;
   const act = async (card: chat.QueuedCard, action: "send_now" | "edit" | "remove") => {
     if (action === "edit") return setOpen(true);
@@ -360,7 +374,7 @@ export function QueuedCards({ topic, running }: { topic: string; running: boolea
             </span>
           </li>
         )}
-        {cards.slice(0, 3).map((card) => (
+        {(all ? cards : cards.slice(0, 3)).map((card) => (
           <li key={card.id} className="queued__card">
             <span className="queued__label">{card.sending ? "Sending" : card.waits === "queue" ? "Queued" : "Waiting"}</span>
             <span className="queued__text">{card.text}</span>
@@ -385,10 +399,10 @@ export function QueuedCards({ topic, running }: { topic: string; running: boolea
             )}
           </li>
         ))}
-        {cards.length > 3 && (
+        {(cards.length > 3) && (
           <li className="queued__more">
-            <button type="button" onClick={() => setOpen(true)}>
-              {cards.length - 3} more queued
+            <button type="button" onClick={() => setAll(!all)}>
+              {all ? "Show fewer" : `${cards.length - 3} more queued`}
             </button>
           </li>
         )}

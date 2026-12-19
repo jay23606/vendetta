@@ -939,7 +939,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         {topic && info?.start && <StartCard topic={topic} start={info.start} />}
         {topic && hasQueue && !running && !away && <QueueBar topic={topic} />}
         {(running || !!progress) && <WorkingBar working={running} since={running ? since : undefined} progress={progress} topic={topic} queued={topic && hasQueue && running && !queuedItems ? topic : undefined} background={background} accessory={!voiceHere && !blocked && !away ? <ComposerModes topic={topic} compact /> : undefined} />}
-        {topic && !away && (running || !hasQueue) && <QueuedCards topic={topic} running={running} />}
+        {topic && !away && <QueuedCards topic={topic} running={running} waitingOnly={!running && hasQueue} />}
         {topic && info?.subagents?.length ? <SubagentStrip subagents={info.subagents} /> : null}
         {topic && info?.ended && info.state === "exited" ? (
           <div className="shared-line ended-line" role="status">

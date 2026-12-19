@@ -3,9 +3,6 @@ import { expect, test } from "vitest";
 import { all, mock, openApp, screen, sentFrames, waitFor, within } from "../test/app";
 
 const header = () => within(document.querySelector<HTMLElement>(".chat__head")!);
-/** The button data the earlier tests saw pressed: key 2, and Ctrl+Enter with nothing focused. */
-let byDigit: unknown;
-let byCtrlEnter: unknown;
 const composerField = () => document.querySelector<HTMLElement>(".composer__row .composer__field")!;
 
 test("the header's View switch moves between Reply, Normal and All, and the device keeps it", async () => {
@@ -38,7 +35,8 @@ test("the newest question takes 1–9", async () => {
   await user.keyboard("2");
   await waitFor(() => expect(frames).toHaveLength(1));
   expect(frames[0]).toMatchObject({ type: "press" });
-  byDigit = frames[0].data;
+  // Option 2 is the pick with index 1; the mock's button data ends in it.
+  expect(frames[0].data).toMatch(/:pick-\d+:1$/);
 });
 
 test("a running chat's queued messages show as cards above the composer, with a way to take one back", async () => {
@@ -67,7 +65,8 @@ test("Ctrl+Enter answers the recommended option and opens the next chat that nee
   await waitFor(() => expect(document.querySelector(".question")).not.toBeNull());
   await user.keyboard("{Control>}{Enter}{/Control}");
   await waitFor(() => expect(frames).toHaveLength(1));
-  byCtrlEnter = frames[0].data;
+  // Nothing focused: the recommended option, the first (index 0).
+  expect(frames[0].data).toMatch(/:pick-\d+:0$/);
   await waitFor(() => expect(location.hash).not.toBe("#/topic/t2"));
 });
 
@@ -120,8 +119,7 @@ test("Ctrl+Enter on a focused option answers that option, not the recommended on
   await user.keyboard("{Control>}{Enter}{/Control}");
   await waitFor(() => expect(frames).toHaveLength(1));
   // The second option, as key 2 pressed it, and not the recommended one Ctrl+Enter takes on its own.
-  expect(frames[0].data).toBe(byDigit);
-  expect(frames[0].data).not.toBe(byCtrlEnter);
+  expect(frames[0].data).toMatch(/:pick-\d+:1$/);
 });
 
 test("Ctrl+Enter does nothing with Shift, or with a draft in the box", async () => {

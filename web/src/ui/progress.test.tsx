@@ -30,10 +30,10 @@ test("the strip sums up the plan, whatever the agent's state, and goes when it i
   // Nothing in progress: the next item.
   await waitFor(() => expect(part(".working__count")).toHaveTextContent(/^2\/5$/));
   expect(part(".working__step")).toHaveTextContent(/^Migrate stored sessions$/);
-  // All done, it stays, naming the last done.
+  // All done, it stays with no step: the kit's bar names none once the plan is done.
   await step("t4", 4);
   await waitFor(() => expect(part(".working__count")).toHaveTextContent(/^5\/5$/));
-  expect(part(".working__step")).toHaveTextContent(/^Ship to the phone build$/);
+  expect(part(".working__step")).toBeNull();
   // An older revision of the plan changes nothing on the strip.
   await step("t4", 1);
   // The steps' messages have all arrived: the card, and the updates of steps 1
