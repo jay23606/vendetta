@@ -46,6 +46,7 @@ def reply_with(project):
                 answer = 'SYNTHETIC EDITED'
             else:
                 # Late enough that the plugin has held the work tree as the turn began.
+                # sleep-ok: the model must answer after the plugin has held the work tree; there is no event to wait on
                 time.sleep(SLOW)
                 tool = ('toolu_owned_write', 'Write', {
                     'file_path': str(project / 'this-turn.txt'), 'content': 'made in this turn\n'})

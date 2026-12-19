@@ -367,6 +367,7 @@ pub fn read(top: &Path, scratch_root: &Path, now_ms: i64) -> Result<Snapshot> {
 /// One changed file as the views list it: its old bytes against its new
 /// (`None` too large to read), read against `total` of the bounds across
 /// the view. `None` for a file whose content did not change.
+#[allow(clippy::too_many_arguments)] // one file's old and new bytes, the shared bounds and the clock
 pub(crate) fn render(
     path: &str,
     kind: Kind,
