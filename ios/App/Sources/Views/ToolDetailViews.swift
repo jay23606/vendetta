@@ -1,0 +1,198 @@
+import SwiftUI
+import VendettaKit
+
+/// A shown response drawn in the order the agent made it: its text, its tool lines (the keyed
+/// ones open to the call's input and output) and its edit cards, each where its line was.
+struct MessageParts: View {
+    let message: Message
+    let parts: [WirePart]
+
+    private enum Group: Identifiable {
+        case text(Int, String)
+        case tools(Int, [WirePart])
+        case edit(Int, WireLiveEdit)
+
+        var id: Int {
+            switch self {
+            case .text(let id, _), .tools(let id, _), .edit(let id, _): id
+            }
+        }
+    }
+
+    private var groups: [Group] {
+        var groups: [Group] = []
+        for (index, part) in parts.enumerated() {
+            switch part.kind {
+            case .text: groups.append(.text(index, part.text))
+            case .tool:
+                if case .tools(let id, let run)? = groups.last {
+                    groups[groups.count - 1] = .tools(id, run + [part])
+                } else {
+                    groups.append(.tools(index, [part]))
+                }
+            case .edit: if let edit = part.edit { groups.append(.edit(index, edit)) }
+            }
+        }
+        return groups
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(groups) { group in
+                switch group {
+                case .text(_, let text): MarkdownView(text: text)
+                case .tools(_, let run): ToolPartRun(topic: message.topic, parts: run)
+                case .edit(_, let edit): LiveEditCards(edits: [edit], link: nil)
+                }
+            }
+            if message.editsLink != nil, parts.contains(where: { $0.kind == .edit }) {
+                LiveEditCards(edits: [], link: message.editsLink)
+            }
+        }
+    }
+}
+
+/// Consecutive tool lines under their rail, as `ToolCallRun` draws a run.
+struct ToolPartRun: View {
+    let topic: String?
+    let parts: [WirePart]
+
+    var body: some View {
+        ToolRail {
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                if let key = part.key, case .tool(let name, let detail)? = RenderedMarkdown.of(part.text).blocks.first?.kind {
+                    ToolPartLine(topic: topic, key: key, name: name, detail: detail)
+                } else {
+                    MarkdownView(text: part.text)
+                }
+            }
+        }
+    }
+}
+
+/// One keyed tool line: tapping it opens the call's input and output under it.
+struct ToolPartLine: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.chatScroll) private var scroll
+    let topic: String?
+    let key: String
+    let name: String
+    let detail: String?
+
+    var body: some View {
+        let id = ToolDetails.id(topic, key)
+        let open = model.toolDetails.isOpen(id)
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                Haptics.select()
+                scroll?.holdPlace()
+                withAnimation(.quietMotion) { model.toggleToolDetail(topic: topic, key: key) }
+            } label: {
+                HStack(spacing: 6) {
+                    ToolCallLine(name: name, detail: detail)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Quiet.faint)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(detail.map { "\(name): \($0)" } ?? name)
+            .accessibilityHint(open ? "Hides the details" : "Shows the details")
+            .accessibilityIdentifier("tool-line-\(key)")
+            if open {
+                ToolDetailCard(entry: model.toolDetails.entry(id) ?? .loading)
+                    .padding(.trailing, 4)
+                    .padding(.bottom, 2)
+            }
+        }
+    }
+}
+
+/// A call's status, input and output, bounded as the worker sent them.
+struct ToolDetailCard: View {
+    let entry: ToolDetails.Entry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            switch entry {
+            case .loading:
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Loading").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                }
+                .padding(8)
+                .accessibilityIdentifier("tool-detail-loading")
+            case .unavailable:
+                Text("Details unavailable")
+                    .font(Quiet.Fonts.meta)
+                    .foregroundStyle(Quiet.faint)
+                    .padding(8)
+                    .accessibilityIdentifier("tool-detail-unavailable")
+            case .loaded(let detail):
+                loaded(detail)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Quiet.paper2.opacity(0.5)))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Quiet.rule, lineWidth: Quiet.Metrics.hairline))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("tool-detail")
+    }
+
+    @ViewBuilder private func loaded(_ detail: WireToolDetail) -> some View {
+        HStack(spacing: 6) {
+            switch detail.status {
+            case .running:
+                Circle().fill(Quiet.live).frame(width: 5, height: 5)
+                Text("Running").foregroundStyle(Quiet.muted)
+            case .ok:
+                Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(Quiet.muted)
+                Text("OK").foregroundStyle(Quiet.muted)
+            case .failed:
+                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(Quiet.alarm)
+                Text("Failed").foregroundStyle(Quiet.alarm)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(Quiet.Fonts.meta)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .accessibilityIdentifier("tool-detail-status-\(detail.status.rawValue)")
+        Rectangle().fill(Quiet.rule).frame(height: Quiet.Metrics.hairline)
+        block("Input", detail.input, cut: detail.input_truncated == true ? "The rest of the input is not shown" : nil)
+        if let output = detail.output, !output.isEmpty {
+            Rectangle().fill(Quiet.rule).frame(height: Quiet.Metrics.hairline)
+            block("Output", output, cut: detail.output_truncated == true ? "Earlier output is not shown" : nil)
+        } else if detail.status == .running {
+            Rectangle().fill(Quiet.rule).frame(height: Quiet.Metrics.hairline)
+            Text("No output yet").font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint).padding(8)
+        }
+    }
+
+    @ViewBuilder private func block(_ title: String, _ text: String, cut: String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint)
+            if title == "Output", let cut {
+                Text(cut).font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint).accessibilityIdentifier("tool-detail-truncated-output")
+            }
+            let body = Text(text)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(Quiet.ink)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if text.split(separator: "\n", omittingEmptySubsequences: false).count > 14 {
+                ScrollView { body }.frame(height: 200)
+            } else {
+                body
+            }
+            if title == "Input", let cut {
+                Text(cut).font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint).accessibilityIdentifier("tool-detail-truncated-input")
+            }
+        }
+        .padding(8)
+        .accessibilityIdentifier("tool-detail-\(title.lowercased())")
+    }
+}

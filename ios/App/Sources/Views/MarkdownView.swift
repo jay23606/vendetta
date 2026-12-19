@@ -447,19 +447,28 @@ struct ToolCallRun: View {
     let calls: [RenderedMarkdown.Block]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        ToolRail {
             ForEach(calls) { block in
                 if case .tool(let name, let detail) = block.kind {
                     ToolCallLine(name: name, detail: detail)
                 }
             }
         }
-        .padding(.vertical, 3)
-        .padding(.leading, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .leading) {
-            Rectangle().fill(Quiet.rule2).frame(width: Quiet.Metrics.hairline)
-        }
+    }
+}
+
+/// Tool lines together under a rule.
+struct ToolRail<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) { content }
+            .padding(.vertical, 3)
+            .padding(.leading, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .leading) {
+                Rectangle().fill(Quiet.rule2).frame(width: Quiet.Metrics.hairline)
+            }
     }
 }
 

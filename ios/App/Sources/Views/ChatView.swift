@@ -304,7 +304,10 @@ struct ChatView: View {
             model.markRead(topic)
             model.sendPresence()
         }
-        .onDisappear { model.sendPresence() }
+        .onDisappear {
+            model.sendPresence()
+            model.toolDetails.clear(topic: topic)
+        }
         .onChange(of: foldResponses) { _, _ in unfolded = [] }
         .environment(\.hidesToolCalls, !showToolCalls)
         .sensoryFeedback(.impact(weight: .light), trigger: messages.last?.id)
@@ -491,6 +494,11 @@ struct ChatView: View {
             hasher.combine(edit.files?.count)
         }
         hasher.combine(message.editsLink != nil)
+        for part in message.parts ?? [] {
+            hasher.combine(part.kind.rawValue)
+            hasher.combine(part.key)
+            hasher.combine(part.text)
+        }
         hasher.combine(message.replyPrompt)
         hasher.combine(message.replyTo)
         hasher.combine(message.blobs.count)

@@ -311,7 +311,7 @@ extension MockSocket {
             "It fails about one run in five: the **retry** helper races the lease timer. Fixing that now.\n\n⏺ Read(src/scheduler/retry.rs)\n⏺ Edit(src/scheduler/retry.rs)",
         ]
         messages.append(message(
-            4, "t-running", "agent", 4, "", ["format": "progress", "responses": .array(MockLiveDiffs.responses(responses.array ?? [])), "thinking": [1]]
+            4, "t-running", "agent", 4, "", ["format": "progress", "responses": .array(MockLiveDiffs.responses(MockToolDetails.responses(responses.array ?? []))), "thinking": [1]]
                 .merging(MockLiveDiffs.fields) { $1 }))
         // A voice note from the owner, then the question it led to.
         messages.append(message(
