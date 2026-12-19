@@ -173,7 +173,7 @@ struct Composer: View {
             .padding(4)
             .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius))
             .overlay(alignment: .topTrailing) {
-                // As Telegram's: in the box's top-right corner once the text
+                // Expand: in the box's top-right corner once the text
                 // runs past a line, over the column Send sits at the foot of.
                 if multiline && !recorder.active {
                     Button {
@@ -750,7 +750,7 @@ struct AttachmentTray: View {
 
 /// Hold to record and release to send; slide left to cancel, or up to lock and
 /// keep recording without holding. In a locked recording the button sends.
-/// Like Telegram's: while held, a large button follows the finger, the cancel
+/// While held, a large button follows the finger, the cancel
 /// hint slides with it, and the lock above closes as the finger nears it.
 struct VoiceButton: View {
     let recorder: VoiceRecorder

@@ -1022,7 +1022,7 @@ struct ChatTitle: View {
                 }
                 Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                 if let info {
-                    if typeSize.isAccessibilitySize { ManagerLink(topic: info) }
+                    if typeSize.isAccessibilitySize { ManagerLink(topic: info, tinted: false) }
                     ReloadMark(topic: info)
                     DeclaredMark(declared: info.declared, state: false)
                     // Beside the name only at accessibility sizes, which have no line below.
@@ -1117,7 +1117,7 @@ struct ChatTitle: View {
                 GlyphCounts(counts: team).accessibilityIdentifier("chat-team-counts")
             }
             // A sub-manager names its own manager here too.
-            if !info.managers.isEmpty { ManagerLink(topic: info, separated: true) }
+            if !info.managers.isEmpty { ManagerLink(topic: info, separated: true, tinted: false) }
             if let sandbox = info.sandbox, sandbox.dimmed {
                 Text("·")
                 SandboxMark(sandbox: sandbox, name: false)
