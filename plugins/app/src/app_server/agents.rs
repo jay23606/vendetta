@@ -184,7 +184,11 @@ pub(super) fn tool_detail(
     let conversation = binding["conversation_key"]
         .as_str()
         .context("That chat has no conversation")?;
-    let reply = client(shared)?.request_timeout(
+    // A connection of its own for this read: the worker answers a connection's
+    // calls in turn, so it must never hold up the shared one (`MAX_TOOL_READS`
+    // bounds how many there are).
+    let own = vendetta_protocol::Client::connect(&shared.control, "messaging")?;
+    let reply = own.request_timeout(
         &vendetta_protocol::rpc::conversation::ReadAgentTool {
             conversation_key: conversation.to_owned(),
             key: key.to_owned(),

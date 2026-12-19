@@ -259,6 +259,17 @@ def main():
             assert again and again['status'] == 'ok' and 'before = 0' in again['output'], again
             print('PASS a finished turn\'s tool line still expands')
 
+            # The agent exits: its conversation is recorded, found by key as agent_info finds it,
+            # on a connection that never listed the history.
+            control.call('kill_agent', {'id': agent['id']})
+            wait(lambda: not any(a.get('conversation_key') == conversation
+                                 for a in control.call('list_agents', {})['agents']),
+                 'the agent did not exit', timeout=30)
+            fresh = connect()
+            recorded = detail(fresh, keys['Read'])['detail']
+            assert recorded and 'before = 0' in recorded['output'], recorded
+            print('PASS an exited conversation\'s tool line still expands, with no history listed first')
+
             ended = watch_off.all()[after:]
             assert not any('edits' in json.dumps(f) for f in ended), \
                 'edits reached a connection that turned them off again'

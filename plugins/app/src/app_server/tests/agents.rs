@@ -1436,3 +1436,57 @@ fn set_agent_choice_runs_on_its_own_control_connection() {
         "interrupt_agent must not share the app's shared control connection"
     );
 }
+
+/// A tool call is read on a connection of its own: the worker answers a
+/// connection's calls in turn, so a read of a long transcript never holds up
+/// the shared connection's other requests.
+#[test]
+fn a_tool_call_is_read_on_its_own_connection() {
+    let directory = tempfile::tempdir().unwrap();
+    let socket_path = directory.path().join("control.sock");
+    let seen = Arc::new(Mutex::new(Vec::<(u64, String)>::new()));
+    let recorded = seen.clone();
+    serve_control(socket_path.clone(), move |connection, method, params| {
+        recorded
+            .lock()
+            .unwrap()
+            .push((connection, method.to_owned()));
+        match method {
+            "read_agent_tool" => Some(Ok(json!({"detail": {"key": params["key"], "name": "Bash",
+                "status": "ok", "input": "ls", "output": "files"}}))),
+            "mute_agents" => Some(Ok(
+                json!({"agents":params["agents"],"muted":params["muted"]}),
+            )),
+            _ => None,
+        }
+    });
+    let fixture = fixture_with(Some(socket_path.to_str().unwrap()));
+    let mut app = crate::app::App::with_hub(fixture.hub.clone(), fixture.stop.clone());
+    let thread = app.create("✓ omp / Worker", None).unwrap().thread.unwrap();
+    std::fs::write(
+        fixture.directory.join("messaging-app-native-owner.json"),
+        json!({"topics":[{"conversation_key":"conv-omp","destination":{"channel":"app","thread":thread}}]})
+            .to_string(),
+    )
+    .unwrap();
+    let (mut socket, _, _) = pair(&fixture);
+    write(
+        &mut socket,
+        json!({"type":"agents","request":"m","action":"mute","args":{"topic":thread,"muted":true}}),
+    );
+    assert_eq!(next_of(&mut socket, "agents_result")["ok"], true);
+    write(
+        &mut socket,
+        json!({"type":"tool_detail","request":"d","topic":thread,"key":"kaaaaaaaaaaaa"}),
+    );
+    let result = next_of(&mut socket, "tool_detail_result");
+    assert_eq!(result["detail"]["output"], "files", "{result}");
+    let seen = seen.lock().unwrap();
+    let on = |wanted: &str| {
+        seen.iter()
+            .find(|(_, method)| method == wanted)
+            .map(|(connection, _)| *connection)
+            .unwrap()
+    };
+    assert_ne!(on("read_agent_tool"), on("mute_agents"), "{seen:?}");
+}
