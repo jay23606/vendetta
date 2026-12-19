@@ -531,6 +531,10 @@ export class AppStore {
   private saveDeadline = Infinity;
   /** Requests waiting for their reply; `again`, one sent again once, under its own ID, should its connection drop first. */
   private requests = new Map<string, { resolve: (o: RequestOutcome) => void; timer: ReturnType<typeof setTimeout>; part?: (part: NarrationPart) => void; again?: { frame: Record<string, unknown>; sent: boolean } }>();
+  /** Tool call details cached in memory for the open chat only; never persisted. */
+  private toolDetails = new Map<string, Wire.ToolDetail | null>();
+  private toolDetailInFlight = new Map<string, Promise<Wire.ToolDetail | null>>();
+  private toolDetailEpoch = 0;
   /**
    * The owner's sends written to a connection and not yet answered, by client
    * ID: should it drop, each goes again once on the next, under that ID, which
@@ -1323,6 +1327,10 @@ export class AppStore {
       }
       if (event.type === "ui_action_result" && typeof event.request === "string") {
         this.settle(event.request, event.ok === true ? { kind: "done", value: event } : { kind: "failed", message: typeof event.message === "string" ? event.message : "The plugin refused" });
+        continue;
+      }
+      if (event.type === "tool_detail_result" && typeof event.request === "string") {
+        this.settle(event.request, { kind: "done", value: event });
         continue;
       }
       // Pushed whenever a file is found, edited, or trusted, or a declared agent's state changes.
@@ -2726,6 +2734,44 @@ export class AppStore {
     clearTimeout(pending.timer);
     this.requests.delete(id);
     pending.resolve(outcome);
+  }
+
+  // MARK: Tool call details (in-memory only for the open chat)
+
+  private toolDetailKey(topic: string | undefined, key: string): string {
+    return `${topic ?? ""}:${key}`;
+  }
+
+  /** Cached tool-call detail for the open chat: `ToolDetail`, `null` (unavailable), or `undefined` (not fetched). */
+  cachedToolDetail(topic: string | undefined, key: string): Wire.ToolDetail | null | undefined {
+    return this.toolDetails.get(this.toolDetailKey(topic, key));
+  }
+
+  /** Clears all cached tool-call details (called when leaving or switching chats). */
+  clearToolDetails() {
+    this.toolDetailEpoch += 1;
+    this.toolDetails.clear();
+    this.toolDetailInFlight.clear();
+  }
+
+  /** Fetches one tool call's full input/output on demand and caches the reply in memory for the open chat. */
+  fetchToolDetail(topic: string | undefined, key: string): Promise<Wire.ToolDetail | null> {
+    const cacheKey = this.toolDetailKey(topic, key);
+    const pending = this.toolDetailInFlight.get(cacheKey);
+    if (pending) return pending;
+    const epoch = this.toolDetailEpoch;
+    const fields: Record<string, unknown> = { type: "tool_detail", key };
+    if (topic !== undefined) fields.topic = topic;
+    const promise = this.request(fields, 15).then((outcome) => {
+      if (this.toolDetailInFlight.get(cacheKey) === promise) this.toolDetailInFlight.delete(cacheKey);
+      if (outcome.kind !== "done") return null;
+      const result = outcome.value as Wire.ToolDetailResult;
+      const detail = result.detail ?? null;
+      if (epoch === this.toolDetailEpoch) this.toolDetails.set(cacheKey, detail);
+      return detail;
+    });
+    this.toolDetailInFlight.set(cacheKey, promise);
+    return promise;
   }
 
   // MARK: Narration and voice mode

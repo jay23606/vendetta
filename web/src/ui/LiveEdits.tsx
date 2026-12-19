@@ -77,6 +77,18 @@ function LiveEditCard({ editKey, status, file }: { editKey: string; status: Wire
   );
 }
 
+/** Link to the turn's full uncommitted diff page. */
+export function UncommittedDiffLink({ link }: { link?: string }) {
+  const href = link ? appLink(link) : undefined;
+  if (!href) return null;
+  return (
+    <a className="live-edits__link" href={href}>
+      Uncommitted diff
+      <ArrowUpRight size={13} aria-hidden />
+    </a>
+  );
+}
+
 /** A message or folded run's live file edits, with a link to the full Uncommitted diff page when present. */
 export function LiveEdits({ edits, link, className }: { edits: Wire.LiveEdit[]; link?: string; className?: string }) {
   const cards: { key: string; editKey: string; status: Wire.EditStatus; file: Wire.EditFile }[] = [];
@@ -87,18 +99,12 @@ export function LiveEdits({ edits, link, className }: { edits: Wire.LiveEdit[]; 
     }
   }
   if (!cards.length) return null;
-  const href = link ? appLink(link) : undefined;
   return (
     <div className={cx("live-edits", className)}>
       {cards.map((card) => (
         <LiveEditCard key={card.key} editKey={card.editKey} status={card.status} file={card.file} />
       ))}
-      {href && (
-        <a className="live-edits__link" href={href}>
-          Uncommitted diff
-          <ArrowUpRight size={13} aria-hidden />
-        </a>
-      )}
+      <UncommittedDiffLink link={link} />
     </div>
   );
 }

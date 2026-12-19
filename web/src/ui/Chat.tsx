@@ -331,6 +331,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   useEffect(() => setUnfolded(new Set()), [foldResponses, topic]);
 
   useEffect(() => {
+    store.clearToolDetails();
     setReplyTo(undefined);
     store.replyToProgressItem(undefined);
     setShown(filling(store.state.messages[topic ?? ""] ?? [], 0, OPENING_TEXT));
@@ -340,6 +341,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     bottom.current = true;
     store.markRead(topic);
     store.sendPresence();
+    return () => store.clearToolDetails();
   }, [topic]);
 
   // The rest of the first page, a few screens at a time once the chat has shown.
@@ -827,7 +829,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         data-growing={shown < PAGE && start > 0 ? "" : undefined}
         ref={scroller}
         onClickCapture={(e) => {
-          if ((e.target as Element).closest(".thinking.is-toggle, .more-button, .folded, .asked__line, .live-edit__toggle")) held.current = Date.now() + 1000;
+          if ((e.target as Element).closest(".thinking.is-toggle, .more-button, .folded, .asked__line, .live-edit__toggle, .tool-call__toggle")) held.current = Date.now() + 1000;
         }}
         onScroll={(e) => {
           const el = e.currentTarget;

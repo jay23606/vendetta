@@ -37,6 +37,7 @@ import { handleUi, resetUi, sendUi, uiRoute } from "./ui";
 import { secretCardRoute } from "./secrets";
 import { progressRoute, resetProgress } from "./progress";
 import { liveEditsRoute, resetLiveEdits } from "./live_edits";
+import { handleToolDetail, resetToolDetails, toolDetailsRoute } from "./tool_details";
 import { elevenLabsClose, elevenLabsMessage, elevenLabsOpen, handleVoice, resetVoice, voiceDropped, voiceRoute, voiceUpgrade } from "./voice";
 import { crowdedRoute } from "./rows";
 import { handleUploadCancel, handleUploadChunk, handleUploadStart, resetUploads, uploadsRoute } from "./uploads";
@@ -170,6 +171,8 @@ function handle(ws: any, frame: J) {
     case "live_diffs":
       ws.data.liveDiffs = frame.on !== false;
       return;
+    case "tool_detail":
+      return handleToolDetail(ws, frame);
     case "tasks":
       return setTimeout(() => out(ws, JSON.stringify({ type: "tasks", available: true, tasks: tasks.filter((t) => t.status !== "done" && t.status !== "canceled"), timezone: tasksZone, as_of: new Date().toISOString(), pending: 1 })), 300);
     case "task":
@@ -222,6 +225,8 @@ const served = Bun.serve({
       reset();
       resetLink();
       resetFleet();
+      resetLiveEdits();
+      resetToolDetails();
       return new Response("reset");
     }
     const url = new URL(request.url);
@@ -412,6 +417,8 @@ const served = Bun.serve({
     if (secretCard) return secretCard;
     const liveEdits = liveEditsRoute(url);
     if (liveEdits) return liveEdits;
+    const toolDetails = toolDetailsRoute(url);
+    if (toolDetails) return toolDetails;
     if (url.pathname === "/command-feed") return new Response(commandFeed());
     if (url.pathname === "/command-log") return Response.json(commandLog);
     if (url.pathname === "/transcripts") {
