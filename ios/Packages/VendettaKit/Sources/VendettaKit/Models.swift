@@ -654,6 +654,8 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     public var history: Bool?
     /// A worker's note, or what a muted agent's chat got but an approval: never unread.
     public var quiet: Bool?
+    /// A manager's unflagged reply to a team update while its updates are quiet.
+    public var routine: Bool?
     /// What an owner voice note said, once transcribed and submitted.
     public var transcript: String?
     /// The owner interrupted the agent's turn from an app after this message,

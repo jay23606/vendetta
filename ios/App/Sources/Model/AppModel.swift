@@ -813,6 +813,8 @@ final class AppModel {
     var interrupted: [String: Date] = [:]
     /// Chats being muted or unmuted, until the server answers.
     var muting: Set<String> = [] { didSet { busyChanged(oldValue, muting) } }
+    /// Managers' chats whose Team Updates setting is on its way, until the server answers.
+    var teamUpdating: Set<String> = [] { didSet { busyChanged(oldValue, teamUpdating) } }
     /// Chats, or history entries without one by conversation key, being kept
     /// or no longer, until the server answers.
     var keeping: Set<String> = [] { didSet { busyChanged(oldValue, keeping) } }
