@@ -473,7 +473,7 @@ fn a_managers_agents_join_its_team_muted_on_its_choices_and_it_deletes_only_its_
     wait("the created agent joins", || {
         world.call("teams", json!({})).unwrap()["teams"]
             == json!([{"manager": lead, "members": [a.key(), new],
-                       "choices": {"fixture": {"model": "team-model"}}}])
+                       "choices": {"fixture": {"model": "team-model"}}, "team_updates": false}])
     });
     // What it adopts joins without telling it; `team` is its own.
     let adopted = as_manager("assign_agents", json!({"members": [c.key()]})).unwrap();
