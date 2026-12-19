@@ -1575,6 +1575,8 @@ struct ChatActions: ViewModifier {
         case .mute, .unmute: Task { await model.setMuted(topic: topic.id, action == .mute) }
         case .keep, .unkeep: Task { await model.setKept(topic: topic.id, action == .keep) }
         case .ephemeral, .notEphemeral: Task { await model.setEphemeral(topic: topic.id, action == .ephemeral) }
+        case .unsnooze: Task { await model.setSnoozed(topic: topic.id, until: nil) }
+        case .settle, .unsettle: Task { await model.setSettled(topic: topic.id, action == .settle) }
         case .terminal: model.inspect(topic: topic.id)
         case .usage: modals?.sheet = .usage(topic.id)
         case .voiceMode: model.startVoiceMode(topic: topic.id)
@@ -1597,7 +1599,8 @@ struct ChatActions: ViewModifier {
         case .stop, .pause: stop(topic)
         case .delete: modals?.dialog = .delete(topic: topic.id, title: title)
         // Only in the open chat's bar.
-        case .photos, .refresh, .search, .inBetween, .agents, .newInTeam, .plugins: break
+        // Snooze waits for its time picker.
+        case .photos, .refresh, .search, .inBetween, .agents, .newInTeam, .plugins, .snooze: break
         }
     }
 }
