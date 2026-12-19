@@ -611,6 +611,33 @@ extension AppModel {
         }
     }
 
+    /// Snoozes a chat until `until`, or brings it back with nil, for every
+    /// app (docs/app-protocol.md, Chat lifecycle). The chat's topic event brings the change.
+    func setSnoozed(topic: String, until: Date?) async {
+        let outcome: RequestOutcome
+        if let until {
+            let ms = Double((until.timeIntervalSince1970 * 1000).rounded())
+            outcome = await request("agents", "snooze", ["topic": .string(topic), "until_ms": .number(ms)])
+        } else {
+            outcome = await request("agents", "unsnooze", ["topic": .string(topic)])
+        }
+        finish(lifecycle: outcome)
+    }
+
+    /// Settles a chat, or brings it back, for every app. The chat's topic event brings the change.
+    func setSettled(topic: String, _ settled: Bool) async {
+        finish(lifecycle: await request("agents", settled ? "settle" : "unsettle", ["topic": .string(topic)]))
+    }
+
+    private func finish(lifecycle outcome: RequestOutcome) {
+        switch outcome {
+        case .done: Haptics.success()
+        case .failed(let message), .uncertain(let message):
+            Haptics.error()
+            toast = Toast(text: message, isError: true)
+        }
+    }
+
     /// Reorders one row's siblings, `topics` in their new order, for every
     /// app: shown moved at once and held until the reply, before which the
     /// server sends its new list (docs/app-protocol.md, Chat list); then the
