@@ -74,7 +74,10 @@ reply. A manager's own **Notify on Team Updates** or **Quiet Team Updates** in i
 menu (or `vendetta agent team-updates AGENT on|off`) overrides the global setting; naming
 the global value removes the override. A muted manager, a muted sub-manager included,
 always gets quiet updates: its replies never reach you or its managers unflagged. A change
-applies from the next update sent, not the turn under way.
+applies from the next update sent, not the turn under way. While a manager's updates are
+quiet, its routine replies fold into one "N routine team updates" row in its chat, which
+opens to the cards and replies, and they never count as unread, show in the chat list's
+preview, or move its place in the list.
 
 ## Quiet notes
 
@@ -89,7 +92,8 @@ menu (a manager's whole team with it), a project's menu, **Alt+r** in the choose
 **Shift+R** in the web client for every chat. Every device follows. The app badge, project
 dots, and the browser tab count every unmuted chat's unread replies. With exited agents
 hidden, a chat whose agent exited stays listed, and counted, until its replies are read,
-so a finished task's answer waits for you.
+so a finished task's answer waits for you. A quiet reply, a turn's running progress and a
+muted chat's replies count nothing.
 
 ## Alerts and timers
 
