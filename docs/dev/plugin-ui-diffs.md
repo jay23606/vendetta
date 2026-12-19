@@ -41,9 +41,10 @@ The kit holds the shared logic: `vendetta_kit::diffs` (hunks, trees, drafts) and
 
 `plugins/diff` names a conversation's changes `agent-HASH` and a manager's team's
 `team-HASH` (the same hash of its key); `chat_changes` answers `agent-HASH`. The web's
-inspector (`web/src/ui/InspectorChanges.tsx`) lists those pages' `row`s that open a
-`change-` page by their title, toned state span, and mono `+N −M` span: keep those in the
-rows.
+inspector's Changes tab (`web/src/ui/InspectorChanges.tsx`) lists those pages' `row`s that
+open a `change-` page by their title, toned state span, and mono `+N −M` span: keep those in
+the rows. A lone change, or the one picked, shows in the tab as the plugin's own page (its views,
+line comments, and Send to agent).
 
 ## Pages on request
 

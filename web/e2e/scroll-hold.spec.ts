@@ -19,7 +19,7 @@ async function live(body: object): Promise<string> {
 
 /** Checkout copy, running, with more rows than its window holds and the turn's Activity last. */
 async function longChat(page: Page) {
-  await open(page, "#/topic/t4", { foldResponses: "false" });
+  await open(page, "#/topic/t4");
   const ids: string[] = [];
   for (let i = 0; i < 80; i++) ids.push(await live({ message: { topic: "t4", from: i % 2 ? "agent" : "owner", ts: Date.now() - (100 - i) * 60_000, text: i % 2 ? long(i) : `Question ${i}?` } }));
   const activity = await live({ message: { topic: "t4", ts: Date.now() - 60_000, text: "Reproducing the flake first.", format: "progress" } });

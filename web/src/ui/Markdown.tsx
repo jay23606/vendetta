@@ -240,7 +240,7 @@ function AgentLine({ text, children }: { text: string; children: ReactNode }) {
 
 function Block({ block, dimQuotes, onLink, index }: { block: MarkdownBlock; dimQuotes?: boolean; onLink?: LinkHandler; index: number }) {
   // This device with tool calls hidden shows only what the agent says.
-  const hidesTools = useApp((s) => !s.showToolCalls);
+  const hidesTools = useApp((s) => !s.toolCallsShown);
   switch (block.type) {
     case "heading": {
       const Tag = (block.level <= 2 ? "h4" : "h5") as "h4";

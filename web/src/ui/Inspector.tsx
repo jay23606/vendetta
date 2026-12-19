@@ -1,22 +1,17 @@
-// The agent beside its chat on wide screens: status, terminal, Progress, queue,
-// and photos. Narrow screens show status and terminal in a dialog.
-import { AudioLines, Eye, ListOrdered, OctagonX, RefreshCw, RotateCw, SquareTerminal, StopCircle, Users } from "lucide-react";
+// The agent beside its chat on wide screens: its state, and tabs for Changes, Plan, Terminal, Team and
+// Usage. Narrow screens show status and terminal in a dialog.
+import { AudioLines, Eye, OctagonX, RefreshCw, RotateCw, StopCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { displayName } from "../kit/chatState";
 import { sandboxDown, stateLabel, topicPlace, unreachableWorker } from "../kit/models";
 import { StartStatus } from "./Start";
-import { queuedShown } from "../kit/mentions";
 import { formatMoment } from "../kit/time";
-import { type Inspection, TERMINAL_PREFIX, store, useApp, voiceModeOn } from "../model/store";
-import { QueueDialog } from "./Bars";
-import { Avatar, Button, ChatMark, RuledRow, RuledTable, StateGlyph, type Confirmation, ConfirmDialog, DeletesIn, Dialog, EphemeralMark, KeptMark, LimitedWords, SandboxMark, MutedMark, Spinner, TeamTags, useBlobUrl } from "./common";
-import { isVideo } from "../kit/media";
-import { chatMedia, openMedia } from "../model/viewer";
-import { VideoThumb } from "./Video";
+import { type Inspection, type InspectorView, TERMINAL_PREFIX, store, useApp, voiceModeOn } from "../model/store";
+import { Avatar, Button, ChatMark, RuledRow, RuledTable, StateGlyph, type Confirmation, ConfirmDialog, DeletesIn, Dialog, EphemeralMark, KeptMark, LimitedWords, SandboxMark, MutedMark, Spinner, TeamTags, cx } from "./common";
 import { ProgressList } from "./Progress";
 import { TeamView } from "./TeamView";
 import { UsagePanel } from "./Usage";
-import { InspectorChanges } from "./InspectorChanges";
+import { ChangesPane, useChangeRows } from "./InspectorChanges";
 import { forceStopConfirmation, restartAgent, useStopControl } from "./chatActions";
 import { restartOffered } from "../kit/chatMenu";
 
@@ -77,15 +72,6 @@ export function InspectionDialog() {
   );
 }
 
-function Thumb({ id, onOpen }: { id: string; onOpen: () => void }) {
-  const { url } = useBlobUrl(id);
-  return (
-    <button type="button" className="thumb" onClick={onOpen} disabled={!url} aria-label="Open photo">
-      {url ? <img src={url} alt="" loading="lazy" /> : <Spinner size={14} />}
-    </button>
-  );
-}
-
 export function Inspector({ topic }: { topic?: string }) {
   const info = useApp((s) => (topic ? s.view.topics[topic] : undefined));
   const list = useApp((s) => s.state.messages[topic ?? ""]);
@@ -102,13 +88,18 @@ export function Inspector({ topic }: { topic?: string }) {
   const away = useApp((s) => !!unreachableWorker(info, s.endpoints));
   const restarts = useMemo(() => !!info && restartOffered(info, away), [info, away]);
   const place = info ? topicPlace(info) : undefined;
-  const [queueOpen, setQueueOpen] = useState(false);
   const [confirm, setConfirm] = useState<Confirmation>();
-  const gallery = useMemo(() => chatMedia(list ?? [], topic), [list, topic]);
   const progress = useApp((s) => (topic ? s.state.progress[topic] : undefined));
   const mine = inspection && inspection.topic === topic ? inspection : undefined;
-  const view = useApp((s) => s.inspectorView);
-  // The view stays as the owner moves between chats: Terminal reads the chat now shown.
+  const chosen = useApp((s) => s.inspectorView);
+  const { rows: changes } = useChangeRows(topic ?? "", !!info?.manager);
+  const hasPlan = !!progress;
+  // The tab the owner chose stays as they move between chats, when this chat has it; else Changes when there are
+  // changes, then Plan, then Usage.
+  const offered = (v: InspectorView) => (v === "changes" ? changes.length > 0 : v === "plan" ? hasPlan : v === "team" ? !info?.master : v === "terminal" ? !away : true);
+  // A terminal asked for from anywhere (a starting agent's card) opens its tab.
+  const view: InspectorView = mine ? "terminal" : chosen && offered(chosen) ? chosen : changes.length ? "changes" : hasPlan ? "plan" : "usage";
+  // Terminal reads the chat now shown.
   useEffect(() => {
     if (!topic || view !== "terminal") return;
     if (store.inspection?.topic !== topic) store.inspect(topic);
@@ -130,7 +121,52 @@ export function Inspector({ topic }: { topic?: string }) {
   }
   return (
     <aside className="inspector" aria-label={`About ${name}`}>
-      <div className="inspector__card">
+      <div className="inspector__tabs" role="tablist" aria-label="Details">
+        {(
+          [
+            ["changes", "Changes", changes.length || undefined],
+            ["plan", "Plan", progress ? `${progress.summary.done}/${progress.summary.total}` : undefined],
+            ["terminal", "Terminal", undefined],
+            ["team", "Team", undefined],
+            ["usage", "Usage", undefined],
+          ] as const
+        )
+          .filter(([id]) => id === "changes" || id === "usage" || offered(id))
+          .map(([id, label, count]) => (
+            <button key={id} type="button" role="tab" aria-selected={view === id} className={cx("inspector__tab", view === id && "is-on")} onClick={() => store.showInspectorView(id, topic)}>
+              {label}
+              {count !== undefined && <span className="inspector__tab-count num">{count}</span>}
+            </button>
+          ))}
+      </div>
+      <div className="inspector__pane" role="tabpanel">
+        {view === "changes" && <ChangesPane rows={changes} />}
+        {view === "plan" && progress && (
+          <section aria-label="Plan">
+            <ProgressList progress={progress} topic={topic} replyable={() => true} />
+          </section>
+        )}
+        {view === "terminal" &&
+          (mine ? (
+            <section aria-label="Terminal">
+              <div className="inspector__pane-actions">
+                <Button variant="ghost" size="sm" label="Refresh" icon={<RotateCw size={14} />} onClick={() => store.inspect(topic)} disabled={!mine.reply && !mine.failed} />
+              </div>
+              <InspectionBody inspection={mine} />
+            </section>
+          ) : (
+            <div className="inspection-state" role="status">
+              <Spinner /> Asking Vendetta
+            </div>
+          ))}
+        {view === "team" && !info.master && (
+          <section aria-label="Team">
+            <TeamView topic={topic} />
+          </section>
+        )}
+        {view === "usage" && <UsagePanel topic={topic} />}
+      </div>
+      <div className="inspector__card inspector__about">
         <ChatMark name={name} master={info.master} state={info.state} avatar={info.avatar} dim={sandboxDown(info.sandbox)} />
         <div className="inspector__who">
           <h2>
@@ -178,17 +214,6 @@ export function Inspector({ topic }: { topic?: string }) {
         )}
       </RuledTable>
       <div className="inspector__actions">
-        {!away && (
-          <Button size="sm" icon={<SquareTerminal size={15} />} onClick={() => store.showInspectorView("terminal", topic)} pressed={view === "terminal"}>
-            Terminal
-          </Button>
-        )}
-        {/* Showing the team only reads it, so another worker's read-only chat keeps it. */}
-        {!info.master && (
-          <Button size="sm" icon={<Users size={15} />} onClick={() => store.showInspectorView(view === "team" ? undefined : "team", topic)} pressed={view === "team"}>
-            Team
-          </Button>
-        )}
         {voiceOn && !info.start && !away && (
           <Button size="sm" icon={<AudioLines size={15} />} onClick={() => store.startVoiceMode(topic)}>
             Voice
@@ -228,80 +253,6 @@ export function Inspector({ topic }: { topic?: string }) {
           </Button>
         )}
       </div>
-      {view === "team" && !info.master && (
-        <section className="inspector__section" aria-label="Team">
-          <header>
-            <h3>Team</h3>
-            <Button variant="ghost" size="sm" label="Close" icon={<span aria-hidden>×</span>} onClick={() => store.showInspectorView(undefined)} />
-          </header>
-          <TeamView topic={topic} />
-        </section>
-      )}
-      {mine && (
-        <section className="inspector__section">
-          <header>
-            <h3>Terminal</h3>
-            <Button variant="ghost" size="sm" label="Refresh" icon={<RotateCw size={14} />} onClick={() => store.inspect(topic)} disabled={!mine.reply && !mine.failed} />
-            <Button variant="ghost" size="sm" label="Close" icon={<span aria-hidden>×</span>} onClick={() => store.closeInspection()} />
-          </header>
-          <InspectionBody inspection={mine} />
-        </section>
-      )}
-      {progress && topic && (
-        <section className="inspector__section">
-          <header>
-            <h3>Progress</h3>
-            <span className="num muted">
-              {progress.summary.done}/{progress.summary.total}
-            </span>
-          </header>
-          <ProgressList progress={progress} topic={topic} replyable={() => true} />
-        </section>
-      )}
-      {!info.master && <InspectorChanges topic={topic} manager={!!info.manager} />}
-      {queue && (
-        <section className="inspector__section">
-          <header>
-            <h3>Queue</h3>
-            {!away && <Button variant="ghost" size="sm" icon={<ListOrdered size={14} />} onClick={() => setQueueOpen(true)}>
-              Edit
-            </Button>}
-          </header>
-          {queue.items.length ? (
-            <ol className="inspector__queue">
-              {queue.items.map((item) => (
-                <li key={item.id}>{queuedShown(item.text)}</li>
-              ))}
-            </ol>
-          ) : (
-            <p className="muted small">{queue.paused ? "Paused." : "Sending the last queued message."}</p>
-          )}
-        </section>
-      )}
-      <UsagePanel topic={topic} />
-      <section className="inspector__section">
-        <header>
-          <h3>Photos and Videos</h3>
-          <span className="muted small num">{gallery.length || ""}</span>
-        </header>
-        {gallery.length ? (
-          <div className="thumbs">
-            {gallery
-              .slice(-12)
-              .reverse()
-              .map((item) =>
-                isVideo(item.blob) ? (
-                  <VideoThumb key={item.id} blob={item.blob} onOpen={() => openMedia({ items: gallery, start: item.id })} />
-                ) : (
-                  <Thumb key={item.id} id={item.id} onOpen={() => openMedia({ items: gallery, start: item.id })} />
-                ),
-              )}
-          </div>
-        ) : (
-          <p className="muted small">Photos and videos sent in this chat appear here.</p>
-        )}
-      </section>
-      {queueOpen && <QueueDialog topic={topic} onClose={() => setQueueOpen(false)} />}
       {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}
     </aside>
   );
