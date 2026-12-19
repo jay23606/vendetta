@@ -443,3 +443,44 @@ fn an_uncertain_progress_edit_backs_off_then_overwrites_its_message() {
     assert_eq!(harness.lock().tracked.len(), 1);
     assert!(router.live_text.values().next().unwrap().failures == 0);
 }
+
+#[test]
+fn live_edits_ride_with_the_text_that_names_them_and_settle_in_place() {
+    let (_directory, harness, mut router) = fixture("idle");
+    router.configure_progress(vendetta_protocol::ProgressContent {
+        tool_calls: true,
+        edits: true,
+        ..vendetta_protocol::ProgressContent::default()
+    });
+    router.tick().unwrap();
+    harness.lock().agents[0]["state"] = json!("running");
+    let mark = crate::app_wire::EDIT_MARK;
+    harness.lock().commentary.push_back(json!({
+        "supported":true,"cursor":"p1","turn_id":"user","reset":false,
+        "text": format!("Fixing\n\n⏺ Edit(a.rs){mark}kone{mark}\n\n⏺ Edit(b.rs){mark}ktwo{mark}"),
+        "edits": [
+            {"key":"kone","status":"pending","files":[{"path":"a.rs","added":1,"removed":0,"lines":["+x"]}]},
+            {"key":"kgone","status":"pending","files":[{"path":"c.rs","added":1,"removed":0,"lines":["+y"]}]},
+        ],
+    }));
+    allow_progress_edit(&mut router);
+    router.tick().unwrap();
+    {
+        let h = harness.lock();
+        let shown = &h.sent.last().unwrap()["edits"];
+        // Only an edit its text names is drawn.
+        assert_eq!(shown.as_array().unwrap().len(), 1);
+        assert_eq!(shown[0]["key"], "kone");
+    }
+    harness.lock().commentary.push_back(json!({
+        "supported":true,"cursor":"p2","turn_id":"user","reset":false,"text":"",
+        "edits": [{"key":"kone","status":"applied"}],
+    }));
+    allow_progress_edit(&mut router);
+    router.tick().unwrap();
+    let h = harness.lock();
+    let edited = &h.edits.last().unwrap().2["edits"][0];
+    assert_eq!(edited["status"], "applied");
+    // The files stay as they were.
+    assert_eq!(edited["files"][0]["path"], "a.rs");
+}

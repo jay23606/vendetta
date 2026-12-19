@@ -208,8 +208,8 @@ pub fn apply_patch(text: &str) -> Option<Vec<FileChange>> {
     let start = text.find("*** Begin Patch")?;
     let mut files: Vec<FileChange> = Vec::new();
     let mut current: Option<(String, Vec<String>, bool)> = None;
-    let mut finish = |current: &mut Option<(String, Vec<String>, bool)>,
-                      files: &mut Vec<FileChange>| {
+    let finish = |current: &mut Option<(String, Vec<String>, bool)>,
+                  files: &mut Vec<FileChange>| {
         if let Some((path, lines, new_file)) = current.take() {
             files.push(FileChange::Patch {
                 path,

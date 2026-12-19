@@ -17,7 +17,6 @@ pub use titles::TitleIndex;
 use crate::{CONTRACT, Harness, wire::*};
 use crate::{Capabilities, Plugin};
 use anyhow::{Result, ensure};
-use serde_json::Value;
 use std::{
     collections::HashMap,
     fmt,

@@ -108,6 +108,8 @@ impl Router {
                         && batch.cursor.len() <= 16 * 1024
                         && batch.text.len() <= 64 * 1024
                         && batch.turn_id.as_deref().is_none_or(|id| bounded(id, 256))
+                        && batch.edits.len() <= 64
+                        && batch.edits.iter().all(shown_edit)
                         && batch.tools.len() <= 4
                         && batch.tools.iter().all(shown_tool)
                         && batch.subagents.len() <= 16
@@ -147,10 +149,14 @@ impl Router {
             }
             if batch.reset || live.turn_id != batch.turn_id {
                 live.text.clear();
+                live.edits.clear();
                 live.shown = 0;
                 live.sent = None;
                 live.next_edit = None;
                 live.schedule_run = None;
+            }
+            for edit in batch.edits {
+                merge_edit(&mut live.edits, edit);
             }
             if batch.turn_id.is_some()
                 && live.turn_id != batch.turn_id
@@ -280,7 +286,21 @@ impl Router {
         let commentary = commentary.as_ref();
         let rendered = match &footer {
             Some(footer) => self.transport.render_progress_footer(commentary, footer)?,
-            None => vec![self.transport.render_progress(commentary)?],
+            None if live.edits.is_empty() => vec![self.transport.render_progress(commentary)?],
+            None => {
+                // The changes the text still names: it keeps its newest part only.
+                let named: Vec<_> = live
+                    .edits
+                    .iter()
+                    .filter(|edit| commentary.contains(&edit_mark(&edit.key)))
+                    .cloned()
+                    .collect();
+                let link = work_link(agent);
+                vec![
+                    self.transport
+                        .render_progress_edits(commentary, &named, link.as_deref())?,
+                ]
+            }
         };
         ensure!(!rendered.is_empty(), "Invalid running-message page count");
         let checksum = fingerprint(&rendered, &[])?;
@@ -865,6 +885,60 @@ pub(crate) fn cut_reply(text: &mut String) {
     }
     text.truncate(end);
     text.push_str(&said);
+}
+
+/// What a tool line's key is bracketed by in the text.
+fn edit_mark(key: &str) -> String {
+    let mark = crate::app_wire::EDIT_MARK;
+    format!("{mark}{key}{mark}")
+}
+
+/// A change the worker sent within the bounds a client reads.
+fn shown_edit(edit: &crate::app_wire::LiveEdit) -> bool {
+    !edit.key.is_empty()
+        && edit.key.len() <= 32
+        && edit.key.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        && edit.files.len() <= 6
+        && edit.files.iter().all(|file| {
+            bounded(&file.path, 1024)
+                && file.lines.len() <= 40
+                && file.lines.iter().all(|line| line.len() <= 1024)
+        })
+}
+
+/// A change replaces the held one of its key; one without files only moves
+/// the status, and for none held, says nothing.
+fn merge_edit(held: &mut Vec<crate::app_wire::LiveEdit>, edit: crate::app_wire::LiveEdit) {
+    match held.iter_mut().find(|known| known.key == edit.key) {
+        Some(known) => {
+            known.status = edit.status;
+            if !edit.files.is_empty() {
+                known.files = edit.files;
+            }
+        }
+        None if !edit.files.is_empty() => {
+            held.push(edit);
+            if held.len() > 96 {
+                held.remove(0);
+            }
+        }
+        None => {}
+    }
+}
+
+/// The page of the agent's full uncommitted changes, where its change is
+/// one the diff plugin shows: `vendetta://page/diff/work-ID`.
+fn work_link(agent: &Agent) -> Option<String> {
+    let change = agent
+        .annotations
+        .values()
+        .find_map(|keys| keys.get(vendetta_protocol::agent::CHANGE)?.as_str())?;
+    let id = change.strip_prefix("vendetta://page/diff/change-")?;
+    let id = match id.rsplit_once("-r") {
+        Some((id, revision)) if revision.bytes().all(|byte| byte.is_ascii_digit()) => id,
+        _ => id,
+    };
+    Some(format!("vendetta://page/diff/work-{id}"))
 }
 
 fn shown_tool(tool: &crate::app_wire::ToolCall) -> bool {

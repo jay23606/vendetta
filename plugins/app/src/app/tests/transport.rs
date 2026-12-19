@@ -507,3 +507,47 @@ fn a_send_held_back_by_the_state_is_refused_for_later_never_left_hanging() {
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0]["text"], "final answer");
 }
+
+#[test]
+fn live_edits_ride_the_running_message_and_move_by_delta() {
+    let (_directory, hub, mut app) = hub();
+    let destination = topic(&mut app);
+    let topic = destination.thread.clone();
+    let (sender, receiver) = std::sync::mpsc::sync_channel(8);
+    hub.lock().push = vec![sender];
+    let mark = '\u{FDD1}';
+    let text = format!("\u{2029}Fixing\n\n⏺ Edit(a.rs){mark}kone{mark}");
+    let edit = |status: &str, files: Value| json!([{"key":"kone","status":status,"files":files}]);
+    let files = json!([{"path":"a.rs","added":1,"removed":0,"lines":["+x"]}]);
+    let id = app
+        .send_tracked(
+            &destination,
+            &rendered(json!({"text":text,"format":"progress",
+                "edits":edit("pending", files.clone()),
+                "edits_link":"vendetta://page/diff/work-9"})),
+        )
+        .unwrap();
+    // A turn that has only edited pushes nothing.
+    assert!(receiver.try_recv().is_err());
+    let message = hub.lock().message_json(&topic, &id).unwrap();
+    assert_eq!(message["edits"][0]["status"], "pending");
+    assert_eq!(message["edits_link"], "vendetta://page/diff/work-9");
+    let (epoch, seq) = {
+        let state = hub.lock();
+        (state.epoch.clone(), state.seq)
+    };
+    app.edit(
+        &destination,
+        &id,
+        &rendered(json!({"text":text,"format":"progress",
+            "edits":edit("applied", files),
+            "edits_link":"vendetta://page/diff/work-9"})),
+    )
+    .unwrap();
+    let events = hub.lock().events_after(&epoch, seq).unwrap();
+    let last: Value = serde_json::from_str(events.last().unwrap()).unwrap();
+    assert_eq!(last["type"], "progress");
+    // Only its status moved: no files again, and the unchanged link is not repeated.
+    assert_eq!(last["edits"], json!([{"key":"kone","status":"applied"}]));
+    assert!(last.get("edits_link").is_none());
+}

@@ -102,7 +102,9 @@ pub struct ProgressContent {
     /// The code changes tool calls make, as bounded diffs (`LiveEdit`), with
     /// their status once a call is answered, and each edit tool line ending
     /// in a [`vendetta_app_wire::EDIT_MARK`] key. Needs `tool_calls`. Held in
-    /// memory only; off by default.
+    /// memory only; off by default. Not a setting: the app asks for it.
+    #[schemars(skip)]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub edits: bool,
 }
 
