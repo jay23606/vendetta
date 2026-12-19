@@ -5,7 +5,7 @@ import VendettaKit
 
 /// The mock's expandable tool calls (`-UITestToolDetails` or MUX_TOOL_DETAILS), off otherwise so the other
 /// fixtures stay as they are: Run's working turn keys its tool lines, as the server does (docs/app-protocol.md,
-/// "Tool details"), and `tool_detail` answers from what the mock holds. `kc1` is a finished Bash call with a
+/// "Tool details"), and `tool_detail` answers from what the mock holds. `kr0` can no longer be read, `kc1` is a finished Bash call with a
 /// cut output, `kr1` runs on its first reading and is done on the next, `kg1` failed, `ku1` can no longer be read.
 enum MockToolDetails {
     /// Tests turn the mock's tool details on without a launch argument.
@@ -29,7 +29,7 @@ enum MockToolDetails {
                 text
                     .replacingOccurrences(
                         of: "⏺ Bash(cargo test -p scheduler -- --test-threads 1)",
-                        with: "⏺ Bash(cargo test -p scheduler -- --test-threads 1)\(mark)kc1\(mark)")
+                        with: "⏺ Read(Cargo.toml)\(mark)kr0\(mark)\n⏺ Bash(cargo test -p scheduler -- --test-threads 1)\(mark)kc1\(mark)")
                     .replacingOccurrences(
                         of: "⏺ Read(src/scheduler/retry.rs)",
                         with: "⏺ Read(src/scheduler/retry.rs)\(mark)kr1\(mark)\n⏺ Grep(rearm)\(mark)kg1\(mark)\n⏺ Glob(src/**/*.rs)\(mark)ku1\(mark)"))

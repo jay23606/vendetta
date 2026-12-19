@@ -420,6 +420,27 @@ struct ChatView: View {
         var speaking: String?
         /// Its plan's items still in the chat's current plan: they take a reply.
         var replies: Set<String> = []
+        /// Which of its tool calls are open and what they show: opening one changes its height.
+        var tools = 0
+    }
+
+    /// The open tool calls among a row's messages, and how far each is read, as a number.
+    static func toolState(_ row: ChatRow, topic: String?, details: ToolDetails) -> Int {
+        var hasher = Hasher()
+        for message in row.messages {
+            for part in message.parts ?? [] where part.kind == .tool {
+                guard let key = part.key else { continue }
+                let id = ToolDetails.id(topic, key)
+                guard details.isOpen(id) else { continue }
+                hasher.combine(id)
+                switch details.entry(id) {
+                case .loaded(let detail)?: hasher.combine("\(detail.status)\(detail.input.count)\(detail.output?.count ?? -1)")
+                case .unavailable?: hasher.combine("unavailable")
+                default: hasher.combine("loading")
+                }
+            }
+        }
+        return hasher.finalize()
     }
 
     /// A row as it draws: without what changes with every edit of its message and shows
@@ -475,6 +496,7 @@ struct ChatView: View {
         hasher.combine(look.active)
         hasher.combine(look.marked)
         hasher.combine(look.speaking != nil)
+        hasher.combine(look.tools)
         return UInt64(bitPattern: Int64(hasher.finalize()))
     }
 
@@ -669,6 +691,7 @@ struct ChatView: View {
             look.shared = info?.shared
             look.readOnly = readOnly
             look.marked = Self.marked(row, drawn.interrupted)
+            look.tools = Self.toolState(row, topic: topic, details: model.toolDetails)
             items.append(ChatItem(id: row.id, revision: Self.revision(row, look), look: .row(look)))
         }
         // This device ended the turn: said under its last message, until a newer one

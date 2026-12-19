@@ -35,7 +35,7 @@ extension AppModelTests {
         let model = await toolDetailsModel()
         let all = steps(model)
         XCTAssertEqual(all.map(outline), [
-            ["text:", "tool:kc1"],
+            ["text:", "tool:kr0", "tool:kc1"],
             ["text:", "tool:kr1", "tool:kg1", "tool:ku1", "edit:ka1", "edit:kb2"],
         ])
     }
