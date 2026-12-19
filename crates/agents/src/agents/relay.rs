@@ -1260,9 +1260,25 @@ pub fn observe_quiet(agents: &mut [serde_json::Value], now_ms: i64) {
                 // record time can repeat the end's (a Codex line without a
                 // timestamp, two records in one millisecond), so a later turn
                 // start says so too.
-                let bound = turn.started_ms.unwrap_or(turn.ended_ms);
-                if updated_ms > turn.ended_ms || turn_started_ms.is_some_and(|at| at > bound) {
-                    quiet.remove(key);
+                //
+                // With the quiet turn's own start known, only a later start is
+                // the next turn: a listing that showed the turn idle for a
+                // moment mid-turn (a long turn's tool calls) is not its end.
+                match turn.started_ms {
+                    Some(bound) if turn_started_ms.is_some_and(|at| at > bound) => {
+                        quiet.remove(key);
+                    }
+                    Some(bound) if turn_started_ms == Some(bound) => {
+                        // Still that turn, running again: its end is not yet seen.
+                        turn.ended_seen_ms = now_ms;
+                    }
+                    Some(_) => {}
+                    None if updated_ms > turn.ended_ms
+                        || turn_started_ms.is_some_and(|at| at > turn.ended_ms) =>
+                    {
+                        quiet.remove(key);
+                    }
+                    None => {}
                 }
             } else if running {
                 turn.ran = true;
@@ -1761,6 +1777,25 @@ mod tests {
         begin_quiet("q", 50_000);
         observe_quiet(&mut [], 50_100);
         assert!(!quiet("q", 50_200));
+    }
+
+    #[test]
+    fn a_long_quiet_turn_stays_quiet_through_a_listing_that_shows_it_idle() {
+        let observe = |state: &str, updated_ms: i64, started_ms: i64, now_ms: i64| {
+            let mut agents = vec![serde_json::json!({"conversation_key": "long",
+                "state": state, "updated_ms": updated_ms, "turn_started_ms": started_ms})];
+            observe_quiet(&mut agents, now_ms);
+            agents[0]["quiet"] == true
+        };
+        begin_quiet("long", 60_000);
+        assert!(observe("running", 60_200, 60_200, 60_300));
+        // A moment between tool calls lists it idle.
+        assert!(observe("idle", 60_500, 60_200, 60_600));
+        // Running again, with newer records but the same turn.
+        assert!(observe("running", 61_800, 60_200, 61_900));
+        assert!(observe("running", 61_900, 60_200, 61_000 + QUIET_START_MS));
+        // A turn that started later is the next.
+        assert!(!observe("running", 62_500, 62_500, 62_600));
     }
 
     #[test]
