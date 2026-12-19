@@ -668,6 +668,7 @@ impl Chat {
             | "projects_result"
             | "notes_result"
             | "media_result"
+            | "tool_detail_result"
             | "transcribe_result"
             | "push_registered"
             | "web_push_registered"

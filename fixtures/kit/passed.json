@@ -334,6 +334,70 @@
    ]
   },
   {
+   "name": "a tool call's detail answers whole",
+   "frame": {
+    "type": "tool_detail_result",
+    "request": "d1",
+    "topic": "t",
+    "key": "kaaaaaaaaaaaa",
+    "detail": {
+     "key": "kaaaaaaaaaaaa",
+     "name": "Bash",
+     "status": "ok",
+     "input": "ls",
+     "output": "files"
+    }
+   },
+   "effects": [
+    {
+     "kind": "result",
+     "request": "d1",
+     "ok": true,
+     "message": null,
+     "uncertain": false,
+     "busy": false,
+     "reason": null,
+     "value": {
+      "type": "tool_detail_result",
+      "request": "d1",
+      "topic": "t",
+      "key": "kaaaaaaaaaaaa",
+      "detail": {
+       "key": "kaaaaaaaaaaaa",
+       "name": "Bash",
+       "status": "ok",
+       "input": "ls",
+       "output": "files"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "a tool call that can no longer be read answers whole without a detail",
+   "frame": {
+    "type": "tool_detail_result",
+    "request": "d2",
+    "key": "kaaaaaaaaaaaa"
+   },
+   "effects": [
+    {
+     "kind": "result",
+     "request": "d2",
+     "ok": true,
+     "message": null,
+     "uncertain": false,
+     "busy": false,
+     "reason": null,
+     "value": {
+      "type": "tool_detail_result",
+      "request": "d2",
+      "key": "kaaaaaaaaaaaa"
+     }
+    }
+   ]
+  },
+  {
    "name": "a page's saved state",
    "frame": {
     "type": "page_result",
