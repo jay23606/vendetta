@@ -6774,6 +6774,7 @@ public struct KitChatRows {
     public var rows: [KitRow]
     public var status: Data?
     public var threads: [KitQuestionThread]
+    public var routine: [KitRoutineRun]
     public var interrupted: [String]
 
     // Default memberwise initializers are never public by default, so we
@@ -6781,7 +6782,7 @@ public struct KitChatRows {
     public init(start: UInt32, earlier: Bool, shown: Data, 
         /**
          * Each shown message's row (`row_look`), in `shown`'s order.
-         */looks: [MessageLook], rows: [KitRow], status: Data?, threads: [KitQuestionThread], interrupted: [String]) {
+         */looks: [MessageLook], rows: [KitRow], status: Data?, threads: [KitQuestionThread], routine: [KitRoutineRun], interrupted: [String]) {
         self.start = start
         self.earlier = earlier
         self.shown = shown
@@ -6789,6 +6790,7 @@ public struct KitChatRows {
         self.rows = rows
         self.status = status
         self.threads = threads
+        self.routine = routine
         self.interrupted = interrupted
     }
 }
@@ -6821,6 +6823,9 @@ extension KitChatRows: Equatable, Hashable {
         if lhs.threads != rhs.threads {
             return false
         }
+        if lhs.routine != rhs.routine {
+            return false
+        }
         if lhs.interrupted != rhs.interrupted {
             return false
         }
@@ -6835,6 +6840,7 @@ extension KitChatRows: Equatable, Hashable {
         hasher.combine(rows)
         hasher.combine(status)
         hasher.combine(threads)
+        hasher.combine(routine)
         hasher.combine(interrupted)
     }
 }
@@ -6855,6 +6861,7 @@ public struct FfiConverterTypeKitChatRows: FfiConverterRustBuffer {
                 rows: FfiConverterSequenceTypeKitRow.read(from: &buf), 
                 status: FfiConverterOptionData.read(from: &buf), 
                 threads: FfiConverterSequenceTypeKitQuestionThread.read(from: &buf), 
+                routine: FfiConverterSequenceTypeKitRoutineRun.read(from: &buf), 
                 interrupted: FfiConverterSequenceString.read(from: &buf)
         )
     }
@@ -6867,6 +6874,7 @@ public struct FfiConverterTypeKitChatRows: FfiConverterRustBuffer {
         FfiConverterSequenceTypeKitRow.write(value.rows, into: &buf)
         FfiConverterOptionData.write(value.status, into: &buf)
         FfiConverterSequenceTypeKitQuestionThread.write(value.threads, into: &buf)
+        FfiConverterSequenceTypeKitRoutineRun.write(value.routine, into: &buf)
         FfiConverterSequenceString.write(value.interrupted, into: &buf)
     }
 }
@@ -12529,6 +12537,102 @@ public func FfiConverterTypeKitRichRun_lift(_ buf: RustBuffer) throws -> KitRich
 #endif
 public func FfiConverterTypeKitRichRun_lower(_ value: KitRichRun) -> RustBuffer {
     return FfiConverterTypeKitRichRun.lower(value)
+}
+
+
+/**
+ * A run of routine team updates, folded under its first card, whose ID it
+ * carries; messages packed.
+ */
+public struct KitRoutineRun {
+    public var id: String
+    public var updates: UInt32
+    /**
+     * "1 routine team update" or "N routine team updates".
+     */
+    public var title: String
+    public var messages: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, updates: UInt32, 
+        /**
+         * "1 routine team update" or "N routine team updates".
+         */title: String, messages: Data) {
+        self.id = id
+        self.updates = updates
+        self.title = title
+        self.messages = messages
+    }
+}
+
+#if compiler(>=6)
+extension KitRoutineRun: Sendable {}
+#endif
+
+
+extension KitRoutineRun: Equatable, Hashable {
+    public static func ==(lhs: KitRoutineRun, rhs: KitRoutineRun) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.updates != rhs.updates {
+            return false
+        }
+        if lhs.title != rhs.title {
+            return false
+        }
+        if lhs.messages != rhs.messages {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(updates)
+        hasher.combine(title)
+        hasher.combine(messages)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitRoutineRun: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitRoutineRun {
+        return
+            try KitRoutineRun(
+                id: FfiConverterString.read(from: &buf), 
+                updates: FfiConverterUInt32.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                messages: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitRoutineRun, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterUInt32.write(value.updates, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterData.write(value.messages, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitRoutineRun_lift(_ buf: RustBuffer) throws -> KitRoutineRun {
+    return try FfiConverterTypeKitRoutineRun.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitRoutineRun_lower(_ value: KitRoutineRun) -> RustBuffer {
+    return FfiConverterTypeKitRoutineRun.lower(value)
 }
 
 
@@ -25112,6 +25216,31 @@ fileprivate struct FfiConverterSequenceTypeKitRichRun: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeKitRichRun.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeKitRoutineRun: FfiConverterRustBuffer {
+    typealias SwiftType = [KitRoutineRun]
+
+    public static func write(_ value: [KitRoutineRun], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitRoutineRun.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitRoutineRun] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitRoutineRun]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitRoutineRun.read(from: &buf))
         }
         return seq
     }
