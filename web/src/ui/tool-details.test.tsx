@@ -178,3 +178,22 @@ test("renders edit as an expandable tool line when showLiveDiffs is off", async 
   expect(frames.at(-1)).toMatchObject({ type: "tool_detail", topic: "t1", key: "ka1" });
   expect(editTool()!).toHaveTextContent("Updated src/a.rs");
 });
+
+test("a long text part in a response with tool lines collapses and expands as plain text does", async () => {
+  const { user } = await openApp("#/topic/t1");
+  await mock("/tool-parts?topic=t1&long=1");
+  const parts = () => document.querySelector<HTMLElement>('.tool-call[data-tool-key="kr1"]')?.closest<HTMLElement>(".message-parts") ?? null;
+  await waitFor(() => expect(parts()).not.toBeNull());
+  // A running response shows all of it, with a way to cut it.
+  const less = () => within(parts()!).queryByRole("button", { name: "Show less" });
+  await waitFor(() => expect(less()).not.toBeNull());
+  expect(parts()!).toHaveTextContent("Line 79 of");
+  await user.click(less()!);
+  // Cut: the end of the long text goes behind a button, and the tool line stays a button.
+  const more = () => within(parts()!).queryByRole("button", { name: "Show more" });
+  await waitFor(() => expect(more()).not.toBeNull());
+  expect(parts()!).not.toHaveTextContent("Line 79 of");
+  expect(parts()!.querySelector('.tool-call[data-tool-key="kr1"]')).not.toBeNull();
+  await user.click(more()!);
+  await waitFor(() => expect(parts()!).toHaveTextContent("Line 79 of"));
+});

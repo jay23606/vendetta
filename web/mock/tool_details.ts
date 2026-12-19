@@ -65,6 +65,11 @@ export function toolDetailsRoute(url: URL): Response | undefined {
     ].join("\n\n");
     base.responses[0] = `${base.responses[0]}\n\n${extraLines}`;
   }
+  if (url.searchParams.has("long")) {
+    // A long first text part among tool lines and a card: it cuts as plain text does.
+    const story = Array.from({ length: 80 }, (_, n) => `Line ${n} of a long account of what the agent found.`).join("\n\n");
+    base.responses[0] = `${story}\n\n${base.responses[0]}`;
+  }
   const message = add({ ...base, topic, ts: Date.now() });
   emit({ type: "message", message });
   return new Response(message.id);

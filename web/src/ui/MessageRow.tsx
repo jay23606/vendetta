@@ -347,7 +347,6 @@ function MessageParts({
   onLink?: LinkHandler;
 }) {
   const showToolCalls = useApp((s) => s.showToolCalls);
-  const singleText = parts.length === 1 && parts[0].kind === "text";
   const hasEdit = parts.some((p) => p.kind === "edit" && p.edit);
   return (
     <div className="message-parts">
@@ -359,9 +358,9 @@ function MessageParts({
                 key={`text-${i}`}
                 text={part.text}
                 dimQuotes={dimQuotes}
-                cut={singleText ? cut : undefined}
-                collapsed={singleText ? collapsed : undefined}
-                onToggle={singleText ? onToggle : undefined}
+                cut={cut}
+                collapsed={collapsed}
+                onToggle={onToggle}
                 onLink={onLink}
               />
             );
