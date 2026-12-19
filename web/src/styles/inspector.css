@@ -371,3 +371,7 @@
 .inspector .dash.is-embedded {
   --q-gutter: 0px;
 }
+/* No round back button here, so the title starts at the panel's edge. */
+.inspector .dash.is-embedded .dash-top {
+  padding-left: 0;
+}
