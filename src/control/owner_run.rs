@@ -135,7 +135,9 @@ fn lines(method: &str, params: &Value) -> Result<Vec<(String, String)>> {
 /// The fleet install an agent asks to confirm: what the owner must see and
 /// the card's hash covers (its plugin, source, commit and asks), and each
 /// worker's state, which moves and so is shown but never hashed.
-fn fleet(entry: &FleetInstall) -> Result<(Vec<(String, String)>, Vec<(String, String)>)> {
+type Lines = Vec<(String, String)>;
+
+fn fleet(entry: &FleetInstall) -> Result<(Lines, Lines)> {
     ensure!(
         !entry.confirmed,
         "Fleet install {} is confirmed already",
