@@ -58,7 +58,7 @@ describe("desktop", () => {
     // Muted agents (such as Resumed audit) are hidden by default until Show muted is selected.
     expect(card("Resumed audit")).toBeNull();
     // The project's colour square is coloured.
-    expect(parity.querySelectorAll(".dash-square.has-pc")).toHaveLength(1);
+    await waitFor(() => expect(parity.querySelectorAll(".dash-square.has-pc")).toHaveLength(1));
 
     // The todo moves on.
     await mock("/todo?topic=t1&done=4&total=5");
