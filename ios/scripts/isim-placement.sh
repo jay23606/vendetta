@@ -76,10 +76,10 @@ manager() {
 want() { [ -z "${CASES:-}" ] || [[ " $CASES " == *" $1 "* ]]; }
 
 # Two at a time: four isim processes at once leave the mock's project list too slow to arrive.
-want new-chat && drive new-chat new_chat ISIM_SOFTWARE_KEYBOARD=0
+want new-chat && drive new-chat new_chat ISIM_SOFTWARE_KEYBOARD=0 MUX_GROUPING=projects
 cases_done
-want place && drive place place ISIM_SOFTWARE_KEYBOARD=0
-want manager && drive manager manager ISIM_SOFTWARE_KEYBOARD=0
+want place && drive place place ISIM_SOFTWARE_KEYBOARD=0 MUX_GROUPING=projects
+want manager && drive manager manager ISIM_SOFTWARE_KEYBOARD=0 MUX_GROUPING=projects
 cases_done
 
 if want new-chat; then
