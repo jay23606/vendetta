@@ -407,6 +407,8 @@ export interface Message {
   edits?: Wire.LiveEdit[];
   /** The page of the turn's full uncommitted changes, `vendetta://page/diff/work-ID`. */
   editsLink?: string;
+  /** A shown response in the order the agent made it: text, tool lines (with the key that expands them) and edit cards. Draw these in turn; absent for any other message. */
+  parts?: Wire.Part[];
   // What the kit works out of it, as the engine reports it.
   /** Sent by the owner from this or another app, rather than in their place. */
   isOwn?: boolean;

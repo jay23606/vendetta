@@ -1,0 +1,257 @@
+{
+  "cases": [
+    {
+      "name": "tools and cards stand where their lines were, an unkeyed tool line stays in the text",
+      "showToolCalls": true,
+      "showLiveDiffs": true,
+      "messages": [
+        {
+          "id": "t1",
+          "from": "agent",
+          "ts": 1700000100000,
+          "kind": "text",
+          "text": "",
+          "format": "progress",
+          "rev": 1,
+          "responses": [
+            "Looking.\n\n⏺ Read(src/a.rs)﷑kr1﷑\n\nFound it, fixing.\n\n⏺ Edit(src/a.rs)﷑ka1﷑\n\n⏺ Bash(cargo test)﷑kb2﷑\n\n⏺ Grep(old)\n\nDone.",
+            "Plain answer."
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "src/a.rs",
+                  "added": 1,
+                  "removed": 1,
+                  "lines": [
+                    "@",
+                    "-let n = 1;",
+                    "+let n = 2;"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "parts": [
+          [
+            {
+              "kind": "text",
+              "text": "Looking."
+            },
+            {
+              "kind": "tool",
+              "text": "⏺ Read(src/a.rs)",
+              "key": "kr1"
+            },
+            {
+              "kind": "text",
+              "text": "Found it, fixing."
+            },
+            {
+              "kind": "edit",
+              "text": "",
+              "key": "ka1",
+              "edit": {
+                "key": "ka1",
+                "status": "applied",
+                "files": [
+                  {
+                    "path": "src/a.rs",
+                    "added": 1,
+                    "removed": 1,
+                    "lines": [
+                      "@",
+                      "-let n = 1;",
+                      "+let n = 2;"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "kind": "tool",
+              "text": "⏺ Bash(cargo test)",
+              "key": "kb2"
+            },
+            {
+              "kind": "text",
+              "text": "⏺ Grep(old)\n\nDone."
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "Plain answer."
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "with live diffs off an edit is a tool line",
+      "showToolCalls": true,
+      "showLiveDiffs": false,
+      "messages": [
+        {
+          "id": "t1",
+          "from": "agent",
+          "ts": 1700000100000,
+          "kind": "text",
+          "text": "",
+          "format": "progress",
+          "rev": 1,
+          "responses": [
+            "Looking.\n\n⏺ Read(src/a.rs)﷑kr1﷑\n\nFound it, fixing.\n\n⏺ Edit(src/a.rs)﷑ka1﷑\n\n⏺ Bash(cargo test)﷑kb2﷑\n\n⏺ Grep(old)\n\nDone.",
+            "Plain answer."
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "src/a.rs",
+                  "added": 1,
+                  "removed": 1,
+                  "lines": [
+                    "@",
+                    "-let n = 1;",
+                    "+let n = 2;"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "parts": [
+          [
+            {
+              "kind": "text",
+              "text": "Looking."
+            },
+            {
+              "kind": "tool",
+              "text": "⏺ Read(src/a.rs)",
+              "key": "kr1"
+            },
+            {
+              "kind": "text",
+              "text": "Found it, fixing."
+            },
+            {
+              "kind": "tool",
+              "text": "⏺ Edit(src/a.rs)",
+              "key": "ka1"
+            },
+            {
+              "kind": "tool",
+              "text": "⏺ Bash(cargo test)",
+              "key": "kb2"
+            },
+            {
+              "kind": "text",
+              "text": "⏺ Grep(old)\n\nDone."
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "Plain answer."
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "with tool calls hidden only text and edit cards remain",
+      "showToolCalls": false,
+      "showLiveDiffs": true,
+      "messages": [
+        {
+          "id": "t1",
+          "from": "agent",
+          "ts": 1700000100000,
+          "kind": "text",
+          "text": "",
+          "format": "progress",
+          "rev": 1,
+          "responses": [
+            "Looking.\n\n⏺ Read(src/a.rs)﷑kr1﷑\n\nFound it, fixing.\n\n⏺ Edit(src/a.rs)﷑ka1﷑\n\n⏺ Bash(cargo test)﷑kb2﷑\n\n⏺ Grep(old)\n\nDone.",
+            "Plain answer."
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "src/a.rs",
+                  "added": 1,
+                  "removed": 1,
+                  "lines": [
+                    "@",
+                    "-let n = 1;",
+                    "+let n = 2;"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "parts": [
+          [
+            {
+              "kind": "text",
+              "text": "Looking."
+            },
+            {
+              "kind": "text",
+              "text": "Found it, fixing."
+            },
+            {
+              "kind": "edit",
+              "text": "",
+              "key": "ka1",
+              "edit": {
+                "key": "ka1",
+                "status": "applied",
+                "files": [
+                  {
+                    "path": "src/a.rs",
+                    "added": 1,
+                    "removed": 1,
+                    "lines": [
+                      "@",
+                      "-let n = 1;",
+                      "+let n = 2;"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "kind": "text",
+              "text": "Done."
+            }
+          ],
+          [
+            {
+              "kind": "text",
+              "text": "Plain answer."
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1914,6 +1914,107 @@ public struct WireTopic: Codable, Equatable, Sendable {
 	}
 }
 
+/// What a client asks for when the owner expands a tool line: the call whose
+/// [`EDIT_MARK`] key it carries, read from the agent's transcript at that
+/// moment. Answered by `tool_detail_result`; the worker keeps nothing of it.
+public struct WireToolDetailRequest: Codable, Equatable, Sendable {
+	public let request: String
+	/// The chat the line is in; absent for the root chat.
+	public let topic: String?
+	/// The line's key: letters and digits, at most 32.
+	public let key: String
+
+	public init(request: String, topic: String?, key: String) {
+		self.request = request
+		self.topic = topic
+		self.key = key
+	}
+}
+
+/// Where a tool call stands.
+public enum WireToolStatus: String, Codable, Equatable, Sendable {
+	/// Made, its result not yet written.
+	case running
+	case ok
+	/// Its result says it failed.
+	case failed
+}
+
+/// One tool call in full, bounded.
+public struct WireToolDetail: Codable, Equatable, Sendable {
+	public let key: String
+	/// The tool's own name, as its line shows it.
+	public let name: String
+	public let status: WireToolStatus
+	/// What it was given, pretty-printed: a command as it was typed, arguments
+	/// as indented JSON. At most [`DETAIL_INPUT_BYTES`], from its start.
+	public let input: String
+	/// `input` stops short of the whole.
+	public let input_truncated: Bool?
+	/// What it returned, as text: the last [`DETAIL_OUTPUT_LINES`] lines and
+	/// [`DETAIL_OUTPUT_BYTES`] bytes. Absent while it runs, and when its
+	/// harness does not record results.
+	public let output: String?
+	/// `output` starts after the output's start.
+	public let output_truncated: Bool?
+
+	public init(key: String, name: String, status: WireToolStatus, input: String, input_truncated: Bool?, output: String?, output_truncated: Bool?) {
+		self.key = key
+		self.name = name
+		self.status = status
+		self.input = input
+		self.input_truncated = input_truncated
+		self.output = output
+		self.output_truncated = output_truncated
+	}
+}
+
+/// The reply to `tool_detail`, to that connection alone and without `seq`.
+/// `detail` is absent when the call can no longer be read: its transcript is
+/// gone, its harness has none, or it is older than the worker reads.
+public struct WireToolDetailResult: Codable, Equatable, Sendable {
+	public let request: String
+	public let topic: String?
+	public let key: String
+	public let detail: WireToolDetail?
+
+	public init(request: String, topic: String?, key: String, detail: WireToolDetail?) {
+		self.request = request
+		self.topic = topic
+		self.key = key
+		self.detail = detail
+	}
+}
+
+/// What a [`Part`] is.
+public enum WirePartKind: String, Codable, Equatable, Sendable {
+	/// Markdown text.
+	case text
+	/// A tool call: its line and, when its harness keys its calls, its key.
+	case tool
+	/// A code change drawn as a card.
+	case edit
+}
+
+/// One piece of a shown response, in the order the agent made them. The kit
+/// builds them (`Message::parts`); a client draws them one after another.
+public struct WirePart: Codable, Equatable, Sendable {
+	public let kind: WirePartKind
+	/// `Text`: the markdown. `Tool`: its line, `⏺ Bash(cargo test)`. Empty for `Edit`.
+	public let text: String
+	/// `Tool` and `Edit`: the call's key; a `Tool` with none cannot be expanded.
+	public let key: String?
+	/// `Edit`: the change.
+	public let edit: WireLiveEdit?
+
+	public init(kind: WirePartKind, text: String, key: String?, edit: WireLiveEdit?) {
+		self.kind = kind
+		self.text = text
+		self.key = key
+		self.edit = edit
+	}
+}
+
 public struct WireQueueItem: Codable, Equatable, Sendable {
 	public let id: String
 	public let text: String

@@ -508,6 +508,7 @@ struct Pack {
         message.note = decoded(ostr())
         message.edits = decoded(ostr(), as: [WireLiveEdit].self).flatMap { $0.isEmpty ? nil : $0 }
         message.editsLink = ostr()
+        message.parts = decoded(ostr(), as: [WirePart].self).flatMap { $0.isEmpty ? nil : $0 }
         let rev = u64()
         message.rev = rev == 0 ? nil : rev
         message.isOwn = bool()

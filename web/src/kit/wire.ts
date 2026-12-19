@@ -1219,6 +1219,74 @@ export interface Topic {
 	provider?: string;
 }
 
+/**
+ * What a client asks for when the owner expands a tool line: the call whose
+ * [`EDIT_MARK`] key it carries, read from the agent's transcript at that
+ * moment. Answered by `tool_detail_result`; the worker keeps nothing of it.
+ */
+export interface ToolDetailRequest {
+	request: string;
+	/** The chat the line is in; absent for the root chat. */
+	topic?: string;
+	/** The line's key: letters and digits, at most 32. */
+	key: string;
+}
+
+/** Where a tool call stands. */
+export type ToolStatus = "running" | "ok" | "failed";
+
+/** One tool call in full, bounded. */
+export interface ToolDetail {
+	key: string;
+	/** The tool's own name, as its line shows it. */
+	name: string;
+	status: ToolStatus;
+	/**
+	 * What it was given, pretty-printed: a command as it was typed, arguments
+	 * as indented JSON. At most [`DETAIL_INPUT_BYTES`], from its start.
+	 */
+	input: string;
+	/** `input` stops short of the whole. */
+	input_truncated?: boolean;
+	/**
+	 * What it returned, as text: the last [`DETAIL_OUTPUT_LINES`] lines and
+	 * [`DETAIL_OUTPUT_BYTES`] bytes. Absent while it runs, and when its
+	 * harness does not record results.
+	 */
+	output?: string;
+	/** `output` starts after the output's start. */
+	output_truncated?: boolean;
+}
+
+/**
+ * The reply to `tool_detail`, to that connection alone and without `seq`.
+ * `detail` is absent when the call can no longer be read: its transcript is
+ * gone, its harness has none, or it is older than the worker reads.
+ */
+export interface ToolDetailResult {
+	request: string;
+	topic?: string;
+	key: string;
+	detail?: ToolDetail;
+}
+
+/** What a [`Part`] is. */
+export type PartKind = "text" | "tool" | "edit";
+
+/**
+ * One piece of a shown response, in the order the agent made them. The kit
+ * builds them (`Message::parts`); a client draws them one after another.
+ */
+export interface Part {
+	kind: PartKind;
+	/** `Text`: the markdown. `Tool`: its line, `⏺ Bash(cargo test)`. Empty for `Edit`. */
+	text: string;
+	/** `Tool` and `Edit`: the call's key; a `Tool` with none cannot be expanded. */
+	key?: string;
+	/** `Edit`: the change. */
+	edit?: LiveEdit;
+}
+
 export interface QueueItem {
 	id: string;
 	text: string;

@@ -101,6 +101,34 @@ pub(super) fn handle(
                 );
                 Ok(Some(shared.hub.lock().older(request)))
             }
+            "tool_detail" => {
+                let request: wire::ToolDetailRequest =
+                    read_frame(value, "Invalid tool detail request")?;
+                ensure!(
+                    !request.request.is_empty()
+                        && request.request.len() <= 64
+                        && !request.key.is_empty()
+                        && request.key.len() <= 32
+                        && request.key.bytes().all(|byte| byte.is_ascii_alphanumeric()),
+                    "Missing request or tool key"
+                );
+                // Read from the agent's transcript once the worker side is wired.
+                Ok(Some(
+                    json!(wire::ToolDetailResult {
+                        request: request.request,
+                        topic: request.topic,
+                        key: request.key,
+                        detail: None,
+                    })
+                    .as_object()
+                    .map(|fields| {
+                        let mut frame = fields.clone();
+                        frame.insert("type".into(), json!("tool_detail_result"));
+                        Value::Object(frame)
+                    })
+                    .unwrap_or_default(),
+                ))
+            }
             "retry_history" => {
                 let request: wire::RetryHistory = read_frame(value, "Invalid history retry")?;
                 ensure!(
