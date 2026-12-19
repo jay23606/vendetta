@@ -26,13 +26,21 @@ struct ChangesScreen: View {
     @State private var resolving = true
     /// The change's pages kept open, so every one's comments can go in one message.
     @State private var held: [String] = []
+    /// The chat's changes when it has several, to pick from before one opens.
+    @State private var choices: [ChangeChoice] = []
+    @State private var chosen = false
 
     private static let plugin = "diff"
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if let page = pages[source] ?? pages[.branch] {
+                if choices.count > 1, !chosen {
+                    ChangeChoices(choices: choices) { choice in
+                        chosen = true
+                        Task { await open(choice.page) }
+                    }
+                } else if let page = pages[source] ?? pages[.branch] {
                     if pages.count > 1 {
                         Picker("Source", selection: $source) {
                             ForEach(ChangesSource.allCases.filter { pages[$0] != nil }) { Text($0.label).tag($0) }
@@ -55,7 +63,7 @@ struct ChangesScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { dismiss() } label: { Image(systemName: "chevron.left") }
+                    Button { back() } label: { Image(systemName: "chevron.left") }
                         .accessibilityLabel("Back")
                         .accessibilityIdentifier("changes-back")
                 }
@@ -98,10 +106,35 @@ struct ChangesScreen: View {
         }
         let first = await read(list)
         model.closeUiPage(Self.plugin, list)
-        guard let first, let change = Self.change(in: first) else {
+        guard let first, !Self.changes(in: first).isEmpty else {
             problem = "This chat has no changes to show."
             return
         }
+        let found = Self.changes(in: first)
+        // One change opens at once; several are listed first.
+        if found.count == 1 {
+            chosen = true
+            await open(found[0].page)
+        } else {
+            choices = found
+        }
+    }
+
+    /// Back from a change to the list of changes, else out of the screen.
+    private func back() {
+        if choices.count > 1, chosen {
+            for page in held { model.closeUiPage(Self.plugin, page) }
+            held = []
+            pages = [:]
+            title = ""
+            chosen = false
+        } else {
+            dismiss()
+        }
+    }
+
+    /// A change's own page and the one view of it that holds uncommitted work.
+    private func open(_ change: String) async {
         if let page = await read(change) {
             held.append(change)
             title = page.title
@@ -112,8 +145,10 @@ struct ChangesScreen: View {
                 pages[.uncommitted] = work
                 if await read(work) != nil { held.append(work) }
             }
+            pages[.branch] = change
+        } else {
+            problem = "This change could not be read."
         }
-        pages[.branch] = change
     }
 
     /// A page's first reading, waiting while the plugin builds it; the page stays open for the screen.
@@ -129,16 +164,59 @@ struct ChangesScreen: View {
         return nil
     }
 
-    /// The first change a list page opens.
-    private static func change(in page: UiPage) -> String? {
+    /// The changes a list page holds, in order: each row that opens a change page, with its title and +/−.
+    private static func changes(in page: UiPage) -> [ChangeChoice] {
         var seen: Set<String> = []
-        func walk(_ key: String) -> String? {
-            guard seen.insert(key).inserted, let node = page.nodes[key] else { return nil }
-            if let target = node["on"]["page"].string, target.hasPrefix("change-") { return target }
-            for child in page.keys(node) { if let found = walk(child) { return found } }
-            return nil
+        var found: [ChangeChoice] = []
+        func walk(_ key: String) {
+            guard seen.insert(key).inserted, let node = page.nodes[key] else { return }
+            if let target = node["on"]["page"].string, target.hasPrefix("change-"), !found.contains(where: { $0.page == target }) {
+                let stat = (node["spans"].array ?? []).first { $0["mono"].bool == true }?["text"].string
+                found.append(ChangeChoice(page: target, title: node["title"].string ?? target, stat: stat))
+            }
+            for child in page.keys(node) { walk(child) }
         }
-        return walk(page.root)
+        walk(page.root)
+        return found
+    }
+}
+
+/// One change of a chat, as the list before it opens shows it.
+private struct ChangeChoice: Identifiable, Equatable {
+    var page: String
+    var title: String
+    /// Its lines added and removed, as the plugin words them: `+34 −12`.
+    var stat: String?
+    var id: String { page }
+}
+
+/// The chat's changes, one row each, as web's panel lists them: a tap opens the change.
+private struct ChangeChoices: View {
+    let choices: [ChangeChoice]
+    let pick: (ChangeChoice) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(choices) { choice in
+                    Button { pick(choice) } label: {
+                        HStack(spacing: 8) {
+                            Text(choice.title).font(Quiet.Fonts.rowTitle).foregroundStyle(Quiet.ink).lineLimit(2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if let stat = choice.stat {
+                                Text(stat).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).fixedSize()
+                            }
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Quiet.faint)
+                        }
+                        .padding(.horizontal, Quiet.Metrics.gutter).padding(.vertical, 14)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("change-choice")
+                }
+            }
+        }
+        .accessibilityIdentifier("change-choices")
     }
 }
 

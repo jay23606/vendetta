@@ -369,51 +369,12 @@ struct ReceiptMark: View {
     @Environment(AppModel.self) private var model
     let message: Message
     let receipt: WireReceipt
-    /// Send now was pressed: it waits for the router's answer.
-    @State private var sentNow = false
-    /// Cancel was pressed: it waits for the router's answer.
-    @State private var cancelled = false
 
     var body: some View {
         switch receipt {
         case .waiting:
-            HStack(spacing: 6) {
-                mark("Waiting", "clock").accessibilityIdentifier("receipt-waiting")
-                if model.canSendNow(message) {
-                    Button {
-                        sentNow = true
-                        model.sendNow(message)
-                    } label: {
-                        Text("Send now")
-                            .fixedSize()
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(sentNow ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.tint))
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(sentNow)
-                    .accessibilityHint("Stops the agent's turn so this message goes now")
-                    .accessibilityIdentifier("receipt-send-now")
-                }
-                if model.canCancel(message) {
-                    Button {
-                        cancelled = true
-                        model.cancelWaiting(message)
-                    } label: {
-                        Text("Cancel")
-                            .fixedSize()
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(cancelled ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.tint))
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(cancelled)
-                    .accessibilityHint("Takes it back; it is never sent")
-                    .accessibilityIdentifier("receipt-cancel")
-                }
-            }
+            // Send now and Cancel are on the queued card above the composer.
+            mark("Waiting", "clock").accessibilityIdentifier("receipt-waiting")
             .task(id: message.id) {
                 // Send now needs the chat's harness, which history names.
                 if let topic = message.topic, model.isOnline, !model.history.contains(where: { $0.topic == topic }) {

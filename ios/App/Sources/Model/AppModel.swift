@@ -210,7 +210,12 @@ final class ChatFeed {
         if progress != plan { progress = plan }
         let bar = state.planBar(id)
         if self.plan != bar { self.plan = bar }
-        let waiting = Self.waiting(state.queued(id, running: chat?.state == .running, deliversNow: deliversNow))
+        refreshCards(state, deliversNow: deliversNow)
+    }
+
+    /// The cards again, as the harness's Send now or the chat's agent changes.
+    func refreshCards(_ state: ChatState, deliversNow: Bool) {
+        let waiting = Self.waiting(state.queued(id, running: topic?.state == .running, deliversNow: deliversNow))
         if cards != waiting { cards = waiting }
     }
 
@@ -646,7 +651,10 @@ final class AppModel {
             for entry in history {
                 if let topic = entry.topic, map[topic] == nil { map[topic] = entry.provider }
             }
-            if map != providerByTopic { providerByTopic = map }
+            if map != providerByTopic {
+                providerByTopic = map
+                refreshCards()
+            }
             summarize()
             placeDeclared()
             warmRows()
@@ -1192,6 +1200,16 @@ final class AppModel {
 
     /// Brings the feeds and the listing up to what changed, setting only what
     /// differs, so only the views showing it redraw.
+    /// Whether a chat's agent runs on a harness that takes Send now.
+    private func deliversNow(_ topic: String) -> Bool {
+        providerByTopic[topic].map { harnesses.has($0, "delivers_now") } ?? false
+    }
+
+    /// Every chat's cards, as the harnesses or the agents' providers become known.
+    func refreshCards() {
+        for (key, feed) in feeds { feed.refreshCards(chat, deliversNow: deliversNow(key)) }
+    }
+
     private func project(_ changes: Changes, listing changed: Bool, stays: Bool = false) {
         // Every chat has its feed before a view asks, so asking never reads the state.
         for id in chat.topics.keys where feeds[id] == nil { feeds[id] = ChatFeed(topic: id, state: chat) }
@@ -1201,7 +1219,7 @@ final class AppModel {
         for (key, feed) in feeds where every || changes.chats.contains(key) || changes.topics.contains(key) || key == ChatState.rootKey {
             feed.update(
                 chat, messages: changes.chats.contains(key), home: !homeCovered || isViewing(feed.id),
-                deliversNow: providerByTopic[key].map { harnesses.has($0, "delivers_now") } ?? false)
+                deliversNow: deliversNow(key))
             updated.append(key)
         }
         // Every screen's rows, a pushed project's too: their unread is the home list's (`homeUnread`).
@@ -1703,6 +1721,7 @@ final class AppModel {
             if listed != harnesses {
                 harnesses = listed
                 KnownHarnesses.current = listed
+                refreshCards()
                 launchOptions = launchOptions?.with(harnesses: harnesses)
                 reworded = true
                 warmRows()

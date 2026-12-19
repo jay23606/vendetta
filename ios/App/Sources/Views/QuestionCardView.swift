@@ -172,6 +172,8 @@ struct FlowButtons: View {
                 } label: {
                     Text(button.text)
                         .font(.subheadline.weight(primary ? .semibold : .regular))
+                        .lineLimit(1)
+                        .fixedSize()
                         .frame(minHeight: 32)
                 },
                 primary: primary
@@ -186,7 +188,11 @@ extension FlowButtons {
     /// Submit and Done stay the strong button; the rest are text buttons.
     @ViewBuilder func styled(_ button: some View, primary: Bool) -> some View {
         if primary {
-            button.buttonStyle(.borderedProminent)
+            // A faint fill, one step stronger than the rest: never inverted.
+            button.buttonStyle(.plain)
+                .foregroundStyle(Quiet.ink)
+                .padding(.horizontal, 14)
+                .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
         } else {
             button.buttonStyle(.borderless)
         }
