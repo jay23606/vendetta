@@ -17,7 +17,6 @@ pub use titles::TitleIndex;
 use crate::{CONTRACT, Harness, wire::*};
 use crate::{Capabilities, Plugin};
 use anyhow::{Result, ensure};
-use serde_json::Value;
 use std::{
     collections::HashMap,
     fmt,
@@ -79,15 +78,6 @@ impl Kit {
     /// The harness atomically rewrites earlier records during a live turn.
     pub(crate) fn rewrites_transcripts(&self) -> bool {
         self.capabilities.rewrites_transcripts
-    }
-
-    /// The tool calls a record makes, as `(name, input)`.
-    pub(crate) fn tool_calls<'v>(&self, value: &'v Value) -> Vec<(&'v str, &'v Value)> {
-        self.plugin
-            .calls(value)
-            .into_iter()
-            .map(|(_, name, input)| (name, input))
-            .collect()
     }
 }
 
@@ -215,6 +205,7 @@ impl Harness for Served {
             text: result.text,
             tools: result.tools,
             subagents,
+            edits: result.edits,
             turn_id: result.turn_id,
             schedule_run: result.schedule_run,
             reset: result.reset,

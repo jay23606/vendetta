@@ -250,6 +250,7 @@ enum Prerender {
         RowsOptions(
             rows: ChatView.page, showThinking: true,
             showToolCalls: UserDefaults.standard.object(forKey: ChatView.toolCallsKey) as? Bool ?? true,
+            showLiveDiffs: UserDefaults.standard.object(forKey: ChatView.liveDiffsKey) as? Bool ?? true,
             foldResponses: false)
     }
 

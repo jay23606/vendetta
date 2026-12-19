@@ -382,6 +382,22 @@ pub struct Message {
     pub thinking: Option<Vec<u32>>,
     /// One response of a running turn that is the agent's thinking.
     pub is_thinking: bool,
+    /// A running turn's live code changes: held on the turn's message, they
+    /// tie to tool lines by key; a response shown by `displayed` carries
+    /// those its text names, in order, with `edit_lines` the line of each.
+    ///
+    /// Never saved: the state a client keeps on disk holds none of them.
+    #[serde(skip)]
+    pub edits: Vec<wire::LiveEdit>,
+    #[serde(skip)]
+    pub edit_lines: Vec<u32>,
+    /// A running turn's tool lines that name an edit, as `(response, line, key)`:
+    /// its `responses` hold no marks.
+    #[serde(skip)]
+    pub edit_marks: Vec<(u32, u32, String)>,
+    /// The page of the turn's full uncommitted changes, `vendetta://page/diff/work-ID`.
+    #[serde(skip)]
+    pub edits_link: Option<String>,
     /// A `progress_card`'s plan.
     #[serde(default)]
     pub progress: Option<wire::Progress>,
@@ -513,6 +529,10 @@ impl Message {
             responses: some_vec(message.responses),
             thinking: some_vec(message.thinking),
             is_thinking: false,
+            edits: message.edits,
+            edit_lines: Vec::new(),
+            edit_marks: Vec::new(),
+            edits_link: message.edits_link,
             progress: message.progress,
             progress_update: message.progress_update,
             progress_item: message.progress_item,
@@ -537,6 +557,14 @@ impl Message {
             note: message.note,
             rev: message.rev,
         };
+        if let Some(responses) = &mut shown.responses {
+            shown.edit_marks = crate::live_edits::strip(responses, 0);
+        } else if shown.text.contains(vendetta_app_wire::EDIT_MARK) {
+            // A mark outside a response is never shown.
+            let mut text = vec![std::mem::take(&mut shown.text)];
+            crate::live_edits::strip(&mut text, 0);
+            shown.text = text.remove(0);
+        }
         // The agent got the references block; the owner sees the names as links.
         if shown.from == Sender::Owner
             && let Some((text, links)) = crate::mentions::shown(&shown.text)
@@ -785,6 +813,7 @@ impl Message {
             && self.blobs.is_empty()
             && self.buttons.is_empty()
             && self.responses.as_ref().is_none_or(Vec::is_empty)
+            && self.edits.is_empty()
             && self.timer.is_none()
             && self.alert.is_none()
             && self.marks.as_ref().is_none_or(Vec::is_empty)
@@ -837,6 +866,10 @@ impl Message {
             let mut response = self.clone();
             response.id = format!("{}~{index}", self.id);
             response.text = part.clone();
+            let live = crate::live_edits::shown(index as u32, &self.edit_marks, &self.edits);
+            response.edits = live.0;
+            response.edit_lines = live.1;
+            response.edit_marks = Vec::new();
             response.format = Format::Markdown;
             response.responses = None;
             response.thinking = None;
@@ -850,6 +883,8 @@ impl Message {
         let mut status = self.clone();
         status.text = String::new();
         status.responses = None;
+        status.edits = Vec::new();
+        status.edit_marks = Vec::new();
         status.interrupted = false;
         shown.push(status);
         shown

@@ -467,13 +467,28 @@ fn applied(delta: &wire::ProgressDelta, held: &Message) -> Option<Message> {
         return None;
     }
     let mut next = held.clone();
-    next.responses = Some(
-        responses[..from]
-            .iter()
-            .chain(&delta.responses)
-            .cloned()
-            .collect(),
-    );
+    let mut added = delta.responses.clone();
+    let marks = crate::live_edits::strip(&mut added, delta.from);
+    next.responses = Some(responses[..from].iter().cloned().chain(added).collect());
+    next.edit_marks
+        .retain(|(response, ..)| (*response as usize) < from);
+    next.edit_marks.extend(marks);
+    for edit in &delta.edits {
+        match next.edits.iter_mut().find(|held| held.key == edit.key) {
+            Some(held) => {
+                held.status = edit.status;
+                if !edit.files.is_empty() {
+                    held.files = edit.files.clone();
+                }
+            }
+            // A status for a change never held has nothing to show a card with.
+            None if !edit.files.is_empty() => next.edits.push(edit.clone()),
+            None => {}
+        }
+    }
+    if delta.edits_link.is_some() {
+        next.edits_link = delta.edits_link.clone();
+    }
     let same = held.same.as_deref().unwrap_or_default();
     next.same = Some(same.iter().take(from).chain(&delta.same).cloned().collect());
     next.thinking = (!delta.thinking.is_empty()).then(|| delta.thinking.clone());

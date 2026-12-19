@@ -221,6 +221,8 @@ pub(crate) struct ChatView {
     edit_wanted: bool,
     /// `[tui] chat_width`.
     chat_width: usize,
+    /// `[tui] show_live_diffs`.
+    show_live_diffs: bool,
     filter: list::Filter,
     rows: Vec<list::Row>,
     selected: usize,
@@ -375,6 +377,7 @@ impl ChatView {
             keys: config.keys.chat.clone(),
             edit_wanted: false,
             chat_width: config.chat_width.into(),
+            show_live_diffs: config.show_live_diffs,
             filter: list::Filter::default(),
             rows: Vec::new(),
             selected: 0,
@@ -442,7 +445,8 @@ impl ChatView {
             _ => None,
         };
         match plan {
-            Some(Plan::Ready(settings)) => {
+            Some(Plan::Ready(mut settings)) => {
+                settings.live_diffs = self.show_live_diffs;
                 self.own_worker.clone_from(&settings.own_worker);
                 let session = Session::start(settings, self.wake.clone());
                 self.model = Model::new(Some(session.resume.clone()));
@@ -1150,8 +1154,18 @@ impl ChatView {
         matches!(self.focus, Focus::Composer | Focus::Search)
     }
 
-    /// Enter on the selected folded run, settled approval, or answered
-    /// question opens or closes it; true when it was one.
+    /// Enter on a selected `edits_link` (`vendetta://page/diff/work-…`) opens
+    /// that plugin page directly in the chooser.
+    fn open_edit_link(&self) -> Option<Outcome> {
+        let topic = self.model.open.as_deref()?;
+        let id = self.model.chats.get(topic)?.view.selected.as_deref()?;
+        let url = id.strip_prefix(transcript::EDIT_LINK_PREFIX)?;
+        let (plugin, page) = vendetta_kit::ui::diff::page_link(url)?;
+        Some(Outcome::Page { plugin, page })
+    }
+
+    /// Enter on the selected folded run, live edit card, settled approval, or
+    /// answered question opens or closes it; true when it was one.
     fn toggle_selected(&mut self) -> bool {
         let Some(topic) = self.model.open.clone() else {
             return false;
@@ -1160,6 +1174,7 @@ impl ChatView {
             return false;
         };
         let foldable = id.starts_with("responses-")
+            || id.starts_with(transcript::EDIT_PREFIX)
             || self
                 .model
                 .chat
@@ -1249,6 +1264,10 @@ impl ChatView {
             ChatAction::FocusComposer => {
                 if self.focus == Focus::List {
                     self.open_selected();
+                } else if self.focus == Focus::Chat
+                    && let Some(page) = self.open_edit_link()
+                {
+                    return page;
                 } else if open.is_some()
                     && !(self.focus == Focus::Chat
                         && (self.toggle_selected() || self.open_attachments()))
@@ -2812,6 +2831,7 @@ impl ChatView {
                 rows: if finding { usize::MAX } else { window },
                 show_thinking: false,
                 show_tool_calls: true,
+                show_live_diffs: self.show_live_diffs,
                 fold_responses: !finding,
                 running: topic.state == AgentState::Running,
             };

@@ -70,9 +70,12 @@ pub(super) fn session(
             }
         }
     };
+    out.1 = shared.hub.lock().live_diffs(connection);
     out.text(socket, first)?;
     if *stream {
+        let diffs = out.1;
         out = Sender::new(true);
+        out.1 = diffs;
     }
     out.events(socket, &missed, cursor, &copies)?;
     out.send(socket, &ui::frame(shared))?;
@@ -99,6 +102,8 @@ pub(super) fn session(
                 Ok(Incoming::Json(value)) => {
                     last_frame = Instant::now();
                     let reply = handle(shared, connection, device, &value);
+                    // A reply to the same burst follows what the frame just set.
+                    out.1 = shared.hub.lock().live_diffs(connection);
                     if let Some(reply) = reply {
                         out.send(socket, &reply)?;
                     }
@@ -167,6 +172,22 @@ pub(super) fn session(
                 });
                 mine
             };
+            let direct: Vec<Value> = direct
+                .into_iter()
+                .flat_map(|payload| {
+                    if payload["type"] == super::handle::HELD_EDITS {
+                        // Only while the connection still has them on.
+                        if state.live_diffs(connection) {
+                            state.held_edit_frames()
+                        } else {
+                            Vec::new()
+                        }
+                    } else {
+                        vec![payload]
+                    }
+                })
+                .collect();
+            out.1 = state.live_diffs(connection);
             match state.events_after(&epoch, cursor) {
                 Some(mut events) => {
                     cursor = state.seq;

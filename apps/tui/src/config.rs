@@ -30,6 +30,9 @@ pub struct Config {
     /// The widest an open chat's transcript runs, in columns, centered in a
     /// wider panel; 0 runs it the panel's whole width.
     pub chat_width: u16,
+    /// Show a running agent's file edits as collapsible diff cards in chat;
+    /// off also asks the app server not to send diff bodies.
+    pub show_live_diffs: bool,
     pub sort: Sort,
     pub preview: Preview,
     /// Where the chooser's panels go, and how big they are.
@@ -63,6 +66,7 @@ impl Default for Config {
             large_icons: true,
             refresh_ms: 1000,
             chat_width: 0,
+            show_live_diffs: true,
             sort: Sort::Steady,
             preview: Preview::default(),
             layout: crate::chooser_layout::Layout::default(),
@@ -469,13 +473,17 @@ mod tests {
         assert_eq!(config.preview.fps, 30);
         assert_eq!(config.icons, Icons::Auto);
         assert_eq!(config.chat_width, 0);
+        assert!(config.show_live_diffs);
+        let config = parsed("[tui]\nshow_live_diffs = false").unwrap();
+        assert!(!config.show_live_diffs);
         let config = Config::parse_profile(
-            "[tui.profiles.reading]\nchat_width = 104",
+            "[tui.profiles.reading]\nchat_width = 104\nshow_live_diffs = false",
             Path::new("config.toml"),
             Some("reading"),
         )
         .unwrap();
         assert_eq!(config.chat_width, 104);
+        assert!(!config.show_live_diffs);
         for invalid in [
             "[tui.history]\nheight_percent = 50",
             "[tui.preview]\nwidth_percent = 40",

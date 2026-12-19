@@ -219,6 +219,7 @@ both! {
             reasoning: false,
             tool_calls: false,
             separate_responses: false,
+            edits: false,
         },
     )
     .unwrap();
@@ -272,6 +273,7 @@ both! {
             reasoning: false,
             tool_calls: false,
             separate_responses: false,
+            edits: false,
         },
     )
     .unwrap();
@@ -299,6 +301,7 @@ both! {
             reasoning: false,
             tool_calls: false,
             separate_responses: false,
+            edits: false,
         },
     )
     .unwrap();
@@ -327,6 +330,7 @@ both! {
             reasoning: false,
             tool_calls: false,
             separate_responses: false,
+            edits: false,
         },
     )
     .unwrap();
@@ -366,6 +370,7 @@ both! {
             reasoning: false,
             tool_calls: false,
             separate_responses: false,
+            edits: false,
         },
     )
     .unwrap();
@@ -382,6 +387,7 @@ both! {
             reasoning: false,
             tool_calls: false,
             separate_responses: false,
+            edits: false,
         },
     )
     .unwrap();
@@ -617,6 +623,7 @@ both! {
                         reasoning,
                         tool_calls: false,
                         separate_responses: false,
+                        edits: false,
                     },
                 )
                 .unwrap();
@@ -873,6 +880,7 @@ both! {
         reasoning: false,
         tool_calls: true,
         separate_responses: false,
+        edits: false,
     };
 
     let dir = tempdir();

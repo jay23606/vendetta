@@ -403,6 +403,10 @@ export interface Message {
   mentions?: MentionLink[];
   /** A note between the people of a shared chat, never the agent's: who wrote it and whom it names. */
   note?: Wire.Note;
+  /** A shown response's live code changes, in the order of its tool lines (never saved). */
+  edits?: Wire.LiveEdit[];
+  /** The page of the turn's full uncommitted changes, `vendetta://page/diff/work-ID`. */
+  editsLink?: string;
   // What the kit works out of it, as the engine reports it.
   /** Sent by the owner from this or another app, rather than in their place. */
   isOwn?: boolean;

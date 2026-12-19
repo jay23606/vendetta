@@ -126,7 +126,8 @@ pub struct KitMessage {
 /// `Message`'s are declared, little-endian; a string is its UTF-8 length
 /// (u32) and bytes; an optional value a 0 or 1 byte before it; a list its
 /// count (u32) and items; `plan`, `progress`, `progress_update`, `progress_item`, `question`, `answered`, `approval`, `secret`, `refs`, `origin`,
-/// `marks`, `spoken`, `page_marks`, `mentions`, and `note` as their JSON. After `rev`, what the kit works
+/// `marks`, `spoken`, `page_marks`, `mentions`, and `note` as their JSON, then
+/// `edits` (JSON, a list of `LiveEdit`) and `edits_link`. After `rev`, what the kit works
 /// out of it: `is_own`, `offers_send_again`, `resend_text`, `is_status`,
 /// `may_be_spoken`, `is_thinking` and `step` (a shown response's), and `is_blank`.
 /// VendettaKit's `Pack` reads it.
@@ -257,6 +258,8 @@ impl Pack {
         self.json(m.page_marks.as_ref());
         self.json(m.mentions.as_ref());
         self.json(m.note.as_ref());
+        self.json((!m.edits.is_empty()).then_some(&m.edits));
+        self.ostr(m.edits_link.as_deref());
         self.0.extend_from_slice(&m.rev.to_le_bytes());
         // What the kit works out of it.
         self.bool(m.is_own());
@@ -1160,6 +1163,7 @@ pub struct KitRowsOptions {
     pub rows: u32,
     pub show_thinking: bool,
     pub show_tool_calls: bool,
+    pub show_live_diffs: bool,
     pub fold_responses: bool,
     pub running: bool,
     /// Where the reader's local days start, in ms, ascending, covering the
@@ -1173,6 +1177,7 @@ impl From<KitRowsOptions> for rows::RowsOptions {
             rows: o.rows as usize,
             show_thinking: o.show_thinking,
             show_tool_calls: o.show_tool_calls,
+            show_live_diffs: o.show_live_diffs,
             fold_responses: o.fold_responses,
             running: o.running,
         }
@@ -1406,6 +1411,10 @@ fn from_kit(m: KitMessage) -> Option<Message> {
         page_marks: parsed(&m.page_marks),
         mentions: parsed(&m.mentions),
         note: parsed(&m.note),
+        edits: Vec::new(),
+        edit_lines: Vec::new(),
+        edit_marks: Vec::new(),
+        edits_link: None,
         id: m.id,
         topic: m.topic,
         ts: m.ts,

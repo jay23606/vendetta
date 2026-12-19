@@ -12,6 +12,7 @@ fn options(running: bool) -> RowsOptions {
         rows: 60,
         show_thinking: true,
         show_tool_calls: true,
+        show_live_diffs: true,
         fold_responses: true,
         running,
     }
@@ -667,5 +668,170 @@ fn a_reply_quote_names_its_sender_and_says_message_without_a_preview() {
     assert!(
         lines.iter().any(|l| l.trim() == "↱ You: Is it done?"),
         "{lines:#?}"
+    );
+}
+
+fn live_edits_fixture() -> Value {
+    let path = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("../../fixtures/kit/live_edits.json");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn live_edits_messages(case_index: usize) -> Vec<Message> {
+    let fixture = live_edits_fixture();
+    let case = &fixture["cases"][case_index];
+    let mut chat = Chat::new();
+    chat.apply(&json!({
+        "type": "snapshot",
+        "epoch": "e",
+        "seq": 1,
+        "device": "d",
+        "groups": [],
+        "topics": [],
+        "root_read": "0",
+        "queues": [],
+        "features": {"personal_hub": false, "narration": false, "narration_rewrite": false, "voice_max_seconds": 900},
+        "messages": case["messages"],
+    }));
+    chat.list(&chat::key(None)).to_vec()
+}
+
+#[test]
+fn live_edit_cards_render_collapsed_and_expand_with_diff_colors() {
+    let messages = live_edits_messages(0);
+    let mut view = TranscriptView::default();
+    let (drawn, lines) = draw(&messages, &view, 70, true);
+    let rendered = screen(&drawn.lines, 70, 20);
+
+    // Compact collapsed cards show path, +N −M, subtle status, and the Uncommitted diff link.
+    assert!(
+        rendered.iter().any(|l| l.contains("▸ src/parse.rs")
+            && l.contains("+1")
+            && l.contains("−1")
+            && l.contains('✓')),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered.iter().any(|l| l.contains("▸ src/new.rs")
+            && l.contains("+2")
+            && l.contains("−0")
+            && l.contains("new")
+            && l.contains("pending")),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered.iter().any(|l| l.contains("↗ Uncommitted diff")),
+        "{rendered:#?}"
+    );
+    assert!(
+        drawn
+            .links
+            .iter()
+            .any(|hit| &*hit.url == "vendetta://page/diff/work-9"),
+        "{:?}",
+        drawn.links
+    );
+    // Diff bodies stay hidden while collapsed.
+    assert!(
+        !lines.iter().any(|l| l.contains("let n = 1;")),
+        "{lines:#?}"
+    );
+    assert!(
+        !lines.iter().any(|l| l.contains("let n = 2;")),
+        "{lines:#?}"
+    );
+    assert!(!lines.iter().any(|l| l.contains("fn a()")), "{lines:#?}");
+
+    // Expand the first card and assert rendered diff lines use plugin_page colours.
+    view.unfolded.insert(edit_card_id("t1~0", "ka1"));
+    let (drawn, _) = draw(&messages, &view, 70, true);
+    let rendered = screen(&drawn.lines, 70, 20);
+    assert!(
+        rendered.iter().any(|l| l.contains("▾ src/parse.rs")),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered.iter().any(|l| l.contains("−     let n = 1;")),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered.iter().any(|l| l.contains("+     let n = 2;")),
+        "{rendered:#?}"
+    );
+    // Second card stays collapsed.
+    assert!(
+        rendered.iter().any(|l| l.contains("▸ src/new.rs")),
+        "{rendered:#?}"
+    );
+    assert!(
+        !rendered.iter().any(|l| l.contains("fn a()")),
+        "{rendered:#?}"
+    );
+
+    let span_for = |needle: &str| {
+        drawn
+            .lines
+            .iter()
+            .flat_map(|line| &line.spans)
+            .find(|span| span.content.contains(needle))
+            .unwrap_or_else(|| panic!("missing span containing {needle:?}"))
+            .style
+    };
+    let removed_style = span_for("let n = 1;");
+    assert_eq!(removed_style.fg, Some(RED));
+    assert_eq!(removed_style.bg, Some(DEL_BG));
+    let added_style = span_for("let n = 2;");
+    assert_eq!(added_style.fg, Some(GREEN));
+    assert_eq!(added_style.bg, Some(ADD_BG));
+    let hunk_style = span_for("@@");
+    assert_eq!(hunk_style.fg, Some(BLUE));
+
+    // Failed and truncated edits show their subtle markers.
+    let mut failed_messages = messages;
+    failed_messages[0].edits[0].status = EditStatus::Failed;
+    failed_messages[0].edits[0].files[0].truncated = true;
+    let (drawn, _) = draw(&failed_messages, &view, 70, true);
+    let rendered = screen(&drawn.lines, 70, 20);
+    assert!(
+        rendered.iter().any(|l| l.contains("✗ failed")),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered.iter().any(|l| l.contains("… truncated")),
+        "{rendered:#?}"
+    );
+}
+
+#[test]
+fn live_edit_cards_hidden_when_show_live_diffs_is_false() {
+    let messages = live_edits_messages(1);
+    let mut opts = options(true);
+    opts.show_live_diffs = false;
+    let mut view = TranscriptView::default();
+    let drawn = transcript(&messages, &view, 70, NOW, &opts);
+    let rendered = screen(&drawn.lines, 70, 20);
+    assert!(
+        !drawn
+            .spans
+            .iter()
+            .any(|(id, _)| id.starts_with(EDIT_PREFIX)),
+        "{:?}",
+        drawn.spans
+    );
+    assert!(
+        !rendered.iter().any(|l| l.contains("Uncommitted diff")),
+        "{rendered:#?}"
+    );
+    // Opening the folded run shows the original edit tool lines.
+    view.unfolded.insert("responses-t1~0".to_owned());
+    let drawn = transcript(&messages, &view, 70, NOW, &opts);
+    let rendered = screen(&drawn.lines, 70, 20);
+    assert!(
+        rendered.iter().any(|l| l.contains("⏺ Edit(src/parse.rs)")),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered.iter().any(|l| l.contains("⏺ Write(src/new.rs)")),
+        "{rendered:#?}"
     );
 }

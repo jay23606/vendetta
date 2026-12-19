@@ -723,6 +723,12 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     /// A note between the people of a shared chat: who wrote it and whom it
     /// names. It never reached the agent, and has no delivery, receipt, or Resend.
     public var note: WireNote?
+    /// A running turn's live code changes a shown response carries, in the
+    /// order of its tool lines, which the kit has already taken out (`showLiveDiffs`).
+    /// Held in memory: the kit saves none.
+    public var edits: [WireLiveEdit]?
+    /// The page of the turn's full uncommitted changes, `vendetta://page/diff/work-ID`.
+    public var editsLink: String?
     /// A note that names this person.
     public var mentionsMe: Bool { note?.mentions.contains { $0.me == true } == true }
 

@@ -678,6 +678,7 @@ vendetta_harness::both_ways! {
                         reasoning,
                         tool_calls: false,
                         separate_responses: false,
+                        edits: false,
                     },
                 )
                 .unwrap();
@@ -819,12 +820,117 @@ vendetta_harness::both_ways! {
     }
 
 
+    fn progress_live_edits_carry_a_diff_and_settle_in_a_later_poll() {
+        let selected = ProgressContent {
+            tool_calls: true,
+            edits: true,
+            ..ProgressContent::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+        write!(
+            file,
+            "{}{}",
+            omp_header("edits", dir.path()),
+            progress_user()
+        )
+        .unwrap();
+        write!(file, "{}", omp_message(None, "toolUse", json!([
+                {"type":"toolCall","id":"e1","name":"edit","intent":"Fixing it","arguments":{"path":"src/a.rs","old_text":"let a = 1;\n","new_text":"let a = 2;\n"}},
+                {"type":"toolCall","id":"b1","name":"bash","arguments":{"command":"ls"}}
+            ]))).unwrap();
+        let first = read_progress(
+            "omp",
+            "edits",
+            "conversation",
+            Some(file.path()),
+            None,
+            true,
+            selected,
+        )
+        .unwrap();
+        assert_eq!(first.edits.len(), 1);
+        let edit = &first.edits[0];
+        assert_eq!(edit.status, vendetta_protocol::relayed::EditStatus::Pending);
+        assert_eq!(edit.files[0].path, "src/a.rs");
+        assert_eq!(edit.files[0].lines, ["@", "-let a = 1;", "+let a = 2;"]);
+        let mark = vendetta_protocol::relayed::EDIT_MARK;
+        assert!(
+            first.text.contains(&format!("{mark}{}{mark}", edit.key)),
+            "{:?}",
+            first.text
+        );
+        assert_eq!(first.text.matches(mark).count(), 2);
+        // Without the opt-in no diff or mark leaves the worker.
+        let plain = read_progress(
+            "omp",
+            "edits",
+            "conversation",
+            Some(file.path()),
+            None,
+            true,
+            ProgressContent {
+                edits: false,
+                ..selected
+            },
+        )
+        .unwrap();
+        assert!(plain.edits.is_empty() && !plain.text.contains(mark));
+        write!(
+            file,
+            "{}\n{}\n",
+            json!({"type":"message","message":{"role":"toolResult","toolCallId":"b1","content":[]}}),
+            json!({"type":"message","message":{"role":"toolResult","toolCallId":"e1","isError":true,"content":[]}}),
+        )
+        .unwrap();
+        let later = read_progress(
+            "omp",
+            "edits",
+            "conversation",
+            Some(file.path()),
+            Some(&first.cursor),
+            false,
+            selected,
+        )
+        .unwrap();
+        // Only the edit's status comes, with no files; the bash result is no edit's.
+        assert_eq!(later.edits.len(), 1);
+        assert_eq!(later.edits[0].key, edit.key);
+        assert_eq!(later.edits[0].status, vendetta_protocol::relayed::EditStatus::Failed);
+        assert!(later.edits[0].files.is_empty());
+    }
+
+    fn many_parallel_edits_all_settle_in_a_later_poll() {
+        let selected = ProgressContent {
+            tool_calls: true,
+            edits: true,
+            ..ProgressContent::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+        write!(file, "{}{}", omp_header("many", dir.path()), progress_user()).unwrap();
+        let calls: Vec<_> = (0..20)
+            .map(|n| json!({"type":"toolCall","id":format!("e{n}"),"name":"edit",
+                "arguments":{"path":format!("src/{n}.rs"),"old_text":"a\n","new_text":"b\n"}}))
+            .collect();
+        write!(file, "{}", omp_message(None, "toolUse", json!(calls))).unwrap();
+        let first = read_progress("omp", "many", "conversation", Some(file.path()), None, true, selected).unwrap();
+        assert_eq!(first.edits.len(), 20);
+        for n in 0..20 {
+            writeln!(file, "{}", json!({"type":"message","message":{"role":"toolResult","toolCallId":format!("e{n}"),"content":[]}})).unwrap();
+        }
+        let later = read_progress("omp", "many", "conversation", Some(file.path()), Some(&first.cursor), false, selected).unwrap();
+        assert_eq!(later.edits.len(), 20);
+        assert!(later.edits.iter().all(|edit| edit.status == vendetta_protocol::relayed::EditStatus::Applied));
+    }
+
     fn progress_tool_calls_are_one_line_summaries_and_never_output() {
         let selected = ProgressContent {
             commentary: true,
             reasoning: false,
             tool_calls: true,
             separate_responses: false,
+            edits: false,
         };
         let dir = tempfile::tempdir().unwrap();
         let mut file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
@@ -966,6 +1072,7 @@ vendetta_harness::both_ways! {
                     reasoning,
                     tool_calls: true,
                     separate_responses,
+                    edits: false,
                 },
             )
             .unwrap()
@@ -1002,6 +1109,7 @@ vendetta_harness::both_ways! {
             reasoning: false,
             tool_calls: false,
             separate_responses: false,
+            edits: false,
         };
         let base = read_progress(
             "omp",
@@ -1073,6 +1181,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1105,6 +1214,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1144,6 +1254,7 @@ vendetta_harness::both_ways! {
                     reasoning: false,
                     tool_calls: false,
                     separate_responses: false,
+                    edits: false,
                 },
             )
             .unwrap();
@@ -1177,6 +1288,7 @@ vendetta_harness::both_ways! {
                     reasoning: false,
                     tool_calls: false,
                     separate_responses: false,
+                    edits: false,
                 },
             )
             .unwrap();
@@ -1248,6 +1360,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1264,6 +1377,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1281,6 +1395,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1310,6 +1425,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1326,6 +1442,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1357,6 +1474,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1375,6 +1493,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1401,6 +1520,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1437,6 +1557,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1481,6 +1602,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1517,6 +1639,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1549,6 +1672,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1567,6 +1691,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1585,6 +1710,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1603,6 +1729,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1632,6 +1759,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1657,6 +1785,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1675,6 +1804,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1708,6 +1838,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1732,6 +1863,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1761,6 +1893,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1788,6 +1921,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1831,6 +1965,7 @@ vendetta_harness::both_ways! {
                     reasoning: false,
                     tool_calls: false,
                     separate_responses: false,
+                    edits: false,
                 },
             )
             .is_err()
@@ -1869,6 +2004,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1892,6 +2028,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1911,6 +2048,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1941,6 +2079,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1963,6 +2102,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();
@@ -1988,6 +2128,7 @@ vendetta_harness::both_ways! {
                 reasoning: false,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             },
         )
         .unwrap();

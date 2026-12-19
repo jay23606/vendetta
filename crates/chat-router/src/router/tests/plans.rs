@@ -272,6 +272,7 @@ fn progress_command_sends_the_card_or_says_why_not() {
         reasoning: false,
         tool_calls: false,
         separate_responses: false,
+        edits: false,
     });
     harness.lock().supported_todos = Some(true);
     router.tick().unwrap();

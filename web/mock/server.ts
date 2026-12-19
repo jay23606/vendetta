@@ -36,6 +36,7 @@ import { commandApproval, commandFeed, commandLog, handleCommand, handleTranscri
 import { handleUi, resetUi, sendUi, uiRoute } from "./ui";
 import { secretCardRoute } from "./secrets";
 import { progressRoute, resetProgress } from "./progress";
+import { liveEditsRoute, resetLiveEdits } from "./live_edits";
 import { elevenLabsClose, elevenLabsMessage, elevenLabsOpen, handleVoice, resetVoice, voiceDropped, voiceRoute, voiceUpgrade } from "./voice";
 import { crowdedRoute } from "./rows";
 import { handleUploadCancel, handleUploadChunk, handleUploadStart, resetUploads, uploadsRoute } from "./uploads";
@@ -64,6 +65,7 @@ function reset() {
   Object.assign(historyRetry, { ms: 600, fails: false });
   setEmpty(false);
   resetProgress();
+  resetLiveEdits();
   marks.reset();
   launches.length = 0;
   resetProjects(PROJECTS);
@@ -164,6 +166,9 @@ function handle(ws: any, frame: J) {
     case "media":
       return out(ws, JSON.stringify(mediaResult(frame)));
     case "presence":
+      return;
+    case "live_diffs":
+      ws.data.liveDiffs = frame.on !== false;
       return;
     case "tasks":
       return setTimeout(() => out(ws, JSON.stringify({ type: "tasks", available: true, tasks: tasks.filter((t) => t.status !== "done" && t.status !== "canceled"), timezone: tasksZone, as_of: new Date().toISOString(), pending: 1 })), 300);
@@ -405,6 +410,8 @@ const served = Bun.serve({
     }
     const secretCard = secretCardRoute(url);
     if (secretCard) return secretCard;
+    const liveEdits = liveEditsRoute(url);
+    if (liveEdits) return liveEdits;
     if (url.pathname === "/command-feed") return new Response(commandFeed());
     if (url.pathname === "/command-log") return Response.json(commandLog);
     if (url.pathname === "/transcripts") {
@@ -813,6 +820,7 @@ const served = Bun.serve({
         }
         if (frame.type === "hello" && frame.token === TOKEN) {
           ws.data.authed = true;
+          ws.data.liveDiffs = frame.live_diffs !== false;
           const cursor = Number(frame.cursor ?? 0);
           if (frame.epoch === epoch && log.length && cursor >= log[0].seq - 1) {
             out(ws, JSON.stringify({ type: "welcome", epoch, seq, device: custom.device ?? "mock-web", features, harnesses: HARNESSES, ...listField(), ...fleetFields(ws) }));

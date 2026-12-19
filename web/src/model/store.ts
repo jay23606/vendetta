@@ -479,6 +479,8 @@ export class AppStore {
   showThinking: boolean = readLocal("showThinking", true);
   /** The tool calls agents made show in chats, between their responses; this device's choice. */
   showToolCalls: boolean = readLocal("showToolCalls", true);
+  /** Code changes an agent makes while working show as collapsible diff cards; this device's choice. */
+  showLiveDiffs: boolean = readLocal("showLiveDiffs", true);
   /** The Progress item the composer replies to, in its chat; one reference at a time, so a replied-to message clears it. */
   progressReply?: ProgressReply;
   /** Chats a project lists before "See all"; 0 lists them all. */
@@ -1038,6 +1040,7 @@ export class AppStore {
       credentials: creds,
       resume: () => ({ epoch: this.state.epoch, seq: this.state.seq }),
       known: () => chat.knownKeys(this.state),
+      liveDiffs: () => this.showLiveDiffs,
       onFrame: (frame, text) => this.handle(frame, text),
       onState: (state) => this.linkChanged(state),
       onFrameError: (error, frame) => this.frameFailed(error, frame),
@@ -2120,6 +2123,14 @@ export class AppStore {
   setShowToolCalls(value: boolean) {
     this.showToolCalls = value;
     writeLocal("showToolCalls", value);
+    this.changed();
+  }
+
+  setShowLiveDiffs(value: boolean) {
+    if (this.showLiveDiffs === value) return;
+    this.showLiveDiffs = value;
+    writeLocal("showLiveDiffs", value);
+    this.sendFrame(JSON.parse(kit.KitLink.liveDiffsFrame(value)));
     this.changed();
   }
 

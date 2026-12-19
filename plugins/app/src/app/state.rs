@@ -119,6 +119,8 @@ pub(super) fn progress_delta(
         message.thinking.clear();
         message.links.clear();
         message.refs.clear();
+        message.edits.clear();
+        message.edits_link = None;
         message.edited = None;
         message.rev = 0;
         message
@@ -126,6 +128,31 @@ pub(super) fn progress_delta(
     if rest(before) != rest(after) {
         return None;
     }
+    // A delta only adds or changes edits, and sets a link.
+    if before
+        .edits
+        .iter()
+        .any(|held| !after.edits.iter().any(|edit| edit.key == held.key))
+        || (before.edits_link.is_some() && after.edits_link.is_none())
+    {
+        return None;
+    }
+    let edits = after
+        .edits
+        .iter()
+        .filter_map(
+            |edit| match before.edits.iter().find(|held| held.key == edit.key) {
+                None => Some(edit.clone()),
+                Some(held) if held.files != edit.files => Some(edit.clone()),
+                // Only its status moved: the files are held already.
+                Some(held) if held.status != edit.status => Some(wire::LiveEdit {
+                    files: Vec::new(),
+                    ..edit.clone()
+                }),
+                Some(_) => None,
+            },
+        )
+        .collect();
     let from = before
         .responses
         .iter()
@@ -146,6 +173,11 @@ pub(super) fn progress_delta(
         thinking: after.thinking.clone(),
         links: after.links.clone(),
         refs: after.refs.clone(),
+        edits,
+        edits_link: after
+            .edits_link
+            .clone()
+            .filter(|link| before.edits_link.as_ref() != Some(link)),
         edited: after.edited.unwrap_or_default(),
     })
 }

@@ -800,6 +800,16 @@ impl Transport for FakeTransport {
             payload: json!({"text":text,"markdown":false}),
         })
     }
+    fn render_progress_edits(
+        &self,
+        text: &str,
+        edits: &[crate::app_wire::LiveEdit],
+        link: Option<&str>,
+    ) -> Result<super::super::Rendered> {
+        Ok(super::super::Rendered {
+            payload: json!({"text":text,"markdown":false,"edits":edits,"edits_link":link}),
+        })
+    }
     fn send_tracked(
         &mut self,
         destination: &Destination,

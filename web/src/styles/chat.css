@@ -480,6 +480,96 @@ button.thinking__label {
 .folded__chevron.is-open {
   transform: rotate(180deg);
 }
+.folded__edits {
+  margin-left: var(--space-sm);
+}
+
+/* Live diff cards in a working turn: compact `.ui-file` cards reusing diff viewer line styles. */
+.live-edits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  margin-top: var(--space-2xs);
+}
+.live-edit.ui-file {
+  overflow: hidden;
+}
+.live-edit.ui-file + .live-edit.ui-file {
+  margin-top: 0;
+}
+.live-edit .ui-file__head {
+  position: static;
+  min-height: 32px;
+  padding: 0 var(--space-xs) 0 2px;
+}
+.live-edit .ui-file__toggle {
+  min-height: 32px;
+  padding: 0 4px;
+}
+.live-edit.is-pending {
+  border-color: var(--q-rule);
+}
+.live-edit.is-failed {
+  border-color: color-mix(in oklab, var(--tone-alarm) 35%, var(--q-rule-2));
+}
+.live-edit__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-size: var(--text-2xs);
+  color: var(--q-muted);
+}
+.live-edit__status.is-pending::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tone-live);
+  opacity: 0.7;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.live-edit__status.is-applied {
+  color: var(--q-faint);
+}
+.live-edit__status.is-failed {
+  color: var(--tone-alarm);
+}
+.live-edit__body {
+  overflow-x: auto;
+}
+.live-edit__hunk .ui-line {
+  grid-template-columns: minmax(0, 1fr);
+}
+.live-edit__hunk .ui-line__code {
+  padding: 0 var(--space-xs);
+}
+.live-edit__sep {
+  height: 1px;
+  background: var(--q-rule);
+  margin: 2px 0;
+}
+.live-edit__truncated {
+  padding: 4px var(--space-xs);
+  border-top: var(--rule-hair) solid var(--q-rule);
+  color: var(--q-muted);
+  font-size: var(--text-2xs);
+}
+.live-edits__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  align-self: flex-start;
+  padding: 2px 2px;
+  color: var(--q-muted);
+  font-size: var(--text-xs);
+  text-decoration: none;
+  transition: color var(--q-dur) var(--q-ease);
+}
+.live-edits__link:hover {
+  color: var(--q-ink);
+  text-decoration: underline;
+}
 /* The reply a reference opened: ringed in ink a moment, then as before. */
 .message.is-referenced .message__stack {
   border-radius: var(--radius-card);

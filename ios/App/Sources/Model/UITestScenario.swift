@@ -830,6 +830,7 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         // One server's state, shared by every connection: frames are handled
         // one at a time on the main thread, as the tests read that state.
         await MainActor.run { self.handle(frame) }
+        MockLiveDiffs.note(frame)
     }
 
     /// The server's `lanes` frame: the Overview's counts, a starting agent

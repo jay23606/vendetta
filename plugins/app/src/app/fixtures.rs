@@ -1073,6 +1073,8 @@ fn delta(seq: u64, before: &Message, after: &Message, from: usize) -> Value {
         thinking: after.thinking.clone(),
         links: after.links.clone(),
         refs: after.refs.clone(),
+        edits: Vec::new(),
+        edits_link: None,
         edited: 1_700_000_001_000 + seq as i64,
     };
     event(seq, wire::frame("progress", &delta))

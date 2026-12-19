@@ -321,3 +321,25 @@ describe("a chat's days", () => {
     for (const d of [5, 7, 8]) expect(new Date(day(d)).getHours()).toBe(0);
   });
 });
+
+describe("a running turn's live edits", () => {
+  it("draw as cards in place of their tool lines", () => {
+    const { cases } = fixture("live_edits");
+    for (const c of cases) {
+      const state = engineState(c.messages as Wire.Message[]);
+      const drawn = chat.rows(state, undefined, { rows: 60, showThinking: true, showToolCalls: c.showToolCalls, showLiveDiffs: c.showLiveDiffs, foldResponses: false, running: true });
+      const shown = drawn.shown
+        .filter((m) => m.step)
+        .map((m) => ({ id: m.id, text: m.text, edits: (m.edits ?? []).map((e) => e.key), paths: (m.edits ?? []).flatMap((e) => (e.files ?? []).map((f) => f.path)) }));
+      expect(shown, c.name).toEqual(c.expected.shown);
+    }
+  });
+
+  it("move by delta: new responses, new edits, and a status alone", () => {
+    const { delta } = fixture("live_edits");
+    const [state] = chat.apply(engineState([delta.before as Wire.Message]), delta.frame);
+    const held = chat.find(state, undefined, delta.before.id)!;
+    expect((held.edits ?? []).map((e) => [e.key, e.status, (e.files ?? []).length])).toEqual(delta.expected.edits);
+    expect(held.responses).toEqual(delta.expected.responses);
+  });
+});

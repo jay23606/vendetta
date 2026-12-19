@@ -301,6 +301,7 @@ fn progress_bounds_unicode_tail_and_fails_closed_without_turn_metadata() {
             reasoning: false,
             tool_calls: false,
             separate_responses: false,
+            edits: false,
         },
     )
     .unwrap();
@@ -317,6 +318,7 @@ fn progress_bounds_unicode_tail_and_fails_closed_without_turn_metadata() {
             reasoning: false,
             tool_calls: false,
             separate_responses: false,
+            edits: false,
         },
     )
     .unwrap();
@@ -341,6 +343,7 @@ fn progress_bounds_unicode_tail_and_fails_closed_without_turn_metadata() {
             reasoning: false,
             tool_calls: false,
             separate_responses: false,
+            edits: false,
         },
     )
     .unwrap();
@@ -360,6 +363,7 @@ fn progress_bounds_unicode_tail_and_fails_closed_without_turn_metadata() {
             reasoning: false,
             tool_calls: false,
             separate_responses: false,
+            edits: false,
         },
     )
     .unwrap();

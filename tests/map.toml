@@ -917,6 +917,15 @@ needs = "isim, ~/.local/share/vendetta-ios/tools, and isim's web engine in ISIM_
 note = "The marketplace's previews in isim, one case at a time under MemoryMax=6G; each case's memory peak is printed. Long: isim's engine takes seconds a page."
 
 [[test]]
+run = "ios/scripts/isim-live-diffs.sh --build"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
+paths = ["ios/App/Sources/Views/LiveEditViews.swift", "ios/App/Sources/Views/MessageRow.swift", "ios/App/Sources/Views/SettingsView.swift", "ios/App/Sources/Model/MockLiveDiffs.swift", "ios/scripts/isim-live-diffs.sh"]
+needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
+note = "Run's working turn with live edit cards, one opened, and Show Live Diffs turned off in isim; SHOTS=DIR keeps the screenshots."
+
+[[test]]
 run = "ios/scripts/isim-secrets.sh --build"
 hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
 tier = "deploy"
@@ -979,6 +988,14 @@ tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/register.js", "plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/src/main.rs", "plugins/harness-claude/src/lib.rs", "crates/harness/src/native.rs", "crates/harness/src/served/transcripts.rs", "src/control/methods/links.rs", "tests/claude_links.py"]
 before = ["itest"]
 needs = "claude"
+
+[[test]]
+run = "python3 tests/app_live_diffs.py"
+tier = "nightly"
+paths = ["crates/harness/src/edits.rs", "crates/harness/src/served/transcripts.rs", "crates/chat-router/src/running.rs", "plugins/app/src/app/live_diffs.rs", "plugins/app/src/app/transport.rs", "plugins/harness-claude/src/lib.rs", "tests/app_live_diffs.py"]
+before = ["itest"]
+needs = "claude"
+note = "A Claude Edit reaches the app wire as live edits that settle to applied; none reach a connection with live diffs off."
 
 [[test]]
 run = "python3 tests/claude_project_check.py"

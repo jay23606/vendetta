@@ -693,6 +693,8 @@ export interface RowsOptions {
   rows: number;
   showThinking: boolean;
   showToolCalls: boolean;
+  /** Code changes of a running turn show as diff cards; true when absent. */
+  showLiveDiffs?: boolean;
   /** Runs of in-between responses fold into one row; off while searching. */
   foldResponses: boolean;
   /** The chat's agent is running a turn. */
@@ -805,7 +807,7 @@ const NO_ROWS: ChatRows = { start: 0, earlier: false, shown: [], rows: [], inter
 export function rows(state: ChatState, topic: string | undefined, options: RowsOptions): ChatRows {
   const engine = engines.get(state);
   if (!engine) return NO_ROWS;
-  const drawn = JSON.parse(engine.rows(topic, options.rows, options.showThinking, options.showToolCalls, options.foldResponses, options.running, new Float64Array(dayStarts(state.messages[key(topic)] ?? [])))) as {
+  const drawn = JSON.parse(engine.rows(topic, options.rows, options.showThinking, options.showToolCalls, options.showLiveDiffs ?? true, options.foldResponses, options.running, new Float64Array(dayStarts(state.messages[key(topic)] ?? [])))) as {
     start: number;
     earlier: boolean;
     shown: Message[];
@@ -832,7 +834,7 @@ export function rows(state: ChatState, topic: string | undefined, options: RowsO
 
 /** How many rows a chat's messages from `from` on draw, as the window counts them. */
 export function rowCount(state: ChatState, topic: string | undefined, from: number, options: Omit<RowsOptions, "rows" | "running">): number {
-  return engines.get(state)?.rowCount(topic, Math.max(0, from), options.showThinking, options.showToolCalls, options.foldResponses) ?? 0;
+  return engines.get(state)?.rowCount(topic, Math.max(0, from), options.showThinking, options.showToolCalls, options.showLiveDiffs ?? true, options.foldResponses) ?? 0;
 }
 
 /** A chat's newest `last` messages, each question's resolved menus as one message carrying its `questionRun` and `resolution`. */

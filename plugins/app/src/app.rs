@@ -220,6 +220,8 @@ pub(crate) struct State {
     pub foreground: HashMap<u64, ForegroundClaim>,
     /// The connections in command mode, each with the agent it looks at.
     pub command: HashMap<u64, Option<String>>,
+    /// The connections that turned live edits off.
+    pub no_diffs: HashSet<u64>,
     /// The paired device behind each open connection.
     pub devices: HashMap<u64, String>,
     /// APNs and Web Push, each sent every notice.
@@ -513,6 +515,7 @@ impl Hub {
                 callbacks: HashMap::new(),
                 foreground: HashMap::new(),
                 command: HashMap::new(),
+                no_diffs: HashSet::new(),
                 devices: HashMap::new(),
                 push: Vec::new(),
                 saves: saves::Saves::new(directory.join(TOPICS_FILE)),
@@ -787,6 +790,8 @@ mod command;
 mod convert;
 pub(crate) use command::{is_hash, without_alert, without_marker};
 mod firsts;
+mod live_diffs;
+pub(crate) use live_diffs::without_edits;
 pub(crate) mod ledger;
 pub(crate) mod list;
 pub(crate) mod live;

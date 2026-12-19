@@ -734,6 +734,7 @@ struct MessageContent: View {
             if !message.text.isEmpty { RichText(linked(message.text)) }
         case .text:
             text
+            if let edits = message.edits, !edits.isEmpty { LiveEditCards(edits: edits, link: message.editsLink) }
             // A history copy of a reply carries its photos and videos.
             if !message.media.isEmpty { ImageGrid(blobs: message.media, message: message) }
             ForEach(message.blobs.filter(\.isAudioFile)) { blob in

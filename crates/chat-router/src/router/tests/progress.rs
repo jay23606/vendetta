@@ -12,6 +12,7 @@ fn selected_transcript_progress_edits_once_and_keeps_finals_separate() {
                 reasoning,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             });
             router.tick().unwrap();
             harness.lock().agents[0]["state"] = json!("running");
@@ -441,4 +442,113 @@ fn an_uncertain_progress_edit_backs_off_then_overwrites_its_message() {
     assert!(!running.uncertain);
     assert_eq!(harness.lock().tracked.len(), 1);
     assert!(router.live_text.values().next().unwrap().failures == 0);
+}
+
+#[test]
+fn live_edits_ride_with_the_text_that_names_them_and_settle_in_place() {
+    let (_directory, harness, mut router) = fixture("idle");
+    router.configure_progress(vendetta_protocol::ProgressContent {
+        tool_calls: true,
+        edits: true,
+        ..vendetta_protocol::ProgressContent::default()
+    });
+    router.tick().unwrap();
+    harness.lock().agents[0]["state"] = json!("running");
+    let mark = crate::app_wire::EDIT_MARK;
+    harness.lock().commentary.push_back(json!({
+        "supported":true,"cursor":"p1","turn_id":"user","reset":false,
+        "text": format!("Fixing\n\n⏺ Edit(a.rs){mark}kone{mark}\n\n⏺ Edit(b.rs){mark}ktwo{mark}"),
+        "edits": [
+            {"key":"kone","status":"pending","files":[{"path":"a.rs","added":1,"removed":0,"lines":["+x"]}]},
+            {"key":"kgone","status":"pending","files":[{"path":"c.rs","added":1,"removed":0,"lines":["+y"]}]},
+        ],
+    }));
+    allow_progress_edit(&mut router);
+    router.tick().unwrap();
+    {
+        let h = harness.lock();
+        let shown = &h.sent.last().unwrap()["edits"];
+        // Only an edit its text names is drawn.
+        assert_eq!(shown.as_array().unwrap().len(), 1);
+        assert_eq!(shown[0]["key"], "kone");
+    }
+    harness.lock().commentary.push_back(json!({
+        "supported":true,"cursor":"p2","turn_id":"user","reset":false,"text":"",
+        "edits": [{"key":"kone","status":"applied"}],
+    }));
+    allow_progress_edit(&mut router);
+    router.tick().unwrap();
+    let h = harness.lock();
+    let edited = &h.edits.last().unwrap().2["edits"][0];
+    assert_eq!(edited["status"], "applied");
+    // The files stay as they were.
+    assert_eq!(edited["files"][0]["path"], "a.rs");
+}
+
+#[test]
+fn a_change_the_router_rejects_is_dropped_and_the_batch_still_shows() {
+    let (_directory, harness, mut router) = fixture("idle");
+    router.configure_progress(vendetta_protocol::ProgressContent {
+        tool_calls: true,
+        edits: true,
+        ..vendetta_protocol::ProgressContent::default()
+    });
+    router.tick().unwrap();
+    harness.lock().agents[0]["state"] = json!("running");
+    let mark = crate::app_wire::EDIT_MARK;
+    harness.lock().commentary.push_back(json!({
+        "supported":true,"cursor":"p1","turn_id":"user","reset":false,
+        "text": format!("Fixing\n\n⏺ Edit(a.rs){mark}kone{mark}\n\n⏺ Write(b){mark}kbad{mark}"),
+        "edits": [
+            {"key":"kone","status":"pending","files":[{"path":"a.rs","added":1,"removed":0,"lines":["+x"]}]},
+            {"key":"kbad","status":"pending","files":[{"path":"","added":1,"removed":0,"lines":["+y"]}]},
+        ],
+    }));
+    allow_progress_edit(&mut router);
+    router.tick().unwrap();
+    let h = harness.lock();
+    let sent = h.sent.last().expect("the batch was shown");
+    assert!(sent["text"].as_str().unwrap().contains("Fixing"));
+    let shown = sent["edits"].as_array().unwrap();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0]["key"], "kone");
+}
+
+#[test]
+fn an_edit_that_settles_while_paced_out_shows_before_the_final_reply() {
+    let (_directory, harness, mut router) = fixture("idle");
+    router.configure_progress(vendetta_protocol::ProgressContent {
+        tool_calls: true,
+        edits: true,
+        ..vendetta_protocol::ProgressContent::default()
+    });
+    router.tick().unwrap();
+    harness.lock().agents[0]["state"] = json!("running");
+    let mark = crate::app_wire::EDIT_MARK;
+    harness.lock().commentary.push_back(json!({
+        "supported":true,"cursor":"p1","turn_id":"turn-1","reset":false,
+        "text": format!("Fixing\n\n⏺ Edit(a.rs){mark}kone{mark}"),
+        "edits": [{"key":"kone","status":"pending","files":[{"path":"a.rs","added":1,"removed":0,"lines":["+x"]}]}],
+    }));
+    router.tick().unwrap();
+    let running_id = harness.lock().tracked[0].1.clone();
+    // Its result is read as the turn ends, inside the pacing window.
+    harness.lock().commentary.push_back(json!({
+        "supported":true,"cursor":"p2","turn_id":"turn-1","reset":false,"text":"",
+        "edits": [{"key":"kone","status":"applied"}],
+    }));
+    harness.lock().batches.insert(
+        Some("baseline".into()),
+        batch("finished", &[("final", "Final answer")], false),
+    );
+    router.tick().unwrap();
+    let harness = harness.lock();
+    assert!(
+        harness
+            .edits
+            .iter()
+            .any(|(_, id, value)| id == &running_id && value["edits"][0]["status"] == "applied"),
+        "{:?}",
+        harness.edits
+    );
 }

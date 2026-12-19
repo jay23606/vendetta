@@ -347,6 +347,34 @@ impl Plugin for Omp {
     fn result_ids<'v>(&self, value: &'v Value) -> Vec<&'v str> {
         records::result_ids(value)
     }
+    fn failed<'v>(&self, value: &'v Value) -> Vec<&'v str> {
+        if value["message"]["isError"] == true {
+            records::result_ids(value)
+        } else {
+            Vec::new()
+        }
+    }
+    /// `calls` gives omp's stated intent for a call's input; its edits are in the arguments.
+    fn edit_calls(&self, value: &Value) -> Vec<vendetta_harness::edits::EditCall> {
+        let blocks = value["message"]["content"].as_array().into_iter().flatten();
+        let calls = blocks
+            .filter(|block| block["type"] == "toolCall")
+            .filter_map(|block| {
+                Some((
+                    block["id"].as_str(),
+                    block["name"].as_str()?,
+                    &block["arguments"],
+                ))
+            });
+        vendetta_harness::edits::edit_calls(
+            if value["type"] == "message" && value["message"]["role"] == "assistant" {
+                calls.collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            },
+            |_| None,
+        )
+    }
     fn call_inputs<'v>(&self, value: &'v Value) -> Vec<(&'v str, &'v Value)> {
         records::call_inputs(value)
     }

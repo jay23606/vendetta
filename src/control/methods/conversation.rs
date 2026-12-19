@@ -614,6 +614,7 @@ fn read_agent_progress(control: &mut Control, _name: &str, arguments: Value) -> 
         text: result.text,
         tools,
         subagents,
+        edits: result.edits,
         turn_id: result.turn_id,
         schedule_run: result.schedule_run,
         reset: result.reset,

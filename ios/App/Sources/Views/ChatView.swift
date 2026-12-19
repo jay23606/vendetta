@@ -61,6 +61,8 @@ struct ChatView: View {
     @AppStorage(ChatView.thinkingKey) private var thinkingSetting = true
     /// The tool calls agents made, between their responses, on this device.
     @AppStorage(ChatView.toolCallsKey) private var toolCallsSetting = true
+    /// A running turn's code changes as cards, on this device; off, the server sends no diffs.
+    @AppStorage(ChatView.liveDiffsKey) private var liveDiffsSetting = true
     private var foldResponses: Bool { foldSetting }
     private var showThinking: Bool { thinkingSetting }
     private var showToolCalls: Bool { toolCallsSetting }
@@ -75,6 +77,7 @@ struct ChatView: View {
     static let foldKey = "foldResponses"
     static let thinkingKey = "showThinking"
     static let toolCallsKey = "showToolCalls"
+    static let liveDiffsKey = "showLiveDiffs"
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// This chat's part of the state: the chat redraws when it changes, not when any chat does.
@@ -87,7 +90,7 @@ struct ChatView: View {
     /// message, so each match can be scrolled to.
     private func options(rows: Int) -> RowsOptions {
         RowsOptions(
-            rows: rows, showThinking: showThinking, showToolCalls: showToolCalls,
+            rows: rows, showThinking: showThinking, showToolCalls: showToolCalls, showLiveDiffs: liveDiffsSetting,
             foldResponses: foldResponses && finding == nil, running: info?.state == .running)
     }
 
@@ -481,6 +484,13 @@ struct ChatView: View {
         hasher.combine(message.isThinking)
         hasher.combine(message.step)
         hasher.combine(message.buttons)
+        // Cards change the height: which changes, how settled, how many files, and the link.
+        for edit in message.edits ?? [] {
+            hasher.combine(edit.key)
+            hasher.combine(edit.status)
+            hasher.combine(edit.files?.count)
+        }
+        hasher.combine(message.editsLink != nil)
         hasher.combine(message.replyPrompt)
         hasher.combine(message.replyTo)
         hasher.combine(message.blobs.count)
@@ -749,6 +759,13 @@ struct ChatView: View {
                 if look.open {
                     ForEach(Array(run.enumerated()), id: \.element.id) { offset, message in
                         messageRow(message, look, first: false)
+                    }
+                } else if look.active {
+                    // The changes stay in view under the working run, as on web.
+                    let edits = run.flatMap { $0.edits ?? [] }
+                    if !edits.isEmpty {
+                        LiveEditCards(edits: edits, link: run.last(where: { $0.editsLink != nil })?.editsLink)
+                            .padding(.horizontal, 16)
                     }
                 }
             }

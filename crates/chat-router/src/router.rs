@@ -376,6 +376,8 @@ struct LiveText {
     schedule_run: Option<String>,
     /// How much of `text` the running message shows, as last sent.
     shown: usize,
+    /// The turn's code changes by key, in memory only, for the transports that draw them.
+    edits: Vec<crate::app_wire::LiveEdit>,
 }
 
 #[derive(Deserialize)]
@@ -392,6 +394,8 @@ struct Commentary {
     tools: Vec<crate::app_wire::ToolCall>,
     #[serde(default)]
     subagents: Vec<crate::app_wire::Subagent>,
+    #[serde(default)]
+    edits: Vec<crate::app_wire::LiveEdit>,
 }
 
 #[derive(Deserialize)]

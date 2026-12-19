@@ -366,6 +366,11 @@ impl KitLink {
         self.0.lock().unwrap().fresh()
     }
 
+    /// Whether the device shows live edits; every later hello says when off.
+    pub fn set_live_diffs(&self, on: bool) {
+        self.0.lock().unwrap().set_live_diffs(on);
+    }
+
     /// A connection opened: its first frame, as JSON.
     pub fn opened(&self, epoch: &str, seq: u64, known: Vec<String>, stream: bool) -> String {
         self.0.lock().unwrap().opened(epoch, seq, &known, stream)
@@ -461,4 +466,10 @@ pub fn link_entered_pairing(
     loopback_plain: bool,
 ) -> Option<Pairing> {
     link::entered_pairing(code, server, last.as_deref(), loopback_plain)
+}
+
+/// The request that turns live edits on or off for the open connection.
+#[uniffi::export]
+pub fn link_live_diffs_frame(on: bool) -> String {
+    crate::link::Link::live_diffs_frame(on)
 }

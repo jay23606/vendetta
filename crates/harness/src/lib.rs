@@ -8,6 +8,7 @@ pub mod commands;
 pub mod conformance;
 mod declaration;
 pub mod detect;
+pub mod edits;
 mod harness;
 pub mod hooks;
 pub mod install;

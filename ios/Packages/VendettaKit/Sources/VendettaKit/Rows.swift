@@ -6,6 +6,8 @@ public struct RowsOptions: Hashable, Sendable {
     public var rows: Int
     public var showThinking: Bool
     public var showToolCalls: Bool
+    /// A running turn's code changes draw as diff cards where their tool lines were.
+    public var showLiveDiffs: Bool
     /// Runs of in-between responses fold into one row; off while searching.
     public var foldResponses: Bool
     /// The chat's agent is running a turn.
@@ -14,12 +16,13 @@ public struct RowsOptions: Hashable, Sendable {
     public var zone: String
 
     public init(
-        rows: Int, showThinking: Bool, showToolCalls: Bool, foldResponses: Bool, running: Bool = false,
-        zone: String = TimeZone.current.identifier
+        rows: Int, showThinking: Bool, showToolCalls: Bool, showLiveDiffs: Bool = true, foldResponses: Bool,
+        running: Bool = false, zone: String = TimeZone.current.identifier
     ) {
         self.rows = rows
         self.showThinking = showThinking
         self.showToolCalls = showToolCalls
+        self.showLiveDiffs = showLiveDiffs
         self.foldResponses = foldResponses
         self.running = running
         self.zone = zone
@@ -28,7 +31,7 @@ public struct RowsOptions: Hashable, Sendable {
     func kit(dayStarts: [Int64] = []) -> KitRowsOptions {
         KitRowsOptions(
             rows: UInt32(clamping: rows), showThinking: showThinking, showToolCalls: showToolCalls,
-            foldResponses: foldResponses, running: running, dayStarts: dayStarts)
+            showLiveDiffs: showLiveDiffs, foldResponses: foldResponses, running: running, dayStarts: dayStarts)
     }
 
     /// Where `zone`'s days start, in ms, from the day of `messages`' oldest to

@@ -2495,6 +2495,11 @@ public protocol KitLinkProtocol: AnyObject, Sendable {
     
     func retryDelay(jitter: Double, hasWorkers: Bool)  -> Double
     
+    /**
+     * Whether the device shows live edits; every later hello says when off.
+     */
+    func setLiveDiffs(on: Bool) 
+    
     func token()  -> String?
     
     func trialHello()  -> String?
@@ -2640,6 +2645,16 @@ open func retryDelay(jitter: Double, hasWorkers: Bool) -> Double  {
         FfiConverterBool.lower(hasWorkers),$0
     )
 })
+}
+    
+    /**
+     * Whether the device shows live edits; every later hello says when off.
+     */
+open func setLiveDiffs(on: Bool)  {try! rustCall() {
+    uniffi_vendetta_kit_fn_method_kitlink_set_live_diffs(self.uniffiClonePointer(),
+        FfiConverterBool.lower(on),$0
+    )
+}
 }
     
 open func token() -> String?  {
@@ -13126,6 +13141,7 @@ public struct KitRowsOptions {
     public var rows: UInt32
     public var showThinking: Bool
     public var showToolCalls: Bool
+    public var showLiveDiffs: Bool
     public var foldResponses: Bool
     public var running: Bool
     /**
@@ -13136,7 +13152,7 @@ public struct KitRowsOptions {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(rows: UInt32, showThinking: Bool, showToolCalls: Bool, foldResponses: Bool, running: Bool, 
+    public init(rows: UInt32, showThinking: Bool, showToolCalls: Bool, showLiveDiffs: Bool, foldResponses: Bool, running: Bool, 
         /**
          * Where the reader's local days start, in ms, ascending, covering the
          * chat's messages, as the app's calendar has them (`row_look::day_of`).
@@ -13144,6 +13160,7 @@ public struct KitRowsOptions {
         self.rows = rows
         self.showThinking = showThinking
         self.showToolCalls = showToolCalls
+        self.showLiveDiffs = showLiveDiffs
         self.foldResponses = foldResponses
         self.running = running
         self.dayStarts = dayStarts
@@ -13166,6 +13183,9 @@ extension KitRowsOptions: Equatable, Hashable {
         if lhs.showToolCalls != rhs.showToolCalls {
             return false
         }
+        if lhs.showLiveDiffs != rhs.showLiveDiffs {
+            return false
+        }
         if lhs.foldResponses != rhs.foldResponses {
             return false
         }
@@ -13182,6 +13202,7 @@ extension KitRowsOptions: Equatable, Hashable {
         hasher.combine(rows)
         hasher.combine(showThinking)
         hasher.combine(showToolCalls)
+        hasher.combine(showLiveDiffs)
         hasher.combine(foldResponses)
         hasher.combine(running)
         hasher.combine(dayStarts)
@@ -13200,6 +13221,7 @@ public struct FfiConverterTypeKitRowsOptions: FfiConverterRustBuffer {
                 rows: FfiConverterUInt32.read(from: &buf), 
                 showThinking: FfiConverterBool.read(from: &buf), 
                 showToolCalls: FfiConverterBool.read(from: &buf), 
+                showLiveDiffs: FfiConverterBool.read(from: &buf), 
                 foldResponses: FfiConverterBool.read(from: &buf), 
                 running: FfiConverterBool.read(from: &buf), 
                 dayStarts: FfiConverterSequenceInt64.read(from: &buf)
@@ -13210,6 +13232,7 @@ public struct FfiConverterTypeKitRowsOptions: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value.rows, into: &buf)
         FfiConverterBool.write(value.showThinking, into: &buf)
         FfiConverterBool.write(value.showToolCalls, into: &buf)
+        FfiConverterBool.write(value.showLiveDiffs, into: &buf)
         FfiConverterBool.write(value.foldResponses, into: &buf)
         FfiConverterBool.write(value.running, into: &buf)
         FfiConverterSequenceInt64.write(value.dayStarts, into: &buf)
@@ -26204,6 +26227,16 @@ public func linkEnteredPairing(code: String, server: String, last: String?, loop
     )
 })
 }
+/**
+ * The request that turns live edits on or off for the open connection.
+ */
+public func linkLiveDiffsFrame(on: Bool) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_link_live_diffs_frame(
+        FfiConverterBool.lower(on),$0
+    )
+})
+}
 public func linkNeedsCheck(lastFrameMs: Int64, nowMs: Int64, afterMs: Int64) -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_link_needs_check(
@@ -28590,6 +28623,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_link_entered_pairing() != 16903) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_link_live_diffs_frame() != 14694) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_link_needs_check() != 4610) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -29500,6 +29536,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_kitlink_retry_delay() != 56643) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_method_kitlink_set_live_diffs() != 17404) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_kitlink_token() != 38695) {

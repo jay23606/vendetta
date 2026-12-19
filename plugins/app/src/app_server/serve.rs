@@ -137,14 +137,17 @@ pub(super) fn send_text(socket: &mut WebSocket<TcpStream>, text: String) -> Resu
 /// deflate stream to a sync flush, its last four bytes (`00 00 ff ff`) left
 /// off. A frame like one before then costs a few bytes: a topic's ~750 B
 /// change goes in ~60.
-pub(super) struct Sender(Option<flate2::Compress>);
+pub(super) struct Sender(Option<flate2::Compress>, pub(super) bool);
 
 /// What a sync flush ends with.
 const SYNC_TAIL: [u8; 4] = [0, 0, 0xff, 0xff];
 
 impl Sender {
     pub(super) fn new(stream: bool) -> Self {
-        Self(stream.then(|| flate2::Compress::new(flate2::Compression::default(), false)))
+        Self(
+            stream.then(|| flate2::Compress::new(flate2::Compression::default(), false)),
+            true,
+        )
     }
 
     pub(super) fn send(&mut self, socket: &mut WebSocket<TcpStream>, value: &Value) -> Result<()> {
@@ -152,6 +155,12 @@ impl Sender {
     }
 
     pub(super) fn text(&mut self, socket: &mut WebSocket<TcpStream>, text: String) -> Result<()> {
+        // A connection that turned live edits off never reads them.
+        let text = if self.1 {
+            text
+        } else {
+            crate::app::without_edits(&text).unwrap_or(text)
+        };
         match &mut self.0 {
             None => send_text(socket, text),
             Some(compress) => {
@@ -332,7 +341,7 @@ pub(super) fn connection(stream: TcpStream, shared: &Arc<Shared>) -> Result<()> 
             .map(Opening::Hello),
         _ => None,
     };
-    let (device, epoch, cursor, known, stream) = match opening {
+    let (device, epoch, cursor, known, stream, diffs) = match opening {
         Some(Opening::Pair(pair)) => {
             let code = pair.code.as_deref().unwrap_or_default();
             let name = pair.device_name.as_deref().unwrap_or("iPhone");
@@ -348,7 +357,7 @@ pub(super) fn connection(stream: TcpStream, shared: &Arc<Shared>) -> Result<()> 
                             },
                         ),
                     )?;
-                    (device, String::new(), 0, Vec::new(), false)
+                    (device, String::new(), 0, Vec::new(), false, true)
                 }
                 Err(error) => {
                     fail(shared);
@@ -381,6 +390,7 @@ pub(super) fn connection(stream: TcpStream, shared: &Arc<Shared>) -> Result<()> 
                 hello.cursor.as_ref().map_or(0, wire::Cursor::seq),
                 hello.known.unwrap_or_default(),
                 hello.deflate.as_deref() == Some("stream"),
+                hello.live_diffs != Some(false),
             )
         }
         None => {
@@ -409,6 +419,7 @@ pub(super) fn connection(stream: TcpStream, shared: &Arc<Shared>) -> Result<()> 
         let mut state = shared.hub.lock();
         state.open.insert(id);
         state.devices.insert(id, device.clone());
+        state.set_live_diffs(id, diffs);
     }
     // What the owner's journal shows of the link: never content or errors' text.
     let short: String = device.chars().take(8).collect();
@@ -424,6 +435,7 @@ pub(super) fn connection(stream: TcpStream, shared: &Arc<Shared>) -> Result<()> 
         let mut state = shared.hub.lock();
         state.foreground.remove(&id);
         state.command.remove(&id);
+        state.no_diffs.remove(&id);
         state.devices.remove(&id);
         state.open.remove(&id);
         state.direct.retain(|item| item.connection != id);

@@ -52,9 +52,10 @@ Between your prompt and its :term[final reply] an agent writes :term[in-between 
 | **Show in-between responses** | Every response shows as its own message | They fold into one row that still shows the newest line while the agent works |
 | **Show thinking** | The agent's reasoning shows dimmed, under its own label | Hidden |
 | **Show tool calls** | One line per tool call, between replies | Hidden |
+| **Show live diffs** | Each file an agent edits shows as a card with its path and +N −M, opening to the changed lines, with a link to the turn's full uncommitted changes | The edits show as tool lines |
 | **Show live tool** | The working line names the call in flight | The working line leaves it out |
 
-All four start on. They belong to the device: each browser and each phone keeps its own. **Show in-between responses** is also in a chat's menu, where it flips the same setting.
+All five start on. They belong to the device: each browser and each phone keeps its own. **Show in-between responses** is also in a chat's menu, where it flips the same setting.
 
 The final reply of a turn is always outlined, so it stands out from what led to it. Thinking is never read aloud by [Listen](/using/voice-mode/).
 

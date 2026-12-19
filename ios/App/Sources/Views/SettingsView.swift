@@ -11,6 +11,7 @@ struct SettingsView: View {
     @AppStorage(ChatView.foldKey) private var foldResponses = false
     @AppStorage(ChatView.thinkingKey) private var showThinking = true
     @AppStorage(ChatView.toolCallsKey) private var showToolCalls = true
+    @AppStorage(ChatView.liveDiffsKey) private var showLiveDiffs = true
     @AppStorage(TopicListView.projectLimitKey) private var projectLimit = 5
     @AppStorage(AlertPlayer.soundsKey) private var alertSounds = true
     /// Unset, command mode barges in and voice mode does not; set, both follow it.
@@ -171,7 +172,13 @@ struct SettingsView: View {
         }
         .accessibilityIdentifier("show-tool-calls")
         .quietSettingsRow()
-        note("Each project lists this many agents before See all. What agents write between your prompt and their final reply, when hidden, folds into one row that still shows what they are working on; final replies are outlined. Thinking shows dimmed under its own label and tool calls one line each between replies; these two settings are this device's alone.")
+        Toggle(isOn: $showLiveDiffs) {
+            SettingsLabel("Show Live Diffs", symbol: "plus.forwardslash.minus", color: .green)
+        }
+        .accessibilityIdentifier("show-live-diffs")
+        .quietSettingsRow()
+        .onChange(of: showLiveDiffs) { _, on in model.setLiveDiffs(on) }
+        note("Each project lists this many agents before See all. What agents write between your prompt and their final reply, when hidden, folds into one row that still shows what they are working on; final replies are outlined. Thinking shows dimmed under its own label and tool calls one line each between replies; these settings are this device's alone. Live diffs show each file an agent edits as a card while it works, and the app asks for them only when on.")
     }
 
     private func note(_ text: LocalizedStringKey) -> some View {

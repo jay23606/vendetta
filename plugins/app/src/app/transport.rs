@@ -229,6 +229,8 @@ pub(super) struct Content {
     bold: Vec<[u32; 2]>,
     responses: Vec<String>,
     thinking: Vec<u32>,
+    edits: Vec<wire::LiveEdit>,
+    edits_link: Option<String>,
     progress: Option<wire::Progress>,
     progress_update: Option<wire::ProgressUpdate>,
     buttons: Vec<Vec<wire::Button>>,
@@ -247,6 +249,8 @@ impl Content {
         message.bold = self.bold;
         message.responses = self.responses;
         message.thinking = self.thinking;
+        message.edits = self.edits;
+        message.edits_link = self.edits_link;
         message.progress = self.progress;
         message.progress_update = self.progress_update;
         message.buttons = self.buttons;
@@ -274,8 +278,11 @@ pub(super) fn content(payload: &Value) -> Result<Content> {
     };
     // Each response of a running turn shows as its own message.
     let responses = if format == TextFormat::Progress
-        && text.contains(['\u{2029}', vendetta_protocol::THINKING])
-    {
+        && text.contains([
+            '\u{2029}',
+            vendetta_protocol::THINKING,
+            vendetta_chat_router::app_wire::EDIT_MARK,
+        ]) {
         wire::responses(&std::mem::take(&mut text))
     } else {
         wire::Responses::default()
@@ -316,6 +323,12 @@ pub(super) fn content(payload: &Value) -> Result<Content> {
             .unwrap_or_default(),
         responses: responses.responses,
         thinking: responses.thinking,
+        edits: parse("edits")?
+            .map(serde_json::from_value)
+            .transpose()
+            .context("Invalid live edits")?
+            .unwrap_or_default(),
+        edits_link: payload["edits_link"].as_str().map(str::to_owned),
         progress: parse("progress")?
             .map(serde_json::from_value)
             .transpose()
@@ -757,6 +770,22 @@ impl Transport for App {
     fn render_progress(&self, text: &str) -> Result<Rendered> {
         Ok(Rendered {
             payload: json!({"text": crate::utf16_tail(text, PROGRESS_UNITS), "format": "progress"}),
+        })
+    }
+
+    fn render_progress_edits(
+        &self,
+        text: &str,
+        edits: &[wire::LiveEdit],
+        link: Option<&str>,
+    ) -> Result<Rendered> {
+        Ok(Rendered {
+            payload: json!({
+                "text": crate::utf16_tail(text, PROGRESS_UNITS),
+                "format": "progress",
+                "edits": edits,
+                "edits_link": link,
+            }),
         })
     }
 

@@ -618,6 +618,18 @@ pub trait Plugin: Send + Sync {
         Vec::new()
     }
 
+    /// The record's tool calls that edit files, with what each changes, from
+    /// the full tool input. Read only while a client shows live diffs. By default, those among `calls`
+    /// that the known edit tools make.
+    fn edit_calls(&self, value: &Value) -> Vec<crate::edits::EditCall> {
+        crate::edits::edit_calls(self.calls(value), |_| None)
+    }
+
+    /// The IDs of the tool calls a record says failed.
+    fn failed<'v>(&self, _value: &'v Value) -> Vec<&'v str> {
+        Vec::new()
+    }
+
     /// The IDs of the tool calls a record answers.
     fn answered<'v>(&self, value: &'v Value) -> Vec<&'v str> {
         self.result_ids(value)

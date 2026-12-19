@@ -809,6 +809,54 @@ public enum WireTextFormat: String, Codable, Equatable, Sendable {
 	case styled
 }
 
+/// Whether a tool call's edit went through.
+public enum WireEditStatus: String, Codable, Equatable, Sendable {
+	/// The call was made; its result has not arrived (agy, which never says, shows `Applied`).
+	case pending
+	case applied
+	/// The tool refused or failed: nothing changed.
+	case failed
+}
+
+/// One file's part of an edit, as a bounded unified diff.
+public struct WireEditFile: Codable, Equatable, Sendable {
+	public let path: String
+	/// Lines added and removed in all, also those `lines` leaves out.
+	public let added: UInt32
+	public let removed: UInt32
+	/// The file did not exist: `lines` shows only its start.
+	public let new_file: Bool?
+	/// `lines` stops short of the whole change.
+	public let truncated: Bool?
+	/// At most 40 lines, each starting with its kind: `+` added, `-` removed,
+	/// a space for context, `@` for where a hunk begins (then its heading, possibly empty).
+	public let lines: [String]
+
+	public init(path: String, added: UInt32, removed: UInt32, new_file: Bool?, truncated: Bool?, lines: [String]) {
+		self.path = path
+		self.added = added
+		self.removed = removed
+		self.new_file = new_file
+		self.truncated = truncated
+		self.lines = lines
+	}
+}
+
+/// The code change one tool call makes, live while the agent works.
+public struct WireLiveEdit: Codable, Equatable, Sendable {
+	/// Ties it to its tool line ([`EDIT_MARK`]): letters and digits.
+	public let key: String
+	public let status: WireEditStatus
+	/// The files it changes, up to 6; empty in an update that only moves `status`.
+	public let files: [WireEditFile]?
+
+	public init(key: String, status: WireEditStatus, files: [WireEditFile]?) {
+		self.key = key
+		self.status = status
+		self.files = files
+	}
+}
+
 public enum WireOutcome: String, Codable, Equatable, Sendable {
 	case accepted
 	case rejected
@@ -972,6 +1020,14 @@ public struct WireMessage: Codable, Equatable, Sendable {
 	public let responses: [String]?
 	/// Which `responses` are the agent's thinking, by index, ascending.
 	public let thinking: [UInt32]?
+	/// The code changes a running turn's tool calls make, live and in
+	/// memory only: each `key` is the one the tool line of a `responses`
+	/// entry carries ([`EDIT_MARK`]). Never sent to a device that turned live
+	/// diffs off, never stored.
+	public let edits: [WireLiveEdit]?
+	/// The page with the turn's full uncommitted changes, `vendetta://page/diff/work-ID`,
+	/// where the agent has a change to show.
+	public let edits_link: String?
 	/// A `progress_card`'s plan.
 	public let progress: WireProgress?
 	/// A `progress_update`'s change.
@@ -1051,7 +1107,7 @@ public struct WireMessage: Codable, Equatable, Sendable {
 	/// delivery, receipt, or Resend.
 	public let note: WireNote?
 
-	public init(id: String, topic: String?, from: WireSender, ts: Int64, kind: WireKind, text: String, format: WireTextFormat, bold: [[UInt32]]?, responses: [String]?, thinking: [UInt32]?, progress: WireProgress?, progress_update: WireProgressUpdate?, progress_item: WireProgressItemRef?, buttons: [[WireButton]]?, question: WireQuestion?, answered: WireAnswered?, approval: WireApproval?, secret: WireSecretCard?, reply_prompt: Bool?, reply_to: String?, blobs: [WireBlobRef]?, client_id: String?, outcome: WireOutcome?, reason: String?, receipt: WireReceipt?, cancellable: Bool?, edited: Int64?, transcript: String?, interrupted: Bool?, history: Bool?, quiet: Bool?, links: [String]?, same: [String]?, alert: WireAlertSound?, page: String?, timer: WireTimer?, anchor: String?, refs: [WireRef]?, origin: WireOrigin?, rev: UInt64?, marks: [WireMark]?, marked: [WireBlobRef]?, spoken: [WireSpoken]?, page_marks: [WirePageMarkShown]?, note: WireNote?) {
+	public init(id: String, topic: String?, from: WireSender, ts: Int64, kind: WireKind, text: String, format: WireTextFormat, bold: [[UInt32]]?, responses: [String]?, thinking: [UInt32]?, edits: [WireLiveEdit]?, edits_link: String?, progress: WireProgress?, progress_update: WireProgressUpdate?, progress_item: WireProgressItemRef?, buttons: [[WireButton]]?, question: WireQuestion?, answered: WireAnswered?, approval: WireApproval?, secret: WireSecretCard?, reply_prompt: Bool?, reply_to: String?, blobs: [WireBlobRef]?, client_id: String?, outcome: WireOutcome?, reason: String?, receipt: WireReceipt?, cancellable: Bool?, edited: Int64?, transcript: String?, interrupted: Bool?, history: Bool?, quiet: Bool?, links: [String]?, same: [String]?, alert: WireAlertSound?, page: String?, timer: WireTimer?, anchor: String?, refs: [WireRef]?, origin: WireOrigin?, rev: UInt64?, marks: [WireMark]?, marked: [WireBlobRef]?, spoken: [WireSpoken]?, page_marks: [WirePageMarkShown]?, note: WireNote?) {
 		self.id = id
 		self.topic = topic
 		self.from = from
@@ -1062,6 +1118,8 @@ public struct WireMessage: Codable, Equatable, Sendable {
 		self.bold = bold
 		self.responses = responses
 		self.thinking = thinking
+		self.edits = edits
+		self.edits_link = edits_link
 		self.progress = progress
 		self.progress_update = progress_update
 		self.progress_item = progress_item
@@ -1121,9 +1179,13 @@ public struct WireProgressDelta: Codable, Equatable, Sendable {
 	/// The message's web links and references after the change, in full.
 	public let links: [String]?
 	public let refs: [WireRef]?
+	/// The live edits that are new or changed, each replacing the held one
+	/// with its `key`; an update with no `files` changes only its status.
+	public let edits: [WireLiveEdit]?
+	public let edits_link: String?
 	public let edited: Int64
 
-	public init(topic: String?, id: String, base: UInt64, rev: UInt64, from: UInt32, responses: [String], same: [String], thinking: [UInt32]?, links: [String]?, refs: [WireRef]?, edited: Int64) {
+	public init(topic: String?, id: String, base: UInt64, rev: UInt64, from: UInt32, responses: [String], same: [String], thinking: [UInt32]?, links: [String]?, refs: [WireRef]?, edits: [WireLiveEdit]?, edits_link: String?, edited: Int64) {
 		self.topic = topic
 		self.id = id
 		self.base = base
@@ -1134,6 +1196,8 @@ public struct WireProgressDelta: Codable, Equatable, Sendable {
 		self.thinking = thinking
 		self.links = links
 		self.refs = refs
+		self.edits = edits
+		self.edits_link = edits_link
 		self.edited = edited
 	}
 }

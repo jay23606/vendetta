@@ -49,6 +49,13 @@ Every frame to the app goes to every phone and browser, often over a slow mobile
 - A read the client polls or repeats names the etag of the answer it holds; the same answer
   comes back as `{etag, unchanged: true}` (`tagged_answer`). History was read again, ~30 KB,
   after every chat's state change.
+- Live edits (code diffs in a running turn) are the one large object in a progress
+  frame, so each is capped (6 files, 40 lines and 4 KiB a file), worked out from the tool
+  input the transcript read already holds (no extra scan, `git`, or watch), sent whole once,
+  and after that only as a status (`ProgressDelta.edits`, no `files`). A connection that
+  turned them off is sent none (`Sender::text`), and a worker poll computes them only
+  for a client that asked (`content.edits`). The router keeps at most 96 per turn, in
+  memory.
 - A figure that wavers (CPU, a count) moves in steps and not more often than a person reads
   it: Resources' nav badge went out 31 times in 3 minutes (58 KB to one device); it now
   moves at most every 20 s.

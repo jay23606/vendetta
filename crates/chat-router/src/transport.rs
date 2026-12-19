@@ -1141,6 +1141,17 @@ pub trait Transport: Send {
         self.render(text, Format::Markdown)
     }
     fn render_progress(&self, text: &str) -> Result<Rendered>;
+    /// A running turn with the code changes its tool lines name (`edits`, each
+    /// ending its line in a mark) and the page of its full changes. Only the
+    /// app draws them: the others show the text.
+    fn render_progress_edits(
+        &self,
+        text: &str,
+        _edits: &[app_wire::LiveEdit],
+        _link: Option<&str>,
+    ) -> Result<Rendered> {
+        self.render_progress(text)
+    }
     fn render_styled(&self, text: &StyledText) -> Result<Vec<Rendered>> {
         self.render(&text.text, Format::Plain)
     }

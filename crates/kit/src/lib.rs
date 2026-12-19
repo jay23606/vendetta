@@ -36,6 +36,7 @@ pub mod launch;
 pub mod link;
 pub mod list_view;
 pub mod live;
+pub mod live_edits;
 pub mod logins;
 pub mod mark_draft;
 pub mod markdown;

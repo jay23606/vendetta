@@ -452,6 +452,16 @@ impl Plugin for Claude {
         result_ids(value)
     }
 
+    fn failed<'v>(&self, value: &'v Value) -> Vec<&'v str> {
+        value["message"]["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|block| tool_block(block) && block["is_error"] == true)
+            .filter_map(|block| block["tool_use_id"].as_str())
+            .collect()
+    }
+
     fn call_inputs<'v>(&self, value: &'v Value) -> Vec<(&'v str, &'v Value)> {
         call_inputs(value)
     }

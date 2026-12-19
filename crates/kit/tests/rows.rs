@@ -25,6 +25,7 @@ fn options(case: &Value) -> RowsOptions {
         rows: case["rows"].as_u64().unwrap_or(60) as usize,
         show_thinking: case["showThinking"].as_bool().unwrap(),
         show_tool_calls: case["showToolCalls"].as_bool().unwrap_or(true),
+        show_live_diffs: case["showLiveDiffs"].as_bool().unwrap_or(true),
         fold_responses: case["foldResponses"]
             .as_bool()
             .or(case["folding"].as_bool())
