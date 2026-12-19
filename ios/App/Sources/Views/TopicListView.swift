@@ -1980,7 +1980,7 @@ struct TopicRow: View, Equatable {
                         // Bold only while unread.
                         Text(title)
                             .font(look.unread ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
-                            .foregroundStyle(look.unread || look.state.needsAttention ? Quiet.ink : Quiet.ink2)
+                            .foregroundStyle(look.unread || look.state.asks ? Quiet.ink : Quiet.ink2)
                             .lineLimit(1)
                             .truncationMode(.tail)
                         busy(look.mark)

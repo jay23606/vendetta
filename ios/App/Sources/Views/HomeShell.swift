@@ -230,7 +230,9 @@ struct MoreContent: View {
                 Image(systemName: symbol).frame(width: 26).foregroundStyle(Quiet.ink2)
                 Text(label).foregroundStyle(Quiet.ink)
                 Spacer()
-                if badge > 0 { DockBadge(count: badge) }
+                if badge > 0 {
+                    Text("\(badge)").font(Quiet.Fonts.count).monospacedDigit().foregroundStyle(Quiet.faint)
+                }
             }
             .contentShape(Rectangle())
         }
@@ -248,9 +250,11 @@ extension AppModel {
             if wide { show(.tasks) } else { tab = .tasks }
         case .select:
             tab = .inbox
+            path = []
             homeAction = .select
         case .editPins:
             tab = .inbox
+            path = []
             homeAction = .editPins
         case .markAll: _ = markAllRead()
         case .command: enterCommand()
@@ -272,12 +276,12 @@ extension AppModel {
 /// The More tab: its list, with the screens it opens on its own stack.
 struct MoreTab: View {
     @Environment(AppModel.self) private var model
-    @State private var path: [Route] = []
 
     var body: some View {
-        NavigationStack(path: $path) {
+        @Bindable var model = model
+        NavigationStack(path: $model.morePath) {
             MoreContent { action in
-                if let route = AppModel.route(action) { path.append(route) } else { model.perform(action) }
+                if let route = AppModel.route(action) { model.morePath.append(route) } else { model.perform(action) }
             }
             .navigationTitle("More")
             .navigationBarTitleDisplayMode(.large)
@@ -327,6 +331,7 @@ struct CompactTabs: View {
         if tab == .voice {
             model.startVoiceMode(topic: model.homeListing.topics.values.first { $0.master }?.id)
         } else {
+            if tab == .tasks && model.tab != .tasks { UserDefaults.standard.set(false, forKey: "tasksCalendar") }
             model.tab = tab
         }
     }

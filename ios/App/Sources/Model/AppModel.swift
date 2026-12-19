@@ -433,6 +433,8 @@ final class AppModel {
     let minute = MinuteClock()
     /// The tab the phone shows.
     var tab: HomeTabID = .inbox
+    /// The More tab's own stack.
+    var morePath: [Route] = []
     /// What the More tab asks of the home list once it shows.
     var homeAction: HomeAction?
     /// A listing that differs from the one shown only in when chats were last active,
@@ -447,6 +449,7 @@ final class AppModel {
         didSet {
             guard oldValue && !homeCovered else { return }
             showLateListing()
+            defer { regroup() }
             if homeListing != listing { homeListing = listing }
             if homeLanes != lanes { homeLanes = lanes }
             for feed in feeds.values { feed.showHome() }
@@ -1017,7 +1020,7 @@ final class AppModel {
         if let feed = feeds[key] { return feed }
         let feed = ChatFeed(topic: topic, state: state)
         feeds[key] = feed
-        refreshLooks([key])
+        refreshLooks([key], regroup: false)
         return feed
     }
 
@@ -1027,7 +1030,7 @@ final class AppModel {
     /// Works out the rows of chats `ids` again, in one crossing for those whose facts changed:
     /// their chat, the unread count the home list shows, their worker's reach, and the owner's
     /// changes on their way.
-    private func refreshLooks(_ ids: some Sequence<String>) {
+    private func refreshLooks(_ ids: some Sequence<String>, regroup again: Bool = true) {
         let chats = Array(ids)
         var changed: [(ChatFeed, RowLook.Facts)] = []
         var headers: [(ChatFeed, RowLook.Facts)] = []
@@ -1060,10 +1063,11 @@ final class AppModel {
             lookFacts[id] = facts
             changed.append((feed, facts))
         }
+        defer { if again && (!changed.isEmpty || !headers.isEmpty) { regroup() } }
+        guard !changed.isEmpty || !headers.isEmpty else { return refreshMenus(chats) }
         // One crossing for the rows and headers whose facts changed.
         let looks = RowLook.looks(changed.map(\.1) + headers.map(\.1))
         for ((feed, _), look) in zip(changed, looks) { feed.show(look) }
-        defer { regroup() }
         for ((feed, _), look) in zip(headers, looks.dropFirst(changed.count)) {
             if case .busy(let label)? = look.mark { feed.showBusy(label) } else { feed.showBusy(nil) }
         }
@@ -3248,7 +3252,9 @@ final class AppModel {
     /// Opens a route in whichever layout is active; unknown topics are ignored.
     func show(_ route: Route) {
         if case .topic(let id?) = route, state.topics[id] == nil { return }
-        if wide { selection = route } else {
+        if wide { selection = route } else if opensInMore(route) {
+            morePath = [route]
+        } else {
             tab = .inbox
             path = [route]
         }
@@ -3258,10 +3264,18 @@ final class AppModel {
     /// layouts show it beside the list.
     func push(_ route: Route) {
         if case .topic(let id?) = route, state.topics[id] == nil { return }
-        if wide { selection = route } else {
+        if wide { selection = route } else if opensInMore(route) {
+            morePath.append(route)
+        } else {
             tab = .inbox
             path.append(route)
         }
+    }
+
+    /// A screen opened from the More tab stays on its stack; chats open on Inbox's.
+    private func opensInMore(_ route: Route) -> Bool {
+        if case .topic = route { return false }
+        return tab == .more
     }
 }
 

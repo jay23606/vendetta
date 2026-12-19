@@ -47,11 +47,12 @@ enum Quiet {
         bar.configureWithDefaultBackground()
         bar.shadowColor = .clear
         let scrolled = UINavigationBarAppearance()
-        scrolled.configureWithDefaultBackground()
+        scrolled.configureWithTransparentBackground()
         scrolled.shadowColor = .clear
         UINavigationBar.appearance().standardAppearance = bar
         UINavigationBar.appearance().compactAppearance = bar
         UINavigationBar.appearance().scrollEdgeAppearance = scrolled
+        UINavigationBar.appearance().compactScrollEdgeAppearance = scrolled
         let tabs = UITabBarAppearance()
         tabs.configureWithDefaultBackground()
         tabs.shadowColor = .clear
@@ -202,7 +203,7 @@ struct StateGlyph: View {
         .accessibilityLabel(state.label)
     }
 
-    private var color: Color { tinted || state.needsAttention ? state.tone : Quiet.muted }
+    private var color: Color { tinted || state.asks ? state.tone : Quiet.muted }
 
     @ViewBuilder private func shape(_ size: CGFloat) -> some View {
         switch state {
@@ -1290,4 +1291,9 @@ struct MenuItemText: View {
         Text(title)
         if let detail { Text(detail) }
     }
+}
+
+extension AgentState {
+    /// Waiting on the owner (an approval or a question), read without crossing into the kit, as a row draws it.
+    var asks: Bool { self == .approval || self == .question }
 }

@@ -3852,4 +3852,18 @@ extension AppModelTests {
         XCTAssertTrue(needs.topics.contains("t-question") && needs.topics.contains("t-approval"))
         XCTAssertFalse(model.stateGroups.flatMap(\.topics).contains { model.listing.topics[$0]?.master == true })
     }
+
+    func testMoreKeepsItsOwnScreensAndSelectingClearsInboxsStack() {
+        let model = model()
+        model.tab = .more
+        model.push(.schedules)
+        XCTAssertEqual(model.morePath, [.schedules])
+        XCTAssertEqual(model.tab, .more)
+        XCTAssertTrue(model.path.isEmpty)
+        model.tab = .inbox
+        model.path = [.history]
+        model.perform(.select)
+        XCTAssertTrue(model.path.isEmpty)
+        XCTAssertEqual(model.tab, .inbox)
+    }
 }
