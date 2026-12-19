@@ -426,3 +426,36 @@ fn a_quiet_turns_reply_logs_why_it_did_not_push() {
         "never pushed anyway"
     );
 }
+
+#[test]
+fn only_a_final_reply_is_routine_and_quiet_or_progress_never_counts_unread() {
+    let reply = || {
+        let mut message = wire::Message::new(
+            "1".into(),
+            None,
+            Sender::Agent,
+            1,
+            Kind::Text,
+            "Done.".into(),
+        );
+        message.format = TextFormat::Markdown;
+        message
+    };
+    assert!(reads::is_final_reply(&reply(), false, false));
+    assert!(!reads::is_final_reply(&reply(), true, false), "a note");
+    assert!(
+        !reads::is_final_reply(&reply(), false, true),
+        "an alerting update"
+    );
+    let mut progress = reply();
+    progress.responses = vec!["Working".into()];
+    assert!(!reads::is_final_reply(&progress, false, false));
+    assert!(!reads::counts_unread(&progress));
+    let mut running = reply();
+    running.format = TextFormat::Progress;
+    assert!(!reads::counts_unread(&running));
+    let mut quiet = reply();
+    quiet.quiet = true;
+    assert!(!reads::counts_unread(&quiet));
+    assert!(reads::counts_unread(&reply()));
+}

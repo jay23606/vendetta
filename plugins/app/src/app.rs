@@ -118,6 +118,10 @@ pub(crate) struct TopicMeta {
     /// conversation that ended before its first message.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub master: bool,
+    /// Its agent was muted when the router last listed it, kept so the first
+    /// tick after a restart already knows: nothing it gets then counts unread.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
     /// The owner snoozed it until then (`lifecycle.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snoozed_until_ms: Option<i64>,
@@ -523,6 +527,12 @@ impl Hub {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
+        let muted: HashSet<String> = persisted
+            .topics
+            .values()
+            .filter(|topic| topic.muted && !topic.deleted)
+            .map(|topic| topic.id.clone())
+            .collect();
         Ok(Self {
             taken: Mutex::new(None),
             state: Mutex::new(State {
@@ -573,7 +583,7 @@ impl Hub {
                 chats: HashMap::new(),
                 conversations: HashMap::new(),
                 starts: HashMap::new(),
-                muted: HashSet::new(),
+                muted,
                 kept: HashSet::new(),
                 ephemeral: HashSet::new(),
                 reloading: HashSet::new(),

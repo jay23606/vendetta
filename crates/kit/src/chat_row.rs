@@ -44,6 +44,7 @@ pub struct Busy {
     pub renaming: bool,
     pub muting: bool,
     pub keeping: bool,
+    pub team_updating: bool,
 }
 
 /// What a row is drawn from.
@@ -127,6 +128,8 @@ pub fn look(facts: &RowFacts) -> RowLook {
             Some("Renaming")
         } else if busy.muting {
             Some(if facts.muted { "Unmuting" } else { "Muting" })
+        } else if busy.team_updating {
+            Some("Changing Team Updates")
         } else if busy.keeping {
             Some(if facts.kept {
                 "No longer keeping"

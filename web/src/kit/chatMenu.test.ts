@@ -10,7 +10,7 @@ const actions = (...args: Parameters<typeof chatMenu>) => chatMenu(...args).map(
 describe("a chat's menu from its topic", () => {
   it("reads its toggles, state, and team", () => {
     expect(actions(topic({ muted: true, kept: true, ephemeral: true, manager: true }), { pinned: true, voice: true })).toEqual([
-      ["voiceNote", "unpin", "unmute", "unkeep", "notEphemeral", "usage", "terminal", "rename", "picture", "snooze", "settle", "managers", "teamChoices", "stopManaging", "restart", "stop", "delete"],
+      ["voiceNote", "unpin", "unmute", "unkeep", "notEphemeral", "usage", "terminal", "rename", "picture", "snooze", "settle", "managers", "teamUpdatesOn", "teamChoices", "stopManaging", "restart", "stop", "delete"],
     ]);
     const running = chatMenu(topic({ state: "running", managers: ["lead"] }), { interrupt: true, under: "lead" }, { lead: "Lead" });
     expect(running[0]).toEqual([{ action: "interrupt", title: "Interrupt", destructive: false, enabled: true, badge: null }]);

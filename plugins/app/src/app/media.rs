@@ -87,6 +87,7 @@ impl App {
             message.same.push(wire::media_key(anchor, &reference.id));
         }
         message.blobs.push(reference);
+        message.quiet = state.quiet_in(message.topic.as_deref(), self.quiet || self.note);
         if !self.quiet {
             notify(&mut state, &message);
         }
@@ -297,6 +298,7 @@ impl App {
         );
         message.same.push(wire::media_key(anchor, &media.blob.id));
         message.blobs.push(media.blob.clone());
+        message.quiet = state.quiet_in(message.topic.as_deref(), self.quiet || self.note);
         if !self.quiet && media.notify {
             notify(&mut state, &message);
         }

@@ -1292,14 +1292,21 @@ impl Chat {
     /// message's time, else when it was made.
     pub fn activity(&self, topic: &Topic) -> i64 {
         self.list(&topic.id)
-            .last()
+            .iter()
+            .rev()
+            .find(|m| !m.routine)
             .map_or(topic.created_ms, |m| m.ts)
     }
 
     /// What a chat's row says under its title while its agent is in
     /// `state`, from its newest message; none while it has none.
     pub fn row_preview(&self, topic: Option<&str>, state: AgentState) -> Option<String> {
-        self.list(&key(topic)).last().map(|m| m.row_preview(state))
+        let list = self.list(&key(topic));
+        list.iter()
+            .rev()
+            .find(|m| !m.routine)
+            .or(list.last())
+            .map(|m| m.row_preview(state))
     }
 
     /// The cards above a chat's composer for messages sent while its agent works (`queued`).
@@ -1686,7 +1693,7 @@ impl Chat {
             .list(&key(topic))
             .iter()
             .rev()
-            .find(|m| m.from == Sender::Agent && m.numeric_id() > 0)?;
+            .find(|m| m.counts_unread())?;
         (newest.numeric_id() > self.read_marker(topic)).then(|| newest.numeric_id())
     }
 
@@ -1706,16 +1713,8 @@ impl Chat {
             if id > 0 && id <= read {
                 break;
             }
-            // A Progress card or update, or a worker's note, counts as read.
-            if message.from == Sender::Agent
-                && !message.history
-                && !message.quiet
-                && !matches!(
-                    message.format,
-                    crate::models::Format::ProgressCard | crate::models::Format::ProgressUpdate
-                )
-                && id > read
-            {
+            // Progress, a worker's note or a quiet message counts as read.
+            if message.counts_unread() && id > read {
                 count += 1;
             }
         }

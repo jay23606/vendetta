@@ -334,7 +334,7 @@ fn history_matching() -> Value {
                 ],
             },
             "queues": {},
-            "unread": {"t1": 3},
+            "unread": {"t1": 2},
         },
     })
 }
@@ -1159,7 +1159,7 @@ fn progress() -> Value {
                 ],
             },
             "queues": {},
-            "unread": {"t1": 1},
+            "unread": {"t1": 0},
         },
         "progress": {"t1": {"102": {"rev": 7, "responses": revisions[6].responses}}},
         "requests": [{"topic": "t1", "id": "102"}],
@@ -1223,7 +1223,7 @@ fn progress_catch_up() -> Value {
                 ],
             },
             "queues": {},
-            "unread": {"t1": 1},
+            "unread": {"t1": 0},
         },
         "progress": {"t1": {"102": {"rev": 5, "responses": next.responses}}},
     })

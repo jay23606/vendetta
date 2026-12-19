@@ -192,6 +192,12 @@ impl State {
                 .is_some_and(|topic| self.joining(topic).is_some())
     }
 
+    /// Whether a message of chat `topic` is quiet: `quiet` says its turn is,
+    /// and a muted chat's messages always are (never unread, never pushed).
+    pub(crate) fn quiet_in(&self, topic: Option<&str>, quiet: bool) -> bool {
+        quiet || topic.is_some_and(|id| self.chat_muted(id))
+    }
+
     fn joining<'a>(&self, topic: &'a TopicMeta) -> Option<&'a str> {
         if self.conversation_keys.contains_key(&topic.id) {
             return None;
@@ -758,6 +764,18 @@ impl State {
                 .filter(|topic| self.declared.get(*topic) != declared.get(*topic))
                 .cloned(),
         );
+        // Kept, so the next start knows it before the router lists anything.
+        let mut remembered = false;
+        for topic in self.persisted.topics.values_mut() {
+            let now = muted.contains(&topic.id);
+            if topic.muted != now {
+                topic.muted = now;
+                remembered = true;
+            }
+        }
+        if remembered && let Err(error) = self.save() {
+            eprintln!("app: a muted chat was not saved: {error:#}");
+        }
         self.muted = muted;
         self.kept = kept;
         self.ephemeral = ephemeral;
