@@ -24,7 +24,7 @@ use vendetta_protocol::rpc::{
     projects::{HOST, ListProjects},
     teams::{
         AssignAgents, DeleteAgent, EphemeralAgents, KeepAgents, MuteAgents, ReleaseAgents,
-        SetManagers, SetTeamChoice, Team,
+        SetManagers, SetTeamChoice, SetTeamUpdates, Team, Teams,
     },
 };
 use vendetta_protocol::{Client, reference};
@@ -75,7 +75,7 @@ const OUTPUTS: &[(&str, &str)] = {
         plugins::SendImage,
         teams::{
             AcknowledgeMembers, AssignAgents, DeleteAgent, EphemeralAgents, KeepAgents, MuteAgents,
-            ReleaseAgents, SetManagers, Team,
+            ReleaseAgents, SetManagers, SetTeamUpdates, Team,
         },
     };
     &[
@@ -104,6 +104,7 @@ const OUTPUTS: &[(&str, &str)] = {
         ("release", ReleaseAgents::METHOD),
         ("managers", SetManagers::METHOD),
         ("notify", NotifyReply::METHOD),
+        ("team-updates", SetTeamUpdates::METHOD),
         ("ack", AcknowledgeMembers::METHOD),
         ("mute", MuteAgents::METHOD),
         ("unmute", MuteAgents::METHOD),
@@ -512,10 +513,23 @@ pub enum Command {
         managers: Vec<String>,
     },
     /// Flag this turn's reply as needing the owner. A manager's turn started
-    /// by a team update is quiet: its reply alerts nobody unless flagged
-    /// while the turn runs; a muted sub-manager's flagged reply reaches its
-    /// own managers. Refused, changing nothing, outside such a turn.
+    /// by a team update is quiet unless its Manager updates setting is on
+    /// (`team-updates`): its reply alerts nobody unless flagged while the
+    /// turn runs; a muted sub-manager's flagged reply reaches its own
+    /// managers. Refused, changing nothing, outside such a turn.
     Notify,
+    /// Whether a manager's reply to a team update alerts the owner as any
+    /// reply does (on), or is quiet unless flagged with `notify` (off, the
+    /// default). With no AGENT, the global Manager updates setting; with an
+    /// AGENT, that manager's own, which overrides it. With no on/off, prints
+    /// the current value. The owner's alone; a muted manager's updates are
+    /// always quiet.
+    TeamUpdates {
+        /// A manager, or `on` or `off` for the global setting.
+        agent: Option<String>,
+        /// `on` or `off`.
+        setting: Option<String>,
+    },
     /// Settle members' reminders without prompting them: what they reported
     /// needs nothing more from you, such as a member rightly idle until the
     /// next task. Only your own team's members.
@@ -1039,6 +1053,39 @@ fn run(client: &Client, command: Command) -> Result<Value> {
             managers: conversations(client, &managers)?,
         })?,
         Command::Notify => ("notify_reply", json!({})),
+        Command::TeamUpdates { agent, setting } => {
+            let on = |word: &str| match word {
+                "on" => Ok(true),
+                "off" => Ok(false),
+                other => bail!("Say on or off, not {other}"),
+            };
+            let (agent, setting) = match (agent, setting) {
+                (Some(word), None) if matches!(word.as_str(), "on" | "off") => (None, Some(word)),
+                other => other,
+            };
+            let manager = agent
+                .map(|agent| conversation(client, &agent))
+                .transpose()?;
+            match setting {
+                Some(word) => typed(SetTeamUpdates {
+                    agent: manager,
+                    on: on(&word)?,
+                })?,
+                None => {
+                    let view = client.request(&Teams {})?;
+                    let value = match &manager {
+                        None => view.team_updates,
+                        Some(manager) => view
+                            .teams
+                            .iter()
+                            .find(|team| &team.manager == manager)
+                            .map(|team| team.team_updates)
+                            .context("That agent manages no team")?,
+                    };
+                    return Ok(json!({"agent": manager, "on": value}));
+                }
+            }
+        }
         // Any key a reminder named: one no listing has, as another worker's
         // form of a member's key, goes to the worker as it is.
         Command::Ack { agents } => typed(vendetta_protocol::rpc::teams::AcknowledgeMembers {

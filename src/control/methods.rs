@@ -1855,19 +1855,20 @@ impl Control {
                 };
                 let id = agent["id"].as_str().unwrap_or_default().to_owned();
                 // Marked before sending, so the turn it starts cannot outrun it.
-                if update
-                    && !quiet
-                    && agent["state"] != "running"
-                    && !vendetta_agents::agents::relay::update_alerts(
+                if update && !quiet && agent["state"] != "running" {
+                    if vendetta_agents::agents::relay::update_alerts(
                         agent["conversation_key"].as_str().unwrap_or(manager),
                         agent["process_key"].as_str().unwrap_or_default(),
-                    )
-                {
-                    quiet = true;
-                    vendetta_agents::agents::relay::begin_quiet(
-                        manager,
-                        chrono::Utc::now().timestamp_millis(),
-                    );
+                    ) {
+                        // The turn it starts is no quiet one, whatever the last was.
+                        vendetta_agents::agents::relay::end_quiet(manager);
+                    } else {
+                        quiet = true;
+                        vendetta_agents::agents::relay::begin_quiet(
+                            manager,
+                            chrono::Utc::now().timestamp_millis(),
+                        );
+                    }
                 }
                 let sent = self.call(
                     "send_message",
