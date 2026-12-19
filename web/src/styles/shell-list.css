@@ -93,6 +93,8 @@
 }
 .row--chat .row__top .row__end {
   margin-left: auto;
+  /* The host icon centres on the title's line. */
+  height: var(--row-line);
 }
 .row--chat .row__top .row__time {
   margin-left: 0;
