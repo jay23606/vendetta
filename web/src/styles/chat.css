@@ -580,21 +580,21 @@ button.thinking__label {
   font-size: var(--text-xs);
 }
 .tool-call.is-open {
-  border: var(--rule-hair) solid var(--q-rule-2);
+  border: 0;
   border-radius: var(--radius-card);
-  background: var(--q-paper);
+  background: var(--q-paper-2);
   overflow: hidden;
 }
 .tool-call.is-open.is-failed {
-  border-color: color-mix(in oklab, var(--tone-alarm) 35%, var(--q-rule-2));
+  background: color-mix(in oklab, var(--tone-alarm) 8%, var(--q-paper-2));
 }
 .tool-call.is-open .tool-call__toggle {
   min-height: 32px;
   padding: 4px var(--space-xs) 4px 6px;
   border-left: 0;
-  border-bottom: var(--rule-hair) solid var(--q-rule);
+  border-bottom: 0;
   border-radius: 0;
-  background: var(--q-paper-2);
+  background: none;
 }
 .tool-call__status {
   display: inline-flex;
@@ -629,7 +629,7 @@ button.thinking__label {
   min-width: 0;
 }
 .tool-call__section + .tool-call__section {
-  border-top: var(--rule-hair) solid var(--q-rule);
+  border-top: 0;
 }
 .tool-call__label {
   display: flex;

@@ -268,6 +268,7 @@ a.btn {
 }
 .ui-segmented > .segmented {
   padding: 0;
+  gap: var(--space-sm);
   background: none;
   box-shadow: none;
   max-width: 100%;
@@ -276,7 +277,7 @@ a.btn {
 }
 .ui-segmented .segmented__option {
   min-height: 28px;
-  padding: 0 12px;
+  padding: 0;
   font-size: var(--text-sm);
 }
 .ui-segmented .segmented__option[aria-current="page"] {
@@ -303,8 +304,9 @@ a.btn {
   width: 100%;
 }
 .ui-segmented.is-narrow .segmented__option {
-  flex: 1 1 0;
-  padding: 0 8px;
+  flex: 0 0 auto;
+  justify-content: flex-start;
+  padding: 0;
 }
 /* A button on its own in a page, such as a commit's way back: at the width of its words. */
 .ui-scroll > .btn {
@@ -633,9 +635,6 @@ div.dash-notice.is-alone:hover {
 }
 .ui-reason {
   flex: none;
-  padding: 1px 6px;
-  border: var(--rule-hair) solid var(--q-rule-2);
-  border-radius: var(--q-chip-radius);
   color: var(--q-muted);
   font-size: var(--text-2xs);
 }
@@ -819,7 +818,7 @@ button.ui-line__nums:focus-visible {
   gap: var(--space-xs);
   max-width: 760px;
   padding: var(--space-xs) var(--space-sm);
-  border: var(--rule-hair) solid var(--q-rule-2);
+  border: 0;
   border-radius: var(--radius-card);
   background: var(--q-paper-2);
   font-family: var(--font-body);
