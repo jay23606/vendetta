@@ -53,7 +53,7 @@ test("a running chat's queued messages show as cards above the composer, with a 
 
 test("the composer shows the model as text and the context as a percent", async () => {
   await openApp("#/topic/t2");
-  await waitFor(() => expect(document.querySelector(".composer__chips")).not.toBeNull());
+  await waitFor(() => expect(document.querySelector(".composer__context")).not.toBeNull());
   expect(all(".composer__context")[0]).toHaveTextContent(/%$/);
 });
 
