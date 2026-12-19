@@ -10,7 +10,7 @@ const actions = (...args: Parameters<typeof chatMenu>) => chatMenu(...args).map(
 describe("a chat's menu from its topic", () => {
   it("reads its toggles, state, and team", () => {
     expect(actions(topic({ muted: true, kept: true, ephemeral: true, manager: true }), { pinned: true, voice: true })).toEqual([
-      ["voiceNote", "unpin", "unmute", "unkeep", "notEphemeral", "usage", "terminal", "rename", "picture", "managers", "teamChoices", "stopManaging", "restart", "stop", "delete"],
+      ["voiceNote", "snooze", "settle", "unpin", "unmute", "unkeep", "notEphemeral", "usage", "terminal", "rename", "picture", "managers", "teamChoices", "stopManaging", "restart", "stop", "delete"],
     ]);
     const running = chatMenu(topic({ state: "running", managers: ["lead"] }), { interrupt: true, under: "lead" }, { lead: "Lead" });
     expect(running[0]).toEqual([{ action: "interrupt", title: "Interrupt", destructive: false, enabled: true, badge: null }]);
@@ -18,9 +18,9 @@ describe("a chat's menu from its topic", () => {
   });
 
   it("reads a declared agent, a start, a share, a stop, and an update", () => {
-    expect(actions(topic({ state: "exited", declared: { folder: "/p", id: "d", paused: true, idle_stopped: false } }), {})).toEqual([["pin", "mute", "keep", "usage", "terminal", "picture", "start", "delete"]]);
+    expect(actions(topic({ state: "exited", declared: { folder: "/p", id: "d", paused: true, idle_stopped: false } }), {})).toEqual([["snooze", "settle", "pin", "mute", "keep", "usage", "terminal", "picture", "start", "delete"]]);
     expect(actions(topic({ state: "exited", start: { phase: "failed", since_ms: 0, retry: true } }), {})[0]).toContain("retry");
-    expect(actions(topic({ shared: { by: "Ana", state: "unreachable" } }), { voice: true })).toEqual([["mute", "usage", "terminal"]]);
+    expect(actions(topic({ shared: { by: "Ana", state: "unreachable" } }), { voice: true })).toEqual([["snooze", "settle", "mute", "usage", "terminal"]]);
     const restart = chatMenu(topic({ state: "running", stopping_ms: 1, stale_build: { running: "1" } }), {})[0].find((i) => i.action === "restart");
     expect(restart).toMatchObject({ title: "Restart · Update Available", badge: "1", enabled: false });
   });
