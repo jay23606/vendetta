@@ -251,6 +251,8 @@ export function RichField({
           emit();
           report();
           showCaret(el.current);
+          // The box settles into its height once the text is drawn: look again then.
+          requestAnimationFrame(() => showCaret(el.current));
         }}
         onKeyDown={keys}
         onKeyUp={report}
