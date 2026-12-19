@@ -213,6 +213,7 @@ if (process.env.MOCK_DEMO) {
 if (process.env.MOCK_RUN) {
   progressRoute(new URL("http://mock/progress?topic=t1&plan=1"));
   toolDetailsRoute(new URL("http://mock/tool-parts?topic=t1&extra=1"));
+  topics.t1.permission_mode = "acceptEdits";
   // A finished turn in "Review open PRs" (t4): in-between work before its final reply, for Reply mode.
   const minute = 60_000;
   const at = Date.now();

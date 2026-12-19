@@ -1008,6 +1008,11 @@
               "type": "boolean",
               "x-shared": "yes"
             },
+            "settle_after": {
+              "default": "7d",
+              "description": "How long a chat sits idle before it settles on its own, as `7d`, `72h`\nor `1d12h`; `off` settles only what the owner settles or what finishes.",
+              "type": "string"
+            },
             "source": {
               "default": null,
               "description": "Where it is installed from where it is enabled and missing: `\"shipped\"`\n(built with Vendetta, the default for Vendetta's own), `\"index\"` (the\nplugin index's entry of its name, the default for any other), or a\nrepository as `vendetta plugin install` takes it.",

@@ -1729,6 +1729,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_list_read_all(RustBuffer list, RustBuffer
 RustBuffer uniffi_vendetta_kit_fn_func_list_read_covers(RustBuffer list, RustBuffer chats, RustBuffer projects, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_SECTIONS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_SECTIONS
+RustBuffer uniffi_vendetta_kit_fn_func_list_sections(RustBuffer json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_SIBLINGS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_SIBLINGS
 RustBuffer uniffi_vendetta_kit_fn_func_list_siblings(RustBuffer rows, uint32_t at, RustCallStatus *_Nonnull out_status
@@ -2207,6 +2212,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_rich_write(RustBuffer paragraphs, RustCal
 RustBuffer uniffi_vendetta_kit_fn_func_row_looks(RustBuffer rows, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_ROW_RIGHT
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_ROW_RIGHT
+RustBuffer uniffi_vendetta_kit_fn_func_row_right(RustBuffer json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SAVE_AS_APP_DRAFT
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SAVE_AS_APP_DRAFT
 RustBuffer uniffi_vendetta_kit_fn_func_save_as_app_draft(RustBuffer title, RustBuffer page, RustCallStatus *_Nonnull out_status
@@ -2315,6 +2325,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_slash_source_label(RustBuffer source, Rus
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SLASH_TYPING
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SLASH_TYPING
 RustBuffer uniffi_vendetta_kit_fn_func_slash_typing(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SNOOZE_CHOICES
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SNOOZE_CHOICES
+RustBuffer uniffi_vendetta_kit_fn_func_snooze_choices(RustBuffer json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_START_VIEW
@@ -3490,6 +3505,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_list_read_covers(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_SECTIONS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_SECTIONS
+uint16_t uniffi_vendetta_kit_checksum_func_list_sections(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_SIBLINGS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_SIBLINGS
 uint16_t uniffi_vendetta_kit_checksum_func_list_siblings(void
@@ -4054,6 +4075,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_row_looks(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ROW_RIGHT
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ROW_RIGHT
+uint16_t uniffi_vendetta_kit_checksum_func_row_right(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SAVE_AS_APP_DRAFT
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SAVE_AS_APP_DRAFT
 uint16_t uniffi_vendetta_kit_checksum_func_save_as_app_draft(void
@@ -4183,6 +4210,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_slash_source_label(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SLASH_TYPING
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SLASH_TYPING
 uint16_t uniffi_vendetta_kit_checksum_func_slash_typing(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SNOOZE_CHOICES
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SNOOZE_CHOICES
+uint16_t uniffi_vendetta_kit_checksum_func_snooze_choices(void
     
 );
 #endif

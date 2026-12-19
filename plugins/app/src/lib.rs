@@ -75,6 +75,10 @@ pub struct Settings {
     #[serde(default)]
     #[schemars(extend("x-shared" = true))]
     pub voice: voice::VoiceSettings,
+    /// How long a chat sits idle before it settles on its own, as `7d`, `72h`
+    /// or `1d12h`; `off` settles only what the owner settles or what finishes.
+    #[serde(default = "settle_after")]
+    pub settle_after: String,
     /// Secret requests' approval cards show here; the apps' policy can turn
     /// them off too.
     #[serde(default = "on")]
@@ -83,6 +87,10 @@ pub struct Settings {
     #[serde(default, rename = "enabled")]
     #[schemars(skip)]
     _enabled: serde::de::IgnoredAny,
+}
+
+fn settle_after() -> String {
+    "7d".into()
 }
 
 fn on() -> bool {
@@ -181,6 +189,7 @@ pub fn validate(settings: &Settings, master: &vendetta_protocol::Master) -> Resu
         &settings.voice.notes(),
     )?;
     settings.voice.validate()?;
+    app::lifecycle::parse_settle_after(&settings.settle_after)?;
     if let Some(rewrite) = &settings.narration.rewrite {
         crate::narration::validate_rewrite(rewrite).context("plugins.app.narration.rewrite")?;
     }
@@ -248,6 +257,7 @@ pub fn start(
         control: serving.control.clone(),
         teams: true,
         voice_max_seconds: settings.voice.max_seconds,
+        settle_after_ms: app::lifecycle::parse_settle_after(&settings.settle_after)?,
         voice_calls: settings.voice.calls(),
         rewrite: settings.narration.rewrite.clone(),
         has_master: master.on(),

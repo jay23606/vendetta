@@ -348,6 +348,12 @@ pub struct KitTopic {
     /// Its conversation as every endpoint of the fleet names it, for `kit_carry`.
     pub fleet_key: Option<String>,
     pub provider: Option<String>,
+    /// While snoozed: when it comes back.
+    pub snoozed_until_ms: Option<i64>,
+    /// The wire `Settled`, as JSON, while settled.
+    pub settled: Option<String>,
+    /// The wire `TopicGit`, as JSON, where the worker knows it.
+    pub git: Option<String>,
     /// What its menus read of it, as the kit reads it (`chat_menu::Chat::of`).
     pub menu: crate::ffi_chat_view::KitMenuChat,
 }
@@ -419,6 +425,9 @@ fn topic(t: &Topic) -> KitTopic {
         conversation: t.conversation.clone(),
         fleet_key: t.fleet_key.clone(),
         provider: t.provider.clone(),
+        snoozed_until_ms: t.snoozed_until_ms,
+        settled: some_json(&t.settled),
+        git: some_json(&t.git),
         menu: crate::chat_menu::Chat::of(t).into(),
     }
 }

@@ -88,6 +88,8 @@ pub(crate) struct Options {
     pub teams: bool,
     /// `[plugins.app.voice] max_seconds`.
     pub voice_max_seconds: u32,
+    /// `[plugins.app] settle_after`, in milliseconds; none is off.
+    pub settle_after_ms: Option<i64>,
     /// `[plugins.app.voice]`'s calls, when it names a provider and a brain.
     pub voice_calls: Option<crate::voice::Calls>,
     /// `[plugins.app.narration.rewrite]`.
@@ -285,6 +287,7 @@ pub(crate) fn start(
     {
         let mut state = hub.lock();
         state.has_master = options.has_master;
+        state.set_settle_after(options.settle_after_ms);
     }
     hub.voice_max_seconds.store(
         options.voice_max_seconds,
@@ -342,6 +345,7 @@ pub(crate) fn start(
     if options.teams {
         watch_teams(shared.clone())?;
         watch_states(shared.clone())?;
+        watch_git(shared.clone())?;
         watch_known_projects(shared.clone())?;
         watch_project_files(shared.clone())?;
     }

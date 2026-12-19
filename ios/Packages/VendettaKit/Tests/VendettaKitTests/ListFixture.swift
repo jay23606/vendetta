@@ -34,25 +34,7 @@ extension KitChatList {
     }
 
     /// The list as the snapshot, `welcome`, and the `list` event carry it.
-    var json: JSON {
-        var list: [String: JSON] = [
-            "sections": .array(sections.map { section in
-                [
-                    "id": .string(section.id), "title": .string(section.title),
-                    "rows": .array(section.rows.map { row in
-                        var object: [String: JSON] = [
-                            "topic": .string(row.topic), "depth": .number(Double(row.depth)), "band": .string("\(row.band)"),
-                        ]
-                        if let managedBy = row.managedBy { object["managed_by"] = .string(managedBy) }
-                        if row.elsewhere { object["elsewhere"] = true }
-                        return .object(object)
-                    }),
-                ]
-            }),
-        ]
-        if let master { list["master"] = .string(master) }
-        return .object(list)
-    }
+    var json: JSON { wireJSON }
 }
 
 extension Tree {

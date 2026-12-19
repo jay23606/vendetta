@@ -103,6 +103,9 @@ impl State {
                 .fleet_key(&topic.id)
                 .or_else(|| topic.fleet_key.clone()),
             provider: self.providers.get(&topic.id).cloned(),
+            snoozed_until_ms: topic.snoozed_until_ms,
+            settled: topic.settled,
+            git: self.git.get(&topic.id).copied(),
         }
     }
 

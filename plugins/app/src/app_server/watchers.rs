@@ -628,3 +628,109 @@ fn known_projects(client: &vendetta_protocol::Client, known: &mut crate::app::li
         }
     }
 }
+
+/// How often each chat's change totals and pull request are read.
+#[cfg(not(test))]
+const GIT_EVERY: Duration = Duration::from_secs(30);
+#[cfg(test)]
+const GIT_EVERY: Duration = Duration::from_millis(50);
+
+/// Reads each chat's change totals and pull request from the `diff` plugin
+/// (`chats_git`), through the worker, every [`GIT_EVERY`]: one bounded call on
+/// a connection of its own, never on the router's path. A worker without the
+/// plugin answers an error, which shows nothing.
+pub(super) fn watch_git(shared: Arc<Shared>) -> Result<()> {
+    thread::Builder::new()
+        .name("app-git".into())
+        .spawn(move || {
+            let mut client: Option<vendetta_protocol::Client> = None;
+            let mut next = Instant::now();
+            while !shared.stop.load(Ordering::Acquire) {
+                thread::sleep(Duration::from_millis(50).min(GIT_EVERY));
+                if Instant::now() < next {
+                    continue;
+                }
+                next = Instant::now() + GIT_EVERY;
+                if client.as_ref().is_none_or(|client| client.closed()) {
+                    client = vendetta_protocol::Client::connect(&shared.control, "messaging").ok();
+                }
+                let Some(connected) = &client else {
+                    continue;
+                };
+                let answer = connected.call_timeout(
+                    "service_call",
+                    json!({"service": "diff", "method": "chats_git"}),
+                    Duration::from_secs(8),
+                );
+                // A failed or unreadable answer keeps what is shown; only a list, even an empty one, replaces it.
+                let Some(answer) = answer.ok().filter(|value| value["chats"].is_array()) else {
+                    continue;
+                };
+                if shared.hub.lock().set_git(git_of(&answer)) {
+                    shared.hub.changed.notify_all();
+                }
+            }
+        })?;
+    Ok(())
+}
+
+/// The `diff` plugin's `chats_git` answer by conversation key.
+pub(super) fn git_of(answer: &Value) -> std::collections::HashMap<String, wire::TopicGit> {
+    let state = |text: &str| match text {
+        "merged" => Some(wire::PullState::Merged),
+        "closed" => Some(wire::PullState::Closed),
+        "open" => Some(wire::PullState::Open),
+        _ => None,
+    };
+    answer["chats"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|chat| {
+            let pr = chat["pr"]["number"]
+                .as_u64()
+                .and_then(|number| u32::try_from(number).ok())
+                .zip(chat["pr"]["state"].as_str().and_then(state));
+            let git = wire::TopicGit {
+                added: u32::try_from(chat["added"].as_u64()?).ok()?,
+                removed: u32::try_from(chat["removed"].as_u64()?).ok()?,
+                pr: pr.map(|(number, state)| wire::TopicPull { number, state }),
+            };
+            (git.added > 0 || git.removed > 0 || git.pr.is_some())
+                .then(|| Some((chat["owner"].as_str()?.to_owned(), git)))
+                .flatten()
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod git_tests {
+    use super::*;
+
+    #[test]
+    fn the_diff_plugins_totals_read_by_conversation_key() {
+        let got = git_of(&json!({"chats": [
+            {"owner": "k1", "added": 14, "removed": 2, "state": "open"},
+            {"owner": "k2", "added": 0, "removed": 0, "state": "merged", "pr": {"number": 412, "state": "merged"}},
+            {"owner": "k3", "added": 0, "removed": 0, "state": "open"},
+            {"owner": "k4", "added": 3, "removed": 0, "state": "open", "pr": {"number": 9, "state": "weird"}}]}));
+        assert_eq!(got.len(), 3);
+        assert_eq!(
+            got["k1"],
+            wire::TopicGit {
+                added: 14,
+                removed: 2,
+                pr: None
+            }
+        );
+        assert_eq!(
+            got["k2"].pr,
+            Some(wire::TopicPull {
+                number: 412,
+                state: wire::PullState::Merged
+            })
+        );
+        assert_eq!(got["k4"].pr, None);
+        assert!(git_of(&json!({"error": "x"})).is_empty());
+    }
+}
