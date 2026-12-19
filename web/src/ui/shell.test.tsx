@@ -304,3 +304,18 @@ test("By state lists each chat once in its own section: a manager's teammates ar
   expect(row("Web client parity").closest(".band")).toHaveAttribute("data-band", "working");
   expect(all(".sidebar .row--chat").filter((r) => r.textContent?.includes("Web client parity"))).toHaveLength(1);
 });
+
+test("a project's header counts only the chats it lists: settled and snoozed ones leave its count and its urgent mark", async () => {
+  const { user } = await openApp("#/");
+  const header = (name: string) => within(document.querySelector<HTMLElement>(".sidebar")!).getByRole("region", { name }).querySelector<HTMLElement>(".project")!;
+  await waitFor(() => expect(header("acme-art.shop").querySelector(".project__total")).toHaveTextContent("2"));
+  await menu(user, "Product photos");
+  await user.click(await screen.findByRole("menuitem", { name: "Settle" }));
+  await waitFor(() => expect(header("acme-art.shop").querySelector(".project__total")).toHaveTextContent(/^1$/));
+  // The approval in vendetta is the urgent mark until its chat is snoozed.
+  expect(header("vendetta").querySelector(".state-counts .state-dot")?.className).toMatch(/tone-alarm/);
+  await menu(user, "Release notes");
+  await user.click(await screen.findByRole("menuitem", { name: /^Snooze/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "In 1 hour" }));
+  await waitFor(() => expect(header("vendetta").querySelector(".state-counts .state-dot")?.className ?? "").not.toMatch(/tone-alarm/));
+});

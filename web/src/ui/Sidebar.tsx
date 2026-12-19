@@ -188,15 +188,13 @@ function useSummaries() {
   // Every project home lists, in this order, each chat once under its manager when shown.
   const all = useMemo(() => homeTree(state), [state]);
   const summaries = useMemo(() => projectSummaries(state, all, history ?? [], files), [state, all, history, files]);
-  return { all, summaries };
+  return { all, summaries, history: history ?? [], files };
 }
 
 function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: ListBy; query: string; scope: SearchScope; onNewAgent: (p?: string) => void; onResume: (e: HistoryEntry) => void; onConfirm: (c: Confirmation) => void }) {
   const s = useVersion();
   const state = s.view;
-  const { all: home, summaries } = useSummaries();
-  // By its section: two projects may share a name, as on two workers.
-  const summaryOf = useMemo(() => new Map(summaries.map((p) => [p.section?.id ?? p.name, p])), [summaries]);
+  const { all: home, summaries: allSummaries, history, files } = useSummaries();
   const route = s.route;
   const selected = route.kind === "topic" ? route.topic : undefined;
   const searching = searchable(query);
@@ -209,6 +207,10 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
   // By project: the kit's order, Needs you first in each project, snoozed and settled chats in folded sections after them.
   const projectSections = useSections("project");
   const { tree, away } = useMemo(() => (searching ? { tree: rawTree, away: [] } : arrangeProjects(state, rawTree, projectSections)), [searching, state, rawTree, projectSections]);
+  // A project's header counts the chats it lists: snoozed and settled ones are in their own sections.
+  const summaries = useMemo(() => (searching ? allSummaries : projectSummaries(state, tree, history, files)), [searching, allSummaries, state, tree, history, files]);
+  // By its section: two projects may share a name, as on two workers.
+  const summaryOf = useMemo(() => new Map(summaries.map((p) => [p.section?.id ?? p.name, p])), [summaries]);
   // Titles filter as the owner types; messages wait for a pause, and a newer query cancels them.
   const [found, setFound] = useState<MessageResults>(NO_MESSAGES);
   useEffect(() => searchMessages(() => store.view, query, scope, setFound), [query, scope]);
