@@ -1987,6 +1987,168 @@
           "start": 0
         }
       ]
+    },
+    {
+      "name": "a run longer than the window still shows",
+      "messages": [
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "1",
+          "ts": 1700000060000,
+          "responses": [
+            "Looking.\n\n⏺ Read(a.rs)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "2",
+          "ts": 1700000120000,
+          "responses": [
+            "⏺ Read(b.rs)\n\nDone."
+          ],
+          "history": true
+        }
+      ],
+      "expected": [
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "normal",
+          "rows": 1,
+          "start": 0
+        },
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "normal",
+          "rows": 2,
+          "start": 0
+        }
+      ]
+    },
+    {
+      "name": "tool calls waiting on an earlier run are counted against the window",
+      "messages": [
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "1",
+          "ts": 1700000060000,
+          "responses": [
+            "⏺ Read(a.rs)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "2",
+          "ts": 1700000120000,
+          "responses": [
+            "Done."
+          ],
+          "history": true
+        }
+      ],
+      "expected": [
+        {
+          "count": 2,
+          "drawn": 1,
+          "mode": "normal",
+          "rows": 1,
+          "start": 1
+        },
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "normal",
+          "rows": 2,
+          "start": 0
+        }
+      ]
+    },
+    {
+      "name": "a message's own earlier responses are not yet in the window",
+      "messages": [
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "1",
+          "ts": 1700000060000,
+          "responses": [
+            "Intro."
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "2",
+          "ts": 1700000120000,
+          "responses": [
+            "First.",
+            "Then.\n\n⏺ Read(a.rs)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "3",
+          "ts": 1700000180000,
+          "responses": [
+            "⏺ Read(b.rs)\n\nDone."
+          ],
+          "history": true
+        }
+      ],
+      "expected": [
+        {
+          "count": 4,
+          "drawn": 3,
+          "mode": "normal",
+          "rows": 1,
+          "start": 1
+        },
+        {
+          "count": 4,
+          "drawn": 3,
+          "mode": "normal",
+          "rows": 2,
+          "start": 1
+        },
+        {
+          "count": 4,
+          "drawn": 3,
+          "mode": "normal",
+          "rows": 3,
+          "start": 1
+        }
+      ]
     }
   ]
 }

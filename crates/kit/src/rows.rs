@@ -355,10 +355,13 @@ fn window_start_joining(messages: &[Message], options: &RowsOptions) -> usize {
                 if alone {
                     rows += 1;
                     if rows > options.rows {
-                        return safe;
+                        return kept(safe, messages.len(), from.min(index));
                     }
                 }
-                safe = from;
+                // Within this very message the rows before it are not counted yet.
+                if from > index {
+                    safe = from;
+                }
             }
             if shape.only {
                 let from = waiting.map_or(index, |(_, from)| from.min(index));
@@ -369,7 +372,7 @@ fn window_start_joining(messages: &[Message], options: &RowsOptions) -> usize {
             let from = waiting.take().map_or(index, |(_, from)| from.min(index));
             rows += 1;
             if rows > options.rows {
-                return safe;
+                return kept(safe, messages.len(), from);
             }
             if shape.starts {
                 waiting = Some((false, from));
@@ -379,7 +382,18 @@ fn window_start_joining(messages: &[Message], options: &RowsOptions) -> usize {
             safe = index;
         }
     }
+    // Tool lines still waiting on an earlier run are a row of their own.
+    if matches!(waiting, Some((true, _))) && rows + 1 > options.rows && safe < messages.len() {
+        return safe;
+    }
     0
+}
+
+/// Where a window starts when the next group would not fit: after the groups
+/// that fit, or at the newest group itself when even it is more than the
+/// window holds, so a chat never shows nothing.
+fn kept(safe: usize, len: usize, newest: usize) -> usize {
+    if safe < len { safe } else { newest }
 }
 
 /// How many rows `messages` from `from` on draw, as `window_start` counts them.

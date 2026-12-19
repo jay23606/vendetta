@@ -1,6 +1,6 @@
 //! The pinned plan above the composer: a chat's current plan as one bar.
 use serde::Serialize;
-use vendetta_app_wire::{PlanStatus, Progress};
+use vendetta_app_wire::{PlanStatus, Progress, ProgressItem};
 
 /// Where the step in hand stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -37,17 +37,23 @@ pub fn bar(plan: &Progress) -> Option<PlanBar> {
     if summary.total == 0 {
         return None;
     }
-    let focus = summary
-        .now
-        .as_ref()
-        .or_else(|| {
-            plan.phases
-                .iter()
-                .flat_map(|phase| &phase.items)
-                .find(|item| item.status == PlanStatus::Blocked)
-        })
-        .or(summary.next.as_ref())
-        .filter(|item| !item.text.trim().is_empty());
+    let finished = summary.done >= summary.total;
+    let named = |item: &&ProgressItem| !item.text.trim().is_empty();
+    let focus = if finished {
+        None
+    } else {
+        summary
+            .now
+            .as_ref()
+            .filter(named)
+            .or_else(|| {
+                plan.phases
+                    .iter()
+                    .flat_map(|phase| &phase.items)
+                    .find(|item| item.status == PlanStatus::Blocked && named(item))
+            })
+            .or(summary.next.as_ref().filter(named))
+    };
     let step = focus.map(|item| item.text.trim().to_owned());
     let step_status = focus.and_then(|item| match item.status {
         PlanStatus::Active => Some(StepStatus::Running),
@@ -61,7 +67,7 @@ pub fn bar(plan: &Progress) -> Option<PlanBar> {
         step,
         step_status,
         fraction: f64::from(summary.done.min(summary.total)) / f64::from(summary.total),
-        finished: summary.done >= summary.total,
+        finished,
         blocked: summary.blocked > 0,
     })
 }
@@ -100,5 +106,44 @@ mod tests {
         let bar = bar(&plan(done)).unwrap();
         assert!(bar.finished && bar.step.is_none());
         assert_eq!(bar.step_status, None);
+    }
+
+    #[test]
+    fn a_finished_plan_has_no_step_even_with_a_stale_blocked_item() {
+        let mut stale = plan(json!({
+            "done": 2, "total": 2, "active": 0, "pending": 0, "blocked": 0, "abandoned": 0,
+            "now": {"id": "1", "text": "Old step", "status": "active"}
+        }));
+        stale.phases = serde_json::from_value(json!([{"name": "p", "items": [
+            {"id": "2", "text": "Stuck", "status": "blocked"}
+        ]}]))
+        .unwrap();
+        let bar = bar(&stale).unwrap();
+        assert!(bar.finished);
+        assert_eq!((bar.step, bar.step_status), (None, None));
+    }
+
+    #[test]
+    fn a_blank_now_falls_back_to_the_next_candidate() {
+        let blank = json!({"id": "1", "text": "  ", "status": "active"});
+        let next = json!({"id": "2", "text": "Tests", "status": "pending"});
+        let mut blocked = plan(json!({
+            "done": 1, "total": 3, "active": 1, "pending": 0, "blocked": 1, "abandoned": 0,
+            "now": blank, "next": next
+        }));
+        blocked.phases = serde_json::from_value(json!([{"name": "p", "items": [
+            {"id": "3", "text": "Waiting on review", "status": "blocked"}
+        ]}]))
+        .unwrap();
+        let bar = bar(&blocked).unwrap();
+        assert_eq!(bar.step.as_deref(), Some("Waiting on review"));
+        assert_eq!(bar.step_status, Some(StepStatus::Blocked));
+        let plain = plan(json!({
+            "done": 1, "total": 3, "active": 1, "pending": 1, "blocked": 0, "abandoned": 0,
+            "now": blank, "next": next
+        }));
+        let bar = super::bar(&plain).unwrap();
+        assert_eq!(bar.step.as_deref(), Some("Tests"));
+        assert_eq!(bar.step_status, Some(StepStatus::Pending));
     }
 }
