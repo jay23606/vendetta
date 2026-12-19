@@ -97,7 +97,7 @@ extension AppModelTests {
         XCTAssertTrue(note.isHistory)
         // A note is a run of its own, apart from the owner's prompts around it.
         let prompt = try XCTUnwrap(model.state.messages["ts1"]?.first { $0.isOwn })
-        let looks = model.rows("ts1", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false)).looks
+        let looks = model.rows("ts1", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true)).looks
         let look = try XCTUnwrap(looks[note.id])
         XCTAssertTrue(look.first && look.last)
         // Drawn as the note card.

@@ -36,11 +36,10 @@ describe("thinking", () => {
   });
 
   it("leaves thinking out entirely when it is hidden", () => {
-    const drawn = engineRows([turnWire], { showThinking: false, foldResponses: true });
+    const drawn = engineRows([turnWire], { showThinking: false });
     expect(drawn.shown.map((m) => m.id)).toEqual(["7~1", "7~3"]);
     expect(drawn.status?.id).toBe("7");
-    expect(drawn.rows).toHaveLength(1);
-    expect(rowMessages(drawn.rows[0]).map((m) => m.text)).toEqual(["Reading the logs", "Found it\n\nin `cache.rs`"]);
+    expect(drawn.rows.flatMap(rowMessages).map((m) => m.text)).toEqual(["Reading the logs", "Found it\n\nin `cache.rs`"]);
     // A history copy of thinking alone leaves only its empty status, which the chat drops.
     const copy = wire({ id: "9", from: "agent", format: "progress", responses: ["Considering the order"], thinking: [0], history: true });
     expect(engineRows([copy], { showThinking: false }).shown).toEqual([]);
@@ -88,14 +87,12 @@ describe("thinking", () => {
 describe("the chat's window", () => {
   const plain = (n: number, from: "owner" | "agent" = "agent") => wire({ id: String(n), topic: "t", ts: n, from, text: `said ${n}`, history: true });
   const step = (n: number) => wire({ id: String(n), topic: "t", ts: n, from: "agent", format: "progress", text: `step ${n}`, history: true });
-  const start = (list: Wire.Message[], rows: number, options: Partial<chat.RowsOptions> = {}) => engineRows(list, { rows, foldResponses: true, ...options }).start;
+  const start = (list: Wire.Message[], rows: number, options: Partial<chat.RowsOptions> = {}) => engineRows(list, { rows, ...options }).start;
 
-  it("counts a folded run of in-between responses as one row, so a short chat shows whole", () => {
-    // The brief, a manager's message, then 60 in-between responses: three rows, all shown.
+  it("takes the newest rows, one per response", () => {
+    // The brief, a manager's message, then 60 in-between responses: the window takes the newest 60.
     const list = [plain(1, "owner"), plain(2), ...Array.from({ length: 60 }, (_, i) => step(i + 3))];
-    expect(start(list, 60)).toBe(0);
-    // Unfolded, each response is a row: the window takes the newest 60.
-    expect(start(list, 60, { foldResponses: false })).toBe(2);
+    expect(start(list, 60)).toBe(2);
   });
 
   it("takes no room for what shows nothing, and starts after the newest rows only when older ones exist", () => {
@@ -108,8 +105,8 @@ describe("the chat's window", () => {
 
   it("counts the rows from a message on, so a jump there fits in the window", () => {
     const list = [plain(1), step(2), step(3), plain(4), plain(5)];
-    const counted = chat.rowCount(engineState(list), "t", 1, { showThinking: true, showToolCalls: true, foldResponses: true });
-    expect(counted).toBe(3);
+    const counted = chat.rowCount(engineState(list), "t", 1, { showThinking: true, showToolCalls: true });
+    expect(counted).toBe(4);
     expect(start(list, counted)).toBeLessThanOrEqual(1);
   });
 });

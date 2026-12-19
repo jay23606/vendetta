@@ -8,8 +8,6 @@ public struct RowsOptions: Hashable, Sendable {
     public var showToolCalls: Bool
     /// A running turn's code changes draw as diff cards where their tool lines were.
     public var showLiveDiffs: Bool
-    /// Runs of in-between responses fold into one row; off while searching.
-    public var foldResponses: Bool
     /// The chat's agent is running a turn.
     public var running: Bool
     /// How much of the agent's work shows: Reply, Normal (tool calls fold into runs) or All.
@@ -18,14 +16,13 @@ public struct RowsOptions: Hashable, Sendable {
     public var zone: String
 
     public init(
-        rows: Int, showThinking: Bool, showToolCalls: Bool, showLiveDiffs: Bool = true, foldResponses: Bool,
+        rows: Int, showThinking: Bool, showToolCalls: Bool, showLiveDiffs: Bool = true,
         running: Bool = false, mode: ViewMode = .all, zone: String = TimeZone.current.identifier
     ) {
         self.rows = rows
         self.showThinking = showThinking
         self.showToolCalls = showToolCalls
         self.showLiveDiffs = showLiveDiffs
-        self.foldResponses = foldResponses
         self.running = running
         self.mode = mode
         self.zone = zone
@@ -34,7 +31,7 @@ public struct RowsOptions: Hashable, Sendable {
     func kit(dayStarts: [Int64] = []) -> KitRowsOptions {
         KitRowsOptions(
             rows: UInt32(clamping: rows), showThinking: showThinking, showToolCalls: showToolCalls,
-            showLiveDiffs: showLiveDiffs, foldResponses: foldResponses, running: running, mode: mode, dayStarts: dayStarts)
+            showLiveDiffs: showLiveDiffs, running: running, mode: mode, dayStarts: dayStarts)
     }
 
     /// Where `zone`'s days start, in ms, from the day of `messages`' oldest to
@@ -113,8 +110,6 @@ public struct ChatRows: Equatable, Sendable {
     public var threads: [String: QuestionThread]
     /// The shown messages an "Interrupted" mark goes under.
     public var interrupted: Set<String>
-    /// The running turn's folded run.
-    public var working: Int?
     /// What each shown message's row shows, by its ID, as the kit decides it (`row_look`).
     public var looks: [String: MessageLook]
     /// Each row starts a day, the row before it ending on another.
@@ -128,7 +123,7 @@ public struct ChatRows: Equatable, Sendable {
         looks = Dictionary(zip(shown.map(\.id), kit.looks), uniquingKeysWith: { first, _ in first })
         days = kit.rows.map(\.day)
         rows = kit.rows.map { row in
-            row.folded ? .responses(row.messages.map { shown[Int($0)] }) : .message(shown[Int(row.messages[0])])
+            .message(shown[Int(row.messages[0])])
         }
         status = kit.status.flatMap { Pack.messages($0).first }
         var threads: [String: QuestionThread] = [:]
@@ -148,15 +143,13 @@ public struct ChatRows: Equatable, Sendable {
         }
         self.threads = threads
         interrupted = Set(kit.interrupted)
-        working = kit.working.map(Int.init)
     }
 }
 
 extension ChatState {
     /// What a chat draws of its messages: the window of its newest
     /// `options.rows` rows, each running turn's responses on their own,
-    /// albums, question threads, folded runs, the running turn's status and
-    /// working row, and where "Interrupted" marks go.
+    /// albums, question threads, the running turn's status, and where "Interrupted" marks go.
     public func rows(_ topic: String?, _ options: RowsOptions) -> ChatRows {
         let starts = options.dayStarts(messages[Self.key(topic)] ?? [])
         return ChatRows(kit: engine.engine.rows(topic: topic, options: options.kit(dayStarts: starts)))

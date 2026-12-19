@@ -1179,7 +1179,6 @@ pub struct KitRowsOptions {
     pub show_thinking: bool,
     pub show_tool_calls: bool,
     pub show_live_diffs: bool,
-    pub fold_responses: bool,
     pub running: bool,
     /// How much of the agent's work shows (`transcript::ViewMode`).
     pub mode: crate::transcript::ViewMode,
@@ -1195,7 +1194,6 @@ impl From<KitRowsOptions> for rows::RowsOptions {
             show_thinking: o.show_thinking,
             show_tool_calls: o.show_tool_calls,
             show_live_diffs: o.show_live_diffs,
-            fold_responses: o.fold_responses,
             running: o.running,
             mode: o.mode,
         }
@@ -1205,7 +1203,6 @@ impl From<KitRowsOptions> for rows::RowsOptions {
 /// A row: one shown message, or a folded run of them, by index.
 #[derive(uniffi::Record)]
 pub struct KitRow {
-    pub folded: bool,
     pub id: String,
     pub messages: Vec<u32>,
     /// It starts a day, the row before it ending on another.
@@ -1251,7 +1248,6 @@ pub struct KitChatRows {
     pub status: Option<Vec<u8>>,
     pub threads: Vec<KitQuestionThread>,
     pub interrupted: Vec<String>,
-    pub working: Option<u32>,
 }
 
 fn kit_rows(list: &[Message], day_starts: &[i64], drawn: rows::ChatRows) -> KitChatRows {
@@ -1268,7 +1264,6 @@ fn kit_rows(list: &[Message], day_starts: &[i64], drawn: rows::ChatRows) -> KitC
             .into_iter()
             .zip(days)
             .map(|(r, day)| KitRow {
-                folded: r.folded,
                 id: r.id,
                 messages: r.messages.into_iter().map(|i| i as u32).collect(),
                 day,
@@ -1311,7 +1306,6 @@ fn kit_rows(list: &[Message], day_starts: &[i64], drawn: rows::ChatRows) -> KitC
             })
             .collect(),
         interrupted: drawn.interrupted,
-        working: drawn.working.map(|i| i as u32),
     }
 }
 

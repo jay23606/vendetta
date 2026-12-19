@@ -106,12 +106,12 @@ test("Show live diffs setting is on by default, persists across reload, and send
   await waitFor(() => expect(frames.filter((f) => f.type === "live_diffs").at(-1)).toEqual({ type: "live_diffs", on: true }));
 });
 
-test("shows live edit cards beneath an active folded response run", async () => {
-  await openApp("#/topic/t1", { prefs: { foldResponses: "true" } });
+test("shows live edit cards of a running turn", async () => {
+  await openApp("#/topic/t1");
   await mock("/live-edits?topic=t1");
 
-  await waitFor(() => expect(document.querySelector(".folded__edits .live-edit")).not.toBeNull());
-  expect(all(".folded__edits .live-edit")).toHaveLength(2);
+  await waitFor(() => expect(document.querySelector(".live-edit")).not.toBeNull());
+  expect(all(".live-edit")).toHaveLength(2);
 
   // Turning live diffs off removes them immediately.
   go("#/settings");

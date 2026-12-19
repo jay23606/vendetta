@@ -519,7 +519,6 @@ fn threads(list: &[rows::QuestionThread]) -> Vec<WebThread<'_>> {
 #[derive(Serialize)]
 struct WebRow<'a> {
     id: &'a str,
-    folded: bool,
     messages: &'a [usize],
     /// It starts a day, the row before it ending on another.
     day: bool,
@@ -534,11 +533,10 @@ fn rows_json(list: &[Message], day_starts: &[i64], drawn: &rows::ChatRows) -> St
         "earlier": drawn.earlier,
         "shown": drawn.shown.iter().map(message).collect::<Vec<_>>(),
         "looks": crate::row_look::looks(list, drawn, &day),
-        "rows": drawn.rows.iter().zip(days).map(|(r, day)| WebRow { id: &r.id, folded: r.folded, messages: &r.messages, day }).collect::<Vec<_>>(),
+        "rows": drawn.rows.iter().zip(days).map(|(r, day)| WebRow { id: &r.id, messages: &r.messages, day }).collect::<Vec<_>>(),
         "status": drawn.status.as_ref().map(message),
         "threads": threads(&drawn.threads),
         "interrupted": drawn.interrupted,
-        "working": drawn.working,
     });
     serde_json::to_string(&out).unwrap_or_default()
 }
@@ -723,7 +721,6 @@ impl WebChatEngine {
         show_thinking: bool,
         show_tool_calls: bool,
         show_live_diffs: bool,
-        fold_responses: bool,
         running: bool,
         mode: &str,
         day_starts: Vec<f64>,
@@ -733,7 +730,6 @@ impl WebChatEngine {
             show_thinking,
             show_tool_calls,
             show_live_diffs,
-            fold_responses,
             running,
             mode: crate::transcript::ViewMode::parse(mode),
         };
@@ -751,7 +747,6 @@ impl WebChatEngine {
         show_thinking: bool,
         show_tool_calls: bool,
         show_live_diffs: bool,
-        fold_responses: bool,
         mode: &str,
     ) -> u32 {
         let options = rows::RowsOptions {
@@ -759,7 +754,6 @@ impl WebChatEngine {
             show_thinking,
             show_tool_calls,
             show_live_diffs,
-            fold_responses,
             running: false,
             mode: crate::transcript::ViewMode::parse(mode),
         };

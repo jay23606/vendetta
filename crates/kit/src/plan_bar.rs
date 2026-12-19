@@ -1,6 +1,15 @@
 //! The pinned plan above the composer: a chat's current plan as one bar.
 use serde::Serialize;
-use vendetta_app_wire::Progress;
+use vendetta_app_wire::{PlanStatus, Progress};
+
+/// Where the step in hand stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepStatus {
+    Running,
+    Blocked,
+    Pending,
+}
 
 /// What the bar shows: done of total, the step in hand, and the bar's fill.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -8,9 +17,12 @@ use vendetta_app_wire::Progress;
 pub struct PlanBar {
     pub done: u32,
     pub total: u32,
-    /// The step in progress, else the next one; none when the plan is done.
+    /// The step in progress, else the first blocked one, else the next; none when the plan is done.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
+    /// That step's status: `running`, `blocked` or `pending`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step_status: Option<StepStatus>,
     /// Done over total, 0 to 1.
     pub fraction: f64,
     /// Every step is done.
@@ -25,16 +37,29 @@ pub fn bar(plan: &Progress) -> Option<PlanBar> {
     if summary.total == 0 {
         return None;
     }
-    let step = summary
+    let focus = summary
         .now
         .as_ref()
+        .or_else(|| {
+            plan.phases
+                .iter()
+                .flat_map(|phase| &phase.items)
+                .find(|item| item.status == PlanStatus::Blocked)
+        })
         .or(summary.next.as_ref())
-        .map(|item| item.text.trim().to_owned())
-        .filter(|text| !text.is_empty());
+        .filter(|item| !item.text.trim().is_empty());
+    let step = focus.map(|item| item.text.trim().to_owned());
+    let step_status = focus.and_then(|item| match item.status {
+        PlanStatus::Active => Some(StepStatus::Running),
+        PlanStatus::Blocked => Some(StepStatus::Blocked),
+        PlanStatus::Pending => Some(StepStatus::Pending),
+        PlanStatus::Done | PlanStatus::Abandoned => None,
+    });
     Some(PlanBar {
         done: summary.done,
         total: summary.total,
         step,
+        step_status,
         fraction: f64::from(summary.done.min(summary.total)) / f64::from(summary.total),
         finished: summary.done >= summary.total,
         blocked: summary.blocked > 0,
@@ -74,5 +99,6 @@ mod tests {
             json!({"done": 2, "total": 2, "active": 0, "pending": 0, "blocked": 0, "abandoned": 0});
         let bar = bar(&plan(done)).unwrap();
         assert!(bar.finished && bar.step.is_none());
+        assert_eq!(bar.step_status, None);
     }
 }

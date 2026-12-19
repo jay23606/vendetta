@@ -40,8 +40,6 @@ public enum ChatAction: String, CaseIterable, Sendable {
     case stop, delete
     // The open chat's bar.
     case photos, refresh, search
-    /// Shows or folds in-between responses.
-    case inBetween
     /// Asks the root chat for its agents.
     case agents
     case newInTeam
@@ -66,7 +64,7 @@ public struct ChatMenuItem: Hashable, Sendable {
     public let enabled: Bool
     /// Counted on the menu's button: a waiting update for Restart.
     public let badge: String?
-    /// A toggle's state: Show In-Between Responses.
+    /// A toggle's state, for an action that is one.
     public let checked: Bool?
 }
 
@@ -125,18 +123,17 @@ extension ChatAction {
     /// lists Interrupt where the agent's terminal shows; `under` is the manager
     /// its row is drawn beneath, `names` its managers' titles; `pending` the
     /// actions on their way to the server.
-    /// `kind` picks the bar's menu (`topic` nil for the root chat, `folds`
-    /// whether in-between responses fold) or the swipe actions.
+    /// `kind` picks the bar's menu (`topic` nil for the root chat) or the
+    /// swipe actions.
     public static func items(
         _ kind: ChatMenuKind = .row, for topic: Topic?, interrupt: Bool = false, open: Bool = false, voice: Bool = true,
         voiceMode: Bool = false, unread: Bool = false, unreachable: Bool = false, pinned: Bool = false, under: String? = nil,
-        names: [String: String] = [:], pending: [ChatAction] = [], folds: Bool = false
+        names: [String: String] = [:], pending: [ChatAction] = []
     ) -> [[ChatMenuItem]] {
         let chat = topic?.menu ?? .unknown
         let context = KitMenuContext(
             window: open, interrupt: interrupt, voice: voice, voiceMode: voiceMode, unread: unread,
-            unreachable: unreachable, pinned: pinned, under: under, pending: pending.map(\.rawValue), root: topic == nil,
-            folds: folds)
+            unreachable: unreachable, pinned: pinned, under: under, pending: pending.map(\.rawValue), root: topic == nil)
         let key = MenuKey(kind: kind.kit, chat: chat, context: context, names: names)
         menusLock.lock()
         defer { menusLock.unlock() }

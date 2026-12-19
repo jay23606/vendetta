@@ -1,29 +1,28 @@
 // One conversation: its messages, the bars beneath them, and the composer.
 import { above, isManager } from "../kit/teams";
 import { type RowFacts, rowLook, teamWords } from "../kit/rowLook";
-import { MailOpen, Pin as PinIcon, PinOff, UsersRound, ArrowDown, ArrowUpRight, AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, ChevronDown, UnfoldVertical, Gauge, Hand, ImageIcon, Images, MessageSquareText, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Search, Server, Share, Square, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserPlus, Users, X } from "lucide-react";
+import { MailOpen, Pin as PinIcon, PinOff, UsersRound, ArrowDown, ArrowUpRight, AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, ChevronDown, Gauge, Hand, ImageIcon, Images, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Search, Server, Share, Square, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserPlus, Users, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { displayName, unread } from "../kit/chatState";
-import { type Message, type Pin, latestLine, sandboxDown, parseToolLine, rowMessages, startable, stateLabel, topicPlace, unreachableWorker } from "../kit/models";
+import { type Message, type Pin, sandboxDown, rowMessages, startable, stateLabel, topicPlace, unreachableWorker } from "../kit/models";
 import { isResolvedMenu, showsButtons } from "../kit/question";
 import type * as Wire from "../kit/wire";
 import { groupPlaces } from "../kit/approval";
 import { canShare, shareText } from "./share";
 import { store, useApp, voiceModeOn, type Outgoing } from "../model/store";
-import { ApprovalBanner, ConnectionBanner, Dots, FindBar, ListenBar, QueueBar, WorkingBar } from "./Bars";
+import { ApprovalBanner, ConnectionBanner, FindBar, ListenBar, QueueBar, WorkingBar } from "./Bars";
 import { belowButton } from "../kit/press";
 import { useShortcut } from "./shortcuts";
 import { Button, ChatMark, Chip, GlyphCounts, LimitedWords, type Confirmation, ConfirmDialog, type MenuItem, DeclaredMark, DeletesIn, Dialog, Empty, MutedMark, Menu, RowHost, RELOAD_WORDS, Spinner, StaleFor, UnreadBadge, TeamTags, cx, separator, useMenu } from "./common";
 import { Composer, ComposerModes, prepareFiles } from "./Composer";
-import { Markdown, StyledText, ToolLine } from "./Markdown";
+import { Markdown, StyledText } from "./Markdown";
 import { ChatPictureDialog } from "./ChatPicture";
 import { ChatPhotos } from "./Media";
 import { chatMedia } from "../model/viewer";
 import { MessageRow } from "./MessageRow";
 import { GROWING_TEXT, OPENING_TEXT, filling } from "./opening";
 import { PageViewer } from "./Pages";
-import { LiveEdits } from "./LiveEdits";
 import { PinnedStrip } from "./Pins";
 import { SubagentStrip } from "./Subagents";
 import { chatTarget, deleteConfirmation, renameConfirmation, restartAgent, stopConfirmation, stopItem, useStopControl, useUpdateLabel } from "./chatActions";
@@ -44,30 +43,6 @@ let dayFormat: Intl.DateTimeFormat | undefined;
 function dayLabel(ts: number): string {
   dayFormat ??= new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" });
   return dayFormat.format(new Date(ts));
-}
-
-/** A run of in-between responses as one row. While the turn works, it shows the newest line. */
-function FoldedResponses({ run, active, open, onToggle }: { run: Message[]; active: boolean; open: boolean; onToggle: () => void }) {
-  const last = run[run.length - 1];
-  const line = active && !open ? latestLine(last) : "";
-  // A tool call shows as one, with its icon, never as its line's mark.
-  const call = line ? parseToolLine(line) : undefined;
-  return (
-    <button type="button" className={cx("folded", active && "is-active")} onClick={onToggle} aria-expanded={open}>
-      {active ? <Dots /> : <MessageSquareText size={15} aria-hidden />}
-      <span className="folded__text">
-        <span className="folded__count">
-          {run.length} in-between {run.length === 1 ? "response" : "responses"}
-        </span>
-        {call ? (
-          <ToolLine className="folded__line folded__tool" name={call.name} detail={call.detail} />
-        ) : (
-          line && <span className={cx("folded__line", last.thought && "is-thinking")}>{line}</span>
-        )}
-      </span>
-      <ChevronDown size={15} className={cx("folded__chevron", open && "is-open")} aria-hidden />
-    </button>
-  );
 }
 
 /** A whole message, selectable, for text too long for its bubble. */
@@ -188,7 +163,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const hasQueue = useApp((s) => !!topic && (!!s.state.queues[topic] || !!s.state.droppedQueues[topic]));
   const voiceTopic = useApp((s) => (s.voiceMode ? s.voiceMode.topic ?? "" : s.voiceCall ? s.voiceCallTopic ?? "" : null));
   const speakingHere = useApp((s) => !!s.speaker.current && s.speaker.current.topic === topic);
-  const foldResponses = useApp((s) => s.foldResponses);
   // Its team's members by state, counted and read aloud by the kit as the team strip reads them.
   const team = useMemo(() => {
     if (!topic || !info || !isManager(info)) return undefined;
@@ -227,8 +201,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     return () => observer.disconnect();
   }, [name, topic]);
   const voiceOn = useApp(voiceModeOn);
-  /** Folded runs opened in this chat. */
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const [replyTo, setReplyToMessage] = useState<Message>();
   // One reference at a time: a replied-to message clears a Progress item, and the other way round.
   const setReplyTo = useCallback((m?: Message) => {
@@ -281,26 +253,24 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const [flash, setFlash] = useState<string>();
 
   const list = all ?? [];
-  // The window holds `shown` rows as drawn, never raw messages: a long run of folded
-  // in-between responses or hidden thinking never pushes the rest behind Show earlier.
-  // Searching shows every message, so each match can be scrolled to.
-  const folding = foldResponses && finding === null;
+  // The window holds `shown` rows as drawn, never raw messages: a long run of
+  // hidden thinking never pushes the rest behind Show earlier.
   const running = info?.state === "running";
   // Each response on its own, albums, a resolved question's pages and typed replies
-  // as one, folded runs, and the running turn's status, which lives in a bar above
+  // as one, and the running turn's status, which lives in a bar above
   // the composer, not in the list: as the kit works them out, again only as they change.
   // Days follow the reader's calendar: a new zone works them out again.
   const zone = chat.readerZone();
   const drawn = useMemo(
-    () => chat.rows(store.state, topic, { rows: shown, showThinking, showToolCalls, showLiveDiffs, foldResponses: folding, running }),
+    () => chat.rows(store.state, topic, { rows: shown, showThinking, showToolCalls, showLiveDiffs, running }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, topic, shown, showThinking, showToolCalls, showLiveDiffs, folding, running, zone],
+    [list, topic, shown, showThinking, showToolCalls, showLiveDiffs, running, zone],
   );
-  const { start, rows, working } = drawn;
+  const { start, rows } = drawn;
   const messages = drawn.shown;
   /** How the window counts rows, for a jump to an older reply. */
-  const counting = useRef({ showThinking, showToolCalls, showLiveDiffs, foldResponses: folding });
-  counting.current = { showThinking, showToolCalls, showLiveDiffs, foldResponses: folding };
+  const counting = useRef({ showThinking, showToolCalls, showLiveDiffs });
+  counting.current = { showThinking, showToolCalls, showLiveDiffs };
   // When this device first saw the turn run, for the working line's elapsed time.
   const [seen, setSeen] = useState(() => Date.now());
   useEffect(() => {
@@ -327,8 +297,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   }, [finding, messages]);
 
   // Approvals in a row share one panel.
-  const places = useMemo(() => groupPlaces(rows.map((row) => ("message" in row ? row.message : {}))), [rows]);
-  useEffect(() => setUnfolded(new Set()), [foldResponses, topic]);
+  const places = useMemo(() => groupPlaces(rows.map((row) => row.message)), [rows]);
 
   useEffect(() => {
     store.clearToolDetails();
@@ -544,7 +513,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     search: <Search size={15} />,
     usage: <Gauge size={15} />,
     terminal: <SquareTerminal size={15} />,
-    inBetween: <UnfoldVertical size={15} />,
     agents: <Users size={15} />,
     pin: <PinIcon size={15} />,
     unpin: <PinOff size={15} />,
@@ -582,8 +550,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         return setUsage(true);
       case "terminal":
         return topic && store.inspect(topic);
-      case "inBetween":
-        return store.setFoldResponses(!foldResponses);
       case "agents":
         return store.send("/agents");
     }
@@ -648,8 +614,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const barPendingKey = barPending.join(" ");
   // Worked out again only when what it reads changes, not on each frame that redraws the chat.
   const barSections = useMemo(
-    () => chatMenu(info, { voiceMode: voiceOn, unread: barUnread, unreachable: !!away, pinned: agentPinned, root: !topic, folds: foldResponses, pending: barPendingKey ? (barPendingKey.split(" ") as ChatAction[]) : [] }, {}, "bar"),
-    [info, voiceOn, barUnread, away, agentPinned, topic, foldResponses, barPendingKey],
+    () => chatMenu(info, { voiceMode: voiceOn, unread: barUnread, unreachable: !!away, pinned: agentPinned, root: !topic, pending: barPendingKey ? (barPendingKey.split(" ") as ChatAction[]) : [] }, {}, "bar"),
+    [info, voiceOn, barUnread, away, agentPinned, topic, barPendingKey],
   );
   // A waiting update, which leads the menu, is counted on its button.
   const barBadge = barSections.some((section) => section.some((item) => item.badge));
@@ -829,7 +795,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         data-growing={shown < PAGE && start > 0 ? "" : undefined}
         ref={scroller}
         onClickCapture={(e) => {
-          if ((e.target as Element).closest(".thinking.is-toggle, .more-button, .folded, .asked__line, .live-edit__toggle, .tool-call__toggle")) held.current = Date.now() + 1000;
+          if ((e.target as Element).closest(".thinking.is-toggle, .more-button, .asked__line, .live-edit__toggle, .tool-call__toggle")) held.current = Date.now() + 1000;
         }}
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -890,17 +856,11 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                 onReply={onReply}
                 onRead={onRead}
                 onJump={jumpTo}
-                place={"message" in row && row.message === message ? place : "none"}
+                place={row.message === message ? place : "none"}
                 shared={shared}
               />
               );
             };
-            const toggle = () =>
-              setUnfolded((set) => {
-                const next = new Set(set);
-                if (!next.delete(row.id)) next.add(row.id);
-                return next;
-              });
             return (
               <div key={row.id} className="chat__item">
                 {newDay && (
@@ -908,20 +868,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                     <span>{dayLabel(first.ts)}</span>
                   </div>
                 )}
-                {"message" in row ? (
-                  render(row.message)
-                ) : (
-                  <>
-                    <FoldedResponses run={row.responses} active={index === working} open={unfolded.has(row.id)} onToggle={toggle} />
-                    {!unfolded.has(row.id) && index === working && (() => {
-                      const edits = row.responses.flatMap((r) => r.edits ?? []);
-                      const link = [...row.responses].reverse().find((r) => r.editsLink)?.editsLink;
-                      return edits.length ? <LiveEdits edits={edits} link={link} className="folded__edits" /> : null;
-                    })()}
-                    {unfolded.has(row.id) &&
-                      row.responses.map(render)}
-                  </>
-                )}
+                {render(row.message)}
                 {rowMessages(row).some((m) => marked.has(m.id)) && <InterruptedMark />}
               </div>
             );

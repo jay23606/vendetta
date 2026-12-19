@@ -738,100 +738,6 @@
           "text": "Done."
         }
       ]
-    },
-    {
-      "name": "Normal ignores fold_responses: text, runs and cards stay",
-      "mode": "normal",
-      "running": true,
-      "foldResponses": true,
-      "messages": [
-        {
-          "id": "o0",
-          "from": "owner",
-          "ts": 1700000000000,
-          "kind": "text",
-          "format": "plain",
-          "text": "go",
-          "rev": 1
-        },
-        {
-          "from": "agent",
-          "kind": "text",
-          "format": "progress",
-          "text": "",
-          "rev": 1,
-          "id": "t3",
-          "ts": 1700000100000,
-          "responses": [
-            "Looking.\n\n⏺ Edit(a.rs)﷑ka1﷑",
-            "⏺ Bash(ls)﷑kb2﷑\n\nDone."
-          ],
-          "edits": [
-            {
-              "key": "ka1",
-              "status": "applied",
-              "files": [
-                {
-                  "path": "a.rs",
-                  "added": 3,
-                  "removed": 1,
-                  "lines": [
-                    "@",
-                    "-x",
-                    "+y"
-                  ]
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "expected": [
-        {
-          "id": "o0",
-          "parts": [],
-          "text": "go"
-        },
-        {
-          "id": "t3~0",
-          "parts": [
-            {
-              "kind": "text",
-              "text": "Looking."
-            },
-            {
-              "kind": "run",
-              "run": {
-                "added": 3,
-                "label": "Worked · 2 tools · +3 −1",
-                "parts": [
-                  "⏺ Bash(ls)"
-                ],
-                "removed": 1,
-                "tools": 2
-              },
-              "text": ""
-            },
-            {
-              "edit": "ka1",
-              "key": "ka1",
-              "kind": "edit",
-              "text": ""
-            }
-          ],
-          "text": "Looking."
-        },
-        {
-          "id": "t3~1",
-          "parts": [
-            {
-              "kind": "text",
-              "text": "Done."
-            }
-          ],
-          "text": "Done."
-        }
-      ]
     }
   ],
   "questions": [
@@ -1039,6 +945,38 @@
       },
       "options": [],
       "submitsOnPick": false
+    },
+    {
+      "name": "a resolved card that still carries buttons has none and answers nothing",
+      "question": {
+        "review": false,
+        "prompt": "Per key or per IP?",
+        "multi": false,
+        "freeform": false,
+        "options": [
+          {
+            "number": 1,
+            "label": "Per key",
+            "recommended": true,
+            "selected": false,
+            "data": "q:1:0"
+          },
+          {
+            "number": 2,
+            "label": "Per IP",
+            "detail": "Shared NATs share a limit",
+            "recommended": false,
+            "selected": false,
+            "data": "q:1:1"
+          }
+        ],
+        "actions": [],
+        "extras": [],
+        "submits_on_pick": true,
+        "resolved": true
+      },
+      "options": [],
+      "submitsOnPick": false
     }
   ],
   "receipts": [
@@ -1180,7 +1118,8 @@
         "step": "Wire the limiter into AuthLayer",
         "fraction": 0.6,
         "finished": false,
-        "blocked": false
+        "blocked": false,
+        "stepStatus": "running"
       }
     },
     {
@@ -1209,7 +1148,8 @@
         "step": "Tests",
         "fraction": 0.3333333333333333,
         "finished": false,
-        "blocked": false
+        "blocked": false,
+        "stepStatus": "pending"
       }
     },
     {
@@ -1251,6 +1191,82 @@
         }
       },
       "expected": null
+    },
+    {
+      "name": "a blocked step in hand",
+      "progress": {
+        "id": "p",
+        "rev": 1,
+        "phases": [],
+        "summary": {
+          "done": 1,
+          "total": 3,
+          "active": 0,
+          "pending": 1,
+          "blocked": 1,
+          "abandoned": 0,
+          "now": {
+            "id": "a",
+            "text": "Deploy",
+            "status": "blocked"
+          }
+        }
+      },
+      "expected": {
+        "done": 1,
+        "total": 3,
+        "step": "Deploy",
+        "stepStatus": "blocked",
+        "fraction": 0.3333333333333333,
+        "finished": false,
+        "blocked": true
+      }
+    },
+    {
+      "name": "a blocked step comes before the next one",
+      "progress": {
+        "id": "p",
+        "rev": 1,
+        "phases": [
+          {
+            "name": "Build",
+            "items": [
+              {
+                "id": "a",
+                "text": "Deploy",
+                "status": "blocked"
+              },
+              {
+                "id": "b",
+                "text": "Tests",
+                "status": "pending"
+              }
+            ]
+          }
+        ],
+        "summary": {
+          "done": 0,
+          "total": 2,
+          "active": 0,
+          "pending": 1,
+          "blocked": 1,
+          "abandoned": 0,
+          "next": {
+            "id": "b",
+            "text": "Tests",
+            "status": "pending"
+          }
+        }
+      },
+      "expected": {
+        "done": 0,
+        "total": 2,
+        "step": "Deploy",
+        "stepStatus": "blocked",
+        "fraction": 0.0,
+        "finished": false,
+        "blocked": true
+      }
     }
   ],
   "queued": [
@@ -1537,6 +1553,13 @@
       "expected": [
         {
           "count": 2,
+          "drawn": 1,
+          "mode": "reply",
+          "rows": 1,
+          "start": 1
+        },
+        {
+          "count": 2,
           "drawn": 2,
           "mode": "reply",
           "rows": 2,
@@ -1565,6 +1588,13 @@
         },
         {
           "count": 5,
+          "drawn": 1,
+          "mode": "normal",
+          "rows": 1,
+          "start": 7
+        },
+        {
+          "count": 5,
           "drawn": 2,
           "mode": "normal",
           "rows": 2,
@@ -1572,10 +1602,10 @@
         },
         {
           "count": 5,
-          "drawn": 4,
+          "drawn": 3,
           "mode": "normal",
           "rows": 3,
-          "start": 1
+          "start": 4
         },
         {
           "count": 5,
@@ -1590,6 +1620,13 @@
           "mode": "normal",
           "rows": 60,
           "start": 0
+        },
+        {
+          "count": 8,
+          "drawn": 1,
+          "mode": "all",
+          "rows": 1,
+          "start": 7
         },
         {
           "count": 8,
@@ -1615,6 +1652,336 @@
         {
           "count": 8,
           "drawn": 8,
+          "mode": "all",
+          "rows": 60,
+          "start": 0
+        }
+      ]
+    },
+    {
+      "name": "a tool followed by a live edit card",
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "go",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "2",
+          "ts": 1700000100000,
+          "responses": [
+            "⏺ Read(a.rs)﷑k1﷑",
+            "⏺ Edit(a.rs)﷑k2﷑"
+          ],
+          "edits": [
+            {
+              "key": "k2",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "a.rs",
+                  "added": 3,
+                  "removed": 1,
+                  "lines": [
+                    "@",
+                    "-x",
+                    "+y"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "3",
+          "from": "agent",
+          "ts": 1700000900000,
+          "kind": "text",
+          "format": "markdown",
+          "text": "Done.",
+          "rev": 1
+        }
+      ],
+      "expected": [
+        {
+          "count": 2,
+          "drawn": 1,
+          "mode": "reply",
+          "rows": 1,
+          "start": 1
+        },
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "reply",
+          "rows": 2,
+          "start": 0
+        },
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "reply",
+          "rows": 3,
+          "start": 0
+        },
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "reply",
+          "rows": 4,
+          "start": 0
+        },
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "reply",
+          "rows": 60,
+          "start": 0
+        },
+        {
+          "count": 4,
+          "drawn": 1,
+          "mode": "normal",
+          "rows": 1,
+          "start": 2
+        },
+        {
+          "count": 4,
+          "drawn": 1,
+          "mode": "normal",
+          "rows": 2,
+          "start": 2
+        },
+        {
+          "count": 4,
+          "drawn": 3,
+          "mode": "normal",
+          "rows": 3,
+          "start": 1
+        },
+        {
+          "count": 4,
+          "drawn": 4,
+          "mode": "normal",
+          "rows": 4,
+          "start": 0
+        },
+        {
+          "count": 4,
+          "drawn": 4,
+          "mode": "normal",
+          "rows": 60,
+          "start": 0
+        },
+        {
+          "count": 4,
+          "drawn": 1,
+          "mode": "all",
+          "rows": 1,
+          "start": 2
+        },
+        {
+          "count": 4,
+          "drawn": 1,
+          "mode": "all",
+          "rows": 2,
+          "start": 2
+        },
+        {
+          "count": 4,
+          "drawn": 3,
+          "mode": "all",
+          "rows": 3,
+          "start": 1
+        },
+        {
+          "count": 4,
+          "drawn": 4,
+          "mode": "all",
+          "rows": 4,
+          "start": 0
+        },
+        {
+          "count": 4,
+          "drawn": 4,
+          "mode": "all",
+          "rows": 60,
+          "start": 0
+        }
+      ]
+    },
+    {
+      "name": "a run that ends in a response starting with a tool call",
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "go",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "2",
+          "ts": 1700000060000,
+          "responses": [
+            "Looking.\n\n⏺ Read(a.rs)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "3",
+          "ts": 1700000120000,
+          "responses": [
+            "⏺ Read(b.rs)\n\nFound it."
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "4",
+          "ts": 1700000180000,
+          "responses": [
+            "Next.\n\n⏺ Bash(ls)"
+          ],
+          "history": true
+        },
+        {
+          "id": "9",
+          "from": "agent",
+          "ts": 1700000900000,
+          "kind": "text",
+          "format": "markdown",
+          "text": "Done.",
+          "rev": 1
+        }
+      ],
+      "expected": [
+        {
+          "count": 2,
+          "drawn": 1,
+          "mode": "reply",
+          "rows": 1,
+          "start": 1
+        },
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "reply",
+          "rows": 2,
+          "start": 0
+        },
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "reply",
+          "rows": 3,
+          "start": 0
+        },
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "reply",
+          "rows": 4,
+          "start": 0
+        },
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "reply",
+          "rows": 60,
+          "start": 0
+        },
+        {
+          "count": 5,
+          "drawn": 1,
+          "mode": "normal",
+          "rows": 1,
+          "start": 4
+        },
+        {
+          "count": 5,
+          "drawn": 2,
+          "mode": "normal",
+          "rows": 2,
+          "start": 3
+        },
+        {
+          "count": 5,
+          "drawn": 2,
+          "mode": "normal",
+          "rows": 3,
+          "start": 3
+        },
+        {
+          "count": 5,
+          "drawn": 4,
+          "mode": "normal",
+          "rows": 4,
+          "start": 1
+        },
+        {
+          "count": 5,
+          "drawn": 5,
+          "mode": "normal",
+          "rows": 60,
+          "start": 0
+        },
+        {
+          "count": 5,
+          "drawn": 1,
+          "mode": "all",
+          "rows": 1,
+          "start": 4
+        },
+        {
+          "count": 5,
+          "drawn": 2,
+          "mode": "all",
+          "rows": 2,
+          "start": 3
+        },
+        {
+          "count": 5,
+          "drawn": 3,
+          "mode": "all",
+          "rows": 3,
+          "start": 2
+        },
+        {
+          "count": 5,
+          "drawn": 4,
+          "mode": "all",
+          "rows": 4,
+          "start": 1
+        },
+        {
+          "count": 5,
+          "drawn": 5,
           "mode": "all",
           "rows": 60,
           "start": 0

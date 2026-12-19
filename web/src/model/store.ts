@@ -473,8 +473,6 @@ export class AppStore {
   visits: Record<string, number> = readVisits(readLocal("visits", {}));
   /** Project files' sections the owner folded (true) or unfolded (false), by folder, on this device. */
   foldedFiles: Record<string, boolean> = readLocal("foldedFiles", {});
-  /** What agents write between a prompt and the final reply folds into one row, in every chat. */
-  foldResponses: boolean = readLocal("foldResponses", false);
   /** The agent's thinking shows in chats, styled apart; this device's choice. */
   showThinking: boolean = readLocal("showThinking", true);
   /** The tool calls agents made show in chats, between their responses; this device's choice. */
@@ -2109,12 +2107,6 @@ export class AppStore {
   setProjectLimit(value: number) {
     this.projectLimit = value;
     writeLocal("projectLimit", value);
-    this.changed();
-  }
-
-  setFoldResponses(value: boolean) {
-    this.foldResponses = value;
-    writeLocal("foldResponses", value);
     this.changed();
   }
 
