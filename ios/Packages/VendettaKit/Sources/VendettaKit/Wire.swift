@@ -407,10 +407,14 @@ public struct WireSecretConfirm: Codable, Equatable, Sendable {
 	/// What the card names after "asks you to confirm", in the server's words.
 	public let title: String
 	public let changes: [WireSecretChange]
+	/// An owner-only command an agent asked to run: the card says so, and allowing
+	/// it is "Allowed", not "Confirmed".
+	public let command: Bool?
 
-	public init(title: String, changes: [WireSecretChange]) {
+	public init(title: String, changes: [WireSecretChange], command: Bool?) {
 		self.title = title
 		self.changes = changes
+		self.command = command
 	}
 }
 

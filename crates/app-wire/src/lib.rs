@@ -547,6 +547,10 @@ pub struct SecretConfirm {
     /// What the card names after "asks you to confirm", in the server's words.
     pub title: String,
     pub changes: Vec<SecretChange>,
+    /// An owner-only command an agent asked to run: the card says so, and allowing
+    /// it is "Allowed", not "Confirmed".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub command: bool,
 }
 
 /// How long the owner's yes lasts.
