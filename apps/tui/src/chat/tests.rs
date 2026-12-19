@@ -329,6 +329,7 @@ fn the_link_says_hello_inflates_frames_and_carries_requests() {
             credentials: Credentials::Token("secret".into()),
             keep: false,
             timers: Default::default(),
+            live_diffs: true,
         },
         None,
     );
@@ -427,6 +428,7 @@ fn a_pairing_here_stays_here_and_reads_other_workers_chats_read_only() {
                 fallback_ms: 10,
                 retry_ms: 10,
             },
+            live_diffs: true,
         },
         None,
     );
@@ -545,6 +547,7 @@ fn a_coordinator_pairing_falls_back_to_a_worker_and_returns_once_it_answers() {
                 fallback_ms: 100,
                 retry_ms: 300,
             },
+            live_diffs: true,
         },
         None,
     );
@@ -2553,4 +2556,155 @@ fn rows_read_a_force_stop_as_stopping_and_never_say_interrupting() {
     let lead = row(&mut view);
     assert!(lead.contains("Lead  Stopping…"), "{lead}");
     assert!(!lead.contains("Force"), "{lead}");
+}
+
+fn live_edits_snapshot(case_index: usize) -> Value {
+    let path = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("../../fixtures/kit/live_edits.json");
+    let live: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut messages = live["cases"][case_index]["messages"]
+        .as_array()
+        .unwrap()
+        .clone();
+    for message in &mut messages {
+        message["topic"] = json!("t1");
+    }
+    let mut snap = fixture("sync.json")[0].clone();
+    snap["groups"] = json!([{"id": "g1", "name": "vendetta"}]);
+    snap["topics"] = json!([team_topic(
+        "t1",
+        "Parser",
+        "running",
+        Some("g1"),
+        json!({"turn_started_ms": 1_700_000_000_000_i64}),
+    )]);
+    snap["messages"] = Value::Array(messages);
+    snap
+}
+
+#[test]
+fn enter_expands_and_collapses_focused_live_edit_card_and_opens_edits_link() {
+    let mut view = view(&[live_edits_snapshot(0)]);
+    open_row(&mut view, "t1");
+    let before = drawn(&mut view, 100, 24);
+    assert!(
+        before.iter().any(|l| l.contains("▸ src/parse.rs")),
+        "{before:#?}"
+    );
+    assert!(
+        before
+            .iter()
+            .any(|l| l.contains("vendetta://page/diff/work-9")),
+        "{before:#?}"
+    );
+    assert!(
+        !before.iter().any(|l| l.contains("let n = 2;")),
+        "{before:#?}"
+    );
+
+    // Select the first edit card and press Enter: expands in place without leaving Focus::Chat.
+    view.model.ui("t1").view.selected = Some(transcript::edit_card_id("t1~0", "ka1"));
+    assert!(matches!(
+        view.key(KeyEvent::from(KeyCode::Enter)),
+        Outcome::Stay
+    ));
+    assert_eq!(view.focus, Focus::Chat);
+    let expanded = drawn(&mut view, 100, 24);
+    assert!(
+        expanded.iter().any(|l| l.contains("▾ src/parse.rs")),
+        "{expanded:#?}"
+    );
+    assert!(
+        expanded.iter().any(|l| l.contains("let n = 2;")),
+        "{expanded:#?}"
+    );
+
+    // Enter again collapses it.
+    assert!(matches!(
+        view.key(KeyEvent::from(KeyCode::Enter)),
+        Outcome::Stay
+    ));
+    let collapsed = drawn(&mut view, 100, 24);
+    assert!(
+        collapsed.iter().any(|l| l.contains("▸ src/parse.rs")),
+        "{collapsed:#?}"
+    );
+    assert!(
+        !collapsed.iter().any(|l| l.contains("let n = 2;")),
+        "{collapsed:#?}"
+    );
+
+    // Selecting the Uncommitted diff link and pressing Enter opens the diff plugin page.
+    view.model.ui("t1").view.selected = Some(format!(
+        "{}vendetta://page/diff/work-9",
+        transcript::EDIT_LINK_PREFIX
+    ));
+    match view.key(KeyEvent::from(KeyCode::Enter)) {
+        Outcome::Page { plugin, page } => {
+            assert_eq!(plugin, "diff");
+            assert_eq!(page, "work-9");
+        }
+        other => panic!("expected Outcome::Page, got {other:?}"),
+    }
+}
+
+#[test]
+fn show_live_diffs_false_hides_cards_and_tells_server_in_hello() {
+    let mut config = crate::config::Config::default();
+    config.show_live_diffs = false;
+    let mut model = Model::new(None);
+    model.apply(Incoming::Frame(live_edits_snapshot(1)));
+    let mut view = ChatView::with(Start::Detached, model, &config, None);
+    view.rebuild();
+    open_row(&mut view, "t1");
+    let lines = drawn(&mut view, 100, 24);
+    assert!(
+        !lines.iter().any(|l| l.contains("Uncommitted diff")),
+        "{lines:#?}"
+    );
+    assert!(
+        !lines.iter().any(|l| l.contains("▸ src/parse.rs")),
+        "{lines:#?}"
+    );
+
+    // Session sends live_diffs: false in hello when configured off.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut socket = tungstenite::accept(stream).unwrap();
+        let hello: Value = serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+        socket
+            .send(tungstenite::Message::text(
+                live_edits_snapshot(1).to_string(),
+            ))
+            .unwrap();
+        hello
+    });
+    let session = Session::start(
+        Settings {
+            url: format!("ws://127.0.0.1:{port}/v1"),
+            local: None,
+            own_worker: None,
+            credentials: Credentials::Token("secret".into()),
+            keep: false,
+            timers: Default::default(),
+            live_diffs: false,
+        },
+        None,
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut online = false;
+    while !online && std::time::Instant::now() < deadline {
+        if let Ok(Incoming::Link(session::Link::Online)) = session
+            .incoming
+            .recv_timeout(std::time::Duration::from_millis(50))
+        {
+            online = true;
+        }
+    }
+    assert!(online);
+    drop(session);
+    let hello = server.join().unwrap();
+    assert_eq!(hello["live_diffs"], json!(false));
 }
