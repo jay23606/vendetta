@@ -18,8 +18,15 @@ read it and comment on it without a push or a forge. The `diff` plugin
 
 ## In the apps
 
-**Changes** in a chat's menu opens that agent's changes (a manager's team's too):
-beside the chat on the web, in a sheet on the phone, each with its state and line counts.
+**Changes** in a chat's menu opens that agent's changes: beside the chat on the web, in a sheet on
+the phone, each with its state and line counts. On the web a manager's panel also lists its
+members' changes, member by member.
+
+On the web, **Changes** in the command palette opens the full list, newest activity first, with a
+count of open changes and of those with open comments. Filter it by state (Open, Merged,
+Closed), project, and agent, or search it. It shows the most recent changes; `vendetta diff list`
+has the rest. On the phone, changes waiting for review sit in the chat list's Review section.
+
 A change has four views:
 
 - **Branch vs main** (or its base): the whole branch against where it forked, its revisions, and how
