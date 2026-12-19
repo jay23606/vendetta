@@ -18,7 +18,7 @@ chat=vendetta://topic/t-running
 
 export ISIM_TIMEOUT=${ISIM_TIMEOUT:-480}
 run parts "wait 8; openurl $chat; wait 10; dump views $out/parts.txt; shot $out/parts.png; tapid tool-line-kc1; wait 10; dump views $out/bash.txt; shot $out/bash.png; tapid tool-line-kc1; wait 8; dump views $out/closed.txt; quit" MUX_TOOL_DETAILS=1 MUX_LIVE_DIFFS=1
-run failed "wait 8; openurl $chat; wait 10; tapid tool-line-kg1; wait 10; dump views $out/failed.txt; shot $out/failed.png; quit" MUX_TOOL_DETAILS=1 MUX_LIVE_DIFFS=1
+run failed "wait 8; openurl $chat; wait 10; tapid tool-line-kg1; wait 25; dump views $out/failed.txt; shot $out/failed.png; wait 30; shot $out/failed-later.png; quit" MUX_TOOL_DETAILS=1 MUX_LIVE_DIFFS=1
 run unavailable "wait 8; openurl $chat; wait 10; tapid tool-line-ku1; wait 10; dump views $out/unavailable.txt; shot $out/unavailable.png; quit" MUX_TOOL_DETAILS=1 MUX_LIVE_DIFFS=1
 run off "wait 8; openurl vendetta://settings; wait 6; tapid show-tool-calls; wait 3; dump views $out/settings.txt; openurl $chat; wait 10; dump views $out/off.txt; shot $out/off.png; quit" MUX_TOOL_DETAILS=1 MUX_LIVE_DIFFS=1
 cases_done

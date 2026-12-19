@@ -259,7 +259,7 @@ final class ChatScroll: NSObject {
             if current(id, key) { continue }
             if let key, let height = cache.height(key) {
                 layout.seed(height, for: id)
-                measuredKeys[id] = key
+            measuredKeys[id] = key
                 #if DEBUG
                     PerfProbe.counts.hits += 1
                 #endif
@@ -605,6 +605,7 @@ final class ChatScroll: NSObject {
             layout.invalidateLayout()
             view.layoutIfNeeded()
         }
+        if changed { revealed() }
         return changed
     }
 
@@ -911,6 +912,33 @@ final class ChatScroll: NSObject {
             animatingToEnd = true
             view.animate(to: end)
         }
+        metrics()
+    }
+
+    /// A card the reader opened makes row `id` reach below the screen's bottom: the list scrolls up by what
+    /// shows short, keeping the row's top in view. The row's new height is known once it measures, so this
+    /// waits for that, up to 30 seconds.
+    func reveal(row id: String) {
+        revealing = (id, .now.addingTimeInterval(30))
+        revealed()
+        for delay in [0.2, 1, 3, 6] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.revealed() }
+        }
+    }
+
+    @ObservationIgnored private var revealing: (id: String, until: Date)?
+
+    /// Scrolls to what `reveal` waits for, when the row's height now reaches below the screen.
+    private func revealed() {
+        guard let (id, until) = revealing, Date.now < until, let view, let frame = layout.frame(of: id),
+            !view.isTracking, !view.isDragging, !view.isDecelerating
+        else { return }
+        let inset = view.adjustedContentInset
+        let short = frame.maxY + 8 - (view.contentOffset.y + view.bounds.height - inset.bottom)
+        guard short > 1 else { return }
+        let most = max(frame.minY - view.contentOffset.y - 24, 0)
+        scrollAnimating = true
+        view.animate(to: view.contentOffset.y + min(short, most))
         metrics()
     }
 
@@ -1491,6 +1519,18 @@ struct ChatListView: UIViewRepresentable {
         var environment = context.environment
         environment.chatScroll = scroll
         scroll.update(items: items, insets: insets, environment: environment, render: render, native: native, actions: actions)
+    }
+}
+
+/// The ID of the chat's entry a row is drawn for.
+private struct ChatRowIDKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    var chatRowID: String? {
+        get { self[ChatRowIDKey.self] }
+        set { self[ChatRowIDKey.self] = newValue }
     }
 }
 

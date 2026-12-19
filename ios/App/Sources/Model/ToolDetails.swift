@@ -15,6 +15,8 @@ final class ToolDetails {
 
     private(set) var entries: [String: Entry] = [:]
     private(set) var open: Set<String> = []
+    /// Counts each change, for a view that must redraw whatever it was: a chat's rows measure again.
+    private(set) var version = 0
 
     static func id(_ topic: String?, _ key: String) -> String { "\(topic ?? "")/\(key)" }
 
@@ -24,6 +26,7 @@ final class ToolDetails {
     /// Closes the call; opens it otherwise. True when it opened and its detail should be asked for:
     /// all but a finished call already held.
     func toggle(_ id: String) -> Bool {
+        version += 1
         if open.remove(id) != nil { return false }
         open.insert(id)
         if case .loaded(let detail)? = entries[id], detail.status != .running { return false }
@@ -32,11 +35,15 @@ final class ToolDetails {
         return true
     }
 
-    func settle(_ id: String, _ entry: Entry) { entries[id] = entry }
+    func settle(_ id: String, _ entry: Entry) {
+        entries[id] = entry
+        version += 1
+    }
 
     /// Forgets a chat's calls, as it closes.
     func clear(topic: String?) {
         let prefix = "\(topic ?? "")/"
+        version += 1
         entries = entries.filter { !$0.key.hasPrefix(prefix) }
         open = open.filter { !$0.hasPrefix(prefix) }
     }

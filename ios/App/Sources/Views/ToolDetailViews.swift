@@ -6,6 +6,11 @@ import VendettaKit
 struct MessageParts: View {
     let message: Message
     let parts: [WirePart]
+    /// The message's text collapsed as plain text is (`MessageLook`): each long text part cuts the same
+    /// way, and any Show more opens them all.
+    var cut: Collapse? = nil
+    var collapsed = false
+    var toggle: (() -> Void)? = nil
 
     private enum Group: Identifiable {
         case text(Int, String)
@@ -40,7 +45,7 @@ struct MessageParts: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(groups) { group in
                 switch group {
-                case .text(_, let text): MarkdownView(text: text)
+                case .text(_, let text): MarkdownView(text: text, cut: cut, collapsed: collapsed, toggle: toggle)
                 case .tools(_, let run): ToolPartRun(topic: message.topic, parts: run)
                 case .edit(_, let edit): LiveEditCards(edits: [edit], link: nil)
                 }
@@ -74,6 +79,7 @@ struct ToolPartRun: View {
 struct ToolPartLine: View {
     @Environment(AppModel.self) private var model
     @Environment(\.chatScroll) private var scroll
+    @Environment(\.chatRowID) private var rowID
     let topic: String?
     let key: String
     let name: String
@@ -101,10 +107,16 @@ struct ToolPartLine: View {
             .accessibilityLabel(detail.map { "\(name): \($0)" } ?? name)
             .accessibilityHint(open ? "Hides the details" : "Shows the details")
             .accessibilityIdentifier("tool-line-\(key)")
+            // The card grows as its answer comes: the row stays in view.
+            .onChange(of: model.toolDetails.entry(id)) { _, _ in
+                guard open else { return }
+                if let rowID { scroll?.reveal(row: rowID) }
+            }
             if open {
                 ToolDetailCard(entry: model.toolDetails.entry(id) ?? .loading)
                     .padding(.trailing, 4)
                     .padding(.bottom, 2)
+
             }
         }
     }

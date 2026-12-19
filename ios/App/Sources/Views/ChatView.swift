@@ -108,6 +108,8 @@ struct ChatView: View {
     var body: some View {
         // The chat redraws as its messages change.
         let _ = messages
+        // A tool call opening or answering changes its row's height.
+        let _ = model.toolDetails.version
         // Out of reach: neither working nor taking input until the coordinator is back.
         let away: WireTopicWorker? = model.unreachableWorker(info)
         let running: Bool = info?.state == .running && away == nil
@@ -722,7 +724,7 @@ struct ChatView: View {
     @ViewBuilder func cell(_ item: ChatItem) -> some View {
         Group {
             switch item.look {
-            case .row(let look): rowView(look)
+            case .row(let look): rowView(look).environment(\.chatRowID, look.row.id)
             case .line(let line): lineView(item.id, line)
             }
         }
@@ -796,7 +798,9 @@ struct ChatView: View {
                     }
                 } else if look.active {
                     // The changes stay in view under the working run, as on web.
-                    let edits = run.flatMap { $0.edits ?? [] }
+                    let edits = run.flatMap { message in
+                        message.parts.map { $0.compactMap(\.edit) } ?? message.edits ?? []
+                    }
                     if !edits.isEmpty {
                         LiveEditCards(edits: edits, link: run.last(where: { $0.editsLink != nil })?.editsLink)
                             .padding(.horizontal, 16)

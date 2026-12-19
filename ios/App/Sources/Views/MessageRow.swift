@@ -735,7 +735,7 @@ struct MessageContent: View {
         case .text:
             if let parts = message.parts, parts.contains(where: { $0.kind != .text }) {
                 // Tool lines and edit cards where the agent made them.
-                MessageParts(message: message, parts: parts)
+                MessageParts(message: message, parts: parts, cut: cut, collapsed: collapsed, toggle: toggle)
             } else {
                 text
                 if let edits = message.edits, !edits.isEmpty { LiveEditCards(edits: edits, link: message.editsLink) }
