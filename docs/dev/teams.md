@@ -54,4 +54,3 @@ Integration tests here run at Deploy, not in the gate; run one by hand when you 
 - Briefs: scope, worktree, checks; team model/effort defaults. One heavy job at a time; never `commit -a` while members edit.
 - Merge: review risky areas; `merge-tree`, `merge` (abort/rebase on conflict), `run.py --changed HEAD^1 --run`.
 - Cleanup: delete member, then remove worktree/`target/` (never with live cwd). Security findings private.
-- The app plugin marks a quiet turn's final reply `routine` and `quiet` in `deliver`; the kit folds routine turns into a run (`rows::routine_runs`) and `Message::counts_unread` is the one unread rule.

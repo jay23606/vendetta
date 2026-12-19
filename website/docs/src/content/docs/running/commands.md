@@ -897,7 +897,7 @@ Prints the `set_managers` answer as JSON:
 
 ### `vendetta agent notify`
 
-Flag this turn's reply as needing the owner. A manager's turn started by a team update is quiet: its reply alerts nobody unless flagged while the turn runs; a muted sub-manager's flagged reply reaches its own managers. Refused, changing nothing, outside such a turn
+Flag this turn's reply as needing the owner. A manager's turn started by a team update is quiet unless its Manager updates setting is on (`team-updates`): its reply alerts nobody unless flagged while the turn runs; a muted sub-manager's flagged reply reaches its own managers. Refused, changing nothing, outside such a turn
 
 ```text
 vendetta agent notify [OPTIONS]
@@ -916,6 +916,37 @@ Options:
 ```text
 Prints the `notify_reply` answer as JSON:
 {conversation_key, flagged, reason, rejected}
+```
+
+### `vendetta agent team-updates`
+
+Whether a manager's reply to a team update alerts the owner as any reply does (on), or is quiet unless flagged with `notify` (off, the default). With no AGENT, the global Manager updates setting; with an AGENT, that manager's own, which overrides it. With no on/off, prints the current value. The owner's alone; a muted manager's updates are always quiet
+
+```text
+vendetta agent team-updates [OPTIONS] [AGENT] [SETTING]
+```
+
+```text
+Arguments:
+  [AGENT]
+          A manager, or `on` or `off` for the global setting
+  [SETTING]
+          `on` or `off`
+```
+
+```text
+Options:
+      --socket <SOCKET>
+          Connect to a specific tmux socket
+      --client <CLIENT>
+          Originating tmux client (set by the popup binding)
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+```text
+Prints the `set_team_updates` answer as JSON:
+{agent, on}
 ```
 
 ### `vendetta agent ack`
