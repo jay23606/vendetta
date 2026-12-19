@@ -1248,7 +1248,7 @@ private struct NoteComposer: View {
                         .font(Quiet.Fonts.rowSecondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
-                        .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
+                        .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
                         .focused($focused)
                         // Return adds the mark, as the button does; a note is one paragraph.
                         .submitLabel(.done)
@@ -1267,7 +1267,8 @@ private struct NoteComposer: View {
                         Button("Cancel") { doc.cancel() }
                             .accessibilityIdentifier("page-note-cancel")
                         Button(place.id == nil ? "Add mark" : "Save") { doc.save(model: model) }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.bordered)
+                            .tint(Quiet.ink2)
                             .disabled(!ok)
                             .accessibilityIdentifier("page-note-save")
                     }
@@ -1275,8 +1276,7 @@ private struct NoteComposer: View {
                 }
             }
             .padding(10)
-            .background(Quiet.paper, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous).strokeBorder(Color.app.opacity(0.6)))
+            .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
             .onAppear { focused = true }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("page-note")

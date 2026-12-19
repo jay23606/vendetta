@@ -84,18 +84,20 @@ struct ChangesScreen: View {
             return
         }
         let first = await read(list)
+        model.closeUiPage(Self.plugin, list)
         guard let first, let change = Self.change(in: first) else {
             problem = "This chat has no changes to show."
             return
         }
-        pages[.branch] = change
         if let page = await read(change) {
+            model.closeUiPage(Self.plugin, change)
             title = page.title
             let work = page.nodes.values.lazy
                 .flatMap { ($0["options"].array ?? []).compactMap { $0["on"]["page"].string } }
                 .first { $0.hasPrefix("work-") }
             if let work { pages[.uncommitted] = work }
         }
+        pages[.branch] = change
     }
 
     /// A page's first reading, waiting while the plugin builds it; the page stays open for the screen.
@@ -145,11 +147,15 @@ private struct ChangesPager: View {
             }
         }
         .onAppear {
-            if doc == nil, let held { doc = DiffDocument(plugin: Self.plugin, pageID: pageID, page: held) }
+            model.openUiPage(Self.plugin, pageID)
             model.loadPageMarks(Self.plugin, pageID)
         }
-        .onChange(of: held?.rev) { _, _ in
-            guard let doc, let held else { return }
+        .onChange(of: held?.rev, initial: true) { _, _ in
+            guard let held else { return }
+            guard let doc else {
+                doc = DiffDocument(plugin: Self.plugin, pageID: pageID, page: held)
+                return
+            }
             doc.page = held
             for key in doc.loads.keys where !doc.waiting(key) { doc.loads[key] = nil }
             doc.dropGone(model: model)
@@ -193,6 +199,7 @@ private struct ChangesPager: View {
         let number = step.flatMap { all.firstIndex(of: $0) } ?? 0
         let drafts = model.pageMarks(Self.plugin, pageID).marks
         return VStack(spacing: 0) {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     summary(doc, files: files)
@@ -215,6 +222,13 @@ private struct ChangesPager: View {
                 }
                 .padding(.horizontal, Quiet.Metrics.gutter)
                 .padding(.bottom, 16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            // The note box, above the keyboard once it shows.
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                guard doc.editing != nil else { return }
+                withAnimation(.snappy) { proxy.scrollTo(UiDocumentView.noteBox, anchor: .center) }
+            }
             }
             bar(doc, number: number, count: all.count, drafts: drafts.count)
         }
@@ -325,9 +339,10 @@ private struct ChangesPager: View {
                     } label: {
                         Text("Send \(drafts) comment\(drafts == 1 ? "" : "s")")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(ready ? Color.onApp : Quiet.muted)
+                            .foregroundStyle(ready ? Quiet.ink : Quiet.muted)
+                            .fixedSize()
                             .padding(.horizontal, 12).frame(minHeight: 44)
-                            .background(ready ? Color.app : Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
+                            .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
                     }
                     .buttonStyle(.plain)
                     .disabled(!ready)

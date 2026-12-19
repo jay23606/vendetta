@@ -1179,9 +1179,11 @@ struct ChatTitle: View {
             }
             // How much of the chat shows; the title opens the menu that changes it.
             if label {
-                Text("·")
-                HStack(spacing: 2) {
-                    Text((ChatViewMode(rawValue: modeSetting) ?? .normal).label)
+                HStack(spacing: 3) {
+                    if let mode = ChatViewMode(rawValue: modeSetting), mode != .normal {
+                        Text("·")
+                        Text(mode.label)
+                    }
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
                 }
                 .accessibilityIdentifier("chat-view-mode")
