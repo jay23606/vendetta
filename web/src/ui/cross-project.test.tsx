@@ -1,7 +1,7 @@
 // A member whose manager runs in another project.
 // Changelog sweep runs in acme-art.shop; its manager, Docs lead, in docs-site.
 import { expect, test } from "vitest";
-import { all, go, mock, openApp, screen, waitFor, within } from "../test/app";
+import { all, go, mock, openApp, screen, waitFor, within, startSelecting } from "../test/app";
 
 /** The row titled exactly `title` within `scope`. */
 const titled = (scope: HTMLElement, title: string) =>
@@ -37,7 +37,7 @@ test("lists a Chats member once in the sidebar, under its manager in another pro
   await waitFor(() => expect(titled(group("Chats"), "Extra agent 1")).toHaveLength(1));
   await waitFor(() => expect(counts("Chats")).toHaveAccessibleName("2 ready"));
 
-  await user.click(screen.getByRole("button", { name: "Select agents" }));
+  await startSelecting(user);
   await user.click(screen.getByRole("checkbox", { name: "Select Extra agent 1" }));
   await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "Add to Manager…" }));
   const addDialog = screen.getByRole("dialog", { name: "Add to Manager" });

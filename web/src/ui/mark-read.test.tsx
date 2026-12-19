@@ -1,7 +1,7 @@
 // Mark as Read reaches everything beneath what it is chosen on: a chat, a manager's team wherever it runs,
 // a project as it shows, and a selection; one toast says how many chats it marked.
 import { expect, test } from "vitest";
-import { all, openApp, screen, sentFrames, waitFor, within } from "../test/app";
+import { all, openApp, screen, sentFrames, waitFor, within, startSelecting } from "../test/app";
 
 // docs-site: Docs lead has one unread reply; its member Changelog sweep, running in acme-art.shop, has three,
 // and API reference lead's own team two more, one each.
@@ -43,7 +43,7 @@ test("a manager's Mark as read marks its team at any depth, each chat once", asy
 test("a selection's Mark as Read marks each chosen chat and a chosen manager's team", async () => {
   const { user } = await openApp("#/");
   await waitFor(() => expect(unreadIn(["Checkout copy"])).toEqual(["2"]));
-  await user.click(screen.getByRole("button", { name: "Select agents" }));
+  await startSelecting(user);
   await user.click(screen.getByRole("checkbox", { name: "Select Checkout copy" }));
   await user.click(screen.getAllByRole("checkbox", { name: "Select API reference lead" })[0]);
   await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "Mark as Read" }));
@@ -72,31 +72,41 @@ for (const size of [
   { name: "desktop", width: 1600, height: 1000 },
   { name: "phone", width: 390, height: 844 },
 ]) {
-  test(`Mark all as read asks in place, then marks every unread chat in one request (${size.name})`, async () => {
+  test(`Mark all as read asks in the palette, then marks every unread chat in one request (${size.name})`, async () => {
     const { user } = await openApp("#/", size);
     const reads = sentFrames(["read"]);
     await waitFor(() => expect(unreadIn(["Docs lead", "Checkout copy"])).toEqual(["1", "2"]));
-    const head = () => within(document.querySelector<HTMLElement>(".sidebar__head")!);
-    await user.click(head().getByRole("button", { name: "Mark all as read" }));
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(await screen.findByRole("combobox"), ">mark all");
+    const option = () => within(screen.getByRole("listbox")).getByRole("option");
+    await user.click(option());
     // Asked in place: nothing is marked yet.
-    const confirm = await waitFor(() => head().getByRole("button", { name: /^Mark \d+ chats as read$/ }));
-    const count = Number(confirm.textContent!.match(/\d+/)![0]);
+    await waitFor(() => expect(option()).toHaveTextContent(/^Mark \d+ chats as read/));
+    const count = Number(option().textContent!.match(/\d+/)![0]);
     expect(count).toBeGreaterThan(5);
     expect(unreadIn(["Docs lead", "Checkout copy"])).toEqual(["1", "2"]);
-    await user.click(confirm);
+    await user.click(option());
     await waitFor(() => expect(toast()).toHaveTextContent(new RegExp(`^Marked ${count} chats as read$`)));
     await waitFor(() => expect(all(".sidebar .badge")).toHaveLength(0));
-    expect(head().queryByRole("button", { name: /Mark all as read|chats as read/ })).toBeNull();
     await waitFor(() => expect(reads.length).toBe(1));
     expect(reads[0].reads).toHaveLength(count);
   });
 }
 
-test("Mark all as read stops asking after a while, marking nothing", async () => {
+test("the Mark all as read key opens the palette already asking; a second Enter marks", async () => {
   const { user } = await openApp("#/");
-  const head = () => within(document.querySelector<HTMLElement>(".sidebar__head")!);
-  await user.click(head().getByRole("button", { name: "Mark all as read" }));
-  await waitFor(() => expect(head().getByRole("button", { name: /^Mark \d+ chats as read$/ })).toBeInTheDocument());
-  await waitFor(() => expect(head().getByRole("button", { name: "Mark all as read" })).toBeInTheDocument(), { timeout: 6_000 });
-  expect(unreadIn(["Checkout copy"])).toEqual(["2"]);
+  const reads = sentFrames(["read"]);
+  await waitFor(() => expect(unreadIn(["Checkout copy"])).toEqual(["2"]));
+  await user.keyboard("{Shift>}R{/Shift}");
+  const option = await waitFor(() => within(screen.getByRole("listbox")).getByRole("option", { name: /^Mark \d+ chats as read/ }));
+  expect(reads).toHaveLength(0);
+  await user.click(option);
+  await waitFor(() => expect(reads.length).toBe(1));
+});
+
+test("the palette lists Mark all as read while a chat is unread", async () => {
+  const { user } = await openApp("#/");
+  await user.keyboard("{Control>}k{/Control}");
+  await user.type(await screen.findByRole("combobox"), ">mark all");
+  expect(within(screen.getByRole("listbox")).getByRole("option", { name: /Mark all as read/ })).toBeInTheDocument();
 });

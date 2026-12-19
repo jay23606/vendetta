@@ -26,7 +26,7 @@ test.use({ viewport: { width: 1280, height: 800 } });
 test("a patch moves a card to another lane under the same key, animated", async ({ page }) => {
   const frames = receivedUi(page);
   const opened = sentFrames(page, ["ui_open"]);
-  await open(page, "#/");
+  await open(page, "#/p/dashboard/overview");
   const copy = lane(page, "Ready").getByRole("group", { name: "Checkout copy" });
   await expect(copy).toBeVisible();
   const key = await copy.getAttribute("data-card");

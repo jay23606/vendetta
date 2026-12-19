@@ -66,18 +66,15 @@ test("an answered approval leaves the chat's row, the counts, and the banner wit
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, "#/topic/t3");
   const notes = row(page, "Release notes");
-  const summary = page.locator(".sidebar__summary");
   const banner = page.locator(".approval[role=alert]");
-  await expect(notes.locator(".q-mark .q-mark__ring")).toHaveAttribute("aria-label", "Approval required");
-  await expect(summary).toHaveAttribute("aria-label", /1 approval/);
+  await expect(notes.locator(".row__glyph .state-dot")).toHaveAttribute("aria-label", "Approval required");
   await expect(banner).toBeVisible();
   const loads: string[] = [];
   page.on("framenavigated", (frame) => frame === page.mainFrame() && loads.push(frame.url()));
 
   await page.getByTestId("approval-card").getByRole("button", { name: "Allow once" }).click();
   const fast = { timeout: 1000 };
-  await expect(notes.locator(".q-mark .q-mark__ring")).not.toHaveAttribute("aria-label", "Approval required", fast);
-  await expect(summary).not.toHaveAttribute("aria-label", /approval/, fast);
+  await expect(notes.locator(".row__glyph .state-dot")).not.toHaveAttribute("aria-label", "Approval required", fast);
   await expect(banner).toHaveCount(0, fast);
   expect(loads).toEqual([]);
 });

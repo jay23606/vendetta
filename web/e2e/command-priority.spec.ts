@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { type Page, expect } from "@playwright/test";
-import { MOCK, agentsSent, open, sentFrames, test, watchAlerts } from "./helpers";
+import { MOCK, agentsSent, commandMode, open, sentFrames, test, watchAlerts } from "./helpers";
 
 /**
  * The owner, as the page hears them: `say(text)` plays a short stretch of
@@ -92,7 +92,7 @@ const status = (page: Page) => line(page).getByRole("status");
 const card = (page: Page, title: string) => page.getByTestId("priority-card").filter({ hasText: title });
 
 async function enter(page: Page) {
-  await page.locator(".sidebar__head").getByRole("button", { name: "Command" }).click();
+  await commandMode(page);
   await expect(status(page)).toHaveText("Listening", { timeout: 20_000 });
 }
 

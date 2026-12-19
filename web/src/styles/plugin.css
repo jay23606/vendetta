@@ -308,6 +308,13 @@ a.btn {
   justify-content: flex-start;
   padding: 0;
 }
+/* A narrow place, such as the inspector, takes the short labels. */
+.ui-segmented.is-narrow .segmented__full:has(+ .segmented__short) {
+  display: none;
+}
+.ui-segmented.is-narrow .segmented__short {
+  display: inline;
+}
 /* A button on its own in a page, such as a commit's way back: at the width of its words. */
 .ui-scroll > .btn {
   align-self: flex-start;

@@ -5,11 +5,11 @@ import { store, useApp } from "../../model/store";
 import { providerName } from "../common";
 import { Meter, UsageDialog } from "../Usage";
 
-export function UsagePart() {
+/** The Master's plan usage, read again every two minutes while linked; none until it has been read. */
+export function useMasterUsage(): { topic?: string; info?: AgentInfo } {
   const topics = useApp((s) => s.state.topics);
   const topic = useMemo(() => (topics ? store.masterTopic : undefined), [topics]);
   const [info, setInfo] = useState<AgentInfo>();
-  const [open, setOpen] = useState(false);
   const linked = useApp((s) => s.link.kind === "online");
   useEffect(() => {
     if (!topic || !linked) return;
@@ -25,6 +25,12 @@ export function UsagePart() {
       clearInterval(timer);
     };
   }, [topic, linked]);
+  return { topic, info };
+}
+
+export function UsagePart() {
+  const { topic, info } = useMasterUsage();
+  const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   if (!info || !topic) return null;
   const limits = info.limits.slice(0, 2);

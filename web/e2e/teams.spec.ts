@@ -2,7 +2,7 @@
 // shows it: whether a name fits beside its tag, how tags look, and where a press on a member tag lands.
 // The rest: src/ui/teams.test.tsx.
 import { type Page, expect } from "@playwright/test";
-import { MOCK, open, test } from "./helpers";
+import { MOCK, open, showHistory, test } from "./helpers";
 
 /** Opens the search from the chat list's box and types into it. */
 async function searchFor(page: Page, text: string) {
@@ -13,16 +13,16 @@ async function searchFor(page: Page, text: string) {
 /** A chat the search found, by its exact title. */
 const found = (page: Page, title: string) => page.getByRole("dialog", { name: "Search" }).getByRole("option").filter({ has: page.locator(".switcher__title", { hasText: new RegExp(`^${title}$`) }) });
 
-test("a manager's name keeps its row's first line at 1280 wide, its avatar's state ring and team strip below it", async ({ page }) => {
+test("a manager's name keeps its row's first line at 1280 wide, its state mark before it and its second line below", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page);
   await fetch(`${MOCK}/retitle?topic=t2&title=${encodeURIComponent("Review team agents")}`);
   const manager = page.locator(".sidebar .row").filter({ has: page.locator(".row__title", { hasText: /^Review team agents$/ }) });
-  await expect(manager.locator(".chat-mark .q-mark__ring")).toBeVisible();
-  await expect(manager.locator(".q-mark__team")).toHaveCount(0);
+  await expect(manager.locator(".row__glyph .state-dot")).toBeVisible();
   await expect(manager.locator(".team-tag--manager")).toHaveCount(0);
-  // No right-side collapse button; instead a thin strip directly below the title area.
   await expect(manager.locator(".row__fold")).toHaveCount(0);
+  await expect(manager.locator(".row__subtitle")).toContainText(/^Manages \d+/);
+  // No right-side collapse button; a thin strip directly below the title area.
   await expect(manager.locator(".team-strip")).toBeVisible();
   const title = await manager.locator(".row__title").evaluate((el) => ({ height: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight), overflow: getComputedStyle(el).textOverflow }));
   expect(title.height).toBeLessThan(title.line * 1.5);
@@ -44,12 +44,12 @@ test("a chat header keeps a member's tag beside a name that fits, and moves it b
   await expect(head.locator(".chat__name .team-tag--member")).toContainText("Fix the HUD resize");
 });
 
-test("a manager's chat header draws its row's avatar, state ring and all, and its muted bell at the title line's end", async ({ page }) => {
+test("a manager's chat header draws its avatar, and its muted bell at the title line's end", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, "#/topic/t13");
   const head = page.locator(".chat__head");
-  await expect(head.locator(".chat-mark .q-mark__ring")).toBeVisible();
   await expect(head.locator(".chat-mark.is-muted")).toBeVisible();
+  await expect(head.locator(".chat-mark .q-mark__ring")).toBeVisible();
   await expect(head.locator(".team-tag--manager")).toHaveCount(0);
   // Manager header subtitle keeps state word (or team counts for managers), dropping duplicate icons.
   await expect(head.locator("p > .state-dot")).toHaveCount(0);
@@ -97,7 +97,7 @@ for (const touch of [false, true]) {
       ];
       for (const [place, at, opens] of cases) {
         await open(page, "#/");
-        await page.getByRole("radio", { name: "History" }).click();
+        await showHistory(page);
         const tag = history("Web client parity").locator(".team-tag--member");
         await expect(tag).toBeVisible();
         const names = (await tag.locator(".team-tag__names").evaluate((el) => el.getBoundingClientRect().toJSON())) as DOMRect;

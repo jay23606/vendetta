@@ -56,9 +56,9 @@ export const topics: Record<string, J> = {
   t2: { id: "t2", title: "Fix the HUD resize", state: "question", group: "g-mux", master: false, manager: true, read: "0", created_ms: now - 200 * minute },
   // Waiting on approval, its session reloads for new tools the admin shared once it is idle.
   t3: { id: "t3", title: "Release notes", state: "approval", group: "g-mux", master: false, provider: "codex", read: "0", created_ms: now - 300 * minute, reload_pending: true },
-  t4: { id: "t4", title: "Checkout copy", state: "idle", group: "g-shop", master: false, provider: "omp", read: "0", created_ms: now - 400 * minute },
+  t4: { id: "t4", title: "Checkout copy", state: "idle", group: "g-shop", master: false, provider: "omp", read: "0", created_ms: now - 400 * minute, git: { added: 14, removed: 2 } },
   // Its agent outlives Stop's SIGTERM: Stop leaves it stopping (`stopping_ms`), and Force stop ends it.
-  t5: { id: "t5", title: "Product photos", state: "idle", group: "g-shop", master: false, read: "0", created_ms: now - 500 * minute, ignoresStop: true },
+  t5: { id: "t5", title: "Product photos", state: "idle", group: "g-shop", master: false, read: "0", created_ms: now - 500 * minute, ignoresStop: true, git: { added: 3, removed: 1, pr: { number: 412, state: "open" } } },
   // A long conversation being resumed: its provider has reported nothing yet.
   // Its manager started it, so it is muted: its manager relays its news.
   t6: { id: "t6", title: "Resumed audit", state: "starting", group: "g-mux", master: false, managers: ["t2"], read: "0", created_ms: now - 1 * minute, muted: true },

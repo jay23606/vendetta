@@ -1,7 +1,7 @@
 ---
 title: "iOS and web apps"
 description: "The iPhone app and the web client show the Master and each project's agents as chats: live state, replies as they stream, questions and approvals as cards, voice notes, photos, videos, audio…"
-lastUpdated: 2026-12-19
+lastUpdated: 2026-12-20
 lead: false
 ---
 
@@ -44,22 +44,35 @@ history and start a New Agent there. A manager's team folds under it: tap the th
 under its row, remembered on the device. Folded, the strip ends with its members' counts
 by state, as a project's header counts its agents. A member of several managers shows beneath each.
 
-Each chat's row is one line: its picture, its title, and at the end its unread count and its
-host's icon (dimmed when out of reach or its sandbox is down). A ring around the picture
-shows its state in the state's colour, and a small chip at its bottom corner its harness's
-logo. A muted chat's picture is dimmed. Its menu and its chat hold the rest. A chat's top
-bar shows its avatar the same way, its host at the end of its name, and below, its state
-and, for a manager, its team's counts by state. On the web, opening a chat from Cmd+K scrolls its project to the top
-of the list with the chat below it, and Cmd+K lists chats that aren't muted first.
+Each chat's row has two lines: a small mark for its state, its title (medium weight, bold
+while unread, with its unread count as a faint figure after the title), and the time it has
+waited or since it last did something; below, what it needs or does (the question, the
+command awaiting approval, its latest line), with the project's name first when the list is
+by state, and at the end its changes (`+14 −2`) or its pull request (`#412`). A muted chat is dimmed. Its menu and its
+chat hold the rest. A chat's top bar shows its avatar, its host at the end of its name, and
+below, its state and, for a manager, its team's counts by state.
+
+The web list groups **By state** (Needs you, Review, Working, then folded Snoozed and
+Settled) or **By project**, the tree with teams under their managers, pins, and per-project
+menus; a switch above the list picks one for this device. A project's header shows its chat count and one mark for its most urgent state. In the web client Ctrl+K is the
+one box for jumping and doing: empty, it lists what needs you, recent chats, and a few
+actions; typing searches chats, projects, and messages; `>` lists only actions, which
+include every screen. Ctrl+1 to 9 open the numbered chats. Row keys show while Alt is held.
 
 On the iPhone and iPad, the home screen's and a project's options sit behind one round
 button at the bottom right: New Agent, Chats, plugin pages such as the Overview, Tasks,
-Schedules, and Settings. Closed, it shows how many agents need you.
+Schedules, and Settings. Closed, it shows how many agents need you. On a phone the web client
+has a tab bar instead: Inbox (with how many need you), Tasks, Voice, and More.
 
 A chat's menu holds, among others:
 
 - **Interrupt**: ends the current turn as Escape does; the agent keeps running and your
   queued messages go on.
+- **Snooze…** (in 1 hour, tonight, tomorrow morning, or a time you pick) hides the chat in
+  the list's folded Snoozed section until then, and a question, an approval, an error or a new
+  reply brings it back sooner; **Unsnooze** brings it back now. **Settle** moves a chat you are
+  done with to the folded Settled section; **Unsettle** returns it. The web palette offers the
+  same for the chat in view.
 - **Mark as Read**, **Mute**, **Keep**, **Make Ephemeral**: see [unread](/using/notifications/#unread),
   [muted agents](/using/notifications/#muted-agents), and
   [keeping and deleting](/using/agents/#keeping-and-deleting).
@@ -223,6 +236,11 @@ The app port serves the web client: open `https://HOST:8743/` and pair it
 own paired device. It keeps unsent attachments and voice notes, the most recently used
 256 MiB of downloaded files, and played videos and audio up to 1 GiB, and asks the
 browser not to evict them.
+
+With no chat open it shows **Home**: a line for what waits on you (project files to trust,
+schedules to recover), a card for each question and approval to answer in place, the chats to
+review, then what runs next, what is due today, and your plan's usage; with nothing waiting it
+says "All caught up".
 
 On a touch screen it takes the iPhone app's gestures: swipe a message right to reply; a
 chat right for Read, or left for Delete, Stop, Pin, and Voice Note; a history row left for

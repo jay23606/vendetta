@@ -1,29 +1,25 @@
-// Command mode's entry takes nothing away: the sidebar's nav and a phone's dock
-// are as they were before command mode, Overview first, and Command is a headset
-// in the chat list's corner, with its own key.
-// That the phone's corner fits on screen is layout: e2e/command-entry.spec.ts.
+// Command mode's entry takes nothing away: the palette still lists every screen the sidebar's nav had, and
+// Command, with its key; a phone's tab bar keeps the plugins' screens in More.
+// That the phone's tab bar fits on screen is layout: e2e/command-entry.spec.ts.
 import { expect, test } from "vitest";
-import { all, openApp, waitFor, within } from "../test/app";
+import { all, openApp, screen, waitFor, within } from "../test/app";
 
-const labels = (selector: string) => all(selector).map((el) => el.getAttribute("aria-label") || el.textContent!.trim());
-
-test("the sidebar's nav is as before command mode, and Command is in its top row", async () => {
-  await openApp("#/", { width: 1440, height: 900 });
-  // Apps, the apps plugin's screen, sits after Overview by its order.
-  await waitFor(() => expect(labels(".sidebar__nav .nav-item")).toEqual(["Overview", "Apps", "Changes", "Issues", "Tasks", "Calendar", "Schedules"]));
-  expect(within(document.querySelector<HTMLElement>(".sidebar__nav")!).queryByRole("button", { name: "Command" })).toBeNull();
-  const actions = within(document.querySelector<HTMLElement>(".sidebar__actions")!);
-  expect(actions.getByRole("button", { name: "Command" })).toBeInTheDocument();
-  for (const name of ["Talk to Master", "New agent", "Select agents", "More"]) expect(actions.getByRole("button", { name })).toBeInTheDocument();
-  // K, as before.
-  expect(document.querySelector('.sidebar__actions [data-action="command"] .key-hint')).toHaveTextContent(/^K$/);
+test("the palette's actions list every screen the nav had, and Command with its key", async () => {
+  const { user } = await openApp("#/", { width: 1440, height: 900 });
+  await user.keyboard("{Control>}k{/Control}");
+  await user.type(await screen.findByRole("combobox"), ">");
+  const names = () => all("[role=option] .switcher__title", screen.getByRole("dialog", { name: "Search" })).map((el) => el.textContent);
+  await waitFor(() => expect(names()).toEqual(expect.arrayContaining(["Overview", "Apps", "Changes", "Issues", "Tasks", "Calendar", "Schedules", "Settings", "History", "New agent", "Select agents", "Talk to Master", "Command mode"])));
+  const command = all("[role=option]", screen.getByRole("dialog", { name: "Search" })).find((el) => el.textContent?.startsWith("Command mode"))!;
+  expect(command).toHaveTextContent(/K$/);
 });
 
-test("a phone's dock is as before command mode, and Command is in the chat list's corner", async () => {
-  await openApp("#/", { width: 390, height: 844 });
-  // At 390 px six fit beside New agent: Changes and Issues, the plugins' screens past them, are in the ⋯ menu.
-  await waitFor(() => expect(labels(".dock__item")).toEqual(["Chats", "Overview", "Apps", "Tasks", "Schedules", "Settings"]));
-  expect(document.querySelector(".dock__action")).toHaveAccessibleName("New agent");
-  const head = within(document.querySelector<HTMLElement>(".sidebar__head")!);
-  for (const name of ["Command", "Talk to Master", "More"]) expect(head.getByRole("button", { name })).toBeInTheDocument();
+test("a phone's tab bar keeps Inbox, Tasks and More, with the plugins' screens in More", async () => {
+  const { user } = await openApp("#/", { width: 390, height: 844 });
+  const tabs = () => all(".tabbar__item").map((el) => el.getAttribute("aria-label"));
+  await waitFor(() => expect(tabs().map((t) => t?.split(",")[0])).toEqual(expect.arrayContaining(["Inbox", "Tasks", "More"])));
+  expect(document.querySelector(".tabbar__compose")).toHaveAccessibleName("New agent");
+  await user.click(screen.getByRole("button", { name: "More" }));
+  for (const name of ["Apps", "Changes", "Issues", "Schedules", "History", "Settings"]) expect(await screen.findByRole("menuitem", { name })).toBeInTheDocument();
+  void within;
 });

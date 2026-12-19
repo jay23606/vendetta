@@ -1,28 +1,16 @@
-// Pictures the pictures plugin drew: a row shows one with its state at the corner, a
-// manager its own with the team badge, and only a hand-set one is removed.
+// Pictures the pictures plugin drew: a chat's header shows one, a list row only its state mark, and only a hand-set one is removed.
 import { expect, test } from "vitest";
-import { MOCK, agentsSent, all, go, mock, openApp, row, screen, sentFrames, waitFor, within } from "../test/app";
+import { MOCK, agentsSent, all, go, mock, openApp, row, screen, sentFrames, waitFor, within, showHistory } from "../test/app";
 
-const mark = (title: string) => row(title).querySelector<HTMLElement>(".q-mark")!;
-
-test("a drawn picture shows in its row with a coloured state ring", async () => {
+test("a list row shows its state mark, not its picture", async () => {
   await openApp("#/");
-  // A member with a drawn picture: the image and its coloured state ring.
-  await waitFor(() => expect(mark("Web client parity").querySelector("img.avatar__image")).not.toBeNull());
-  expect(mark("Web client parity")).toHaveClass("chat-mark", "has-picture");
-  expect(mark("Web client parity").querySelector(".q-mark__ring.tone-live")).not.toBeNull();
-  // A manager shows its own drawn picture with its coloured state ring (no team corner badge).
-  await waitFor(() => expect(mark("Fix the HUD resize").querySelector("img.avatar__image")).not.toBeNull());
-  expect(mark("Fix the HUD resize")).toHaveClass("chat-mark", "has-picture");
-  expect(mark("Fix the HUD resize").querySelector(".q-mark__ring.tone-ask")).not.toBeNull();
-  expect(mark("Fix the HUD resize").querySelector(".q-mark__team")).toBeNull();
-  // Without a picture, initials in the circle with its state ring.
-  expect(mark("Checkout copy").querySelector(".avatar__initials")).toHaveTextContent("CC");
-  expect(mark("Checkout copy").querySelector(".q-mark__ring.tone-ready")).not.toBeNull();
-  expect(mark("Checkout copy").querySelector("img")).toBeNull();
+  await waitFor(() => expect(row("Web client parity").querySelector(".row__glyph .state-dot.tone-live")).not.toBeNull());
+  expect(row("Fix the HUD resize").querySelector(".row__glyph .state-dot.tone-ask")).not.toBeNull();
+  expect(row("Checkout copy").querySelector(".row__glyph .state-dot.tone-ready")).not.toBeNull();
+  for (const title of ["Web client parity", "Fix the HUD resize", "Checkout copy"]) expect(row(title).querySelector("img, .avatar__initials")).toBeNull();
 });
 
-test("the chat picture dialog previews a drawn picture and offers no Remove; a manager's header draws its row's avatar", async () => {
+test("the chat picture dialog previews a drawn picture and offers no Remove; a manager's header draws its avatar", async () => {
   const { user } = await openApp("#/topic/t1");
   const chat = within(screen.getByRole("main", { name: "Web client parity" }));
   await waitFor(() => expect(document.querySelector(".chat__head .chat-mark img.avatar__image")).not.toBeNull());
@@ -44,25 +32,22 @@ test("the chat picture dialog previews a drawn picture and offers no Remove; a m
   const picker = within(await screen.findByRole("dialog", { name: "Chat picture" }));
   await again.click(picker.getByRole("button", { name: "🦊" }));
   await waitFor(() => expect(agentsSent("avatar").at(-1)).toMatchObject({ topic: "t2", emoji: "🦊" }));
-  await waitFor(() => expect(mark("Fix the HUD resize").querySelector(".avatar__emoji")).toHaveTextContent("🦊"));
   // The topic event can show the pick before its reply closes the dialog; More is reachable once it has.
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Chat picture" })).toBeNull());
-  expect(mark("Fix the HUD resize").querySelector(".q-mark__ring.tone-ask")).not.toBeNull();
-  expect(document.querySelector(".chat__head .chat-mark .avatar__emoji")).toHaveTextContent("🦊");
+  await waitFor(() => expect(document.querySelector(".chat__head .chat-mark .avatar__emoji")).toHaveTextContent("🦊"));
   await again.click(lead.getByRole("button", { name: "More" }));
   await again.click(await screen.findByRole("menuitem", { name: "Change Picture…" }));
   expect(within(await screen.findByRole("dialog", { name: "Chat picture" })).getByRole("button", { name: "Remove picture" })).toBeInTheDocument();
 });
 
-test("in Simple, which has no teams, a manager shows its drawn picture in its row and its chat", async () => {
+test("in Simple, which has no teams, a manager shows its drawn picture in its chat", async () => {
   await openApp("#/topic/t2", { prefs: { simple: "true" } });
-  await waitFor(() => expect(mark("Fix the HUD resize").querySelector("img.avatar__image")).not.toBeNull());
   await waitFor(() => expect(document.querySelector(".chat__head .chat-mark img.avatar__image")).not.toBeNull());
 });
 
 test("history rows show their pictures as chat rows do: the drawn one of a chat-less conversation, a manager's with its state ring", async () => {
   const { user } = await openApp("#/");
-  await user.click(await screen.findByRole("radio", { name: "History" }));
+  await showHistory(user);
   const history = (title: string) => all(".sidebar .row--history").find((el) => el.querySelector(".row__title")?.textContent === title)?.querySelector<HTMLElement>(".q-mark");
   // Exited, without a chat: the picture history gives, with its grey ring.
   await waitFor(() => expect(history("Personal coach")).toBeDefined());
@@ -81,8 +66,8 @@ test("history rows show their pictures as chat rows do: the drawn one of a chat-
 });
 
 test("a picture whose fetches fail stays failed across chat changes until reconnect", async () => {
-  await openApp("#/", { before: () => mock("/pictures-withheld?on=1") });
-  const picture = () => mark("Web client parity").querySelector("img.avatar__image");
+  await openApp("#/topic/t1", { before: () => mock("/pictures-withheld?on=1") });
+  const picture = () => document.querySelector(".chat__head .chat-mark img.avatar__image");
   // Each drawn picture is asked three times, then given up.
   const asked = () => {
     const counts = new Map<string, number>();
@@ -107,8 +92,8 @@ test("a picture given up on is offered again after a pause, then after a longer 
   const testing = globalThis as unknown as { VENDETTA_TEST?: Record<string, unknown> };
   testing.VENDETTA_TEST = { FETCH_AGAIN_MS: 200, FETCH_RETRY_MS: 50 };
   try {
-    await openApp("#/", { before: () => mock("/pictures-withheld?on=1") });
-    const picture = () => mark("Web client parity").querySelector("img.avatar__image");
+    await openApp("#/topic/t1", { before: () => mock("/pictures-withheld?on=1") });
+    const picture = () => document.querySelector(".chat__head .chat-mark img.avatar__image");
     const fewest = () => {
       const counts = new Map<string, number>();
       for (const frame of sentFrames(["fetch"])) if (String(frame.blob).startsWith("gen-")) counts.set(frame.blob, (counts.get(frame.blob) ?? 0) + 1);

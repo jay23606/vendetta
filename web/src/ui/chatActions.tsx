@@ -22,6 +22,7 @@ import { TeamChoicesDialog } from "./TeamChoices";
 import { type SwipeAction, type SwipeSet } from "./touch";
 import { UsageDialog } from "./Usage";
 import { allows } from "../kit/sharing";
+import { SnoozeDialog, lifecycleIcons, runLifecycle, snoozeItem } from "./lifecycle";
 
 /** The end of a conversation, shown beside a row's menu. */
 function ChatPreview({ topic }: { topic: string }) {
@@ -196,6 +197,9 @@ export const resumeConfirmation = (entry: HistoryEntry): Confirmation => ({
 });
 
 
+/** How many swipe actions a phone's row holds and still lets a full swipe run the first. */
+const SWIPE_FITS = 4;
+
 /** A swipe action's icon, bigger than a menu's. */
 const SWIPE_ICONS: Partial<Record<ChatAction, ReactNode>> = {
   read: <MailOpen size={18} />,
@@ -205,6 +209,7 @@ const SWIPE_ICONS: Partial<Record<ChatAction, ReactNode>> = {
   pin: <Pin size={18} />,
   unpin: <PinOff size={18} />,
   voiceNote: <Mic size={18} />,
+  ...lifecycleIcons,
 };
 
 /**
@@ -245,6 +250,9 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
   /** Changing what a manager's agents run on. */
   const [teamChoices, setTeamChoices] = useState(false);
   const closeTeamChoices = useCallback(() => setTeamChoices(false), []);
+  /** Picking a time to snooze until. */
+  const [snoozing, setSnoozing] = useState(false);
+  const closeSnoozing = useCallback(() => setSnoozing(false), []);
   const leaving = useMemo(() => chatLeaving(topic, under), [topic, under]);
   const leavingName = useApp((s) => (leaving ? s.state.topics[leaving]?.title ?? "" : ""));
   const icons: Partial<Record<ChatAction, ReactNode>> = {
@@ -252,6 +260,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     voiceNote: <Mic size={15} />,
     interrupt: <Hand size={15} />,
     read: <MailOpen size={15} />,
+    ...lifecycleIcons,
     pin: <Pin size={15} />,
     unpin: <PinOff size={15} />,
     mute: <BellOff size={15} />,
@@ -299,6 +308,12 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
         return void store.ephemeralAgent({ topic: topic.id }, action === "ephemeral");
       case "read":
         return store.markReadAll({ chats: [topic.id] });
+      case "unsnooze":
+      case "settle":
+      case "unsettle":
+        return runLifecycle(action, topic.id);
+      case "snooze":
+        return setSnoozing(true);
       case "usage":
         return setUsage(true);
       case "terminal":
@@ -334,6 +349,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     const shown: MenuItem = { label, icon: icons[action], danger: destructive, disabled: !enabled, badge: badge ?? undefined, onSelect: () => run(action) };
     // The keys mark the open chat read: the hint shows only in its own menu.
     if (action === "read" && openHere) return { ...shown, hint: readKeys };
+    if (action === "snooze") return snoozeItem(topic.id, label, () => setSnoozing(true));
     if (action === "stop" || action === "pause") return stopItem(topic.id, control, shown, forcing, onConfirm);
     return shown;
   };
@@ -363,8 +379,8 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     return away ? actions : withPluginItems(withManagerItems(actions, leads), pluginItems);
   };
   // Called when a swipe action is chosen, as the row is now: kept apart from what the swipes show.
-  const now = useRef({ run, onConfirm });
-  now.current = { run, onConfirm };
+  const now = useRef({ run, onConfirm, openAt: menu.openAt });
+  now.current = { run, onConfirm, openAt: menu.openAt };
   const pendingKey = pending.join(" ");
   // A finger's swipe on its row, as the iOS chat list, as the kit lists them: Read to the right; Delete, Stop, Pin, and Voice Note to the left.
   // A new builder only when what the swipes show changes: an open row builds them again only then.
@@ -389,7 +405,12 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     // Read on a swipe marks only this chat read: its own unread decides it, not its team's.
     const context = { window: hasOpen, interrupt, voice: voiceOn && !!allows(topic.shared, "send"), voiceMode: voiceOn, unreachable: away, pinned, under, pending: pendingKey ? (pendingKey.split(" ") as ChatAction[]) : [], unread: unreadCount > 0 };
     const [leading, trailing] = chatMenu(topic, context, {}, "swipes");
-    return { leading: leading.map(swipe), trailing: trailing.map(swipe) };
+    // A full swipe still runs the first action as it always has: Snooze and Settle follow the rest. What does not fit a phone's row folds into More.
+    const lifecycle = (item: ChatMenuItem) => ["snooze", "unsnooze", "settle", "unsettle"].includes(item.action);
+    const ordered = [...trailing.filter((item) => !lifecycle(item)), ...trailing.filter(lifecycle)];
+    const shown = ordered.length > SWIPE_FITS ? ordered.slice(0, SWIPE_FITS - 1).map(swipe) : ordered.map(swipe);
+    const more: SwipeAction = { label: "More", icon: <MoreHorizontal size={18} />, onSelect: (at) => now.current.openAt(at ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 }) };
+    return { leading: leading.map(swipe), trailing: ordered.length > SWIPE_FITS ? [...shown, more] : shown };
   }, [topic, controlPhase, controlLabel, forcing, stopping, deleting, hasOpen, interrupt, voiceOn, away, pinned, under, pendingKey, unreadCount]);
   return {
     swipes,
@@ -400,6 +421,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
         {picture && <ChatPictureDialog topic={topic.id} onClose={closePicture} />}
         {usage && <UsageDialog topic={topic.id} onClose={closeUsage} />}
         {teamChoices && <TeamChoicesDialog topic={topic.id} onClose={closeTeamChoices} />}
+        {snoozing && <SnoozeDialog topic={topic.id} onClose={closeSnoozing} />}
       </>
     ),
     onContextMenu: menu.fromContext,
@@ -425,6 +447,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
         {picture && <ChatPictureDialog topic={topic.id} onClose={closePicture} />}
         {usage && <UsageDialog topic={topic.id} onClose={closeUsage} />}
         {teamChoices && <TeamChoicesDialog topic={topic.id} onClose={closeTeamChoices} />}
+        {snoozing && <SnoozeDialog topic={topic.id} onClose={closeSnoozing} />}
       </>
     ),
   };

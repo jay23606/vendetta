@@ -3,12 +3,13 @@
 // B1–B9, … Their badges share one right-aligned column. Settings rebinds them, refusing a key
 // another action has. KEYS_SHOTS names a folder for pictures.
 import { type Page, expect } from "@playwright/test";
-import { open, row, settled, test, online } from "./helpers";
+import { actionOption, open, row, settled, test, online } from "./helpers";
 
 const SHOTS = process.env.KEYS_SHOTS;
 const field = (page: Page) => page.locator(".chat .composer__field");
 const badges = (page: Page) => page.locator(".sidebar__list [data-key-badge]");
-const tab = (page: Page, name: string) => page.locator(".sidebar__views").getByRole("radio", { name });
+/** History shows in the chat list in place of the chats: its title and a way back. */
+const history = (page: Page) => page.locator(".sidebar .list-by__title");
 
 /** Leaves the message box, as the owner does before moving on. */
 async function leaveBox(page: Page) {
@@ -23,16 +24,16 @@ test.describe("on a computer", () => {
     // In the message box the letter is text.
     await page.keyboard.press("h");
     await expect(field(page)).toHaveText("h");
-    await expect(tab(page, "History")).not.toBeChecked();
+    await expect(history(page)).toHaveCount(0);
     await page.keyboard.press("Backspace");
     await expect(field(page)).toHaveText("");
     // Backspace there deleted a letter: the chat is still open.
     await expect(page).toHaveURL(/#\/topic\/t4$/);
     await leaveBox(page);
     await page.keyboard.press("h");
-    await expect(tab(page, "History")).toBeChecked();
+    await expect(history(page)).toHaveCount(1);
     await page.keyboard.press("l");
-    await expect(tab(page, "Chats")).toBeChecked();
+    await expect(history(page)).toHaveCount(0);
     await page.keyboard.press("c");
     await expect(page).toHaveURL(/#\/tasks$/);
     await expect(page.getByRole("radio", { name: "Calendar" })).toHaveAttribute("aria-checked", "true");
@@ -50,12 +51,13 @@ test.describe("on a computer", () => {
     await page.keyboard.press("Escape");
     await expect(search).toHaveCount(0);
     await expect(page.locator(".sidebar__search input")).not.toBeFocused();
-    // A plugin's screen takes the letter its badge shows.
-    const changes = page.locator(".sidebar .nav-item", { hasText: "Changes" });
-    const letter = (await changes.getAttribute("data-key-badge"))!;
+    // A plugin's screen takes the letter the palette shows beside it.
+    const changes = await actionOption(page, "Changes");
+    const letter = (await changes.locator(".switcher__keys").textContent())!.trim();
     expect(letter).toMatch(/^[A-Z]$/);
+    await page.keyboard.press("Escape");
     await page.keyboard.press(letter.toLowerCase());
-    await expect(changes).toHaveAttribute("aria-current", "page");
+    await expect(page).toHaveURL(/#\/p\/diff\/changes$/);
   });
 
   test("Enter puts the caret in the message box; a chat opened from the keyboard leaves it out", async ({ page }) => {
@@ -139,19 +141,23 @@ test.describe("on a computer", () => {
     await expect(page).toHaveURL(new RegExp(`${(await linkOf("3")).replace(/[/#]/g, "\\$&")}$`));
     // History numbers its rows the same way.
     await page.keyboard.press("h");
-    await expect(tab(page, "History")).toBeChecked();
+    await expect(history(page)).toHaveCount(1);
     await expect(badges(page).first()).toHaveAttribute("data-key-badge", "1");
     await expect(badges(page).nth(9)).toHaveAttribute("data-key-badge", "A1");
   });
 
   test("the badges stand in one right-aligned column, counts to their left", async ({ page }) => {
     await open(page, "#/");
+    // Keys show while Alt is held, and only then.
+    await expect(page.locator(".shows-keys")).toHaveCount(0);
+    await page.keyboard.down("Alt");
+    await expect(page.locator(".shows-keys")).toHaveCount(1);
     await expect(badges(page).first()).toBeVisible();
-    const columns = await page.locator(".sidebar .nav-item, .sidebar__list [data-key-line]").evaluateAll((els) =>
+    const columns = await page.locator(".sidebar__list [data-key-line]").evaluateAll((els) =>
       els.map((el) => {
         const after = getComputedStyle(el, "::after");
         const right = el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight) - parseFloat(after.marginRight);
-        const count = el.querySelector(".nav-item__count, .row__time");
+        const count = el.querySelector(".row__time");
         return { right, width: parseFloat(after.width), content: after.content, countRight: count?.getBoundingClientRect().right };
       }),
     );
@@ -170,6 +176,8 @@ test.describe("on a computer", () => {
       await settled(page);
       await page.locator(".sidebar").screenshot({ path: `${SHOTS}/sidebar-light.png` });
     }
+    await page.keyboard.up("Alt");
+    await expect(page.locator(".shows-keys")).toHaveCount(0);
     // Hints off: no badges, and the keys still work.
     await page.keyboard.press("s");
     await page.getByRole("region", { name: "Shortcuts" }).getByRole("switch", { name: "Show shortcut hints" }).click();
@@ -195,7 +203,6 @@ test.describe("on a computer", () => {
     await expect(overview.getByRole("alert")).toHaveText("J is already Apps.");
     await page.keyboard.press("d");
     await expect(overview.locator(".shortcut__keys")).toHaveText("D");
-    await expect(page.locator(".sidebar .nav-item", { hasText: "Overview" })).toHaveAttribute("data-key-badge", "D");
     // It works at once.
     await page.keyboard.press("d");
     await expect(page).not.toHaveURL(/#\/settings$/);
@@ -236,59 +243,9 @@ test.describe("on a computer", () => {
     if (SHOTS) await sheet.screenshot({ path: `${SHOTS}/cheat-sheet.png` });
     // A dialog has the keyboard: H does nothing behind it.
     await page.keyboard.press("h");
-    await expect(tab(page, "History")).not.toBeChecked();
+    await expect(history(page)).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);
-  });
-
-  test("the sidebar nav collapses to one icon row, remembers the choice, and keeps shortcuts working", async ({ page }) => {
-    await open(page, "#/");
-    const nav = page.locator(".sidebar__nav");
-    await expect(nav).toBeVisible();
-    const expandedHeight = (await nav.boundingBox())!.height;
-    expect(expandedHeight).toBeGreaterThan(180);
-
-    await nav.getByRole("button", { name: "Collapse navigation" }).click();
-    await expect(nav).toHaveClass(/is-collapsed/);
-    const collapsedHeight = (await nav.boundingBox())!.height;
-    expect(collapsedHeight).toBeLessThan(50);
-
-    // Every collapsed nav icon sits on the same horizontal row, with no ::after key badge.
-    const items = await nav.locator(".nav-item").evaluateAll((els) =>
-      els.map((el) => ({
-        top: el.getBoundingClientRect().top,
-        after: getComputedStyle(el, "::after").content,
-      })),
-    );
-    expect(items.length).toBeGreaterThanOrEqual(7);
-    for (const item of items) {
-      expect(Math.abs(item.top - items[0].top)).toBeLessThanOrEqual(2);
-      expect(item.after).toBe("none");
-    }
-
-    if (SHOTS) {
-      await page.locator(".sidebar").screenshot({ path: `${SHOTS}/sidebar-collapsed-dark.png` });
-      await page.emulateMedia({ colorScheme: "light" });
-      await settled(page);
-      await page.locator(".sidebar").screenshot({ path: `${SHOTS}/sidebar-collapsed-light.png` });
-      await page.emulateMedia({ colorScheme: "dark" });
-    }
-
-    // Shortcuts still navigate while collapsed.
-    await page.keyboard.press("r");
-    await expect(page).toHaveURL(/#\/schedules$/);
-    await page.keyboard.press("t");
-    await expect(page).toHaveURL(/#\/tasks$/);
-
-    // The collapsed choice persists across reloads on this device.
-    await page.reload();
-    await online(page);
-    await expect(nav).toHaveClass(/is-collapsed/);
-
-    // Expanding restores the full labeled list.
-    await nav.getByRole("button", { name: "Expand navigation" }).click();
-    await expect(nav).not.toHaveClass(/is-collapsed/);
-    expect((await nav.boundingBox())!.height).toBeGreaterThan(180);
   });
 });
 

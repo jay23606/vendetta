@@ -1,7 +1,7 @@
 // Deleting asks once where Delete was chosen, then runs the agents delete action:
 // no chat opens and nothing is sent into one. Refusals show there; several go in one go.
 import { expect, test } from "vitest";
-import { mock, openApp, openRow, row, screen, sentFrames, waitFor, within } from "../test/app";
+import { mock, openApp, openRow, row, screen, sentFrames, waitFor, within, startSelecting } from "../test/app";
 
 const MESSAGE = "This deletes the chat and its history in Vendetta, with its Telegram topics and Discord channels. Files on disk stay.";
 const SEVERAL = "This deletes the chats and their history in Vendetta, with their Telegram topics and Discord channels. Files on disk stay.";
@@ -61,7 +61,7 @@ test("a refusal shows where Delete was chosen and changes nothing", async () => 
 
 test("several chosen chats go with one confirmation; one refused is said with how many went", async () => {
   const { user } = await openApp("#/");
-  await user.click(screen.getByRole("button", { name: "Select agents" }));
+  await startSelecting(user);
   await user.click(screen.getByRole("checkbox", { name: "Select Checkout copy" }));
   await user.click(screen.getByRole("checkbox", { name: "Select Release notes" }));
   await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "Delete" }));

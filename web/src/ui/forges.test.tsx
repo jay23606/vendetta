@@ -4,7 +4,7 @@
 // a dialog of live chats whose pick opens with the draft after its own; and the
 // same three from a row's own menu, without opening the item.
 import { describe, expect, test } from "vitest";
-import { all, launched, mock, openApp, poll, recordId, screen, waitFor, within } from "../test/app";
+import { all, launched, navEntry, mock, openApp, poll, recordId, screen, waitFor, within } from "../test/app";
 
 const DRAFT_HEAD = "Issue #412 in me/vendetta: Composer loses the draft when the link drops mid-send";
 const URL_412 = "https://git.example.dev/me/vendetta/issues/412";
@@ -50,8 +50,7 @@ for (const size of [
     test(`the Issues page lists open and closed items, narrowed by its filter and search (${size.name})`, async () => {
       const { user } = await openIssues();
       if (!narrow) {
-        const nav = all(".sidebar .nav-item").find((el) => el.textContent?.includes("Issues"))!;
-        await waitFor(() => expect(nav.querySelector(".nav-item__count")?.textContent?.trim()).toBe("5"));
+        await waitFor(() => expect(navEntry("Issues")?.badge).toBe(5));
         await waitFor(() => issues().getByText("7 open · 5 yours"));
       }
       const open = () => issues().getByRole("region", { name: "Open" });

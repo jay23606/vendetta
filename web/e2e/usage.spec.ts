@@ -4,7 +4,7 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Page, expect } from "@playwright/test";
-import { MOCK, online, settled, test } from "./helpers";
+import { MOCK, actionOption, online, settled, test } from "./helpers";
 
 const SHOTS_DIR = process.env.USAGE_SHOTS_DIR || "/tmp/usage-per-login";
 const usage = (page: Page) => page.getByRole("main", { name: "Usage" });
@@ -18,10 +18,9 @@ async function openUsage(page: Page, desktop: boolean) {
   await page.reload();
   await online(page);
   if (desktop) {
-    const nav = page.locator(".sidebar .nav-item", { hasText: "Usage" });
-    await expect(nav).toBeVisible();
-    await expect(nav.locator(".nav-item__status")).toHaveText("84%");
-    await nav.click();
+    const entry = await actionOption(page, "Usage");
+    await expect(entry).toContainText("84%");
+    await entry.click();
   } else {
     await page.goto("/#/p/usage/usage");
     await online(page);

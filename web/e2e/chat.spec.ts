@@ -1,6 +1,6 @@
 // The web client against the mock endpoint: wp-chat's parity items (Share, Resend, and the home's).
 import { type Page, expect } from "@playwright/test";
-import { MOCK, open, sentFrames, settled, online, test, recordId } from "./helpers";
+import { MOCK, open, sentFrames, settled, online, test, recordId, showHistory } from "./helpers";
 
 
 /** A stand-in system share sheet that records what it was given. */
@@ -283,7 +283,7 @@ test("History offers Keep on a conversation, never on the Master's", async ({ pa
   await fetch(`${MOCK}/master-history`);
   await page.reload();
   await online(page);
-  await page.getByRole("radio", { name: "History" }).click();
+  await showHistory(page);
   const rowOf = (title: string) => page.locator(".sidebar .row").filter({ has: page.locator(".row__title", { hasText: new RegExp(`^${title}$`) }) });
   const master = rowOf("Master");
   await expect(master).toBeVisible();

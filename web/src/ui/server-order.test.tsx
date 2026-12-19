@@ -29,7 +29,8 @@ test("home and a project's page show the server's list as given", async () => {
   await waitFor(() => expect(sectionsOf()).toContain("vendetta"));
   await mock(`/list?set=${encodeURIComponent(JSON.stringify(LIST))}`);
   await waitFor(() => expect(sectionsOf()).toEqual(["docs-site", "Chats", "vendetta"]));
-  expect(rowsOf(vendetta())).toEqual(VENDETTA);
+  // The sidebar lists what needs you first in each project; the rest as the server gave it.
+  expect(rowsOf(vendetta())).toEqual([...VENDETTA.slice(1), VENDETTA[0]]);
   expect(rowsOf(within(sidebar()).getByRole("region", { name: "docs-site" }))).toEqual(["Error codes table", "Docs lead", "  API reference lead", "  Endpoint examples"]);
   // A project's page lists its section the same way.
   go("#/project/vendetta");
