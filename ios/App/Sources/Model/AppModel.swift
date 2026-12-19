@@ -1674,8 +1674,6 @@ final class AppModel {
             observeInspection(event)
             takeVoice(event)
             if let (request, grant) = MediaGrant.parse(event, endpoint: server) { settleMedia(request, grant) }
-            // Its call's detail answers whole; the engine keeps nothing of it.
-            if event["type"] == "tool_detail_result", let request = event["request"].string { settle(request, .done(event)) }
         }
         // Applied in place; only what the engine says changed redraws, so a
         // frame that changes nothing, such as a pong, redraws no view.
