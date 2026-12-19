@@ -367,14 +367,15 @@ extension AppModel {
     }
 
     /// Sends the drafts of every page of one change as a single message, numbered on from page to
-    /// page. They clear only once Vendetta takes them; the chat opens once it has answered.
-    func sendChangeMarks(_ plugin: String, pages: [String]) {
+    /// page. They clear only once Vendetta takes them. False when nothing went or it was refused, with
+    /// the drafts kept; the chat the sender came from is already open.
+    func sendChangeMarks(_ plugin: String, pages: [String]) async -> Bool {
         let held = pages.compactMap { id in uiPages[Self.uiKey(plugin, id)]?.data.map { (id: id, page: $0) } }
-        guard let topic = held.compactMap({ PageMarks.chat($0.page) }).first else { return }
+        guard let topic = held.compactMap({ PageMarks.chat($0.page) }).first else { return false }
         let drafted = held.filter { !pageMarks(plugin, $0.id).marks.isEmpty }
         let keys = drafted.map { Self.uiKey(plugin, $0.id) }
         let all = drafted.flatMap { pageMarks(plugin, $0.id).marks }
-        guard !drafted.isEmpty, uiMarksSending.isDisjoint(with: keys), PageMarks.problem(all) == nil else { return }
+        guard !drafted.isEmpty, uiMarksSending.isDisjoint(with: keys), PageMarks.problem(all) == nil else { return false }
         var wire: [WirePageMark] = []
         var shown: [WirePageMarkShown] = []
         for entry in drafted {
@@ -390,25 +391,23 @@ extension AppModel {
                         number: number, plugin: line.plugin, page: line.page, item: line.item, where: line.where, note: line.note))
             }
         }
+        let sent = Set(all.map(\.id))
         let text = drafted.map { pageMarks(plugin, $0.id).text }.first { !$0.isEmpty } ?? ""
         let client = postPageMarks(wire, shown: shown, text: text, topic: topic)
         uiMarksSending.formUnion(keys)
-        Task {
-            let outcome = await outcome(of: client)
-            uiMarksSending.subtract(keys)
-            if case .failed(let message) = outcome {
-                toast = Toast(text: message, isError: true)
-                return
-            }
-            push(.topic(topic))
-            guard case .accepted = outcome else { return }
-            for entry in drafted {
-                var now = pageMarks(plugin, entry.id)
-                let sent = Set((pageMarks(plugin, entry.id).marks).map(\.id))
-                now.marks.removeAll { sent.contains($0.id) }
-                now.text = ""
-                setPageMarks(plugin, entry.id, now)
-            }
+        let outcome = await outcome(of: client)
+        uiMarksSending.subtract(keys)
+        if case .failed(let message) = outcome {
+            toast = Toast(text: message, isError: true)
+            return false
         }
+        guard case .accepted = outcome else { return true }
+        for entry in drafted {
+            var now = pageMarks(plugin, entry.id)
+            now.marks.removeAll { sent.contains($0.id) }
+            now.text = ""
+            setPageMarks(plugin, entry.id, now)
+        }
+        return true
     }
 }

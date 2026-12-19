@@ -139,7 +139,7 @@ struct Composer: View {
                 .onAppear(perform: askPeople)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if !recorder.active && showsModes {
-                ComposerModes(topic: topic, facts: facts)
+                ComposerModes(topic: topic, facts: facts, voice: !running)
             }
             if let note, !recorder.active {
                 NoteWarning(blocked: note.blocked)
@@ -1232,6 +1232,8 @@ struct ComposerModes: View {
     var facts: ChatFacts? = nil
     /// Icon-only, for the working line.
     var compact = false
+    /// Its voice button; the settings line stays while the agent works.
+    var voice = true
     @State private var inspecting = false
 
     var body: some View {
@@ -1241,7 +1243,7 @@ struct ComposerModes: View {
             HStack(spacing: 8) {
                 if let facts, let topic {
                     ComposerSettings(facts: facts) { inspecting = true }
-                        .sheet(isPresented: $inspecting) { AgentInfoSheet(topic: topic).environment(model) }
+                        .sheet(isPresented: $inspecting, onDismiss: { facts.read(model, topic: topic) }) { AgentInfoSheet(topic: topic).environment(model) }
                 }
                 buttons
                 Spacer()
@@ -1253,7 +1255,7 @@ struct ComposerModes: View {
 
     @ViewBuilder
     private var buttons: some View {
-        if model.voiceModeOn {
+        if model.voiceModeOn, voice {
             Button {
                 Haptics.select()
                 model.startVoiceMode(topic: topic)

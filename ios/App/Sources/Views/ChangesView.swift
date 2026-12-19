@@ -71,12 +71,22 @@ struct ChangesScreen: View {
             }
         }
         .task { await resolve() }
-        .onDisappear { for page in held { model.closeUiPage(Self.plugin, page) } }
+        .onDisappear {
+            for page in held { model.closeUiPage(Self.plugin, page) }
+            held = []
+        }
     }
 
     /// The chat's change: its first page from the plugin's chat menu action, then the change's own
     /// page and the one view of it that holds uncommitted work.
     private func resolve() async {
+        defer {
+            // Left while it worked: nothing stays open.
+            if Task.isCancelled {
+                for page in held { model.closeUiPage(Self.plugin, page) }
+                held = []
+            }
+        }
         guard let item = model.uiSlot("chat_menu").first(where: { $0.plugin == Self.plugin }) else {
             problem = "The diff plugin is not running."
             return
@@ -113,8 +123,9 @@ struct ChangesScreen: View {
         for _ in 0..<80 {
             if let data = model.uiPages[key]?.data { return data }
             if model.uiPages[key]?.status == .gone { return nil }
-            try? await Task.sleep(nanoseconds: 100_000_000)
+            do { try await Task.sleep(nanoseconds: 100_000_000) } catch { break }
         }
+        model.closeUiPage(Self.plugin, id)
         return nil
     }
 
@@ -213,7 +224,7 @@ private struct ChangesPager: View {
                     summary(doc, files: files)
                     if let step {
                         hunk(doc, step)
-                            .gesture(
+                            .simultaneousGesture(
                                 DragGesture(minimumDistance: 30).onEnded { drag in
                                     guard abs(drag.translation.width) > abs(drag.translation.height) * 1.5 else { return }
                                     move(drag.translation.width < 0 ? 1 : -1, count: all.count)
@@ -341,8 +352,8 @@ private struct ChangesPager: View {
                     let ready = doc.problem(change.flatMap { model.pageMarks(Self.plugin, $0).marks }) == nil
                     Button {
                         Haptics.select()
-                        dismiss()
-                        model.sendChangeMarks(Self.plugin, pages: change)
+                        // The screen stays until Vendetta has taken them; a refusal leaves them to send again.
+                        Task { if await model.sendChangeMarks(Self.plugin, pages: change) { dismiss() } }
                     } label: {
                         Text("Send \(drafts) comment\(drafts == 1 ? "" : "s")")
                             .font(.subheadline.weight(.semibold))

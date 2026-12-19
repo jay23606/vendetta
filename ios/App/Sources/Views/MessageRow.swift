@@ -72,7 +72,7 @@ struct MessageRow: View, Equatable {
                 case .thinking: ThinkingNote(text: message.text)
                 case .timer: if let timer = message.timer { TimerCard(message: message, timer: timer) }
                 case .alert: AlertBubble(message: message)
-                case .answered: if let answered = message.answered { AnsweredCard(answered: answered, thread: thread) }
+                case .answered: if let answered = message.answered { AnsweredCard(answered: answered, thread: thread, receipt: look.receipt) }
                 case .resolved:
                     ResolvedQuestionView(
                         thread: thread

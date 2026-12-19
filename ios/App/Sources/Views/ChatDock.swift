@@ -60,7 +60,7 @@ struct QueuedCardsView: View {
         VStack(spacing: 4) {
             ForEach(queued.cards) { card in
                 HStack(spacing: 10) {
-                    Text("Queued").font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint)
+                    Text(card.sending ? "Sending" : "Queued").font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint)
                     Text(card.text).font(.footnote).foregroundStyle(Quiet.ink2).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ForEach(card.actions, id: \.self) { action in

@@ -105,6 +105,8 @@ final class ChatFeed {
     private(set) var progress: WireProgress?
     /// Its plan as the one bar above the composer, as the kit words it.
     private(set) var plan: PlanBar?
+    /// Its waiting messages as cards above the composer, as the kit words them; read as the chat changes.
+    private(set) var cards: Queued?
     /// Its new agent's start, as the kit words it at each time, while it starts:
     /// worked out as the start changes, so a tick picks a view without asking the kit.
     private(set) var start: StartTimeline?
@@ -174,13 +176,15 @@ final class ChatFeed {
         dropped = summary.dropped
         progress = id.flatMap { state.progress[$0] }
         plan = state.planBar(id)
+        cards = Self.waiting(state.queued(id, running: topic?.state == .running, deliversNow: false))
         keepStart(topic?.start)
     }
 
     /// Takes this chat's part of `state`, setting only what changed, so views
     /// of other chats, and readers of other fields, stay as they are.
     /// `messages` says the engine changed this chat's messages.
-    func update(_ state: ChatState, messages changed: Bool, home: Bool = true) {
+    /// `deliversNow`: the agent's harness takes Send now.
+    func update(_ state: ChatState, messages changed: Bool, home: Bool = true, deliversNow: Bool = false) {
         // The engine says it changed: no list compare, which costs as much as the chat is long.
         if changed {
             messages = state.messages[ChatState.key(id)] ?? []
@@ -206,7 +210,12 @@ final class ChatFeed {
         if progress != plan { progress = plan }
         let bar = state.planBar(id)
         if self.plan != bar { self.plan = bar }
+        let waiting = Self.waiting(state.queued(id, running: chat?.state == .running, deliversNow: deliversNow))
+        if cards != waiting { cards = waiting }
     }
+
+    /// The kit's cards, or nothing when none wait and the queue runs.
+    private static func waiting(_ queued: Queued) -> Queued? { queued.cards.isEmpty && !queued.paused ? nil : queued }
 
     func show(_ look: RowLook) {
         if self.look != look { self.look = look }
@@ -1190,7 +1199,9 @@ final class AppModel {
         let every = changes.queues || changes.dropped
         var updated: [String] = []
         for (key, feed) in feeds where every || changes.chats.contains(key) || changes.topics.contains(key) || key == ChatState.rootKey {
-            feed.update(chat, messages: changes.chats.contains(key), home: !homeCovered || isViewing(feed.id))
+            feed.update(
+                chat, messages: changes.chats.contains(key), home: !homeCovered || isViewing(feed.id),
+                deliversNow: providerByTopic[key].map { harnesses.has($0, "delivers_now") } ?? false)
             updated.append(key)
         }
         // Every screen's rows, a pushed project's too: their unread is the home list's (`homeUnread`).

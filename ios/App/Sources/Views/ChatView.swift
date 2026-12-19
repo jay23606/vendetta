@@ -209,9 +209,9 @@ struct ChatView: View {
                         .transition(.opacity)
                 }
                 if let plan = feed.plan { PlanBarLine(bar: plan, progress: feed.progress) }
-                if let topic { QueuedDock(topic: topic, running: running) }
-                // While the agent works, the working line counts what is queued.
-                if let topic, feed.queued, !running {
+                if let topic, let cards = feed.cards { QueuedCardsView(topic: topic, queued: cards) }
+                // The cards are the queue; this line stays for a queue with none, such as one a restart dropped.
+                if let topic, feed.queued, feed.cards == nil, !running {
                     QueueBar(topic: topic)
                         .transition(.opacity)
                 }
@@ -230,7 +230,7 @@ struct ChatView: View {
                 if running {
                     WorkingBar(
                         working: running, progress: nil, width: chatWidth,
-                        queued: feed.queued && (running) ? topic : nil,
+                        queued: feed.queued && feed.cards == nil ? topic : nil,
                         turn: { [feed] in TurnMark(feed.messages) },
                         turnStart: { [model] in model.state.turnStart(topic, seen: $0, started: $1) },
                         label: running ? "Working" : AgentState.starting.label,
@@ -260,7 +260,7 @@ struct ChatView: View {
                 } else {
                     Composer(
                         topic: topic, replyTo: $replyTo, replyItem: $replyItem, facts: facts, running: running,
-                        queues: feed.start?.view().queues == true, showsModes: !running && !starting,
+                        queues: feed.start?.view().queues == true, showsModes: !starting,
                         ruled: ruled)
                 }
             }
@@ -464,8 +464,8 @@ struct ChatView: View {
     static func toolState(_ row: ChatRow, topic: String?, details: ToolDetails) -> Int {
         var hasher = Hasher()
         for message in row.messages {
-            for run in (message.parts ?? []).compactMap(\.run) {
-                let id = ToolDetails.id(topic, "run:" + (run.parts.first?.key ?? run.label))
+            for (index, part) in (message.parts ?? []).enumerated() where part.run != nil {
+                let id = ToolDetails.id(topic, "run:\(message.id):\(index)")
                 if details.isOpen(id) { hasher.combine(id) }
             }
             for part in (message.parts ?? []).flatMap({ $0.run?.parts ?? [$0] }) where part.kind == .tool {
@@ -1131,6 +1131,10 @@ struct ChatTitle: View {
         let quiet = info.manager && state == .teamWorking
         let word = info.declared?.stateLabel ?? state.label
         let team = meta ? team(info) : []
+        let reachable = model.unreachableWorker(info) == nil
+        // What stands first on the line, so a dot never leads it nor goes missing between items.
+        let hasState = reachable ? (model.feed(info.id).start != nil || !quiet) : label
+        let hasMeta = meta && !info.master && reachable
         return HStack(spacing: 4) {
             // A new agent's start stands in for its state, worded and toned as the start bar.
             if model.unreachableWorker(info) != nil {
@@ -1144,8 +1148,8 @@ struct ChatTitle: View {
                     .accessibilityHidden(label)
                 if label { Text(word) }
             }
-            if meta, !info.master, model.unreachableWorker(info) == nil {
-                Text("·")
+            if hasMeta {
+                if hasState { Text("·") }
                 Text(model.listing.projectName(info))
                 if let name = facts?.modelName {
                     Text("·")
@@ -1153,7 +1157,7 @@ struct ChatTitle: View {
                 }
             }
             if !team.isEmpty {
-                if !quiet || info.starting { Text("·") }
+                if hasState || hasMeta { Text("·") }
                 GlyphCounts(counts: team).accessibilityIdentifier("chat-team-counts")
             }
             // A sub-manager names its own manager here too.
@@ -1187,7 +1191,7 @@ struct ChatTitle: View {
                 HStack(spacing: 3) {
                     if let mode = ChatViewMode(rawValue: modeSetting), mode != .normal {
                         Text("·")
-                        Text(mode.label)
+                        Text(mode.label).fixedSize()
                     }
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
                 }
@@ -2804,7 +2808,7 @@ private struct ChatDialogs: ViewModifier {
             .sheet(isPresented: $picturing) {
                 if let topic { ChatPictureSheet(topic: topic).environment(model) }
             }
-            .sheet(isPresented: $inspecting) {
+            .sheet(isPresented: $inspecting, onDismiss: { facts.read(model, topic: topic) }) {
                 if let topic { AgentInfoSheet(topic: topic).environment(model) }
             }
             .sheet(isPresented: $choosingTeam) {
@@ -2883,16 +2887,3 @@ private struct ChatAlerts: ViewModifier {
 }
 
 
-/// The cards for messages waiting while the agent works; they read the kit's state apart from the chat.
-private struct QueuedDock: View {
-    @Environment(AppModel.self) private var model
-    let topic: String
-    let running: Bool
-
-    var body: some View {
-        let queued = model.state.queued(topic, running: running, deliversNow: false)
-        if !queued.cards.isEmpty {
-            QueuedCardsView(topic: topic, queued: queued)
-        }
-    }
-}

@@ -50,7 +50,7 @@ struct MessageParts: View {
                 case .text(_, let text): MarkdownView(text: text, cut: cut, collapsed: collapsed, toggle: toggle)
                 case .tools(_, let run): ToolPartRun(topic: message.topic, parts: run)
                 case .edit(_, let edit): LiveEditCards(edits: [edit], link: nil)
-                case .run(_, let run): ToolRunLine(topic: message.topic, run: run)
+                case .run(let index, let run): ToolRunLine(topic: message.topic, run: run, slot: "run:\(message.id):\(index)")
                 }
             }
             if message.editsLink != nil, parts.contains(where: { $0.kind == .edit }) {
@@ -84,6 +84,7 @@ struct ToolPartLine: View {
     @Environment(AppModel.self) private var model
     @Environment(\.chatScroll) private var scroll
     @Environment(\.chatRowID) private var rowID
+    @State private var autoOpened = false
     let topic: String?
     let key: String
     let name: String
@@ -111,9 +112,17 @@ struct ToolPartLine: View {
             .accessibilityLabel(detail.map { "\(name): \($0)" } ?? name)
             .accessibilityHint(open ? "Hides the details" : "Shows the details")
             .accessibilityIdentifier("tool-line-\(key)")
-            .task {
-                // All shows every call opened.
-                if modeSetting == ChatViewMode.all.rawValue, !model.toolDetails.isOpen(id) { model.toggleToolDetail(topic: topic, key: key) }
+            .onChange(of: modeSetting, initial: true) { _, setting in
+                // All shows every call opened; leaving it closes the ones it opened.
+                if setting == ChatViewMode.all.rawValue {
+                    if !model.toolDetails.isOpen(id) {
+                        autoOpened = true
+                        model.toggleToolDetail(topic: topic, key: key)
+                    }
+                } else if autoOpened {
+                    autoOpened = false
+                    if model.toolDetails.isOpen(id) { model.toggleToolDetail(topic: topic, key: key) }
+                }
             }
             // The card grows as its answer comes: the row stays in view.
             .onChange(of: model.toolDetails.entry(id)) { _, _ in
@@ -157,7 +166,6 @@ struct ToolDetailCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Quiet.paper2.opacity(0.5)))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Quiet.rule, lineWidth: Quiet.Metrics.hairline))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tool-detail")
     }
@@ -223,8 +231,10 @@ struct ToolRunLine: View {
     @Environment(\.chatScroll) private var scroll
     let topic: String?
     let run: WireToolRun
+    /// Where the run sits: its message and part, which hold while it grows.
+    let slot: String
 
-    private var id: String { ToolDetails.id(topic, "run:" + (run.parts.first?.key ?? run.label)) }
+    private var id: String { ToolDetails.id(topic, slot) }
 
     var body: some View {
         let open = model.toolDetails.isOpen(id)

@@ -225,8 +225,6 @@ extension QuestionThread.Ending {
 struct ResolvedQuestionView: View {
     let thread: QuestionThread
     @State private var open = false
-    /// The receipt's line opened to the card.
-    @State private var expanded = false
     @Environment(\.chatScroll) private var scroll
     /// On the canvas, nothing takes a touch.
     @Environment(\.staticMessages) private var staticMessages
@@ -268,9 +266,8 @@ struct ResolvedQuestionView: View {
                 .transition(.opacity)
             }
         }
-        .overlay(
-            RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous)
-                .strokeBorder(Quiet.rule, lineWidth: 1))
+        .background(
+            RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous).fill(Quiet.paper2.opacity(0.6)))
         .frame(maxWidth: 420, alignment: .leading)
     }
 
@@ -368,6 +365,8 @@ struct AskedQuestion: View {
 struct AnsweredCard: View {
     let answered: WireAnswered
     var thread: QuestionThread? = nil
+    /// The answer as one line, from the message's look when no thread holds it.
+    var receipt: Receipt? = nil
     @State private var open = false
     /// The receipt's line opened to the card.
     @State private var expanded = false
@@ -376,8 +375,8 @@ struct AnsweredCard: View {
     @Environment(\.staticMessages) private var staticMessages
 
     var body: some View {
-        if !expanded, let receipt = thread?.receiptLine {
-            ReceiptLine(receipt: receipt) {
+        if !expanded, let line = thread?.receiptLine ?? receipt {
+            ReceiptLine(receipt: line) {
                 scroll?.holdPlace()
                 withAnimation(.quietMotion) { expanded = true }
             }
@@ -391,10 +390,22 @@ struct AnsweredCard: View {
         let cancelled = answered.cancelled
         let asked = staticMessages ? [] : thread?.questions ?? []
         VStack(alignment: .leading, spacing: 10) {
-            Label(cancelled ? "Question cancelled" : "Answered", systemImage: cancelled ? "xmark.circle.fill" : "checkmark.circle.fill")
-                .font(Quiet.Fonts.kicker)
-                .foregroundStyle(cancelled ? Quiet.muted : Quiet.ink2)
-                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Label(cancelled ? "Question cancelled" : "Answered", systemImage: cancelled ? "xmark.circle.fill" : "checkmark.circle.fill")
+                    .font(Quiet.Fonts.kicker)
+                    .foregroundStyle(cancelled ? Quiet.muted : Quiet.ink2)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if thread?.receiptLine ?? receipt != nil {
+                    Button("Hide") {
+                        scroll?.holdPlace()
+                        withAnimation(.quietMotion) { expanded = false }
+                    }
+                    .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("answered-hide")
+                }
+            }
             if cancelled {
                 // What it asked, on a line: nothing was answered.
                 Text(items.map { $0.header ?? $0.question }.joined(separator: " · "))
