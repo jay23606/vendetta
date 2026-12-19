@@ -3878,7 +3878,7 @@ fn draw_tray(frame: &mut Frame, keys: &Keys, area: Rect, view: &View) {
                 "marks"
             }
         ),
-        Style::default().fg(dialog::BG).bg(dialog::YELLOW),
+        Style::default().fg(dialog::YELLOW),
     )];
     for (index, draft) in view.drafts.iter().enumerate() {
         spans.push(Span::styled(
@@ -4001,7 +4001,7 @@ fn draw_sending(frame: &mut Frame, keys: &Keys, sending: &Sending, view: &View) 
             marker.clone(),
             Span::styled(
                 format!(" {} ", index + 1),
-                Style::default().fg(dialog::BG).bg(dialog::YELLOW),
+                Style::default().fg(dialog::YELLOW),
             ),
             Span::styled(
                 format!(" {}", dialog::head(&place, room)),

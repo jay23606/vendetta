@@ -848,10 +848,16 @@ impl Composer {
             crate::dialog::FAINT
         });
         if focused {
+            // Beneath the top rule only.
+            let below = Rect {
+                y: area.y + 1,
+                height: area.height.saturating_sub(1),
+                ..area
+            };
             frame.render_widget(
                 ratatui::widgets::Block::default()
                     .style(Style::default().bg(crate::dialog::SURFACE)),
-                area,
+                below,
             );
         }
         if self.text.is_empty() {

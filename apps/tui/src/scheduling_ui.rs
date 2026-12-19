@@ -1015,7 +1015,7 @@ impl Manager {
         let schedule = &record.schedule;
         let now = Utc::now();
         let mut lines = vec![Line::from(vec![
-            Span::styled(schedule.id.clone(), Style::default().fg(FG).bold()),
+            Span::styled(schedule.id.clone(), Style::default().fg(FG)),
             Span::raw("  "),
             match group(record, now) {
                 Group::Attention => Span::styled("needs your check", Style::default().fg(RED)),

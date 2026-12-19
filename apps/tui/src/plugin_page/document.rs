@@ -372,7 +372,7 @@ impl View {
                 );
                 for (index, words) in lines.into_iter().enumerate() {
                     let first = if index == 0 {
-                        Span::styled(format!(" {kicker} "), Style::default().fg(color).bold())
+                        Span::styled(format!(" {kicker} "), Style::default().fg(color))
                     } else {
                         Span::raw(" ".repeat(lead))
                     };
@@ -390,7 +390,7 @@ impl View {
             }
             "text" => {
                 let style = match text(&node["style"]) {
-                    "title" => Style::default().fg(FG).bold(),
+                    "title" => Style::default().fg(FG),
                     "caption" | "kicker" => Style::default().fg(MUTED),
                     _ => Style::default().fg(FG),
                 };
@@ -400,10 +400,7 @@ impl View {
                 }
             }
             "empty" => {
-                out.push(plain(
-                    text(&node["title"]),
-                    Style::default().fg(MUTED).bold(),
-                ));
+                out.push(plain(text(&node["title"]), Style::default().fg(MUTED)));
                 if !text(&node["text"]).is_empty() {
                     for line in wrap(text(&node["text"]), usize::from(width)) {
                         out.push(plain(line, Style::default().fg(MUTED)));
@@ -466,10 +463,7 @@ impl View {
             vec![Line::from(vec![
                 Span::raw(" "),
                 Span::styled(if open { "▾ " } else { "▸ " }, Style::default().fg(MUTED)),
-                Span::styled(
-                    text(&node["title"]).to_owned(),
-                    Style::default().fg(FG).bold(),
-                ),
+                Span::styled(text(&node["title"]).to_owned(), Style::default().fg(FG)),
             ])]
         } else if nested {
             vec![Line::styled(
@@ -479,7 +473,7 @@ impl View {
         } else {
             vec![Line::styled(
                 text(&node["title"]).to_owned(),
-                Style::default().fg(FG).bold(),
+                Style::default().fg(FG),
             )]
         };
         let count = lines.len();
@@ -558,7 +552,7 @@ impl View {
             dot,
             Span::styled(
                 title.clone(),
-                Style::default().fg(if muted { MUTED } else { FG }).bold(),
+                Style::default().fg(if muted { MUTED } else { FG }),
             ),
         ];
         let title_width = lead + dialog::width(&title);
@@ -822,7 +816,7 @@ impl View {
         }
         let title = text(&node["title"]);
         if !title.is_empty() {
-            out.push(plain(title, Style::default().fg(FG).bold()));
+            out.push(plain(title, Style::default().fg(FG)));
         }
         if children.is_empty() {
             out.push(plain(
@@ -880,7 +874,7 @@ impl View {
             let words = format!(" {label}{count} ");
             let selected = option["selected"] == true;
             let style = if selected {
-                Style::default().fg(BLUE).bold().underlined()
+                Style::default().fg(BLUE).underlined()
             } else {
                 Style::default().fg(FG)
             };
@@ -926,7 +920,7 @@ impl View {
                 dialog::one_line(text(&chosen["label"])),
                 if open { "▴" } else { "▾" }
             ),
-            Style::default().fg(BLUE).bold(),
+            Style::default().fg(BLUE),
         ));
         out.push(focusable(Line::from(spans), key, None, width));
         if !open {
@@ -946,7 +940,7 @@ impl View {
                 Span::styled(
                     format!("{}  ", dialog::one_line(text(&option["label"]))),
                     if selected {
-                        Style::default().fg(BLUE).bold()
+                        Style::default().fg(BLUE)
                     } else {
                         Style::default().fg(FG)
                     },
@@ -986,7 +980,7 @@ impl View {
                     let (letter, color) = status_letter(&file.status);
                     let line = Line::from(vec![
                         Span::raw("  ".repeat(depth + 1)),
-                        Span::styled(format!("{letter} "), Style::default().fg(color).bold()),
+                        Span::styled(format!("{letter} "), Style::default().fg(color)),
                         Span::styled(name, Style::default().fg(FG)),
                         Span::styled(format!("  +{}", file.add), Style::default().fg(GREEN)),
                         Span::styled(format!(" −{}", file.del), Style::default().fg(RED)),
@@ -1020,7 +1014,7 @@ impl View {
         let (letter, color) = status_letter(text(&node["status"]));
         let mut spans = vec![
             Span::styled(if open { " ▾ " } else { " ▸ " }, Style::default().fg(MUTED)),
-            Span::styled(format!("{letter} "), Style::default().fg(color).bold()),
+            Span::styled(format!("{letter} "), Style::default().fg(color)),
         ];
         let old = text(&node["old_path"]);
         if !old.is_empty() {
@@ -1031,13 +1025,13 @@ impl View {
         }
         spans.push(Span::styled(
             code(text(&node["path"])),
-            Style::default().fg(FG).bold(),
+            Style::default().fg(FG),
         ));
         for (number, line) in self.draft_numbers(key) {
             if line == usize::MAX {
                 spans.push(Span::styled(
                     format!(" {number}"),
-                    Style::default().fg(dialog::BG).bg(YELLOW).bold(),
+                    Style::default().fg(YELLOW),
                 ));
             }
         }
@@ -1174,10 +1168,7 @@ impl View {
             };
             let row_style = background.map_or(Style::default(), |bg| Style::default().bg(bg));
             let marker = match starts.get(&line.index) {
-                Some(number) => Span::styled(
-                    format!("{number:>2}"),
-                    Style::default().fg(dialog::BG).bg(YELLOW).bold(),
-                ),
+                Some(number) => Span::styled(format!("{number:>2}"), Style::default().fg(YELLOW)),
                 None if self
                     .drafts
                     .iter()
@@ -1193,7 +1184,7 @@ impl View {
                     format!("{} {} ", number(line.old), number(line.new)),
                     Style::default().fg(MUTED),
                 ),
-                Span::styled(format!("{sign} "), Style::default().fg(color).bold()),
+                Span::styled(format!("{sign} "), Style::default().fg(color)),
                 Span::styled(code(&line.text), Style::default().fg(color)),
             ];
             let row = padded(Line::from(spans), width, row_style).style(row_style);
@@ -1233,7 +1224,7 @@ impl View {
         if let Some(number) = node["number"].as_u64() {
             head.push(Span::styled(
                 format!(" {number} "),
-                Style::default().fg(dialog::BG).bg(color).bold(),
+                Style::default().fg(color),
             ));
             head.push(Span::raw(" "));
         }
@@ -1262,7 +1253,7 @@ impl View {
                 "You"
             };
             let age = super::ago(item["time"].as_i64().unwrap_or_default(), look.now);
-            let mut line = vec![bar(), Span::styled(who, Style::default().fg(BLUE).bold())];
+            let mut line = vec![bar(), Span::styled(who, Style::default().fg(BLUE))];
             if !age.is_empty() {
                 line.push(Span::styled(
                     format!(" · {age}"),

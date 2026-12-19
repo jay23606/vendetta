@@ -853,7 +853,7 @@ impl Screen {
         let today = now.with_timezone(&zone).date_naive();
         let (mark, color) = status_mark(task.status);
         let mut lines = vec![
-            Line::styled(task.title.clone(), Style::default().fg(FG).bold()),
+            Line::styled(task.title.clone(), Style::default().fg(FG)),
             Line::from(vec![
                 Span::styled(
                     format!("{mark} {}", task.status.label()),
@@ -1037,10 +1037,7 @@ impl Screen {
         .split(area);
         frame.render_widget(
             Paragraph::new(Line::from(vec![
-                Span::styled(
-                    monday.format("%B %Y").to_string(),
-                    Style::default().fg(FG).bold(),
-                ),
+                Span::styled(monday.format("%B %Y").to_string(), Style::default().fg(FG)),
                 Span::styled(
                     format!(
                         "  ·  week of {}  ·  {}",
@@ -1089,7 +1086,7 @@ impl Screen {
             let (due, color) = Self::due_text(task, zone, now);
             let mut spans = vec![Span::styled(
                 dialog::one_line(&task.title).into_owned(),
-                Style::default().fg(FG).bold(),
+                Style::default().fg(FG),
             )];
             if !due.is_empty() {
                 spans.push(Span::styled(format!("  {due}"), Style::default().fg(color)));
@@ -1201,19 +1198,13 @@ impl Screen {
                         date.format("%-d"),
                         if is_today { " •" } else { "" }
                     ),
-                    Style::default()
-                        .fg(if is_today {
-                            BLUE
-                        } else if picked {
-                            FG
-                        } else {
-                            MUTED
-                        })
-                        .add_modifier(if picked {
-                            Modifier::BOLD
-                        } else {
-                            Modifier::empty()
-                        }),
+                    Style::default().fg(if is_today {
+                        BLUE
+                    } else if picked {
+                        FG
+                    } else {
+                        MUTED
+                    }),
                 ),
                 Line::raw(""),
             ];
@@ -1464,7 +1455,7 @@ impl Screen {
             Span::styled(
                 format!(" {name} "),
                 if on {
-                    Style::default().fg(BG_TEXT).bg(BLUE).bold()
+                    Style::default().fg(FG).bg(SURFACE)
                 } else {
                     Style::default().fg(MUTED)
                 },
@@ -1609,9 +1600,6 @@ impl Screen {
 
 /// Columns for the calendar's hour labels.
 const TIME_GUTTER: u16 = 8;
-
-/// Dark text on a highlighted tab.
-const BG_TEXT: Color = dialog::BG;
 
 impl crate::ui::Screen for Screen {
     fn poll(&mut self) {

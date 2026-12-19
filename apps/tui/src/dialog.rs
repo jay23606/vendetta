@@ -19,6 +19,10 @@ pub const MUTED: Color = Color::Rgb(118, 118, 122);
 pub const FAINT: Color = Color::Rgb(88, 88, 92);
 /// The one faint fill step: the selection, across the full row.
 pub const SURFACE: Color = Color::Rgb(33, 33, 35);
+/// A primary button's fill: one step stronger than a plain one, never inverted.
+pub const STRONG: Color = Color::Rgb(46, 46, 49);
+/// A focused button's fill, a step past a primary one.
+pub const FOCUS: Color = Color::Rgb(58, 58, 62);
 /// A modal or overlay's fill, a step off `BG`.
 pub const RAISED: Color = Color::Rgb(30, 30, 32);
 /// Ready, and the keys that are acted on.
@@ -76,7 +80,7 @@ pub fn quiet_panel<'a>(active: bool, compact: bool) -> Block<'a> {
 pub fn plain_box<'a>(title: Line<'a>) -> Block<'a> {
     Block::bordered()
         .border_set(BLANK)
-        .style(Style::default().bg(RAISED))
+        .style(Style::default().bg(SURFACE))
         .title(title)
 }
 
