@@ -2,25 +2,11 @@ import Foundation
 import VendettaKit
 
 /// What a chat's row says on its second line and in its right column, worked out when its newest message
-/// changes: the question or command it waits on, else its latest words; when that happened; and a question's
-/// answers, which the row offers as small buttons. Rows read it ready and never look into the chat.
+/// changes: the question or command it waits on, else its latest words, and when that happened.
+/// Rows read it ready and never look into the chat.
 struct RowLines: Equatable {
-    /// A question's options a row answers, with the message they answer.
-    struct Answer: Equatable, Identifiable {
-        var label: String
-        var button: Choice
-        var id: String { button.data }
-    }
-
     var subtitle = ""
     var sinceMs: Int64?
-    var answers: [Answer] = []
-    /// The message the answers belong to.
-    var asked: Message?
-
-    /// At most this many answers show on a row.
-    static let answerLimit = 3
-
     init() {}
 
     init(latest message: Message?, state: AgentState) {
@@ -28,10 +14,6 @@ struct RowLines: Equatable {
         sinceMs = message.ts
         if state == .question, let card = QuestionCard(message: message) {
             subtitle = Self.oneLine(card.prompt)
-            if !card.multi {
-                answers = card.options.prefix(Self.answerLimit).map { Answer(label: $0.label, button: $0.button) }
-                asked = message
-            }
         } else {
             subtitle = Self.oneLine(message.text)
         }

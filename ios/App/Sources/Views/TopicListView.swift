@@ -312,9 +312,7 @@ private struct ChatsTabView: View, Equatable {
             Section {
                 if open {
                     ForEach(group.topics) { topic in
-                        let name = listing.projectName(topic)
-                        let color = model.projectColor(name, group: topic.group).map(Quiet.project) ?? Quiet.rule2
-                        chatRow(topic, projectColor: color, answering: group.id == "needs")
+                        chatRow(topic, projectName: listing.projectName(topic))
                     }
                 }
             } header: {
@@ -443,7 +441,7 @@ private struct ChatsTabView: View, Equatable {
 
     private func chatRow(
         _ topic: Topic, depth: Int = 0, ancestors: [String] = [], team: TeamFold? = nil,
-        siblings: (() -> [String])? = nil, projectColor: Color? = nil, answering: Bool = false
+        siblings: (() -> [String])? = nil, projectName: String? = nil
     ) -> some View {
         let choice = selecting
             ? ChatListRow.Choice(selected: selected.contains(topic.id)) {
@@ -457,7 +455,7 @@ private struct ChatsTabView: View, Equatable {
             : nil
         return ChatListRow(
             topic: topic, title: topic.title, depth: depth, ancestors: ancestors, team: team, choice: choice,
-            siblings: siblings, projectColor: projectColor, answering: answering
+            siblings: siblings, projectName: projectName
         ) { stopping = $0 }
     }
 
@@ -651,14 +649,12 @@ struct ChatListRow: View {
     /// The rows a drag may move it among, itself included, read when a drag starts; nil when it
     /// does not move, as while choosing or searching.
     var siblings: (() -> [String])? = nil
-    /// Its project's colour, as a square before the title, in the By State list.
-    var projectColor: Color? = nil
-    /// A question's answers show under the row (the By State list's Needs You).
-    var answering = false
+    /// Its project's name, faint before its second line, in the By State list.
+    var projectName: String? = nil
     var stop: (Topic) -> Void
 
     var body: some View {
-        let row = TopicRow(topic: topic, title: title, projectColor: projectColor, depth: depth).equatable()
+        let row = TopicRow(topic: topic, title: title, projectName: projectName, depth: depth).equatable()
             .modifier(TeamFoldActions(team: team))
         if choice == nil {
             content(row)
@@ -677,7 +673,6 @@ struct ChatListRow: View {
         if let team {
             VStack(alignment: .leading, spacing: 0) {
                 link(row)
-                answers
                 // Across the title, under the row; while a row is dragged, it hides.
                 if model.rowDrag?.shown != true {
                     TeamStrip(team: team)
@@ -691,21 +686,9 @@ struct ChatListRow: View {
             // otherwise it is on the page as every other row.
             .listRowBackground(model.wide && choice == nil && model.selection == .topic(topic.id) ? Quiet.paper3 : Color.clear)
         } else {
-            VStack(alignment: .leading, spacing: 0) {
-                link(row)
-                answers
-            }
+            link(row)
             .modifier(RowReorder(topic: topic.id, siblings: siblings))
             .modifier(TeamIndent(topic: topic, depth: depth, ancestors: ancestors, team: team))
-        }
-    }
-
-    /// A question's answers under its row, level with its title.
-    @ViewBuilder private var answers: some View {
-        if answering && choice == nil && model.rowDrag?.shown != true {
-            AnswerChips(lines: model.feed(topic.id).lines)
-                .padding(.leading, TopicRow.mark(nested: depth > 0, shrunk: false) + 12)
-                .padding(.bottom, 8)
         }
     }
 
@@ -1944,14 +1927,14 @@ struct HeaderCount: View {
 struct TopicRow: View, Equatable {
     static func == (lhs: TopicRow, rhs: TopicRow) -> Bool {
         lhs.topic == rhs.topic && lhs.title == rhs.title && lhs.icon == rhs.icon && lhs.depth == rhs.depth
-            && lhs.projectColor == rhs.projectColor
+            && lhs.projectName == rhs.projectName
     }
     @Environment(AppModel.self) private var model
     var topic: Topic
     var title: String
     var icon: String?
-    /// The colour of its project's square before the title, in the By State list.
-    var projectColor: Color? = nil
+    /// Its project's name, faint before its second line, in the By State list.
+    var projectName: String? = nil
     /// How deep beneath a top-level chat: a member is indented under its
     /// manager, with a smaller mark, and a sub-manager's members further.
     var depth = 0
@@ -1998,9 +1981,6 @@ struct TopicRow: View, Equatable {
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        if let projectColor {
-                            Rectangle().fill(projectColor).frame(width: 7, height: 7).accessibilityHidden(true)
-                        }
                         // Bold only while unread.
                         Text(title)
                             .font(look.unread ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
@@ -2010,10 +1990,10 @@ struct TopicRow: View, Equatable {
                         busy(look.mark)
                         HostIcon(topic: topic)
                     }
-                    if !lines.subtitle.isEmpty {
-                        Text(lines.subtitle)
+                    if projectName != nil || !lines.subtitle.isEmpty {
+                        let tail = lines.subtitle.isEmpty ? "" : (projectName == nil ? "" : " · ") + lines.subtitle
+                        (Text(projectName ?? "").foregroundStyle(Quiet.faint) + Text(tail).foregroundStyle(Quiet.muted))
                             .font(Quiet.Fonts.rowSecondary)
-                            .foregroundStyle(Quiet.muted)
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
@@ -2071,44 +2051,6 @@ struct RowAgo: View {
                 .font(Quiet.Fonts.time)
                 .foregroundStyle(Quiet.muted)
                 .lineLimit(1)
-        }
-    }
-}
-
-/// A question's answers, small buttons under its row: the row's own tap opens the chat.
-struct AnswerChips: View {
-    @Environment(AppModel.self) private var model
-    var lines: RowLines
-    @State private var sent: String?
-
-    var body: some View {
-        if let message = lines.asked, !lines.answers.isEmpty {
-            HStack(spacing: 8) {
-                ForEach(lines.answers) { answer in
-                    Button {
-                        guard sent == nil else { return }
-                        Haptics.select()
-                        sent = answer.id
-                        model.press(answer.button, on: message)
-                    } label: {
-                        Text(answer.label)
-                            .font(Quiet.Fonts.chip)
-                            .foregroundStyle(Quiet.ink)
-                            .lineLimit(1)
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 30)
-                            .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous)
-                                    .stroke(Quiet.rule2, lineWidth: Quiet.Metrics.hairline))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(sent != nil)
-                    .accessibilityIdentifier("row-answer-\(answer.id)")
-                }
-                Spacer(minLength: 0)
-            }
-            .onChange(of: message.id) { _, _ in sent = nil }
         }
     }
 }

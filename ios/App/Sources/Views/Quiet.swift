@@ -19,36 +19,36 @@ enum Quiet {
     /// `paper3` for UIKit: code in the composer.
     static let paper3UI = dynamicUI(0xe2e2e5, 0x363638)
     /// An unread row's title, headings, values.
-    static let ink = dynamic(0x151619, 0xeeeeef)
+    static let ink = dynamic(0x2a2a2d, 0xd9d9dc)
     /// `ink` for UIKit text, such as the composer's.
-    static let inkUI = dynamicUI(0x151619, 0xeeeeef)
+    static let inkUI = dynamicUI(0x2a2a2d, 0xd9d9dc)
     /// An unread row's second line.
     static let ink2 = Color(uiColor: ink2UI)
     /// `ink2` for UIKit text, such as a message's runs.
-    static let ink2UI = dynamicUI(0x4a4c51, 0xa4a4a6)
+    static let ink2UI = dynamicUI(0x55555a, 0xa3a3a7)
     /// A read row's title, meta, times, section labels.
-    static let muted = dynamic(0x6e7076, 0x848486)
+    static let muted = dynamic(0x86868b, 0x76767a)
     /// `muted` for UIKit, such as the composer's placeholder.
-    static let mutedUI = dynamicUI(0x6e7076, 0x848486)
+    static let mutedUI = dynamicUI(0x86868b, 0x76767a)
     /// A read row's second line.
-    static let faint = dynamic(0x8e9096, 0x666668)
+    static let faint = dynamic(0xb0b0b4, 0x58585c)
     /// `faint` for UIKit, as a message's time.
-    static let faintUI = dynamicUI(0x8e9096, 0x666668)
+    static let faintUI = dynamicUI(0xb0b0b4, 0x58585c)
     /// Hairlines.
-    static let rule = dynamic(0xe4e4e7, 0x262628)
+    static let rule = dynamic(0xf1f1f3, 0x1f1f21)
     /// Outlines, leaders, and pending steps.
-    static let rule2 = dynamic(0xc8c9cc, 0x3a3a3c)
+    static let rule2 = dynamic(0xe6e6e9, 0x272729)
     /// `rule2` for UIKit, as a working line's rule.
-    static let rule2UI = dynamicUI(0xc8c9cc, 0x3a3a3c)
+    static let rule2UI = dynamicUI(0xe6e6e9, 0x272729)
 
     // MARK: State tones, the terminal chooser's colours
 
-    static let live = dynamic(0x00792f, 0x56d57b)
-    static let liveUI = dynamicUI(0x00792f, 0x56d57b)
-    static let ready = dynamic(0x1666aa, 0x72b8f2)
-    static let ask = dynamic(0x9d6400, 0xf3c443)
-    static let alarm = dynamic(0xc2181d, 0xff645f)
-    static let alarmUI = dynamicUI(0xc2181d, 0xff645f)
+    static let live = dynamic(0x5a9271, 0x6fae86)
+    static let liveUI = dynamicUI(0x5a9271, 0x6fae86)
+    static let ready = dynamic(0x6286ab, 0x86a6c6)
+    static let ask = dynamic(0xa8904c, 0xc4ab6a)
+    static let alarm = dynamic(0xad6b5b, 0xc58676)
+    static let alarmUI = dynamicUI(0xad6b5b, 0xc58676)
     /// At its provider's usage limit: a calm orange, apart from approval's red and a question's amber.
     static let limit = dynamic(0xb4531b, 0xf59a62)
 
@@ -70,11 +70,11 @@ enum Quiet {
     // MARK: Type: text styles, so every one follows Dynamic Type
 
     enum Fonts {
-        static let title = Font.title.weight(.semibold)
+        static let title = Font.title.weight(.medium)
         static let heading = Font.headline
         static let section = Font.subheadline.weight(.semibold)
-        static let rowTitle = Font.body.weight(.medium)
-        static let rowTitleUnread = Font.body.weight(.semibold)
+        static let rowTitle = Font.body
+        static let rowTitleUnread = Font.body.weight(.medium)
         static let rowSecondary = Font.subheadline
         /// Names about a thing: project, model, branch.
         static let meta = Font.footnote

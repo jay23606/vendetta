@@ -105,7 +105,7 @@ struct HomeHeader: View {
     var body: some View {
         HStack(spacing: 16) {
             Text(selecting ? "Choose agents" : grouping.title)
-                .font(.system(size: 30, weight: .bold))
+                .font(.system(size: 30, weight: .semibold))
                 .foregroundStyle(Quiet.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -132,8 +132,7 @@ struct HomeHeader: View {
                     .foregroundStyle(Quiet.muted)
                     .padding(.horizontal, 8)
                     .frame(minHeight: 28)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Quiet.Metrics.controlRadius, style: .continuous).stroke(Quiet.rule2, lineWidth: Quiet.Metrics.hairline))
+                    .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.controlRadius, style: .continuous))
                 }
                 .accessibilityLabel("Group by")
                 .accessibilityValue(grouping.menu)
@@ -194,7 +193,6 @@ struct HomeTabBar: View {
         .frame(maxWidth: .infinity)
         .background(alignment: .top) {
             Quiet.paper.ignoresSafeArea(edges: .bottom)
-                .overlay(alignment: .top) { Rectangle().fill(Quiet.rule).frame(height: Quiet.Metrics.hairline) }
         }
     }
 
