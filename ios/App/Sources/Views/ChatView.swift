@@ -304,13 +304,16 @@ struct ChatView: View {
             model.markRead(topic)
             model.sendPresence()
         }
-        .onDisappear {
-            model.sendPresence()
-            model.toolDetails.clear(topic: topic)
-        }
+        .onDisappear(perform: closed)
         .onChange(of: foldResponses) { _, _ in unfolded = [] }
         .environment(\.hidesToolCalls, !showToolCalls)
         .sensoryFeedback(.impact(weight: .light), trigger: messages.last?.id)
+    }
+
+    /// The chat left the screen: its presence goes, and the tool calls opened in it are forgotten.
+    private func closed() {
+        model.sendPresence()
+        model.toolDetails.clear(topic: topic)
     }
 
     /// The chat's list and what it does as it changes.
