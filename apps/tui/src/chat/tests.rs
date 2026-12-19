@@ -2132,6 +2132,59 @@ fn ctrl_c_with_text_in_the_box_clears_it_first() {
 }
 
 #[test]
+fn a_managers_menu_sets_whether_its_team_updates_alert_the_owner() {
+    let mut view = view(&fixture("sync.json")[..1]);
+    {
+        let topic = view.model.chat.state.topics.get_mut("t1").unwrap();
+        topic.manager = true;
+        topic.team_updates = Some(false);
+    }
+    view.open_chat("t1");
+    let alt_period = KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT);
+    view.key(alt_period);
+    let menu = view.chat_menu.take().unwrap();
+    let at = menu
+        .entries
+        .iter()
+        .position(|e| e.label == "Notify on Team Updates")
+        .unwrap_or_else(|| panic!("{:?}", menu.entries));
+    view.chat_menu = Some(menu);
+    view.model.outbox.clear();
+    for _ in 0..at {
+        press(&mut view, KeyCode::Down);
+    }
+    press(&mut view, KeyCode::Enter);
+    let sent = view.model.outbox.clone();
+    assert!(
+        sent.iter().any(|f| f["type"] == "agents"
+            && f["action"] == "set_team_updates"
+            && f["args"] == json!({"topic": "t1", "on": true})),
+        "{sent:?}"
+    );
+    // The chat's own setting changes it back once the server says so.
+    view.model
+        .chat
+        .state
+        .topics
+        .get_mut("t1")
+        .unwrap()
+        .team_updates = Some(true);
+    view.key(alt_period);
+    let labels: Vec<_> = view
+        .chat_menu
+        .take()
+        .unwrap()
+        .entries
+        .into_iter()
+        .map(|e| e.label)
+        .collect();
+    assert!(
+        labels.contains(&"Quiet Team Updates".to_owned()),
+        "{labels:?}"
+    );
+}
+
+#[test]
 fn another_workers_chat_on_a_worker_is_read_only() {
     let mut view = view(&fixture("sync.json")[..1]);
     view.model.apply(Incoming::Frame(
