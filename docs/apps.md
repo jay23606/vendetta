@@ -81,7 +81,7 @@ A chat's menu holds, among others:
   `Worked 9m · 17 tools · +14 −2`; **All** opens every call), and **Changes**, **Team** and
   **Usage**. The view is kept per device. **Changes** lists the chat's changes first when it has
   several (title and +/−), then reads the change one hunk at a
-  time: switch between uncommitted work and the branch, step with the arrows or a swipe,
+  time: switch between This turn, uncommitted work and the branch, step with the arrows or a swipe,
   long-press a line to comment, and **Send N comments** sends every comment on the change as one
   message.
 - Above the composer: the agent's model, effort and context use as one line (a tap opens

@@ -45,19 +45,16 @@ A plan lasts while the agent's process runs that conversation. In Telegram and D
 
 ## What the chat shows of a turn
 
-Between your prompt and its :term[final reply] an agent writes :term[in-between responses]{id=in-between-response}, thinks, and calls tools. Settings → **Chats** decides how much of that the chat shows:
+Between your prompt and its :term[final reply] an agent writes :term[in-between responses]{id=in-between-response}, thinks, and calls tools. A chat's **view** decides how much of that shows: **Reply** shows your prompts, final replies, questions and approvals; **Normal** adds the agent's text and folds each run of tool calls into one line such as `Worked 9m · 17 tools · +14 −2`; **All** opens every call. The title menu changes it, and each browser and each phone keeps its own. Settings → **Chats** decides what Normal and All draw:
 
 | Setting | On | Off |
 | --- | --- | --- |
-| **Show in-between responses** | Every response shows as its own message | They fold into one row that still shows the newest line while the agent works |
 | **Show thinking** | The agent's reasoning shows dimmed, under its own label | Hidden |
 | **Show tool calls** | One line per tool call, between replies | Hidden |
 | **Show live diffs** | Each file an agent edits shows as a card with its path and +N −M, opening to the changed lines, with a link to the turn's full uncommitted changes | The edits show as tool lines |
 | **Show live tool** | The working line names the call in flight | The working line leaves it out |
 
-All five start on. They belong to the device: each browser and each phone keeps its own. **Show in-between responses** is also in a chat's menu, where it flips the same setting.
-
-The final reply of a turn is always outlined, so it stands out from what led to it. Thinking is never read aloud by [Listen](/using/voice-mode/).
+All four start on. Thinking is never read aloud by [Listen](/using/voice-mode/).
 
 ## On the overview
 
