@@ -111,6 +111,8 @@ enum Quiet {
         static let stepPitch: CGFloat = 36
         static let stepMarker: CGFloat = 16
         static let insetPad: CGFloat = 12
+        /// The small switch beside a title.
+        static let controlRadius: CGFloat = 6
         static let insetRadius: CGFloat = 8
         static let chipRadius: CGFloat = 6
     }

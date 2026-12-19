@@ -21,6 +21,8 @@ enum Route: Hashable {
     case projectSchedules(String)
     case schedule(String)
     case settings
+    /// Every conversation, live and exited.
+    case history
     /// A plugin's page, such as the dashboard plugin's Overview.
     case plugin(plugin: String, page: String)
 
@@ -37,6 +39,7 @@ enum Route: Hashable {
         case .projectSchedules(let project): return "schedules/\(project)"
         case .schedule(let id): return "schedule/\(id)"
         case .settings: return "settings"
+        case .history: return "history"
         case .plugin(let plugin, let page): return "p/\(plugin)/\(page)"
         }
     }
@@ -54,6 +57,7 @@ enum Route: Hashable {
         case "schedules": self = .schedules
         case "schedule" where parts.count == 2 && !parts[1].isEmpty: self = .schedule(parts[1])
         case "settings": self = .settings
+        case "history": self = .history
         // `p/…` as the app keeps it, `page/…` as chats link it (`vendetta://page/PLUGIN/PAGE`).
         case "p" where parts.count == 2, "page" where parts.count == 2:
             let rest = parts[1].split(separator: "/", maxSplits: 1).map(String.init)
@@ -99,6 +103,9 @@ final class ChatFeed {
     /// What its row shows, as the kit decides it (`AppModel.refreshLooks`): its chat as it is now,
     /// with the unread count the home list shows (`homeUnread`).
     private(set) var look: RowLook
+    /// Its row's second line and right column, worked out when its newest message or state changes.
+    private(set) var lines = RowLines()
+    @ObservationIgnored private var linesFrom: (Message?, AgentState)?
     private(set) var queue: MessageQueue?
     private(set) var dropped: [MessageQueue.Item]?
     /// The agent's Progress, while it has one, as the strip shows it.
@@ -168,6 +175,8 @@ final class ChatFeed {
         homeUnread = summary.unread
         homeMarkable = marks
         look = RowLook(state: summary.topic?.state ?? .unknown)
+        linesFrom = (summary.latest, topic?.state ?? .unknown)
+        lines = RowLines(latest: summary.latest, state: topic?.state ?? .unknown)
         queue = summary.queue
         dropped = summary.dropped
         progress = id.flatMap { state.progress[$0] }
@@ -193,6 +202,12 @@ final class ChatFeed {
         if tools != calls { tools = calls }
         if subagents != working { subagents = working }
         if latest != summary.latest { latest = summary.latest }
+        let from = (summary.latest, chat?.state ?? .unknown)
+        if linesFrom?.0 != from.0 || linesFrom?.1 != from.1 {
+            linesFrom = from
+            let next = RowLines(latest: from.0, state: from.1)
+            if lines != next { lines = next }
+        }
         if unread != summary.unread { unread = summary.unread }
         let marks = state.unreadUpto(id) != nil
         if markable != marks { markable = marks }

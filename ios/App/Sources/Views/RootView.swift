@@ -242,6 +242,7 @@ struct RouteDestination: View {
         case .projectSchedules(let project): SchedulesView(project: project)
         case .schedule(let id): ScheduleDetailView(id: id)
         case .settings: SettingsView()
+        case .history: HistoryScreen()
         case .plugin(let plugin, let page): PluginPageScreen(plugin: plugin, page: page)
         }
     }

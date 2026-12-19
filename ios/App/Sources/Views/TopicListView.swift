@@ -5,14 +5,8 @@ import UIKit
 
 struct TopicListView: View {
     @Environment(AppModel.self) private var model
-    @State private var query = ""
-    /// Each search starts on titles; leaving it forgets a picked scope.
-    @State private var scope = SearchScope.initial
-    @State private var searchActive = false
-    /// The messages the search found, once typing paused.
-    @State private var found = MessageResults()
-    @AppStorage("homeTab") private var tab = HomeTab.chats
-    @State private var chatsScroll = ListScrollBox()
+    /// The list by state or by project, per device.
+    @AppStorage(HomeGrouping.storageKey) private var grouping = HomeGrouping.initial
     @State private var newAgent: NewAgentTarget?
     @State private var editingPins = false
     @State private var stopping: Topic?
@@ -25,16 +19,9 @@ struct TopicListView: View {
     @State private var choosingManager = false
     /// Chats to take out of their teams, waiting for the owner to confirm ending a team.
     @State private var releasing: [String]?
+    @State private var more = false
     static let projectLimitKey = "projectLimit"
     static let projectLimits = [1, 2, 3, 5, 8, 10, 15, 20, 0]
-
-    /// A new agent and the places, from the button at the bottom trailing corner.
-    private var menu: FloatingMenu {
-        let selected: String? = tab == .chats ? "chats" : nil
-        return FloatingMenu(items: HomePlaces.items(model), selected: selected, shown: !selecting) { item in
-            HomePlaces.open(item, model: model, tab: $tab) { newAgent = .init() }
-        }
-    }
 
     struct NewAgentTarget: Identifiable {
         var project: String?
@@ -48,52 +35,40 @@ struct TopicListView: View {
         var forTeam: Bool { manager && !members.isEmpty }
     }
 
-    /// Chats or History, as the home screen shows them.
-    /// `Chats` stays mounted behind `History` once opened so returning never rebuilds
-    /// its rows; `History` mounts only while active so it never slows `Chats` scrolling.
-    @ViewBuilder private var lists: some View {
+    /// The chats, with the bar of places at the bottom and the header at the top.
+    private var framed: some View {
         ChatsTabView(
-            query: query,
-            scope: scope,
-            found: found,
+            grouping: grouping,
             selecting: selecting,
             selected: selected,
-            tab: $tab,
             selectedBinding: $selected,
             newAgent: $newAgent,
             stopping: $stopping,
             resuming: $resuming,
-            scrollBox: chatsScroll,
             release: release,
             deleteChosen: { deletingChosen = $0 },
             addToManager: { choosingManager = true },
             cancelSelecting: { withAnimation(.quietMotion) { selecting = false } }
         )
         .equatable()
-        .overlay {
-            if tab == .history {
-                HistoryList(query: query, tab: $tab)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                ConnectionBanner()
+                HomeHeader(
+                    grouping: $grouping, selecting: $selecting, compose: { newAgent = .init() })
+            }
+            .background(Quiet.paper)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !selecting {
+                HomeTabBar(more: { more = true })
             }
         }
-        .onChange(of: tab, initial: true) { _, chosen in
-            chatsScroll.hidden = chosen != .chats
-        }
+        .refreshable { model.reconnectNow() }
+        .animation(.quietMotion, value: HomeLayoutKey(model.homeListing))
+        .modifier(ChatModalHost())
     }
-
-    /// The lists with the menu and the bar.
-    private var framed: some View {
-        lists
-            // The menu floats over the list; choosing agents puts their actions in its place.
-            .modifier(menu)
-            .modifier(
-                TopicListChrome(
-                    query: $query, scope: $scope, searchActive: $searchActive, tab: $tab, selecting: $selecting, pops: pops,
-                    editPins: { editingPins = true }))
-    }
-
-    /// The search field opens the one search over the chats, as the web's does:
-    /// History and choosing agents filter in place.
-    private var pops: Bool { tab == .chats && !selecting }
 
     var body: some View {
         framed
@@ -105,26 +80,16 @@ struct TopicListView: View {
             guard !Task.isCancelled else { return }
             ComposerField.warm()
         }
-        .onChange(of: pops, initial: true) { _, popping in
-            // Text a filter in place left behind goes as its list does.
-            if popping && !query.isEmpty { query = "" }
-        }
-        .onChange(of: !searchActive && query.isEmpty) { _, left in
-            // Cancelled: the next search starts on titles. Opening a chat keeps it.
-            if left { scope = .initial }
-        }
-        .task(id: messageSearch) {
-            // Titles filter as the owner types; messages wait for a pause and
-            // scan away from the main actor, and a newer query cancels them.
-            let search = messageSearch
-            // Taken apart from the state, so the search never holds its engine box.
-            let messages = model.state.messageSearch
-            if let results = await messages.results(search.query, scope: search.scope) { found = results }
-        }
         .onChange(of: selecting) { _, on in
             if !on { selected = [] }
         }
-        .onChange(of: tab) { _, _ in selecting = false }
+        .sheet(isPresented: $more) {
+            MoreSheet(
+                select: { withAnimation(.quietMotion) { selecting = true } },
+                editPins: { editingPins = true },
+                newAgent: { newAgent = .init() })
+                .environment(model)
+        }
         // A manager for the chats chosen keeps its sheet, with its team; every other new chat is the full screen.
         .sheet(item: Binding(get: { newAgent.flatMap { $0.forTeam ? $0 : nil } }, set: { newAgent = $0 })) { target in
             NewAgentSheet(project: target.project, manager: target.manager, members: target.members, here: target.here) {
@@ -187,10 +152,6 @@ struct TopicListView: View {
             model.refreshSchedules()
             if model.listing.personalHub { model.refreshTasks() }
         }
-        .task(id: query.isEmpty) {
-            // Searching also finds exited conversations, such as a paused coach.
-            if !query.isEmpty && model.history.isEmpty { await model.refreshHistory() }
-        }
     }
 
     /// The chosen chats still listed, in the order chosen.
@@ -235,28 +196,19 @@ struct TopicListView: View {
             }
         }
     }
-
-    /// Messages are searched on the chat list only.
-    private var messageSearch: MessageSearch {
-        MessageSearch(query: query, scope: tab == .chats ? scope : .titles)
-    }
 }
 
-/// The `Chats` list extracted into its own `Equatable` view so switching tabs
-/// in `TopicListView` never re-evaluates `rows` or rebuilds chat rows.
+/// The chats list extracted into its own `Equatable` view so the screen's other state
+/// never re-evaluates `rows` or rebuilds chat rows.
 private struct ChatsTabView: View, Equatable {
     @Environment(AppModel.self) private var model
-    var query: String
-    var scope: SearchScope
-    var found: MessageResults
+    var grouping: HomeGrouping
     var selecting: Bool
     var selected: [String]
-    @Binding var tab: HomeTab
     @Binding var selectedBinding: [String]
     @Binding var newAgent: TopicListView.NewAgentTarget?
     @Binding var stopping: Topic?
     @Binding var resuming: HistoryEntry?
-    var scrollBox: ListScrollBox
     var release: ([Topic]) -> Void
     var deleteChosen: ([AgentDeletion]) -> Void
     var addToManager: () -> Void
@@ -266,21 +218,19 @@ private struct ChatsTabView: View, Equatable {
     @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
     @AppStorage(TopicListView.projectLimitKey) private var projectLimit = 5
     @State private var labelRoom: CGFloat = 0
+    /// The folding By State sections the owner opened.
+    @State private var opened: Set<String> = []
     @ScaledMetric(relativeTo: .subheadline) private var labelScale: CGFloat = 1
 
     static func == (lhs: ChatsTabView, rhs: ChatsTabView) -> Bool {
-        lhs.query == rhs.query && lhs.scope == rhs.scope && lhs.found == rhs.found
+        lhs.grouping == rhs.grouping
             && lhs.selecting == rhs.selecting && lhs.selected == rhs.selected
     }
 
     var body: some View {
         List {
-            Group {
-                HomeTabs(tab: $tab, command: model.homeListing.transcription ? { model.enterCommand() } : nil)
-                    .background { ListScrollAttach(box: scrollBox) }
-                rows
-            }
-            .quietListRows()
+            rows
+                .quietListRows()
         }
         .listStyle(.plain)
         .quietListSurface()
@@ -318,156 +268,26 @@ private struct ChatsTabView: View, Equatable {
     private var rows: some View {
         // The listing, not the state: the list redraws only when it would look different.
         let listing = model.homeListing
-        let searching = ChatState.searchable(query)
-        let titles = !searching || scope.findsTitles
         // Each chat once: a member beneath a manager elsewhere leaves its own project's top level.
         let unfiltered = listing.tree(exited: true, starting: model.resumingTopics, once: true)
         // All agents (live and exited) in the server's order; status dot distinguishes them.
-        let tree = ((searching && titles)
-            ? listing.tree(filter: query, exited: true, starting: model.resumingTopics, once: true, dropEmpty: true)
-            : unfiltered)
-            .withStatuses(groups: listing.groups)
-        if searching && scope.findsMessages && !found.hits.isEmpty {
-            Section("Messages") {
-                ForEach(found.hits) { hit in
-                    RouteLink(route: .topic(hit.topic), button: true) {
-                        SearchHitRow(hit: hit, query: found.query)
-                    }
-                }
+        let tree = unfiltered.withStatuses(groups: listing.groups)
+        if let master = tree.master {
+            RouteLink(route: .topic(master.id), highlight: false, button: true) {
+                TopicRow(topic: master, title: "Master", icon: "crown.fill").equatable()
             }
+            // Never in a team: while choosing agents it is only shown.
+            .disabled(selecting)
+            .opacity(selecting ? 0.45 : 1)
+            .listRowInsets(TopicRow.insets)
+            .accessibilityIdentifier("topic-master")
+            .modifier(ChatActions(topic: master, title: "Master", stop: { stopping = $0 }))
         }
-        if titles {
-            if let master = tree.master {
-                RouteLink(route: .topic(master.id), highlight: false, button: true) {
-                    TopicRow(topic: master, title: "Master", icon: "crown.fill").equatable()
-                }
-                // Never in a team: while choosing agents it is only shown.
-                .disabled(selecting)
-                .opacity(selecting ? 0.45 : 1)
-                .listRowInsets(TopicRow.insets)
-                .accessibilityIdentifier("topic-master")
-                .modifier(ChatActions(topic: master, title: "Master", stop: { stopping = $0 }))
-            }
-            // Each project's agents by state, exited ones counted too.
-            let summaries = model.summaries
-            ForEach(tree.sections) { section in
-                let folded = query.isEmpty && collapsed.contains(section.title)
-                Section {
-                    if !folded {
-                        // A team counts as one: its members show with their manager.
-                        let limit = searching || projectLimit <= 0 ? section.rows.count : projectLimit
-                        // Folded teams unfold while the titles filter the list, so matches show.
-                        // A dragged manager's team folds until the drop.
-                        let folds = FoldedTeams(foldedRaw + (model.rowDrag.flatMap { $0.shown ? "\n\($0.id)" : nil } ?? ""))
-                        let filtered = !query.trimmingCharacters(in: .whitespaces).isEmpty
-                        // A project's chats beneath it, whatever checkout or worktree each runs in;
-                        // a manager's team beneath it, a sub-manager's beneath that.
-                        let lines = section.rows.prefix(limit).flatMap { $0.lines(folded: folds, searching: filtered) }
-                        // Each row moves only among its siblings: its level, beneath the same manager, in its group.
-                        let moves = !filtered && !selecting
-                        ForEach(Array(lines.enumerated()), id: \.element.id) { at, line in
-                            let team = filtered ? nil : TeamFold(row: line.row, folded: folds.contains(line.row.id), teams: section.teams) { fold(line.row.id) }
-                            chatRow(
-                                line.topic, depth: line.depth, ancestors: line.ancestors, team: team,
-                                siblings: moves ? { TreeSection.siblings(lines, at: at) } : nil)
-                        }
-                        if section.rows.count > limit {
-                            RouteLink(route: .project(section.title), button: true) {
-                                Text("See all \(section.topics.count) agents")
-                                    .font(Quiet.Fonts.rowSecondary.weight(.medium))
-                                    .foregroundStyle(Quiet.muted)
-                                    .frame(minHeight: 36)
-                                    .padding(.leading, TopicRow.mark(nested: false, shrunk: false) + 12)
-                            }
-                            .listRowInsets(TopicRow.insets)
-                            .accessibilityIdentifier("project-all-\(section.title)")
-                        }
-                    }
-                } header: {
-                    let todos = model.tasks?.count(in: section.title) ?? 0
-                    let scheduled = model.schedules?.schedules.filter { $0.tmuxSession == section.title }.count ?? 0
-                    let pinnedProject = model.pins.pinned(project: section.title)
-                    let need = model.projectFiles.need(project: section.title)
-                    let fit = ProjectLabelFit(
-                        room: labelRoom, scale: labelScale, title: section.title, pinned: pinnedProject, need: need,
-                        summary: summaries[section.title], tasks: todos, schedules: scheduled,
-                        plus: true)
-                    VStack(spacing: Quiet.Metrics.sectionBelow) {
-                        HStack(spacing: 2) {
-                            FoldChevron(project: section.title, folded: folded, noun: "agents") {
-                                withAnimation(.quietMotion) { toggle(section.title) }
-                            }
-                            Button {
-                                tapHeader(section.title)
-                            } label: {
-                                ProjectHeader(
-                                    section: section, summary: summaries[section.title], chevron: false,
-                                    pinned: pinnedProject, need: need, fit: fit,
-                                    color: model.projectColor(section.title, group: section.id))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHint("Opens the project and shows its agents; on the open project, hides them")
-                            if todos > 0 && fit.extras {
-                                Button {
-                                    Haptics.select()
-                                    model.show(.projectTasks(section.title))
-                                } label: {
-                                    HeaderCount(count: todos, symbol: "checklist")
-                                }
-                                .buttonStyle(.plain)
-                                .textCase(nil)
-                                .accessibilityLabel("\(section.title) tasks, \(todos)")
-                                .accessibilityIdentifier("project-tasks-\(section.title)")
-                            }
-                            if scheduled > 0 && fit.extras {
-                                Button {
-                                    Haptics.select()
-                                    model.show(.projectSchedules(section.title))
-                                } label: {
-                                    HeaderCount(count: scheduled, symbol: "calendar.badge.clock")
-                                }
-                                .buttonStyle(.plain)
-                                .textCase(nil)
-                                .accessibilityLabel("\(section.title) schedules, \(scheduled)")
-                                .accessibilityIdentifier("project-schedules-\(section.title)")
-                            }
-                            // A shared project's agents start at its sharer's: none while they are out of reach.
-                            if model.listing.groups[section.id]?.startsAgents ?? true {
-                                NewAgentHere(project: section.title) { newAgent = .init(project: section.title, here: true) }
-                            }
-                            Menu { projectMenu(section.title, group: section.id) } label: { SectionMenuLabel() }
-                                .accessibilityIdentifier("project-menu-\(section.title)")
-                        }
-                        // The room the row has, never what its label takes: measure on the first section
-                        // only instead of attaching a geometry observer to every section header while scrolling.
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .modifier(FirstSectionRoom(measure: section.id == tree.sections.first?.id, room: $labelRoom))
-                        Hairline()
-                    }
-                    .padding(.top, Quiet.Metrics.sectionAbove - 8)
-                    .padding(.bottom, 2)
-                    .quietHeaderSurface(EdgeInsets(top: 0, leading: Quiet.Metrics.gutter - 4, bottom: 0, trailing: Quiet.Metrics.gutter - 8))
-                    .contextMenu { projectMenu(section.title, group: section.id) }
-                }
-            }
+        switch grouping {
+        case .state: stateRows(listing)
+        case .projects: projectRows(tree)
         }
-        if searching {
-            // Exited conversations without a chat are found here too, ready to
-            // resume; one whose chat is listed is found as its chat.
-            let exited = model.history.filter { entry in
-                entry.exited && entry.matches(query) && !(entry.topic.map { model.listing.topics[$0] != nil } ?? false)
-            }.mutedLast(\.muted).prefix(20)
-            if !exited.isEmpty {
-                Section("Exited") {
-                    ForEach(Array(exited)) { entry in
-                        Button { resuming = entry } label: { HistoryRow(entry: entry) }
-                            .buttonStyle(.plain)
-                            .listRowInsets(TopicRow.insets)
-                    }
-                }
-            }
-        }
-        if tree.master == nil && tree.listsNothing && query.isEmpty {
+        if tree.master == nil && tree.listsNothing {
             if !model.synced && model.link != .online {
                 // Before the first sync: placeholders, not a claim that nothing exists.
                 Section { ForEach(0..<4, id: \.self) { _ in SkeletonRow() } }
@@ -484,6 +304,137 @@ private struct ChatsTabView: View, Equatable {
         }
     }
 
+    /// Every chat once, in its state's section across all projects.
+    @ViewBuilder
+    private func stateRows(_ listing: Listing) -> some View {
+        ForEach(HomeGroups.byState(listing, model: model)) { group in
+            let open = !group.folds || opened.contains(group.id)
+            Section {
+                if open {
+                    ForEach(group.topics) { topic in
+                        let name = listing.projectName(topic)
+                        let color = model.projectColor(name, group: topic.group).map(Quiet.project) ?? Quiet.rule2
+                        chatRow(topic, projectColor: color, answering: group.id == "needs")
+                    }
+                }
+            } header: {
+                StateHeader(group: group, open: open) {
+                    Haptics.select()
+                    withAnimation(.quietMotion) {
+                        if opened.contains(group.id) { opened.remove(group.id) } else { opened.insert(group.id) }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Every project's chats in its tree: teams nested under their managers, each project folding.
+    @ViewBuilder
+    private func projectRows(_ tree: Tree) -> some View {
+        // Each project's agents by state, exited ones counted too.
+        let summaries = model.summaries
+        ForEach(tree.sections) { section in
+            let folded = collapsed.contains(section.title)
+            Section {
+                if !folded {
+                    // A team counts as one: its members show with their manager.
+                    let limit = projectLimit <= 0 ? section.rows.count : projectLimit
+                    // Folded teams unfold while the titles filter the list, so matches show.
+                    // A dragged manager's team folds until the drop.
+                    let folds = FoldedTeams(foldedRaw + (model.rowDrag.flatMap { $0.shown ? "\n\($0.id)" : nil } ?? ""))
+                    let filtered = false
+                    // A project's chats beneath it, whatever checkout or worktree each runs in;
+                    // a manager's team beneath it, a sub-manager's beneath that.
+                    let lines = section.rows.prefix(limit).flatMap { $0.lines(folded: folds, searching: filtered) }
+                    // Each row moves only among its siblings: its level, beneath the same manager, in its group.
+                    let moves = !filtered && !selecting
+                    ForEach(Array(lines.enumerated()), id: \.element.id) { at, line in
+                        let team = filtered ? nil : TeamFold(row: line.row, folded: folds.contains(line.row.id), teams: section.teams) { fold(line.row.id) }
+                        chatRow(
+                            line.topic, depth: line.depth, ancestors: line.ancestors, team: team,
+                            siblings: moves ? { TreeSection.siblings(lines, at: at) } : nil)
+                    }
+                    if section.rows.count > limit {
+                        RouteLink(route: .project(section.title), button: true) {
+                            Text("See all \(section.topics.count) agents")
+                                .font(Quiet.Fonts.rowSecondary.weight(.medium))
+                                .foregroundStyle(Quiet.muted)
+                                .frame(minHeight: 36)
+                                .padding(.leading, TopicRow.mark(nested: false, shrunk: false) + 12)
+                        }
+                        .listRowInsets(TopicRow.insets)
+                        .accessibilityIdentifier("project-all-\(section.title)")
+                    }
+                }
+            } header: {
+                let todos = model.tasks?.count(in: section.title) ?? 0
+                let scheduled = model.schedules?.schedules.filter { $0.tmuxSession == section.title }.count ?? 0
+                let pinnedProject = model.pins.pinned(project: section.title)
+                let need = model.projectFiles.need(project: section.title)
+                let fit = ProjectLabelFit(
+                    room: labelRoom, scale: labelScale, title: section.title, pinned: pinnedProject, need: need,
+                    summary: summaries[section.title], tasks: todos, schedules: scheduled,
+                    plus: true)
+                VStack(spacing: Quiet.Metrics.sectionBelow) {
+                    HStack(spacing: 2) {
+                        FoldChevron(project: section.title, folded: folded, noun: "agents") {
+                            withAnimation(.quietMotion) { toggle(section.title) }
+                        }
+                        Button {
+                            tapHeader(section.title)
+                        } label: {
+                            ProjectHeader(
+                                section: section, summary: summaries[section.title], chevron: false,
+                                pinned: pinnedProject, need: need, fit: fit,
+                                color: model.projectColor(section.title, group: section.id))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens the project and shows its agents; on the open project, hides them")
+                        if todos > 0 && fit.extras {
+                            Button {
+                                Haptics.select()
+                                model.show(.projectTasks(section.title))
+                            } label: {
+                                HeaderCount(count: todos, symbol: "checklist")
+                            }
+                            .buttonStyle(.plain)
+                            .textCase(nil)
+                            .accessibilityLabel("\(section.title) tasks, \(todos)")
+                            .accessibilityIdentifier("project-tasks-\(section.title)")
+                        }
+                        if scheduled > 0 && fit.extras {
+                            Button {
+                                Haptics.select()
+                                model.show(.projectSchedules(section.title))
+                            } label: {
+                                HeaderCount(count: scheduled, symbol: "calendar.badge.clock")
+                            }
+                            .buttonStyle(.plain)
+                            .textCase(nil)
+                            .accessibilityLabel("\(section.title) schedules, \(scheduled)")
+                            .accessibilityIdentifier("project-schedules-\(section.title)")
+                        }
+                        // A shared project's agents start at its sharer's: none while they are out of reach.
+                        if model.listing.groups[section.id]?.startsAgents ?? true {
+                            NewAgentHere(project: section.title) { newAgent = .init(project: section.title, here: true) }
+                        }
+                        Menu { projectMenu(section.title, group: section.id) } label: { SectionMenuLabel() }
+                            .accessibilityIdentifier("project-menu-\(section.title)")
+                    }
+                    // The room the row has, never what its label takes: measure on the first section
+                    // only instead of attaching a geometry observer to every section header while scrolling.
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .modifier(FirstSectionRoom(measure: section.id == tree.sections.first?.id, room: $labelRoom))
+                    Hairline()
+                }
+                .padding(.top, Quiet.Metrics.sectionAbove - 8)
+                .padding(.bottom, 2)
+                .quietHeaderSurface(EdgeInsets(top: 0, leading: Quiet.Metrics.gutter - 4, bottom: 0, trailing: Quiet.Metrics.gutter - 8))
+                .contextMenu { projectMenu(section.title, group: section.id) }
+            }
+        }
+    }
+
     /// A project's actions, from its label's `···` and its long press: a view of their
     /// own, as whether the project has unread chats changes with any new message.
     private func projectMenu(_ project: String, group: String) -> some View {
@@ -492,7 +443,7 @@ private struct ChatsTabView: View, Equatable {
 
     private func chatRow(
         _ topic: Topic, depth: Int = 0, ancestors: [String] = [], team: TeamFold? = nil,
-        siblings: (() -> [String])? = nil
+        siblings: (() -> [String])? = nil, projectColor: Color? = nil, answering: Bool = false
     ) -> some View {
         let choice = selecting
             ? ChatListRow.Choice(selected: selected.contains(topic.id)) {
@@ -506,7 +457,7 @@ private struct ChatsTabView: View, Equatable {
             : nil
         return ChatListRow(
             topic: topic, title: topic.title, depth: depth, ancestors: ancestors, team: team, choice: choice,
-            siblings: siblings
+            siblings: siblings, projectColor: projectColor, answering: answering
         ) { stopping = $0 }
     }
 
@@ -626,216 +577,6 @@ private struct FoldChevron: View {
 }
 
 /// Search, title, tabs, toolbar, and refresh for the home screen.
-struct TopicListChrome: ViewModifier {
-    @Environment(AppModel.self) private var model
-    @Binding var query: String
-    @Binding var scope: SearchScope
-    @Binding var searchActive: Bool
-    @Binding var tab: HomeTab
-    @Binding var selecting: Bool
-    /// The field opens the search rather than filtering the list.
-    var pops = false
-    var editPins: () -> Void
-    @State private var width: CGFloat = 0
-    @State private var markAllConfirming = false
-    /// Each round button in the bar, grown with Dynamic Type.
-    @ScaledMetric(relativeTo: .body) private var button: CGFloat = 44
-
-    /// What the counts may take: the bar less its margins, the buttons at the
-    /// right, and the padding of the glass behind each side on iOS 26.
-    private var titleRoom: CGFloat {
-        var buttons: CGFloat = selecting ? button * 1.8 : model.homeListing.transcription ? button * 2 : button
-        if !selecting && model.hasHomeUnreadChats { buttons += button }
-        return width - 32 - buttons - 56
-    }
-
-    func body(content: Content) -> some View {
-        let listing = model.homeListing
-        let filter = query.trimmingCharacters(in: .whitespaces)
-        content
-        // In the navigation bar's drawer, always: on iOS 26 the default puts it at the
-        // bottom, under the floating dock, where the two overlapped.
-        .searchable(
-            text: Binding(get: { pops ? "" : query }, set: { text in if pops { if !text.isEmpty { model.openSearch(text) } } else { query = text } }),
-            isPresented: Binding(get: { pops ? false : searchActive }, set: { on in if pops { if on { model.openSearch() } } else { searchActive = on } }),
-            placement: .navigationBarDrawer(displayMode: .always),
-            prompt: pops ? "Chats, projects, messages" : tab == .chats ? scope.prompt : "History")
-        .searchScopes($scope) {
-            // The search has scopes of its own.
-            if tab == .chats && !pops {
-                ForEach(SearchScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
-        }
-        // No title shows: the bar holds the counts, so nothing above the search
-        // field takes a row of its own; pushed screens still go back to "Vendetta".
-        .navigationTitle("Vendetta")
-        .navigationBarTitleDisplayMode(.inline)
-        .background {
-            GeometryReader { geometry in
-                Color.clear
-                    .onAppear { width = geometry.size.width }
-                    .onChange(of: geometry.size.width) { _, new in width = new }
-            }
-        }
-        .toolbar {
-            // The title stays for VoiceOver and the back button; an empty view takes its place in the bar.
-            ToolbarItem(placement: .principal) {
-                Color.clear.frame(width: 1, height: 1)
-                    .accessibilityLabel("Vendetta")
-                    .accessibilityAddTraits(.isHeader)
-            }
-            // The counts at the leading edge, level with the buttons, as plain
-            // words with no glass behind; nothing when there are none. Mark all
-            // as read asks there, where there is room for its question.
-            if markAllConfirming && !selecting {
-                leading { MarkAllReadConfirm(confirming: $markAllConfirming) }
-            } else {
-                leading { HomeLeadingStatus(room: titleRoom) }
-            }
-            if selecting {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") {
-                        Haptics.select()
-                        withAnimation(.quietMotion) { selecting = false }
-                    }
-                    .fontWeight(.semibold)
-                    .accessibilityIdentifier("select-done")
-                }
-            } else {
-                if model.hasHomeUnreadChats {
-                    ToolbarItem(placement: .topBarTrailing) { MarkAllReadButton(confirming: $markAllConfirming) }
-                }
-                items(listing)
-            }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner() }
-        .refreshable { model.reconnectNow() }
-        // The question goes after a while, or once nothing is unread.
-        .task(id: markAllConfirming) {
-            guard markAllConfirming else { return }
-            try? await Task.sleep(for: .seconds(5))
-            guard !Task.isCancelled else { return }
-            withAnimation(.quietMotion) { markAllConfirming = false }
-        }
-        .onChange(of: !model.hasHomeUnreadChats || selecting) { _, gone in
-            if gone { markAllConfirming = false }
-        }
-        // Agents moving animate; typing filters at once.
-        .animation(.quietMotion, value: HomeLayoutKey(listing))
-        .modifier(ChatModalHost())
-    }
-
-    /// A bar item at the leading edge with no glass behind it, where iOS 26 has one.
-    @ToolbarContentBuilder
-    private func leading<V: View>(@ViewBuilder _ content: () -> V) -> some ToolbarContent {
-        if #available(iOS 26.0, *) {
-            ToolbarItem(placement: .topBarLeading, content: content).sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .topBarLeading, content: content)
-        }
-    }
-
-    private struct HomeLeadingStatus: View {
-        @Environment(AppModel.self) private var model
-        var room: CGFloat
-
-        var body: some View {
-            if HomeStatus.shows(model) {
-                HomeStatus(room: room)
-            }
-        }
-    }
-
-    /// Voice and the rest of the home screen's actions, at the top right;
-    /// the dock holds the places and a new agent.
-    @ToolbarContentBuilder
-    private func items(_ listing: Listing) -> some ToolbarContent {
-        if listing.transcription {
-        ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                Haptics.select()
-                // Talk to Master without leaving the screen you are on.
-                model.startVoiceMode(topic: listing.tree(filter: "").master?.id)
-            } label: {
-                Image(systemName: "waveform")
-            }
-            .accessibilityLabel("Talk to Master")
-            .accessibilityIdentifier("voice-master")
-        }
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                Button {
-                    withAnimation(.quietMotion) { selecting = true }
-                } label: {
-                    Label("Select Agents", systemImage: "checkmark.circle")
-                }
-                .accessibilityHint("Choose agents to put in a manager's team, or to delete")
-                .accessibilityIdentifier("select-agents")
-                if listing.personalHub {
-                    Button {
-                        // Tasks opens in its calendar view.
-                        UserDefaults.standard.set(true, forKey: "tasksCalendar")
-                        model.show(.tasks)
-                    } label: {
-                        Label("Calendar", systemImage: "calendar")
-                    }
-                }
-                Button(action: editPins) { Label("Edit Pins", systemImage: "pin") }
-            } label: {
-                Image(systemName: "ellipsis")
-            }
-            .accessibilityLabel("More")
-            .accessibilityIdentifier("home-more")
-        }
-    }
-}
-
-/// The end of a conversation, shown when a row is held.
-/// Mark all as read, at the home screen's top right while anything is
-/// unread. A tap asks first, at the bar's leading edge, so a stray tap clears
-/// nothing; asking, it cancels.
-struct MarkAllReadButton: View {
-    @Binding var confirming: Bool
-
-    var body: some View {
-        Button {
-            Haptics.select()
-            withAnimation(.quietMotion) { confirming.toggle() }
-        } label: {
-            Image(systemName: confirming ? "xmark" : "checkmark.message")
-        }
-        .accessibilityLabel(confirming ? "Cancel" : "Mark all as read")
-        .accessibilityHint(confirming ? "" : "Asks before marking every unread chat read")
-        .accessibilityIdentifier(confirming ? "mark-all-read-cancel" : "mark-all-read")
-    }
-}
-
-/// The question Mark all as read asks, in the counts' place: one more tap
-/// marks every unread chat.
-struct MarkAllReadConfirm: View {
-    @Environment(AppModel.self) private var model
-    @Binding var confirming: Bool
-
-    var body: some View {
-        let count = model.homeUnreadChats
-        Button {
-            withAnimation(.quietMotion) { confirming = false }
-            model.markAllRead()
-        } label: {
-            Label(count == 1 ? "Mark 1 chat as read" : "Mark \(count) chats as read", systemImage: "checkmark")
-                .labelStyle(.titleAndIcon)
-                .font(Quiet.Fonts.rowSecondary.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .buttonStyle(.plain)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .accessibilityIdentifier("mark-all-read-confirm")
-    }
-}
-
 struct ChatPreview: View {
     @Environment(AppModel.self) private var model
     let topic: String?
@@ -910,10 +651,14 @@ struct ChatListRow: View {
     /// The rows a drag may move it among, itself included, read when a drag starts; nil when it
     /// does not move, as while choosing or searching.
     var siblings: (() -> [String])? = nil
+    /// Its project's colour, as a square before the title, in the By State list.
+    var projectColor: Color? = nil
+    /// A question's answers show under the row (the By State list's Needs You).
+    var answering = false
     var stop: (Topic) -> Void
 
     var body: some View {
-        let row = TopicRow(topic: topic, title: title, depth: depth).equatable()
+        let row = TopicRow(topic: topic, title: title, projectColor: projectColor, depth: depth).equatable()
             .modifier(TeamFoldActions(team: team))
         if choice == nil {
             content(row)
@@ -932,6 +677,7 @@ struct ChatListRow: View {
         if let team {
             VStack(alignment: .leading, spacing: 0) {
                 link(row)
+                answers
                 // Across the title, under the row; while a row is dragged, it hides.
                 if model.rowDrag?.shown != true {
                     TeamStrip(team: team)
@@ -945,9 +691,21 @@ struct ChatListRow: View {
             // otherwise it is on the page as every other row.
             .listRowBackground(model.wide && choice == nil && model.selection == .topic(topic.id) ? Quiet.paper3 : Color.clear)
         } else {
-            link(row)
-                .modifier(RowReorder(topic: topic.id, siblings: siblings))
-                .modifier(TeamIndent(topic: topic, depth: depth, ancestors: ancestors, team: team))
+            VStack(alignment: .leading, spacing: 0) {
+                link(row)
+                answers
+            }
+            .modifier(RowReorder(topic: topic.id, siblings: siblings))
+            .modifier(TeamIndent(topic: topic, depth: depth, ancestors: ancestors, team: team))
+        }
+    }
+
+    /// A question's answers under its row, level with its title.
+    @ViewBuilder private var answers: some View {
+        if answering && choice == nil && model.rowDrag?.shown != true {
+            AnswerChips(lines: model.feed(topic.id).lines)
+                .padding(.leading, TopicRow.mark(nested: depth > 0, shrunk: false) + 12)
+                .padding(.bottom, 8)
         }
     }
 
@@ -2186,11 +1944,14 @@ struct HeaderCount: View {
 struct TopicRow: View, Equatable {
     static func == (lhs: TopicRow, rhs: TopicRow) -> Bool {
         lhs.topic == rhs.topic && lhs.title == rhs.title && lhs.icon == rhs.icon && lhs.depth == rhs.depth
+            && lhs.projectColor == rhs.projectColor
     }
     @Environment(AppModel.self) private var model
     var topic: Topic
     var title: String
     var icon: String?
+    /// The colour of its project's square before the title, in the By State list.
+    var projectColor: Color? = nil
     /// How deep beneath a top-level chat: a member is indented under its
     /// manager, with a smaller mark, and a sub-manager's members further.
     var depth = 0
@@ -2217,32 +1978,55 @@ struct TopicRow: View, Equatable {
     var body: some View {
         // Its chat's feed holds what it shows, worked out when it changed: the row
         // redraws when its own look changes, not when any chat's does.
-        let look = model.feed(topic.id).look
+        let feed = model.feed(topic.id)
+        let look = feed.look
+        let lines = feed.lines
         let shrunk = model.rowDrag?.shown == true
-        HStack(alignment: .center, spacing: shrunk ? 8 : 12) {
+        HStack(alignment: shrunk ? .center : .top, spacing: shrunk ? 8 : 12) {
             AgentMark(
                 topic: topic, state: shrunk ? nil : look.state, symbol: icon.map { $0.replacingOccurrences(of: ".fill", with: "") },
                 size: Self.mark(nested: nested, shrunk: shrunk),
                 dimmed: look.dimmed,
                 bare: false,
                 badges: shrunk ? nil : AvatarBadges(provider: provider, muted: topic.muted))
-            if look.unread && !shrunk { UnreadDot(muted: topic.muted) }
-            Text(title)
-                .font(shrunk ? Quiet.Fonts.rowSecondary : look.unread ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
-                .foregroundStyle(look.unread ? Quiet.ink : Quiet.muted)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            if !shrunk {
-                busy(look.mark)
-                Spacer(minLength: 4)
-                UnreadCount(count: look.count, muted: topic.muted)
-                HostIcon(topic: topic)
-            } else {
+            if shrunk {
+                Text(title)
+                    .font(Quiet.Fonts.rowSecondary)
+                    .foregroundStyle(look.unread ? Quiet.ink : Quiet.muted)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        if let projectColor {
+                            Rectangle().fill(projectColor).frame(width: 7, height: 7).accessibilityHidden(true)
+                        }
+                        // Bold only while unread.
+                        Text(title)
+                            .font(look.unread ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
+                            .foregroundStyle(look.unread || look.state.needsAttention ? Quiet.ink : Quiet.ink2)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        busy(look.mark)
+                        HostIcon(topic: topic)
+                    }
+                    if !lines.subtitle.isEmpty {
+                        Text(lines.subtitle)
+                            .font(Quiet.Fonts.rowSecondary)
+                            .foregroundStyle(Quiet.muted)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+                Spacer(minLength: 4)
+                VStack(alignment: .trailing, spacing: 2) {
+                    if let since = lines.sinceMs { RowAgo(since: since) }
+                    UnreadCount(count: look.count, muted: topic.muted)
+                }
             }
         }
         .padding(.vertical, Self.pad(shrunk: shrunk))
-        .frame(minHeight: shrunk ? 0 : 44)
+        .frame(minHeight: shrunk ? 0 : 52)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityValue(look.spoken)
@@ -2277,6 +2061,58 @@ struct TopicRow: View, Equatable {
 
 /// Where a chat's agent runs, as an icon at the end of its row and its chat's title: its host;
 /// out of reach, its worker, dimmed; a sandbox that is down, dimmed. The name is VoiceOver's.
+/// How long ago a chat's newest message came, in the row's right column, ticking each minute.
+struct RowAgo: View {
+    var since: Int64
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            Text(RowLines.ago(since, now: context.date))
+                .font(Quiet.Fonts.time)
+                .foregroundStyle(Quiet.muted)
+                .lineLimit(1)
+        }
+    }
+}
+
+/// A question's answers, small buttons under its row: the row's own tap opens the chat.
+struct AnswerChips: View {
+    @Environment(AppModel.self) private var model
+    var lines: RowLines
+    @State private var sent: String?
+
+    var body: some View {
+        if let message = lines.asked, !lines.answers.isEmpty {
+            HStack(spacing: 8) {
+                ForEach(lines.answers) { answer in
+                    Button {
+                        guard sent == nil else { return }
+                        Haptics.select()
+                        sent = answer.id
+                        model.press(answer.button, on: message)
+                    } label: {
+                        Text(answer.label)
+                            .font(Quiet.Fonts.chip)
+                            .foregroundStyle(Quiet.ink)
+                            .lineLimit(1)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 30)
+                            .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous)
+                                    .stroke(Quiet.rule2, lineWidth: Quiet.Metrics.hairline))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sent != nil)
+                    .accessibilityIdentifier("row-answer-\(answer.id)")
+                }
+                Spacer(minLength: 0)
+            }
+            .onChange(of: message.id) { _, _ in sent = nil }
+        }
+    }
+}
+
 struct HostIcon: View {
     @Environment(AppModel.self) private var model
     var topic: Topic

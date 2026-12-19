@@ -2,59 +2,9 @@ import VendettaKit
 import SwiftUI
 import UIKit
 
-/// The home screen's two lists.
-enum HomeTab: String, CaseIterable, Identifiable {
-    case chats = "Chats", history = "History"
-    var id: Self { self }
-}
-
-/// Chats and History, under the search field at the top of each list; on
-/// Chats, beside them, command mode's headset.
-struct HomeTabs: View {
-    @Binding var tab: HomeTab
-    /// Opens command mode, where Vendetta transcribes.
-    var command: (() -> Void)? = nil
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Picker("View", selection: $tab) {
-                ForEach(HomeTab.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("home-tab")
-            if let command, tab == .chats {
-                Button {
-                    Haptics.select()
-                    // An open line to Master, over the app: where you are stays under it.
-                    command()
-                } label: {
-                    Image(systemName: "headphones")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(Quiet.ink2)
-                        .frame(width: 44, height: 32)
-                        .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Command Mode")
-                .accessibilityIdentifier("command-enter")
-            }
-        }
-        .listRowSeparator(.hidden)
-        // Even with the search field above and the first row below: their own margins make the gap.
-        .listRowInsets(EdgeInsets(top: 0, leading: Quiet.Metrics.gutter, bottom: 0, trailing: Quiet.Metrics.gutter))
-    }
-}
-
-/// The home screen's bar, at its leading edge where a title would be: how many
-/// agents ask, wait for an approval, and run, and how many tasks are due, from
-/// counts the app already has; display only, and absent when all are none.
-/// `room` is the width the counts may take beside the bar's buttons; narrower,
-/// they shorten.
-struct HomeStatus: View {
-    @Environment(AppModel.self) private var model
-    var room: CGFloat
-
+/// How many agents ask, wait for an approval, and run, and how many tasks are due, from
+/// counts the app already has: the Inbox tab's badge counts the first two.
+enum HomeStatus {
     struct Counts: Equatable {
         var asking = 0, approvals = 0, running = 0, due = 0
         var any: Bool { asking + approvals + running + due > 0 }
@@ -66,7 +16,7 @@ struct HomeStatus: View {
         var asking: Int, approvals: Int, working: Int
     }
 
-    static func counts(_ model: AppModel) -> Counts {
+    @MainActor static func counts(_ model: AppModel) -> Counts {
         counts(
             lanes: model.homeLanes, states: model.homeListing.topics.values.map(\.state),
             due: model.homeListing.personalHub ? due(model.tasks) : 0)
@@ -86,78 +36,6 @@ struct HomeStatus: View {
             due: due)
     }
 
-    static func shows(_ model: AppModel) -> Bool { counts(model).any }
-
-    var body: some View {
-        let n = Self.counts(model)
-        let spoken = [
-            n.asking > 0 ? "\(n.asking) asking" : nil,
-            n.approvals > 0 ? (n.approvals == 1 ? "1 approval" : "\(n.approvals) approvals") : nil,
-            n.running > 0 ? "\(n.running) running" : nil,
-            n.due > 0 ? (n.due == 1 ? "1 task due" : "\(n.due) tasks due") : nil,
-        ].compactMap { $0 }.joined(separator: ", ")
-        // Narrow, the states that need the owner stay; the others go first,
-        // then the words, leaving each state's mark and count.
-        FirstFitting(room: room) {
-            words(asking: n.asking, approvals: n.approvals, running: n.running, due: n.due)
-            words(asking: n.asking, approvals: n.approvals, running: n.running, due: 0)
-            marks(asking: n.asking, approvals: n.approvals, running: n.running)
-            marks(asking: n.asking, approvals: n.approvals, running: 0)
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spoken)
-        .accessibilityIdentifier("home-summary")
-    }
-
-    private func words(asking: Int, approvals: Int, running: Int, due: Int) -> some View {
-        HStack(spacing: 12) {
-            if asking > 0 { TintedStatus(state: .question, text: "\(asking) asking").fixedSize() }
-            if approvals > 0 {
-                TintedStatus(state: .approval, text: approvals == 1 ? "1 approval" : "\(approvals) approvals").fixedSize()
-            }
-            if running > 0 {
-                HStack(spacing: 6) {
-                    StateGlyph(state: .running, size: 9)
-                    Text("\(running) running")
-                }
-                .font(Quiet.Fonts.rowSecondary)
-                .foregroundStyle(Quiet.muted)
-                .fixedSize()
-                .accessibilityElement(children: .combine)
-            }
-            if due > 0 {
-                Text(due == 1 ? "1 task due" : "\(due) tasks due")
-                    .font(Quiet.Fonts.rowSecondary)
-                    .foregroundStyle(Quiet.muted)
-                    .fixedSize()
-            }
-        }
-        .monospacedDigit()
-        .contentTransition(.numericText())
-    }
-
-    /// Each state's mark and count; VoiceOver reads the words.
-    private func marks(asking: Int, approvals: Int, running: Int) -> some View {
-        HStack(spacing: 10) {
-            if asking > 0 { mark(.question, asking, tone: AgentState.question.tone) }
-            if approvals > 0 {
-                mark(.approval, approvals, tone: AgentState.approval.tone)
-            }
-            if running > 0 { mark(.running, running, tone: Quiet.muted) }
-        }
-        .monospacedDigit()
-        .contentTransition(.numericText())
-    }
-
-    private func mark(_ state: AgentState, _ count: Int, tone: Color) -> some View {
-        HStack(spacing: 4) {
-            StateGlyph(state: state, size: 9)
-            Text("\(count)").font(Quiet.Fonts.rowSecondary).foregroundStyle(tone)
-        }
-        .fixedSize()
-    }
-
     /// Open tasks whose deadline is today or has passed.
     static func due(_ tasks: TaskList?, now: Date = .now) -> Int {
         guard let tasks, tasks.available else { return 0 }
@@ -169,34 +47,8 @@ struct HomeStatus: View {
     }
 }
 
-/// The first subview whose own width fits `room`, at that width, else the last;
-/// unlike `ViewThatFits`, it takes no more than the chosen view needs, as a bar
-/// item sized to its content must.
-struct FirstFitting: Layout {
-    var room: CGFloat
-
-    private func chosen(_ subviews: Subviews) -> Int {
-        subviews.indices.first { subviews[$0].sizeThatFits(.unspecified).width <= room } ?? subviews.count - 1
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard !subviews.isEmpty else { return .zero }
-        return subviews[chosen(subviews)].sizeThatFits(.unspecified)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard !subviews.isEmpty else { return }
-        let pick = chosen(subviews)
-        for index in subviews.indices {
-            // The others go far off, at no size.
-            let place = index == pick ? CGPoint(x: bounds.minX, y: bounds.midY) : CGPoint(x: -10_000, y: -10_000)
-            subviews[index].place(at: place, anchor: .leading, proposal: index == pick ? .unspecified : .zero)
-        }
-    }
-}
-
-/// The home screen's floating menu: a new agent, then the places: Chats, the
-/// plugins' entries (such as Overview), Tasks, Schedules, and Settings.
+/// The home screen's places: a new agent, Chats, the plugins' entries (such as Apps),
+/// Tasks, Schedules, and Settings; the tab bar and More show them.
 enum HomePlaces {
     @MainActor static func items(_ model: AppModel) -> [DockItem] {
         var items = [
@@ -218,10 +70,10 @@ enum HomePlaces {
         return items
     }
 
-    @MainActor static func open(_ item: DockItem, model: AppModel, tab: Binding<HomeTab>, newAgent: () -> Void) {
+    @MainActor static func open(_ item: DockItem, model: AppModel, newAgent: () -> Void) {
         switch item.id {
         case "compose": newAgent()
-        case "chats": withAnimation(.quietMotion) { tab.wrappedValue = .chats }
+        case "chats": break
         case let id where id.hasPrefix("ui:"):
             if let entry = model.uiSlot("nav").first(where: { "ui:\($0.id)" == id }) { model.run(entry) }
         case "tasks":
@@ -302,7 +154,6 @@ struct ListScrollAttach: UIViewRepresentable {
 struct HistoryList: View {
     @Environment(AppModel.self) private var model
     var query: String
-    @Binding var tab: HomeTab
     @State private var resuming: HistoryEntry?
     @State private var deleting: AgentDeletion?
 
@@ -312,8 +163,6 @@ struct HistoryList: View {
         let (live, exited, muted) = HistoryEntry.sections(entries)
         let projects = Array(Set((live + muted.filter { !$0.exited }).map(\.project))).sorted()
         List {
-            HomeTabs(tab: $tab)
-                .quietListRows()
             if !model.historyLoaded && model.history.isEmpty {
                 Section { ForEach(0..<5, id: \.self) { _ in SkeletonRow() } }.quietListRows()
             } else if let error = model.historyError, model.history.isEmpty {
@@ -346,7 +195,7 @@ struct HistoryList: View {
         // As dense as the chat list: headers sit right on their rows.
         .listSectionSpacing(0)
         .environment(\.defaultMinListHeaderHeight, 0)
-        .environment(\.defaultMinListRowHeight, 0)  // The tabs row is as tall as its switch.
+        .environment(\.defaultMinListRowHeight, 0)
         .refreshable {
             await model.refreshHistory()
         }
