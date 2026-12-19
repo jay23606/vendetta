@@ -261,10 +261,10 @@ def main():
 
             # The agent exits: its conversation is recorded, found by key as agent_info finds it,
             # on a connection that never listed the history.
-            control.call('kill_agent', {'id': agent['id']})
+            closed = control.call('close_agent', {'id': agent['id']})
             wait(lambda: not any(a.get('conversation_key') == conversation
                                  for a in control.call('list_agents', {})['agents']),
-                 'the agent did not exit', timeout=30)
+                 lambda: f'the agent did not exit: {closed} {control.call("list_agents", {})}', timeout=30)
             fresh = connect()
             recorded = detail(fresh, keys['Read'])['detail']
             assert recorded and 'before = 0' in recorded['output'], recorded
