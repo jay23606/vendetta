@@ -18,7 +18,7 @@ enum MockLiveDiffs {
             || ProcessInfo.processInfo.environment["MUX_LIVE_DIFFS"] != nil
     }
 
-    static let mark = "\u{FDD1}"
+    static let mark = String(Character(Unicode.Scalar(0xFDD1)!))
 
     /// The turn's responses with the key marks of its tool lines.
     static func responses(_ responses: [JSON]) -> [JSON] {

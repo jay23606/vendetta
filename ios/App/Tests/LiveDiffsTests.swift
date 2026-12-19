@@ -41,7 +41,7 @@ extension AppModelTests {
         XCTAssertFalse(text.contains("⏺ Edit"))
         XCTAssertFalse(text.contains("⏺ Write"))
         XCTAssertTrue(text.contains("⏺ Read(src/scheduler/retry.rs)"))
-        XCTAssertFalse(text.contains("\u{FDD1}"))
+        XCTAssertFalse(text.contains(MockLiveDiffs.mark))
     }
 
     func testWithLiveDiffsOffNoCardsShowAndTheToolLinesDo() async throws {
@@ -51,7 +51,7 @@ extension AppModelTests {
             "t-running", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, showLiveDiffs: false, foldResponses: false, running: true)
         ).shown.map(\.text).joined(separator: "\n")
         XCTAssertTrue(shown.contains("⏺ Edit(src/scheduler/retry.rs)"))
-        XCTAssertFalse(shown.contains("\u{FDD1}"))
+        XCTAssertFalse(shown.contains(MockLiveDiffs.mark))
     }
 
     func testTheLinesOfAnEditDrawAsTheDiffPageDoes() {
