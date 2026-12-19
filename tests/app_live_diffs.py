@@ -80,6 +80,8 @@ def main():
     project = root / 'project'
     target = project / 'settings.py'
 
+    release = threading.Event()
+
     def reply(text, request):
         if 'Write a title' in text or 'Write the title' in text:
             return 'Synthetic live diffs fixture'
@@ -89,7 +91,8 @@ def main():
                 if isinstance(message.get('content'), list)
                 for block in message['content'] if block.get('type') == 'tool_result'}
         if 'toolu_edit' in done:
-            return DONE
+            # The answer waits, so the turn is still running while the wire is read.
+            return anthropic_model.held(DONE, release)
         if 'toolu_read' in done:
             return anthropic_model.tool('toolu_edit', 'Edit', {
                 'file_path': str(target), 'old_string': OLD, 'new_string': NEW})
@@ -183,16 +186,30 @@ def main():
             receipt = control.call('send_message', {'id': agent['id'], 'text': PROMPT})
             assert receipt.get('submitted') is True, receipt
             wait(lambda: NEW in target.read_text(), lambda: f'Claude never edited the file:\n{screen()}', timeout=60)
+
+            def latest(watch):
+                held = {}
+                for edit in watch.edits():
+                    held[edit['key']] = edit
+                return held
+            applied = wait(lambda: next((e for e in latest(watch_on).values() if e['status'] == 'applied'), None),
+                           lambda: f'No applied edit on the wire: {json.dumps(watch_on.all())[-3000:]}', timeout=30)
+
+            # A reply in the same burst as the preference follows it: no edits in `message_copy`.
+            message_id = next(f['message']['id'] for f in watch_on.all()
+                              if f.get('type') in ('message', 'edit') and f['message'].get('edits'))
+            burst = connect()
+            burst.send({'type': 'live_diffs', 'on': False})
+            burst.send({'type': 'get_message', 'topic': chat, 'id': message_id})
+            copy = burst.until(lambda f: f.get('type') == 'message_copy' and f.get('id') == message_id,
+                               'the message copy')
+            assert (copy.get('message') or {}).get('responses'), copy
+            assert 'edits' not in json.dumps(copy) and MARK not in json.dumps(copy, ensure_ascii=False), copy
+            print('PASS a reply in the same burst as live_diffs off carries no edits')
+            release.set()
             wait(lambda: (lambda a: a and a['state'] == 'idle')(claude()),
                  lambda: f'The turn did not end:\n{screen()}', timeout=60)
 
-            def settled():
-                latest = {}
-                for edit in watch_on.edits():
-                    latest[edit['key']] = edit
-                return next((e for e in latest.values() if e['status'] == 'applied'), None)
-            applied = wait(settled, lambda: f'No applied edit on the wire: {json.dumps(watch_on.all())[-3000:]}',
-                           timeout=30)
             shown = [edit for edit in watch_on.edits() if edit['key'] == applied['key'] and edit.get('files')]
             assert shown, watch_on.edits()
             lines = [line for file in shown[-1]['files'] for line in file['lines']]
@@ -204,7 +221,7 @@ def main():
             wait(lambda: any(f.get('type') in ('message', 'progress', 'edit') for f in watch_off.all()),
                  'the off connection saw nothing of the turn', timeout=30)
             assert not watch_off.edits(), watch_off.edits()
-            assert MARK not in json.dumps(watch_off.all()), 'a live-edit mark reached a connection with live diffs off'
+            assert MARK not in json.dumps(watch_off.all(), ensure_ascii=False), 'a live-edit mark reached a connection with live diffs off'
             print('PASS a connection with live diffs off gets no edits')
 
             off.send({'type': 'live_diffs', 'on': False})

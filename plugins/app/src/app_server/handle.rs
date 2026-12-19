@@ -4,6 +4,8 @@ use super::*;
 
 /// The most chats one `read` marks.
 pub(super) const MAX_READS: usize = 2000;
+/// A queued reply the session replaces with the running turns' held live edits when it sends.
+pub(super) const HELD_EDITS: &str = "held_edits";
 
 /// Input for a chat another worker of the fleet runs, sent directly to this
 /// one: read-only here (docs/app-protocol.md, "Workers").
@@ -467,11 +469,10 @@ pub(super) fn handle(
                 let mut state = shared.hub.lock();
                 let was = state.live_diffs(connection);
                 state.set_live_diffs(connection, on);
-                // Turned on: what the running turns hold, which it was not sent.
+                // Turned on: what the running turns hold, which it was not sent. The
+                // session reads it when it sends, so no later change is overtaken.
                 if on && !was {
-                    for frame in state.held_edit_frames() {
-                        state.reply(connection, frame);
-                    }
+                    state.reply(connection, json!({"type": HELD_EDITS}));
                 }
                 drop(state);
                 shared.hub.changed.notify_all();

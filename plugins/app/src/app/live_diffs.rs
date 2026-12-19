@@ -36,7 +36,10 @@ impl State {
 
 /// A frame's text without any live edits, or `None` when it holds none.
 pub(crate) fn without_edits(text: &str) -> Option<String> {
-    if !text.contains("\"edits\":") {
+    if !text.contains("\"edits\":")
+        && !text.contains("\"edits_link\":")
+        && !text.contains(wire::EDIT_MARK)
+    {
         return None;
     }
     let mut value: Value = serde_json::from_str(text).ok()?;
@@ -50,9 +53,10 @@ pub(crate) fn strip(value: &mut Value) -> bool {
             let mut changed = false;
             if fields.get("edits").is_some_and(live) {
                 fields.remove("edits");
-                fields.remove("edits_link");
                 changed = true;
             }
+            // The link goes with them, held edits or none.
+            changed |= fields.remove("edits_link").is_some();
             for inner in fields.values_mut() {
                 changed |= strip(inner);
             }
@@ -61,6 +65,18 @@ pub(crate) fn strip(value: &mut Value) -> bool {
         Value::Array(items) => items
             .iter_mut()
             .fold(false, |changed, item| strip(item) | changed),
+        // A tool line's key marks go with the edits they tie it to.
+        Value::String(text) if text.contains(wire::EDIT_MARK) => {
+            let mut clean = String::with_capacity(text.len());
+            let mut parts = text.split(wire::EDIT_MARK);
+            clean.push_str(parts.next().unwrap_or_default());
+            // Marks come in pairs around a key: what lies between is dropped.
+            while let (Some(_key), rest) = (parts.next(), parts.next()) {
+                clean.push_str(rest.unwrap_or_default());
+            }
+            *text = clean;
+            true
+        }
         _ => false,
     }
 }
@@ -90,6 +106,28 @@ mod tests {
         assert!(!stripped.contains("work-1"));
         assert!(stripped.contains("\"at\":1"));
         assert_eq!(without_edits("{\"type\":\"ping\"}"), None);
+    }
+
+    #[test]
+    fn the_marks_in_a_response_go_with_the_edits() {
+        let text = json!({"type": "message_copy", "message": {"id": "1", "responses":
+            ["⏺ Edit(a.rs)\u{FDD1}kone\u{FDD1}", "after"]}})
+        .to_string();
+        let stripped = without_edits(&text).unwrap();
+        assert!(
+            !stripped.contains("kone") && !stripped.contains('\u{FDD1}'),
+            "{stripped}"
+        );
+        assert!(stripped.contains("⏺ Edit(a.rs)") && stripped.contains("after"));
+    }
+
+    #[test]
+    fn the_link_goes_even_when_the_edits_are_gone() {
+        let text =
+            json!({"type": "progress", "id": "1", "edits_link": "vendetta://page/diff/work-1"})
+                .to_string();
+        let stripped = without_edits(&text).unwrap();
+        assert!(!stripped.contains("work-1"), "{stripped}");
     }
 }
 

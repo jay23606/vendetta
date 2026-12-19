@@ -102,6 +102,8 @@ pub(super) fn session(
                 Ok(Incoming::Json(value)) => {
                     last_frame = Instant::now();
                     let reply = handle(shared, connection, device, &value);
+                    // A reply to the same burst follows what the frame just set.
+                    out.1 = shared.hub.lock().live_diffs(connection);
                     if let Some(reply) = reply {
                         out.send(socket, &reply)?;
                     }
@@ -170,6 +172,16 @@ pub(super) fn session(
                 });
                 mine
             };
+            let direct: Vec<Value> = direct
+                .into_iter()
+                .flat_map(|payload| {
+                    if payload["type"] == super::handle::HELD_EDITS {
+                        state.held_edit_frames()
+                    } else {
+                        vec![payload]
+                    }
+                })
+                .collect();
             out.1 = state.live_diffs(connection);
             match state.events_after(&epoch, cursor) {
                 Some(mut events) => {
