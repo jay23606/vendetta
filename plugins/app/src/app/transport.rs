@@ -557,6 +557,14 @@ impl Transport for App {
         let seq = state.seq;
         state.watch_pins();
         state.lifecycle_sweep(crate::app_devices::now_ms());
+        for (topic, folder) in state.clean_checks() {
+            // Off the lock: git may be slow, and each check is bounded.
+            let hub = self.hub.clone();
+            std::thread::spawn(move || {
+                let clean = super::lifecycle::has_uncommitted(&folder).map(|dirty| !dirty);
+                hub.lock().set_clean(&topic, clean);
+            });
+        }
         if state.seq != seq {
             self.hub.changed.notify_all();
         }

@@ -246,6 +246,7 @@ pub(crate) struct State {
     settle_after_ms: Option<i64>,
     /// Whether a chat's checkout has nothing uncommitted, where known; never persisted.
     clean: HashMap<String, bool>,
+    clean_pending: HashSet<String>,
     /// Each running chat's tool calls in flight; never persisted.
     tools: HashMap<String, Vec<wire::ToolCall>>,
     /// Each chat's working subagents, whatever its state; never persisted.
@@ -526,6 +527,7 @@ impl Hub {
                 life_swept: None,
                 settle_after_ms: None,
                 clean: HashMap::new(),
+                clean_pending: HashSet::new(),
                 tools: HashMap::new(),
                 subagents: HashMap::new(),
                 progress: HashMap::new(),

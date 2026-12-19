@@ -266,3 +266,29 @@ fn settle_after_reads_days_hours_and_off() {
         assert!(parse_settle_after(bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn a_folder_has_something_uncommitted_when_git_says_so() {
+    use crate::app::lifecycle::has_uncommitted;
+    let dir = tempfile::tempdir().unwrap();
+    let git = |args: &[&str]| {
+        let ok = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir.path())
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {args:?}");
+    };
+    // No repository: unknown, never clean.
+    assert_eq!(has_uncommitted(dir.path()), None);
+    git(&["init", "-q"]);
+    assert_eq!(has_uncommitted(dir.path()), Some(false));
+    fs::write(dir.path().join("a"), "x").unwrap();
+    assert_eq!(has_uncommitted(dir.path()), Some(true));
+    git(&["add", "a"]);
+    git(&["commit", "-q", "-m", "a"]);
+    assert_eq!(has_uncommitted(dir.path()), Some(false));
+}

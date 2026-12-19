@@ -4,6 +4,7 @@
 //! reply; a settled one is brought back by any new event. Only times and
 //! reasons are saved, never content.
 use super::*;
+use std::thread;
 
 /// The longest a chat may be snoozed.
 const MAX_SNOOZE_MS: i64 = 366 * 24 * 60 * 60 * 1000;
@@ -227,6 +228,73 @@ impl State {
             if act.is_none() {
                 self.life.insert(topic, seen);
             }
+        }
+    }
+}
+
+impl State {
+    /// The folders of exited agents' chats with an unread reply, whose
+    /// working tree has not been read: the poll reads each off the lock
+    /// (`has_uncommitted`) and gives it back with `set_clean`.
+    pub(crate) fn clean_checks(&mut self) -> Vec<(String, std::path::PathBuf)> {
+        let wanted: Vec<(String, std::path::PathBuf)> = self
+            .persisted
+            .topics
+            .values()
+            .filter(|meta| !meta.deleted && !meta.unread.is_empty() && meta.settled.is_none())
+            .filter(|meta| {
+                !self.clean.contains_key(&meta.id) && !self.clean_pending.contains(&meta.id)
+            })
+            .filter(|meta| self.topic_state(meta) == TopicState::Exited)
+            .filter_map(|meta| {
+                let checkout = self.checkouts.get(&meta.id)?;
+                (checkout.place == "host")
+                    .then(|| (meta.id.clone(), std::path::PathBuf::from(&checkout.path)))
+            })
+            .collect();
+        self.clean_pending
+            .extend(wanted.iter().map(|(topic, _)| topic.clone()));
+        wanted
+    }
+
+    /// What reading a chat's folder found; none leaves it unsettled by reading.
+    pub(crate) fn set_clean(&mut self, topic: &str, clean: Option<bool>) {
+        self.clean_pending.remove(topic);
+        if let Some(clean) = clean {
+            self.clean.insert(topic.to_owned(), clean);
+        }
+    }
+}
+
+/// Whether a folder has nothing uncommitted: staged, unstaged or untracked
+/// changes. `None` when git does not answer within its few seconds or the
+/// folder is no repository, which settles nothing.
+pub(crate) fn has_uncommitted(folder: &Path) -> Option<bool> {
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(folder)
+        .args(["status", "--porcelain"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match child.try_wait().ok()? {
+            Some(status) if status.success() => {
+                let mut out = String::new();
+                child.stdout.take()?.take(1).read_to_string(&mut out).ok()?;
+                return Some(!out.is_empty());
+            }
+            Some(_) => return None,
+            None if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            None => thread::sleep(Duration::from_millis(20)),
         }
     }
 }
