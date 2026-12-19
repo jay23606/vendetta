@@ -448,11 +448,8 @@ button.thinking__label {
   min-height: 32px;
   padding: 0 4px;
 }
-.live-edit.is-pending {
-  border-color: var(--q-rule);
-}
 .live-edit.is-failed {
-  border-color: color-mix(in oklab, var(--tone-alarm) 35%, var(--q-rule-2));
+  background: color-mix(in oklab, var(--tone-alarm) 8%, var(--q-paper-2));
 }
 .live-edit__status {
   display: inline-flex;

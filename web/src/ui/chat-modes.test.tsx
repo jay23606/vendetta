@@ -155,3 +155,52 @@ test("Ctrl+Enter does nothing while the chat's menu is open", async () => {
   expect(frames).toHaveLength(0);
   expect(location.hash).toBe("#/topic/t2");
 });
+
+const queueCards = () => within(screen.getByRole("list", { name: "Queued messages" }));
+/** Queues a message on the open running chat, as the composer's Queue button does. */
+async function queueMessage(user: Awaited<ReturnType<typeof openApp>>["user"], text: string, shown = true) {
+  await user.type(composerField(), text);
+  await user.click(screen.getByRole("button", { name: "Queue for after this turn" }));
+  await waitFor(() => expect(shown ? queueCards().getByText(text) : queueCards().getByRole("button", { name: "1 more queued" })).toBeInTheDocument());
+}
+
+test("an idle chat with a queue and a waiting prompt keeps the prompt's Cancel, and the queue stays in its bar", async () => {
+  const { user } = await openApp("#/topic/t1");
+  await waitFor(() => expect(composerField()).toBeTruthy());
+  await queueMessage(user, "later, please");
+  await mock("/state?topic=t1&state=idle");
+  await mock("/receipt?topic=t1&receipt=waiting&cancellable");
+  await waitFor(() => expect(within(screen.getByRole("main", { name: /./ })).getByTestId("cancel-waiting")).toBeInTheDocument());
+  // The queue item is the queue bar's, not a card.
+  expect(queueCards().queryByText("later, please")).toBeNull();
+  expect(queueCards().queryByRole("button", { name: "Remove queued message" })).toBeNull();
+});
+
+test("more than three cards open inline with Show fewer, never into an empty dialog", async () => {
+  const { user } = await openApp("#/topic/t1");
+  await waitFor(() => expect(composerField()).toBeTruthy());
+  for (const text of ["one", "two", "three"]) await queueMessage(user, text);
+  await queueMessage(user, "four", false);
+  expect(queueCards().queryByText("four")).toBeNull();
+  await user.click(queueCards().getByRole("button", { name: "1 more queued" }));
+  expect(queueCards().getByText("four")).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(queueCards().getByRole("button", { name: "Show fewer" }));
+  expect(queueCards().queryByText("four")).toBeNull();
+});
+
+test("a waiting prompt's pressed Cancel frees again when the worker's state for it changes", async () => {
+  const { user } = await openApp("#/topic/t1");
+  await waitFor(() => expect(composerField()).toBeTruthy());
+  await mock("/receipt?topic=t1&receipt=waiting&cancellable");
+  const cancel = await screen.findByTestId("cancel-waiting");
+  // The press goes unanswered, so the card stays pressed.
+  await mock("/delay?request=press&ms=60000");
+  await user.click(cancel);
+  await waitFor(() => expect(screen.getByTestId("cancel-waiting")).toBeDisabled());
+  // The prompt stops being cancellable and is again: the card is free.
+  await mock("/receipt?topic=t1&receipt=waiting");
+  await waitFor(() => expect(screen.queryByTestId("cancel-waiting")).toBeNull());
+  await mock("/receipt?topic=t1&receipt=waiting&cancellable");
+  await waitFor(() => expect(screen.getByTestId("cancel-waiting")).toBeEnabled());
+});

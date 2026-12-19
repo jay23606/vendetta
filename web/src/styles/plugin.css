@@ -267,6 +267,9 @@ a.btn {
   min-width: 0;
 }
 .ui-segmented > .segmented {
+  padding: 0;
+  background: none;
+  box-shadow: none;
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
@@ -278,6 +281,16 @@ a.btn {
 }
 .ui-segmented .segmented__option[aria-current="page"] {
   cursor: default;
+}
+/* Plain words; the chosen one in ink. */
+.ui-segmented .segmented__option,
+.ui-segmented .segmented__option.is-on {
+  background: none;
+  box-shadow: none;
+}
+.ui-segmented .segmented__option.is-on,
+.ui-segmented .segmented__option[aria-current="page"] {
+  color: var(--q-ink);
 }
 .segmented__count {
   color: var(--q-faint);
@@ -331,7 +344,7 @@ a.btn {
   border: 0;
   border-radius: var(--radius-control);
   background: var(--color-paper-2);
-  box-shadow: inset 0 0 0 var(--rule-hair) var(--color-rule);
+  box-shadow: none;
   color: var(--color-ink);
   font: 500 var(--text-sm) / 1.2 var(--font-body);
   text-align: left;
@@ -481,8 +494,9 @@ div.dash-notice.is-alone:hover {
   margin: 0;
   padding: var(--space-2xs) 0;
   list-style: none;
-  border: var(--rule-hair) solid var(--q-rule);
+  border: 0;
   border-radius: var(--radius-card);
+  background: var(--q-paper-2);
 }
 /* A long tree scrolls in its own box, drawing only the rows around what it shows. */
 .ui-tree.is-long ul {
@@ -548,14 +562,14 @@ div.dash-notice.is-alone:hover {
 
 /* A file: its header sticks to the top of the page while its lines scroll under it. */
 .ui-file {
-  --diff-add: color-mix(in oklab, var(--tone-live) 13%, transparent);
-  --diff-add-strong: color-mix(in oklab, var(--tone-live) 24%, transparent);
-  --diff-del: color-mix(in oklab, var(--tone-alarm) 13%, transparent);
-  --diff-del-strong: color-mix(in oklab, var(--tone-alarm) 24%, transparent);
+  --diff-add: color-mix(in oklab, var(--tone-live) 8%, transparent);
+  --diff-add-strong: color-mix(in oklab, var(--tone-live) 12%, transparent);
+  --diff-del: color-mix(in oklab, var(--tone-alarm) 8%, transparent);
+  --diff-del-strong: color-mix(in oklab, var(--tone-alarm) 12%, transparent);
   --diff-pick: color-mix(in oklab, var(--tone-ask) 22%, transparent);
-  border: var(--rule-hair) solid var(--q-rule-2);
+  border: 0;
   border-radius: var(--radius-card);
-  background: var(--q-paper);
+  background: var(--q-paper-2);
   min-width: 0;
 }
 .ui-file + .ui-file {
@@ -570,7 +584,7 @@ div.dash-notice.is-alone:hover {
   gap: var(--space-xs);
   min-height: 40px;
   padding: 0 var(--space-xs) 0 2px;
-  border-bottom: var(--rule-hair) solid var(--q-rule-2);
+  border-bottom: 0;
   border-radius: var(--radius-card) var(--radius-card) 0 0;
   background: var(--q-paper-2);
 }
@@ -1257,4 +1271,10 @@ button.ui-row--card:hover .page-preview__frame {
 }
 .dash.is-phone .ui-row--card .ui-row__text {
   font-size: var(--q-meta);
+}
+
+/* A page's buttons beside its title carry no outline. */
+.dash-top .btn--secondary {
+  box-shadow: none;
+  background: var(--q-paper-2);
 }
