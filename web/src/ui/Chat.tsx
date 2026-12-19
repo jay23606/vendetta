@@ -39,6 +39,7 @@ import { type ChatAction as ShareAction, allows, inputBlocked, sharedWith } from
 import { SharedInputLine, SharedMark } from "./Sharing";
 import { usePullUpToRefresh } from "./touch";
 import { useChatMenuItems } from "./plugin/slots";
+import { usePhone } from "./viewport";
 
 const PAGE = 60;
 
@@ -666,7 +667,16 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     if ((action === "stop" || action === "pause") && topic) return [stopItem(topic, stopControl, item, forcing, setConfirm)];
     return [item];
   };
-  const menuItems = barSections.flatMap((section, i) => [...(i ? [separator] : []), ...section.flatMap(barItem)]);
+  // On a phone the header has no room for the View switch: its three choices lead the menu.
+  const phone = usePhone();
+  const viewItems: MenuItem[] =
+    phone && topic && !info?.start
+      ? [
+          ...(["reply", "normal", "all"] as const).map((mode) => ({ label: `View: ${mode[0].toUpperCase()}${mode.slice(1)}`, selected: chatMode === mode, checked: chatMode === mode, onSelect: () => store.setChatMode(mode) })),
+          separator,
+        ]
+      : [];
+  const menuItems = [...viewItems, ...barSections.flatMap((section, i) => [...(i ? [separator] : []), ...section.flatMap(barItem)])];
 
   if (topic && !info) {
     return (
