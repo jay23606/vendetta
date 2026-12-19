@@ -245,16 +245,17 @@ test("pins projects and chats for every device, and lists the pins", async () =>
   await waitFor(() => expect(names().slice(0, 2)).toEqual(["Chats", "acme-art.shop"]));
   const master = row("Master");
   expect(master.compareDocumentPosition(all(".project__name")[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  // A pinned chat leads its project's rows, an exited one too.
+  // A pinned chat leads its project's rows after those that need you, an exited one too.
   const tops = () => all(".row:not([data-depth]) .row__title", screen.getByRole("region", { name: "vendetta" })).map((el) => el.textContent);
+  const asking = () => tops().filter((t) => ["Fix the HUD resize", "Release notes"].includes(t ?? "")).length;
   await waitFor(() => expect(tops().at(-1)).toBe("Health check"));
   await rightClick(user, row("Health check"));
   await user.click(await screen.findByRole("menuitem", { name: "Pin" }));
-  await waitFor(() => expect(tops()[0]).toBe("Health check"));
+  await waitFor(() => expect(tops().indexOf("Health check")).toBe(asking()));
   // The worker keeps them: another load shows them as they were.
   const again = await reloadApp();
   await waitFor(() => expect(names().slice(0, 2)).toEqual(["Chats", "acme-art.shop"]));
-  await waitFor(() => expect(tops()[0]).toBe("Health check"));
+  await waitFor(() => expect(tops().indexOf("Health check")).toBe(asking()));
   await rightClick(again.user, row("Health check"));
   expect(await screen.findByRole("menuitem", { name: "Unpin" })).toBeInTheDocument();
   await again.user.keyboard("{Escape}");

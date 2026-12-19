@@ -63,11 +63,12 @@ function useActions(): PaletteAction[] {
   const by = useApp((s) => s.listBy);
   // The chat in view, which Snooze and Settle act on: not the Master, which stays in the list.
   const here = useApp((s) => (s.route.kind === "topic" && s.route.topic ? s.state.topics[s.route.topic] : undefined));
+  const choices = useMemo(() => snoozeChoices(Date.now(), -new Date().getTimezoneOffset()), [here?.id]);
   const lifecycle: PaletteAction[] =
     here && !here.master && here.state !== "exited"
       ? here.snoozedUntilMs && here.snoozedUntilMs > Date.now()
         ? [{ key: "unsnooze", label: "Unsnooze", icon: lifecycleIcons.unsnooze, run: () => runLifecycle("unsnooze", here.id) }]
-        : snoozeChoices(Date.now(), -new Date().getTimezoneOffset())
+        : choices
             .filter((choice) => choice.untilMs !== null)
             .map((choice) => ({ key: `snooze:${choice.id}`, label: `Snooze ${choice.title.toLowerCase()}`, icon: lifecycleIcons.snooze, run: () => void store.snoozeAgent(here.id, choice.untilMs as number) }))
       : [];

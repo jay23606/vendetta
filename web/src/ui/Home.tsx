@@ -2,6 +2,7 @@
 // then what runs next, what is due today, and the plan's usage.
 import { useMemo } from "react";
 import * as chat from "../kit/chatState";
+import { rowRight } from "../kit/lists";
 import { sectionOf, useSections } from "./sections";
 import { when } from "../kit/overview";
 import { type FileNeed, fileNeed, fileNeedSpoken, homeTree } from "../kit/projects";
@@ -98,6 +99,8 @@ function ReviewRow({ topic }: { topic: string }) {
   const line = useApp((s) => chat.rowPreview(s.state, topic, s.state.topics[topic]?.state ?? "idle"));
   const unread = useApp((s) => chat.unread(s.state, topic) > 0);
   const at = useApp((s) => chat.activity(s.state, s.state.topics[topic]));
+  const git = useApp((s) => s.state.topics[topic]?.git);
+  const right = useMemo(() => rowRight(at || undefined, Date.now(), git), [at, git]);
   const project = useProjectOf(topic);
   return (
     <a className={cx("home-row", unread && "is-unread")} href={`#/topic/${encodeURIComponent(topic)}`}>
@@ -108,7 +111,8 @@ function ReviewRow({ topic }: { topic: string }) {
         </span>
         {(line || project) && <span className="home-row__line">{[project, line].filter(Boolean).join(" · ")}</span>}
       </span>
-      <span className="home-row__age num">{ago(at)}</span>
+      <span className="home-row__age num">{right.waited ?? ago(at)}</span>
+      {right.git && <span className={cx("row__git num", right.pull && right.pull !== "open" && "is-quiet")}>{right.git}</span>}
     </a>
   );
 }
@@ -183,8 +187,12 @@ function Usage() {
 
 export function Home() {
   const state = useApp((s) => s.state);
-  const needs = useMemo(() => [...priorityCards(state)].sort((a, b) => a.ts - b.ts), [state]);
   const sections = useSections();
+  // What waits on the owner now: a snoozed or settled chat's ask stays out.
+  const needs = useMemo(() => {
+    const asking = new Set((sectionOf(sections, "needs_you")?.rows ?? []).map((r) => r.topic));
+    return [...priorityCards(state)].filter((card) => asking.has(card.topic)).sort((a, b) => a.ts - b.ts);
+  }, [state, sections]);
   const review = useMemo(
     () =>
       (sectionOf(sections, "review")?.rows ?? [])

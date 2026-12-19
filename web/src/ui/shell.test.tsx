@@ -44,7 +44,8 @@ test("the switch groups the list by state or by project, and remembers it", asyn
   expect(within(group()).getByRole("radio", { name: "By state" })).toHaveAttribute("aria-checked", "true");
   await user.click(within(group()).getByRole("radio", { name: "By project" }));
   await waitFor(() => expect(all(".sidebar .project").length).toBeGreaterThan(3));
-  expect(all(".sidebar .band")).toHaveLength(0);
+  // Only the trailing Snoozed and Settled sections show By project.
+  expect(all(".sidebar .band:not([data-band=snoozed]):not([data-band=settled])")).toHaveLength(0);
   expect(localStorage.getItem("vendetta.listBy")).toBe('"project"');
   await user.click(within(group()).getByRole("radio", { name: "By state" }));
   await waitFor(() => expect(all(".sidebar .band").length).toBeGreaterThan(0));
@@ -255,4 +256,40 @@ test("the palette snoozes and settles the chat in view", async () => {
   await user.type(again.getByRole("combobox"), ">settle");
   await user.click(again.getByRole("option", { name: /^Settle/ }));
   await waitFor(() => expect(sent.filter((f) => f.action === "settle").map((f) => f.args.topic)).toEqual(["t4"]));
+});
+
+test("By project folds a snoozed or settled chat out of its project into the trailing sections", async () => {
+  const { user } = await openApp("#/");
+  const group = () => within(document.querySelector<HTMLElement>(".sidebar")!).getByRole("region", { name: "acme-art.shop" });
+  await waitFor(() => expect(within(group()).getByText("Product photos")).toBeInTheDocument());
+  await menu(user, "Product photos");
+  await user.click(await screen.findByRole("menuitem", { name: "Settle" }));
+  await waitFor(() => expect(within(group()).queryByText("Product photos")).toBeNull());
+  const band = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>('.sidebar .band[data-band="settled"]');
+    if (!found) throw new Error("no Settled band");
+    return found;
+  });
+  expect(band.querySelector(".band__head")).toHaveAttribute("aria-expanded", "false");
+  // The trailing sections come after every project.
+  const last = [...document.querySelectorAll(".sidebar .group")].at(-1)!;
+  expect(last.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await user.click(band.querySelector(".band__head")!);
+  expect(row("Product photos").closest(".band")).toBe(band);
+  // The project keeps its header and start button.
+  expect(within(group()).getByRole("button", { name: "Start an agent in acme-art.shop" })).toBeInTheDocument();
+});
+
+test("Home leaves a snoozed chat's ask out of Needs you, and Review rows carry their changes", async () => {
+  const { user } = await openApp("#/", STATE);
+  await waitFor(() => expect(home().getByText("Release notes")).toBeInTheDocument());
+  expect(home().getByText("Release notes").closest("article, .home-card, section")).not.toBeNull();
+  await menu(user, "Release notes");
+  await user.click(await screen.findByRole("menuitem", { name: /^Snooze/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "In 1 hour" }));
+  await waitFor(() => expect(within(screen.getByRole("main", { name: "Home" })).queryByText("git push origin main")).toBeNull());
+  // Review rows show their changes or pull request.
+  const review = home().getByText("Checkout copy").closest(".home-row")!;
+  expect(review.querySelector(".row__git")).toHaveTextContent("+14 −2");
+  expect(home().getByText("Product photos").closest(".home-row")!.querySelector(".row__git")).toHaveTextContent("#412");
 });

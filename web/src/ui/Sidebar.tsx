@@ -3,12 +3,11 @@
 import { ArrowLeft, AudioLines, CheckCheck, Headset, ChevronRight, History, Inbox, MailOpen, CalendarClock, Layers, ChevronDown, Folder, ListChecks, MoreHorizontal, Pin, PinOff, Plus, Search, Settings, SquareCheck, SquarePen, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
-import { needsAttention } from "../kit/models";
 import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable } from "../kit/search";
 import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
 import { type FileNeed, type ProjectSummary, COUNTED_STATES, fileNeedSpoken, fileNeedTag, homeTree, projectSummaries } from "../kit/projects";
 import type { SectionKind } from "../kit/lists";
-import { useSections } from "./sections";
+import { arrangeProjects, useSections } from "./sections";
 import { countIn } from "../kit/tasks";
 import { between, foldTeams, inTeams } from "../kit/teams";
 import { relative } from "../kit/time";
@@ -203,10 +202,13 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
   const searching = searchable(query);
   const titles = !searching || findsTitles(scope);
   // All agents (live and exited) stay in one unified list; status dot distinguishes them.
-  const tree = useMemo(
+  const rawTree = useMemo(
     () => chat.tree(state, titles ? query : "", true, { once: true, dropEmpty: searching && titles }),
     [state, titles, searching, query, s.state.pinned, home],
   );
+  // By project: the kit's order, Needs you first in each project, snoozed and settled chats in folded sections after them.
+  const projectSections = useSections("project");
+  const { tree, away } = useMemo(() => (searching ? { tree: rawTree, away: [] } : arrangeProjects(state, rawTree, projectSections)), [searching, state, rawTree, projectSections]);
   // Titles filter as the owner types; messages wait for a pause, and a newer query cancels them.
   const [found, setFound] = useState<MessageResults>(NO_MESSAGES);
   useEffect(() => searchMessages(() => store.view, query, scope, setFound), [query, scope]);
@@ -224,7 +226,7 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
     // Searching also finds exited conversations, such as a paused coach.
     if (searching && !s.history && s.isOnline) store.refreshHistory();
   }, [searching, s]);
-  const empty = chat.noAgents(tree) && !query;
+  const empty = chat.noAgents(rawTree) && !query;
   // By state lists every chat once, in its band; a search lists matches under their projects.
   const grouped = by === "state" && !searching;
   const kitSections = useSections("state");
@@ -236,6 +238,16 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
             .filter((section) => section.topics.length > 0)
         : [],
     [grouped, kitSections, state],
+  );
+  // By project's trailing Snoozed and Settled, flat as By state lists them.
+  const awayListed = useMemo(
+    () =>
+      !grouped && !searching
+        ? away
+            .map((section) => ({ ...section, topics: section.rows.flatMap((r) => (state.topics[r.topic] && !state.topics[r.topic].master ? [state.topics[r.topic]] : [])) }))
+            .filter((section) => section.topics.length > 0)
+        : [],
+    [grouped, searching, away, state],
   );
   const [opened, setOpened] = useState<SectionKind[]>([]);
   const bandOpen = (band: { kind: SectionKind; folded: boolean; topics: { id: string }[] }) =>
@@ -259,13 +271,38 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
   const order = useRef<string[]>([]);
   order.current = grouped
     ? listed.flatMap((b) => (bandOpen(b) ? b.topics.map((t) => t.id) : []))
-    : titles ? tree.sections.flatMap((section) => (folded(section) ? [] : rowsOf(section).slice(0, limitOf(section)).map((row) => row.topic.id))) : [];
+    : titles ? [...tree.sections.flatMap((section) => (folded(section) ? [] : rowsOf(section).slice(0, limitOf(section)).map((row) => row.topic.id))), ...awayListed.flatMap((b) => (bandOpen(b) ? b.topics.map((t) => t.id) : []))] : [];
   const anchor = useRef<string>(undefined);
   const pick = useCallback((topic: string, event: React.MouseEvent) => {
     if (event.shiftKey && anchor.current) return store.select(between(order.current, anchor.current, topic), true);
     store.select([topic], !store.selection?.includes(topic));
     anchor.current = topic;
   }, []);
+  const band = (sect: (typeof listed)[number]) => {
+    const { kind, title, topics } = sect;
+    const open = bandOpen(sect);
+    const folding = sect.folded;
+    return (
+      <section key={sect.id} className="band" aria-label={title} data-band={kind}>
+        {folding ? (
+          <button type="button" className="band__head is-fold" aria-expanded={open} onClick={() => setOpened(open ? opened.filter((b) => b !== kind) : [...opened, kind])}>
+            <ChevronRight size={12} className={cx("band__chevron", open && "is-open")} aria-hidden />
+            {title}
+            <span className="band__count num">{topics.length}</span>
+          </button>
+        ) : (
+          <h2 className="band__head">
+            {title}
+            <span className="band__count num">{topics.length}</span>
+          </h2>
+        )}
+        {open &&
+          topics.map((topic) => (
+            <TopicRow key={topic.id} topic={topic} title={topic.title} selected={selected === topic.id} onConfirm={onConfirm} query={query} onPick={pick} by="state" {...teamProps(undefined, false)} />
+          ))}
+      </section>
+    );
+  };
   return (
     <div className="list" aria-busy={scanning && found.query !== query}>
       {hits.length > 0 && (
@@ -290,33 +327,7 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
       {titles && tree.master && (
         <TopicRow topic={tree.master} title="Master" selected={selected === tree.master.id} onConfirm={onConfirm} query={query} />
       )}
-      {titles &&
-        grouped &&
-        listed.map((sect) => {
-          const { kind: band, title, topics } = sect;
-          const open = bandOpen(sect);
-          const folding = sect.folded;
-          return (
-            <section key={sect.id} className="band" aria-label={title} data-band={band}>
-              {folding ? (
-                <button type="button" className="band__head is-fold" aria-expanded={open} onClick={() => setOpened(open ? opened.filter((b) => b !== band) : [...opened, band])}>
-                  <ChevronRight size={12} className={cx("band__chevron", open && "is-open")} aria-hidden />
-                  {title}
-                  <span className="band__count num">{topics.length}</span>
-                </button>
-              ) : (
-                <h2 className="band__head">
-                  {title}
-                  <span className="band__count num">{topics.length}</span>
-                </h2>
-              )}
-              {open &&
-                topics.map((topic) => (
-                  <TopicRow key={topic.id} topic={topic} title={topic.title} selected={selected === topic.id} onConfirm={onConfirm} query={query} onPick={pick} by="state" {...teamProps(undefined, false)} />
-                ))}
-            </section>
-          );
-        })}
+      {titles && grouped && listed.map(band)}
       {titles &&
         !grouped &&
         tree.sections.map((section) => {
@@ -360,6 +371,7 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
             </section>
           );
         })}
+      {titles && !grouped && awayListed.map(band)}
       {exited.length > 0 && (
         <>
           <div className="list__label">Exited</div>
@@ -432,7 +444,8 @@ function SelectionBar({ chosen, onNewManager, onAddTo, onConfirm }: { chosen: re
 /** The phone's tab bar, as iOS has it: Inbox with what needs the owner, Tasks, Voice, and More for the rest. */
 function TabBar({ screens, onNewAgent, onSelect, onHistory, onConfirm, onChats }: { screens: Screen[]; onNewAgent: () => void; onSelect: () => void; onHistory: () => void; onConfirm: (c: Confirmation) => void; onChats: () => void }) {
   const route = useApp((s) => s.route);
-  const needs = useApp((s) => Object.values(s.view.topics).filter((t) => !t.master && needsAttention(t.state)).length);
+  // As many as the list's Needs you holds.
+  const needs = useSections("state").sections.find((x) => x.kind === "needs_you")?.count ?? 0;
   const talk = useApp(voiceModeOn);
   const voiceHere = useApp((s) => !!s.voiceMode);
   const voiceOn = useApp((s) => !!s.state.transcription);
