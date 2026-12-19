@@ -860,7 +860,7 @@ vendetta_harness::both_ways! {
             "{:?}",
             first.text
         );
-        assert_eq!(first.text.matches(mark).count(), 2);
+        assert_eq!(first.text.matches(mark).count(), 4);
         // Without the opt-in no diff or mark leaves the worker.
         let plain = read_progress(
             "omp",
@@ -922,6 +922,42 @@ vendetta_harness::both_ways! {
         let later = read_progress("omp", "many", "conversation", Some(file.path()), Some(&first.cursor), false, selected).unwrap();
         assert_eq!(later.edits.len(), 20);
         assert!(later.edits.iter().all(|edit| edit.status == vendetta_protocol::relayed::EditStatus::Applied));
+    }
+
+    fn a_tool_calls_input_and_result_are_read_by_its_key() {
+        let selected = ProgressContent {
+            tool_calls: true,
+            edits: true,
+            ..ProgressContent::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+        write!(file, "{}{}", omp_header("detail", dir.path()), progress_user()).unwrap();
+        write!(file, "{}", omp_message(None, "toolUse", json!([
+            {"type":"toolCall","id":"b1","name":"bash","intent":"Listing","arguments":{"command":"ls -la\necho done","timeout":5}},
+            {"type":"toolCall","id":"r1","name":"read","arguments":{"path":"src/a.rs"}}
+        ]))).unwrap();
+        let first = read_progress("omp", "detail", "conversation", Some(file.path()), None, true, selected).unwrap();
+        let mark = vendetta_protocol::relayed::EDIT_MARK;
+        // Every call with an ID has its key after its line, edits or not.
+        let keys: Vec<&str> = first.text.split(mark).skip(1).step_by(2).collect();
+        assert_eq!(keys.len(), 2, "{:?}", first.text);
+        let running = tool_detail("omp", "detail", Some(file.path()), keys[0]).unwrap().unwrap();
+        assert_eq!(running.name, "bash");
+        assert_eq!(running.status, vendetta_protocol::relayed::ToolStatus::Running);
+        // The whole command, not the intent the line shows.
+        assert!(running.input.starts_with("ls -la\necho done"), "{}", running.input);
+        assert!(running.output.is_none());
+        writeln!(file, "{}", json!({"type":"message","message":{"role":"toolResult","toolCallId":"b1","content":[{"type":"text","text":"total 4\ndone\n"}]}})).unwrap();
+        writeln!(file, "{}", json!({"type":"message","message":{"role":"toolResult","toolCallId":"r1","isError":true,"content":[{"type":"text","text":"missing"}]}})).unwrap();
+        let ok = tool_detail("omp", "detail", Some(file.path()), keys[0]).unwrap().unwrap();
+        assert_eq!(ok.status, vendetta_protocol::relayed::ToolStatus::Ok);
+        assert_eq!(ok.output.as_deref(), Some("total 4\ndone"));
+        let failed = tool_detail("omp", "detail", Some(file.path()), keys[1]).unwrap().unwrap();
+        assert_eq!(failed.status, vendetta_protocol::relayed::ToolStatus::Failed);
+        assert_eq!(failed.output.as_deref(), Some("missing"));
+        assert!(tool_detail("omp", "detail", Some(file.path()), "knosuchcall").unwrap().is_none());
+        assert!(tool_detail("omp", "detail", Some(file.path()), "k/bad").is_err());
     }
 
     fn progress_tool_calls_are_one_line_summaries_and_never_output() {

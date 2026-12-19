@@ -101,6 +101,26 @@ pub(super) fn handle(
                 );
                 Ok(Some(shared.hub.lock().older(request)))
             }
+            "tool_detail" => {
+                let request: wire::ToolDetailRequest =
+                    read_frame(value, "Invalid tool detail request")?;
+                ensure!(
+                    !request.request.is_empty()
+                        && request.request.len() <= 64
+                        && !request.key.is_empty()
+                        && request.key.len() <= 32
+                        && request.key.bytes().all(|byte| byte.is_ascii_alphanumeric()),
+                    "Missing request or tool key"
+                );
+                // Read from the transcript when asked, held nowhere, on a thread of its own.
+                let wire::ToolDetailRequest {
+                    request,
+                    topic,
+                    key,
+                } = request;
+                spawn_tool_detail(shared, connection, request, topic, key)?;
+                Ok(None)
+            }
             "retry_history" => {
                 let request: wire::RetryHistory = read_frame(value, "Invalid history retry")?;
                 ensure!(
@@ -1615,6 +1635,80 @@ pub(super) fn cancel_timer(
     })
 }
 
+/// The tool calls being read, by connection.
+#[derive(Default)]
+pub(super) struct ToolReads(Mutex<std::collections::HashMap<u64, usize>>);
+
+impl ToolReads {
+    /// Counts one more read for `connection`, or false when it or all
+    /// connections have as many as they may.
+    pub(super) fn take(&self, connection: u64) -> bool {
+        let mut reads = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        if reads.values().sum::<usize>() >= MAX_TOOL_READS
+            || reads.get(&connection).copied().unwrap_or(0) >= MAX_TOOL_READS_PER_CONNECTION
+        {
+            return false;
+        }
+        *reads.entry(connection).or_default() += 1;
+        true
+    }
+
+    pub(super) fn release(&self, connection: u64) {
+        let mut reads = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(count) = reads.get_mut(&connection) {
+            *count -= 1;
+            if *count == 0 {
+                reads.remove(&connection);
+            }
+        }
+    }
+}
+
+/// Reads one tool call from its transcript on a thread of its own, among at
+/// most [`MAX_TOOL_READS`] at once and [`MAX_TOOL_READS_PER_CONNECTION`] for
+/// this connection, and answers that connection alone. Past either, refused
+/// `busy`: the request ran nothing and may be asked again.
+pub(super) fn spawn_tool_detail(
+    shared: &Arc<Shared>,
+    connection: u64,
+    request: String,
+    topic: Option<String>,
+    key: String,
+) -> Result<()> {
+    if !shared.tool_reads.take(connection) {
+        return Err(Busy.into());
+    }
+    let release = move |worker: &Shared| worker.tool_reads.release(connection);
+    let worker = shared.clone();
+    let spawned = thread::Builder::new()
+        .name("app-tool-detail".into())
+        .spawn(move || {
+            // A connection that closed while it waited has nobody to answer.
+            if worker.hub.lock().is_open(connection) {
+                let detail = super::agents::tool_detail(&worker, topic.as_deref(), &key)
+                    .ok()
+                    .flatten();
+                let payload = wire::tagged(
+                    "tool_detail_result",
+                    &wire::ToolDetailResult {
+                        request,
+                        topic,
+                        key,
+                        detail,
+                    },
+                );
+                worker.hub.lock().reply(connection, payload);
+                worker.hub.changed.notify_all();
+            }
+            release(&worker);
+        });
+    if spawned.is_err() {
+        release(shared);
+        bail!("Could not start the request");
+    }
+    Ok(())
+}
+
 /// Reads text aloud with the configured voice service, off the connection
 /// thread, and answers that connection alone with each piece's audio as it
 /// is ready; a closed connection ends the reading.
@@ -1672,6 +1766,29 @@ pub(super) fn spawn_narration(
         bail!("Could not start the request");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tool_read_tests {
+    use super::*;
+
+    #[test]
+    fn a_burst_of_tool_reads_is_held_to_a_few_at_once() {
+        let reads = ToolReads::default();
+        // One connection holds two, and a third waits for one to finish.
+        assert!(reads.take(1) && reads.take(1));
+        assert!(!reads.take(1), "a connection's third read ran");
+        // Another connection takes the last of all, and then none does.
+        assert!(reads.take(2));
+        assert!(!reads.take(3), "more than {MAX_TOOL_READS} reads at once");
+        reads.release(1);
+        assert!(reads.take(3));
+        assert!(!reads.take(1));
+        for connection in [1, 2, 3] {
+            reads.release(connection);
+        }
+        assert!(reads.take(1), "released reads were not counted back");
+    }
 }
 
 #[cfg(test)]

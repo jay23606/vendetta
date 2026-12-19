@@ -729,6 +729,10 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     public var edits: [WireLiveEdit]?
     /// The page of the turn's full uncommitted changes, `vendetta://page/diff/work-ID`.
     public var editsLink: String?
+    /// A shown response in the order the agent made it: its text, its tool lines (with
+    /// the key that expands them) and its edit cards. Draw these one after another;
+    /// `text` is the same without the cards. Absent for any other message.
+    public var parts: [WirePart]?
     /// A note that names this person.
     public var mentionsMe: Bool { note?.mentions.contains { $0.me == true } == true }
 

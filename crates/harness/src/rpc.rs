@@ -44,6 +44,7 @@ pub enum Request {
     Messages(MessagesRead),
     PrepareInput(MessagesRead),
     Progress(ProgressRead),
+    ToolDetail(ToolRead),
     History(HistoryRead),
     Peek(SessionRef),
     FinalText { reference: FinalReference },
@@ -88,6 +89,7 @@ impl Request {
             Self::Messages(_) => "messages",
             Self::PrepareInput(_) => "prepare_input",
             Self::Progress(_) => "progress",
+            Self::ToolDetail(_) => "tool_detail",
             Self::History(_) => "history",
             Self::Peek(_) => "peek",
             Self::FinalText { .. } => "final_text",
@@ -131,6 +133,7 @@ impl Request {
                 limits(64 * KIB, vendetta_protocol::MAX_FRAME, 10)
             }
             Self::PrepareInput(_) => limits(64 * KIB, 64 * KIB, 2),
+            Self::ToolDetail(_) => limits(8 * KIB, 64 * KIB, 5),
             Self::History(_) => limits(64 * KIB, MIB, 5),
             Self::FinalText { .. } => limits(16 * KIB, MIB + 128 * KIB, 2),
             Self::UserInputSince(_) => limits(8 * KIB, 64, 2),
@@ -346,6 +349,7 @@ pub fn answer(harness: &dyn Harness, request: Request) -> Result<Value> {
         Request::Messages(read) => json(harness.messages(&read)?),
         Request::PrepareInput(read) => json(harness.prepare_input(&read)?),
         Request::Progress(read) => json(harness.progress(&read)?),
+        Request::ToolDetail(read) => json(harness.tool_detail(&read)?),
         Request::History(read) => json(harness.history(&read)?),
         Request::Peek(session) => json(harness.peek(&session)?),
         Request::FinalText { reference } => json(harness.final_text(&reference)?),
@@ -560,6 +564,12 @@ macro_rules! by_requests {
         }
         fn progress(&self, read: &ProgressRead) -> Result<Progress> {
             self.call(&Request::Progress(read.clone()))
+        }
+        fn tool_detail(
+            &self,
+            read: &ToolRead,
+        ) -> Result<Option<vendetta_protocol::relayed::ToolDetail>> {
+            self.call(&Request::ToolDetail(read.clone()))
         }
         fn history(&self, read: &HistoryRead) -> Result<Option<Vec<HistoryEntry>>> {
             self.call(&Request::History(read.clone()))

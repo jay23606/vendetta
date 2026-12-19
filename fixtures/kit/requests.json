@@ -64,6 +64,11 @@
    "fetch",
    "",
    false
+  ],
+  [
+   "tool_detail",
+   "",
+   true
   ]
  ],
  "resent": [

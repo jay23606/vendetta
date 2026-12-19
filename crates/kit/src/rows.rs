@@ -198,12 +198,20 @@ pub fn shown_of(message: &Message, options: &RowsOptions) -> Vec<Message> {
             if !shown.step {
                 return Some(shown);
             }
+            shown.parts = crate::live_edits::parts(
+                &shown.text,
+                &shown.tool_keys,
+                &shown.edits,
+                options.show_tool_calls,
+                options.show_live_diffs,
+            );
             if options.show_live_diffs {
                 shown.text = crate::live_edits::without_lines(&shown.text, &shown.edit_lines);
             } else {
                 shown.edits.clear();
             }
             shown.edit_lines.clear();
+            shown.tool_keys.clear();
             if options.show_tool_calls {
                 return Some(shown);
             }
@@ -231,7 +239,7 @@ fn drawn(message: &Message, options: &RowsOptions, mut each: impl FnMut(bool)) {
             options.show_thinking
         } else {
             let cards = options.show_live_diffs
-                && message.edit_marks.iter().any(|(response, _, key)| {
+                && message.tool_keys.iter().any(|(response, _, key)| {
                     *response as usize == index && message.edits.iter().any(|e| &e.key == key)
                 });
             options.show_tool_calls || cards || !without_tool_calls(text).is_empty()

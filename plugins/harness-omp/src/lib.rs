@@ -354,6 +354,39 @@ impl Plugin for Omp {
             Vec::new()
         }
     }
+    /// The arguments of each call, where `calls` gives its stated intent.
+    fn full_calls<'v>(&self, value: &'v Value) -> Vec<(Option<&'v str>, &'v str, &'v Value)> {
+        if value["type"] != "message" || value["message"]["role"] != "assistant" {
+            return Vec::new();
+        }
+        value["message"]["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|block| block["type"] == "toolCall")
+            .filter_map(|block| {
+                Some((
+                    block["id"].as_str(),
+                    block["name"].as_str()?,
+                    &block["arguments"],
+                ))
+            })
+            .collect()
+    }
+    fn result_text(&self, value: &Value, id: &str) -> Option<String> {
+        if records::result_ids(value) != [id] {
+            return None;
+        }
+        Some(
+            value["message"]["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|part| part["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    }
     /// `calls` gives omp's stated intent for a call's input; its edits are in the arguments.
     fn edit_calls(&self, value: &Value) -> Vec<vendetta_harness::edits::EditCall> {
         let blocks = value["message"]["content"].as_array().into_iter().flatten();

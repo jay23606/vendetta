@@ -2,7 +2,7 @@
 //! to its `wire::LiveEdit`, and what a chat shows with or without them.
 
 use std::borrow::Cow;
-use vendetta_app_wire::{EDIT_MARK, LiveEdit};
+use vendetta_app_wire::{EDIT_MARK, LiveEdit, Part, PartKind};
 
 /// A response's text without its edit marks, and the keys its lines
 /// carried: `(line index, key)`.
@@ -88,6 +88,63 @@ pub fn without_lines(text: &str, lines: &[u32]) -> String {
         kept.push(line);
     }
     kept.join("\n").trim_matches(['\n', '\r', ' ']).to_owned()
+}
+
+/// A shown response in the order the agent made it: its text, each keyed
+/// tool line (`keys`: `(response, line, key)`, those of this response) and
+/// each held edit among them. `show_tools` off drops tool lines, those with
+/// a key too; `show_diffs` off draws an edit's line as any tool line.
+pub fn parts(
+    text: &str,
+    keys: &[(u32, u32, String)],
+    edits: &[LiveEdit],
+    show_tools: bool,
+    show_diffs: bool,
+) -> Vec<Part> {
+    let mut parts = Vec::new();
+    let mut run: Vec<&str> = Vec::new();
+    let flush = |run: &mut Vec<&str>, parts: &mut Vec<Part>| {
+        let joined = run.join("\n");
+        run.clear();
+        let joined = if show_tools {
+            joined
+        } else {
+            crate::markdown::without_tool_calls(&joined)
+        };
+        let joined = joined.trim_matches(['\n', '\r', ' ']);
+        if !joined.is_empty() {
+            parts.push(Part {
+                kind: PartKind::Text,
+                text: joined.to_owned(),
+                key: None,
+                edit: None,
+            });
+        }
+    };
+    for (index, line) in text.split('\n').enumerate() {
+        let Some((_, _, key)) = keys.iter().find(|(_, at, _)| *at as usize == index) else {
+            run.push(line);
+            continue;
+        };
+        flush(&mut run, &mut parts);
+        if show_diffs && let Some(edit) = edits.iter().find(|edit| &edit.key == key) {
+            parts.push(Part {
+                kind: PartKind::Edit,
+                text: String::new(),
+                key: Some(key.clone()),
+                edit: Some(edit.clone()),
+            });
+        } else if show_tools {
+            parts.push(Part {
+                kind: PartKind::Tool,
+                text: line.trim().to_owned(),
+                key: Some(key.clone()),
+                edit: None,
+            });
+        }
+    }
+    flush(&mut run, &mut parts);
+    parts
 }
 
 #[cfg(test)]

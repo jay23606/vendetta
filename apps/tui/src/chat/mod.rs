@@ -479,6 +479,7 @@ impl ChatView {
                 self.model.read_info(&topic);
             }
         }
+        self.model.ask_busy_tool_details_again();
         let delivered = self.deliver();
         self.settle(changed) || delivered
     }
@@ -860,6 +861,7 @@ impl ChatView {
     fn close_chat(&mut self) {
         self.keep_draft();
         if let Some(open) = self.model.open.take() {
+            self.model.clear_tool_details(&open);
             self.previous_chat = Some(open);
         }
         self.drawn = None;
@@ -1164,8 +1166,9 @@ impl ChatView {
         Some(Outcome::Page { plugin, page })
     }
 
-    /// Enter on the selected folded run, live edit card, settled approval, or
-    /// answered question opens or closes it; true when it was one.
+    /// Enter on the selected folded run, live edit card, expandable tool row,
+    /// settled approval, or answered question opens or closes it; true when it
+    /// was one.
     fn toggle_selected(&mut self) -> bool {
         let Some(topic) = self.model.open.clone() else {
             return false;
@@ -1173,6 +1176,22 @@ impl ChatView {
         let Some(id) = self.model.ui(&topic).view.selected.clone() else {
             return false;
         };
+        if let Some(key) = transcript::tool_part_key(&id).map(str::to_owned) {
+            let opening = {
+                let unfolded = &mut self.model.ui(&topic).view.unfolded;
+                if unfolded.remove(&id) {
+                    false
+                } else {
+                    unfolded.insert(id);
+                    true
+                }
+            };
+            if opening {
+                self.model.request_tool_detail(&topic, &key);
+            }
+            self.generation += 1;
+            return true;
+        }
         let foldable = id.starts_with("responses-")
             || id.starts_with(transcript::EDIT_PREFIX)
             || self

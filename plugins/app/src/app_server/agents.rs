@@ -170,6 +170,34 @@ pub(super) fn mute(shared: &Shared, arguments: MuteAgents) -> Result<Value> {
     Ok(json!({"conversation_key": conversation, "muted": reply.muted}))
 }
 
+/// One tool call of the chat's conversation in full, read from its transcript
+/// at this moment. None when the chat has no agent here, its harness keeps no
+/// transcript, or the call is no longer found: the line stays as it is.
+pub(super) fn tool_detail(
+    shared: &Shared,
+    topic: Option<&str>,
+    key: &str,
+) -> Result<Option<wire::ToolDetail>> {
+    let Some(binding) = topic.and_then(|topic| chat_binding(shared, topic)) else {
+        return Ok(None);
+    };
+    let conversation = binding["conversation_key"]
+        .as_str()
+        .context("That chat has no conversation")?;
+    // A connection of its own for this read: the worker answers a connection's
+    // calls in turn, so it must never hold up the shared one (`MAX_TOOL_READS`
+    // bounds how many there are).
+    let own = vendetta_protocol::Client::connect(&shared.control, "messaging")?;
+    let reply = own.request_timeout(
+        &vendetta_protocol::rpc::conversation::ReadAgentTool {
+            conversation_key: conversation.to_owned(),
+            key: key.to_owned(),
+        },
+        Duration::from_secs(8),
+    )?;
+    Ok(reply.detail)
+}
+
 /// The worker's `set_pin` for the agent behind a chat.
 pub(super) fn pin_args(
     shared: &Shared,

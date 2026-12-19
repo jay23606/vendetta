@@ -18,6 +18,7 @@ mod leases;
 mod master;
 mod proxies;
 mod schedules;
+mod tool_detail;
 mod workers;
 
 use anyhow::{Result, bail};

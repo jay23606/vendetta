@@ -462,6 +462,22 @@ impl Plugin for Claude {
             .collect()
     }
 
+    fn result_text(&self, value: &Value, id: &str) -> Option<String> {
+        let block = value["message"]["content"]
+            .as_array()?
+            .iter()
+            .find(|block| tool_block(block) && block["tool_use_id"] == id)?;
+        Some(match &block["content"] {
+            Value::String(text) => text.clone(),
+            Value::Array(parts) => parts
+                .iter()
+                .filter_map(|part| part["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        })
+    }
+
     fn call_inputs<'v>(&self, value: &'v Value) -> Vec<(&'v str, &'v Value)> {
         call_inputs(value)
     }

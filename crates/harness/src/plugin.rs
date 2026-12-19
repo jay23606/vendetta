@@ -618,6 +618,32 @@ pub trait Plugin: Send + Sync {
         Vec::new()
     }
 
+    /// `calls` with each one's whole input, for a call's detail: where `calls`
+    /// gives a shortened or stated input, the arguments themselves.
+    fn full_calls<'v>(&self, value: &'v Value) -> Vec<(Option<&'v str>, &'v str, &'v Value)> {
+        self.calls(value)
+    }
+
+    /// The ID each of `calls` goes by, in order: the call's own, or, for a
+    /// harness whose calls carry none, one made from where the record is.
+    fn call_ids(&self, value: &Value) -> Vec<Option<String>> {
+        self.calls(value)
+            .into_iter()
+            .map(|(id, ..)| id.map(str::to_owned))
+            .collect()
+    }
+
+    /// What the record, a tool's result, says call `id` returned, as text.
+    fn result_text(&self, _value: &Value, _id: &str) -> Option<String> {
+        None
+    }
+
+    /// Whether the transcript records what a call returned; without, a call
+    /// is done once made.
+    fn records_results(&self) -> bool {
+        true
+    }
+
     /// The record's tool calls that edit files, with what each changes, from
     /// the full tool input. Read only while a client shows live diffs. By default, those among `calls`
     /// that the known edit tools make.

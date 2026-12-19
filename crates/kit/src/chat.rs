@@ -470,9 +470,9 @@ fn applied(delta: &wire::ProgressDelta, held: &Message) -> Option<Message> {
     let mut added = delta.responses.clone();
     let marks = crate::live_edits::strip(&mut added, delta.from);
     next.responses = Some(responses[..from].iter().cloned().chain(added).collect());
-    next.edit_marks
+    next.tool_keys
         .retain(|(response, ..)| (*response as usize) < from);
-    next.edit_marks.extend(marks);
+    next.tool_keys.extend(marks);
     for edit in &delta.edits {
         match next.edits.iter_mut().find(|held| held.key == edit.key) {
             Some(held) => {
@@ -668,6 +668,7 @@ impl Chat {
             | "projects_result"
             | "notes_result"
             | "media_result"
+            | "tool_detail_result"
             | "transcribe_result"
             | "push_registered"
             | "web_push_registered"

@@ -1,0 +1,150 @@
+// One tool-call line inside a shown response: expands on demand via `tool_detail`
+// to show pretty-printed input, capped tail output, status, and truncation notes.
+import { AlertCircle, Check, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { parseToolLine } from "../kit/models";
+import type * as Wire from "../kit/wire";
+import { store } from "../model/store";
+import { cx } from "./common";
+import { ToolLine } from "./Markdown";
+
+export function ToolCallPart({ text, toolKey, topic }: { text: string; toolKey?: string; topic?: string }) {
+  const call = parseToolLine(text);
+  const name = call?.name ?? text;
+  const summary = call?.detail;
+
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [detail, setDetail] = useState<Wire.ToolDetail | null | undefined>(() =>
+    toolKey ? store.cachedToolDetail(topic, toolKey) : undefined,
+  );
+  const seq = useRef(0);
+
+  useEffect(() => {
+    seq.current += 1;
+    setOpen(false);
+    setLoading(false);
+    setDetail(toolKey ? store.cachedToolDetail(topic, toolKey) : undefined);
+  }, [toolKey, topic]);
+
+  useEffect(() => () => {
+    seq.current += 1;
+  }, []);
+
+  if (!toolKey) {
+    return (
+      <div className="tool-call is-static">
+        <ToolLine name={name} detail={summary} />
+      </div>
+    );
+  }
+
+  const toggle = async () => {
+    if (open) {
+      seq.current += 1;
+      setOpen(false);
+      setLoading(false);
+      return;
+    }
+    setOpen(true);
+    const cached = store.cachedToolDetail(topic, toolKey);
+    // Keep cached ok/failed/unavailable replies for the open chat; re-fetch running calls on re-expand.
+    if (cached !== undefined && cached?.status !== "running") {
+      setDetail(cached);
+      return;
+    }
+    if (cached?.status === "running") {
+      setDetail(cached);
+    }
+    const req = ++seq.current;
+    setLoading(true);
+    const fetched = await store.fetchToolDetail(topic, toolKey);
+    if (seq.current !== req) return;
+    setLoading(false);
+    setDetail(fetched);
+  };
+
+  const status = detail?.status;
+
+  return (
+    <section
+      className={cx("tool-call", open && "is-open", status && `is-${status}`)}
+      data-tool-key={toolKey}
+      data-status={status}
+    >
+      <button
+        type="button"
+        className="tool-call__toggle"
+        aria-expanded={open}
+        onClick={() => void toggle()}
+      >
+        {open ? (
+          <ChevronDown size={13} className="tool-call__chevron" aria-hidden />
+        ) : (
+          <ChevronRight size={13} className="tool-call__chevron" aria-hidden />
+        )}
+        <ToolLine name={name} detail={summary} />
+        {loading ? (
+          <span className="tool-call__status is-loading" aria-label="Loading">
+            <Loader2 size={12} className="spin" aria-hidden />
+          </span>
+        ) : status === "running" ? (
+          <span className="tool-call__status is-running" title="Tool call running">
+            Running
+          </span>
+        ) : status === "ok" ? (
+          <span className="tool-call__status is-ok" title="Tool call completed" aria-label="Completed">
+            <Check size={12} aria-hidden />
+          </span>
+        ) : status === "failed" ? (
+          <span className="tool-call__status is-failed" title="Tool call failed">
+            <AlertCircle size={12} aria-hidden />
+            Failed
+          </span>
+        ) : null}
+      </button>
+      {open && (
+        <div className="tool-call__panel">
+          {loading && !detail ? (
+            <div className="tool-call__loading" role="status">
+              <Loader2 size={12} className="spin" aria-hidden />
+              <span>Loading details…</span>
+            </div>
+          ) : detail === null ? (
+            <p className="tool-call__unavailable">Details unavailable</p>
+          ) : detail ? (
+            <>
+              {detail.input && (
+                <div className="tool-call__section" data-section="input">
+                  <div className="tool-call__label">
+                    <span>Input</span>
+                    {detail.input_truncated && <span className="tool-call__truncated">Input truncated</span>}
+                  </div>
+                  <pre className="tool-call__code">
+                    <code>{detail.input}</code>
+                  </pre>
+                </div>
+              )}
+              {detail.output !== undefined && (
+                <div className="tool-call__section" data-section="output">
+                  <div className="tool-call__label">
+                    <span>Output</span>
+                    {detail.output_truncated && <span className="tool-call__truncated">Output truncated</span>}
+                  </div>
+                  <pre className="tool-call__code">
+                    <code>{detail.output}</code>
+                  </pre>
+                </div>
+              )}
+              {!detail.input && detail.output === undefined && (
+                <p className="tool-call__unavailable">
+                  {detail.status === "running" ? "Running…" : "No details"}
+                </p>
+              )}
+            </>
+          ) : null}
+        </div>
+      )}
+    </section>
+  );
+}

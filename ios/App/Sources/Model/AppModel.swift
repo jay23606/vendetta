@@ -877,6 +877,8 @@ final class AppModel {
     @ObservationIgnored private var awaitedSends: Set<String> = []
     @ObservationIgnored private var sendOutcomes: [String: SendOutcome] = [:]
     /// Narrations being read, by request: where each piece's audio goes.
+    /// The tool calls expanded in the open chat, in memory only.
+    @ObservationIgnored let toolDetails = ToolDetails()
     @ObservationIgnored private var narrations: [String: @MainActor (Data, TimeInterval?) -> Void] = [:]
 
     /// Pages being pinned or unpinned, by blob, until the server answers.

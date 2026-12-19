@@ -1081,6 +1081,37 @@ both! {
         assert!(again.messages.is_empty());
     }
 
+    fn claude_tool_calls_are_read_in_full_by_their_keys() {
+        use vendetta_protocol::relayed::ToolStatus;
+        let dir = tempdir();
+        let (path, mut file) = claude_file(dir.path());
+        let key = |id: &str| vendetta_harness::edits::key_of(id);
+        writeln!(file, "{}", claude_record(dir.path(), "a1", "assistant", "tool_use", json!([
+            {"type":"tool_use","id":"toolu_a","name":"Bash","input":{"command":"cargo test\n--locked","description":"Run"}},
+            {"type":"tool_use","id":"toolu_b","name":"Read","input":{"file_path":"/x/a.rs"}},
+            {"type":"tool_use","id":"toolu_c","name":"Grep","input":{"pattern":"[1, 2]"}}
+        ]))).unwrap();
+        // Still running: no result yet.
+        let open = tool_detail("claude", CLAUDE_SESSION, Some(&path), &key("toolu_a")).unwrap().unwrap();
+        assert_eq!((open.name.as_str(), open.status), ("Bash", ToolStatus::Running));
+        assert!(open.input.starts_with("cargo test\n--locked\n\n{") && open.input.contains("\"description\": \"Run\""), "{}", open.input);
+        let output: String = (0..60).map(|n| format!("line {n}\n")).collect();
+        writeln!(file, "{}", claude_record(dir.path(), "u1", "user", "", json!([
+            {"type":"tool_result","tool_use_id":"toolu_a","content":output},
+            {"type":"tool_result","tool_use_id":"toolu_b","is_error":true,"content":[{"type":"text","text":"No such file"}]}
+        ]))).unwrap();
+        let done = tool_detail("claude", CLAUDE_SESSION, Some(&path), &key("toolu_a")).unwrap().unwrap();
+        assert_eq!(done.status, ToolStatus::Ok);
+        let shown = done.output.unwrap();
+        assert!(done.output_truncated && shown.starts_with("line 20") && shown.ends_with("line 59"), "{shown}");
+        let failed = tool_detail("claude", CLAUDE_SESSION, Some(&path), &key("toolu_b")).unwrap().unwrap();
+        assert_eq!((failed.status, failed.output.as_deref()), (ToolStatus::Failed, Some("No such file")));
+        // Text that looks like JSON stays text.
+        let grep = tool_detail("claude", CLAUDE_SESSION, Some(&path), &key("toolu_c")).unwrap().unwrap();
+        assert!(grep.input.contains("\"[1, 2]\""), "{}", grep.input);
+        assert_eq!(grep.status, ToolStatus::Running);
+    }
+
     fn claude_progress_is_opt_in_and_tracks_real_user_and_final_boundaries() {
         for commentary in [false, true] {
             for reasoning in [false, true] {

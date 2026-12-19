@@ -201,7 +201,8 @@ def main():
             wait(lambda: any(f.get('type') in ('message', 'progress', 'edit') for f in watch_off.all()),
                  'the off connection saw nothing of the turn', timeout=30)
             assert not watch_off.edits(), watch_off.edits()
-            assert MARK not in json.dumps(watch_off.all(), ensure_ascii=False), 'a live-edit mark reached a connection with live diffs off'
+            # The marks are the tool lines' keys: they reach every connection.
+            assert MARK in json.dumps(watch_off.all(), ensure_ascii=False), 'no tool key reached the connection with live diffs off'
             print('PASS a connection with live diffs off gets no edits')
 
             # Turned on, the running turn's held edits arrive at once; turned off, no more do.
@@ -224,14 +225,53 @@ def main():
             copy = burst.until(lambda f: f.get('type') == 'message_copy' and f.get('id') == message_id,
                                'the message copy')
             assert (copy.get('message') or {}).get('responses'), copy
-            assert 'edits' not in json.dumps(copy) and MARK not in json.dumps(copy, ensure_ascii=False), copy
+            assert 'edits' not in json.dumps(copy), copy
             print('PASS a reply in the same burst as live_diffs off carries no edits')
+
+            # Expanding a tool line asks for the call: its input and its result, read now.
+            keys = dict(re.findall(r'\u23fa (\w+)\([^)\n]*\)' + MARK + r'(k[0-9a-f]+)' + MARK,
+                                   json.dumps(watch_on.all(), ensure_ascii=False)))
+            assert {'Read', 'Edit'} <= set(keys), keys
+            details = {}
+
+            def detail(client, key, topic=chat):
+                request = f'd{len(details)}-{key}'
+                client.send({'type': 'tool_detail', 'request': request, 'topic': topic, 'key': key})
+                return client.until(lambda f: f.get('type') == 'tool_detail_result' and f.get('request') == request,
+                                    'the tool detail')
+            running = detail(burst, keys['Read'])['detail']
+            assert running['name'] == 'Read' and running['status'] == 'ok', running
+            assert str(target) in running['input'], running
+            assert 'before = 0' in running['output'] and not running.get('output_truncated'), running
+            edit = detail(burst, keys['Edit'])['detail']
+            assert edit['name'] == 'Edit' and edit['status'] == 'ok', edit
+            assert OLD in edit['input'] and NEW in edit['input'], edit
+            print('PASS a tool line expands to its input and its result while the turn runs')
+            assert 'detail' not in detail(burst, 'knosuchcall'), 'an unknown key has a detail'
+            assert 'detail' not in detail(burst, keys['Read'], topic=None), 'the root chat has a tool call'
+            assert 'detail' not in detail(burst, keys['Read'], topic='t-nosuchchat')
+            print('PASS an unknown call, the root chat, and an unknown chat have no detail')
             release.set()
             wait(lambda: (lambda a: a and a['state'] == 'idle')(claude()),
                  lambda: f'The turn did not end:\n{screen()}', timeout=60)
 
+            again = detail(burst, keys['Read'])['detail']
+            assert again and again['status'] == 'ok' and 'before = 0' in again['output'], again
+            print('PASS a finished turn\'s tool line still expands')
+
+            # The agent exits: its conversation is recorded, found by key as agent_info finds it,
+            # on a connection that never listed the history.
+            closed = control.call('close_agent', {'id': agent['id']})
+            wait(lambda: not any(a.get('conversation_key') == conversation
+                                 for a in control.call('list_agents', {})['agents']),
+                 lambda: f'the agent did not exit: {closed} {control.call("list_agents", {})}', timeout=30)
+            fresh = connect()
+            recorded = detail(fresh, keys['Read'])['detail']
+            assert recorded and 'before = 0' in recorded['output'], recorded
+            print('PASS an exited conversation\'s tool line still expands, with no history listed first')
+
             ended = watch_off.all()[after:]
-            assert not any('edits' in json.dumps(f) or MARK in json.dumps(f, ensure_ascii=False) for f in ended), \
+            assert not any('edits' in json.dumps(f) for f in ended), \
                 'edits reached a connection that turned them off again'
             shown = [edit for edit in watch_on.edits() if edit['key'] == applied['key'] and edit.get('files')]
             assert shown, watch_on.edits()

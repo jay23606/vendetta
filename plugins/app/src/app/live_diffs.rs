@@ -36,10 +36,7 @@ impl State {
 
 /// A frame's text without any live edits, or `None` when it holds none.
 pub(crate) fn without_edits(text: &str) -> Option<String> {
-    if !text.contains("\"edits\":")
-        && !text.contains("\"edits_link\":")
-        && !text.contains(wire::EDIT_MARK)
-    {
+    if !text.contains("\"edits\":") && !text.contains("\"edits_link\":") {
         return None;
     }
     let mut value: Value = serde_json::from_str(text).ok()?;
@@ -65,16 +62,6 @@ pub(crate) fn strip(value: &mut Value) -> bool {
         Value::Array(items) => items
             .iter_mut()
             .fold(false, |changed, item| strip(item) | changed),
-        // A tool line's key marks go with the edits they tie it to: each line's
-        // mark and key, as the kit reads them, never beyond its line.
-        Value::String(text) if text.contains(wire::EDIT_MARK) => {
-            *text = text
-                .split('\n')
-                .map(|line| line.split(wire::EDIT_MARK).next().unwrap_or_default())
-                .collect::<Vec<_>>()
-                .join("\n");
-            true
-        }
         _ => false,
     }
 }
@@ -107,32 +94,16 @@ mod tests {
     }
 
     #[test]
-    fn the_marks_in_a_response_go_with_the_edits() {
-        let text = json!({"type": "message_copy", "message": {"id": "1", "responses":
-            ["⏺ Edit(a.rs)\u{FDD1}kone\u{FDD1}", "after"]}})
+    fn the_marks_in_a_response_stay_as_tool_keys() {
+        let text = json!({"type": "message_copy", "edits_link": "vendetta://page/diff/work-1",
+            "message": {"id": "1", "responses": ["⏺ Bash(ls)\u{FDD1}kone\u{FDD1}"]}})
         .to_string();
         let stripped = without_edits(&text).unwrap();
         assert!(
-            !stripped.contains("kone") && !stripped.contains('\u{FDD1}'),
+            stripped.contains("kone") && stripped.contains('\u{FDD1}'),
             "{stripped}"
         );
-        assert!(stripped.contains("⏺ Edit(a.rs)") && stripped.contains("after"));
-    }
-
-    #[test]
-    fn a_cut_off_mark_takes_only_its_own_line() {
-        let text = json!({"type": "message_copy", "message": {"responses":
-            ["real text\u{FDD1}kon\nnext line stays", "\u{FDD1}\nkeep me"]}})
-        .to_string();
-        let stripped = without_edits(&text).unwrap();
-        assert!(
-            stripped.contains("next line stays") && stripped.contains("keep me"),
-            "{stripped}"
-        );
-        assert!(
-            !stripped.contains('\u{FDD1}') && !stripped.contains("kon"),
-            "{stripped}"
-        );
+        assert!(!stripped.contains("work-1"), "{stripped}");
     }
 
     #[test]

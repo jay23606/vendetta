@@ -41,7 +41,7 @@ struct LiveEditCards: View {
                 .accessibilityIdentifier("live-edits-link")
             }
         }
-        .accessibilityIdentifier("live-edits")
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -90,6 +90,8 @@ struct LiveEditCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // On the header itself: a row's own identifier overrides a container's.
+            .accessibilityIdentifier("live-edit-card-\(file.path.split(separator: "/").last ?? "")")
             .accessibilityLabel("\(file.path), \(file.added) added, \(file.removed) removed\(status == .applied ? "" : ", \(status.rawValue)")")
             .accessibilityHint(open ? "Hides the lines" : "Shows the lines")
             if open {
@@ -127,7 +129,6 @@ struct LiveEditCard: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Quiet.rule, lineWidth: Quiet.Metrics.hairline))
         .opacity(status == .failed ? 0.75 : 1)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("live-edit-card-\(file.path.split(separator: "/").last ?? "")")
     }
 
     enum Drawn {

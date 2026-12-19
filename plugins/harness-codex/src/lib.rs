@@ -397,6 +397,21 @@ impl Plugin for Codex {
         output["call_id"].as_str().into_iter().collect()
     }
 
+    /// What a tool wrote: its output text, unwrapped from the JSON Codex wraps it in.
+    fn result_text(&self, value: &Value, id: &str) -> Option<String> {
+        let output = &value["payload"];
+        if output["call_id"] != id {
+            return None;
+        }
+        let text = output["output"].as_str().unwrap_or_default();
+        Some(
+            serde_json::from_str::<Value>(text)
+                .ok()
+                .and_then(|json| json["output"].as_str().map(str::to_owned))
+                .unwrap_or_else(|| text.to_owned()),
+        )
+    }
+
     /// A patch that did not apply, or a command that exited nonzero.
     fn failed<'v>(&self, value: &'v Value) -> Vec<&'v str> {
         let output = &value["payload"];

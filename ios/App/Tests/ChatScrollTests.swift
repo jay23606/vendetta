@@ -318,6 +318,41 @@ final class ChatScrollTests: XCTestCase {
         }
     }
 
+    /// A card opened in a row waits for its new height to reveal it; the reader taking hold of the list
+    /// ends that wait, and so does the reveal itself.
+    func testARevealEndsWhenTheReaderTakesHoldAndOnceItHasScrolled() {
+        /// A chat scrolled up, the row near its screen's bottom that a card opens in, and its height.
+        func scrolledUp() -> (Chat, String, CGFloat) {
+            let chat = Chat(rows: 100)
+            chat.drag(up: 4000)
+            let row = chat.scroll.layout.ids[chat.scroll.layout.first(below: chat.bottom - 300)!]
+            return (chat, row, chat.scroll.layout.frame(of: row)!.height)
+        }
+        // Without a reveal, a row growing moves the list to here.
+        let (plain, plainRow, plainHeight) = scrolledUp()
+        plain.resize(plainRow, to: plainHeight + 1200)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+
+        // The reader takes hold while it waits: the row growing afterwards is not revealed.
+        let (held, heldRow, heldHeight) = scrolledUp()
+        held.scroll.reveal(row: heldRow)
+        XCTAssertNotNil(held.scroll.revealing, "the row still fits: the reveal waits for its height")
+        held.scroll.scrollViewWillBeginDragging(held.view)
+        XCTAssertNil(held.scroll.revealing)
+        held.resize(heldRow, to: heldHeight + 1200)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertEqual(held.offset, plain.offset, accuracy: 0.5)
+
+        // Waiting, the row grows below the screen: it scrolls into view once and the reveal ends.
+        let (waiting, waitingRow, waitingHeight) = scrolledUp()
+        waiting.scroll.reveal(row: waitingRow)
+        waiting.resize(waitingRow, to: waitingHeight + 1200)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertGreaterThan(waiting.offset, plain.offset)
+        XCTAssertNil(waiting.scroll.revealing)
+        XCTAssertLessThanOrEqual(ChatScroll.revealWait, 10)
+    }
+
     /// Scrolled up, a row above what shows changing height leaves what shows in place.
     func testScrolledUpAnEditAboveLeavesWhatShowsInPlace() {
         let chat = Chat(rows: 100)

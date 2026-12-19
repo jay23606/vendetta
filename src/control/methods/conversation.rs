@@ -6,12 +6,13 @@ use vendetta_protocol::rpc::control::{
 };
 use vendetta_protocol::rpc::conversation::{
     AgentApproval, AgentDialog, AgentHistory, AgentMessage, AgentMessages, AgentPlan,
-    AgentProgress, AgentQuestion, AgentTodos, AnswerAgentApproval, AnswerAgentDialog,
+    AgentProgress, AgentQuestion, AgentTodos, AgentTool, AnswerAgentApproval, AnswerAgentDialog,
     AnswerAgentQuestion, ApprovalAnswered, CancelPrompt, Cancelled, ChoiceApplied, ChoiceSet,
     DialogAnswered, FinalText, InterruptAgent, Interrupted, Plan, PlanSet, PrepareAgentMessages,
     Prepared, QuestionAnswered, ReadAgentApproval, ReadAgentDialog, ReadAgentHistory,
-    ReadAgentMessages, ReadAgentProgress, ReadAgentQuestion, ReadAgentTodos, ReadFinal,
-    RecordPrompt, Recorded, Refused, SendMessage, SendRefusal, Sent, SetAgentChoice, SetAgentPlan,
+    ReadAgentMessages, ReadAgentProgress, ReadAgentQuestion, ReadAgentTodos, ReadAgentTool,
+    ReadFinal, RecordPrompt, Recorded, Refused, SendMessage, SendRefusal, Sent, SetAgentChoice,
+    SetAgentPlan,
 };
 
 pub(super) const METHODS: &[Method] = &[
@@ -23,6 +24,7 @@ pub(super) const METHODS: &[Method] = &[
     ("read_agent_file", read_agent_file_piece),
     ("read_agent_page", read_agent_file),
     ("read_agent_progress", read_agent_progress),
+    ("read_agent_tool", read_agent_tool),
     ("read_agent_todos", read_agent_todos),
     ("set_agent_plan", set_agent_plan),
     ("agent_plan", agent_plan),
@@ -569,6 +571,35 @@ fn probe_linked_file(
             }
         }
     }
+}
+
+/// One tool call of a conversation in full: its input and, once written, its
+/// result, read from the transcript. Output can hold anything the agent read,
+/// so it is the owner's, as files are: a person across a share reaches it
+/// through the sharer's worker, which checks the share. The conversation is
+/// found as `agent_info` finds it, live or recorded; none known gives no detail.
+fn read_agent_tool(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    control.require_linked_owner(name)?;
+    let args: ReadAgentTool = serde_json::from_value(arguments)?;
+    ensure!(
+        !args.conversation_key.is_empty()
+            && args.conversation_key.len() <= 512
+            && !args.key.is_empty()
+            && args.key.len() <= 32
+            && args.key.bytes().all(|byte| byte.is_ascii_alphanumeric()),
+        "Invalid conversation or tool key"
+    );
+    let detail = match control.conversation(&args.conversation_key) {
+        Ok((provider, session_id, hint)) => transcripts::read_tool_detail(
+            &provider,
+            &session_id,
+            &args.conversation_key,
+            hint.as_deref(),
+            &args.key,
+        )?,
+        Err(_) => None,
+    };
+    Ok(serde_json::to_value(AgentTool { detail })?)
 }
 
 fn read_agent_progress(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {

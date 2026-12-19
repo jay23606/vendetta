@@ -500,6 +500,7 @@ mod tests {
             "project_colors",
             "project_files",
             "project_set",
+            "read_agent_tool",
             "read_final",
             "record_prompt",
             "release_agents",

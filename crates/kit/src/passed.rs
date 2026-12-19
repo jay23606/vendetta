@@ -117,11 +117,17 @@ pub fn read(kind: &str, frame: &Value, index: Option<usize>) -> Vec<Effect> {
 
 fn result(kind: &str, frame: &Value) -> Option<Effect> {
     let request = text(frame, "request")?;
-    // A queue change and a media grant answer whole: the app reads the frame.
-    let ok = matches!(kind, "queue_result" | "media_result") || flag(frame, "ok");
+    // A queue change, a media grant and a tool call's detail answer whole: the
+    // app reads the frame (a call that can no longer be read has no `detail`).
+    let ok =
+        matches!(kind, "queue_result" | "media_result" | "tool_detail_result") || flag(frame, "ok");
     let whole = matches!(
         kind,
-        "narration_result" | "queue_result" | "media_result" | "transcribe_result"
+        "narration_result"
+            | "queue_result"
+            | "media_result"
+            | "tool_detail_result"
+            | "transcribe_result"
     );
     let value = if whole {
         frame.clone()

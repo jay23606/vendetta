@@ -379,6 +379,7 @@ pub(crate) fn reads_recent_scan(method: &str) -> bool {
             | "read_agent_history"
             | "read_agent_messages"
             | "read_agent_progress"
+            | "read_agent_tool"
             | "read_agent_todos"
             | "read_agent_question"
             | "read_agent_approval"
@@ -951,6 +952,19 @@ impl Control {
     /// change the worker also makes on its own needs from a socket peer.
     pub(crate) fn require_owner_or_worker(&self, name: &str) -> Result<()> {
         if self.peer.is_none() {
+            return Ok(());
+        }
+        self.require_owner(name)
+    }
+
+    /// The owner, and over the coordinator's link only a worker the owner's:
+    /// every link has the owner's rights here, so who is behind it is asked.
+    pub(crate) fn require_linked_owner(&self, name: &str) -> Result<()> {
+        if self.is_coordinator_link() {
+            ensure!(
+                self.is_linked_owner(),
+                "owner_only: {name} is only for the owner's workers"
+            );
             return Ok(());
         }
         self.require_owner(name)

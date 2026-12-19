@@ -60,6 +60,12 @@ const MAX_CALLS: usize = 8;
 const MAX_WAITING: usize = 128;
 /// Calls one connection may have waiting, so one device cannot starve others.
 const MAX_WAITING_PER_CONNECTION: usize = 32;
+/// Tool calls read from a transcript at once, across all connections: each
+/// scans a file, so they never take a request slot.
+const MAX_TOOL_READS: usize = 3;
+/// Tool calls one connection may have being read, so expanding many old calls
+/// in a burst cannot hold the disk; the rest are refused `busy`.
+const MAX_TOOL_READS_PER_CONNECTION: usize = 2;
 /// Narrations read at once, across all connections.
 const MAX_NARRATIONS: usize = 2;
 /// Bounds a single scheduler or hub call; the hub adapter itself stops at 15 seconds.
@@ -141,6 +147,8 @@ struct Shared {
     page_marks: Mutex<Option<Arc<vendetta_protocol::Client>>>,
     calls: Mutex<Calls>,
     narrations: AtomicUsize,
+    /// Tool calls being read, by connection.
+    tool_reads: handle::ToolReads,
     failures: Mutex<VecDeque<Instant>>,
     /// Every connection thread, app and media.
     active: AtomicUsize,
@@ -297,6 +305,7 @@ pub(crate) fn start(
         page_marks: Mutex::new(None),
         calls: Mutex::new(Calls::default()),
         narrations: AtomicUsize::new(0),
+        tool_reads: handle::ToolReads::default(),
         failures: Mutex::new(VecDeque::new()),
         active: AtomicUsize::new(0),
         app_active: AtomicUsize::new(0),

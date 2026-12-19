@@ -40,6 +40,14 @@ pub trait Harness: Send + Sync {
     fn progress(&self, _read: &ProgressRead) -> Result<Progress> {
         unsupported("progress")
     }
+    /// One tool call in full, with its result when written, found in the
+    /// transcript's newest part by its key; `None` when it is not there.
+    fn tool_detail(
+        &self,
+        _read: &ToolRead,
+    ) -> Result<Option<vendetta_protocol::relayed::ToolDetail>> {
+        unsupported("tool_detail")
+    }
     /// The newest prompts and replies, oldest first; `None` without a transcript.
     fn history(&self, _read: &HistoryRead) -> Result<Option<Vec<HistoryEntry>>> {
         unsupported("history")

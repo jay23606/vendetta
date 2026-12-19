@@ -359,6 +359,27 @@ pub fn read_progress(
     })
 }
 
+/// One tool call in full, by its line's key; none for a harness with no
+/// transcript, or a call the harness no longer finds.
+pub fn read_tool_detail(
+    provider: &str,
+    session_id: &str,
+    conversation: &str,
+    hint: Option<&Path>,
+    key: &str,
+) -> Result<Option<vendetta_protocol::relayed::ToolDetail>> {
+    if !keeps_transcripts(provider) {
+        return Ok(None);
+    }
+    harness_link::link(provider)?
+        .get()
+        .tool_detail(&vendetta_harness::wire::ToolRead {
+            session: session(session_id, hint),
+            conversation: conversation.to_owned(),
+            key: key.to_owned(),
+        })
+}
+
 /// The full text of one unchanged final reply.
 pub fn read_final(reference: &FinalReference) -> Result<String> {
     anyhow::ensure!(

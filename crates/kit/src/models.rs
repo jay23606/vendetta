@@ -391,10 +391,14 @@ pub struct Message {
     pub edits: Vec<wire::LiveEdit>,
     #[serde(skip)]
     pub edit_lines: Vec<u32>,
-    /// A running turn's tool lines that name an edit, as `(response, line, key)`:
-    /// its `responses` hold no marks.
+    /// A shown response's pieces in order (`rows::shown_of`): its text, its tool
+    /// lines with their keys, its edit cards. Empty for any other message.
     #[serde(skip)]
-    pub edit_marks: Vec<(u32, u32, String)>,
+    pub parts: Vec<wire::Part>,
+    /// A running turn's tool lines that carry a key, as `(response, line, key)`:
+    /// its `responses` hold no marks. A response shown by `displayed` holds its own.
+    #[serde(skip)]
+    pub tool_keys: Vec<(u32, u32, String)>,
     /// The page of the turn's full uncommitted changes, `vendetta://page/diff/work-ID`.
     #[serde(skip)]
     pub edits_link: Option<String>,
@@ -531,7 +535,8 @@ impl Message {
             is_thinking: false,
             edits: message.edits,
             edit_lines: Vec::new(),
-            edit_marks: Vec::new(),
+            parts: Vec::new(),
+            tool_keys: Vec::new(),
             edits_link: message.edits_link,
             progress: message.progress,
             progress_update: message.progress_update,
@@ -558,7 +563,7 @@ impl Message {
             rev: message.rev,
         };
         if let Some(responses) = &mut shown.responses {
-            shown.edit_marks = crate::live_edits::strip(responses, 0);
+            shown.tool_keys = crate::live_edits::strip(responses, 0);
         } else if shown.text.contains(vendetta_app_wire::EDIT_MARK) {
             // A mark outside a response is never shown.
             let mut text = vec![std::mem::take(&mut shown.text)];
@@ -866,10 +871,15 @@ impl Message {
             let mut response = self.clone();
             response.id = format!("{}~{index}", self.id);
             response.text = part.clone();
-            let live = crate::live_edits::shown(index as u32, &self.edit_marks, &self.edits);
+            let live = crate::live_edits::shown(index as u32, &self.tool_keys, &self.edits);
             response.edits = live.0;
             response.edit_lines = live.1;
-            response.edit_marks = Vec::new();
+            response.tool_keys = self
+                .tool_keys
+                .iter()
+                .filter(|(at, ..)| *at as usize == index)
+                .cloned()
+                .collect();
             response.format = Format::Markdown;
             response.responses = None;
             response.thinking = None;
@@ -884,7 +894,7 @@ impl Message {
         status.text = String::new();
         status.responses = None;
         status.edits = Vec::new();
-        status.edit_marks = Vec::new();
+        status.tool_keys = Vec::new();
         status.interrupted = false;
         shown.push(status);
         shown

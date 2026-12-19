@@ -665,13 +665,45 @@ Discord.
   changes, while the agent has a change to show; a host agent's only.
 - **Per connection.** Live edits are on unless the `hello` says `live_diffs: false`
   or a `live_diffs {on: false}` request turns them off. Off, no frame to the
-  connection carries `edits` (its tool lines show as any tool line); turning
+  connection carries `edits` or `edits_link` (its tool lines show as any tool line, with their [tool keys](#tool-details)); turning
   them on sends the running turns' held edits at once. The kit's link carries the setting: `Link::set_live_diffs(on)` (web `setLiveDiffs`, iOS `setLiveDiffs(on:)`) makes every `hello` say it, and `Link::live_diffs_frame(on)` (web `liveDiffsFrame`, iOS `linkLiveDiffsFrame(on:)`) is the request for an open connection. Clients keep the setting
   with their other chat display settings, on by default, and never write `edits` to disk.
 
 The kit draws them (`RowsOptions.show_live_diffs`): a shown response's `edits`
 come in the order of their tool lines, the lines themselves removed.
 `fixtures/kit/live_edits.json` holds its cases.
+
+## Tool details
+
+Every tool line of a running turn (`⏺ Bash(cargo test)`) whose harness keys its calls
+ends with U+FDD1, a key, U+FDD1, as a [live edit](#live-edits)'s line does: the key
+is `k` and 12 hex digits of the call's ID. The kit strips the marks and ties each
+line to its key. A line with no key cannot be expanded.
+
+Every connection gets the keys, whatever its live-diffs setting. A client asks for a call when the owner expands its line:
+`tool_detail {request, topic?, key}`, answered with `tool_detail_result {request, topic?, key, detail?}`
+to that connection alone, without `seq`. The worker reads the call, and its result when
+it is written, from the agent's transcript at that moment; it holds nothing of it and
+stores nothing, and a call for Telegram or Discord is never made. `detail` is
+`{key, name, status, input, input_truncated?, output?, output_truncated?}`:
+
+- `status`: `running` (no result yet), `ok`, or `failed`.
+- `input`: what the tool was given, pretty-printed: a command as typed, arguments as
+  indented JSON; at most 16 KiB from its start.
+- `output`: what it returned as text, the last 40 lines and 4 KiB; absent while it
+  runs. `output_truncated` says the start was left out.
+- `detail` is absent when the call can no longer be read: its harness keeps no
+  transcript, the file is gone, or the call is older than the worker reads. The client
+  shows the line as it is.
+
+A connection reads at most 2 calls at once, and all connections 3; past that the request
+is refused with `busy`, and the kit asks again as for any read.
+
+The kit gives each shown response its `parts` (`Message.parts`): `{kind, text, key?, edit?}`
+in the order the agent made them. `kind` is `text` (markdown), `tool` (`text` is its line,
+`key` expands it) or `edit` (a card, `edit` is the change). The tool-call setting drops `tool`
+parts; the live-diffs setting turns `edit` parts into `tool` ones. Clients draw `parts` one after
+another instead of `text` and then cards. `fixtures/kit/tool_parts.json` holds its cases.
 
 ## Requests
 
@@ -705,6 +737,7 @@ come in the order of their tool lines, the lines themselves removed.
 | `page {request, action, args}` | `page_result {request, ok, data?, message?}` |
 | `timer {request, action:"cancel", id}` | `timer_result {request, ok, message?}`, then an `edit` |
 | `get_message {topic?, id}` | `message_copy {topic?, id, message?}` |
+| `tool_detail {request, topic?, key}` | `tool_detail_result {request, topic?, key, detail?}` ([Tool details](#tool-details)) |
 | `older {request, topic?, before, limit?}` | `older_result {request, topic?, before, messages, more}` ([Synchronization](#synchronization)) |
 | `retry_history {topic}` | none; the topic's `history` ([Synchronization](#synchronization)) |
 | `command {on, looking_at?}` | none (see [Command mode](#command-mode)) |

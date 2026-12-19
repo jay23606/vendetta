@@ -162,6 +162,9 @@ struct WebMessage<'a> {
     edits: &'a [wire::LiveEdit],
     #[serde(skip_serializing_if = "Option::is_none")]
     edits_link: Option<&'a str>,
+    /// A shown response's text, tool lines and edit cards, in order.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    parts: &'a [wire::Part],
     // What the kit works out of it.
     #[serde(skip_serializing_if = "skip")]
     is_own: bool,
@@ -259,6 +262,7 @@ fn message(m: &Message) -> WebMessage<'_> {
         note: m.note.as_ref(),
         edits: &m.edits,
         edits_link: m.edits_link.as_deref(),
+        parts: &m.parts,
         is_own: m.is_own(),
         offers_send_again: m.offers_send_again(),
         resend_text: m.resend_text(),

@@ -56,6 +56,15 @@ Every frame to the app goes to every phone and browser, often over a slow mobile
   turned them off is sent none (`Sender::text`), and a worker poll computes them only
   for a client that asked (`content.edits`). The router keeps at most 96 per turn, in
   memory.
+- A tool call's input and output (`tool_detail`) are never in a progress frame: a tool line
+  carries a 13-byte key, and the client asks for the call when the owner expands it. The worker
+  reads the transcript backwards from its end in 2 MiB chunks, the newest 64 MiB at most and
+  2 s at most (`served/tool_detail.rs`), parsing each record once, and stops at the chunk
+  holding the call (a page-cache read and about 0.3 s of parsing at the far end; 256 MiB
+  cost four times that for every expand of an old call). The app plugin reads at most 2
+  calls at once per connection and 3 in all, on threads that take no request slot, and
+  refuses the rest `busy`. Nothing of it is kept; the answer is at most 16 KiB of input and
+  4 KiB of output. Don't push a call's output with progress.
 - A figure that wavers (CPU, a count) moves in steps and not more often than a person reads
   it: Resources' nav badge went out 31 times in 3 minutes (58 KB to one device); it now
   moves at most every 20 s.

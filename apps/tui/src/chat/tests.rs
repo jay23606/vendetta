@@ -2710,3 +2710,262 @@ fn show_live_diffs_false_hides_cards_and_tells_server_in_hello() {
     let hello = server.join().unwrap();
     assert_eq!(hello["live_diffs"], json!(false));
 }
+
+fn tool_parts_snapshot(case_index: usize) -> Value {
+    let path = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("../../fixtures/kit/tool_parts.json");
+    let parts: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut messages = parts["cases"][case_index]["messages"]
+        .as_array()
+        .unwrap()
+        .clone();
+    for message in &mut messages {
+        message["topic"] = json!("t1");
+    }
+    let mut snap = fixture("sync.json")[0].clone();
+    snap["groups"] = json!([{"id": "g1", "name": "vendetta"}]);
+    snap["topics"] = json!([team_topic(
+        "t1",
+        "Parser",
+        "running",
+        Some("g1"),
+        json!({"turn_started_ms": 1_700_000_000_000_i64}),
+    )]);
+    snap["messages"] = Value::Array(messages);
+    snap
+}
+
+#[test]
+fn enter_on_tool_row_fetches_detail_caches_in_memory_refreshes_running_and_handles_absent() {
+    let mut view = view(&[tool_parts_snapshot(0)]);
+    open_row(&mut view, "t1");
+    // Unfold the in-between responses run so its inline parts are visible.
+    view.model
+        .ui("t1")
+        .view
+        .unfolded
+        .insert("responses-t1~0".into());
+    view.generation += 1;
+    let before = drawn(&mut view, 100, 30);
+    assert!(
+        before.iter().any(|l| l.contains("▸ ⏺ Bash(cargo test)")),
+        "{before:#?}"
+    );
+
+    // Focus the Bash tool row and press Enter: expands, shows Loading…, sends tool_detail.
+    view.model.outbox.clear();
+    view.model.ui("t1").view.selected = Some(transcript::tool_part_id("t1~0", "kb2"));
+    assert!(matches!(
+        view.key(KeyEvent::from(KeyCode::Enter)),
+        Outcome::Stay
+    ));
+    assert_eq!(view.focus, Focus::Chat);
+    assert_eq!(view.model.outbox.len(), 1, "{:?}", view.model.outbox);
+    let req = view.model.outbox[0].clone();
+    assert_eq!(req["type"], "tool_detail");
+    assert_eq!(req["topic"], "t1");
+    assert_eq!(req["key"], "kb2");
+    let req_id = req["request"].as_str().unwrap().to_owned();
+
+    let loading = drawn(&mut view, 100, 30);
+    assert!(
+        loading.iter().any(|l| l.contains("▾ ⏺ Bash(cargo test)")),
+        "{loading:#?}"
+    );
+    assert!(
+        loading.iter().any(|l| l.contains("Loading…")),
+        "{loading:#?}"
+    );
+
+    // Reply with a running tool call.
+    let mut changed = Changed::default();
+    view.absorb(
+        Incoming::Frame(json!({
+            "type": "tool_detail_result",
+            "request": req_id,
+            "topic": "t1",
+            "key": "kb2",
+            "detail": {
+                "key": "kb2",
+                "name": "Bash",
+                "status": "running",
+                "input": "cargo test -p vendetta-tui"
+            }
+        })),
+        &mut changed,
+    );
+    assert!(changed.open);
+    let running = drawn(&mut view, 100, 30);
+    assert!(
+        running
+            .iter()
+            .any(|l| l.contains("▾ ⏺ Bash(cargo test)") && l.contains("running")),
+        "{running:#?}"
+    );
+    assert!(
+        running
+            .iter()
+            .any(|l| l.contains("cargo test -p vendetta-tui")),
+        "{running:#?}"
+    );
+
+    // Collapse with Enter: no request sent.
+    view.model.outbox.clear();
+    assert!(matches!(
+        view.key(KeyEvent::from(KeyCode::Enter)),
+        Outcome::Stay
+    ));
+    assert!(view.model.outbox.is_empty());
+
+    // Re-expand a running tool call: refreshes with a new tool_detail request.
+    assert!(matches!(
+        view.key(KeyEvent::from(KeyCode::Enter)),
+        Outcome::Stay
+    ));
+    assert_eq!(view.model.outbox.len(), 1, "{:?}", view.model.outbox);
+    let req2_id = view.model.outbox[0]["request"].as_str().unwrap().to_owned();
+
+    // Reply with completed ok status and truncated output.
+    let mut changed = Changed::default();
+    view.absorb(
+        Incoming::Frame(json!({
+            "type": "tool_detail_result",
+            "request": req2_id,
+            "topic": "t1",
+            "key": "kb2",
+            "detail": {
+                "key": "kb2",
+                "name": "Bash",
+                "status": "ok",
+                "input": "cargo test -p vendetta-tui",
+                "output": "test result: ok. 42 passed",
+                "output_truncated": true
+            }
+        })),
+        &mut changed,
+    );
+    let done = drawn(&mut view, 100, 30);
+    assert!(
+        done.iter()
+            .any(|l| l.contains("▾ ⏺ Bash(cargo test)") && l.contains('✓')),
+        "{done:#?}"
+    );
+    assert!(done.iter().any(|l| l.contains("… truncated")), "{done:#?}");
+    assert!(
+        done.iter()
+            .any(|l| l.contains("test result: ok. 42 passed")),
+        "{done:#?}"
+    );
+
+    // Collapse and re-expand a completed tool call: served from in-memory cache, no new request.
+    view.model.outbox.clear();
+    view.key(KeyEvent::from(KeyCode::Enter));
+    view.key(KeyEvent::from(KeyCode::Enter));
+    assert!(view.model.outbox.is_empty(), "{:?}", view.model.outbox);
+    let cached = drawn(&mut view, 100, 30);
+    assert!(
+        cached
+            .iter()
+            .any(|l| l.contains("test result: ok. 42 passed")),
+        "{cached:#?}"
+    );
+
+    // Absent detail keeps the tool line and shows quiet "details unavailable".
+    view.model.ui("t1").view.selected = Some(transcript::tool_part_id("t1~0", "kr1"));
+    view.key(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(view.model.outbox.len(), 1);
+    let req3_id = view.model.outbox[0]["request"].as_str().unwrap().to_owned();
+    let mut changed = Changed::default();
+    view.absorb(
+        Incoming::Frame(json!({
+            "type": "tool_detail_result",
+            "request": req3_id,
+            "topic": "t1",
+            "key": "kr1"
+        })),
+        &mut changed,
+    );
+    let unavailable = drawn(&mut view, 100, 30);
+    assert!(
+        unavailable.iter().any(|l| l.contains("▾ ⏺ Read(src/a.rs)")),
+        "{unavailable:#?}"
+    );
+    assert!(
+        unavailable
+            .iter()
+            .any(|l| l.contains("details unavailable")),
+        "{unavailable:#?}"
+    );
+
+    // Closing the chat drops the in-memory tool details cache.
+    view.close_chat();
+    assert!(view.model.ui("t1").view.tool_details.is_empty());
+}
+
+#[test]
+fn a_tool_detail_refused_busy_is_asked_again_and_any_other_refusal_leaves_it_unavailable() {
+    let mut view = view(&[tool_parts_snapshot(0)]);
+    open_row(&mut view, "t1");
+    view.model
+        .ui("t1")
+        .view
+        .unfolded
+        .insert("responses-t1~0".into());
+    view.generation += 1;
+    view.model.outbox.clear();
+    view.model.ui("t1").view.selected = Some(transcript::tool_part_id("t1~0", "kb2"));
+    view.key(KeyEvent::from(KeyCode::Enter));
+    let request = view.model.outbox[0]["request"].as_str().unwrap().to_owned();
+    let busy = |request: &str| {
+        json!({"type": "error", "code": "busy", "id": request,
+            "message": "Too many requests at once; try again shortly"})
+    };
+
+    // Busy ran nothing: still loading, and the same request goes again once the pause is over.
+    let mut changed = Changed::default();
+    view.absorb(Incoming::Frame(busy(&request)), &mut changed);
+    assert!(
+        drawn(&mut view, 100, 30)
+            .iter()
+            .any(|l| l.contains("Loading…"))
+    );
+    view.model.outbox.clear();
+    view.model.ask_busy_tool_details_again();
+    assert!(view.model.outbox.is_empty(), "asked before its pause");
+    view.model.tool_detail_pauses_over();
+    view.model.ask_busy_tool_details_again();
+    assert_eq!(view.model.outbox.len(), 1, "{:?}", view.model.outbox);
+    assert_eq!(view.model.outbox[0]["type"], "tool_detail");
+    assert_eq!(view.model.outbox[0]["request"], request.as_str());
+    assert_eq!(view.model.outbox[0]["key"], "kb2");
+
+    // Busy for good, once the kit's pauses are spent: unavailable, not loading.
+    for _ in 0..vendetta_kit::requests::BUSY_PAUSES_MS.len() {
+        view.absorb(Incoming::Frame(busy(&request)), &mut changed);
+        view.model.tool_detail_pauses_over();
+        view.model.ask_busy_tool_details_again();
+    }
+    view.absorb(Incoming::Frame(busy(&request)), &mut changed);
+    let spent = drawn(&mut view, 100, 30);
+    assert!(
+        spent.iter().any(|l| l.contains("details unavailable")),
+        "{spent:#?}"
+    );
+    assert!(!spent.iter().any(|l| l.contains("Loading…")), "{spent:#?}");
+
+    // Any other refusal settles it too.
+    view.model.ui("t1").view.selected = Some(transcript::tool_part_id("t1~0", "kr1"));
+    view.model.outbox.clear();
+    view.key(KeyEvent::from(KeyCode::Enter));
+    let second = view.model.outbox[0]["request"].as_str().unwrap().to_owned();
+    view.absorb(
+        Incoming::Frame(json!({"type": "error", "code": "request", "id": second,
+            "message": "Could not read it"})),
+        &mut changed,
+    );
+    let refused = drawn(&mut view, 100, 30);
+    assert!(
+        !refused.iter().any(|l| l.contains("Loading…")),
+        "{refused:#?}"
+    );
+}

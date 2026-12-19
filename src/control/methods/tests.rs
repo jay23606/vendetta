@@ -994,7 +994,7 @@ fn each_method_has_one_handler() {
     for (name, _) in METHODS.iter().flat_map(|methods| methods.iter()) {
         assert!(seen.insert(*name), "{name} is served twice");
     }
-    assert_eq!(seen.len(), 153);
+    assert_eq!(seen.len(), 154);
 }
 
 #[test]
@@ -1493,6 +1493,84 @@ fn read_agent_file_requires_owner_even_over_coordinator_link() {
         .unwrap_err()
         .to_string();
     assert!(sandboxed.starts_with("sandbox_unsupported:"), "{sandboxed}");
+}
+
+#[test]
+fn a_tool_calls_output_is_the_owners_to_read_not_an_agents_nor_another_workers() {
+    vendetta_layers_testing::serve();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let host =
+        vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+    let args = json!({"conversation_key": "claude:none", "key": "kaaaaaaaaaaaa"});
+    // Another worker that is not the owner's, over the coordinator's link.
+    let mut other = Control::new(host.clone())
+        .peer(std::process::id())
+        .supervised(|| false)
+        .owner(vendetta_agents::agents::owner::Owner::Always)
+        .coordinator_link(true);
+    let refused = other
+        .call("read_agent_tool", args.clone())
+        .unwrap_err()
+        .to_string();
+    assert!(refused.starts_with("owner_only:"), "{refused}");
+    // An agent of this worker's: no owner gate lets it through.
+    let mut agent = Control::new(host.clone())
+        .peer(std::process::id())
+        .supervised(|| false);
+    let refused = agent
+        .call("read_agent_tool", args.clone())
+        .unwrap_err()
+        .to_string();
+    assert!(refused.starts_with("owner_only:"), "{refused}");
+    // The owner's worker over the link, and a plugin this worker supervises
+    // (the app), get an answer: a conversation not known has no detail.
+    let mut linked_owner = Control::new(host)
+        .peer(std::process::id())
+        .supervised(|| false)
+        .owner(vendetta_agents::agents::owner::Owner::Always)
+        .coordinator_link(true)
+        .linked_owner(true);
+    let past = linked_owner.call("read_agent_tool", args.clone());
+    assert!(
+        past.as_ref().map_or_else(
+            |error| !error.to_string().starts_with("owner_only:"),
+            |_| true
+        ),
+        "{past:?}"
+    );
+    let (_dir, mut app) = plugin_control(true);
+    let answer = app.call("read_agent_tool", args).unwrap();
+    assert!(answer["detail"].is_null(), "{answer}");
+}
+
+#[test]
+fn over_the_coordinators_link_only_an_owners_worker_is_the_owner_for_a_tool_call() {
+    vendetta_layers_testing::serve();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let host =
+        vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+    let link = |linked_owner: bool| {
+        Control::new(host.clone())
+            .peer(std::process::id())
+            .supervised(|| false)
+            .owner(vendetta_agents::agents::owner::Owner::Always)
+            .coordinator_link(true)
+            .linked_owner(linked_owner)
+    };
+    // Every link has the owner's rights here: who is behind it decides.
+    let refused = link(false).require_linked_owner("read_agent_tool");
+    assert!(
+        refused.unwrap_err().to_string().starts_with("owner_only:"),
+        "a worker that is not the owner's passed"
+    );
+    link(true).require_linked_owner("read_agent_tool").unwrap();
+    // Not over the link: the owner's check as any call has it.
+    let agent = Control::new(host.clone())
+        .peer(std::process::id())
+        .supervised(|| false);
+    assert!(agent.require_linked_owner("read_agent_tool").is_err());
+    let owner = Control::new(host).owner(vendetta_agents::agents::owner::Owner::Always);
+    owner.require_linked_owner("read_agent_tool").unwrap();
 }
 
 #[test]

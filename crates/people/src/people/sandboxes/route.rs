@@ -173,6 +173,13 @@ pub fn route(control: &mut dyn Handle, name: &str, args: &Value) -> Result<Optio
             }
         }
         "delete_history" => return delete_history(control, &links, args),
+        // A call's output is the owner's to read, as a file is.
+        "read_agent_tool" => {
+            // The owner is asked here before anything is forwarded, and the call
+            // names a conversation, never a handle.
+            crate::people::handle::ask_tool(|| control.require_linked_owner(name), name, args)?;
+            return by_id(control, &links, name, args);
+        }
         "answer_agent_approval" | "answer_agent_dialog" => {
             if needs_sandbox(control, args) {
                 control.require_owner(name)?;

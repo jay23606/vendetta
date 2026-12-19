@@ -182,6 +182,20 @@ pub fn read_progress(
     })
 }
 
+/// One tool call in full, as its line's key names it.
+pub fn tool_detail(
+    harness: &dyn Harness,
+    session_id: &str,
+    hint: Option<&Path>,
+    key: &str,
+) -> Result<Option<vendetta_protocol::relayed::ToolDetail>> {
+    harness.tool_detail(&crate::wire::ToolRead {
+        session: session(session_id, hint),
+        conversation: "conversation".into(),
+        key: key.into(),
+    })
+}
+
 pub fn history_of(
     harness: &dyn Harness,
     session_id: &str,
@@ -322,6 +336,17 @@ macro_rules! support {
                 from_turn_start,
                 content,
             )
+        }
+
+        #[allow(dead_code)]
+        pub(super) fn tool_detail(
+            provider: &str,
+            session_id: &str,
+            hint: Option<&::std::path::Path>,
+            key: &str,
+        ) -> $crate::testing::Result<Option<::vendetta_protocol::relayed::ToolDetail>> {
+            provider_is(provider);
+            $crate::testing::tool_detail(harness(), session_id, hint, key)
         }
 
         #[allow(dead_code)]

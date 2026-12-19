@@ -62,7 +62,7 @@ fn a_delta_adds_responses_and_settles_statuses() {
         .map(|e| json!([e.key, e.status, e.files.len()]))
         .collect();
     assert_eq!(json!(edits), case["expected"]["edits"]);
-    assert_eq!(json!(held.edit_marks), case["expected"]["marks"]);
+    assert_eq!(json!(held.tool_keys), case["expected"]["marks"]);
     assert_eq!(json!(held.responses), case["expected"]["responses"]);
 }
 
@@ -129,4 +129,28 @@ fn a_status_for_a_change_never_held_adds_no_card() {
     chat.apply(&frame);
     let list = chat.list(&chat::key(None));
     assert!(list[0].edits.is_empty(), "{:?}", list[0].edits);
+}
+
+#[test]
+fn parts_keep_text_tools_and_cards_in_the_order_they_were_made() {
+    for case in fixture("tool_parts")["cases"].as_array().unwrap() {
+        let chat = engine(&case["messages"]);
+        let list = chat.list(&chat::key(None));
+        let options = RowsOptions {
+            rows: 60,
+            show_thinking: true,
+            show_tool_calls: case["showToolCalls"].as_bool().unwrap(),
+            show_live_diffs: case["showLiveDiffs"].as_bool().unwrap(),
+            fold_responses: false,
+            running: true,
+        };
+        let drawn = rows::chat_rows(list, &options);
+        let parts: Vec<Value> = drawn
+            .shown
+            .iter()
+            .filter(|m| m.step)
+            .map(|m| json!(m.parts))
+            .collect();
+        assert_eq!(json!(parts), case["expected"]["parts"], "{}", case["name"]);
+    }
 }

@@ -5,7 +5,7 @@ import { type AlertSound, alertLabel } from "../kit/alerts";
 import { type Blob, type Message, type Origin, isFinal, originLabel, originTitle, sourceLabel, takesInput, unreachableWorker } from "../kit/models";
 import { isVideo, isVisual } from "../kit/media";
 import { noteForMe, noteHeading, photoLink } from "../kit/mentions";
-import type { Note, SharedFrom } from "../kit/wire";
+import type { Note, Part, SharedFrom } from "../kit/wire";
 import { type ViewerItem, openMedia } from "../model/viewer";
 import { pageLinkTarget, pageName } from "../kit/pages";
 import { isReference, linkedReference } from "../kit/references";
@@ -22,7 +22,8 @@ import { PageMarksReply } from "./PageMarksReply";
 import { resendMarked } from "./markResend";
 import { markableItems, openMarks } from "./MarkEditor";
 import { PageCard } from "./Pages";
-import { LiveEdits } from "./LiveEdits";
+import { LiveEdits, UncommittedDiffLink } from "./LiveEdits";
+import { ToolCallPart } from "./ToolCallPart";
 import { TimerCard } from "./Timer";
 import { AnsweredCard, ChoiceButtons, QuestionCard, ResolvedQuestion } from "./QuestionCard";
 import { ApprovalCard } from "./ApprovalCard";
@@ -325,12 +326,76 @@ export function ReplyQuote({ text, from, onClick }: { text: string; from?: strin
   );
 }
 
+/** A shown response's ordered pieces: markdown text, expandable tool lines, and in-place live-diff cards. */
+function MessageParts({
+  parts,
+  topic,
+  dimQuotes,
+  editsLink,
+  collapsed,
+  cut,
+  onToggle,
+  onLink,
+}: {
+  parts: Part[];
+  topic?: string;
+  dimQuotes?: boolean;
+  editsLink?: string;
+  collapsed: boolean;
+  cut?: "start" | "end" | null;
+  onToggle?: () => void;
+  onLink?: LinkHandler;
+}) {
+  const showToolCalls = useApp((s) => s.showToolCalls);
+  const hasEdit = parts.some((p) => p.kind === "edit" && p.edit);
+  return (
+    <div className="message-parts">
+      {parts.map((part, i) => {
+        switch (part.kind) {
+          case "text":
+            return (
+              <Markdown
+                key={`text-${i}`}
+                text={part.text}
+                dimQuotes={dimQuotes}
+                cut={cut}
+                collapsed={collapsed}
+                onToggle={onToggle}
+                onLink={onLink}
+              />
+            );
+          case "tool":
+            return showToolCalls ? (
+              <ToolCallPart key={`tool-${part.key ?? ""}-${i}`} text={part.text} toolKey={part.key} topic={topic} />
+            ) : null;
+          case "edit":
+            return part.edit ? <LiveEdits key={`edit-${part.key ?? ""}-${i}`} edits={[part.edit]} /> : null;
+        }
+      })}
+      {hasEdit && <UncommittedDiffLink link={editsLink} />}
+    </div>
+  );
+}
+
 /** A running turn's live commentary and reasoning, its Activity; the agent's Progress shows above the composer and as its own messages. */
 function ProgressContent({ message, active, collapsed, cut, onToggle, onLink }: { message: Message; active: boolean; collapsed: boolean; cut?: "start" | "end" | null; onToggle?: () => void; onLink?: LinkHandler }) {
   return (
     <div className="progress">
       <span className={cx("progress__label", active && "is-active")}>{active ? "Working" : "Activity"}</span>
-      {message.text && <Markdown text={message.text} dimQuotes cut={cut} collapsed={collapsed} onToggle={onToggle} onLink={onLink} />}
+      {message.parts?.length ? (
+        <MessageParts
+          parts={message.parts}
+          topic={message.topic}
+          dimQuotes
+          editsLink={message.editsLink}
+          collapsed={collapsed}
+          cut={cut}
+          onToggle={onToggle}
+          onLink={onLink}
+        />
+      ) : (
+        message.text && <Markdown text={message.text} dimQuotes cut={cut} collapsed={collapsed} onToggle={onToggle} onLink={onLink} />
+      )}
     </div>
   );
 }
@@ -419,6 +484,7 @@ export function MessageContent({ message, look, active, collapsed, onToggle, gal
         return <Long text={message.text} short={short} collapsed={collapsed} onToggle={onToggle}>{(t) => <p className="plain">{linked(t)}</p>}</Long>;
     }
   };
+  const hasParts = message.kind === "text" && !!message.parts?.length;
   return (
     <div className="content">
       {(message.kind === "image" || message.kind === "video" || message.kind === "album") && <ImageGrid blobs={message.blobs} gallery={gallery} message={message} />}
@@ -428,8 +494,26 @@ export function MessageContent({ message, look, active, collapsed, onToggle, gal
       {message.kind === "document" && message.blobs[0] && !isPage(message.blobs[0]) && <DocumentBubble blob={message.blobs[0]} />}
       {message.kind === "album" && files.map((b, i) => <DocumentBubble key={`${i}-${b.id}`} blob={b} />)}
       {message.from === "owner" && message.delivery === "sending" && <UploadProgress message={message} />}
-      {message.text && (message.kind === "text" ? text() : <p className="plain">{linked(message.text)}</p>)}
-      {message.edits?.length ? <LiveEdits edits={message.edits} link={message.editsLink} /> : null}
+      {hasParts ? (
+        message.format === "progress" ? (
+          <ProgressContent message={message} active={active} collapsed={collapsed} cut={look?.collapse} onToggle={onToggle} onLink={onLink} />
+        ) : (
+          <MessageParts
+            parts={message.parts!}
+            topic={message.topic}
+            editsLink={message.editsLink}
+            collapsed={collapsed}
+            cut={look?.collapse}
+            onToggle={onToggle}
+            onLink={onLink}
+          />
+        )
+      ) : (
+        <>
+          {message.text && (message.kind === "text" ? text() : <p className="plain">{linked(message.text)}</p>)}
+          {message.edits?.length ? <LiveEdits edits={message.edits} link={message.editsLink} /> : null}
+        </>
+      )}
       {/* A history copy of a reply carries its photos and videos under its text. */}
       {message.kind === "text" && message.blobs.some(isVisual) && <ImageGrid blobs={message.blobs} gallery={gallery} message={message} />}
       {/* The owner's marks, drawn over the media they mark, then their notes. */}

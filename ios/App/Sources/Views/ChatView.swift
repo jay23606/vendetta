@@ -108,6 +108,8 @@ struct ChatView: View {
     var body: some View {
         // The chat redraws as its messages change.
         let _ = messages
+        // A tool call opening or answering changes its row's height.
+        let _ = model.toolDetails.version
         // Out of reach: neither working nor taking input until the coordinator is back.
         let away: WireTopicWorker? = model.unreachableWorker(info)
         let running: Bool = info?.state == .running && away == nil
@@ -304,10 +306,16 @@ struct ChatView: View {
             model.markRead(topic)
             model.sendPresence()
         }
-        .onDisappear { model.sendPresence() }
+        .onDisappear(perform: closed)
         .onChange(of: foldResponses) { _, _ in unfolded = [] }
         .environment(\.hidesToolCalls, !showToolCalls)
         .sensoryFeedback(.impact(weight: .light), trigger: messages.last?.id)
+    }
+
+    /// The chat left the screen: its presence goes, and the tool calls opened in it are forgotten.
+    private func closed() {
+        model.sendPresence()
+        model.toolDetails.clear(topic: topic)
     }
 
     /// The chat's list and what it does as it changes.
@@ -414,6 +422,27 @@ struct ChatView: View {
         var speaking: String?
         /// Its plan's items still in the chat's current plan: they take a reply.
         var replies: Set<String> = []
+        /// Which of its tool calls are open and what they show: opening one changes its height.
+        var tools = 0
+    }
+
+    /// The open tool calls among a row's messages, and how far each is read, as a number.
+    static func toolState(_ row: ChatRow, topic: String?, details: ToolDetails) -> Int {
+        var hasher = Hasher()
+        for message in row.messages {
+            for part in message.parts ?? [] where part.kind == .tool {
+                guard let key = part.key else { continue }
+                let id = ToolDetails.id(topic, key)
+                guard details.isOpen(id) else { continue }
+                hasher.combine(id)
+                switch details.entry(id) {
+                case .loaded(let detail)?: hasher.combine("\(detail.status)\(detail.input.count)\(detail.output?.count ?? -1)")
+                case .unavailable?: hasher.combine("unavailable")
+                default: hasher.combine("loading")
+                }
+            }
+        }
+        return hasher.finalize()
     }
 
     /// A row as it draws: without what changes with every edit of its message and shows
@@ -469,6 +498,7 @@ struct ChatView: View {
         hasher.combine(look.active)
         hasher.combine(look.marked)
         hasher.combine(look.speaking != nil)
+        hasher.combine(look.tools)
         return UInt64(bitPattern: Int64(hasher.finalize()))
     }
 
@@ -491,6 +521,11 @@ struct ChatView: View {
             hasher.combine(edit.files?.count)
         }
         hasher.combine(message.editsLink != nil)
+        for part in message.parts ?? [] {
+            hasher.combine(part.kind.rawValue)
+            hasher.combine(part.key)
+            hasher.combine(part.text)
+        }
         hasher.combine(message.replyPrompt)
         hasher.combine(message.replyTo)
         hasher.combine(message.blobs.count)
@@ -658,6 +693,7 @@ struct ChatView: View {
             look.shared = info?.shared
             look.readOnly = readOnly
             look.marked = Self.marked(row, drawn.interrupted)
+            look.tools = Self.toolState(row, topic: topic, details: model.toolDetails)
             items.append(ChatItem(id: row.id, revision: Self.revision(row, look), look: .row(look)))
         }
         // This device ended the turn: said under its last message, until a newer one
@@ -688,7 +724,7 @@ struct ChatView: View {
     @ViewBuilder func cell(_ item: ChatItem) -> some View {
         Group {
             switch item.look {
-            case .row(let look): rowView(look)
+            case .row(let look): rowView(look).environment(\.chatRowID, look.row.id)
             case .line(let line): lineView(item.id, line)
             }
         }
@@ -762,7 +798,9 @@ struct ChatView: View {
                     }
                 } else if look.active {
                     // The changes stay in view under the working run, as on web.
-                    let edits = run.flatMap { $0.edits ?? [] }
+                    let edits = run.flatMap { message in
+                        message.parts.map { $0.compactMap(\.edit) } ?? message.edits ?? []
+                    }
                     if !edits.isEmpty {
                         LiveEditCards(edits: edits, link: run.last(where: { $0.editsLink != nil })?.editsLink)
                             .padding(.horizontal, 16)
