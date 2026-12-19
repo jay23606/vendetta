@@ -1,6 +1,6 @@
 // Native views of the router's question menus, as the server describes them.
 import type { Choice, Message } from "./models";
-import { questionShowsButtons } from "./rust";
+import { questionKeyAnswer, questionOptions, questionShowsButtons } from "./rust";
 import type * as Wire from "./wire";
 
 export interface QuestionOption {
@@ -76,4 +76,27 @@ export type AskedPage = NonNullable<Message["questionAsked"]>[number];
 export function askedOf(message: Message): { asked: AskedPage[]; titles: string[] } {
   const asked = message.questionAsked ?? (message.question ? [{ page: message.question, replies: [] }] : []);
   return { asked, titles: message.questionTitles ?? [] };
+}
+
+/** An option as the card draws it: its number and the digit key that picks it (1 to 9). */
+export interface NumberedOption {
+  number: number;
+  key?: string;
+  label: string;
+  detail?: string;
+  recommended: boolean;
+  selected: boolean;
+  /** The button data that picks it. */
+  data: string;
+}
+
+/** A question card's options, numbered by the kit; none once it takes no answer. */
+export function numberedOptions(question: Wire.Question): NumberedOption[] {
+  return JSON.parse(questionOptions(JSON.stringify(question)));
+}
+
+/** What a digit key does on a question card: the button data to send, and whether that sends the answer or only picks; none when it numbers no option. */
+export function keyAnswer(question: Wire.Question, digit: number): { data: string; submits: boolean } | undefined {
+  const json = questionKeyAnswer(JSON.stringify(question), digit);
+  return json ? JSON.parse(json) : undefined;
 }

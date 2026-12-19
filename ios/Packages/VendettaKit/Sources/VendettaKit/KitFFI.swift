@@ -685,6 +685,11 @@ public protocol ChatEngineProtocol: AnyObject, Sendable {
     func narrationText(topic: String?, id: String)  -> String
     
     /**
+     * A chat's pinned plan as one bar, as JSON (`plan_bar::PlanBar`); none without a plan.
+     */
+    func planBar(topic: String)  -> String?
+    
+    /**
      * A shown message's one-line preview, as a quote or a notification shows it.
      */
     func preview(topic: String?, id: String)  -> String?
@@ -698,6 +703,12 @@ public protocol ChatEngineProtocol: AnyObject, Sendable {
      * Where a push for `topic` and `fleet_key` leads among the chats listed.
      */
     func pushOpen(topic: String?, fleetKey: String?)  -> PushOpen
+    
+    /**
+     * The cards above a chat's composer for messages sent while its agent works,
+     * as JSON (`queued::Queued`).
+     */
+    func queued(topic: String, running: Bool, deliversNow: Bool)  -> String
     
     /**
      * What a reply's quote shows of a shown message, and who wrote it
@@ -1058,6 +1069,17 @@ open func narrationText(topic: String?, id: String) -> String  {
 }
     
     /**
+     * A chat's pinned plan as one bar, as JSON (`plan_bar::PlanBar`); none without a plan.
+     */
+open func planBar(topic: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_method_chatengine_plan_bar(self.uniffiClonePointer(),
+        FfiConverterString.lower(topic),$0
+    )
+})
+}
+    
+    /**
      * A shown message's one-line preview, as a quote or a notification shows it.
      */
 open func preview(topic: String?, id: String) -> String?  {
@@ -1087,6 +1109,20 @@ open func pushOpen(topic: String?, fleetKey: String?) -> PushOpen  {
     uniffi_vendetta_kit_fn_method_chatengine_push_open(self.uniffiClonePointer(),
         FfiConverterOptionString.lower(topic),
         FfiConverterOptionString.lower(fleetKey),$0
+    )
+})
+}
+    
+    /**
+     * The cards above a chat's composer for messages sent while its agent works,
+     * as JSON (`queued::Queued`).
+     */
+open func queued(topic: String, running: Bool, deliversNow: Bool) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_method_chatengine_queued(self.uniffiClonePointer(),
+        FfiConverterString.lower(topic),
+        FfiConverterBool.lower(running),
+        FfiConverterBool.lower(deliversNow),$0
     )
 })
 }
@@ -11364,6 +11400,10 @@ public struct KitQuestionThread {
     public var ending: String
     public var receipt: Data?
     /**
+     * The receipt's one line (`question::receipt`).
+     */
+    public var receiptLine: Receipt?
+    /**
      * Each question as last shown, by its menu's place in `menus`, with the
      * owner's typed replies to it (`asked`).
      */
@@ -11381,6 +11421,9 @@ public struct KitQuestionThread {
          * `answered`, `cancelled`, or `resolved`.
          */ending: String, receipt: Data?, 
         /**
+         * The receipt's one line (`question::receipt`).
+         */receiptLine: Receipt?, 
+        /**
          * Each question as last shown, by its menu's place in `menus`, with the
          * owner's typed replies to it (`asked`).
          */asked: [KitAsked], titles: [String], 
@@ -11392,6 +11435,7 @@ public struct KitQuestionThread {
         self.replies = replies
         self.ending = ending
         self.receipt = receipt
+        self.receiptLine = receiptLine
         self.asked = asked
         self.titles = titles
         self.note = note
@@ -11420,6 +11464,9 @@ extension KitQuestionThread: Equatable, Hashable {
         if lhs.receipt != rhs.receipt {
             return false
         }
+        if lhs.receiptLine != rhs.receiptLine {
+            return false
+        }
         if lhs.asked != rhs.asked {
             return false
         }
@@ -11438,6 +11485,7 @@ extension KitQuestionThread: Equatable, Hashable {
         hasher.combine(replies)
         hasher.combine(ending)
         hasher.combine(receipt)
+        hasher.combine(receiptLine)
         hasher.combine(asked)
         hasher.combine(titles)
         hasher.combine(note)
@@ -11458,6 +11506,7 @@ public struct FfiConverterTypeKitQuestionThread: FfiConverterRustBuffer {
                 replies: FfiConverterData.read(from: &buf), 
                 ending: FfiConverterString.read(from: &buf), 
                 receipt: FfiConverterOptionData.read(from: &buf), 
+                receiptLine: FfiConverterOptionTypeReceipt.read(from: &buf), 
                 asked: FfiConverterSequenceTypeKitAsked.read(from: &buf), 
                 titles: FfiConverterSequenceString.read(from: &buf), 
                 note: FfiConverterOptionString.read(from: &buf)
@@ -11470,6 +11519,7 @@ public struct FfiConverterTypeKitQuestionThread: FfiConverterRustBuffer {
         FfiConverterData.write(value.replies, into: &buf)
         FfiConverterString.write(value.ending, into: &buf)
         FfiConverterOptionData.write(value.receipt, into: &buf)
+        FfiConverterOptionTypeReceipt.write(value.receiptLine, into: &buf)
         FfiConverterSequenceTypeKitAsked.write(value.asked, into: &buf)
         FfiConverterSequenceString.write(value.titles, into: &buf)
         FfiConverterOptionString.write(value.note, into: &buf)
@@ -13145,6 +13195,10 @@ public struct KitRowsOptions {
     public var foldResponses: Bool
     public var running: Bool
     /**
+     * How much of the agent's work shows (`transcript::ViewMode`).
+     */
+    public var mode: ViewMode
+    /**
      * Where the reader's local days start, in ms, ascending, covering the
      * chat's messages, as the app's calendar has them (`row_look::day_of`).
      */
@@ -13153,6 +13207,9 @@ public struct KitRowsOptions {
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(rows: UInt32, showThinking: Bool, showToolCalls: Bool, showLiveDiffs: Bool, foldResponses: Bool, running: Bool, 
+        /**
+         * How much of the agent's work shows (`transcript::ViewMode`).
+         */mode: ViewMode, 
         /**
          * Where the reader's local days start, in ms, ascending, covering the
          * chat's messages, as the app's calendar has them (`row_look::day_of`).
@@ -13163,6 +13220,7 @@ public struct KitRowsOptions {
         self.showLiveDiffs = showLiveDiffs
         self.foldResponses = foldResponses
         self.running = running
+        self.mode = mode
         self.dayStarts = dayStarts
     }
 }
@@ -13192,6 +13250,9 @@ extension KitRowsOptions: Equatable, Hashable {
         if lhs.running != rhs.running {
             return false
         }
+        if lhs.mode != rhs.mode {
+            return false
+        }
         if lhs.dayStarts != rhs.dayStarts {
             return false
         }
@@ -13205,6 +13266,7 @@ extension KitRowsOptions: Equatable, Hashable {
         hasher.combine(showLiveDiffs)
         hasher.combine(foldResponses)
         hasher.combine(running)
+        hasher.combine(mode)
         hasher.combine(dayStarts)
     }
 }
@@ -13224,6 +13286,7 @@ public struct FfiConverterTypeKitRowsOptions: FfiConverterRustBuffer {
                 showLiveDiffs: FfiConverterBool.read(from: &buf), 
                 foldResponses: FfiConverterBool.read(from: &buf), 
                 running: FfiConverterBool.read(from: &buf), 
+                mode: FfiConverterTypeViewMode.read(from: &buf), 
                 dayStarts: FfiConverterSequenceInt64.read(from: &buf)
         )
     }
@@ -13235,6 +13298,7 @@ public struct FfiConverterTypeKitRowsOptions: FfiConverterRustBuffer {
         FfiConverterBool.write(value.showLiveDiffs, into: &buf)
         FfiConverterBool.write(value.foldResponses, into: &buf)
         FfiConverterBool.write(value.running, into: &buf)
+        FfiConverterTypeViewMode.write(value.mode, into: &buf)
         FfiConverterSequenceInt64.write(value.dayStarts, into: &buf)
     }
 }
@@ -16699,6 +16763,10 @@ public struct MessageLook {
      */
     public var buttons: String?
     /**
+     * An answered question's one line: "You answered *Per key or per IP?* · Per key".
+     */
+    public var receipt: Receipt?
+    /**
      * Each of its files' sizes, by blob id, as its row shows them beside
      * their names (`words::file_size`).
      */
@@ -16744,6 +16812,9 @@ public struct MessageLook {
          * here now (`question::shows_buttons`).
          */buttons: String?, 
         /**
+         * An answered question's one line: "You answered *Per key or per IP?* · Per key".
+         */receipt: Receipt?, 
+        /**
          * Each of its files' sizes, by blob id, as its row shows them beside
          * their names (`words::file_size`).
          */sizes: [String: String]) {
@@ -16761,6 +16832,7 @@ public struct MessageLook {
         self.asked = asked
         self.askedNote = askedNote
         self.buttons = buttons
+        self.receipt = receipt
         self.sizes = sizes
     }
 }
@@ -16814,6 +16886,9 @@ extension MessageLook: Equatable, Hashable {
         if lhs.buttons != rhs.buttons {
             return false
         }
+        if lhs.receipt != rhs.receipt {
+            return false
+        }
         if lhs.sizes != rhs.sizes {
             return false
         }
@@ -16835,6 +16910,7 @@ extension MessageLook: Equatable, Hashable {
         hasher.combine(asked)
         hasher.combine(askedNote)
         hasher.combine(buttons)
+        hasher.combine(receipt)
         hasher.combine(sizes)
     }
 }
@@ -16862,6 +16938,7 @@ public struct FfiConverterTypeMessageLook: FfiConverterRustBuffer {
                 asked: FfiConverterOptionString.read(from: &buf), 
                 askedNote: FfiConverterOptionString.read(from: &buf), 
                 buttons: FfiConverterOptionString.read(from: &buf), 
+                receipt: FfiConverterOptionTypeReceipt.read(from: &buf), 
                 sizes: FfiConverterDictionaryStringString.read(from: &buf)
         )
     }
@@ -16881,6 +16958,7 @@ public struct FfiConverterTypeMessageLook: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.asked, into: &buf)
         FfiConverterOptionString.write(value.askedNote, into: &buf)
         FfiConverterOptionString.write(value.buttons, into: &buf)
+        FfiConverterOptionTypeReceipt.write(value.receipt, into: &buf)
         FfiConverterDictionaryStringString.write(value.sizes, into: &buf)
     }
 }
@@ -17570,6 +17648,181 @@ public func FfiConverterTypeReadPosition_lift(_ buf: RustBuffer) throws -> ReadP
 #endif
 public func FfiConverterTypeReadPosition_lower(_ value: ReadPosition) -> RustBuffer {
     return FfiConverterTypeReadPosition.lower(value)
+}
+
+
+/**
+ * The line an answered question leaves in the chat: "You answered *Question* · Answer".
+ */
+public struct Receipt {
+    /**
+     * "You answered" or "You cancelled".
+     */
+    public var lead: String
+    /**
+     * What was asked and answered, one pair per question.
+     */
+    public var items: [ReceiptItem]
+    /**
+     * As one plain line.
+     */
+    public var text: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * "You answered" or "You cancelled".
+         */lead: String, 
+        /**
+         * What was asked and answered, one pair per question.
+         */items: [ReceiptItem], 
+        /**
+         * As one plain line.
+         */text: String) {
+        self.lead = lead
+        self.items = items
+        self.text = text
+    }
+}
+
+#if compiler(>=6)
+extension Receipt: Sendable {}
+#endif
+
+
+extension Receipt: Equatable, Hashable {
+    public static func ==(lhs: Receipt, rhs: Receipt) -> Bool {
+        if lhs.lead != rhs.lead {
+            return false
+        }
+        if lhs.items != rhs.items {
+            return false
+        }
+        if lhs.text != rhs.text {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(lead)
+        hasher.combine(items)
+        hasher.combine(text)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReceipt: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Receipt {
+        return
+            try Receipt(
+                lead: FfiConverterString.read(from: &buf), 
+                items: FfiConverterSequenceTypeReceiptItem.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Receipt, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.lead, into: &buf)
+        FfiConverterSequenceTypeReceiptItem.write(value.items, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReceipt_lift(_ buf: RustBuffer) throws -> Receipt {
+    return try FfiConverterTypeReceipt.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReceipt_lower(_ value: Receipt) -> RustBuffer {
+    return FfiConverterTypeReceipt.lower(value)
+}
+
+
+public struct ReceiptItem {
+    public var question: String
+    /**
+     * The picked options and typed answer, joined; none for a cancelled question.
+     */
+    public var answer: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(question: String, 
+        /**
+         * The picked options and typed answer, joined; none for a cancelled question.
+         */answer: String?) {
+        self.question = question
+        self.answer = answer
+    }
+}
+
+#if compiler(>=6)
+extension ReceiptItem: Sendable {}
+#endif
+
+
+extension ReceiptItem: Equatable, Hashable {
+    public static func ==(lhs: ReceiptItem, rhs: ReceiptItem) -> Bool {
+        if lhs.question != rhs.question {
+            return false
+        }
+        if lhs.answer != rhs.answer {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(question)
+        hasher.combine(answer)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReceiptItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReceiptItem {
+        return
+            try ReceiptItem(
+                question: FfiConverterString.read(from: &buf), 
+                answer: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ReceiptItem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.question, into: &buf)
+        FfiConverterOptionString.write(value.answer, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReceiptItem_lift(_ buf: RustBuffer) throws -> ReceiptItem {
+    return try FfiConverterTypeReceiptItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReceiptItem_lower(_ value: ReceiptItem) -> RustBuffer {
+    return FfiConverterTypeReceiptItem.lower(value)
 }
 
 
@@ -21489,6 +21742,96 @@ extension UploadStep: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
+ * How much of the agent's work a chat shows. Each device keeps its own choice
+ * and hands it to the kit.
+ */
+
+public enum ViewMode {
+    
+    /**
+     * The owner's prompts, final replies, questions and approvals only.
+     */
+    case reply
+    /**
+     * Agent text, tool calls folded into runs, live edits as cards.
+     */
+    case normal
+    /**
+     * Everything, every tool call expanded (`opens_tools`).
+     */
+    case all
+}
+
+
+#if compiler(>=6)
+extension ViewMode: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeViewMode: FfiConverterRustBuffer {
+    typealias SwiftType = ViewMode
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ViewMode {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .reply
+        
+        case 2: return .normal
+        
+        case 3: return .all
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ViewMode, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .reply:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .normal:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .all:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeViewMode_lift(_ buf: RustBuffer) throws -> ViewMode {
+    return try FfiConverterTypeViewMode.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeViewMode_lower(_ value: ViewMode) -> RustBuffer {
+    return FfiConverterTypeViewMode.lower(value)
+}
+
+
+extension ViewMode: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
  * What the app does, in order, after a call.
  */
 
@@ -23122,6 +23465,30 @@ fileprivate struct FfiConverterOptionTypePriorityCard: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypePriorityCard.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeReceipt: FfiConverterRustBuffer {
+    typealias SwiftType = Receipt?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeReceipt.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeReceipt.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -25289,6 +25656,31 @@ fileprivate struct FfiConverterSequenceTypePriorityCard: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeReceiptItem: FfiConverterRustBuffer {
+    typealias SwiftType = [ReceiptItem]
+
+    public static func write(_ value: [ReceiptItem], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeReceiptItem.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ReceiptItem] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ReceiptItem]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeReceiptItem.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeSecretChangeWords: FfiConverterRustBuffer {
     typealias SwiftType = [SecretChangeWords]
 
@@ -27173,6 +27565,28 @@ public func pushCleared(topic: String?, message: String?, clearTopic: String?, u
 })
 }
 /**
+ * What a digit key does on a question card, as JSON (`question::KeyAnswer`);
+ * none when it numbers no option.
+ */
+public func questionKeyAnswer(question: String, digit: UInt32) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_question_key_answer(
+        FfiConverterString.lower(question),
+        FfiConverterUInt32.lower(digit),$0
+    )
+})
+}
+/**
+ * A question card's options numbered, as JSON (`question::options`), from its wire JSON.
+ */
+public func questionOptions(question: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_question_options(
+        FfiConverterString.lower(question),$0
+    )
+})
+}
+/**
  * Hits by their indexes as searches list them (`switcher::rank_hits`):
  * unmuted chats' first, each newest first, at most `limit`.
  */
@@ -28243,6 +28657,26 @@ public func videoFramePlayStart(time: Double, duration: Double, durationMs: Int6
 })
 }
 /**
+ * A view mode's name when it is stored: `reply`, `normal`, or `all`; anything else reads as Normal.
+ */
+public func viewModeName(name: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_view_mode_name(
+        FfiConverterString.lower(name),$0
+    )
+})
+}
+/**
+ * Whether a view mode shows every tool call expanded.
+ */
+public func viewModeOpensTools(name: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_view_mode_opens_tools(
+        FfiConverterString.lower(name),$0
+    )
+})
+}
+/**
  * What ending a call this way says; none for an ending the owner chose or heard.
  */
 public func voiceCallEnding(reason: String) -> String?  {
@@ -28905,6 +29339,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_push_cleared() != 33519) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_question_key_answer() != 4565) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_question_options() != 62783) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_rank_hits() != 63746) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -29220,6 +29660,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_video_frame_play_start() != 9374) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_view_mode_name() != 30803) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_view_mode_opens_tools() != 47189) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_voice_call_ending() != 14190) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -29334,6 +29780,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_method_chatengine_narration_text() != 17294) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_method_chatengine_plan_bar() != 20291) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_method_chatengine_preview() != 1061) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -29341,6 +29790,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_chatengine_push_open() != 48794) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_method_chatengine_queued() != 53907) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_chatengine_quote() != 57266) {

@@ -12,12 +12,14 @@ public struct RowsOptions: Hashable, Sendable {
     public var foldResponses: Bool
     /// The chat's agent is running a turn.
     public var running: Bool
+    /// How much of the agent's work shows: Reply, Normal (tool calls fold into runs) or All.
+    public var mode: ViewMode
     /// The reader's time zone, whose calendar days the rows' days follow.
     public var zone: String
 
     public init(
         rows: Int, showThinking: Bool, showToolCalls: Bool, showLiveDiffs: Bool = true, foldResponses: Bool,
-        running: Bool = false, zone: String = TimeZone.current.identifier
+        running: Bool = false, mode: ViewMode = .all, zone: String = TimeZone.current.identifier
     ) {
         self.rows = rows
         self.showThinking = showThinking
@@ -25,13 +27,14 @@ public struct RowsOptions: Hashable, Sendable {
         self.showLiveDiffs = showLiveDiffs
         self.foldResponses = foldResponses
         self.running = running
+        self.mode = mode
         self.zone = zone
     }
 
     func kit(dayStarts: [Int64] = []) -> KitRowsOptions {
         KitRowsOptions(
             rows: UInt32(clamping: rows), showThinking: showThinking, showToolCalls: showToolCalls,
-            showLiveDiffs: showLiveDiffs, foldResponses: foldResponses, running: running, dayStarts: dayStarts)
+            showLiveDiffs: showLiveDiffs, foldResponses: foldResponses, running: running, mode: mode, dayStarts: dayStarts)
     }
 
     /// Where `zone`'s days start, in ms, from the day of `messages`' oldest to

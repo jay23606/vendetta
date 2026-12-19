@@ -346,6 +346,8 @@ export interface Message {
   /** Each question of `questionRun` as last shown, with the owner's replies to it, and what each asked as one line, as the kit chose them. */
   questionAsked?: { page: Wire.Question; replies: Message[] }[];
   questionTitles?: string[];
+  /** The answer's one line, on a thread that has its receipt (`question::receipt`). */
+  questionReceipt?: { lead: string; items: { question: string; answer: string | null }[]; text: string };
   buttons: Choice[][];
   replyPrompt: boolean;
   replyTo?: string;
