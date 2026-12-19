@@ -409,7 +409,7 @@ private struct ChatsTabView: View, Equatable {
                                 Haptics.select()
                                 model.show(.projectTasks(section.title))
                             } label: {
-                                HeaderCount(count: todos, word: "tasks")
+                                HeaderCount(count: todos, word: todos == 1 ? "task" : "tasks")
                             }
                             .buttonStyle(.plain)
                             .textCase(nil)
