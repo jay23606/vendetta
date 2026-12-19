@@ -78,6 +78,7 @@ struct ChatTitleMenu<Title: View>: View {
             title
         }
         .buttonStyle(.plain)
+        .foregroundStyle(Quiet.ink)
         .accessibilityIdentifier("chat-title-menu")
     }
 }

@@ -304,6 +304,10 @@ struct ChatView: View {
             choosingManagers: $choosingManagers, addingToTeam: $addingToTeam,
             confirmStop: $confirmStop, confirmForceStop: $confirmForceStop, confirmDelete: $confirmDelete))
         .onAppear {
+            #if DEBUG
+            if let shown = ProcessInfo.processInfo.environment["MUX_OPEN_CHANGES"], shown == topic { viewingChanges = true }
+            if let mode = ProcessInfo.processInfo.environment["MUX_CHAT_MODE"] { modeSetting = mode }
+            #endif
             model.pruneMarkDrafts()
             model.markRead(topic)
             model.sendPresence()
@@ -1180,6 +1184,7 @@ struct ChatTitle: View {
         .foregroundStyle(Quiet.muted)
         .lineLimit(1)
         .contentTransition(.opacity)
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 
