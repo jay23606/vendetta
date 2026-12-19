@@ -109,9 +109,9 @@ test("a chat row swiped right shows Read, and left Snooze, Settle, Delete, Stop,
   // Swiped most of the way across, a row runs its first action: Read on the right.
   await swipeOn(page, checkout, 300);
   await expect(checkout.locator(".badge")).toHaveCount(0);
-  // And Delete on the left, which asks first.
-  const right = await shown(page, checkout);
-  await swipe(page, { x: 380, y: right.y }, -360, 0);
+  // On the left six actions fill the row, so no swipe runs the first by itself: Delete, tapped, asks first.
+  await swipeOn(page, checkout, -250);
+  await checkout.locator(".swipe__action", { hasText: "Delete" }).click();
   await expect(page.getByRole("dialog")).toContainText("Delete");
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   // Master has no Delete; an ended agent no Stop.
