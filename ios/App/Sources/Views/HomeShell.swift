@@ -323,6 +323,7 @@ struct CompactTabs: View {
                 .tabItem { Label("More", systemImage: "ellipsis") }
                 .tag(HomeTabID.more)
         }
+        .tint(Quiet.ink)
     }
 
     /// Voice is an action, not a screen: it talks to Master and leaves the tab where it was.

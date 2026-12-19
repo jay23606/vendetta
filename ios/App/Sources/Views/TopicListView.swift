@@ -400,8 +400,7 @@ private struct ChatsTabView: View, Equatable {
                         } label: {
                             ProjectHeader(
                                 section: section, summary: summaries[section.title], chevron: false,
-                                pinned: pinnedProject, need: need, fit: fit,
-                                color: model.projectColor(section.title, group: section.id))
+                                pinned: pinnedProject, need: need, fit: fit)
                         }
                         .buttonStyle(.plain)
                         .accessibilityHint("Opens the project and shows its agents; on the open project, hides them")
@@ -410,7 +409,7 @@ private struct ChatsTabView: View, Equatable {
                                 Haptics.select()
                                 model.show(.projectTasks(section.title))
                             } label: {
-                                HeaderCount(count: todos, symbol: "checklist")
+                                HeaderCount(count: todos, word: "tasks")
                             }
                             .buttonStyle(.plain)
                             .textCase(nil)
@@ -422,7 +421,7 @@ private struct ChatsTabView: View, Equatable {
                                 Haptics.select()
                                 model.show(.projectSchedules(section.title))
                             } label: {
-                                HeaderCount(count: scheduled, symbol: "calendar.badge.clock")
+                                HeaderCount(count: scheduled, word: "sched.")
                             }
                             .buttonStyle(.plain)
                             .textCase(nil)
@@ -440,7 +439,6 @@ private struct ChatsTabView: View, Equatable {
                     // only instead of attaching a geometry observer to every section header while scrolling.
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .modifier(FirstSectionRoom(measure: section.id == tree.sections.first?.id, room: $labelRoom))
-                    Hairline()
                 }
                 .padding(.top, Quiet.Metrics.sectionAbove - 8)
                 .padding(.bottom, 2)
@@ -765,7 +763,7 @@ struct TeamIndent: ViewModifier {
         }
     }
 
-    /// One rail for each manager above the row, in that manager's colour,
+    /// One rail for each manager above the row, in the faint rule colour,
     /// under its mark; and its own, from beneath its mark, while its team
     /// shows below it.
     private var rails: [TeamRails.Rail] {
@@ -773,10 +771,10 @@ struct TeamIndent: ViewModifier {
         // Deeper than the list nests, the rest of a team shows at the last level.
         for (level, id) in ancestors.suffix(depth).enumerated() {
             guard let manager = model.listing.topics[id] else { continue }
-            rails.append(.init(level: level, color: model.managerColor(manager), fromMark: false))
+            rails.append(.init(level: level, fromMark: false))
         }
         if let team, !team.folded {
-            rails.append(.init(level: depth, color: model.managerColor(topic), fromMark: true))
+            rails.append(.init(level: depth, fromMark: true))
         }
         return rails
     }
@@ -784,12 +782,11 @@ struct TeamIndent: ViewModifier {
 
 /// A team's rails down the left of its rows, drawn behind the row and out
 /// through its leading inset: 2 pt, centred under each manager's mark, in
-/// that manager's colour (grey while it has none).
+/// the faint rule colour.
 struct TeamRails: View {
     struct Rail: Hashable {
         /// The manager's depth: where its mark sits.
         var level: Int
-        var color: UInt32?
         /// The manager's own row: from beneath its mark down.
         var fromMark: Bool
     }
@@ -808,7 +805,7 @@ struct TeamRails: View {
                 let mark = TopicRow.mark(nested: rail.level > 0, shrunk: shrunk) * min(scale, 1.6)
                 let x = TopicRow.insets(depth: rail.level).leading + mark / 2 - 1
                 Rectangle()
-                    .fill(rail.color.map(Quiet.project) ?? Quiet.rule2)
+                    .fill(Quiet.rule2)
                     .frame(width: 2)
                     .padding(.top, rail.fromMark ? TopicRow.pad(shrunk: shrunk) + mark + 6 : 0)
                     .offset(x: x - leading)
@@ -1801,8 +1798,6 @@ struct ProjectHeader: View {
     var need: FileNeed? = nil
     /// How much of the label the measured room keeps; without it, layout decides.
     var fit: ProjectLabelFit? = nil
-    /// The project's board colour, for the bar before its name.
-    var color: UInt32? = nil
 
     var body: some View {
         AdaptiveStack(spacing: 6) {
@@ -1813,7 +1808,6 @@ struct ProjectHeader: View {
                     .rotationEffect(.degrees(collapsed ? -90 : 0))
             }
             if pinned { PinnedMark() }
-            ProjectBar(color: color)
             title
             if let need { FileNeedTag(need: need) }
             if let status = section.status { ProjectStatusTag(status: status) }
@@ -1900,15 +1894,14 @@ struct ProjectLabelFit: Equatable {
 /// A count a project's label links to, such as its tasks: a muted symbol and a mono figure.
 struct HeaderCount: View {
     var count: Int
-    var symbol: String
+    var word: String
 
     var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: symbol).imageScale(.small)
-            Text("\(count)").font(Quiet.Fonts.count).monospacedDigit()
-        }
-        .font(.caption)
-        .foregroundStyle(Quiet.muted)
+        Text("\(count) \(word)")
+            .font(Quiet.Fonts.meta)
+            .monospacedDigit()
+            .foregroundStyle(Quiet.faint)
+        .padding(.horizontal, 4)
         .frame(minWidth: 30, minHeight: 32, alignment: .trailing)
         .contentShape(Rectangle())
     }
@@ -2137,7 +2130,11 @@ struct TeamStrip: View {
     var body: some View {
         Button(action: team.toggle) {
             HStack(spacing: 8) {
-                Capsule().fill(Quiet.rule2).frame(height: 3)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Quiet.faint)
+                    .rotationEffect(.degrees(team.folded ? -90 : 0))
+                Spacer(minLength: 0)
                 if team.folded { GlyphCounts(counts: team.words.counts.map { StateCount(state: $0.state, count: $0.count) }) }
             }
             .frame(maxWidth: .infinity, minHeight: 18)
