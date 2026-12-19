@@ -1329,10 +1329,6 @@ export class AppStore {
         this.settle(event.request, event.ok === true ? { kind: "done", value: event } : { kind: "failed", message: typeof event.message === "string" ? event.message : "The plugin refused" });
         continue;
       }
-      if (event.type === "tool_detail_result" && typeof event.request === "string") {
-        this.settle(event.request, { kind: "done", value: event });
-        continue;
-      }
       // Pushed whenever a file is found, edited, or trusted, or a declared agent's state changes.
       if (event.type === "project_files") this.projectFiles = parseProjectFiles(event.files);
       if (event.type === "snapshot" || event.type === "welcome" || event.type === "harnesses") {
