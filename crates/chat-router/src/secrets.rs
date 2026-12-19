@@ -841,6 +841,7 @@ fn wire_card(
                 scope: wire_scope(*scope),
                 label: match request.access {
                     Access::Ask => "Send".to_owned(),
+                    Access::Confirm if is_command(request) => "Allow".to_owned(),
                     Access::Confirm => "Confirm".to_owned(),
                     _ => scope_label(*scope, minutes),
                 },
