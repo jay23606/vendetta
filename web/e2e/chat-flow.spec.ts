@@ -1,5 +1,5 @@
 // The web client against the mock endpoint: pairing, sending, following a turn, tool calls, drafts, questions, and replies.
-import { expect } from "@playwright/test";
+import { type Page, expect } from "@playwright/test";
 import { MOCK, online, open, row, inFlight, holdToRecord, sentFrames, test } from "./helpers";
 
 test("pairs with a code and shows the chat list", async ({ page }) => {
@@ -169,6 +169,13 @@ test("an untracked prompt, or one the server stopped knowing, shows only how it 
   await expect(tracked.locator(".message__meta").getByLabel("Accepted").first()).toBeVisible();
 });
 
+/** Settings' "Show in-between responses" off, then back to the chat. */
+async function foldInBetween(page: Page, topic: string) {
+  await page.goto("/#/settings");
+  await page.getByRole("switch", { name: "Show in-between responses" }).click();
+  await page.goto(`/#/topic/${topic}`);
+}
+
 test("collapses in-between responses in every chat, still showing work, and outlines final replies", async ({ page }) => {
   await open(page, "#/topic/t4");
   // The turn takes each step after its first only once the test has read the one before.
@@ -176,8 +183,7 @@ test("collapses in-between responses in every chat, still showing work, and outl
   await page.getByLabel("Message", { exact: true }).fill("Shorter please");
   await page.keyboard.press("Enter");
   await expect(page.locator(".message--agent", { hasText: "Looking at that now." })).toBeVisible();
-  await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Show In-Between Responses" }).click();
+  await foldInBetween(page, "t4");
   const folded = page.locator(".folded").last();
   await expect(folded).toContainText("1 in-between response");
   await expect(folded).toHaveClass(/is-active/);
@@ -234,8 +240,7 @@ test("shows the agent's thinking set apart, never to listen to, and hides it fro
   await expect(page.getByRole("main", { name: "Master" }).locator(".message--thinking")).toContainText("Blocked agents come first");
   // Folded, thinking counts among the in-between responses while it shows.
   await row(page, "Web client parity").click();
-  await chat.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Show In-Between Responses" }).click();
+  await foldInBetween(page, "t1");
   await expect(chat.locator(".folded")).toContainText("4 in-between responses");
 
   await page.goto("/#/settings");

@@ -667,6 +667,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const barBadge = barSections.some((section) => section.some((item) => item.badge));
   const barItem = ({ action, title: label, destructive, enabled, badge, checked }: ChatMenuItem): MenuItem[] => {
     if (action === "plugins") return pluginItems;
+    // The header's View switch (the phone's menu choices) is the one control for what the chat shows.
+    if (action === "inBetween") return [];
     const item: MenuItem = { label, icon: barIcons[action], danger: destructive, disabled: !enabled, badge: badge ?? undefined, checked, onSelect: () => barRun(action) };
     if ((action === "stop" || action === "pause") && topic) return [stopItem(topic, stopControl, item, forcing, setConfirm)];
     return [item];
@@ -677,10 +679,10 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     phone && topic && !info?.start
       ? [
           ...(["reply", "normal", "all"] as const).map((mode) => ({ label: `View: ${mode[0].toUpperCase()}${mode.slice(1)}`, selected: chatMode === mode, checked: chatMode === mode, onSelect: () => store.setChatMode(mode) })),
-          separator,
         ]
       : [];
-  const menuItems = [...viewItems, ...barSections.flatMap((section, i) => [...(i ? [separator] : []), ...section.flatMap(barItem)])];
+  const barItems = barSections.flatMap((section, i) => [...(i ? [separator] : []), ...section.flatMap(barItem)]);
+  const menuItems = [...viewItems, ...(viewItems.length && barItems.length ? [separator] : []), ...barItems];
 
   if (topic && !info) {
     return (

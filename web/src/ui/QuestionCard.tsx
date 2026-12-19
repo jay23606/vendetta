@@ -11,6 +11,7 @@ import { AnswerableNote } from "./ApprovalCard";
 import { Button, cx } from "./common";
 import { takeDigits } from "./questionKeys";
 import { stepWaiting } from "./shortcuts";
+import { isTextField } from "./viewport";
 
 /**
  * `onReply` puts the composer in reply to the card: Other / custom and the note are typed there.
@@ -65,12 +66,14 @@ export function QuestionCard({ card, message, buttons = true, onReply, latest = 
   useEffect(() => {
     if (!keys) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.defaultPrevented || event.isComposing) return;
-      // Only from the message box with nothing typed, or from no field at all: a note, a search or a queued draft keeps its own Ctrl+Enter.
+      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.defaultPrevented || event.isComposing || store.recordingShortcut) return;
+      // Behind a dialog or an open menu the keyboard is theirs.
+      if (document.querySelector("dialog[open], .menu-layer")) return;
+      // From the message box or no field at all: a note, a search or another field keeps its own Ctrl+Enter.
       const at = document.activeElement;
-      const field = at?.closest<HTMLElement>(".composer__field");
-      if (at && at !== document.body && !field) return;
-      if (field?.textContent?.trim() || document.querySelector(".chat .composer .tray")) return;
+      if (isTextField(at) && !at?.closest(".composer__field")) return;
+      // A draft or an attachment waiting in the box is the box's to send, wherever the focus is.
+      if (document.querySelector(".chat .composer .composer__field")?.textContent?.trim() || document.querySelector(".chat .composer .tray")) return;
       const { card: now, pick: choose, tap: press } = live.current;
       const focused = at?.closest<HTMLElement>(".question .option")?.dataset.number;
       const option = now.options.find((o) => String(o.number) === focused) ?? now.options.find((o) => o.recommended) ?? now.options[0];
