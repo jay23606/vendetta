@@ -1277,9 +1277,15 @@ struct ComposerModes: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         } else {
-            Chip(text, symbol: symbol, active: active)
-                .frame(minHeight: 32)
-                .contentShape(Rectangle())
+            // Plain text beside the model line, no chip.
+            HStack(spacing: 4) {
+                Image(systemName: symbol).imageScale(.small)
+                Text(text)
+            }
+            .font(Quiet.Fonts.meta)
+            .foregroundStyle(active ? Quiet.ink : Quiet.muted)
+            .frame(minHeight: 32)
+            .contentShape(Rectangle())
         }
     }
 }
