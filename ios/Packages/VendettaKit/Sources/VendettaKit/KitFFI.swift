@@ -9529,6 +9529,8 @@ public struct KitMenuChat {
     public var muted: Bool
     public var kept: Bool
     public var ephemeral: Bool
+    public var snoozed: Bool
+    public var settled: Bool
     public var declared: Bool
     public var startable: Bool
     public var starting: Bool
@@ -9541,13 +9543,15 @@ public struct KitMenuChat {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(master: Bool, manager: Bool, managers: [String], muted: Bool, kept: Bool, ephemeral: Bool, declared: Bool, startable: Bool, starting: Bool, retry: Bool, running: Bool, exited: Bool, shared: Bool?, stopping: Bool, update: Bool) {
+    public init(master: Bool, manager: Bool, managers: [String], muted: Bool, kept: Bool, ephemeral: Bool, snoozed: Bool, settled: Bool, declared: Bool, startable: Bool, starting: Bool, retry: Bool, running: Bool, exited: Bool, shared: Bool?, stopping: Bool, update: Bool) {
         self.master = master
         self.manager = manager
         self.managers = managers
         self.muted = muted
         self.kept = kept
         self.ephemeral = ephemeral
+        self.snoozed = snoozed
+        self.settled = settled
         self.declared = declared
         self.startable = startable
         self.starting = starting
@@ -9583,6 +9587,12 @@ extension KitMenuChat: Equatable, Hashable {
             return false
         }
         if lhs.ephemeral != rhs.ephemeral {
+            return false
+        }
+        if lhs.snoozed != rhs.snoozed {
+            return false
+        }
+        if lhs.settled != rhs.settled {
             return false
         }
         if lhs.declared != rhs.declared {
@@ -9622,6 +9632,8 @@ extension KitMenuChat: Equatable, Hashable {
         hasher.combine(muted)
         hasher.combine(kept)
         hasher.combine(ephemeral)
+        hasher.combine(snoozed)
+        hasher.combine(settled)
         hasher.combine(declared)
         hasher.combine(startable)
         hasher.combine(starting)
@@ -9649,6 +9661,8 @@ public struct FfiConverterTypeKitMenuChat: FfiConverterRustBuffer {
                 muted: FfiConverterBool.read(from: &buf), 
                 kept: FfiConverterBool.read(from: &buf), 
                 ephemeral: FfiConverterBool.read(from: &buf), 
+                snoozed: FfiConverterBool.read(from: &buf), 
+                settled: FfiConverterBool.read(from: &buf), 
                 declared: FfiConverterBool.read(from: &buf), 
                 startable: FfiConverterBool.read(from: &buf), 
                 starting: FfiConverterBool.read(from: &buf), 
@@ -9668,6 +9682,8 @@ public struct FfiConverterTypeKitMenuChat: FfiConverterRustBuffer {
         FfiConverterBool.write(value.muted, into: &buf)
         FfiConverterBool.write(value.kept, into: &buf)
         FfiConverterBool.write(value.ephemeral, into: &buf)
+        FfiConverterBool.write(value.snoozed, into: &buf)
+        FfiConverterBool.write(value.settled, into: &buf)
         FfiConverterBool.write(value.declared, into: &buf)
         FfiConverterBool.write(value.startable, into: &buf)
         FfiConverterBool.write(value.starting, into: &buf)
@@ -26358,6 +26374,20 @@ public func listReadCovers(list: KitChatList, chats: [String], projects: [String
 })
 }
 /**
+ * The list in sections (`list_state`): `{view: "state"|"project", list,
+ * chats: [{topic, state, unread, sinceMs?, snoozedUntilMs?, settled, group?}],
+ * nowMs}` in, `{master?, sections: [{id, kind, title, folded, count, mark?,
+ * rows: [{topic, depth, band, managed_by?, elsewhere?, project?}]}]}` out;
+ * empty on input it cannot read. Give it the list after `listView`.
+ */
+public func listSections(json: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_list_sections(
+        FfiConverterString.lower(json),$0
+    )
+})
+}
+/**
  * The rows a reorder may move the row at `at` among, by index, itself
  * included: of its depth beneath the same row, in its band.
  */
@@ -27311,6 +27341,17 @@ public func rowLooks(rows: [KitRowFacts]) -> [KitRowLook]  {
 })
 }
 /**
+ * A row's right column (`chat_row::right`): `{sinceMs?, nowMs, git?: {added,
+ * removed, pr?, ci?}}` in, `{waited?, git?, ci?}` out.
+ */
+public func rowRight(json: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_row_right(
+        FfiConverterString.lower(json),$0
+    )
+})
+}
+/**
  * What the page viewer's Save as app puts in the page's chat's composer, never
  * sent by itself: the agent is asked to make the page an app in the owner's
  * own marketplace (docs/dev/plans/marketplace.md).
@@ -27446,7 +27487,7 @@ public func sharingAccessibility(by: String, linked: Bool) -> String  {
  * Whether this person may do `action` in a chat: everything in their own; in
  * a shared one, driving it (prompts, answers, interrupts, commands, `/photo`,
  * resuming, starting agents) while the sharer answers, and their own mute,
- * pins, status, and terminal; never what stays the sharer's.
+ * snooze, settle, pins, status, and terminal; never what stays the sharer's.
  */
 public func sharingAllows(shared: Bool?, action: String) -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
@@ -27529,6 +27570,17 @@ public func slashTyping(text: String) -> String?  {
     return try!  FfiConverterOptionString.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_slash_typing(
         FfiConverterString.lower(text),$0
+    )
+})
+}
+/**
+ * What Snooze offers (`snooze::choices`): `{nowMs, offsetMin}` in, `[{id,
+ * title, untilMs?}]` out; `offsetMin` the owner's minutes east of UTC.
+ */
+public func snoozeChoices(json: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_snooze_choices(
+        FfiConverterString.lower(json),$0
     )
 })
 }
@@ -28665,6 +28717,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_list_read_covers() != 4141) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_list_sections() != 61683) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_list_siblings() != 44457) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -28947,6 +29002,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_row_looks() != 35300) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_row_right() != 33599) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_save_as_app_draft() != 26834) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -28986,7 +29044,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_sharing_accessibility() != 37079) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_sharing_allows() != 58049) {
+    if (uniffi_vendetta_kit_checksum_func_sharing_allows() != 33826) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_sharing_composer_note() != 574) {
@@ -29011,6 +29069,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_slash_typing() != 63512) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_snooze_choices() != 63630) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_start_view() != 63869) {
