@@ -1127,6 +1127,22 @@ fn quiet_turns<T>(change: impl FnOnce(&mut HashMap<String, Quiet>) -> T) -> T {
     change(quiet.get_or_insert_with(HashMap::new))
 }
 
+/// Whether the turn a team update starts in the manager with these keys
+/// alerts the owner as any reply does: its setting is on and it is not
+/// muted, which always gets a quiet turn.
+pub fn update_alerts(conversation: &str, process: &str) -> bool {
+    if crate::agents::mutes::muted(&crate::agents::mutes::current(), conversation, process) {
+        return false;
+    }
+    let teams = crate::agents::teams::current();
+    let key = if teams.is_manager(conversation) || process.is_empty() {
+        conversation
+    } else {
+        process
+    };
+    teams.alerts(key)
+}
+
 /// A team update is about to go to `manager`, which is not running: the turn
 /// it starts is quiet.
 pub fn begin_quiet(manager: &str, now_ms: i64) {

@@ -1852,7 +1852,14 @@ impl Control {
                 };
                 let id = agent["id"].as_str().unwrap_or_default().to_owned();
                 // Marked before sending, so the turn it starts cannot outrun it.
-                if update && !quiet && agent["state"] != "running" {
+                if update
+                    && !quiet
+                    && agent["state"] != "running"
+                    && !vendetta_agents::agents::relay::update_alerts(
+                        agent["conversation_key"].as_str().unwrap_or(manager),
+                        agent["process_key"].as_str().unwrap_or_default(),
+                    )
+                {
                     quiet = true;
                     vendetta_agents::agents::relay::begin_quiet(
                         manager,
