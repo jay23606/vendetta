@@ -2650,8 +2650,10 @@ fn enter_expands_and_collapses_focused_live_edit_card_and_opens_edits_link() {
 
 #[test]
 fn show_live_diffs_false_hides_cards_and_tells_server_in_hello() {
-    let mut config = crate::config::Config::default();
-    config.show_live_diffs = false;
+    let config = crate::config::Config {
+        show_live_diffs: false,
+        ..Default::default()
+    };
     let mut model = Model::new(None);
     model.apply(Incoming::Frame(live_edits_snapshot(1)));
     let mut view = ChatView::with(Start::Detached, model, &config, None);
