@@ -5,6 +5,7 @@
 //! working row, and where "Interrupted" marks go.
 use crate::markdown::without_tool_calls;
 use crate::models::{Format, Kind, Message, Sender};
+use crate::transcript::{self, ViewMode};
 use serde::Serialize;
 
 /// How the chat shows its messages.
@@ -21,6 +22,22 @@ pub struct RowsOptions {
     pub fold_responses: bool,
     /// The chat's agent is running a turn.
     pub running: bool,
+    /// How much of the agent's work shows (`transcript`); each device keeps its own.
+    pub mode: ViewMode,
+}
+
+impl RowsOptions {
+    fn thinking(&self) -> bool {
+        self.show_thinking && self.mode != ViewMode::Reply
+    }
+
+    fn tools(&self) -> bool {
+        self.show_tool_calls && self.mode != ViewMode::Reply
+    }
+
+    fn diffs(&self) -> bool {
+        self.show_live_diffs && self.mode != ViewMode::Reply
+    }
 }
 
 /// One row: a message, or a run of in-between responses shown folded, as
@@ -131,10 +148,15 @@ pub struct ChatRows {
 /// What the chat draws of `messages`, a chat's whole list.
 pub fn chat_rows(messages: &[Message], options: &RowsOptions) -> ChatRows {
     let start = window_start(messages, options);
-    let expanded: Vec<Message> = messages[start..]
+    let mut expanded: Vec<Message> = messages[start..]
         .iter()
         .flat_map(|m| shown_of(m, options))
         .collect();
+    match options.mode {
+        ViewMode::Reply => expanded.retain(transcript::reply_keeps),
+        ViewMode::Normal => expanded = transcript::fold_runs(expanded, options.running),
+        ViewMode::All => {}
+    }
     // A finished turn's empty status says nothing; a running one's shows in the working bar.
     let status = options
         .running
@@ -193,7 +215,7 @@ pub fn shown_of(message: &Message, options: &RowsOptions) -> Vec<Message> {
         .into_iter()
         .filter_map(|mut shown| {
             if shown.is_thinking {
-                return options.show_thinking.then_some(shown);
+                return options.thinking().then_some(shown);
             }
             if !shown.step {
                 return Some(shown);
@@ -202,17 +224,17 @@ pub fn shown_of(message: &Message, options: &RowsOptions) -> Vec<Message> {
                 &shown.text,
                 &shown.tool_keys,
                 &shown.edits,
-                options.show_tool_calls,
-                options.show_live_diffs,
+                options.tools(),
+                options.diffs(),
             );
-            if options.show_live_diffs {
+            if options.diffs() {
                 shown.text = crate::live_edits::without_lines(&shown.text, &shown.edit_lines);
             } else {
                 shown.edits.clear();
             }
             shown.edit_lines.clear();
             shown.tool_keys.clear();
-            if options.show_tool_calls {
+            if options.tools() {
                 return Some(shown);
             }
             shown.text = without_tool_calls(&shown.text);
@@ -225,7 +247,7 @@ pub fn shown_of(message: &Message, options: &RowsOptions) -> Vec<Message> {
 /// whether it is in between, without making them.
 fn drawn(message: &Message, options: &RowsOptions, mut each: impl FnMut(bool)) {
     let Some(responses) = message.responses.as_ref().filter(|list| !list.is_empty()) else {
-        if !message.is_status() {
+        if !message.is_status() && (options.mode != ViewMode::Reply || !message.is_in_between()) {
             each(message.is_in_between());
         }
         return;
@@ -235,14 +257,16 @@ fn drawn(message: &Message, options: &RowsOptions, mut each: impl FnMut(bool)) {
             .thinking
             .as_ref()
             .is_some_and(|list| list.contains(&(index as u32)));
-        let shows = if thought {
-            options.show_thinking
+        let shows = if options.mode == ViewMode::Reply {
+            false
+        } else if thought {
+            options.thinking()
         } else {
-            let cards = options.show_live_diffs
+            let cards = options.diffs()
                 && message.tool_keys.iter().any(|(response, _, key)| {
                     *response as usize == index && message.edits.iter().any(|e| &e.key == key)
                 });
-            options.show_tool_calls || cards || !without_tool_calls(text).is_empty()
+            options.tools() || cards || !without_tool_calls(text).is_empty()
         };
         if shows {
             each(true);

@@ -1,0 +1,650 @@
+{
+  "cases": [
+    {
+      "name": "a live turn, normal",
+      "mode": "normal",
+      "running": true,
+      "messages": [
+        {
+          "id": "o0",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "fix it",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "t1",
+          "ts": 1700000100000,
+          "responses": [
+            "Looking.\n\n⏺ Read(src/a.rs)﷑kr1﷑\n\n⏺ Grep(old)\n\nFound it, fixing.\n\n⏺ Edit(src/a.rs)﷑ka1﷑\n\n⏺ Bash(cargo test)﷑kb2﷑",
+            "⏺ Read(b.rs)﷑kr3﷑\n\nDone."
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "src/a.rs",
+                  "added": 14,
+                  "removed": 2,
+                  "lines": [
+                    "@",
+                    "-x",
+                    "+y"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "o0",
+          "parts": [],
+          "text": "fix it"
+        },
+        {
+          "id": "t1~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Looking."
+            },
+            {
+              "kind": "run",
+              "run": {
+                "added": 0,
+                "label": "Worked · 2 tools",
+                "parts": [
+                  "⏺ Read(src/a.rs)",
+                  "⏺ Grep(old)"
+                ],
+                "removed": 0,
+                "tools": 2
+              },
+              "text": ""
+            },
+            {
+              "kind": "text",
+              "text": "Found it, fixing."
+            },
+            {
+              "kind": "run",
+              "run": {
+                "added": 14,
+                "label": "Worked · 3 tools · +14 −2",
+                "parts": [
+                  "⏺ Bash(cargo test)",
+                  "⏺ Read(b.rs)"
+                ],
+                "removed": 2,
+                "tools": 3
+              },
+              "text": ""
+            },
+            {
+              "edit": "ka1",
+              "key": "ka1",
+              "kind": "edit",
+              "text": ""
+            }
+          ],
+          "text": "Looking.\n\nFound it, fixing."
+        },
+        {
+          "id": "t1~1",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Done."
+            }
+          ],
+          "text": "Done."
+        }
+      ]
+    },
+    {
+      "name": "a live turn, all",
+      "mode": "all",
+      "running": true,
+      "messages": [
+        {
+          "id": "o0",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "fix it",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "t1",
+          "ts": 1700000100000,
+          "responses": [
+            "Looking.\n\n⏺ Read(src/a.rs)﷑kr1﷑\n\n⏺ Grep(old)\n\nFound it, fixing.\n\n⏺ Edit(src/a.rs)﷑ka1﷑\n\n⏺ Bash(cargo test)﷑kb2﷑",
+            "⏺ Read(b.rs)﷑kr3﷑\n\nDone."
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "src/a.rs",
+                  "added": 14,
+                  "removed": 2,
+                  "lines": [
+                    "@",
+                    "-x",
+                    "+y"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "o0",
+          "parts": [],
+          "text": "fix it"
+        },
+        {
+          "id": "t1~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Looking."
+            },
+            {
+              "key": "kr1",
+              "kind": "tool",
+              "text": "⏺ Read(src/a.rs)"
+            },
+            {
+              "kind": "text",
+              "text": "⏺ Grep(old)\n\nFound it, fixing."
+            },
+            {
+              "edit": "ka1",
+              "key": "ka1",
+              "kind": "edit",
+              "text": ""
+            },
+            {
+              "key": "kb2",
+              "kind": "tool",
+              "text": "⏺ Bash(cargo test)"
+            }
+          ],
+          "text": "Looking.\n\n⏺ Read(src/a.rs)\n\n⏺ Grep(old)\n\nFound it, fixing.\n\n⏺ Bash(cargo test)"
+        },
+        {
+          "id": "t1~1",
+          "parts": [
+            {
+              "key": "kr3",
+              "kind": "tool",
+              "text": "⏺ Read(b.rs)"
+            },
+            {
+              "kind": "text",
+              "text": "Done."
+            }
+          ],
+          "text": "⏺ Read(b.rs)\n\nDone."
+        }
+      ]
+    },
+    {
+      "name": "a live turn, reply",
+      "mode": "reply",
+      "running": true,
+      "messages": [
+        {
+          "id": "o0",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "fix it",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "t1",
+          "ts": 1700000100000,
+          "responses": [
+            "Looking.\n\n⏺ Read(src/a.rs)﷑kr1﷑\n\n⏺ Grep(old)\n\nFound it, fixing.\n\n⏺ Edit(src/a.rs)﷑ka1﷑\n\n⏺ Bash(cargo test)﷑kb2﷑",
+            "⏺ Read(b.rs)﷑kr3﷑\n\nDone."
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "src/a.rs",
+                  "added": 14,
+                  "removed": 2,
+                  "lines": [
+                    "@",
+                    "-x",
+                    "+y"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "o0",
+          "parts": [],
+          "text": "fix it"
+        }
+      ]
+    },
+    {
+      "name": "a finished turn's tool messages fold across messages, seconds from their times",
+      "mode": "normal",
+      "running": false,
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "go",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "2",
+          "ts": 1700000060000,
+          "responses": [
+            "Let me look.\n\n⏺ Read(a.rs)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "3",
+          "ts": 1700000120000,
+          "responses": [
+            "⏺ Grep(foo)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "4",
+          "ts": 1700000300000,
+          "responses": [
+            "⏺ Bash(cargo test)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "5",
+          "ts": 1700000600000,
+          "responses": [
+            "All green.\n\n⏺ Read(z.rs)"
+          ],
+          "history": true
+        },
+        {
+          "id": "6",
+          "from": "agent",
+          "ts": 1700000700000,
+          "kind": "text",
+          "format": "markdown",
+          "text": "Done.",
+          "rev": 1
+        }
+      ],
+      "expected": [
+        {
+          "id": "1",
+          "parts": [],
+          "text": "go"
+        },
+        {
+          "id": "2~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Let me look."
+            },
+            {
+              "kind": "run",
+              "run": {
+                "added": 0,
+                "label": "Worked 4m · 3 tools",
+                "parts": [
+                  "⏺ Read(a.rs)",
+                  "⏺ Grep(foo)",
+                  "⏺ Bash(cargo test)"
+                ],
+                "removed": 0,
+                "seconds": 240,
+                "tools": 3
+              },
+              "text": ""
+            }
+          ],
+          "text": "Let me look."
+        },
+        {
+          "id": "5~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "All green.\n\n⏺ Read(z.rs)"
+            }
+          ],
+          "text": "All green.\n\n⏺ Read(z.rs)"
+        },
+        {
+          "id": "6",
+          "parts": [],
+          "text": "Done."
+        }
+      ]
+    },
+    {
+      "name": "reply mode keeps prompts and final replies",
+      "mode": "reply",
+      "running": false,
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "go",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "2",
+          "ts": 1700000060000,
+          "responses": [
+            "Let me look.\n\n⏺ Read(a.rs)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "3",
+          "ts": 1700000120000,
+          "responses": [
+            "⏺ Grep(foo)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "4",
+          "ts": 1700000300000,
+          "responses": [
+            "⏺ Bash(cargo test)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "5",
+          "ts": 1700000600000,
+          "responses": [
+            "All green.\n\n⏺ Read(z.rs)"
+          ],
+          "history": true
+        },
+        {
+          "id": "6",
+          "from": "agent",
+          "ts": 1700000700000,
+          "kind": "text",
+          "format": "markdown",
+          "text": "Done.",
+          "rev": 1
+        }
+      ],
+      "expected": [
+        {
+          "id": "1",
+          "parts": [],
+          "text": "go"
+        },
+        {
+          "id": "6",
+          "parts": [],
+          "text": "Done."
+        }
+      ]
+    },
+    {
+      "name": "a running turn's newest run is still working, its edit counted",
+      "mode": "normal",
+      "running": true,
+      "messages": [
+        {
+          "id": "o0",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "go",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "t2",
+          "ts": 1700000100000,
+          "responses": [
+            "Checking.\n\n⏺ Read(a.rs)﷑kr1﷑\n\n⏺ Edit(a.rs)﷑ka1﷑\n\n⏺ Bash(ls)﷑kb2﷑"
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "src/a.rs",
+                  "added": 14,
+                  "removed": 2,
+                  "lines": [
+                    "@",
+                    "-x",
+                    "+y"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "o0",
+          "parts": [],
+          "text": "go"
+        },
+        {
+          "id": "t2~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Checking."
+            },
+            {
+              "kind": "run",
+              "run": {
+                "added": 14,
+                "label": "Working · 3 tools · +14 −2",
+                "parts": [
+                  "⏺ Read(a.rs)",
+                  "⏺ Bash(ls)"
+                ],
+                "removed": 2,
+                "tools": 3,
+                "working": true
+              },
+              "text": ""
+            },
+            {
+              "edit": "ka1",
+              "key": "ka1",
+              "kind": "edit",
+              "text": ""
+            }
+          ],
+          "text": "Checking."
+        }
+      ]
+    },
+    {
+      "name": "a finished turn's last run is done",
+      "mode": "normal",
+      "running": false,
+      "messages": [
+        {
+          "id": "o0",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "go",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "t2",
+          "ts": 1700000100000,
+          "responses": [
+            "Checking.\n\n⏺ Read(a.rs)﷑kr1﷑\n\n⏺ Edit(a.rs)﷑ka1﷑\n\n⏺ Bash(ls)﷑kb2﷑"
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "src/a.rs",
+                  "added": 14,
+                  "removed": 2,
+                  "lines": [
+                    "@",
+                    "-x",
+                    "+y"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "o0",
+          "parts": [],
+          "text": "go"
+        },
+        {
+          "id": "t2~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Checking."
+            },
+            {
+              "kind": "run",
+              "run": {
+                "added": 14,
+                "label": "Worked · 3 tools · +14 −2",
+                "parts": [
+                  "⏺ Read(a.rs)",
+                  "⏺ Bash(ls)"
+                ],
+                "removed": 2,
+                "tools": 3
+              },
+              "text": ""
+            },
+            {
+              "edit": "ka1",
+              "key": "ka1",
+              "kind": "edit",
+              "text": ""
+            }
+          ],
+          "text": "Checking."
+        }
+      ]
+    }
+  ]
+}

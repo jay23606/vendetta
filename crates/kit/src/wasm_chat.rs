@@ -704,6 +704,7 @@ impl WebChatEngine {
         show_live_diffs: bool,
         fold_responses: bool,
         running: bool,
+        mode: &str,
         day_starts: Vec<f64>,
     ) -> String {
         let options = rows::RowsOptions {
@@ -713,6 +714,7 @@ impl WebChatEngine {
             show_live_diffs,
             fold_responses,
             running,
+            mode: crate::transcript::ViewMode::parse(mode),
         };
         let list = self.chat.list(&chat::key(topic.as_deref()));
         let starts: Vec<i64> = day_starts.into_iter().map(|start| start as i64).collect();
@@ -729,6 +731,7 @@ impl WebChatEngine {
         show_tool_calls: bool,
         show_live_diffs: bool,
         fold_responses: bool,
+        mode: &str,
     ) -> u32 {
         let options = rows::RowsOptions {
             rows: 0,
@@ -737,6 +740,7 @@ impl WebChatEngine {
             show_live_diffs,
             fold_responses,
             running: false,
+            mode: crate::transcript::ViewMode::parse(mode),
         };
         let list = self.chat.list(&chat::key(topic.as_deref()));
         rows::row_count(list, from as usize, &options) as u32

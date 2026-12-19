@@ -75,6 +75,7 @@ pub mod switcher;
 pub mod tasks;
 pub mod team;
 mod text;
+pub mod transcript;
 pub mod tree;
 pub mod ui;
 pub mod upload;

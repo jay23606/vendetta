@@ -1167,6 +1167,8 @@ pub struct KitRowsOptions {
     pub show_live_diffs: bool,
     pub fold_responses: bool,
     pub running: bool,
+    /// How much of the agent's work shows (`transcript::ViewMode`).
+    pub mode: crate::transcript::ViewMode,
     /// Where the reader's local days start, in ms, ascending, covering the
     /// chat's messages, as the app's calendar has them (`row_look::day_of`).
     pub day_starts: Vec<i64>,
@@ -1181,6 +1183,7 @@ impl From<KitRowsOptions> for rows::RowsOptions {
             show_live_diffs: o.show_live_diffs,
             fold_responses: o.fold_responses,
             running: o.running,
+            mode: o.mode,
         }
     }
 }
