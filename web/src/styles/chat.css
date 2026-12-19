@@ -979,3 +979,13 @@ button.thinking__label {
   text-align: center;
   pointer-events: none;
 }
+
+/* The view switch beside the header's buttons: Reply, Normal or All. */
+.chat__actions .segmented {
+  align-self: center;
+  margin-right: var(--space-2xs);
+}
+.chat__project {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

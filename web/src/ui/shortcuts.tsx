@@ -7,6 +7,7 @@ import type { SearchHit } from "../kit/chatState";
 import { ACTIONS, type BindingId, FIXED, type Group, MAC, type NavEntry, type NavId, type Overrides, clash, conflicts, fromEvent, hint, label, match, refusal, resolve, rowIndex, rowKey, warning } from "../kit/keymap";
 import { sandboxDown, stateLabel, topicPlace, unreachableWorker, type Topic } from "../kit/models";
 import { chatNextWaiting } from "../kit/rust";
+import { answerByDigit } from "./questionKeys";
 import { groupTitle } from "../kit/sharing";
 import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
 import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable } from "../kit/search";
@@ -165,7 +166,7 @@ function step(by: 1 | -1) {
 }
 
 /** Tab's chat: the next in the list's order that needs the owner most (the kit's `waiting::next`). */
-function stepWaiting(forward: boolean) {
+export function stepWaiting(forward: boolean) {
   const state = store.state;
   const chats = orderedTopics().flatMap((id) => {
     const topic = state.topics[id];
@@ -352,7 +353,7 @@ export function KeyboardHost() {
           }
         }
         if (/^[1-9]$/.test(pressed)) {
-          if (keyed(() => openRow(pressed))) event.preventDefault();
+          if (answerByDigit(pressed) || keyed(() => openRow(pressed))) event.preventDefault();
           return;
         }
         if (keys.get("listPages")?.includes(pressed)) {

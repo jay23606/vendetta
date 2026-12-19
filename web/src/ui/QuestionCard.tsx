@@ -2,19 +2,21 @@
 // and plain button rows. Every click sends exactly the router's own button;
 // nothing is answered automatically.
 import { ChevronDown } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { answerableNote } from "../kit/approval";
 import type { Answered, Choice, Message } from "../kit/models";
 import { type AskedPage as AskedPageData, type QuestionCard as Card, askedOf } from "../kit/question";
 import { store } from "../model/store";
 import { AnswerableNote } from "./ApprovalCard";
 import { Button, cx } from "./common";
+import { takeDigits } from "./questionKeys";
+import { stepWaiting, useShortcut } from "./shortcuts";
 
 /**
  * `onReply` puts the composer in reply to the card: Other / custom and the note are typed there.
  * Without `buttons` (`showsButtons`) its options show but take no answer from here.
  */
-export function QuestionCard({ card, message, buttons = true, onReply }: { card: Card; message: Message; buttons?: boolean; onReply?: (m: Message) => void }) {
+export function QuestionCard({ card, message, buttons = true, onReply, latest = false }: { card: Card; message: Message; buttons?: boolean; onReply?: (m: Message) => void; latest?: boolean }) {
   const [pending, setPending] = useState<string | null>(null);
   const note = buttons ? undefined : answerableNote(message.question?.answerable);
   // Multi-select ticks the router acknowledges only with a toast; keep the card live.
@@ -35,6 +37,49 @@ export function QuestionCard({ card, message, buttons = true, onReply }: { card:
     // A press the router answers only with a toast must not lock the card.
     setTimeout(() => setPending((current) => (current === button.data ? null : current)), 8000);
   };
+  const pick = (option: Card["options"][number]) => {
+    if (card.multi) {
+      setToggled((current) => {
+        const next = new Set(current);
+        if (next.has(option.button.data)) next.delete(option.button.data);
+        else next.add(option.button.data);
+        return next;
+      });
+      store.press(option.button, message);
+    } else tap(option.button);
+  };
+  // The newest waiting question takes 1–9 and Ctrl+Enter: the digit's option answers, Ctrl+Enter the focused,
+  // else the recommended, else the first, and the owner goes on to the next chat that needs them.
+  const keys = buttons && latest && pending === null && card.options.length > 0;
+  const live = useRef({ pick, card, tap });
+  live.current = { pick, card, tap };
+  useEffect(() => {
+    if (!keys) return;
+    return takeDigits((number) => {
+      const option = live.current.card.options.find((o) => o.number === number);
+      if (!option) return false;
+      live.current.pick(option);
+      return true;
+    });
+  }, [keys]);
+  useShortcut(
+    "sendDraft",
+    () => {
+      if (document.querySelector(".chat .composer button.send-button[aria-label='Send']:not(:disabled)")) return false;
+      const { card: now, pick: choose, tap: press } = live.current;
+      const focused = document.activeElement?.closest<HTMLElement>(".question .option")?.dataset.number;
+      const option = now.options.find((o) => String(o.number) === focused) ?? now.options.find((o) => o.recommended) ?? now.options[0];
+      if (now.multi) {
+        const done = now.actions.find((b) => b.text === "Submit" || b.text === "Done");
+        if (!done) return false;
+        press(done);
+      } else if (option) {
+        choose(option);
+      } else return false;
+      stepWaiting(true);
+    },
+    keys,
+  );
   return (
     <section className="question" aria-label={card.review ? "Review answers" : "Question"}>
       <header className="question__head">
@@ -62,19 +107,13 @@ export function QuestionCard({ card, message, buttons = true, onReply }: { card:
                 aria-checked={ticked}
                 className={cx("option", ticked && "is-on")}
                 disabled={!buttons || pending !== null}
-                onClick={() => {
-                  if (card.multi) {
-                    setToggled((current) => {
-                      const next = new Set(current);
-                      if (next.has(option.button.data)) next.delete(option.button.data);
-                      else next.add(option.button.data);
-                      return next;
-                    });
-                    store.press(option.button, message);
-                  } else tap(option.button);
-                }}
+                data-number={option.number}
+                onClick={() => pick(option)}
               >
                 <span className={cx("option__mark", card.multi ? "is-box" : "is-round")} aria-hidden />
+                <span className="option__number num" aria-hidden>
+                  {option.number}
+                </span>
                 <span className="option__text">
                   <span className="option__label">
                     {option.label}
@@ -103,6 +142,11 @@ export function QuestionCard({ card, message, buttons = true, onReply }: { card:
             );
           })}
         </div>
+      )}
+      {keys && card.options.length > 0 && (
+        <p className="question__keys">
+          <span className="mono">{card.options.length > 1 ? `1–${Math.min(9, card.options.length)}` : "1"}</span> answers · <span className="mono">Ctrl+Enter</span> answers and opens the next agent waiting on you
+        </p>
       )}
       {!buttons && note && <AnswerableNote note={note} />}
     </section>

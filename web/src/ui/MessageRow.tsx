@@ -346,7 +346,7 @@ function MessageParts({
   onToggle?: () => void;
   onLink?: LinkHandler;
 }) {
-  const showToolCalls = useApp((s) => s.showToolCalls);
+  const showToolCalls = useApp((s) => s.toolCallsShown);
   const hasEdit = parts.some((p) => p.kind === "edit" && p.edit);
   return (
     <div className="message-parts">
@@ -684,7 +684,7 @@ export const MessageRow = memo(function MessageRow({
   const imagesOnly = (message.kind === "image" || message.kind === "video" || message.kind === "album") && !message.text && message.blobs.every(isVisual);
   const canListen = !!message.mayBeSpoken;
   // Read aloud as the chat shows it: without its tool lines while the chat hides them.
-  const listen = () => store.speaker.speak(message, chat.spokenText(store.state, message, store.showToolCalls), chat.narrationText(store.state, message));
+  const listen = () => store.speaker.speak(message, chat.spokenText(store.state, message, store.toolCallsShown), chat.narrationText(store.state, message));
   const markable = message.blobs.find((b) => markableItems(message.topic, b.id))?.id;
   const toggle = preview ? undefined : () => store.toggleCollapsed(message.id);
   const onLink: LinkHandler = (href) => {
@@ -819,7 +819,7 @@ export const MessageRow = memo(function MessageRow({
           </span>
         )}
         {bubble}
-        {message.buttons.length > 0 && !approval && !message.secret && (card ? <QuestionCard card={card} message={message} buttons={buttons} onReply={onReply} /> : !readOnly && <ChoiceButtons message={message} />)}
+        {message.buttons.length > 0 && !approval && !message.secret && (card ? <QuestionCard card={card} message={message} buttons={buttons} onReply={onReply} latest={latest} /> : !readOnly && <ChoiceButtons message={message} />)}
         {message.replyPrompt && onReply && (
           <button type="button" className="btn btn--secondary btn--sm reply-prompt" onClick={() => onReply(message)}>
             <CornerUpLeft size={14} aria-hidden /> Reply

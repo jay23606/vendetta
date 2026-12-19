@@ -218,6 +218,13 @@ export interface PageOrigin {
 /** A narration's piece of audio, base64, with the server's estimate of the whole reading's seconds. */
 type NarrationPart = { index: number; mime: string; data: string; length?: number };
 
+/** How much of a chat shows: Reply, Normal or All. */
+export type ChatMode = "reply" | "normal" | "all";
+
+function readChatMode(value: unknown): ChatMode {
+  return value === "reply" || value === "all" ? value : "normal";
+}
+
 /** What the inspector shows beside a chat, besides its usage: its terminal or team. */
 export type InspectorView = "terminal" | "team";
 
@@ -481,6 +488,8 @@ export class AppStore {
   showToolCalls: boolean = readLocal("showToolCalls", true);
   /** Code changes an agent makes while working show as collapsible diff cards; this device's choice. */
   showLiveDiffs: boolean = readLocal("showLiveDiffs", true);
+  /** What every chat shows: only the conversation (reply), the owner's settings above (normal), or everything with each tool call open (all); this device's choice. */
+  chatMode: ChatMode = readChatMode(readLocal<unknown>("chatMode", null));
   /** The Progress item the composer replies to, in its chat; one reference at a time, so a replied-to message clears it. */
   progressReply?: ProgressReply;
   /** Chats a project lists before "See all"; 0 lists them all. */
@@ -2110,6 +2119,30 @@ export class AppStore {
     this.projectLimit = value;
     writeLocal("projectLimit", value);
     this.changed();
+  }
+
+  setChatMode(mode: ChatMode) {
+    if (this.chatMode === mode) return;
+    this.chatMode = mode;
+    writeLocal("chatMode", mode);
+    this.changed();
+  }
+
+  /** In-between responses fold away: always in reply mode, never in all. */
+  get foldsResponses(): boolean {
+    return this.chatMode === "reply" || (this.chatMode === "normal" && this.foldResponses);
+  }
+
+  get thinkingShown(): boolean {
+    return this.chatMode === "all" || (this.chatMode === "normal" && this.showThinking);
+  }
+
+  get toolCallsShown(): boolean {
+    return this.chatMode === "all" || (this.chatMode === "normal" && this.showToolCalls);
+  }
+
+  get liveDiffsShown(): boolean {
+    return this.chatMode === "all" || (this.chatMode === "normal" && this.showLiveDiffs);
   }
 
   setFoldResponses(value: boolean) {

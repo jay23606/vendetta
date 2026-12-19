@@ -402,3 +402,27 @@
 .answered.is-cancelled .answered__item + .answered__item {
   border-top-color: var(--color-rule);
 }
+
+/* Options carry their digit: 1–9 answers the newest waiting question. A single choice shows it in place of the round mark. */
+.option__number {
+  flex: none;
+  width: 16px;
+  margin-top: 1px;
+  color: var(--q-muted);
+  font: 500 var(--q-meta) / 1.5 var(--font-mono);
+  text-align: center;
+}
+.option__mark.is-round {
+  display: none;
+}
+.option.is-on .option__number {
+  color: var(--q-ink);
+}
+.question__keys {
+  margin: var(--space-xs) 0 0;
+  color: var(--q-muted);
+  font: 400 var(--q-meta) / 1.4 var(--font-body);
+}
+.question__keys .mono {
+  color: var(--q-ink-2);
+}

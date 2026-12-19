@@ -10,11 +10,11 @@ import { isResolvedMenu, showsButtons } from "../kit/question";
 import type * as Wire from "../kit/wire";
 import { groupPlaces } from "../kit/approval";
 import { canShare, shareText } from "./share";
-import { store, useApp, voiceModeOn, type Outgoing } from "../model/store";
+import { type ChatMode, store, useApp, voiceModeOn, type Outgoing } from "../model/store";
 import { ApprovalBanner, ConnectionBanner, Dots, FindBar, ListenBar, QueueBar, WorkingBar } from "./Bars";
 import { belowButton } from "../kit/press";
 import { useShortcut } from "./shortcuts";
-import { Button, ChatMark, Chip, GlyphCounts, LimitedWords, type Confirmation, ConfirmDialog, type MenuItem, DeclaredMark, DeletesIn, Dialog, Empty, MutedMark, Menu, RowHost, RELOAD_WORDS, Spinner, StaleFor, UnreadBadge, TeamTags, cx, separator, useMenu } from "./common";
+import { Button, ChatMark, Chip, Segmented, GlyphCounts, LimitedWords, type Confirmation, ConfirmDialog, type MenuItem, DeclaredMark, DeletesIn, Dialog, Empty, MutedMark, Menu, RowHost, RELOAD_WORDS, Spinner, StaleFor, UnreadBadge, TeamTags, cx, separator, useMenu } from "./common";
 import { Composer, ComposerModes, prepareFiles } from "./Composer";
 import { Markdown, StyledText, ToolLine } from "./Markdown";
 import { ChatPictureDialog } from "./ChatPicture";
@@ -31,6 +31,8 @@ import { type ChatAction, type ChatMenuItem, chatMenu } from "../kit/chatMenu";
 import { NewChat } from "./NewChat";
 import { TeamChoicesDialog } from "./TeamChoices";
 import { UsageDialog } from "./Usage";
+import { useAgentFacts } from "./agentFacts";
+import { providerName } from "../kit/usage";
 import { StartCard, StartStatus, useStartView } from "./Start";
 import { VoicePanel, VoicePill } from "./Voice";
 import { type ChatAction as ShareAction, allows, inputBlocked, sharedWith } from "../kit/sharing";
@@ -188,7 +190,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const hasQueue = useApp((s) => !!topic && (!!s.state.queues[topic] || !!s.state.droppedQueues[topic]));
   const voiceTopic = useApp((s) => (s.voiceMode ? s.voiceMode.topic ?? "" : s.voiceCall ? s.voiceCallTopic ?? "" : null));
   const speakingHere = useApp((s) => !!s.speaker.current && s.speaker.current.topic === topic);
-  const foldResponses = useApp((s) => s.foldResponses);
+  const foldResponses = useApp((s) => s.foldsResponses);
   // Its team's members by state, counted and read aloud by the kit as the team strip reads them.
   const team = useMemo(() => {
     if (!topic || !info || !isManager(info)) return undefined;
@@ -200,9 +202,9 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     );
     return { counts: words.counts.map(([state, count]) => ({ state, count })), label: words.spoken };
   }, [topic, info, state]);
-  const showThinking = useApp((s) => s.showThinking);
-  const showToolCalls = useApp((s) => s.showToolCalls);
-  const showLiveDiffs = useApp((s) => s.showLiveDiffs);
+  const showThinking = useApp((s) => s.thinkingShown);
+  const showToolCalls = useApp((s) => s.toolCallsShown);
+  const showLiveDiffs = useApp((s) => s.liveDiffsShown);
   const progress = useApp((s) => (topic ? s.state.progress[topic] : undefined));
   const progressReply = useApp((s) => (topic && s.progressReply?.topic === topic ? s.progressReply : undefined));
   const nameRow = useRef<HTMLDivElement>(null);
@@ -227,6 +229,10 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     return () => observer.disconnect();
   }, [name, topic]);
   const voiceOn = useApp(voiceModeOn);
+  const chatMode = useApp((s) => s.chatMode);
+  const facts = useAgentFacts(topic, info?.state === "running");
+  /** Harness and model, as the header's meta line names them. */
+  const harnessModel = [provider ? providerName(provider) : undefined, facts?.model?.name || facts?.model?.id].filter(Boolean).join(" · ");
   /** Folded runs opened in this chat. */
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const [replyTo, setReplyToMessage] = useState<Message>();
@@ -583,6 +589,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
       case "terminal":
         return topic && store.inspect(topic);
       case "inBetween":
+        store.setChatMode("normal");
         return store.setFoldResponses(!foldResponses);
       case "agents":
         return store.send("/agents");
@@ -743,6 +750,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                 ) : !(isManager(info) && info.state === "team_working") && (
                   <span className={cx("chat__state", info.state === "limited" && "tone-limit-text")}>{info.state === "limited" ? <LimitedWords resetsMs={info.limitResetsMs} /> : stateLabel[info.state]}</span>
                 )}
+                {(project || harnessModel) && <span className="chat__project">{[project, harnessModel].filter(Boolean).join(" · ")}</span>}
                 <StaleFor staleMs={info.staleMs} className="chat__stale" />
                 {!info.start && <DeletesIn deletesMs={info.deletesMs} className="chat__deletes" />}
                 {team && team.counts.length > 0 && <GlyphCounts counts={team.counts} label={team.label} />}
@@ -782,6 +790,19 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
             <Button size="sm" icon={<Play size={14} />} onClick={() => void store.resumeAgent(stoppedEntry)}>
               Start
             </Button>
+          )}
+          {topic && !info?.start && (
+            <Segmented<ChatMode>
+              label="View"
+              size="sm"
+              value={chatMode}
+              onChange={(mode) => store.setChatMode(mode)}
+              options={[
+                { value: "reply", label: "Reply", title: "Your prompts, final replies, questions and approvals" },
+                { value: "normal", label: "Normal" },
+                { value: "all", label: "All", title: "Every tool call, expanded" },
+              ]}
+            />
           )}
           {voiceOn && can("send") && !info?.start && !away && <Button variant="ghost" label="Voice mode" icon={<AudioLines size={18} />} onClick={() => store.startVoiceMode(topic)} />}
           <Button variant="ghost" label="Search in chat" icon={<Search size={18} />} onClick={() => setFinding((f) => (f === null ? "" : null))} pressed={finding !== null} />
