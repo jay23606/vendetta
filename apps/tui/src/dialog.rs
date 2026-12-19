@@ -4,27 +4,105 @@ use crate::keys::{Action, Keys};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     prelude::*,
-    widgets::{Block, BorderType, Clear, Paragraph, Wrap},
+    widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
 
-pub const BG: Color = Color::Rgb(24, 24, 37);
-pub const FG: Color = Color::Rgb(205, 214, 244);
-pub const MUTED: Color = Color::Rgb(127, 132, 156);
-pub const SURFACE: Color = Color::Rgb(49, 50, 68);
-/// A step off `BG`, below `SURFACE`: the owner's own messages. 256-color
-/// tmux maps it to grey 236 beside `BG`'s 234.
-pub const RAISED: Color = Color::Rgb(40, 41, 58);
-pub const BLUE: Color = Color::Rgb(137, 180, 250);
-pub const GREEN: Color = Color::Rgb(166, 227, 161);
-pub const YELLOW: Color = Color::Rgb(249, 226, 175);
-pub const PEACH: Color = Color::Rgb(250, 179, 135);
-pub const RED: Color = Color::Rgb(243, 139, 168);
-pub const MAUVE: Color = Color::Rgb(203, 166, 247);
+// The chooser's theme: ink and state tones as the shared minimal style
+// defines them (spec section 0). Every colour the chooser draws comes from here.
+pub const BG: Color = Color::Rgb(23, 23, 25);
+/// Primary ink.
+pub const FG: Color = Color::Rgb(217, 217, 220);
+/// Secondary ink.
+pub const SECONDARY: Color = Color::Rgb(163, 163, 167);
+pub const MUTED: Color = Color::Rgb(118, 118, 122);
+/// The faintest ink: section labels, a project name beside a title.
+pub const FAINT: Color = Color::Rgb(88, 88, 92);
+/// The one faint fill step: the selection, across the full row.
+pub const SURFACE: Color = Color::Rgb(44, 44, 48);
+/// A primary button's fill: one step stronger than a plain one, never inverted.
+pub const STRONG: Color = Color::Rgb(54, 54, 58);
+/// A focused button's fill, a step past a primary one.
+pub const FOCUS: Color = Color::Rgb(66, 66, 70);
+/// A modal or overlay's fill, a step off `BG`.
+pub const RAISED: Color = Color::Rgb(35, 35, 38);
+/// Ready, and the keys that are acted on.
+pub const BLUE: Color = Color::Rgb(134, 166, 198);
+/// Running.
+pub const GREEN: Color = Color::Rgb(111, 174, 134);
+/// A question.
+pub const YELLOW: Color = Color::Rgb(196, 171, 106);
+/// An approval, and what went wrong.
+pub const RED: Color = Color::Rgb(197, 134, 118);
+/// At a usage limit, pinned.
+pub const PEACH: Color = Color::Rgb(190, 152, 112);
+pub const MAUVE: Color = Color::Rgb(150, 140, 170);
+/// Section titles: help's, and the By state groups'.
+pub const SECTION: Color = FAINT;
+/// Teams, kept, sandboxes and shares: marks with a meaning of their own, kept quiet.
+pub const MANAGER: Color = Color::Rgb(190, 160, 185);
+pub const MEMBER: Color = Color::Rgb(150, 130, 145);
+pub const SANDBOX: Color = Color::Rgb(120, 170, 180);
+pub const KEPT: Color = Color::Rgb(120, 170, 190);
+/// Diff fills: the add and remove tones at 8% over `BG`.
+pub const ADD_BG: Color = Color::Rgb(30, 35, 34);
+pub const DEL_BG: Color = Color::Rgb(37, 32, 32);
+pub const PICKED_BG: Color = Color::Rgb(40, 44, 56);
 
-/// Draws a bordered modal of at most `width` × `height` centered in the screen
+/// A frame-less border: its rows stay blank, so a title or spacing is all that
+/// sets a panel apart.
+pub const BLANK: ratatui::symbols::border::Set = ratatui::symbols::border::Set {
+    top_left: " ",
+    top_right: " ",
+    bottom_left: " ",
+    bottom_right: " ",
+    vertical_left: " ",
+    vertical_right: " ",
+    horizontal_top: " ",
+    horizontal_bottom: " ",
+};
+
+/// A panel with no frame: a faint title line, in normal ink while it has the keys.
+pub fn quiet<'a>(active: bool) -> Block<'a> {
+    Block::default()
+        .borders(Borders::TOP)
+        .border_set(BLANK)
+        .title_style(Style::default().fg(if active { SECONDARY } else { FAINT }))
+}
+
+/// [`quiet`], with a column of space at each side unless `compact`: the gap
+/// between panels beside one another.
+pub fn quiet_panel<'a>(active: bool, compact: bool) -> Block<'a> {
+    quiet(active).padding(ratatui::widgets::Padding::horizontal(u16::from(!compact)))
+}
+
+/// A box with no outline: a faint fill and a muted title, the geometry a
+/// bordered one had.
+pub fn plain_box<'a>(title: Line<'a>) -> Block<'a> {
+    Block::bordered()
+        .border_set(BLANK)
+        .style(Style::default().bg(BG))
+        .title(title)
+}
+
+/// What a modal or overlay does to the screen: everything behind it drops to
+/// the faint tone, and `rect` is cleared for the modal's own fill.
+pub fn scrim(frame: &mut Frame, rect: Rect) {
+    let area = frame.area();
+    let buffer = frame.buffer_mut();
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            let cell = &mut buffer[(x, y)];
+            cell.fg = FAINT;
+            cell.modifier = Modifier::empty();
+        }
+    }
+    frame.render_widget(Clear, rect);
+}
+
+/// Draws a modal of at most `width` × `height` centered in the screen
 /// and returns its padded inner area. Small terminals get the whole screen.
 pub fn modal(frame: &mut Frame, title: &str, width: u16, height: u16) -> Rect {
-    modal_colored(frame, title, width, height, BLUE)
+    modal_colored(frame, title, width, height, SECONDARY)
 }
 
 /// A modal whose frame and title use `color`, such as red for destructive questions.
@@ -44,15 +122,21 @@ pub fn modal_colored(
         width,
         height,
     );
-    frame.render_widget(Clear, rect);
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(color))
+    // A modal that fills the screen is a page: its own ground, nothing to dim.
+    let page = rect == area;
+    if page {
+        frame.render_widget(Clear, rect);
+    } else {
+        scrim(frame, rect);
+    }
+    let block = Block::default()
+        .borders(Borders::TOP | Borders::BOTTOM)
+        .border_set(BLANK)
         .title(Line::styled(
             format!(" {title} "),
-            Style::default().fg(color).bold(),
+            Style::default().fg(color),
         ))
-        .style(Style::default().bg(BG).fg(FG));
+        .style(Style::default().bg(if page { BG } else { RAISED }).fg(FG));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     // One column of padding when there is room for it.
@@ -251,7 +335,7 @@ pub fn fields(
             let label = Span::styled(
                 format!("{:>label_width$}  ", field.label),
                 if active {
-                    Style::default().fg(BLUE).bold()
+                    Style::default().fg(BLUE)
                 } else {
                     Style::default().fg(MUTED)
                 },
@@ -284,9 +368,7 @@ pub fn fields(
                     Span::styled("‹ ", Style::default().fg(BLUE)),
                     Span::styled(
                         head(text, available.saturating_sub(4)),
-                        Style::default()
-                            .fg(if field.muted { MUTED } else { FG })
-                            .bold(),
+                        Style::default().fg(if field.muted { MUTED } else { FG }),
                     ),
                     Span::styled(" ›", Style::default().fg(BLUE)),
                 ],
@@ -314,7 +396,7 @@ pub fn hints(items: &[(String, &str)]) -> Line<'static> {
         if !spans.is_empty() {
             spans.push(Span::raw("  "));
         }
-        spans.push(Span::styled(key.clone(), Style::default().fg(BLUE).bold()));
+        spans.push(Span::styled(key.clone(), Style::default().fg(SECONDARY)));
         spans.push(Span::styled(
             format!("{NBSP}{}", label.replace(' ', NBSP)),
             Style::default().fg(MUTED),
@@ -393,7 +475,7 @@ pub fn keys_overlay(frame: &mut Frame, title: &str, rows: &[(String, String)], n
         .iter()
         .map(|(key, description)| {
             Line::from(vec![
-                Span::styled(format!("{key:>width$}  "), Style::default().fg(BLUE).bold()),
+                Span::styled(format!("{key:>width$}  "), Style::default().fg(BLUE)),
                 Span::styled(description.clone(), Style::default().fg(FG)),
             ])
         })
@@ -415,7 +497,7 @@ pub fn keys_overlay(frame: &mut Frame, title: &str, rows: &[(String, String)], n
 pub fn heading(text: &str) -> Line<'static> {
     Line::from(vec![Span::styled(
         text.to_uppercase(),
-        Style::default().fg(MAUVE).bold(),
+        Style::default().fg(MAUVE),
     )])
 }
 
@@ -534,7 +616,7 @@ impl<T: Clone> Menu<T> {
                 let color = if item.danger { RED } else { FG };
                 let line = Line::from(vec![
                     Span::styled(if active { "▌" } else { " " }, Style::default().fg(BLUE)),
-                    Span::styled(format!("{} ", item.key), Style::default().fg(BLUE).bold()),
+                    Span::styled(format!("{} ", item.key), Style::default().fg(BLUE)),
                     Span::styled(
                         if item.checked { "● " } else { "  " },
                         Style::default().fg(GREEN),
@@ -597,6 +679,31 @@ mod tests {
         assert_eq!(pasted_line("a\r\nb\tc"), "a b c");
         assert_eq!(pasted_line("plain"), "plain");
         assert_eq!(pasted_line("pasted\rproject\r"), "pasted project");
+    }
+
+    #[test]
+    fn a_modal_dims_everything_behind_it_and_fills_its_own_rect_a_step_lighter() {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 20)).unwrap();
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                frame.render_widget(
+                    Paragraph::new("behind").style(Style::default().fg(FG).bold()),
+                    area,
+                );
+                modal(frame, "Edit", 30, 8);
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let outside = &buffer[(0, 0)];
+        assert_eq!((outside.fg, outside.bg), (FAINT, Color::Reset));
+        assert!(!outside.modifier.contains(Modifier::BOLD));
+        // The modal's whole rect, its padding rows and columns included.
+        for (x, y) in [(15, 6), (44, 6), (15, 13), (44, 13), (30, 10)] {
+            assert_eq!(buffer[(x, y)].bg, RAISED, "{x},{y}");
+        }
+        assert_eq!(buffer[(14, 10)].bg, Color::Reset);
     }
 
     #[test]

@@ -17,7 +17,6 @@
   gap: 10px;
   min-height: 56px;
   padding: 0 var(--space-xs) 0 var(--space-md);
-  border-bottom: var(--rule-hair) solid var(--q-rule);
 }
 .chat__title {
   flex: 1;
@@ -386,46 +385,6 @@ a.origin__name {
 .bubble--final {
   color: var(--q-ink);
 }
-/* A run of in-between responses, folded: one quiet line under the turn's rule. */
-.folded {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  max-width: 100%;
-  margin-top: var(--space-xs);
-  padding: 4px 8px 4px var(--space-sm);
-  border: 0;
-  border-left: var(--rule-hair) solid var(--q-rule-2);
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
-  background: transparent;
-  color: var(--q-muted);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color var(--q-dur) var(--q-ease);
-}
-.folded:hover {
-  background: var(--q-paper-2);
-}
-.folded__text {
-  display: grid;
-  min-width: 0;
-  flex: 1;
-  gap: 1px;
-}
-.folded__count {
-  font: 500 var(--q-meta) / 1.4 var(--font-body);
-  color: var(--q-ink-2);
-}
-.folded.is-active .folded__count {
-  color: var(--tone-live);
-}
-.folded__line {
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  font-size: var(--text-xs);
-}
 /* The agent's thinking: set apart from what it says, quiet, and short until opened. */
 .thinking {
   display: grid;
@@ -466,23 +425,6 @@ button.thinking__label {
   background: none;
   cursor: pointer;
 }
-.folded__line.is-thinking {
-  font-style: italic;
-}
-/* A tool call in flight: its icon, verb, and argument on one line. */
-.folded__line.folded__tool {
-  display: flex;
-}
-.folded__chevron {
-  flex: none;
-  transition: transform var(--dur-short) var(--ease-out);
-}
-.folded__chevron.is-open {
-  transform: rotate(180deg);
-}
-.folded__edits {
-  margin-left: var(--space-sm);
-}
 
 /* Live diff cards in a working turn: compact `.ui-file` cards reusing diff viewer line styles. */
 .live-edits {
@@ -506,11 +448,8 @@ button.thinking__label {
   min-height: 32px;
   padding: 0 4px;
 }
-.live-edit.is-pending {
-  border-color: var(--q-rule);
-}
 .live-edit.is-failed {
-  border-color: color-mix(in oklab, var(--tone-alarm) 35%, var(--q-rule-2));
+  background: color-mix(in oklab, var(--tone-alarm) 8%, var(--q-paper-2));
 }
 .live-edit__status {
   display: inline-flex;
@@ -641,21 +580,21 @@ button.thinking__label {
   font-size: var(--text-xs);
 }
 .tool-call.is-open {
-  border: var(--rule-hair) solid var(--q-rule-2);
+  border: 0;
   border-radius: var(--radius-card);
-  background: var(--q-paper);
+  background: var(--q-paper-2);
   overflow: hidden;
 }
 .tool-call.is-open.is-failed {
-  border-color: color-mix(in oklab, var(--tone-alarm) 35%, var(--q-rule-2));
+  background: color-mix(in oklab, var(--tone-alarm) 8%, var(--q-paper-2));
 }
 .tool-call.is-open .tool-call__toggle {
   min-height: 32px;
   padding: 4px var(--space-xs) 4px 6px;
   border-left: 0;
-  border-bottom: var(--rule-hair) solid var(--q-rule);
+  border-bottom: 0;
   border-radius: 0;
-  background: var(--q-paper-2);
+  background: none;
 }
 .tool-call__status {
   display: inline-flex;
@@ -690,7 +629,7 @@ button.thinking__label {
   min-width: 0;
 }
 .tool-call__section + .tool-call__section {
-  border-top: var(--rule-hair) solid var(--q-rule);
+  border-top: 0;
 }
 .tool-call__label {
   display: flex;
@@ -978,4 +917,47 @@ button.thinking__label {
   line-height: 14px;
   text-align: center;
   pointer-events: none;
+}
+
+/* The view switch beside the header's buttons: Reply, Normal or All. */
+.chat__actions .segmented {
+  box-shadow: none;
+  background: none;
+  align-self: center;
+  margin-right: var(--space-2xs);
+}
+.chat__project {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat__actions .segmented__option {
+  background: none;
+  box-shadow: none;
+  color: var(--q-muted);
+}
+.chat__actions .segmented__option.is-on {
+  background: none;
+  color: var(--q-ink);
+}
+
+/* A run of tool calls as one quiet line. */
+.tool-run__line {
+  display: inline-flex;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 2px 0;
+  color: var(--q-muted);
+  font-size: var(--text-sm);
+}
+.tool-run__line:hover {
+  color: var(--q-ink);
+}
+.tool-run__chevron {
+  transition: transform 120ms;
+}
+.tool-run__chevron.is-open {
+  transform: rotate(180deg);
 }

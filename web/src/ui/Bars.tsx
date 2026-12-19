@@ -1,7 +1,8 @@
 // Lines around the chat: connection, approval, find, working state and Progress,
 // the queue, and the listening player.
 import { ChevronDown, ChevronUp, GripVertical, Hand, ListOrdered, Lock, Pause, Pencil, Play, RotateCcw, RotateCw, Search, Server, SkipBack, Trash2, TriangleAlert, WifiOff, X } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import * as chat from "../kit/chatState";
 import type { MessageQueue, QueueItem } from "../kit/chatState";
 import { queuedEdited, queuedShown } from "../kit/mentions";
 import { type ToolCall, elapsedText, toolText } from "../kit/models";
@@ -11,8 +12,9 @@ import { backgroundWords } from "../kit/support";
 import { Speaker } from "../model/speech";
 import { readLocal, writeLocal } from "../model/storage";
 import { store, useApp } from "../model/store";
+import { CANCEL_WAITING, SEND_NOW } from "./MessageRow";
 import { Button, Dialog, Spinner, cx } from "./common";
-import { ProgressList, ProgressMark, progressFocus } from "./Progress";
+import { ProgressList, ProgressMark } from "./Progress";
 
 /** The link when it is not online, as iOS words it: above the chat list and in a chat. */
 export function ConnectionBanner() {
@@ -212,8 +214,11 @@ function FocusItem({ item }: { item: ProgressItem }) {
 export function WorkingBar({ working, progress, topic, accessory, since, label = "Working", queued, background }: { working: boolean; progress?: Progress; topic?: string; accessory?: ReactNode; since?: number; label?: string; queued?: string; background?: { jobs: number; sinceMs?: number } }) {
   const [expanded, setExpanded] = useState<boolean>(() => readLocal("progressExpanded", false));
   const opens = !!progress && !!topic;
-  const focus = progress && progressFocus(progress);
-  const blocked = progress?.summary.blocked ?? 0;
+  // The plan as one line, as the kit counts it.
+  const bar = useMemo(() => (topic ? chat.planBar(store.state, topic) : undefined), [topic, progress]);
+  const blocked = bar?.blocked ? progress?.summary.blocked ?? 1 : 0;
+  // The step is the kit's (none once the plan is done); its status mark is the plan's item for it.
+  const focus = bar?.step && progress ? progress.summary.now ?? progress.summary.next : undefined;
   return (
     <div className={cx("working", !working && "is-idle")}>
       <div className="working__line">
@@ -229,12 +234,12 @@ export function WorkingBar({ working, progress, topic, accessory, since, label =
           }}
         >
           {working && <Dots />}
-          {working && background ? <BackgroundLabel jobs={background.jobs} sinceMs={background.sinceMs} /> : <span className="working__label">{working ? label : "Progress"}</span>}
+          {working && background ? <BackgroundLabel jobs={background.jobs} sinceMs={background.sinceMs} /> : <span className="working__label">{working ? label : "Plan"}</span>}
           {working && !background && since !== undefined && <Elapsed since={since} />}
-          {progress && (
+          {bar && (
             <>
-              <span className="working__count num" role="img" aria-label={`${progress.summary.done} of ${progress.summary.total} done`}>
-                {progress.summary.done}/{progress.summary.total}
+              <span className="working__count num" role="img" aria-label={`${bar.done} of ${bar.total} done`}>
+                {bar.done}/{bar.total}
               </span>
               {blocked > 0 && (
                 <span className="working__blocked" title={`${blocked} blocked`}>
@@ -310,6 +315,98 @@ export function QueueBar({ topic }: { topic: string }) {
         {queue?.items[0] && <span className="queue-bar__next">{queuedShown(queue.items[0].text)}</span>}
         <ChevronUp size={14} aria-hidden />
       </button>
+      {open && <QueueDialog topic={topic} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** What the chat's agent has not read yet, one card each above the composer, as the kit lists them: Send now, Edit, and ✕ take one back. */
+export function QueuedCards({ topic, running, waitingOnly = false }: { topic: string; running: boolean; waitingOnly?: boolean }) {
+  const queue = useApp((s) => s.state.queues[topic]);
+  const messages = useApp((s) => s.state.messages[chat.key(topic)]);
+  // The array changes in place; what the cards read of it is each owner message's receipt.
+  const waitingKey = useApp((s) => (s.state.messages[chat.key(topic)] ?? []).map((m) => (m.from === "owner" ? `${m.id}${m.receipt ?? ""}${m.cancellable ? "c" : ""}${m.text}` : "")).join("|"));
+  const deliversNow = useApp((s) => {
+    if (s.link.kind !== "online") return false;
+    const provider = s.state.topics[topic]?.provider ?? s.history?.find((e) => e.topic === topic)?.provider;
+    return !!provider && !!s.harnesses.find((h) => h.id === provider)?.capabilities.includes("delivers_now");
+  });
+  const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
+  const [busy, setBusy] = useState<string>();
+  const drawn = useMemo(() => chat.queued(store.state, topic, running, deliversNow), [topic, queue, waitingKey, running, deliversNow]);
+  // The queue bar shows the queue itself while the agent is idle; the cards keep what the harness is holding.
+  const cards = waitingOnly ? drawn.cards.filter((c) => c.waits !== "queue") : drawn.cards;
+  const paused = drawn.paused && !waitingOnly;
+  // A press the worker refuses leaves the card as it was: it frees again with the card's state, or after a while.
+  useEffect(() => {
+    setBusy(undefined);
+  }, [waitingKey]);
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setTimeout(() => setBusy(undefined), 8000);
+    return () => clearTimeout(timer);
+  }, [busy]);
+  if (!cards.length && !paused) return null;
+  const act = async (card: chat.QueuedCard, action: "send_now" | "edit" | "remove") => {
+    if (action === "edit") return setOpen(true);
+    setBusy(card.id);
+    // A waiting prompt's card stays pressed until the agent answers; a queue item's returns when the worker has.
+    if (card.waits === "queue") {
+      await store.queue("remove", topic, { id: card.id });
+      setBusy(undefined);
+    } else {
+      const message = messages?.find((m) => m.id === card.id);
+      if (!message || !store.press(action === "send_now" ? { text: "Send now", data: SEND_NOW } : { text: "Cancel", data: CANCEL_WAITING }, message)) setBusy(undefined);
+    }
+  };
+  return (
+    <>
+      <ul className="queued" aria-label="Queued messages">
+        {paused && (
+          <li className="queued__card">
+            <span className="queued__label">Queue paused</span>
+            <span className="queued__text">A queued message was refused.</span>
+            <span className="queued__actions">
+              <button type="button" onClick={() => void store.queue("resume", topic)}>
+                Resume
+              </button>
+            </span>
+          </li>
+        )}
+        {(all ? cards : cards.slice(0, 3)).map((card) => (
+          <li key={card.id} className="queued__card">
+            <span className="queued__label">{card.sending ? "Sending" : card.waits === "queue" ? "Queued" : "Waiting"}</span>
+            <span className="queued__text">{card.text}</span>
+            {card.actions.length > 0 && (
+              <span className="queued__actions">
+                {card.actions.includes("send_now") && (
+                  <button type="button" disabled={busy === card.id} title="Stop the agent's turn so this message goes now" onClick={() => void act(card, "send_now")}>
+                    Send now
+                  </button>
+                )}
+                {card.actions.includes("edit") && (
+                  <button type="button" onClick={() => void act(card, "edit")}>
+                    Edit
+                  </button>
+                )}
+                {card.actions.includes("remove") && (
+                  <button type="button" title={card.waits === "queue" ? undefined : "Takes it back; it is never sent"} aria-label={card.waits === "queue" ? "Remove queued message" : "Cancel this message"} data-testid={card.waits === "queue" ? undefined : "cancel-waiting"} disabled={busy === card.id} onClick={() => void act(card, "remove")}>
+                    {card.waits === "queue" ? <X size={13} aria-hidden /> : "Cancel"}
+                  </button>
+                )}
+              </span>
+            )}
+          </li>
+        ))}
+        {(cards.length > 3) && (
+          <li className="queued__more">
+            <button type="button" onClick={() => setAll(!all)}>
+              {all ? "Show fewer" : `${cards.length - 3} more queued`}
+            </button>
+          </li>
+        )}
+      </ul>
       {open && <QueueDialog topic={topic} onClose={() => setOpen(false)} />}
     </>
   );

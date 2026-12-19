@@ -24,10 +24,9 @@ test("Cancel on a prompt waiting mid-turn takes it back before the agent has it"
   await user.type(composer(), "Actually, make it longer");
   await user.keyboard("{Enter}");
   await waitFor(() => expect(mine("Actually, make it longer")?.querySelector(".receipt")).toHaveTextContent("Waiting"));
-  const waiting = mine("Actually, make it longer")!;
-  // Beside Send now, after it.
-  await waitFor(() => expect(all(".receipt__resend", waiting).map((el) => el.textContent)).toEqual(["Send now", "Cancel"]));
-  const cancel = within(waiting).getByTestId("cancel-waiting");
+  // Its queue card above the composer: Send now, then Cancel.
+  await waitFor(() => expect(all(".queued__actions button", chat()).map((el) => el.textContent)).toEqual(["Send now", "Cancel"]));
+  const cancel = within(chat()).getByTestId("cancel-waiting");
   expect(cancel).toHaveAttribute("title", "Takes it back; it is never sent");
   await user.click(cancel);
   await waitFor(() => expect(toast()).toHaveTextContent("Cancelled. It will not be sent."));
@@ -59,15 +58,15 @@ test("Cancel shows only while Vendetta can keep the prompt, waits for the answer
   // The worker reports it waiting, then cancellable: Cancel shows only for the second, with no Send now while the agent is idle.
   await mock("/receipt?topic=t4&receipt=waiting");
   await waitFor(() => expect(receipt()).toHaveTextContent("Waiting"));
-  expect(within(mine("A plain prompt")!).queryByTestId("cancel-waiting")).toBeNull();
+  expect(within(chat()).queryByTestId("cancel-waiting")).toBeNull();
   await mock("/receipt?topic=t4&receipt=waiting&cancellable");
-  const cancel = await within(mine("A plain prompt")!).findByTestId("cancel-waiting");
+  const cancel = await within(chat()).findByTestId("cancel-waiting");
   expect(cancel).toBeEnabled();
-  expect(within(mine("A plain prompt")!).queryByRole("button", { name: "Send now" })).toBeNull();
+  expect(within(chat()).queryByRole("button", { name: "Send now" })).toBeNull();
   // Pressed, it stays disabled until the answer; the agent took it first.
   await mock("/delay?request=press&ms=1500");
   await user.click(cancel);
-  await waitFor(() => expect(within(mine("A plain prompt")!).getByTestId("cancel-waiting")).toBeDisabled());
+  await waitFor(() => expect(within(chat()).getByTestId("cancel-waiting")).toBeDisabled());
   await mock("/receipt?topic=t4&receipt=read");
   await waitFor(() => expect(receipt()).toHaveTextContent(/^Read$/));
   await waitFor(() => expect(toast()).toHaveTextContent("It already went to the agent."));

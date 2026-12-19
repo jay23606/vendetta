@@ -1,5 +1,5 @@
 // Settings and pairing.
-import { Bell, BellOff, BellRing, Brain, Check, FileDiff, Layers, Link2, ListTree, Palette, Monitor, Moon, Paintbrush, RotateCw, Server, Sun, UnfoldVertical, Unlink, Volume2 } from "lucide-react";
+import { Bell, BellOff, BellRing, Brain, Check, FileDiff, Layers, Link2, ListTree, Palette, Monitor, Moon, Paintbrush, RotateCw, Server, Sun, Unlink, Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ALERT_SOUNDS, alertLabel } from "../kit/alerts";
 import { type PairingLink, enteredPairing, parsePairingLink, sameOriginServer } from "../kit/support";
@@ -156,7 +156,6 @@ export function Settings({ section }: { section?: "shortcuts" }) {
   const direct = useApp((s) => s.direct);
   const device = useApp((s) => s.state.device);
   const appearance = useApp((s) => s.appearance);
-  const foldResponses = useApp((s) => s.foldResponses);
   const showThinking = useApp((s) => s.showThinking);
   const showToolCalls = useApp((s) => s.showToolCalls);
   const showLiveDiffs = useApp((s) => s.showLiveDiffs);
@@ -248,14 +247,6 @@ export function Settings({ section }: { section?: "shortcuts" }) {
                     </option>
                   ))}
                 </select>
-              </div>
-              <div className="setting">
-                <UnfoldVertical size={18} aria-hidden />
-                <div className="setting__text">
-                  <strong>Show in-between responses</strong>
-                  <span className="small muted">What agents write between your prompt and their final reply. Off, it folds into one row that still shows what they are working on. Final replies are outlined.</span>
-                </div>
-                <Switch checked={!foldResponses} label="Show in-between responses" onChange={(on) => store.setFoldResponses(!on)} />
               </div>
               <div className="setting">
                 <Brain size={18} aria-hidden />
