@@ -7,7 +7,7 @@ import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOP
 import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
 import { type FileNeed, type ProjectSummary, COUNTED_STATES, fileNeedSpoken, fileNeedTag, homeTree, projectSummaries } from "../kit/projects";
 import type { SectionKind } from "../kit/lists";
-import { arrangeProjects, useSections } from "./sections";
+import { arrangeProjects, flatTopics, useSections } from "./sections";
 import { countIn } from "../kit/tasks";
 import { between, foldTeams, inTeams } from "../kit/teams";
 import { relative } from "../kit/time";
@@ -236,7 +236,7 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
     () =>
       grouped
         ? kitSections.sections
-            .map((section) => ({ ...section, topics: section.rows.flatMap((r) => (state.topics[r.topic] && !state.topics[r.topic].master ? [state.topics[r.topic]] : [])) }))
+            .map((section) => ({ ...section, topics: flatTopics(state, section) }))
             .filter((section) => section.topics.length > 0)
         : [],
     [grouped, kitSections, state],
@@ -246,14 +246,14 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
     () =>
       !grouped && !searching
         ? away
-            .map((section) => ({ ...section, topics: section.rows.flatMap((r) => (state.topics[r.topic] && !state.topics[r.topic].master ? [state.topics[r.topic]] : [])) }))
+            .map((section) => ({ ...section, topics: flatTopics(state, section) }))
             .filter((section) => section.topics.length > 0)
         : [],
     [grouped, searching, away, state],
   );
   const [opened, setOpened] = useState<SectionKind[]>([]);
-  const bandOpen = (band: { kind: SectionKind; folded: boolean; topics: { id: string }[] }) =>
-    !band.folded || opened.includes(band.kind) || band.topics.some((t) => t.id === selected);
+  const bandOpen = (band: { kind: SectionKind; folded: boolean; topics: { topic: { id: string } }[] }) =>
+    !band.folded || opened.includes(band.kind) || band.topics.some((t) => t.topic.id === selected);
   const folded = (section: chat.TreeSection) => !query && s.collapsedProjects.includes(section.id);
   // Folded teams show only their managers, but a search shows every match.
   const filtering = !!query.trim();
@@ -272,8 +272,8 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
   /** The agents' rows as listed, for choosing a range of them. */
   const order = useRef<string[]>([]);
   order.current = grouped
-    ? listed.flatMap((b) => (bandOpen(b) ? b.topics.map((t) => t.id) : []))
-    : titles ? [...tree.sections.flatMap((section) => (folded(section) ? [] : rowsOf(section).slice(0, limitOf(section)).map((row) => row.topic.id))), ...awayListed.flatMap((b) => (bandOpen(b) ? b.topics.map((t) => t.id) : []))] : [];
+    ? listed.flatMap((b) => (bandOpen(b) ? b.topics.map((t) => t.topic.id) : []))
+    : titles ? [...tree.sections.flatMap((section) => (folded(section) ? [] : rowsOf(section).slice(0, limitOf(section)).map((row) => row.topic.id))), ...awayListed.flatMap((b) => (bandOpen(b) ? b.topics.map((t) => t.topic.id) : []))] : [];
   const anchor = useRef<string>(undefined);
   const pick = useCallback((topic: string, event: React.MouseEvent) => {
     if (event.shiftKey && anchor.current) return store.select(between(order.current, anchor.current, topic), true);
@@ -299,8 +299,8 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
           </h2>
         )}
         {open &&
-          topics.map((topic) => (
-            <TopicRow key={topic.id} topic={topic} title={topic.title} selected={selected === topic.id} onConfirm={onConfirm} query={query} onPick={pick} by="state" {...teamProps(undefined, false)} />
+          topics.map(({ topic, lead }) => (
+            <TopicRow key={topic.id} topic={topic} lead={lead} title={topic.title} selected={selected === topic.id} onConfirm={onConfirm} query={query} onPick={pick} by="state" {...teamProps(undefined, false)} />
           ))}
       </section>
     );
