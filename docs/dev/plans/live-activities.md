@@ -41,6 +41,7 @@ Content {
   tone?                       // ask | alarm | ok | accent | muted
   summary?  {needs, working, approvals?, ready?, machines?}   // the status activity only: the fleet's ring
   asks?     [{kind: question|approval, topic, message, agent ≤ 32, text? ≤ 80, since?, options ≤ 2 [{label ≤ 20, data ≤ 64}]}]   // the status activity's longest-waiting question and approval
+  projects? [{name ≤ 32, count}], more?   // the status activity only, at most 4: one plain line "atlas-api 2 · infra 1", shown when no ask waits; `more` counts the rest
   failure?                    // ≤ 60; the phone's own update when an answer did not go through; the next push clears it
   usage?    [{name ≤ 12, left 0–100, window ≤ 8, resets?}]  // the status activity only, at most 2
   topic?                      // the chat a tap opens; messaging sets it
@@ -121,7 +122,7 @@ New `plugins/app/src/live_activity.rs`; `apns.rs` grows a second push type.
   the ready lane, and the distinct machines the agents run on); beside them the longest-waiting
   question and the longest-waiting approval, each with its chat, message, and up to two
   answers. A tap opens the chat that waits longest, else the most recently active working agent's.
-- Under the asks (shown when none waits), each provider's usage left (owner, 2026-11-15), Claude then Codex: the
+- Under the asks (shown when none waits), one plain line of per-project counts (agents needing you or working, needs first, then busiest), then each provider's usage left (owner, 2026-11-15), Claude then Codex: the
   router reads `agent_info` of the Master's conversation for its provider, as the apps'
   usage strip does, and of the provider's first agent in the lanes for the other (this
   host's before a sandbox's, never another person's), at most each minute or
