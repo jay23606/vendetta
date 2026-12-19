@@ -42,12 +42,13 @@ pub const MULTI_HINT: &str = "Choose any, then Done.";
 
 /// An option as its card draws it: its number, the key that picks it, and its flags.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[serde(rename_all = "camelCase")]
 pub struct NumberedOption {
     pub number: u32,
     /// The digit key that picks it (1–9); later options have none.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub key: Option<char>,
+    pub key: Option<String>,
     pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
@@ -57,9 +58,15 @@ pub struct NumberedOption {
     pub data: String,
 }
 
-/// A card's options in order, numbered; a resolved card's none.
+/// A card's options in order, numbered; none once it takes no answer from
+/// here (resolved, or answerable only by message or in the terminal).
 pub fn options(question: &Question) -> Vec<NumberedOption> {
-    if question.resolved {
+    if question.resolved
+        || question
+            .answerable
+            .as_ref()
+            .is_some_and(|answerable| answerable.by != AnswerBy::Now)
+    {
         return Vec::new();
     }
     question
@@ -67,7 +74,9 @@ pub fn options(question: &Question) -> Vec<NumberedOption> {
         .iter()
         .map(|option| NumberedOption {
             number: option.number,
-            key: char::from_digit(option.number, 10).filter(|d| *d != '0'),
+            key: char::from_digit(option.number, 10)
+                .filter(|d| *d != '0')
+                .map(String::from),
             label: option.label.clone(),
             detail: option.detail.clone(),
             recommended: option.recommended,
@@ -75,25 +84,6 @@ pub fn options(question: &Question) -> Vec<NumberedOption> {
             data: option.data.clone(),
         })
         .collect()
-}
-
-/// What a digit key does on a card: the button data to send for the option it
-/// numbers, and whether that sends the answer (`submits_on_pick`) or only picks.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct KeyAnswer {
-    pub data: String,
-    pub submits: bool,
-}
-
-pub fn answer_for_digit(question: &Question, digit: u32) -> Option<KeyAnswer> {
-    options(question)
-        .into_iter()
-        .find(|option| option.number == digit && option.key.is_some())
-        .map(|option| KeyAnswer {
-            data: option.data,
-            submits: question.submits_on_pick,
-        })
 }
 
 /// The line an answered question leaves in the chat: "You answered *Question* · Answer".
@@ -118,8 +108,13 @@ pub struct ReceiptItem {
     pub answer: Option<String>,
 }
 
+fn filled(text: &str) -> Option<&str> {
+    let text = text.trim();
+    (!text.is_empty()).then_some(text)
+}
+
 /// An answer's receipt line, from its `Answered`; a question's title is its
-/// header, else its first line.
+/// first line, else its header.
 pub fn receipt(answered: &vendetta_app_wire::Answered) -> Receipt {
     let items: Vec<ReceiptItem> = answered
         .items
@@ -128,13 +123,12 @@ pub fn receipt(answered: &vendetta_app_wire::Answered) -> Receipt {
             let question = item
                 .question
                 .lines()
-                .map(str::trim)
-                .find(|line| !line.is_empty())
-                .or(item.header.as_deref())
+                .find_map(filled)
+                .or(item.header.as_deref().and_then(filled))
                 .unwrap_or_default()
                 .to_owned();
-            let mut picked: Vec<&str> = item.choices.iter().map(String::as_str).collect();
-            picked.extend(item.custom.as_deref());
+            let mut picked: Vec<&str> = item.choices.iter().filter_map(|c| filled(c)).collect();
+            picked.extend(item.custom.as_deref().and_then(filled));
             let answer = (!answered.cancelled && !picked.is_empty()).then(|| picked.join(", "));
             ReceiptItem { question, answer }
         })
@@ -181,21 +175,8 @@ mod tests {
     #[test]
     fn options_are_numbered_with_their_keys() {
         let options = options(&two_options(false, true));
-        assert_eq!(options[0].key, Some('1'));
+        assert_eq!(options[0].key.as_deref(), Some("1"));
         assert!(options[0].recommended && !options[1].recommended);
-        assert_eq!(
-            answer_for_digit(&two_options(false, true), 2),
-            Some(KeyAnswer {
-                data: "q:1:1".into(),
-                submits: true
-            })
-        );
-        assert_eq!(answer_for_digit(&two_options(false, true), 3), None);
-        assert!(
-            !answer_for_digit(&two_options(false, false), 1)
-                .unwrap()
-                .submits
-        );
         assert!(super::options(&two_options(true, true)).is_empty());
     }
 

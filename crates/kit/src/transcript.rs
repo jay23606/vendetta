@@ -199,6 +199,8 @@ pub fn fold_runs(shown: Vec<Message>, running: bool) -> Vec<Message> {
                 parts: run.tools,
             }),
         };
+        // Its line stands in this message, whatever message its calls were in.
+        touched[msg] += 1;
     };
     for (index, message) in shown.iter().enumerate() {
         if message.is_status() {

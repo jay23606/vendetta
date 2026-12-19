@@ -1303,20 +1303,25 @@ impl Chat {
     }
 
     /// The cards above a chat's composer for messages sent while its agent works (`queued`).
-    pub fn queued(&self, topic: &str, running: bool, delivers_now: bool) -> crate::queued::Queued {
+    pub fn queued(
+        &self,
+        topic: Option<&str>,
+        running: bool,
+        delivers_now: bool,
+    ) -> crate::queued::Queued {
         crate::queued::cards(
-            self.state.queues.get(topic),
-            self.list(&key(Some(topic))),
+            self.state.queues.get(&key(topic)),
+            self.list(&key(topic)),
             running,
             delivers_now,
         )
     }
 
     /// A chat's pinned plan as one bar (`plan_bar`); none while it has no plan or the plan has no steps.
-    pub fn plan_bar(&self, topic: &str) -> Option<crate::plan_bar::PlanBar> {
+    pub fn plan_bar(&self, topic: Option<&str>) -> Option<crate::plan_bar::PlanBar> {
         self.state
             .progress
-            .get(topic)
+            .get(&key(topic))
             .and_then(crate::plan_bar::bar)
     }
 

@@ -645,6 +645,193 @@
           "text": "Checking."
         }
       ]
+    },
+    {
+      "name": "a run that starts with a live edit and goes on in the next response keeps its line",
+      "mode": "normal",
+      "running": false,
+      "messages": [
+        {
+          "id": "o0",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "go",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "t3",
+          "ts": 1700000100000,
+          "responses": [
+            "Looking.\n\n⏺ Edit(a.rs)﷑ka1﷑",
+            "⏺ Bash(ls)﷑kb2﷑\n\nDone."
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "a.rs",
+                  "added": 3,
+                  "removed": 1,
+                  "lines": [
+                    "@",
+                    "-x",
+                    "+y"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "o0",
+          "parts": [],
+          "text": "go"
+        },
+        {
+          "id": "t3~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Looking."
+            },
+            {
+              "kind": "run",
+              "run": {
+                "added": 3,
+                "label": "Worked · 2 tools · +3 −1",
+                "parts": [
+                  "⏺ Bash(ls)"
+                ],
+                "removed": 1,
+                "tools": 2
+              },
+              "text": ""
+            },
+            {
+              "edit": "ka1",
+              "key": "ka1",
+              "kind": "edit",
+              "text": ""
+            }
+          ],
+          "text": "Looking."
+        },
+        {
+          "id": "t3~1",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Done."
+            }
+          ],
+          "text": "Done."
+        }
+      ]
+    },
+    {
+      "name": "Normal ignores fold_responses: text, runs and cards stay",
+      "mode": "normal",
+      "running": true,
+      "foldResponses": true,
+      "messages": [
+        {
+          "id": "o0",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "go",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "t3",
+          "ts": 1700000100000,
+          "responses": [
+            "Looking.\n\n⏺ Edit(a.rs)﷑ka1﷑",
+            "⏺ Bash(ls)﷑kb2﷑\n\nDone."
+          ],
+          "edits": [
+            {
+              "key": "ka1",
+              "status": "applied",
+              "files": [
+                {
+                  "path": "a.rs",
+                  "added": 3,
+                  "removed": 1,
+                  "lines": [
+                    "@",
+                    "-x",
+                    "+y"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "o0",
+          "parts": [],
+          "text": "go"
+        },
+        {
+          "id": "t3~0",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Looking."
+            },
+            {
+              "kind": "run",
+              "run": {
+                "added": 3,
+                "label": "Worked · 2 tools · +3 −1",
+                "parts": [
+                  "⏺ Bash(ls)"
+                ],
+                "removed": 1,
+                "tools": 2
+              },
+              "text": ""
+            },
+            {
+              "edit": "ka1",
+              "key": "ka1",
+              "kind": "edit",
+              "text": ""
+            }
+          ],
+          "text": "Looking."
+        },
+        {
+          "id": "t3~1",
+          "parts": [
+            {
+              "kind": "text",
+              "text": "Done."
+            }
+          ],
+          "text": "Done."
+        }
+      ]
     }
   ],
   "questions": [
@@ -696,18 +883,7 @@
           "data": "q:1:1"
         }
       ],
-      "digits": {
-        "1": {
-          "data": "q:1:0",
-          "submits": true
-        },
-        "2": {
-          "data": "q:1:1",
-          "submits": true
-        },
-        "3": null,
-        "0": null
-      }
+      "submitsOnPick": true
     },
     {
       "name": "a pick that needs Done",
@@ -738,12 +914,26 @@
         "submits_on_pick": false,
         "resolved": false
       },
-      "digits": {
-        "1": {
-          "data": "q:1:0",
-          "submits": false
+      "options": [
+        {
+          "number": 1,
+          "key": "1",
+          "label": "Per key",
+          "recommended": true,
+          "selected": false,
+          "data": "q:1:0"
+        },
+        {
+          "number": 2,
+          "key": "2",
+          "label": "Per IP",
+          "detail": "Shared NATs share a limit",
+          "recommended": false,
+          "selected": false,
+          "data": "q:1:1"
         }
-      }
+      ],
+      "submitsOnPick": false
     },
     {
       "name": "a resolved card has none",
@@ -775,12 +965,82 @@
         "resolved": true
       },
       "options": [],
-      "digits": {
-        "1": null
-      }
+      "submitsOnPick": false,
+      "buttons": false
+    },
+    {
+      "name": "a card answerable only in the terminal has none",
+      "question": {
+        "review": false,
+        "prompt": "Per key or per IP?",
+        "multi": false,
+        "freeform": false,
+        "options": [
+          {
+            "number": 1,
+            "label": "Per key",
+            "recommended": true,
+            "selected": false,
+            "data": "q:1:0"
+          },
+          {
+            "number": 2,
+            "label": "Per IP",
+            "detail": "Shared NATs share a limit",
+            "recommended": false,
+            "selected": false,
+            "data": "q:1:1"
+          }
+        ],
+        "actions": [],
+        "extras": [],
+        "submits_on_pick": true,
+        "resolved": false,
+        "answerable": {
+          "by": "no_longer",
+          "reason": "closed"
+        }
+      },
+      "options": [],
+      "submitsOnPick": false
+    },
+    {
+      "name": "a card answerable by message has none",
+      "question": {
+        "review": false,
+        "prompt": "Per key or per IP?",
+        "multi": false,
+        "freeform": false,
+        "options": [
+          {
+            "number": 1,
+            "label": "Per key",
+            "recommended": true,
+            "selected": false,
+            "data": "q:1:0"
+          },
+          {
+            "number": 2,
+            "label": "Per IP",
+            "detail": "Shared NATs share a limit",
+            "recommended": false,
+            "selected": false,
+            "data": "q:1:1"
+          }
+        ],
+        "actions": [],
+        "extras": [],
+        "submits_on_pick": true,
+        "resolved": false,
+        "answerable": {
+          "by": "message",
+          "reason": "exited"
+        }
+      },
+      "options": [],
+      "submitsOnPick": false
     }
   ],
-  "options_note": "options is checked when present",
   "receipts": [
     {
       "answered": {
@@ -859,6 +1119,32 @@
           }
         ],
         "text": "You cancelled Per key or per IP?"
+      }
+    },
+    {
+      "answered": {
+        "cancelled": false,
+        "items": [
+          {
+            "header": " ",
+            "question": " \nPer key?",
+            "choices": [
+              "Per key",
+              " "
+            ],
+            "custom": ""
+          }
+        ]
+      },
+      "expected": {
+        "lead": "You answered",
+        "items": [
+          {
+            "question": "Per key?",
+            "answer": "Per key"
+          }
+        ],
+        "text": "You answered Per key? · Per key"
       }
     }
   ],
@@ -944,7 +1230,6 @@
       "expected": {
         "done": 2,
         "total": 2,
-        "step": null,
         "fraction": 1.0,
         "finished": true,
         "blocked": false
@@ -1146,6 +1431,195 @@
         ],
         "paused": false
       }
+    }
+  ],
+  "windows": [
+    {
+      "name": "tool-only messages join the run before them",
+      "messages": [
+        {
+          "id": "1",
+          "from": "owner",
+          "ts": 1700000000000,
+          "kind": "text",
+          "format": "plain",
+          "text": "go",
+          "rev": 1
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "2",
+          "ts": 1700000060000,
+          "responses": [
+            "Looking.\n\n⏺ Read(a.rs)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "3",
+          "ts": 1700000120000,
+          "responses": [
+            "⏺ Grep(x)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "4",
+          "ts": 1700000180000,
+          "responses": [
+            "⏺ Bash(ls)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "5",
+          "ts": 1700000240000,
+          "responses": [
+            "Found it."
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "6",
+          "ts": 1700000300000,
+          "responses": [
+            "⏺ Read(b.rs)"
+          ],
+          "history": true
+        },
+        {
+          "from": "agent",
+          "kind": "text",
+          "format": "progress",
+          "text": "",
+          "rev": 1,
+          "id": "7",
+          "ts": 1700000360000,
+          "responses": [
+            "⏺ Read(c.rs)"
+          ],
+          "history": true
+        },
+        {
+          "id": "8",
+          "from": "agent",
+          "ts": 1700000400000,
+          "kind": "text",
+          "format": "markdown",
+          "text": "Done.",
+          "rev": 1
+        }
+      ],
+      "expected": [
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "reply",
+          "rows": 2,
+          "start": 0
+        },
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "reply",
+          "rows": 3,
+          "start": 0
+        },
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "reply",
+          "rows": 4,
+          "start": 0
+        },
+        {
+          "count": 2,
+          "drawn": 2,
+          "mode": "reply",
+          "rows": 60,
+          "start": 0
+        },
+        {
+          "count": 5,
+          "drawn": 2,
+          "mode": "normal",
+          "rows": 2,
+          "start": 5
+        },
+        {
+          "count": 5,
+          "drawn": 4,
+          "mode": "normal",
+          "rows": 3,
+          "start": 1
+        },
+        {
+          "count": 5,
+          "drawn": 4,
+          "mode": "normal",
+          "rows": 4,
+          "start": 1
+        },
+        {
+          "count": 5,
+          "drawn": 5,
+          "mode": "normal",
+          "rows": 60,
+          "start": 0
+        },
+        {
+          "count": 8,
+          "drawn": 2,
+          "mode": "all",
+          "rows": 2,
+          "start": 6
+        },
+        {
+          "count": 8,
+          "drawn": 3,
+          "mode": "all",
+          "rows": 3,
+          "start": 5
+        },
+        {
+          "count": 8,
+          "drawn": 4,
+          "mode": "all",
+          "rows": 4,
+          "start": 4
+        },
+        {
+          "count": 8,
+          "drawn": 8,
+          "mode": "all",
+          "rows": 60,
+          "start": 0
+        }
+      ]
     }
   ]
 }

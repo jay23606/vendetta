@@ -1153,15 +1153,16 @@ impl ChatEngine {
 
     /// The cards above a chat's composer for messages sent while its agent works,
     /// as JSON (`queued::Queued`).
-    pub fn queued(&self, topic: String, running: bool, delivers_now: bool) -> String {
+    pub fn queued(&self, topic: Option<String>, running: bool, delivers_now: bool) -> String {
         self.with(|chat| {
-            serde_json::to_string(&chat.queued(&topic, running, delivers_now)).unwrap_or_default()
+            serde_json::to_string(&chat.queued(topic.as_deref(), running, delivers_now))
+                .unwrap_or_default()
         })
     }
 
     /// A chat's pinned plan as one bar, as JSON (`plan_bar::PlanBar`); none without a plan.
-    pub fn plan_bar(&self, topic: String) -> Option<String> {
-        self.with(|chat| serde_json::to_string(&chat.plan_bar(&topic)?).ok())
+    pub fn plan_bar(&self, topic: Option<String>) -> Option<String> {
+        self.with(|chat| serde_json::to_string(&chat.plan_bar(topic.as_deref())?).ok())
     }
 
     /// The prose a message the chat shows reads aloud, by its ID or a

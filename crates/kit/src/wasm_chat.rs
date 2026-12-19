@@ -685,14 +685,15 @@ impl WebChatEngine {
 
     /// The cards above a chat's composer for messages sent while its agent works,
     /// as JSON (`queued::Queued`).
-    pub fn queued(&self, topic: &str, running: bool, delivers_now: bool) -> String {
-        serde_json::to_string(&self.chat.queued(topic, running, delivers_now)).unwrap_or_default()
+    pub fn queued(&self, topic: Option<String>, running: bool, delivers_now: bool) -> String {
+        serde_json::to_string(&self.chat.queued(topic.as_deref(), running, delivers_now))
+            .unwrap_or_default()
     }
 
     /// A chat's pinned plan as one bar, as JSON (`plan_bar::PlanBar`); none without a plan.
     #[wasm_bindgen(js_name = planBar)]
-    pub fn plan_bar(&self, topic: &str) -> Option<String> {
-        serde_json::to_string(&self.chat.plan_bar(topic)?).ok()
+    pub fn plan_bar(&self, topic: Option<String>) -> Option<String> {
+        serde_json::to_string(&self.chat.plan_bar(topic.as_deref())?).ok()
     }
 
     /// A shown message's one-line preview, as a quote or a notification shows it.
