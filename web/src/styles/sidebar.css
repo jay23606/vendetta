@@ -279,7 +279,9 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-bottom: var(--space-md);
+  padding-bottom: var(--space-xl, 32px);
+  /* The last row fades out above the footer instead of ending in a cut. */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
 }
 .list {
   display: grid;

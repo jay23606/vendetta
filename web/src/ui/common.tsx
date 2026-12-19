@@ -1,5 +1,5 @@
 // Shared controls: buttons, avatars, menus, dialogs, and small states.
-import { Apple, BellOff, Bookmark, Cloud, Flame, Check as CheckIcon, Container, Cpu, Crown, FileCog, Folder, Laptop, Loader2, Monitor, Palette, Server, Terminal, Users } from "lucide-react";
+import { Apple, BellOff, Bookmark, ChevronDown, ChevronRight, Cloud, Flame, Check as CheckIcon, Container, Cpu, Crown, FileCog, Folder, Laptop, Loader2, Monitor, Palette, Server, Terminal, Users } from "lucide-react";
 import { type ReactNode, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { AgentPlace, AgentSandbox, AgentState, Avatar as ChatAvatar, SandboxState } from "../kit/models";
@@ -761,7 +761,7 @@ export function Menu({ items, at, onClose, side, anchor, within, title }: { item
             </span>
             {item.badge && <span className="menu__badge more-badge" aria-hidden>{item.badge}</span>}
             {item.hint && <kbd className="menu__hint">{item.hint}</kbd>}
-            {item.items && <span className="menu__more" aria-hidden>{open === item.label ? "–" : "+"}</span>}
+            {item.items && <span className="menu__more" aria-hidden>{open === item.label ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>}
           </button>
           {item.items && open === item.label && <div className="menu__sub">{render(item.items, depth + 1)}</div>}
         </div>

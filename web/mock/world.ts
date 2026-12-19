@@ -988,7 +988,7 @@ export function demoWorld() {
         recommended: 0,
       },
     ],
-    { then: "Redis it is. Writing the limiter layer now.", ts: now - 19 * minute, live: false },
+    { then: "{answer} it is. Writing the limiter layer now.", ts: now - 19 * minute, live: false },
   );
 
   said("t4", 95, "owner", "Review the open PRs and tell me which are safe to merge.");
