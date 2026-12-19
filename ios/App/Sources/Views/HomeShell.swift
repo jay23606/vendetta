@@ -21,52 +21,68 @@ enum HomeGrouping: String, CaseIterable, Identifiable {
     var menu: String { self == .state ? "By State" : "By Project" }
 }
 
-/// The chats of the By State list: those that need the owner first, then those ready to review, then those working,
-/// then the settled ones, folded.
+/// A section of the By State list, as the kit's `ListSections` decides it: Needs you, Review, Working, Snoozed and
+/// Settled, the last two folded.
 struct StateGroup: Identifiable, Equatable {
     var id: String
     var title: String
     /// The chats, by id, in the order shown.
     var topics: [String]
+    /// Each chat's project name, faint at the start of its second line.
+    var projects: [String: String]
     /// Folded away until the owner opens it.
     var folds: Bool
 }
 
 enum HomeGroups {
-    /// Each chat once, in its group; the master is the list's own row. Worked out by the model, never while drawing.
-    @MainActor static func byState(_ listing: Listing, model: AppModel) -> [StateGroup] {
-        var needs: [(String, Int64)] = [], review: [(String, Int64)] = [], working: [(String, Int64)] = [], settled: [(String, Int64)] = []
+    /// The sections for what the home list shows. Worked out by the model, never while drawing.
+    @MainActor static func byState(_ listing: Listing, model: AppModel, now: Date = Date()) -> [StateGroup] {
+        var chats: [StateChat] = []
         for topic in listing.topics.values where !topic.master {
             let feed = model.feed(topic.id)
-            let since = feed.lines.sinceMs ?? topic.createdMs
-            switch model.shownState(topic) {
-            case .question, .approval: needs.append((topic.id, since))
-            case .running, .starting, .teamWorking: working.append((topic.id, since))
-            case .exited where feed.homeUnread == 0: settled.append((topic.id, since))
-            default: review.append((topic.id, since))
-            }
+            chats.append(
+                StateChat(
+                    topic: topic.id, state: WireTopicState(rawValue: model.shownState(topic).rawValue),
+                    unread: feed.homeUnread > 0, sinceMs: feed.lines.sinceMs ?? topic.createdMs,
+                    snoozedUntilMs: topic.snoozedUntilMs, settled: topic.settled != nil, group: topic.group))
         }
-        // Longest wait first among those asking; the newest first elsewhere.
-        func ordered(_ list: [(String, Int64)], oldest: Bool = false) -> [String] {
-            list.sorted { $0.1 == $1.1 ? $0.0 < $1.0 : (oldest ? $0.1 < $1.1 : $0.1 > $1.1) }.map(\.0)
+        let out = ListSections.sections(.state, list: listing.list, chats: chats, nowMs: Int64(now.timeIntervalSince1970 * 1000))
+        return out.sections.filter { !$0.rows.isEmpty }.map { section in
+            var projects: [String: String] = [:]
+            for row in section.rows { if let name = row.projectName { projects[row.topic] = name } }
+            return StateGroup(
+                id: section.kind.rawValue, title: section.title, topics: section.rows.map(\.topic), projects: projects,
+                folds: section.folded)
         }
-        return [
-            StateGroup(id: "needs", title: "Needs you", topics: ordered(needs, oldest: true), folds: false),
-            StateGroup(id: "review", title: "Review", topics: ordered(review), folds: false),
-            StateGroup(id: "working", title: "Working", topics: ordered(working), folds: false),
-            StateGroup(id: "settled", title: "Settled", topics: ordered(settled), folds: true),
-        ].filter { !$0.topics.isEmpty }
     }
 }
 
 extension AppModel {
-    /// Works the By State sections out again from what the home list shows, keeping them when nothing changed.
+    /// Works the By State sections out again from what the home list shows, keeping them when nothing changed,
+    /// and again when the next snooze ends.
     func regroup() {
         guard !homeCovered else { return }
         let next = HomeGroups.byState(homeListing, model: self)
         if next != stateGroups { setStateGroups(next) }
+        wakeSnoozed()
+    }
+
+    /// Asks which time to snooze a chat until.
+    func askSnooze(_ topic: String) {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let offset = Int32(TimeZone.current.secondsFromGMT() / 60)
+        snoozing = SnoozePick(topic: topic, choices: ListSections.snoozeChoices(nowMs: now, offsetMin: offset))
     }
 }
+
+/// A chat whose snooze time the owner is choosing, with the kit's choices.
+struct SnoozePick: Identifiable, Equatable {
+    var topic: String
+    var choices: [SnoozeOption]
+    var id: String { topic }
+}
+
+extension SnoozeOption: Identifiable {}
 
 /// A By State section's label: its name and count; a folding one opens and closes.
 struct StateHeader: View {
@@ -427,5 +443,67 @@ struct HistoryScreen: View {
             .navigationTitle("History")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "History")
+    }
+}
+
+/// The times Snooze offers, from the kit, and a time of the owner's own.
+struct SnoozeSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    var pick: SnoozePick
+    @State private var custom = Date().addingTimeInterval(3600)
+    @State private var choosing = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(pick.choices) { choice in
+                    Button {
+                        if let ms = choice.untilMs {
+                            snooze(Date(timeIntervalSince1970: Double(ms) / 1000))
+                        } else {
+                            withAnimation(.quietMotion) { choosing = true }
+                        }
+                    } label: {
+                        HStack {
+                            Text(choice.title).foregroundStyle(Quiet.ink)
+                            Spacer()
+                            if let ms = choice.untilMs {
+                                Text(Self.when(ms)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("snooze-\(choice.id)")
+                }
+                if choosing {
+                    DatePicker("Until", selection: $custom, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                        .datePickerStyle(.compact)
+                        .accessibilityIdentifier("snooze-picker")
+                    Button("Snooze") { snooze(custom) }
+                        .fontWeight(.semibold)
+                        .accessibilityIdentifier("snooze-custom-done")
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Snooze until")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func snooze(_ until: Date) {
+        Haptics.select()
+        Task { await model.setSnoozed(topic: pick.topic, until: until) }
+        dismiss()
+    }
+
+    private static func when(_ ms: Int64) -> String {
+        let date = Date(timeIntervalSince1970: Double(ms) / 1000)
+        let format = DateFormatter()
+        format.setLocalizedDateFormatFromTemplate(Calendar.current.isDateInToday(date) ? "jmm" : "EEE jmm")
+        return format.string(from: date)
     }
 }

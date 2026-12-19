@@ -658,6 +658,19 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
     nonisolated(unsafe) static var muted: Set<String> = [
         "t-running", "t-checklist", "t-notes", "t-audit", "t-checkout", "t-banner", "t-payments", "t-tax",
     ]
+    /// Chats snoozed until a time (ms) and chats settled, as the worker keeps them; `MUX_LIFECYCLE=1` starts some of each,
+    /// and gives some chats git totals.
+    nonisolated(unsafe) static var snoozed: [String: Double] = ProcessInfo.processInfo.environment["MUX_LIFECYCLE"] == "1"
+        ? ["t-pantry": MockSocket.base + 3 * 3_600_000, "t-legacy": MockSocket.base + 20 * 3_600_000] : [:]
+    nonisolated(unsafe) static var settledChats: Set<String> = ProcessInfo.processInfo.environment["MUX_LIFECYCLE"] == "1"
+        ? ["t-docs"] : []
+    /// A chat's git totals and pull request under `MUX_LIFECYCLE=1`.
+    static let gitTotals: [String: JSON] = ProcessInfo.processInfo.environment["MUX_LIFECYCLE"] == "1"
+        ? [
+            "t-coach": ["added": 14, "removed": 2], "t-media": ["added": 128, "removed": 31],
+            "t-grocery": ["added": 0, "removed": 0, "pr": ["number": 41, "state": "open"]],
+            "t-checklist": ["added": 0, "removed": 0, "pr": ["number": 38, "state": "merged"]],
+        ] : [:]
     /// The projects new agents start in, most recently used first.
     static let sessions: [(name: String, cwd: String)] = [
         ("vendetta", "/home/me/projects/vendetta"), ("shop", "/home/me/projects/shop"),
@@ -1589,6 +1602,17 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
                 let muted = frame["args"]["muted"].bool == true
                 if muted { Self.muted.insert(topic) } else { Self.muted.remove(topic) }
                 value = ["conversation_key": .string("conv-\(topic)"), "muted": .bool(muted)]
+                renamed = snapshot()["topics"].array?.first { $0["id"].string == topic }
+            case "snooze", "unsnooze", "settle", "unsettle":
+                // As the server: the chat's topic event follows the answer.
+                let topic = frame["args"]["topic"].string ?? ""
+                switch frame["action"].string ?? "" {
+                case "snooze": Self.snoozed[topic] = frame["args"]["until_ms"].number ?? 0
+                case "unsnooze": Self.snoozed[topic] = nil
+                case "settle": Self.settledChats.insert(topic)
+                default: Self.settledChats.remove(topic)
+                }
+                value = [:]
                 renamed = snapshot()["topics"].array?.first { $0["id"].string == topic }
             case "reorder":
                 // As the server: the new list comes before the reply, `{}`.

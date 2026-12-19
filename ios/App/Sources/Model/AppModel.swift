@@ -106,6 +106,18 @@ final class ChatFeed {
     private(set) var look: RowLook
     /// Its row's second line and right column, worked out when its newest message or state changes.
     private(set) var lines = RowLines()
+    /// How long it has waited and its git totals or pull request, as the kit words the row's right column.
+    private(set) var right = RowRight()
+    @ObservationIgnored private var rightFrom: (Int64?, WireTopicGit?)?
+
+    /// Words the right column again: when its wait or git changes, and every minute (`force`), never while drawing.
+    func refreshRight(force: Bool = false) {
+        let from = (lines.sinceMs, topic?.git)
+        guard force || rightFrom?.0 != from.0 || rightFrom?.1 != from.1 else { return }
+        rightFrom = from
+        let next = ListSections.rowRight(sinceMs: from.0, nowMs: Int64(Date().timeIntervalSince1970 * 1000), git: from.1)
+        if right != next { right = next }
+    }
     @ObservationIgnored private var linesFrom: (Message?, AgentState, CurrentTool?)?
     private(set) var queue: MessageQueue?
     private(set) var dropped: [MessageQueue.Item]?
@@ -177,7 +189,10 @@ final class ChatFeed {
         homeMarkable = marks
         look = RowLook(state: summary.topic?.state ?? .unknown)
         linesFrom = (summary.latest, topic?.state ?? .unknown, summary.topic?.currentTool)
-        lines = RowLines(latest: summary.latest, state: topic?.state ?? .unknown, tool: summary.topic?.currentTool)
+        lines = RowLines(
+            latest: summary.latest, state: topic?.state ?? .unknown, tool: summary.topic?.currentTool,
+            preview: state.rowPreview(id, state: topic?.state ?? .unknown))
+        refreshRight()
         queue = summary.queue
         dropped = summary.dropped
         progress = id.flatMap { state.progress[$0] }
@@ -206,9 +221,10 @@ final class ChatFeed {
         let from = (summary.latest, chat?.state ?? .unknown, summary.topic?.currentTool)
         if linesFrom?.0 != from.0 || linesFrom?.1 != from.1 || linesFrom?.2 != from.2 {
             linesFrom = from
-            let next = RowLines(latest: from.0, state: from.1, tool: from.2)
+            let next = RowLines(latest: from.0, state: from.1, tool: from.2, preview: state.rowPreview(id, state: from.1))
             if lines != next { lines = next }
         }
+        refreshRight()
         if unread != summary.unread { unread = summary.unread }
         let marks = state.unreadUpto(id) != nil
         if markable != marks { markable = marks }
@@ -429,9 +445,26 @@ final class AppModel {
     /// The By State list's sections, worked out when the home list's chats, their states, unread or newest
     /// messages change, never while drawing.
     private(set) var stateGroups: [StateGroup] = []
+    /// The chat whose snooze time is being chosen.
+    var snoozing: SnoozePick?
+    @ObservationIgnored private var snoozeWake: Task<Void, Never>?
+    /// Groups the list again when the next snooze ends, so the chat comes back to its section.
+    func wakeSnoozed() {
+        snoozeWake?.cancel()
+        snoozeWake = nil
+        let now = Date().timeIntervalSince1970 * 1000
+        guard let next = homeListing.topics.values.compactMap(\.snoozedUntilMs).map(Double.init).filter({ $0 > now }).min() else { return }
+        snoozeWake = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, next - now) * 1_000_000) + 500_000_000)
+            guard !Task.isCancelled else { return }
+            self?.regroup()
+        }
+    }
     func setStateGroups(_ groups: [StateGroup]) { stateGroups = groups }
     /// One tick each minute for the rows' times, while the home list shows.
     let minute = MinuteClock()
+    /// Every chat's right column worded again, as each minute passes.
+    func refreshRights() { for feed in feeds.values { feed.refreshRight(force: true) } }
     /// The tab the phone shows.
     var tab: HomeTabID = .inbox
     /// The More tab's own stack.
