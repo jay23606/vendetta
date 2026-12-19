@@ -20,7 +20,7 @@ import { Markdown, StyledText } from "./Markdown";
 import { ChatPictureDialog } from "./ChatPicture";
 import { ChatPhotos } from "./Media";
 import { chatMedia } from "../model/viewer";
-import { MessageRow } from "./MessageRow";
+import { MessageRow, RoutineRunRow } from "./MessageRow";
 import { GROWING_TEXT, OPENING_TEXT, filling } from "./opening";
 import { PageViewer } from "./Pages";
 import { PinnedStrip } from "./Pins";
@@ -133,6 +133,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
       renaming: s.renaming.has(topic),
       muting: s.muting.has(topic),
       keeping: s.keeping.has(topic),
+      team_updating: s.teamUpdating.has(topic),
     };
     return JSON.stringify({ state: "idle", header: true, muted: !!info.muted, kept: !!info.kept, busy });
   });
@@ -277,6 +278,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [list, topic, shown, showThinking, showToolCalls, showLiveDiffs, running, zone, chatMode],
   );
+  // Which routine runs are open, by run id: local to this view.
+  const [routineOpen, setRoutineOpen] = useState<ReadonlySet<string>>(new Set());
   const { start, rows } = drawn;
   const messages = drawn.shown;
   /** How the window counts rows, for a jump to an older reply. */
@@ -892,8 +895,9 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
             const place = places[index] ?? "none";
             const first = rowMessages(row)[0];
             const newDay = drawn.days[index];
-            const render = (message: Message) => {
-              const look = drawn.looks.get(message.id);
+            const run = "message" in row ? drawn.routine.get(row.message.id) : undefined;
+            const render = (message: Message, own = drawn.looks.get(message.id)) => {
+              const look = own;
               return look && (
               <MessageRow
                 key={message.id}
@@ -920,7 +924,13 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                     <span>{dayLabel(first.ts)}</span>
                   </div>
                 )}
-                {"message" in row && render(row.message)}
+                {run ? (
+                  <RoutineRunRow run={run} open={routineOpen.has(run.id)} onToggle={() => setRoutineOpen((open) => { const next = new Set(open); if (!next.delete(run.id)) next.add(run.id); return next; })}>
+                    {run.messages.map((m) => render(m, chat.routineLook(m)))}
+                  </RoutineRunRow>
+                ) : (
+                  "message" in row && render(row.message)
+                )}
                 {rowMessages(row).some((m) => marked.has(m.id)) && <InterruptedMark />}
               </div>
             );

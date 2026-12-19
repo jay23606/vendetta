@@ -535,6 +535,11 @@ add({ topic: "t12", from: "agent", ts: now - 18 * 60 * minute, text: "Read the l
 add({ topic: "t12", from: "agent", ts: now - 17 * 60 * minute, text: "Grouped them by area.", format: "plain" });
 add({ topic: "t12", from: "agent", ts: now - 16 * 60 * minute, text: "The changelog draft is ready for Docs lead.", format: "plain" });
 add({ topic: "t11", from: "agent", ts: now - 15 * 60 * minute, text: "The changelog is drafted; it needs your review.", format: "plain" });
+// Docs lead's quiet team updates: two turns of routine replies, which the chat folds into one run row (never unread).
+for (const [age, text, reply] of [[14, "Vendetta team update\n- Changelog sweep finished its turn", "Noted the changelog draft; nothing to relay."], [13, "Vendetta team update\n- Error codes table finished its turn", "Noted the error codes; nothing to relay."]] as const) {
+  add({ topic: "t11", from: "owner", ts: now - age * 60 * minute, text, format: "plain", origin: { kind: "worker", name: "Team update" } });
+  add({ topic: "t11", from: "agent", ts: now - age * 60 * minute + 1000, text: reply, quiet: true, routine: true });
+}
 add({ topic: "t13", from: "agent", ts: now - 11 * 60 * minute, text: "Split the reference into endpoints and error codes.", format: "plain" });
 add({ topic: "t15", from: "agent", ts: now - 10 * 60 * minute, text: "The error codes table covers every 4xx the API returns.", format: "plain" });
 add({ topic: "t14", from: "agent", ts: now - 9 * 60 * minute, text: "Writing a curl example for each endpoint.", format: "plain" });
