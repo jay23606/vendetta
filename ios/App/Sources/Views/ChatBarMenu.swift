@@ -47,7 +47,6 @@ struct ChatBarMenuItems: View {
         switch action {
         case .plugins:
             if let topic { PluginMenuItems(topic: topic, live: (info?.state ?? .unknown) != .exited) }
-        case .inBetween: EmptyView()
         case .stop, .pause:
             let control = stopControl(info, now: stopNow)
             if control.phase == "stop" {

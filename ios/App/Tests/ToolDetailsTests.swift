@@ -23,7 +23,7 @@ extension AppModelTests {
     private func steps(_ model: AppModel, tools: Bool = true, diffs: Bool = true) -> [Message] {
         model.rows(
             "t-running",
-            RowsOptions(rows: 1000, showThinking: true, showToolCalls: tools, showLiveDiffs: diffs, foldResponses: false, running: true)
+            RowsOptions(rows: 1000, showThinking: true, showToolCalls: tools, showLiveDiffs: diffs, running: true)
         ).shown.filter { $0.parts?.isEmpty == false }
     }
 
@@ -130,7 +130,7 @@ extension AppModelTests {
             model.rows(
                 "t-running",
                 RowsOptions(
-                    rows: 1000, showThinking: true, showToolCalls: true, showLiveDiffs: true, foldResponses: false, running: true,
+                    rows: 1000, showThinking: true, showToolCalls: true, showLiveDiffs: true, running: true,
                     mode: mode)
             ).shown.flatMap { $0.parts ?? [] }
         }

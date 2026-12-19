@@ -17,15 +17,15 @@ has() { grep -q "id=$2\b" "$out/$1.txt"; }
 says() { grep -q "text=.*$2" "$out/$1.txt"; }
 
 say() { echo "openurl vendetta://mock-say/$1"; }
-run call "wait 8; tapid command-enter; wait 6; dump views $out/card.txt; shot $out/card.png; tapid command-later; wait 8; dump views $out/call.txt; shot $out/call.png; quit"
+run call "wait 8; tapid tab-More; wait 3; tapid more-command-enter; wait 6; dump views $out/card.txt; shot $out/card.png; tapid command-later; wait 8; dump views $out/call.txt; shot $out/call.png; quit"
 # "allow", then the owner starts speaking over the read-back (mock-hold): it stops, and the
 # 3 s countdown waits for them; "cancel" ends it. "allow" again, left alone, runs out.
-run voice "wait 8; tapid command-enter; wait 6; $(say allow); wait 2; dump views $out/reading.txt; openurl vendetta://mock-hold; wait 5; dump views $out/countdown.txt; shot $out/countdown.png; $(say cancel); wait 6; dump views $out/cancelled.txt; $(say allow); wait 20; dump views $out/allowed.txt; shot $out/allowed.png; quit" \
+run voice "wait 8; tapid tab-More; wait 3; tapid more-command-enter; wait 6; $(say allow); wait 2; dump views $out/reading.txt; openurl vendetta://mock-hold; wait 5; dump views $out/countdown.txt; shot $out/countdown.png; $(say cancel); wait 6; dump views $out/cancelled.txt; $(say allow); wait 20; dump views $out/allowed.txt; shot $out/allowed.png; quit" \
   MUX_COMMAND_QUIET=1
 # Mute, then "unmute" said aloud lifts it.
-run mute "wait 8; tapid command-enter; wait 6; tapid command-later; wait 4; tapid command-mute; wait 4; dump views $out/muted.txt; $(say unmute); wait 4; dump views $out/unmuted.txt; quit" \
+run mute "wait 8; tapid tab-More; wait 3; tapid more-command-enter; wait 6; tapid command-later; wait 4; tapid command-mute; wait 4; dump views $out/muted.txt; $(say unmute); wait 4; dump views $out/unmuted.txt; quit" \
   MUX_COMMAND_QUIET=1
-run sheet "wait 8; tapid command-enter; wait 6; tapid command-later; wait 8; tapid command-row-t-running; wait 8; dump views $out/sheet.txt; shot $out/sheet.png; tapid command-sheet-done; wait 4; dump views $out/closed.txt; tapid command-end; wait 5; dump views $out/ended.txt; quit"
+run sheet "wait 8; tapid tab-More; wait 3; tapid more-command-enter; wait 6; tapid command-later; wait 8; tapid command-row-t-running; wait 8; dump views $out/sheet.txt; shot $out/sheet.png; tapid command-sheet-done; wait 4; dump views $out/closed.txt; tapid command-end; wait 5; dump views $out/ended.txt; quit"
 run live "wait 6; shot $out/live.png; quit" MUX_LIVE_GALLERY=command
 cases_done
 
@@ -64,7 +64,7 @@ check says sheet "It fails about one run in five"
 check not has closed command-sheet-done
 check has closed command-screen
 check not has ended command-screen
-check has ended command-enter
+check has ended tab-More
 
 if [ -n "${SHOTS:-}" ]; then
   mkdir -p "$SHOTS"

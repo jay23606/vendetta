@@ -70,4 +70,46 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertFalse(LiveContent.Usage(name: "Claude", left: 10, window: "5h").critical)
         XCTAssertTrue(LiveContent.Usage(name: "Claude", left: 19, window: "5h").low)
     }
+
+    func testTheFleetWordsItselfAndDrawsOneSegmentPerAgent() {
+        let busy = LiveFleet(.init(needs: 2, working: 3, approvals: 1, ready: 2, machines: 2))
+        XCTAssertEqual(busy.headline, "2 need you")
+        XCTAssertEqual(busy.subline, "3 working · 2 ready · across 2 machines")
+        XCTAssertEqual(busy.segments.map(\.tone), ["alarm", "ask", "live", "accent"])
+        XCTAssertEqual(busy.segments.map(\.count), [1, 1, 3, 2])
+        XCTAssertEqual(busy.total, 7)
+        XCTAssertEqual(LiveFleet(.init(needs: 1, working: 0)).headline, "1 needs you")
+        let working = LiveFleet(.init(needs: 0, working: 4, machines: 2))
+        XCTAssertEqual(working.headline, "4 working")
+        XCTAssertEqual(working.subline, "across 2 machines")
+        let ready = LiveFleet(.init(needs: 0, working: 0, ready: 3, machines: 1))
+        XCTAssertEqual(ready.headline, "3 ready")
+        XCTAssertNil(ready.subline)
+        let quiet = LiveFleet(nil)
+        XCTAssertEqual(quiet.headline, "All quiet")
+        XCTAssertNil(quiet.subline)
+        XCTAssertEqual(quiet.total, 0)
+        // Approvals never outnumber what needs the owner.
+        XCTAssertEqual(LiveFleet(.init(needs: 1, working: 0, approvals: 5)).segments.map(\.count), [1])
+    }
+
+    func testAsksDecodeWithTheirAnswersAndLinkTheirChat() throws {
+        let content = try JSONDecoder().decode(
+            LiveContent.self,
+            from: Data(
+                #"{"title":"x","asks":[{"kind":"approval","topic":"t 1","message":"m2","agent":"Checkout","options":[{"label":"Allow","data":"a:allow"}]}],"failure":"Not sent"}"#
+                    .utf8))
+        let ask = try XCTUnwrap(content.asks?.first)
+        XCTAssertTrue(ask.approval)
+        XCTAssertEqual(ask.options?.first?.data, "a:allow")
+        XCTAssertEqual(ask.link?.absoluteString, "vendetta://topic/t%201")
+        XCTAssertEqual(content.failure, "Not sent")
+    }
+
+    @MainActor func testAnAnswerWaitsForTheAppsHandlerAndReturnsItsFailure() async {
+        LiveAnswer.handler = { topic, message, data in "\(topic)/\(message)/\(data)" }
+        let failure = await LiveAnswer.perform(topic: "t", message: "m", data: "d")
+        XCTAssertEqual(failure, "t/m/d")
+        LiveAnswer.handler = nil
+    }
 }

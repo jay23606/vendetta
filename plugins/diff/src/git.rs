@@ -15,7 +15,7 @@ use std::{
 };
 
 /// No git call runs longer: below the main loop's heartbeat limit.
-const LIMIT: Duration = Duration::from_secs(60);
+pub(crate) const LIMIT: Duration = Duration::from_secs(60);
 /// How often a mirror drops loose objects nothing reaches and packs the rest.
 const MAINTAIN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// Loose objects (`count` from `git count-objects -v`) past which maintenance runs.
@@ -68,6 +68,22 @@ pub(crate) fn run(
     input: Option<&[u8]>,
 ) -> Result<(bool, Vec<u8>)> {
     run_with(command(dir, args), args, input, LIMIT)
+}
+
+/// [`run`] with environment variables set and its own time limit: for the
+/// calls that read or write another object store or index than the repo's.
+pub(crate) fn run_env(
+    dir: Option<&Path>,
+    args: &[&str],
+    input: Option<&[u8]>,
+    env: &[(&str, &std::ffi::OsStr)],
+    limit: Duration,
+) -> Result<(bool, Vec<u8>)> {
+    let mut git = command(dir, args);
+    for (key, value) in env {
+        git.env(key, value);
+    }
+    run_with(git, args, input, limit)
 }
 
 /// Runs `command`, git with `args`, as [`run`] does, for at most `limit`.

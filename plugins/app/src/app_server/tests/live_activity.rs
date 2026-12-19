@@ -296,7 +296,7 @@ impl Setup {
 }
 
 /// Always on: the status activity push-starts with nothing happening,
-/// "All quiet", carrying usage as the apps' strip shows the chat's `agents info`.
+/// "1 ready", carrying usage as the apps' strip shows the chat's `agents info`.
 #[test]
 fn the_status_activity_starts_at_once_with_usage_as_the_apps_show_it() {
     let mut setup = setup();
@@ -306,9 +306,11 @@ fn the_status_activity_starts_at_once_with_usage_as_the_apps_show_it() {
     assert_eq!(aps["attributes"]["kind"], "status");
     assert_eq!(aps["input-push-token"], 1);
     let state = &aps["content-state"];
-    assert_eq!(state["title"], "All quiet");
-    assert_eq!(state["summary"], json!({"needs": 0, "working": 0}));
-    assert!(state.get("projects").is_none(), "{aps}");
+    assert_eq!(state["title"], "1 ready");
+    assert_eq!(state["summary"]["needs"], 0);
+    assert_eq!(state["summary"]["working"], 0);
+    assert_eq!(state["summary"]["machines"], 1, "{aps}");
+    assert!(state.get("asks").is_none(), "{aps}");
     assert!(aps["alert"].get("sound").is_none(), "{aps}");
     assert!(aps["stale-date"].as_i64().unwrap() > crate::app_devices::now_ms() / 1000);
     let chat = setup.chat.clone();
@@ -378,7 +380,7 @@ fn an_agents_activity_starts_with_its_chat_and_ends_with_its_dismissal() {
 }
 
 /// A muted member's question updates the status at once, at priority 10,
-/// with the Overview's counts and a row per busy project; a token APNs
+/// with the Overview's counts; a token APNs
 /// disowns is dropped and the status activity starts again.
 #[test]
 fn a_question_updates_the_status_at_once_and_a_disowned_token_starts_it_again() {
@@ -405,12 +407,10 @@ fn a_question_updates_the_status_at_once_and_a_disowned_token_starts_it_again() 
     assert_eq!(headers["apns-priority"], "10");
     let state = &body["aps"]["content-state"];
     assert_eq!(body["aps"]["event"], "update");
-    assert_eq!(state["summary"], json!({"needs": 1, "working": 2}));
-    assert_eq!(
-        state["projects"],
-        json!([{"name": "team", "color": 5, "needs": 1, "working": 2}])
-    );
-    assert_eq!(state["subtitle"], "Question waiting");
+    assert_eq!(state["summary"]["needs"], 1);
+    assert_eq!(state["summary"]["working"], 2);
+    assert_eq!(state["summary"]["ready"], 30, "{state}");
+    assert_eq!(state["title"], "1 needs you");
 
     let store = crate::app_devices::store_for(&setup.plugin.fixture.directory);
     wait_for("the disowned activity stayed", || {

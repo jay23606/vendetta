@@ -786,6 +786,7 @@ fn a_held_handle_names_a_live_conversation_only_while_a_scan_shows_it() {
         auth_failed: None,
         background: None,
         turn_started_ms: None,
+        permission_mode: None,
     };
     let pane = |session: &str| Pane {
         pid,
@@ -930,6 +931,7 @@ fn conversation_keys_name_live_agents_before_recorded_conversations() {
         auth_failed: None,
         background: None,
         turn_started_ms: None,
+        permission_mode: None,
     };
     let mut recorded = crate::test_support::exited_entry(dir.path());
     recorded.session_file = "/saved/rollout.jsonl".into();

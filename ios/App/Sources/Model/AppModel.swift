@@ -1,4 +1,5 @@
 import Foundation
+import LiveActivity
 import VendettaKit
 import Network
 import Observation
@@ -21,6 +22,8 @@ enum Route: Hashable {
     case projectSchedules(String)
     case schedule(String)
     case settings
+    /// Every conversation, live and exited.
+    case history
     /// A plugin's page, such as the dashboard plugin's Overview.
     case plugin(plugin: String, page: String)
 
@@ -37,6 +40,7 @@ enum Route: Hashable {
         case .projectSchedules(let project): return "schedules/\(project)"
         case .schedule(let id): return "schedule/\(id)"
         case .settings: return "settings"
+        case .history: return "history"
         case .plugin(let plugin, let page): return "p/\(plugin)/\(page)"
         }
     }
@@ -54,6 +58,7 @@ enum Route: Hashable {
         case "schedules": self = .schedules
         case "schedule" where parts.count == 2 && !parts[1].isEmpty: self = .schedule(parts[1])
         case "settings": self = .settings
+        case "history": self = .history
         // `p/…` as the app keeps it, `page/…` as chats link it (`vendetta://page/PLUGIN/PAGE`).
         case "p" where parts.count == 2, "page" where parts.count == 2:
             let rest = parts[1].split(separator: "/", maxSplits: 1).map(String.init)
@@ -99,6 +104,9 @@ final class ChatFeed {
     /// What its row shows, as the kit decides it (`AppModel.refreshLooks`): its chat as it is now,
     /// with the unread count the home list shows (`homeUnread`).
     private(set) var look: RowLook
+    /// Its row's second line and right column, worked out when its newest message or state changes.
+    private(set) var lines = RowLines()
+    @ObservationIgnored private var linesFrom: (Message?, AgentState, CurrentTool?)?
     private(set) var queue: MessageQueue?
     private(set) var dropped: [MessageQueue.Item]?
     /// The agent's Progress, while it has one, as the strip shows it.
@@ -172,6 +180,8 @@ final class ChatFeed {
         homeUnread = summary.unread
         homeMarkable = marks
         look = RowLook(state: summary.topic?.state ?? .unknown)
+        linesFrom = (summary.latest, topic?.state ?? .unknown, summary.topic?.currentTool)
+        lines = RowLines(latest: summary.latest, state: topic?.state ?? .unknown, tool: summary.topic?.currentTool)
         queue = summary.queue
         dropped = summary.dropped
         progress = id.flatMap { state.progress[$0] }
@@ -200,6 +210,12 @@ final class ChatFeed {
         if tools != calls { tools = calls }
         if subagents != working { subagents = working }
         if latest != summary.latest { latest = summary.latest }
+        let from = (summary.latest, chat?.state ?? .unknown, summary.topic?.currentTool)
+        if linesFrom?.0 != from.0 || linesFrom?.1 != from.1 || linesFrom?.2 != from.2 {
+            linesFrom = from
+            let next = RowLines(latest: from.0, state: from.1, tool: from.2)
+            if lines != next { lines = next }
+        }
         if unread != summary.unread { unread = summary.unread }
         let marks = state.unreadUpto(id) != nil
         if markable != marks { markable = marks }
@@ -424,8 +440,23 @@ final class AppModel {
     /// chat traffic never invalidates the hidden home rows, while `listing` stays live
     /// for pushed screens (`ProjectView`, `ChatTitle`).
     private(set) var homeListing = Listing() {
-        didSet { summarize() }
+        didSet {
+            summarize()
+            regroup()
+        }
     }
+    /// The By State list's sections, worked out when the home list's chats, their states, unread or newest
+    /// messages change, never while drawing.
+    private(set) var stateGroups: [StateGroup] = []
+    func setStateGroups(_ groups: [StateGroup]) { stateGroups = groups }
+    /// One tick each minute for the rows' times, while the home list shows.
+    let minute = MinuteClock()
+    /// The tab the phone shows.
+    var tab: HomeTabID = .inbox
+    /// The More tab's own stack.
+    var morePath: [Route] = []
+    /// What the More tab asks of the home list once it shows.
+    var homeAction: HomeAction?
     /// A listing that differs from the one shown only in when chats were last active,
     /// as with every new message: shown at most once a second, and not while a chat
     /// covers the home list (`homeCovered`), which alone orders chats by it.
@@ -438,6 +469,7 @@ final class AppModel {
         didSet {
             guard oldValue && !homeCovered else { return }
             showLateListing()
+            defer { regroup() }
             if homeListing != listing { homeListing = listing }
             if homeLanes != lanes { homeLanes = lanes }
             for feed in feeds.values { feed.showHome() }
@@ -869,6 +901,10 @@ final class AppModel {
     /// Settings' switch for the status activity, mirrored to the server.
     private(set) var liveStatusOn = UserDefaults.standard.object(forKey: LiveActivities.statusKey) as? Bool ?? true
     @ObservationIgnored private(set) var foreground = true
+    /// How often the link came online, so a send can wait for a replaced one.
+    @ObservationIgnored private var onlineCount = 0
+    /// Messages whose buttons the server cleared: an answer it took, whether or not the chat is held here.
+    @ObservationIgnored private var cleared = AnsweredMessages()
     @ObservationIgnored private var presenceRenewal: Task<Void, Never>?
     @ObservationIgnored var presenceRenewalInterval: Duration = .seconds(60)
     /// When the app last left the foreground.
@@ -1011,7 +1047,7 @@ final class AppModel {
         if let feed = feeds[key] { return feed }
         let feed = ChatFeed(topic: topic, state: state)
         feeds[key] = feed
-        refreshLooks([key])
+        refreshLooks([key], regroup: false)
         return feed
     }
 
@@ -1021,7 +1057,7 @@ final class AppModel {
     /// Works out the rows of chats `ids` again, in one crossing for those whose facts changed:
     /// their chat, the unread count the home list shows, their worker's reach, and the owner's
     /// changes on their way.
-    private func refreshLooks(_ ids: some Sequence<String>) {
+    private func refreshLooks(_ ids: some Sequence<String>, regroup again: Bool = true) {
         let chats = Array(ids)
         var changed: [(ChatFeed, RowLook.Facts)] = []
         var headers: [(ChatFeed, RowLook.Facts)] = []
@@ -1054,6 +1090,8 @@ final class AppModel {
             lookFacts[id] = facts
             changed.append((feed, facts))
         }
+        defer { if again && (!changed.isEmpty || !headers.isEmpty) { regroup() } }
+        guard !changed.isEmpty || !headers.isEmpty else { return refreshMenus(chats) }
         // One crossing for the rows and headers whose facts changed.
         let looks = RowLook.looks(changed.map(\.1) + headers.map(\.1))
         for ((feed, _), look) in zip(changed, looks) { feed.show(look) }
@@ -1261,6 +1299,22 @@ final class AppModel {
     }
 
     // MARK: Connection
+
+    /// The lock screen's answers run here, even when iOS started the app only for
+    /// one: installed at launch, before any window, and connecting on demand.
+    func installLiveAnswers() {
+        LiveAnswer.handler = { [weak self] topic, message, data in
+            await self?.answerFromLiveActivity(topic: topic, message: message, data: data) ?? "Not sent: Vendetta is not running"
+        }
+    }
+
+    /// iOS started the app with no window: it is away, not on screen, until a scene says otherwise.
+    func launchedInBackground() {
+        foreground = false
+        presenceRenewal?.cancel()
+        presenceRenewal = nil
+        backgrounded = backgrounded ?? Date()
+    }
 
     func start() {
         paths?.start { [weak self] path in self?.pathChanged(path) }
@@ -1670,6 +1724,7 @@ final class AppModel {
         }
         switch state {
         case .online:
+            onlineCount += 1
             commandLists = [:]
             sendPresence()
             if foreground { startPresenceRenewal() }
@@ -1754,6 +1809,7 @@ final class AppModel {
                 working: counts["working"].int ?? 0)
         }
         // Read here or anywhere, or answered: those notifications are done.
+        cleared.note(events)
         let clears = events.compactMap { event -> DeliveredNotices.Clear? in
             switch event["type"].string {
             case "read": DeliveredNotices.Clear(topic: event["topic"].string, upto: event["upto"].string)
@@ -2644,6 +2700,56 @@ final class AppModel {
         }
     }
 
+    /// An answer pressed on the lock screen or in the island, the press a question card sends.
+    /// Connects if the app has no link yet (iOS may have started it only for this), checks a
+    /// link kept while away, then waits for the card to close; the failure's words, or nil
+    /// once the agent has it. The caller shows a failure on the status activity.
+    func answerFromLiveActivity(topic: String, message id: String, data: String) async -> String? {
+        let card = { [self] in state.messages[ChatState.key(topic)]?.last { $0.id == id } }
+        let closed = { [self] () -> Bool in
+            if cleared.contains(id) { return true }
+            guard let held = card() else { return false }
+            return held.buttons.isEmpty || held.question?.resolved == true || held.approval?.decision != nil
+        }
+        guard await linkReady() else { return "Not sent: Vendetta is offline" }
+        // Held already answered, in the terminal or on another device: nothing to send.
+        if closed() { return nil }
+        guard !refusedUnreachable(topic) else { return "Not sent: that agent is unreachable" }
+        let before = toast?.id
+        let frame: JSON = .object([
+            "type": "press", "topic": .string(topic), "message": .string(id), "data": .string(data),
+            "request": .string(UUID().uuidString),
+        ])
+        guard await send(frame).value else { return "Not sent: Vendetta is offline" }
+        for _ in 0..<50 {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            if closed() { return nil }
+            if let shown = toast, shown.isError, shown.id != before { return String(shown.text.prefix(60)) }
+        }
+        return "Not confirmed: no reply from Vendetta"
+    }
+
+    /// A link to send on. Without a session it connects from the saved pairing; away from the
+    /// screen a link that still reads online may be dead from the suspension, so it is replaced
+    /// and waited for. False when none came up within ten seconds.
+    private func linkReady() async -> Bool {
+        var replace = false
+        if session == nil {
+            guard let credentials = keychain.load() else { return false }
+            connect(url: credentials.server, credentials: .token(credentials.token))
+        } else if !foreground, isOnline {
+            replace = true
+        }
+        let before = onlineCount
+        if replace, let session { await session.reconnect() }
+        else if !isOnline, let session { await session.nudge() }
+        for _ in 0..<100 {
+            if replace ? onlineCount > before : isOnline { return true }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return replace ? onlineCount > before : isOnline
+    }
+
     // MARK: Collapsed messages
 
     static let collapsedKey = "collapsed"
@@ -3199,10 +3305,7 @@ final class AppModel {
     private func ensureLiveStatus() {
         guard foreground, liveSupported, !VendettaApp.testing else { return }
         liveActivities.ensureStatus(
-            LiveActivities.status(chat.topics.values.map { $0 }) { [self] topic in
-                let name = listing.projectName(topic)
-                return (name.isEmpty ? "No project" : name, projectColor(name, group: topic.group).map { Int($0) })
-            })
+            LiveActivities.status(chat.topics.values.map { $0 }))
     }
 
     func open(topic: String?) {
@@ -3254,14 +3357,30 @@ final class AppModel {
     /// Opens a route in whichever layout is active; unknown topics are ignored.
     func show(_ route: Route) {
         if case .topic(let id?) = route, state.topics[id] == nil { return }
-        if wide { selection = route } else { path = [route] }
+        if wide { selection = route } else if opensInMore(route) {
+            morePath = [route]
+        } else {
+            tab = .inbox
+            path = [route]
+        }
     }
 
     /// Opens a route over the screen shown, so going back returns to it; wide
     /// layouts show it beside the list.
     func push(_ route: Route) {
         if case .topic(let id?) = route, state.topics[id] == nil { return }
-        if wide { selection = route } else { path.append(route) }
+        if wide { selection = route } else if opensInMore(route) {
+            morePath.append(route)
+        } else {
+            tab = .inbox
+            path.append(route)
+        }
+    }
+
+    /// A screen opened from the More tab stays on its stack; chats open on Inbox's.
+    private func opensInMore(_ route: Route) -> Bool {
+        if case .topic = route { return false }
+        return tab == .more
     }
 }
 

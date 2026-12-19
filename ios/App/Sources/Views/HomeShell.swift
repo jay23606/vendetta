@@ -1,0 +1,431 @@
+import VendettaKit
+import SwiftUI
+
+/// How the home list is grouped, kept per device.
+enum HomeGrouping: String, CaseIterable, Identifiable {
+    case state, projects
+    static let storageKey = "homeGrouping"
+    /// Where a device with no choice starts; a DEBUG build's `MUX_GROUPING` starts it elsewhere.
+    static var initial: HomeGrouping {
+        #if DEBUG
+            if let name = ProcessInfo.processInfo.environment["MUX_GROUPING"], let grouping = HomeGrouping(rawValue: name) {
+                return grouping
+            }
+        #endif
+        return .state
+    }
+    var id: Self { self }
+
+    var title: String { self == .state ? "Inbox" : "Projects" }
+    var label: String { self == .state ? "State" : "Projects" }
+    var menu: String { self == .state ? "By State" : "By Project" }
+}
+
+/// The chats of the By State list: those that need the owner first, then those ready to review, then those working,
+/// then the settled ones, folded.
+struct StateGroup: Identifiable, Equatable {
+    var id: String
+    var title: String
+    /// The chats, by id, in the order shown.
+    var topics: [String]
+    /// Folded away until the owner opens it.
+    var folds: Bool
+}
+
+enum HomeGroups {
+    /// Each chat once, in its group; the master is the list's own row. Worked out by the model, never while drawing.
+    @MainActor static func byState(_ listing: Listing, model: AppModel) -> [StateGroup] {
+        var needs: [(String, Int64)] = [], review: [(String, Int64)] = [], working: [(String, Int64)] = [], settled: [(String, Int64)] = []
+        for topic in listing.topics.values where !topic.master {
+            let feed = model.feed(topic.id)
+            let since = feed.lines.sinceMs ?? topic.createdMs
+            switch model.shownState(topic) {
+            case .question, .approval: needs.append((topic.id, since))
+            case .running, .starting, .teamWorking: working.append((topic.id, since))
+            case .exited where feed.homeUnread == 0: settled.append((topic.id, since))
+            default: review.append((topic.id, since))
+            }
+        }
+        // Longest wait first among those asking; the newest first elsewhere.
+        func ordered(_ list: [(String, Int64)], oldest: Bool = false) -> [String] {
+            list.sorted { $0.1 == $1.1 ? $0.0 < $1.0 : (oldest ? $0.1 < $1.1 : $0.1 > $1.1) }.map(\.0)
+        }
+        return [
+            StateGroup(id: "needs", title: "Needs you", topics: ordered(needs, oldest: true), folds: false),
+            StateGroup(id: "review", title: "Review", topics: ordered(review), folds: false),
+            StateGroup(id: "working", title: "Working", topics: ordered(working), folds: false),
+            StateGroup(id: "settled", title: "Settled", topics: ordered(settled), folds: true),
+        ].filter { !$0.topics.isEmpty }
+    }
+}
+
+extension AppModel {
+    /// Works the By State sections out again from what the home list shows, keeping them when nothing changed.
+    func regroup() {
+        guard !homeCovered else { return }
+        let next = HomeGroups.byState(homeListing, model: self)
+        if next != stateGroups { setStateGroups(next) }
+    }
+}
+
+/// A By State section's label: its name and count; a folding one opens and closes.
+struct StateHeader: View {
+    var group: StateGroup
+    var open: Bool
+    var toggle: () -> Void
+
+    var body: some View {
+        let label = HStack(spacing: 6) {
+            if group.folds {
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(Quiet.faint)
+                    .rotationEffect(.degrees(open ? 90 : 0))
+            }
+            Text(group.title).font(Quiet.Fonts.section).foregroundStyle(Quiet.faint)
+            Text("\(group.topics.count)").font(Quiet.Fonts.count).monospacedDigit().foregroundStyle(Quiet.faint)
+            Spacer(minLength: 0)
+        }
+        .textCase(nil)
+        .frame(minHeight: 32)
+        .contentShape(Rectangle())
+        VStack(spacing: 0) {
+            if group.folds {
+                Button(action: toggle) { label }.buttonStyle(.plain)
+                    .accessibilityHint(open ? "Hides the chats" : "Shows the chats")
+            } else {
+                label
+            }
+        }
+        .padding(.top, 10)
+        .padding(.bottom, 2)
+        .quietHeaderSurface()
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("state-\(group.id)")
+    }
+}
+
+/// The home screen's top: its large title, the State/Projects switch, search, and a new chat.
+struct HomeHeader: View {
+    @Environment(AppModel.self) private var model
+    @Binding var grouping: HomeGrouping
+    @Binding var selecting: Bool
+    var compose: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(selecting ? "Choose agents" : grouping.title)
+                .font(Quiet.Fonts.title)
+                .foregroundStyle(Quiet.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityAddTraits(.isHeader)
+            if selecting {
+                Spacer(minLength: 0)
+                Button("Done") {
+                    Haptics.select()
+                    withAnimation(.quietMotion) { selecting = false }
+                }
+                .fontWeight(.semibold)
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityIdentifier("select-done")
+            } else {
+                Menu {
+                    Picker("Group by", selection: $grouping) {
+                        ForEach(HomeGrouping.allCases) { Text($0.menu).tag($0) }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(grouping.label)
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                    }
+                    .font(Quiet.Fonts.meta)
+                    .foregroundStyle(Quiet.muted)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 28)
+                    .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.controlRadius, style: .continuous))
+                }
+                .accessibilityLabel("Group by")
+                .accessibilityValue(grouping.menu)
+                .accessibilityIdentifier("home-grouping")
+                Spacer(minLength: 0)
+                button("magnifyingglass", label: "Search", id: "home-search") { model.openSearch() }
+                button("square.and.pencil", label: "New Agent", id: "new-agent", action: compose)
+            }
+        }
+        .foregroundStyle(Quiet.ink)
+        .padding(.leading, Quiet.Metrics.gutter)
+        .padding(.trailing, Quiet.Metrics.gutter - 10)
+        .padding(.vertical, 2)
+    }
+
+    private func button(_ symbol: String, label: String, id: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.select()
+            action()
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 19, weight: .medium))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// The phone's tabs.
+enum HomeTabID: Hashable {
+    case inbox, tasks, voice, more
+}
+
+/// What the More tab asks of the home list: it shows, and does it.
+enum HomeAction: Equatable {
+    case select, editPins
+}
+
+/// A place or action in More.
+enum MoreAction {
+    case calendar, schedules, history, settings, select, editPins, markAll, command
+    case page(DockItem)
+}
+
+/// The places and actions More lists, for the phone's tab and the sheet beside the list on a wide screen.
+struct MoreContent: View {
+    @Environment(AppModel.self) private var model
+    var go: (MoreAction) -> Void
+
+    var body: some View {
+        let listing = model.homeListing
+        // Review in the list replaces the Changes page.
+        let items = HomePlaces.items(model).filter {
+            !["compose", "chats", "tasks", "schedules", "settings"].contains($0.id) && $0.label != "Changes"
+        }
+        List {
+            Section {
+                if listing.personalHub { row("Calendar", "calendar", "calendar", .calendar) }
+                ForEach(items) { item in
+                    row(item.label, item.symbol, item.identifier ?? item.id, .page(item), badge: item.status == nil ? item.badge : 0)
+                }
+                row("Schedules", "clock", "schedules", .schedules)
+                row("History", "clock.arrow.circlepath", "history", .history)
+                row("Settings", "gearshape", "dock-settings", .settings)
+            }
+            Section("List") {
+                row("Select Agents", "checkmark.circle", "select-agents", .select)
+                row("Edit Pins", "pin", "edit-pins", .editPins)
+                if model.hasHomeUnreadChats { row("Mark All as Read", "checkmark.message", "mark-all-read", .markAll) }
+                if listing.transcription { row("Command Mode", "headphones", "command-enter", .command) }
+            }
+        }
+        .listStyle(.insetGrouped)
+    }
+
+    private func row(_ label: String, _ symbol: String, _ id: String, _ action: MoreAction, badge: Int = 0) -> some View {
+        Button {
+            Haptics.select()
+            go(action)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).frame(width: 26).foregroundStyle(Quiet.ink2)
+                Text(label).foregroundStyle(Quiet.ink)
+                Spacer()
+                if badge > 0 {
+                    Text("\(badge)").font(Quiet.Fonts.count).monospacedDigit().foregroundStyle(Quiet.faint)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("more-\(id)")
+    }
+}
+
+extension AppModel {
+    /// Does a More entry that is not a screen of its own.
+    func perform(_ action: MoreAction) {
+        switch action {
+        case .calendar:
+            // Tasks opens in its calendar view.
+            UserDefaults.standard.set(true, forKey: "tasksCalendar")
+            if wide { show(.tasks) } else { tab = .tasks }
+        case .select:
+            tab = .inbox
+            path = []
+            homeAction = .select
+        case .editPins:
+            tab = .inbox
+            path = []
+            homeAction = .editPins
+        case .markAll: _ = markAllRead()
+        case .command: enterCommand()
+        case .page(let item): HomePlaces.open(item, model: self, newAgent: {})
+        case .schedules, .history, .settings: break
+        }
+    }
+
+    static func route(_ action: MoreAction) -> Route? {
+        switch action {
+        case .schedules: .schedules
+        case .history: .history
+        case .settings: .settings
+        default: nil
+        }
+    }
+}
+
+/// The More tab: its list, with the screens it opens on its own stack.
+struct MoreTab: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        NavigationStack(path: $model.morePath) {
+            MoreContent { action in
+                if let route = AppModel.route(action) { model.morePath.append(route) } else { model.perform(action) }
+            }
+            .navigationTitle("More")
+            .navigationBarTitleDisplayMode(.large)
+            .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
+        }
+    }
+}
+
+/// The phone's root: Inbox, Tasks, Voice, More. The bar stays on each tab's screens and goes only inside a chat.
+struct CompactTabs: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        let listing = model.homeListing
+        let counts = HomeStatus.counts(model)
+        TabView(selection: Binding(get: { model.tab }, set: { choose($0) })) {
+            NavigationStack(path: $model.path) {
+                TopicListView()
+                    .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
+            }
+            .tabItem { Label("Inbox", systemImage: "tray") }
+            .badge(counts.asking + counts.approvals)
+            .tag(HomeTabID.inbox)
+            if listing.personalHub {
+                NavigationStack {
+                    TasksView()
+                        .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
+                }
+                .tabItem { Label("Tasks", systemImage: "checkmark.circle") }
+                .tag(HomeTabID.tasks)
+            }
+            if listing.transcription {
+                Color.clear
+                    .tabItem { Label("Voice", systemImage: "waveform") }
+                    .tag(HomeTabID.voice)
+            }
+            MoreTab()
+                .tabItem { Label("More", systemImage: "ellipsis") }
+                .tag(HomeTabID.more)
+        }
+        .tint(Quiet.ink)
+    }
+
+    /// Voice is an action, not a screen: it talks to Master and leaves the tab where it was.
+    private func choose(_ tab: HomeTabID) {
+        Haptics.select()
+        if tab == .voice {
+            model.startVoiceMode(topic: model.homeListing.topics.values.first { $0.master }?.id)
+        } else {
+            if tab == .tasks && model.tab != .tasks { UserDefaults.standard.set(false, forKey: "tasksCalendar") }
+            model.tab = tab
+        }
+    }
+}
+
+/// The bar of places at the bottom of the list beside a chat on a wide screen: Inbox, Tasks, Voice, More.
+struct HomeTabBar: View {
+    @Environment(AppModel.self) private var model
+    var more: () -> Void
+
+    var body: some View {
+        let listing = model.homeListing
+        let counts = HomeStatus.counts(model)
+        HStack(spacing: 0) {
+            tab("Inbox", symbol: "tray", id: "inbox", selected: true, badge: counts.asking + counts.approvals) {}
+            if listing.personalHub {
+                tab("Tasks", symbol: "checkmark.circle", id: "tasks") {
+                    // Tasks opens in its list, not its calendar.
+                    UserDefaults.standard.set(false, forKey: "tasksCalendar")
+                    model.show(.tasks)
+                }
+            }
+            if listing.transcription {
+                tab("Voice", symbol: "waveform", id: "voice") {
+                    model.startVoiceMode(topic: listing.topics.values.first { $0.master }?.id)
+                }
+            }
+            tab("More", symbol: "ellipsis", id: "more", action: more)
+        }
+        .padding(.top, 6)
+        .frame(maxWidth: .infinity)
+        .background(alignment: .top) { Quiet.paper.ignoresSafeArea(edges: .bottom) }
+    }
+
+    private func tab(
+        _ label: String, symbol: String, id: String, selected: Bool = false, badge: Int = 0, action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            Haptics.select()
+            action()
+        } label: {
+            VStack(spacing: 3) {
+                Image(systemName: symbol)
+                    .font(.system(size: 21, weight: .regular))
+                    .frame(height: 26)
+                    .overlay(alignment: .topTrailing) {
+                        if badge > 0 { DockBadge(count: badge).offset(x: 12, y: -5) }
+                    }
+                Text(label).font(.system(size: 11, weight: .medium))
+            }
+            .foregroundStyle(selected ? Quiet.ink : Quiet.muted)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityValue(badge > 0 ? "\(badge) need you" : "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("tab-\(id)")
+    }
+}
+
+/// More beside the list on a wide screen: a sheet. What it picks runs once the sheet is gone.
+struct MoreSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    /// Set to what runs after the sheet closes.
+    @Binding var after: (() -> Void)?
+
+    var body: some View {
+        NavigationStack {
+            MoreContent { action in
+                after = {
+                    if let route = AppModel.route(action) { model.show(route) } else { model.perform(action) }
+                }
+                dismiss()
+            }
+            .navigationTitle("More")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDragIndicator(.visible)
+    }
+}
+
+/// Every conversation, live and exited, from More: the History list on its own screen.
+struct HistoryScreen: View {
+    @State private var query = ""
+
+    var body: some View {
+        HistoryList(query: query)
+            .navigationTitle("History")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "History")
+    }
+}

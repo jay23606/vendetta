@@ -74,6 +74,7 @@ fn agent_unless(program: &ProgramStatus, harnessed: impl Fn(&str, u32) -> bool) 
         background: None,
         // Its status changes as a whole: working since it last changed.
         turn_started_ms: (state == State::Running).then_some(program.updated_ms),
+        permission_mode: None,
     })
 }
 

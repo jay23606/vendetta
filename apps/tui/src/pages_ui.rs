@@ -14,7 +14,7 @@ use chrono::Utc;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{
     prelude::*,
-    widgets::{Block, BorderType, Borders, Clear, Paragraph},
+    widgets::{Block, Borders, Paragraph},
 };
 use serde_json::{Value, json};
 use std::{
@@ -3223,10 +3223,10 @@ impl Screen {
                     .unwrap_or_default(),
             };
             let style = if current {
-                Style::default().fg(BLUE).bold().underlined()
+                Style::default().fg(BLUE).underlined()
             } else if nav.plugin == LOCAL && nav.id == "requests" {
                 // A notice: something waits for the owner.
-                Style::default().fg(dialog::YELLOW).bold()
+                Style::default().fg(dialog::YELLOW)
             } else {
                 Style::default().fg(MUTED)
             };
@@ -3277,10 +3277,7 @@ impl Screen {
                     if !lines.is_empty() {
                         lines.push(Line::default());
                     }
-                    lines.push(Line::styled(
-                        facet.label.clone(),
-                        Style::default().fg(FG).bold(),
-                    ));
+                    lines.push(Line::styled(facet.label.clone(), Style::default().fg(FG)));
                 }
                 Some(option) => {
                     let (value, label) = &facet.options[*option];
@@ -3881,12 +3878,12 @@ fn draw_tray(frame: &mut Frame, keys: &Keys, area: Rect, view: &View) {
                 "marks"
             }
         ),
-        Style::default().fg(dialog::BG).bg(dialog::YELLOW).bold(),
+        Style::default().fg(dialog::YELLOW),
     )];
     for (index, draft) in view.drafts.iter().enumerate() {
         spans.push(Span::styled(
             format!("  {} ", index + 1),
-            Style::default().fg(dialog::YELLOW).bold(),
+            Style::default().fg(dialog::YELLOW),
         ));
         spans.push(Span::styled(
             dialog::head(&dialog::one_line(&draft.note), 24),
@@ -3934,17 +3931,16 @@ fn draw_composer(
         height,
         ..area
     };
-    frame.render_widget(Clear, rect);
+    crate::dialog::scrim(frame, rect);
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(dialog::YELLOW))
+        .border_set(dialog::BLANK)
         .title(Span::styled(
             format!(
                 " Mark {number} · {} ",
                 dialog::head(&composer.place, room.saturating_sub(10))
             ),
-            Style::default().fg(dialog::YELLOW).bold(),
+            Style::default().fg(dialog::YELLOW),
         ))
         .title_bottom(
             Line::from(Span::styled(
@@ -3962,7 +3958,7 @@ fn draw_composer(
             ))
             .right_aligned(),
         )
-        .style(Style::default().bg(dialog::BG).fg(FG));
+        .style(Style::default().bg(dialog::RAISED).fg(FG));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     let mut shown: Vec<Line> = if composer.text.is_empty() {
@@ -4005,7 +4001,7 @@ fn draw_sending(frame: &mut Frame, keys: &Keys, sending: &Sending, view: &View) 
             marker.clone(),
             Span::styled(
                 format!(" {} ", index + 1),
-                Style::default().fg(dialog::BG).bg(dialog::YELLOW).bold(),
+                Style::default().fg(dialog::YELLOW),
             ),
             Span::styled(
                 format!(" {}", dialog::head(&place, room)),
@@ -4091,12 +4087,11 @@ fn draw_prompt(frame: &mut Frame, keys: &Keys, area: Rect, prompt: &Prompt) {
         height: 3,
         ..area
     };
-    frame.render_widget(Clear, rect);
+    crate::dialog::scrim(frame, rect);
     let sending = prompt.sending.is_some();
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(BLUE))
+        .border_set(dialog::BLANK)
         .title(Span::styled(
             format!(
                 " Message {} ",
@@ -4105,7 +4100,7 @@ fn draw_prompt(frame: &mut Frame, keys: &Keys, area: Rect, prompt: &Prompt) {
                     usize::from(rect.width.saturating_sub(14))
                 )
             ),
-            Style::default().fg(BLUE).bold(),
+            Style::default().fg(BLUE),
         ))
         .title_bottom(
             Line::from(Span::styled(
@@ -4122,7 +4117,7 @@ fn draw_prompt(frame: &mut Frame, keys: &Keys, area: Rect, prompt: &Prompt) {
             ))
             .right_aligned(),
         )
-        .style(Style::default().bg(dialog::BG).fg(FG));
+        .style(Style::default().bg(dialog::RAISED).fg(FG));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     let room = usize::from(inner.width.saturating_sub(2));
@@ -4186,11 +4181,10 @@ fn draw_menu(frame: &mut Frame, keys: &Keys, menu: &Menu, title: &str) -> Rect {
         ),
     };
     let rect = Rect::new(x, y, width, height).intersection(screen);
-    frame.render_widget(Clear, rect);
+    crate::dialog::scrim(frame, rect);
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(BLUE))
+        .border_set(dialog::BLANK)
         .title(Span::styled(
             format!(
                 " {} ",
@@ -4199,9 +4193,9 @@ fn draw_menu(frame: &mut Frame, keys: &Keys, menu: &Menu, title: &str) -> Rect {
                     usize::from(width.saturating_sub(4))
                 )
             ),
-            Style::default().fg(BLUE).bold(),
+            Style::default().fg(BLUE),
         ))
-        .style(Style::default().bg(dialog::BG).fg(FG));
+        .style(Style::default().bg(dialog::RAISED).fg(FG));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     let lines: Vec<Line> = menu
@@ -4225,7 +4219,7 @@ fn draw_menu(frame: &mut Frame, keys: &Keys, menu: &Menu, title: &str) -> Rect {
                 Span::styled(if active { "▌" } else { " " }, Style::default().fg(BLUE)),
                 Span::styled(label.clone(), Style::default().fg(color)),
                 Span::raw(" ".repeat(gap)),
-                Span::styled(key.clone(), Style::default().fg(BLUE).bold()),
+                Span::styled(key.clone(), Style::default().fg(BLUE)),
                 Span::raw(" "),
             ]);
             if active {
@@ -4276,9 +4270,7 @@ fn draw_picker(frame: &mut Frame, keys: &Keys, picker: &Picker) {
         }
         if color == picker.selected {
             frame.render_widget(
-                Block::bordered()
-                    .border_type(BorderType::Rounded)
-                    .border_style(Style::default().fg(FG).bold()),
+                Block::default().style(Style::default().bg(dialog::SURFACE)),
                 area,
             );
         }

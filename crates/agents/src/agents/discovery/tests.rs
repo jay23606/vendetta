@@ -398,6 +398,7 @@ fn agents_started_by_another_agent_are_not_listed() {
             auth_failed: None,
             background: None,
             turn_started_ms: None,
+            permission_mode: None,
         })
     };
     // 30 runs `claude -p` (50) from a Bash tool shell (40); 60 is separate.

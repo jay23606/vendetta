@@ -24,6 +24,8 @@ describe("a chat running only for background work", () => {
   test("carries the worker's turn start only while a turn runs", () => {
     expect(engineTopic(topic({ turn_started_ms: now - 15 * minute })).turnStartedMs).toBe(now - 15 * minute);
     expect(engineTopic(topic({ state: "idle", turn_started_ms: now })).turnStartedMs).toBeUndefined();
+    expect(engineTopic(topic({ permission_mode: "plan" })).permissionMode).toBe("plan");
+    expect(engineTopic(topic({})).permissionMode).toBeUndefined();
     expect(engineTopic(topic({ background: { jobs: 1, since_ms: now }, turn_started_ms: now })).turnStartedMs).toBeUndefined();
   });
 });

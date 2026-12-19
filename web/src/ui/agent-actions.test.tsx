@@ -62,7 +62,7 @@ test("reads the terminal without posting in the chat; the inspector has no Statu
   const before = messageCount();
   const inspector = within(document.querySelector<HTMLElement>(".inspector")!);
   expect(inspector.queryByRole("button", { name: "Status" })).toBeNull();
-  await user.click(inspector.getByRole("button", { name: "Terminal" }));
+  await user.click(inspector.getByRole("tab", { name: "Terminal" }));
   await waitFor(() => expect(document.querySelector(".inspector .terminal pre")).toHaveTextContent("33 pass"));
   expect(messageCount()).toBe(before);
 });

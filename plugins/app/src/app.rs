@@ -190,10 +190,12 @@ pub(crate) struct Direct {
 
 /// A chat's state as the worker lists its agent, with its running turn's
 /// start, so a chat shown running always says since when.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Live {
     pub(crate) state: TopicState,
     pub(crate) turn_started_ms: Option<i64>,
+    /// Its harness's permission mode, where it reports one.
+    pub(crate) permission_mode: Option<String>,
 }
 
 pub(crate) struct State {

@@ -94,8 +94,7 @@ struct ChatView: View {
     private func options(rows: Int) -> RowsOptions {
         RowsOptions(
             rows: rows, showThinking: showThinking, showToolCalls: showToolCalls, showLiveDiffs: showLiveDiffs,
-            foldResponses: false, running: info?.state == .running,
-            mode: ViewMode(name: modeSetting))
+            running: info?.state == .running, mode: ViewMode(name: modeSetting))
     }
 
     private var chatMedia: [MediaItem] { feed.media }
@@ -125,15 +124,13 @@ struct ChatView: View {
         let ruled: Bool = !(running || starting || limited || feed.progress != nil)
         let title = feed.title
         // The window, each response on its own, albums, a question's resolved
-        // pages as one card, folded runs, and the running turn's status, which
+        // pages as one card, and the running turn's status, which
         // shows in a bar above the composer, not in the list.
         let drawn = feed.rows(options(rows: window)) { model.rows(topic, $0) }
         let messages = drawn.shown
         let threads = drawn.threads
         let found = matches(in: messages)
         let rows = drawn.rows
-        // The running turn's run: nothing the owner or a final reply said follows it.
-        let working = drawn.working
         // Where an app interrupted a turn: under the last shown message at or before it.
         let interruptMarks = drawn.interrupted
         let lastMarked = messages.last.map { interruptMarks.contains($0.id) } ?? false
@@ -441,9 +438,6 @@ struct ChatView: View {
         var match: String?
         /// Its message a reference link opened, lit up for a moment.
         var highlighted: String?
-        /// A folded run, opened; the turn's run while it works.
-        var open = false
-        var active = false
         /// Where an app interrupted the turn.
         var marked = false
         /// Read aloud now.
@@ -483,7 +477,6 @@ struct ChatView: View {
     static func steady(_ row: ChatRow) -> ChatRow {
         switch row {
         case .message(let message): .message(steady(message))
-        case .responses(let run): .responses(run.map(steady))
         }
     }
 
@@ -500,7 +493,6 @@ struct ChatView: View {
     /// the search match or a highlight, nor the color scheme: those keep its height.
     static func revision(_ row: ChatRow, _ look: RowLook) -> UInt64 {
         var hasher = Hasher()
-        hasher.combine(row.isFolded)
         for message in row.messages {
             hasher.combine(message.revision)
             layout(of: message, into: &hasher)
@@ -526,8 +518,6 @@ struct ChatView: View {
         hasher.combine(look.shared?.by)
         hasher.combine(look.shared?.state)
         hasher.combine(look.readOnly)
-        hasher.combine(look.open)
-        hasher.combine(look.active)
         hasher.combine(look.marked)
         hasher.combine(look.speaking != nil)
         hasher.combine(look.tools)
@@ -702,14 +692,10 @@ struct ChatView: View {
             var look = RowLook(row: Self.steady(row))
             if drawn.days[index] { look.day = start.date }
             let ids = row.messages.map(\.id)
-            if case .message = row {
-                look.first = drawn.looks[start.id]?.first ?? true
-                look.last = drawn.looks[start.id]?.last ?? true
-                look.thread = drawn.threads[start.id]
-                look.place = places[index]
-            } else {
-                look.active = index == drawn.working
-            }
+            look.first = drawn.looks[start.id]?.first ?? true
+            look.last = drawn.looks[start.id]?.last ?? true
+            look.thread = drawn.threads[start.id]
+            look.place = places[index]
             if let newest, ids.contains(newest) {
                 look.latest = newest
                 look.running = running
@@ -819,10 +805,6 @@ struct ChatView: View {
             switch look.row {
             case .message(let message):
                 messageRow(message, look, first: look.first)
-            case .responses(let run):
-                ForEach(Array(run.enumerated()), id: \.element.id) { _, message in
-                    messageRow(message, look, first: false)
-                }
             }
             // Where an app interrupted the turn, kept with the chat for every device.
             if look.marked { InterruptedMark() }
@@ -1206,7 +1188,7 @@ extension ChatView {
     /// Rows render their text one at a time on this thread. The newest rows not ready
     /// yet render here first on every core, once per message until the chat's messages
     /// change; the rest render in the background, and as the reader scrolls to them
-    /// (`prefetch`). A folded run draws its messages only once opened.
+    /// (`prefetch`).
     func prerender(_ rows: [ChatRow]) {
         let pending = rows.flatMap(\.messages)
             .filter { !feed.prerendered.contains($0.id) }

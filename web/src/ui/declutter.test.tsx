@@ -48,7 +48,7 @@ test("declutters header and rows and keeps live+exited unified", async () => {
   const worktreeRow = await waitFor(() => row("Web client parity"));
   expect(worktreeRow).not.toHaveTextContent("places");
 
-  // Open the chat and verify header declutter: no Manager text pill, no project name, host shown, no update text.
+  // Open the chat and verify header declutter: no Manager text pill, project, harness and model on one line, host shown, no update text.
   await user.click(mgrRow.querySelector<HTMLElement>(".row__link")!);
   const head = await waitFor(() => {
     const h = document.querySelector(".chat__head") as HTMLElement | null;
@@ -58,7 +58,8 @@ test("declutters header and rows and keeps live+exited unified", async () => {
   expect(head.querySelector(".chat-mark .q-mark__ring.tone-ask")).not.toBeNull();
   expect(head.querySelector(".chat-mark .q-mark__chip")).not.toBeNull();
   expect(head.querySelector(".team-tag--manager")).toBeNull();
-  expect(head.querySelector(".chat__project")).toBeNull();
+  // Its project, harness and model share one quiet line.
+  expect(head.querySelector(".chat__project")?.textContent).toMatch(/^vendetta · Claude/);
   expect(head.querySelector(".chat__update")).toBeNull();
   expect(head.querySelector(".chat__worker")).toBeNull();
   expect(head.querySelector(".chat__name .row__host")).toHaveAccessibleName(/desk/);

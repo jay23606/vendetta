@@ -96,7 +96,21 @@ pub fn observe(plugin: &dyn Plugin, raw: &[u8]) -> Result<Option<HookRecord>> {
         auth_failed: None,
         background_since_ms: None,
         policy_wait: false,
+        permission_mode: word(&value["permission_mode"]),
+        turn: word(&value["turn_id"]),
     }))
+}
+
+/// A short token a hook payload names (a permission mode, a turn id): ASCII
+/// letters, digits, and `-_.:` only, at most 64, else nothing. Never free text.
+fn word(value: &Value) -> Option<String> {
+    let text = value.as_str()?;
+    (!text.is_empty()
+        && text.len() <= 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b)))
+    .then(|| text.to_owned())
 }
 
 /// The process among `pid` and its ancestors in `tree` (pid to parent and
@@ -128,4 +142,29 @@ pub fn ancestor(
         pid = *parent;
     }
     None
+}
+
+#[cfg(test)]
+mod word_tests {
+    use super::word;
+    use serde_json::json;
+
+    #[test]
+    fn a_payload_names_a_mode_or_turn_only_as_a_short_token() {
+        assert_eq!(word(&json!("acceptEdits")).as_deref(), Some("acceptEdits"));
+        assert_eq!(
+            word(&json!("019e-aa:1.x_y")).as_deref(),
+            Some("019e-aa:1.x_y")
+        );
+        for bad in [
+            json!(""),
+            json!("two words"),
+            json!("a\nb"),
+            json!(7),
+            json!(null),
+        ] {
+            assert_eq!(word(&bad), None);
+        }
+        assert_eq!(word(&json!("x".repeat(65))), None);
+    }
 }

@@ -733,7 +733,7 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertNotEqual(ChatView.revision(.message(delivered), look), base)
         for change: (inout ChatView.RowLook) -> Void in [
             { $0.day = Date(timeIntervalSince1970: 0) }, { $0.first = true }, { $0.last = true },
-            { $0.collapsed = ["1"] }, { $0.open = true }, { $0.readOnly = true }, { $0.marked = true },
+            { $0.collapsed = ["1"] }, { $0.readOnly = true }, { $0.marked = true },
             { $0.speaking = "1" }, { $0.latest = "1"; $0.running = true },
         ] {
             var changed = look
@@ -954,151 +954,11 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertEqual(scroll.staleShown, 0)
     }
 
-    /// The real row kinds from build 1156 (folded in-between groups, Show more Markdown,
-    /// OriginCard, Markdown tables, ProgressCard, ProgressUpdateLine, ReplyQuote) measure
-    /// consistently on screen and off screen and re-measure when toggled.
-    func testRealisticChatRowKindsMeasureAndResizeWithoutStaleFrames() {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("chat-scroll-\(UUID().uuidString)")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let model = AppModel(
-            factory: MockServer(),
-            keychain: MemoryCredentialStore(nil),
-            persistence: StatePersistence(url: dir.appendingPathComponent("state.json")),
-            blobs: BlobCache(directory: dir.appendingPathComponent("blobs"), kept: dir.appendingPathComponent("kept")))
-        let scroll = ChatScroll(cache: RowHeightCache())
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        let view = scroll.make()
-        let host = UIViewController()
-        window.rootViewController = host
-        window.makeKeyAndVisible()
-        view.frame = window.bounds
-        host.view.addSubview(view)
-        let insets = EdgeInsets(top: 100, leading: 0, bottom: 90, trailing: 0)
-        scroll.holdsRows = true
-        scroll.follow()
-
-        let longMarkdown = String(repeating: "Detailed **finding** on `ChatLayout` and height caching in build 1156.\n\n", count: 30)
-        let tableMarkdown = MockPerf.tableReply(1)
-        let originText = MockPerf.teamUpdate(1) + "\nExtra details so full height exceeds the clamp cleanly on every screen width."
-
-        var mOrigin = Message(id: "r-origin", topic: "t-lead", from: .owner, ts: 100, kind: .text, text: originText, format: .markdown)
-        mOrigin.origin = WireOrigin(kind: .agent, name: "Manage Team Agents", topic: "t-lead", via: nil)
-        let mFolded: [Message] = (0..<17).map { i in
-            var m = Message(
-                id: "r-step-\(i)", topic: "t-lead", from: .agent, ts: Int64(200 + i), kind: .text,
-                text: "Step \(i): check table & row sizing.", format: .plain)
-            m.step = true
-            return m
-        }
-        let mTable = Message(id: "r-table", topic: "t-lead", from: .agent, ts: 300, kind: .text, text: tableMarkdown, format: .markdown)
-        let mLong = Message(id: "r-long", topic: "t-lead", from: .agent, ts: 400, kind: .text, text: longMarkdown, format: .markdown)
-        let planItem1 = WireProgressItem(id: "1", text: "Fix overlaps", status: .done, link: nil, change: nil)
-        let planItem2 = WireProgressItem(id: "2", text: "Verify ProMotion", status: .active, link: nil, change: nil)
-        let plan = WireProgress(
-            id: "p-1", rev: 1,
-            summary: WireProgressSummary(done: 1, total: 2, active: 1, pending: 0, blocked: 0, abandoned: 0, now: planItem2, next: nil, last_done: planItem1),
-            phases: [WireProgressPhase(name: "Fix", items: [planItem1, planItem2])])
-        var mProgressCard = Message(
-            id: "r-pcard", topic: "t-lead", from: .agent, ts: 500, kind: .text, text: "Progress 1/2", format: .progressCard)
-        mProgressCard.progress = plan
-        var mProgressUpdate = Message(
-            id: "r-pupd", topic: "t-lead", from: .agent, ts: 600, kind: .text, text: "Progress 2/2", format: .progressUpdate)
-        mProgressUpdate.progressUpdate = WireProgressUpdate(
-            plan: "p-1", changes: [WireProgressChange(kind: .done, item: planItem2)], done: 2, total: 2)
-        let mReply = Message(
-            id: "r-reply", topic: "t-lead", from: .owner, ts: 700, kind: .text,
-            text: "Checking table & collapsed group alignment.", format: .plain, replyTo: "r-table")
-
-        var expanded = false
-        let looks = kitLooks([mOrigin] + mFolded + [mTable, mLong, mProgressCard, mProgressUpdate, mReply])
-
-        func makeItems() -> [ChatItem] {
-            let rows: [(ChatRow, Bool, Bool)] = [
-                (.message(mOrigin), expanded, false),
-                (.responses(mFolded), false, false),
-                (.message(mTable), false, false),
-                (.message(mLong), expanded, false),
-                (.message(mProgressCard), false, false),
-                (.message(mProgressUpdate), false, false),
-                (.message(mReply), false, false),
-            ]
-            return rows.map { entry in
-                let (row, isCollapsed, isOpen) = entry
-                var look = ChatView.RowLook(row: ChatView.steady(row))
-                look.first = true
-                look.last = true
-                look.open = isOpen
-                for m in row.messages { look.looks[m.id] = looks[m.id] }
-                if case .message(let m) = row, isCollapsed { look.collapsed.insert(m.id) }
-                return ChatItem(id: row.id, revision: ChatView.revision(row, look), look: .row(look))
-            }
-        }
-
-        func render(_ item: ChatItem) -> AnyView {
-            guard case .row(let look) = item.look else { return AnyView(EmptyView()) }
-            switch look.row {
-            case .message(let message):
-                return AnyView(
-                    MessageRow(
-                        message: message, look: look.looks[message.id]!, latest: false, running: false,
-                        reply: { _ in }, open: { _ in },
-                        toggle: { }, collapsed: look.collapsed.contains(message.id)
-                    )
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity)
-                    .environment(model))
-            case .responses(let run):
-                return AnyView(
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(run) { m in
-                            MessageRow(message: m, look: look.looks[m.id]!, latest: false, running: false, reply: { _ in }, open: { _ in })
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity)
-                    .environment(model))
-            }
-        }
-
-        scroll.update(items: makeItems(), insets: insets, environment: EnvironmentValues(), render: render)
-        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + ChatScroll.appearRest + 0.03))
-        while scroll.premeasure() {}
-        for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
-
-        for item in makeItems() {
-            let h = scroll.layout.frame(of: item.id)?.height ?? 0
-            XCTAssertGreaterThan(h, 20, "\(item.id) measured non-empty")
-        }
-        XCTAssertEqual(scroll.staleShown, 0)
-
-        let collapsedLongHeight = scroll.layout.frame(of: "r-long")?.height ?? 0
-        // Expand Show more on screen: it re-measures without stale frames.
-        scroll.scroll(to: "responses-r-step-0", center: true, animated: false)
-        for _ in 0..<3 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
-        expanded = true
-        scroll.update(items: makeItems(), insets: insets, environment: EnvironmentValues(), render: render)
-        for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
-        XCTAssertGreaterThan(abs((scroll.layout.frame(of: "r-long")?.height ?? 0) - collapsedLongHeight), 1, "toggling Show more changes row height")
-        XCTAssertEqual(scroll.staleShown, 0)
-
-        // Collapse off screen above viewport while scrolled to bottom: premeasuring updates height with 0 stale frames.
-        scroll.follow()
-        for _ in 0..<3 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
-        expanded = false
-        scroll.update(items: makeItems(), insets: insets, environment: EnvironmentValues(), render: render)
-        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + ChatScroll.appearRest + 0.03))
-        while scroll.premeasure() {}
-        for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
-        XCTAssertEqual(scroll.layout.frame(of: "r-long")?.height ?? 0, collapsedLongHeight, accuracy: 0.5)
-        XCTAssertEqual(scroll.staleShown, 0)
-    }
-
     /// Scrolling a chat that holds approvals, questions open and resolved, a
-    /// document, a working folded run and working bars asks the kit nothing:
-    /// every row's look, card, note, size and newest line were worked out with
+    /// document, a run of steps and working bars asks the kit nothing:
+    /// every row's look, card, note and size were worked out with
     /// the rows, and the bars' ticks only format.
-    func testScrollingAChatWithApprovalsAFoldedRunAndAWorkingBarAsksTheKitNothing() throws {
+    func testScrollingAChatWithApprovalsARunOfStepsAndAWorkingBarAsksTheKitNothing() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("chat-scroll-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -1179,19 +1039,17 @@ final class ChatScrollTests: XCTestCase {
         messages += run
         var state = ChatState()
         _ = state.upsert(contentsOf: messages)
-        let looks = state.rows("t-lead", RowsOptions(rows: 10_000, showThinking: true, showToolCalls: true, foldResponses: true, running: true)).looks
+        let looks = state.rows("t-lead", RowsOptions(rows: 10_000, showThinking: true, showToolCalls: true, running: true)).looks
         XCTAssertNotNil(looks["a1"]?.approval, "the approval's card comes with its look")
-        XCTAssertNotNil(looks["s7"]?.latest, "the folded run's newest line comes with its look")
         XCTAssertNotNil(looks["q1"]?.askedNote, "why a question takes no answer here comes with its look")
         XCTAssertEqual(looks["q2"]?.kind, .resolved)
         XCTAssertEqual(looks["d1"]?.sizes["doc1"], "30 bytes", "a document's size comes with its look")
 
-        let rows: [ChatRow] = messages.prefix(17).map { .message($0) } + [.responses(run)]
+        let rows: [ChatRow] = messages.map { .message($0) }
         let items = rows.map { row -> ChatItem in
             var look = ChatView.RowLook(row: ChatView.steady(row))
             look.first = true
             look.last = true
-            if case .responses = row { look.active = true }
             for m in row.messages { look.looks[m.id] = looks[m.id] }
             return ChatItem(id: row.id, revision: ChatView.revision(row, look), look: .row(look))
         }
@@ -1203,15 +1061,6 @@ final class ChatScrollTests: XCTestCase {
                     MessageRow(
                         message: message, look: look.looks[message.id]!, latest: false, running: false,
                         reply: { _ in }, open: { _ in })
-                    .padding(.horizontal, 12)
-                    .environment(model))
-            case .responses(let run):
-                return AnyView(
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(run) { m in
-                            MessageRow(message: m, look: look.looks[m.id]!, latest: false, running: false, reply: { _ in }, open: { _ in })
-                        }
-                    }
                     .padding(.horizontal, 12)
                     .environment(model))
             default:
@@ -1566,5 +1415,5 @@ private struct ChatScrollTestAsyncView: View {
 func kitLooks(_ messages: [Message]) -> [String: MessageLook] {
     var state = ChatState()
     _ = state.upsert(contentsOf: messages)
-    return state.rows(messages.first?.topic, RowsOptions(rows: 10_000, showThinking: true, showToolCalls: true, foldResponses: false)).looks
+    return state.rows(messages.first?.topic, RowsOptions(rows: 10_000, showThinking: true, showToolCalls: true)).looks
 }

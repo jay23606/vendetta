@@ -72,6 +72,10 @@ pub struct Agent {
     /// questions, by the worker; never while running only for background work.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_started_ms: Option<i64>,
+    /// Its harness's permission mode (`default`, `plan`, …) as it reports it,
+    /// for the composer; absent where the harness reports none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<String>,
 }
 
 /// A turn that ended on the provider refusing the login, as its harness
@@ -256,6 +260,10 @@ pub struct AgentInfo {
     /// questions, by the worker; never while running only for background work.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_started_ms: Option<i64>,
+    /// Its harness's permission mode (`default`, `plan`, …) as it reports it,
+    /// for the composer; absent where the harness reports none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<String>,
     /// The launch that started it, while its pane is Vendetta's.
     #[serde(default)]
     pub launch_token: Option<String>,

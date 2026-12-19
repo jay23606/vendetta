@@ -109,6 +109,8 @@ export interface Topic {
   backgroundSinceMs?: number;
   /** While running a turn: when it began, by the worker, for its elapsed time. */
   turnStartedMs?: number;
+  /** Its harness's permission mode, shown after the effort; absent where it reports none. */
+  permissionMode?: string;
   /** When the owner's Stop reached its agent, while that process runs on: Stopping, then Force stop. */
   stoppingMs?: number;
   /** Its agent runs an older build of its harness than a launch starts now, with each version where known: Restart moves it. */
@@ -510,12 +512,12 @@ export function notifies(message: Message): boolean {
   return !(message.format === "progress" || !!message.step || !!message.responses?.length);
 }
 
-/** A chat row: one message, or a run of in-between responses shown folded, as the kit's rows give them. */
-export type ChatRow = { id: string; message: Message } | { id: string; responses: Message[] };
+/** A chat row: one message, as the kit's rows give them. */
+export type ChatRow = { id: string; message: Message };
 
 /** The messages a row shows, oldest first. */
 export function rowMessages(row: ChatRow): Message[] {
-  return "responses" in row ? row.responses : [row.message];
+  return [row.message];
 }
 
 /** The newest line a message says, as plain text: what a working agent is on. */

@@ -180,6 +180,9 @@ pub struct Topic {
     /// time.
     #[serde(default)]
     pub turn_started_ms: Option<i64>,
+    /// Its harness's permission mode, shown after the effort.
+    #[serde(default)]
+    pub permission_mode: Option<String>,
     /// When the owner's Stop reached its agent, while it runs on.
     #[serde(default)]
     pub stopping_ms: Option<i64>,
@@ -265,6 +268,7 @@ impl Topic {
             turn_started_ms: topic
                 .turn_started_ms
                 .filter(|_| state == AgentState::Running && topic.background.is_none()),
+            permission_mode: topic.permission_mode.clone(),
             stopping_ms: topic.stopping_ms,
             stale_build: topic.stale_build.clone(),
             history: topic.history,

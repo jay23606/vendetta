@@ -47,7 +47,7 @@ struct Composer: View {
     var queues = false
     /// The modes row shows above the field unless the working line carries it.
     var showsModes = true
-    /// A rule above it, unless the working line sits on it as part of it.
+    /// Kept for callers: the composer draws no rule above it (minimal style).
     var ruled = true
 
     /// Something is typed or attached: Send shows, enabled once it can go.
@@ -85,7 +85,6 @@ struct Composer: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if ruled { Hairline() }
             if let replyTo {
                 HStack {
                     ReplyQuote(text: replyQuote.text, from: replyQuote.from)
@@ -173,10 +172,6 @@ struct Composer: View {
             .frame(minHeight: multiline && !recorder.active ? Self.expandWidth + 44 : nil, alignment: .bottom)
             .padding(4)
             .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius))
-            .overlay(
-                RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius)
-                    .strokeBorder(focused ? Quiet.muted : Quiet.rule2, lineWidth: Quiet.Metrics.hairline)
-            )
             .overlay(alignment: .topTrailing) {
                 // As Telegram's: in the box's top-right corner once the text
                 // runs past a line, over the column Send sits at the foot of.
