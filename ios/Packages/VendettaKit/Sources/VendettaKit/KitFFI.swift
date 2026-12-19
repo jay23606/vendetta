@@ -9553,6 +9553,7 @@ public func FfiConverterTypeKitMention_lower(_ value: KitMention) -> RustBuffer 
 public struct KitMenuChat {
     public var master: Bool
     public var manager: Bool
+    public var teamUpdates: Bool
     public var managers: [String]
     public var muted: Bool
     public var kept: Bool
@@ -9571,9 +9572,10 @@ public struct KitMenuChat {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(master: Bool, manager: Bool, managers: [String], muted: Bool, kept: Bool, ephemeral: Bool, snoozed: Bool, settled: Bool, declared: Bool, startable: Bool, starting: Bool, retry: Bool, running: Bool, exited: Bool, shared: Bool?, stopping: Bool, update: Bool) {
+    public init(master: Bool, manager: Bool, teamUpdates: Bool, managers: [String], muted: Bool, kept: Bool, ephemeral: Bool, snoozed: Bool, settled: Bool, declared: Bool, startable: Bool, starting: Bool, retry: Bool, running: Bool, exited: Bool, shared: Bool?, stopping: Bool, update: Bool) {
         self.master = master
         self.manager = manager
+        self.teamUpdates = teamUpdates
         self.managers = managers
         self.muted = muted
         self.kept = kept
@@ -9603,6 +9605,9 @@ extension KitMenuChat: Equatable, Hashable {
             return false
         }
         if lhs.manager != rhs.manager {
+            return false
+        }
+        if lhs.teamUpdates != rhs.teamUpdates {
             return false
         }
         if lhs.managers != rhs.managers {
@@ -9656,6 +9661,7 @@ extension KitMenuChat: Equatable, Hashable {
     public func hash(into hasher: inout Hasher) {
         hasher.combine(master)
         hasher.combine(manager)
+        hasher.combine(teamUpdates)
         hasher.combine(managers)
         hasher.combine(muted)
         hasher.combine(kept)
@@ -9685,6 +9691,7 @@ public struct FfiConverterTypeKitMenuChat: FfiConverterRustBuffer {
             try KitMenuChat(
                 master: FfiConverterBool.read(from: &buf), 
                 manager: FfiConverterBool.read(from: &buf), 
+                teamUpdates: FfiConverterBool.read(from: &buf), 
                 managers: FfiConverterSequenceString.read(from: &buf), 
                 muted: FfiConverterBool.read(from: &buf), 
                 kept: FfiConverterBool.read(from: &buf), 
@@ -9706,6 +9713,7 @@ public struct FfiConverterTypeKitMenuChat: FfiConverterRustBuffer {
     public static func write(_ value: KitMenuChat, into buf: inout [UInt8]) {
         FfiConverterBool.write(value.master, into: &buf)
         FfiConverterBool.write(value.manager, into: &buf)
+        FfiConverterBool.write(value.teamUpdates, into: &buf)
         FfiConverterSequenceString.write(value.managers, into: &buf)
         FfiConverterBool.write(value.muted, into: &buf)
         FfiConverterBool.write(value.kept, into: &buf)
@@ -10013,6 +10021,10 @@ public struct KitMessage {
      * A worker's note, or a muted chat's message: never unread.
      */
     public var quiet: Bool
+    /**
+     * A manager's unflagged reply to a team update while its updates are quiet.
+     */
+    public var routine: Bool
     public var transcript: String?
     public var interrupted: Bool
     public var responses: [String]?
@@ -10045,7 +10057,10 @@ public struct KitMessage {
     public init(id: String, topic: String?, from: String, ts: Int64, kind: String, text: String, format: String, bold: [UInt32], buttons: [[KitChoice]], replyPrompt: Bool, replyTo: String?, blobs: [KitBlob], clientId: String?, edited: Int64?, delivery: String?, receipt: String?, cancellable: Bool, error: String?, reason: String?, refusal: String?, history: Bool, 
         /**
          * A worker's note, or a muted chat's message: never unread.
-         */quiet: Bool, transcript: String?, interrupted: Bool, responses: [String]?, thinking: [UInt32]?, progress: String?, progressUpdate: String?, progressItem: String?, question: String?, answered: String?, approval: String?, secret: String?, links: [String]?, same: [String]?, alert: String?, page: String?, timer: KitTimer?, anchor: String?, refs: String?, origin: String?, marks: String?, marked: [KitBlob]?, spoken: String?, pageMarks: String?, mentions: String?, note: String?, rev: UInt64) {
+         */quiet: Bool, 
+        /**
+         * A manager's unflagged reply to a team update while its updates are quiet.
+         */routine: Bool, transcript: String?, interrupted: Bool, responses: [String]?, thinking: [UInt32]?, progress: String?, progressUpdate: String?, progressItem: String?, question: String?, answered: String?, approval: String?, secret: String?, links: [String]?, same: [String]?, alert: String?, page: String?, timer: KitTimer?, anchor: String?, refs: String?, origin: String?, marks: String?, marked: [KitBlob]?, spoken: String?, pageMarks: String?, mentions: String?, note: String?, rev: UInt64) {
         self.id = id
         self.topic = topic
         self.from = from
@@ -10068,6 +10083,7 @@ public struct KitMessage {
         self.refusal = refusal
         self.history = history
         self.quiet = quiet
+        self.routine = routine
         self.transcript = transcript
         self.interrupted = interrupted
         self.responses = responses
@@ -10168,6 +10184,9 @@ extension KitMessage: Equatable, Hashable {
             return false
         }
         if lhs.quiet != rhs.quiet {
+            return false
+        }
+        if lhs.routine != rhs.routine {
             return false
         }
         if lhs.transcript != rhs.transcript {
@@ -10274,6 +10293,7 @@ extension KitMessage: Equatable, Hashable {
         hasher.combine(refusal)
         hasher.combine(history)
         hasher.combine(quiet)
+        hasher.combine(routine)
         hasher.combine(transcript)
         hasher.combine(interrupted)
         hasher.combine(responses)
@@ -10334,6 +10354,7 @@ public struct FfiConverterTypeKitMessage: FfiConverterRustBuffer {
                 refusal: FfiConverterOptionString.read(from: &buf), 
                 history: FfiConverterBool.read(from: &buf), 
                 quiet: FfiConverterBool.read(from: &buf), 
+                routine: FfiConverterBool.read(from: &buf), 
                 transcript: FfiConverterOptionString.read(from: &buf), 
                 interrupted: FfiConverterBool.read(from: &buf), 
                 responses: FfiConverterOptionSequenceString.read(from: &buf), 
@@ -10386,6 +10407,7 @@ public struct FfiConverterTypeKitMessage: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.refusal, into: &buf)
         FfiConverterBool.write(value.history, into: &buf)
         FfiConverterBool.write(value.quiet, into: &buf)
+        FfiConverterBool.write(value.routine, into: &buf)
         FfiConverterOptionString.write(value.transcript, into: &buf)
         FfiConverterBool.write(value.interrupted, into: &buf)
         FfiConverterOptionSequenceString.write(value.responses, into: &buf)
@@ -15226,6 +15248,10 @@ public struct KitTopic {
     public var group: String?
     public var master: Bool
     public var manager: Bool
+    /**
+     * A manager's replies to team updates alert the owner; none on any other chat.
+     */
+    public var teamUpdates: Bool?
     public var managers: [String]
     public var read: UInt64
     public var createdMs: Int64
@@ -15303,7 +15329,10 @@ public struct KitTopic {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, title: String, state: String, group: String?, master: Bool, manager: Bool, managers: [String], read: UInt64, createdMs: Int64, emoji: String?, image: String?, 
+    public init(id: String, title: String, state: String, group: String?, master: Bool, manager: Bool, 
+        /**
+         * A manager's replies to team updates alert the owner; none on any other chat.
+         */teamUpdates: Bool?, managers: [String], read: UInt64, createdMs: Int64, emoji: String?, image: String?, 
         /**
          * `image` is the picture Vendetta drew, not one the owner set.
          */generated: Bool, tools: [KitTool], 
@@ -15346,6 +15375,7 @@ public struct KitTopic {
         self.group = group
         self.master = master
         self.manager = manager
+        self.teamUpdates = teamUpdates
         self.managers = managers
         self.read = read
         self.createdMs = createdMs
@@ -15410,6 +15440,9 @@ extension KitTopic: Equatable, Hashable {
             return false
         }
         if lhs.manager != rhs.manager {
+            return false
+        }
+        if lhs.teamUpdates != rhs.teamUpdates {
             return false
         }
         if lhs.managers != rhs.managers {
@@ -15536,6 +15569,7 @@ extension KitTopic: Equatable, Hashable {
         hasher.combine(group)
         hasher.combine(master)
         hasher.combine(manager)
+        hasher.combine(teamUpdates)
         hasher.combine(managers)
         hasher.combine(read)
         hasher.combine(createdMs)
@@ -15592,6 +15626,7 @@ public struct FfiConverterTypeKitTopic: FfiConverterRustBuffer {
                 group: FfiConverterOptionString.read(from: &buf), 
                 master: FfiConverterBool.read(from: &buf), 
                 manager: FfiConverterBool.read(from: &buf), 
+                teamUpdates: FfiConverterOptionBool.read(from: &buf), 
                 managers: FfiConverterSequenceString.read(from: &buf), 
                 read: FfiConverterUInt64.read(from: &buf), 
                 createdMs: FfiConverterInt64.read(from: &buf), 
@@ -15640,6 +15675,7 @@ public struct FfiConverterTypeKitTopic: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.group, into: &buf)
         FfiConverterBool.write(value.master, into: &buf)
         FfiConverterBool.write(value.manager, into: &buf)
+        FfiConverterOptionBool.write(value.teamUpdates, into: &buf)
         FfiConverterSequenceString.write(value.managers, into: &buf)
         FfiConverterUInt64.write(value.read, into: &buf)
         FfiConverterInt64.write(value.createdMs, into: &buf)

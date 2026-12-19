@@ -41,6 +41,9 @@ pub struct Context {
 pub struct Chat {
     pub master: bool,
     pub manager: bool,
+    /// A manager's replies to team updates alert the owner (its effective
+    /// Manager updates setting).
+    pub team_updates: bool,
     /// Its managers' chats.
     pub managers: Vec<String>,
     pub muted: bool,
@@ -76,6 +79,7 @@ impl Chat {
         Chat {
             master: topic.master,
             manager: topic.manager,
+            team_updates: topic.team_updates.unwrap_or(false),
             managers: topic.managers.clone(),
             muted: topic.muted,
             kept: topic.kept,
@@ -106,7 +110,7 @@ impl Chat {
 #[serde(rename_all = "camelCase")]
 pub struct Item {
     /// What it does: `open`, `voiceNote`, `interrupt`, `read`, `pin`, `unpin`,
-    /// `mute`, `unmute`, `snooze`, `unsnooze`, `settle`, `unsettle`, `keep`, `unkeep`, `ephemeral`, `notEphemeral`,
+    /// `mute`, `unmute`, `teamUpdatesOn`, `teamUpdatesOff`, `snooze`, `unsnooze`, `settle`, `unsettle`, `keep`, `unkeep`, `ephemeral`, `notEphemeral`,
     /// `usage`, `terminal`, `voiceMode`, `rename`, `picture`,
     /// `removeFromManager`, `managers`, `teamChoices`, `stopManaging`,
     /// `start`, `retry`, `restart`, `pause`, `stop`, `delete`.
@@ -134,7 +138,16 @@ const STARTING_HIDDEN: &[&str] = &[
 /// What a read-only chat keeps while its worker is out of reach: reading it,
 /// and the owner's own mute and read marker.
 const UNREACHABLE_KEPT: &[&str] = &[
-    "open", "read", "mute", "unmute", "snooze", "unsnooze", "settle", "unsettle",
+    "open",
+    "read",
+    "mute",
+    "unmute",
+    "snooze",
+    "unsnooze",
+    "settle",
+    "unsettle",
+    "teamUpdatesOn",
+    "teamUpdatesOff",
 ];
 
 /// The base action a pending entry names for a toggled one.
@@ -142,6 +155,7 @@ fn base(action: &str) -> &str {
     match action {
         "unpin" => "pin",
         "unmute" => "mute",
+        "teamUpdatesOn" | "teamUpdatesOff" => "teamUpdates",
         "unkeep" => "keep",
         "unsnooze" => "snooze",
         "unsettle" => "settle",
@@ -162,6 +176,8 @@ pub fn title(action: &str) -> &'static str {
         "unpin" => "Unpin",
         "mute" => "Mute",
         "unmute" => "Unmute",
+        "teamUpdatesOn" => "Notify on Team Updates",
+        "teamUpdatesOff" => "Quiet Team Updates",
         "snooze" => "Snooze…",
         "unsnooze" => "Unsnooze",
         "settle" => "Settle",
@@ -201,6 +217,16 @@ pub fn leaving<'a>(topic: &'a Chat, under: Option<&str>) -> Option<&'a str> {
         .and_then(|under| topic.managers.iter().find(|m| *m == under))
         .or_else(|| (topic.managers.len() == 1).then(|| &topic.managers[0]))
         .map(String::as_str)
+}
+
+/// Notify on Team Updates, or Quiet Team Updates once they notify: a manager's
+/// own setting, which overrides the global Manager updates one.
+fn team_updates(topic: &Chat) -> &'static str {
+    if topic.team_updates {
+        "teamUpdatesOff"
+    } else {
+        "teamUpdatesOn"
+    }
 }
 
 /// Snooze and Settle, or what undoes them: the owner's own, for any chat but the Master.
@@ -277,6 +303,7 @@ pub fn actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
             rest.push("managers");
         }
         if !topic.master && topic.manager {
+            rest.push(team_updates(topic));
             rest.push("teamChoices");
             if topic.managers.is_empty() && !declared {
                 rest.push("stopManaging");
@@ -431,6 +458,9 @@ pub fn bar_actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
         }
         own.extend(lifecycle(topic));
         own.push(if topic.muted { "unmute" } else { "mute" });
+        if manages && topic.manager && !topic.master {
+            own.push(team_updates(topic));
+        }
         if away {
             if c.unread {
                 own.push("read");

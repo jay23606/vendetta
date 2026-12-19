@@ -123,6 +123,8 @@ struct WebMessage<'a> {
     history: bool,
     #[serde(skip_serializing_if = "skip")]
     quiet: bool,
+    #[serde(skip_serializing_if = "skip")]
+    routine: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     transcript: Option<&'a str>,
     #[serde(skip_serializing_if = "skip")]
@@ -239,6 +241,7 @@ fn message(m: &Message) -> WebMessage<'_> {
         refusal: m.refusal,
         history: m.history,
         quiet: m.quiet,
+        routine: m.routine,
         transcript: m.transcript.as_deref(),
         interrupted: m.interrupted,
         links: m.links.as_deref(),
@@ -296,6 +299,7 @@ fn topic(t: &Topic) -> Value {
         }
     };
     set("group", json!(t.group));
+    set("teamUpdates", json!(t.team_updates));
     if !t.managers.is_empty() {
         set("managers", json!(t.managers));
     }

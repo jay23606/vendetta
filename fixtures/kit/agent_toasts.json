@@ -132,6 +132,41 @@
    ]
   },
   {
+   "action": "set_team_updates",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "name": "Release",
+    "on": true
+   },
+   "toast": [
+    "Release notifies on team updates",
+    "done"
+   ]
+  },
+  {
+   "action": "set_team_updates",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "name": "Release"
+   },
+   "toast": [
+    "Release keeps team updates quiet",
+    "done"
+   ]
+  },
+  {
+   "action": "set_team_updates",
+   "outcome": "uncertain",
+   "message": "Late.",
+   "subject": {},
+   "toast": [
+    "Late. It may have changed; the chat shows which.",
+    "error"
+   ]
+  },
+  {
    "action": "keep",
    "outcome": "done",
    "message": "",
