@@ -38,16 +38,30 @@ final class ChatFacts {
     }
 }
 
-/// The composer's settings as one line of plain text: model, effort, context use. A tap opens the
+/// The composer's settings as one line of plain text: model, effort, permission mode, context use. A tap opens the
 /// agent's usage, where model and effort change.
 struct ComposerSettings: View {
     let facts: ChatFacts
+    /// The harness's permission mode, as the topic reports it; none where it reports none.
+    var permission: String? = nil
     var open: () -> Void
+
+    /// The mode in words: `acceptEdits` reads `accept edits`; the default one is left out.
+    static func words(_ mode: String?) -> String? {
+        switch mode {
+        case nil, "", "default": nil
+        case "acceptEdits": "accept edits"
+        case "bypassPermissions": "bypass"
+        case let other?:
+            other.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).lowercased()
+        }
+    }
 
     private var line: String? {
         guard let name = facts.modelName else { return nil }
         var parts = [name]
         if let effort = facts.effort { parts.append(effort) }
+        if let mode = Self.words(permission) { parts.append(mode) }
         if let context = facts.context { parts.append("\(Int((context * 100).rounded()))% context") }
         return parts.joined(separator: " · ")
     }

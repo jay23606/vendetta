@@ -937,6 +937,9 @@ final class AppModel {
     /// Narrations being read, by request: where each piece's audio goes.
     /// The tool calls expanded in the open chat, in memory only.
     @ObservationIgnored let toolDetails = ToolDetails()
+    /// Tool detail answers gathered before they show together, and the wait that shows them.
+    @ObservationIgnored var arrived: [(String, ToolDetails.Entry)] = []
+    @ObservationIgnored var flushing: Task<Void, Never>?
     @ObservationIgnored private var narrations: [String: @MainActor (Data, TimeInterval?) -> Void] = [:]
 
     /// Pages being pinned or unpinned, by blob, until the server answers.

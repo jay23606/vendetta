@@ -1237,7 +1237,7 @@ struct ComposerModes: View {
         } else {
             HStack(spacing: 8) {
                 if let facts, let topic {
-                    ComposerSettings(facts: facts) { inspecting = true }
+                    ComposerSettings(facts: facts, permission: model.feed(topic).topic?.permissionMode) { inspecting = true }
                         .sheet(isPresented: $inspecting, onDismiss: { facts.read(model, topic: topic) }) { AgentInfoSheet(topic: topic).environment(model) }
                 }
                 buttons

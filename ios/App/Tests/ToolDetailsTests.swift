@@ -159,4 +159,16 @@ extension AppModelTests {
         model.setPageMarks("diff", "work-x1", PageMarkDrafts(marks: [PageMarkDraft(node: "b", line: 2, endLine: nil, note: "two")]))
         XCTAssertEqual(model.markCount("diff", pages: pages), 2)
     }
+
+    func testCallsOpenedTogetherSettleAsOneChange() async {
+        let model = await toolDetailsModel()
+        let keys = ["kc1", "kg1", "ku1"]
+        for key in keys { model.toggleToolDetail(topic: "t-running", key: key) }
+        let opened = model.toolDetails.version
+        let settled = await wait {
+            keys.allSatisfy { if case .loading? = model.toolDetails.entry(ToolDetails.id("t-running", $0)) { false } else { true } }
+        }
+        XCTAssertTrue(settled)
+        XCTAssertEqual(model.toolDetails.version, opened + 1, "every answer showed in one change")
+    }
 }
