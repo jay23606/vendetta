@@ -149,6 +149,14 @@ queued.
 A running Claude or omp agent switches model or effort from **Usage & Context**: Claude
 waits for a running turn to end, omp takes it only while idle.
 
+On the web, the chat's header has a **Reply · Normal · All** switch for this device: Reply shows your
+prompts, final replies, questions and approvals; All shows every tool call opened. The newest
+question numbers its options: **1–9** answers, **Ctrl+Enter** answers the recommended one and goes
+to the next chat that needs you. An answered question is one line, "You answered …", that opens to
+the answers. Messages queued while the agent works show above the composer with Edit and ✕, and the
+composer names the model and effort and the context used. The panel beside the chat has the tabs
+**Changes**, **Plan**, **Terminal**, **Team** and **Usage**.
+
 ## Media
 
 A video shows its first frame and length, plays in place, and opens in the viewer, which
