@@ -24,6 +24,8 @@ struct ChangesScreen: View {
     @State private var title = ""
     @State private var problem: String?
     @State private var resolving = true
+    /// The change's pages kept open, so every one's comments can go in one message.
+    @State private var held: [String] = []
 
     private static let plugin = "diff"
 
@@ -40,7 +42,7 @@ struct ChangesScreen: View {
                         .padding(.vertical, 8)
                         .accessibilityIdentifier("changes-source")
                     }
-                    ChangesPager(topic: topic, pageID: page, dismiss: { dismiss() })
+                    ChangesPager(topic: topic, pageID: page, change: Array(pages.values), dismiss: { dismiss() })
                         .id(page)
                 } else if let problem {
                     ContentUnavailableView("No Changes", systemImage: "plusminus", description: Text(problem))
@@ -69,6 +71,7 @@ struct ChangesScreen: View {
             }
         }
         .task { await resolve() }
+        .onDisappear { for page in held { model.closeUiPage(Self.plugin, page) } }
     }
 
     /// The chat's change: its first page from the plugin's chat menu action, then the change's own
@@ -90,12 +93,15 @@ struct ChangesScreen: View {
             return
         }
         if let page = await read(change) {
-            model.closeUiPage(Self.plugin, change)
+            held.append(change)
             title = page.title
             let work = page.nodes.values.lazy
                 .flatMap { ($0["options"].array ?? []).compactMap { $0["on"]["page"].string } }
                 .first { $0.hasPrefix("work-") }
-            if let work { pages[.uncommitted] = work }
+            if let work {
+                pages[.uncommitted] = work
+                if await read(work) != nil { held.append(work) }
+            }
         }
         pages[.branch] = change
     }
@@ -130,6 +136,8 @@ private struct ChangesPager: View {
     @Environment(AppModel.self) private var model
     let topic: String
     let pageID: String
+    /// Every page of the change: their comments go together.
+    var change: [String]
     var dismiss: () -> Void
     @State private var doc: DiffDocument?
     @State private var at = 0
@@ -197,7 +205,7 @@ private struct ChangesPager: View {
         let files = files(doc)
         let step = all.indices.contains(at) ? all[at] : all.first
         let number = step.flatMap { all.firstIndex(of: $0) } ?? 0
-        let drafts = model.pageMarks(Self.plugin, pageID).marks
+        let drafts = model.markCount(Self.plugin, pages: change)
         return VStack(spacing: 0) {
             ScrollViewReader { proxy in
             ScrollView {
@@ -230,7 +238,7 @@ private struct ChangesPager: View {
                 withAnimation(.snappy) { proxy.scrollTo(UiDocumentView.noteBox, anchor: .center) }
             }
             }
-            bar(doc, number: number, count: all.count, drafts: drafts.count)
+            bar(doc, number: number, count: all.count, drafts: drafts)
         }
     }
 
@@ -330,12 +338,11 @@ private struct ChangesPager: View {
                     .accessibilityIdentifier("changes-position")
                 stepper("chevron.right", label: "Next hunk", enabled: number < count - 1) { move(1, count: count) }
                 if drafts > 0 {
-                    let ready = doc.problem(model.pageMarks(Self.plugin, pageID).marks) == nil
+                    let ready = doc.problem(change.flatMap { model.pageMarks(Self.plugin, $0).marks }) == nil
                     Button {
                         Haptics.select()
-                        let page = doc.page
                         dismiss()
-                        model.sendPageMarks(Self.plugin, pageID, page)
+                        model.sendChangeMarks(Self.plugin, pages: change)
                     } label: {
                         Text("Send \(drafts) comment\(drafts == 1 ? "" : "s")")
                             .font(.subheadline.weight(.semibold))

@@ -149,4 +149,14 @@ extension AppModelTests {
         XCTAssertEqual(queued?.cards.first?.actions, [.edit, .remove])
         XCTAssertNil(model.state.queued("t-docs", running: false, deliversNow: false))
     }
+
+    func testChangeCommentsCountAcrossItsPages() async {
+        let model = await toolDetailsModel()
+        let pages = ["change-x1", "work-x1"]
+        defer { for id in pages { model.setPageMarks("diff", id, PageMarkDrafts()) } }
+        XCTAssertEqual(model.markCount("diff", pages: pages), 0)
+        model.setPageMarks("diff", "change-x1", PageMarkDrafts(marks: [PageMarkDraft(node: "a", line: 1, endLine: nil, note: "one")]))
+        model.setPageMarks("diff", "work-x1", PageMarkDrafts(marks: [PageMarkDraft(node: "b", line: 2, endLine: nil, note: "two")]))
+        XCTAssertEqual(model.markCount("diff", pages: pages), 2)
+    }
 }
