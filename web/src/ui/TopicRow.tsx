@@ -6,10 +6,9 @@ import { type AgentState, type Topic, sandboxDown, topicPlace, unreachableWorker
 import { rowLook, teamWords } from "../kit/rowLook";
 import type { TeamFold } from "../kit/teams";
 import { store, useApp } from "../model/store";
-import { type Confirmation, GlyphCounts, RowHost, Spinner, UnreadBadge, cx, ChatMark, ProjectSquare, StateGlyph, colored, colorStyle, useManagerColor } from "./common";
+import { type Confirmation, GlyphCounts, RowHost, Spinner, UnreadBadge, cx, ChatMark, StateGlyph, colored, colorStyle, useManagerColor } from "./common";
 import { ago } from "../kit/words";
 import { groupTitle } from "../kit/sharing";
-import { priorityCards } from "../model/priority";
 import { useSwipeActions } from "./touch";
 import { useChatActions } from "./chatActions";
 import { StartIcon } from "./Start";
@@ -119,29 +118,6 @@ function teamLine(team: number, line?: string): string {
   return [`Manages ${team}`, line].filter(Boolean).join(" · ");
 }
 
-/** A question's answers as small buttons under its row, where the list asks for them: one press answers. */
-function useRowOptions(topic: string, wanted: boolean): React.ReactNode {
-  const card = useApp((s) => (wanted && s.state.topics[topic]?.state === "question" ? priorityCards(s.state).find((c) => c.topic === topic && c.kind === "question") : undefined));
-  if (!card || !card.options.length) return null;
-  return (
-    <span className="row__options" role="group" aria-label={`Answer ${card.title}`}>
-      {card.options.slice(0, 4).map((option) => (
-        <button
-          key={option.data}
-          type="button"
-          className="row__option"
-          onClick={() => {
-            const message = chat.find(store.state, card.topic, card.message);
-            if (message) store.press(option, message);
-          }}
-        >
-          {option.text}
-        </button>
-      ))}
-    </span>
-  );
-}
-
 export const TopicRow = memo(function TopicRow({
   topic,
   title,
@@ -219,7 +195,6 @@ export const TopicRow = memo(function TopicRow({
   const line = useApp((s) => (topic.master || topic.start ? undefined : chat.rowPreview(s.state, topic.id, topic.state)));
   const waited = useApp((s) => chat.activity(s.state, topic));
   const project = useApp((s) => (topic.group && s.state.groups[topic.group] ? groupTitle(s.state.groups[topic.group]) : undefined));
-  const options = useRowOptions(topic.id, by === "state");
   const body = (
     <>
       {selecting && (
@@ -231,13 +206,12 @@ export const TopicRow = memo(function TopicRow({
         <ChatMark state={look.ring ? look.state : undefined} tone={look.tone} name={title} master avatar={topic.avatar} provider={provider} muted={topic.muted} dim={look.dimmed} />
       ) : (
         <span className="row__glyph">
-          <StateGlyph state={look.state} size={10} />
+          <StateGlyph state={look.state} size={9} />
         </span>
       )}
       <span className="row__body">
         <span className="row__top">
           <span className="row__title" title={title}>{highlight(title, query)}</span>
-          {by === "state" && project && <ProjectSquare project={project} />}
           {look.mark?.kind === "start" && topic.start ? (
             <StartIcon start={topic.start} className="row__busy" />
           ) : look.mark?.kind === "failed" ? (
@@ -252,7 +226,10 @@ export const TopicRow = memo(function TopicRow({
           {!topic.start && waited > 0 && <span className="row__time num">{ago(waited)}</span>}
         </span>
         <span className="row__bottom">
-          <span className="row__subtitle">{team ? teamLine(team, line) : line}</span>
+          <span className="row__subtitle">
+            {by === "state" && project && <span className="row__project-name">{project}{(team || line) && " · "}</span>}
+            {team ? teamLine(team, line) : line}
+          </span>
         </span>
       </span>
     </>
@@ -327,7 +304,6 @@ export const TopicRow = memo(function TopicRow({
           {body}
         </a>
       )}
-      {options}
       {team !== undefined && <TeamStrip topic={topic.id} title={title} states={states} folded={folded} foldable={foldable} />}
       {!selecting && actions.voice("row__voice")}
       {!selecting && actions.more("row__more")}
