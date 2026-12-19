@@ -527,7 +527,7 @@ fn waiting_app(flow: &Flow) -> App {
 fn by_state_lists_what_needs_you_first_and_back_returns_to_the_lists() {
     let flow = Flow::new();
     let mut app = waiting_app(&flow);
-    flow.key(&mut app, KeyCode::Char('u'));
+    flow.key(&mut app, KeyCode::Char('U'));
     let screen = rendered(&mut app, 100, 24);
     let needs = screen.find("NEEDS YOU").expect(&screen);
     let working = screen.find("WORKING").expect(&screen);
@@ -538,7 +538,7 @@ fn by_state_lists_what_needs_you_first_and_back_returns_to_the_lists() {
         "{screen}"
     );
     assert!(screen.contains("Per key or per IP?"), "{screen}");
-    flow.key(&mut app, KeyCode::Char('u'));
+    flow.key(&mut app, KeyCode::Char('U'));
     assert!(app.by_state.is_none());
 }
 
@@ -546,7 +546,7 @@ fn by_state_lists_what_needs_you_first_and_back_returns_to_the_lists() {
 fn space_peeks_at_a_question_and_a_number_answers_it() {
     let flow = Flow::new();
     let mut app = waiting_app(&flow);
-    flow.key(&mut app, KeyCode::Char('u'));
+    flow.key(&mut app, KeyCode::Char('U'));
     // The approval leads; move to the question.
     flow.key(&mut app, KeyCode::Char('j'));
     flow.key(&mut app, KeyCode::Char(' '));
@@ -623,4 +623,76 @@ fn b_lists_the_tagged_approvals_and_enter_allows_each_once() {
     );
     assert!(app.tags.is_empty());
     assert!(app.notice.contains("Allowed 1"), "{}", app.notice);
+}
+
+#[test]
+fn tab_moves_between_the_by_state_groups_and_shift_tab_back() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    flow.key(&mut app, KeyCode::Char('U'));
+    let selected = |app: &App| app.by_state.as_ref().unwrap().selected.clone();
+    assert_eq!(selected(&app), "p0");
+    flow.key(&mut app, KeyCode::Tab);
+    assert_eq!(selected(&app), "p2", "Working follows Needs you");
+    flow.key_with(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT);
+    assert_eq!(selected(&app), "p0");
+}
+
+#[test]
+fn a_sandbox_agent_is_found_by_its_process_key_not_its_handle() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    let handle = crate::sandboxes_ui::handle("sandbox:one");
+    app.unplaced.push(vendetta_protocol::agent::Agent {
+        pid: handle,
+        state: State::Input,
+        question_pending: true,
+        ..app.panes[1].agents[0].clone()
+    });
+    app.teams.sandboxes.insert(
+        handle,
+        crate::sandboxes_ui::SandboxAgent {
+            process_key: "sandbox:one".into(),
+            ..Default::default()
+        },
+    );
+    flow.worker.reply(
+        "list_agents",
+        json!({"agents": [{"id": "s1", "provider": "codex", "pid": 0,
+            "process_key": "sandbox:one", "sandbox": {"name": "box", "project": "p"}}]}),
+    );
+    flow.worker.reply(
+        "read_agent_question",
+        json!({"id": "s1", "question_pending": true, "images_supported": false,
+            "question": {"id": "q9", "questions": [{"id": "i9", "question": "Go?",
+                "options": [{"label": "Yes"}]}]}}),
+    );
+    let agent = app.unplaced[0].clone();
+    app.peek(&agent, flow.terminals.socket());
+    assert!(matches!(app.mode, Mode::Peek(_)), "{}", app.error);
+}
+
+#[test]
+fn enter_on_a_by_state_agent_the_tree_hides_opens_nothing() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    flow.key(&mut app, KeyCode::Char('U'));
+    app.query = "no such agent".into();
+    app.rebuild();
+    let before = app.selected;
+    flow.key(&mut app, KeyCode::Enter);
+    assert!(app.error.contains("hidden"), "{}", app.error);
+    assert_eq!(app.selected, before);
+}
+
+#[test]
+fn a_modified_digit_answers_nothing_in_a_peek() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    flow.key(&mut app, KeyCode::Char('U'));
+    flow.key(&mut app, KeyCode::Char('j'));
+    flow.key(&mut app, KeyCode::Char(' '));
+    flow.key_with(&mut app, KeyCode::Char('1'), KeyModifiers::ALT);
+    assert!(matches!(app.mode, Mode::Peek(_)));
+    assert!(flow.worker.calls_of("answer_agent_question").is_empty());
 }

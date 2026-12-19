@@ -2,12 +2,12 @@
 //! text, a code block, or a link; open a link; read it in full; reply. Picked
 //! by digit, or ↑↓ and Enter.
 use super::markdown::{clip, web_links};
-use crate::dialog::{BG, BLUE, FG, MUTED};
+use crate::dialog::{BLUE, FG, MUTED};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
+use ratatui::widgets::{Block, Clear, Paragraph};
 use vendetta_app_wire::Receipt;
 use vendetta_kit::markdown::{self, blocks};
 use vendetta_kit::models::{Delivery, Message};
@@ -226,10 +226,10 @@ pub(crate) fn draw_list(
         ..area
     };
     frame.render_widget(Clear, rect);
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(BLUE))
-        .style(Style::default().bg(BG).fg(FG));
+    let block = Block::default()
+        .borders(ratatui::widgets::Borders::TOP)
+        .border_set(crate::dialog::BLANK)
+        .style(Style::default().bg(crate::dialog::RAISED).fg(FG));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     frame.render_widget(Paragraph::new(lines), inner);

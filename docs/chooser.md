@@ -118,7 +118,7 @@ sharing are managed with `vendetta people` and `vendetta share`.
 | c | Cycle the view: all, agents, each provider |
 | ! | Only agents that need you |
 | Alt+Shift+↓ / ↑ | The next / previous agent needing you, in any project: a question or approval, then unread replies |
-| u | The agents by state: Needs you (longest wait first), Review, Working, Ready; Tab / Shift+Tab move between groups, Enter opens, `u` or Esc returns to the projects |
+| U | The agents by state: Needs you (longest wait first), Review, Working, Ready; Tab / Shift+Tab move between groups, Enter opens, `U` or Esc returns to the projects |
 | K, or Space in the by-state list | Peek at the selected agent's question or approval and answer it in place: 1–9 pick an option, on an approval 1 allows once and 2 denies; Esc closes |
 | t, then B | Select several agents (`t`), then allow their open approvals once, after a list of each command; Enter confirms |
 | e | Hide or show exited conversations; remembered |
@@ -410,7 +410,7 @@ native = []
 | `mark_all_read` | Alt+R | `project_color` | c |
 | `next_waiting` | Alt+Shift+Down | `filter` | f |
 | `previous_waiting` | Alt+Shift+Up | `switch` | t |
-| `by_state` | u | `peek` | K |
+| `by_state` | U | `peek` | K |
 | `approve_tagged` | B | | |
 | `new_agent` | n | `mark` | m |
 | `new_session` | N | `send_marks` | M |

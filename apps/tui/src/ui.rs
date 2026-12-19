@@ -29,16 +29,8 @@ use vendetta_protocol::rpc::{
 };
 use vendetta_ui_common::team;
 
-const FG: Color = Color::Rgb(205, 214, 244);
-/// Section titles: help's, and the By state groups'.
-const SECTION: Color = Color::Rgb(203, 166, 247);
-const MUTED: Color = Color::Rgb(127, 132, 156);
-const BLUE: Color = Color::Rgb(137, 180, 250);
-const GREEN: Color = Color::Rgb(166, 227, 161);
-const YELLOW: Color = Color::Rgb(249, 226, 175);
-const RED: Color = Color::Rgb(243, 139, 168);
-/// An agent at its provider's usage limit.
-const PEACH: Color = Color::Rgb(250, 179, 135);
+use crate::dialog::BLUE;
+use crate::dialog::{FAINT, FG, GREEN, MUTED, PEACH, RED, SECONDARY, SECTION, YELLOW};
 /// A manager's mark: its agents are listed beneath it.
 /// A provider's glyph in its colour, as the chooser draws it: the harness's
 /// declared icon, or the generic agent icon for an id the worker did not list.
@@ -55,9 +47,9 @@ impl Badge for IconSet {
     }
 }
 
-pub(crate) const MANAGER: Color = Color::Rgb(245, 194, 231);
+pub(crate) use crate::dialog::MANAGER;
 /// A member tag: its manager's color, quieter than the Manager tag.
-pub(crate) const MEMBER: Color = Color::Rgb(176, 140, 168);
+pub(crate) use crate::dialog::MEMBER;
 /// Row key suffix for a session's folded group of finished one-time schedules.
 const PAST_SCHEDULES: &str = "\x1fpast-schedules";
 /// What follows a project's key in its checkouts' rows' keys.
@@ -1167,7 +1159,7 @@ fn sandbox_typing(keys: &crate::keys::Keys) -> String {
 }
 
 /// A sandbox's badge.
-const SANDBOX: Color = Color::Rgb(137, 220, 235);
+use crate::dialog::SANDBOX;
 
 /// The icon a sandbox agent shows in place of its state while its sandbox
 /// cannot be reached: stopped, or unreachable (its link or runtime down).
@@ -1183,7 +1175,7 @@ fn sandbox_state(sandbox: &crate::sandboxes_ui::SandboxAgent) -> Option<Icon> {
 }
 
 /// A share's marks.
-const SHARED: Color = Color::Rgb(245, 194, 231);
+use crate::dialog::MANAGER as SHARED;
 
 /// The share marks of what `sandboxes` lists: `⇄` when another person shares
 /// any of it, and the given-share glyph with how many people see it.

@@ -1,12 +1,12 @@
 //! The Chats view's `?` overlay: every action by group, as the apps' cheat
 //! sheet lists them, then the message box's own keys and the terminal's.
 use super::keymap::ChatKeys;
-use crate::dialog::{BG, BLUE, FG, MUTED, heading};
+use crate::dialog::{BLUE, FG, MUTED, heading};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
+use ratatui::widgets::{Block, Clear, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
 /// The keys column's width.
@@ -81,12 +81,12 @@ pub(crate) fn draw_help(
         height,
     );
     frame.render_widget(Clear, rect);
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(BLUE))
+    let block = Block::default()
+        .borders(ratatui::widgets::Borders::TOP | ratatui::widgets::Borders::BOTTOM)
+        .border_set(crate::dialog::BLANK)
         .title(Line::styled(
             " Keyboard shortcuts ",
-            Style::default().fg(BLUE).bold(),
+            Style::default().fg(crate::dialog::SECONDARY),
         ))
         .title_bottom(Line::styled(
             if overflows {
@@ -96,7 +96,7 @@ pub(crate) fn draw_help(
             },
             Style::default().fg(MUTED),
         ))
-        .style(Style::default().bg(BG).fg(FG));
+        .style(Style::default().bg(crate::dialog::RAISED).fg(FG));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     let inner = Rect::new(

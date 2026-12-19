@@ -27,7 +27,7 @@ The owner's rules: change only when asked; add new ones here.
 
 ### By state, peek, approve
 
-- `u` shows every live agent by group (`ui/states.rs`: Needs you longest wait first, Review, Working, Ready; the Master first), drawn in place of the lists with the tree untouched; it never makes a group a project row. Wording and order live in `states::Group`, for the kit's grouping to replace.
+- `U` shows every live agent by group (`ui/states.rs`: Needs you longest wait first, Review, Working, Ready; the Master first), drawn in place of the lists with the tree untouched; it never makes a group a project row. Wording and order live in `states::Group`, for the kit's grouping to replace.
 - A peek reads the open question or approval and answers only a single pick or an allow or deny; an approval is allowed together with others only after a list the owner confirms. Never persist what a peek reads.
 
 ### Hints and keys

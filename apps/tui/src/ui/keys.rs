@@ -151,7 +151,7 @@ fn handle(
     if action == Some(Action::Abort) {
         return Ok(Flow::Exit(None));
     }
-    if matches!(app.mode, Mode::Normal | Mode::Search) {
+    if matches!(app.mode, Mode::Normal | Mode::Search) && app.by_state.is_none() {
         let direction = match action {
             Some(Action::PreviousProject) => Some(-1),
             Some(Action::NextProject) => Some(1),

@@ -418,7 +418,7 @@ fn the_chats_switch_yields_to_a_key_the_owner_bound() {
 fn the_by_state_peek_and_approve_keys_take_only_keys_that_were_free_and_yield_to_a_custom_one() {
     let keys = Keys::default();
     for (action, key, code, modifiers) in [
-        (Action::ByState, "u", 'u', KeyModifiers::empty()),
+        (Action::ByState, "U", 'U', KeyModifiers::SHIFT),
         (Action::Peek, "K", 'K', KeyModifiers::SHIFT),
         (Action::ApproveTagged, "B", 'B', KeyModifiers::SHIFT),
     ] {
@@ -444,4 +444,10 @@ fn the_by_state_peek_and_approve_keys_take_only_keys_that_were_free_and_yield_to
     ] {
         assert!(keys.label(action).split('/').any(|label| label == key));
     }
+}
+
+#[test]
+fn the_new_keys_leave_the_jump_hint_letters_as_they_were() {
+    let keys = Keys::default();
+    assert_eq!(keys.prefixes, "aiuyz");
 }

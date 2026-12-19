@@ -1272,7 +1272,7 @@ impl Screen {
                 });
             }
             let style = if picked {
-                Style::default().bg(Color::Rgb(30, 30, 46))
+                Style::default().bg(crate::dialog::RAISED)
             } else {
                 Style::default()
             };

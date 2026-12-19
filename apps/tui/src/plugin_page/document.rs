@@ -14,9 +14,7 @@ use vendetta_kit::diffs::{self, HunkStart, TreeRow};
 
 /// A file's item for its "Open the whole file" row.
 pub(crate) const OPEN_FILE: usize = usize::MAX;
-pub(crate) const ADD_BG: Color = Color::Rgb(30, 52, 40);
-pub(crate) const DEL_BG: Color = Color::Rgb(62, 34, 44);
-const PICKED_BG: Color = Color::Rgb(54, 64, 98);
+pub(crate) use crate::dialog::{ADD_BG, DEL_BG, PICKED_BG};
 /// The most rows one node draws as, so no page grows without bound.
 const MOST_ROWS: usize = 200_000;
 /// How tall a node that fills draws in a document.

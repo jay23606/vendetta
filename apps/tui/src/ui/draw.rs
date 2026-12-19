@@ -5,19 +5,16 @@ use super::*;
 impl App {
     pub(super) fn draw_history(&mut self, frame: &mut Frame, area: Rect, compact: bool) {
         let active = self.focus == Focus::History && self.interaction.is_none();
-        let block = Block::default()
-            .borders(if compact { Borders::TOP } else { Borders::ALL })
-            .border_style(Style::default().fg(if active { BLUE } else { Color::Rgb(69, 71, 90) }))
-            .title(if compact {
-                " History ".to_owned()
-            } else {
-                format!(
-                    " Activity history  {}/{} · {} switch ",
-                    self.history_selected + usize::from(!self.history_rows.is_empty()),
-                    self.history_rows.len(),
-                    self.config.keys.label(Action::FocusHistory)
-                )
-            });
+        let block = crate::dialog::quiet_panel(active, compact).title(if compact {
+            " History ".to_owned()
+        } else {
+            format!(
+                " Activity history  {}/{} · {} switch ",
+                self.history_selected + usize::from(!self.history_rows.is_empty()),
+                self.history_rows.len(),
+                self.config.keys.label(Action::FocusHistory)
+            )
+        });
         self.history_area = block.inner(area);
         self.history_height = self.history_area.height as usize;
         self.keep_visible();
@@ -73,11 +70,8 @@ impl App {
             let rule = self.history_area.width.saturating_sub(9) as usize;
             frame.render_widget(
                 Paragraph::new(Line::from(vec![
-                    Span::styled(" Muted ", Style::default().fg(MUTED).bold()),
-                    Span::styled(
-                        "─".repeat(rule),
-                        Style::default().fg(Color::Rgb(69, 71, 90)),
-                    ),
+                    Span::styled(" Muted ", Style::default().fg(MUTED)),
+                    Span::styled("─".repeat(rule), Style::default().fg(FAINT)),
                 ])),
                 Rect::new(
                     self.history_area.x,
@@ -109,7 +103,7 @@ impl App {
             let entry = &self.history[*index];
             let selected = active && row == self.history_selected;
             let style = if selected {
-                Style::default().bg(Color::Rgb(49, 50, 68)).fg(FG).bold()
+                Style::default().bg(SURFACE).fg(FG)
             } else {
                 Style::default().fg(FG)
             };
@@ -314,10 +308,7 @@ impl App {
                 Style::default().fg(provider_color),
             )];
             spans.extend(team_lead(&self.teams, &agent.key));
-            spans.push(Span::styled(
-                agent.name.clone(),
-                Style::default().fg(FG).bold(),
-            ));
+            spans.push(Span::styled(agent.name.clone(), Style::default().fg(FG)));
             spans.extend(team_trail(&self.teams, &agent.key));
             lines.push(Line::from(spans));
             let teams: Vec<String> = agent
@@ -444,10 +435,7 @@ impl App {
             Style::default().fg(color),
         )];
         spans.extend(team_lead(&self.teams, &key));
-        spans.push(Span::styled(
-            target_name(target),
-            Style::default().fg(FG).bold(),
-        ));
+        spans.push(Span::styled(target_name(target), Style::default().fg(FG)));
         spans.extend(team_trail(&self.teams, &key));
         let mut about = vec![
             target.project.clone(),
@@ -514,7 +502,7 @@ impl App {
                 } else {
                     clean(&target.title)
                 },
-                Style::default().fg(FG).bold(),
+                Style::default().fg(FG),
             ));
             spans.extend(team_trail(&self.teams, &key));
             lines.push(Line::from(spans));
@@ -668,7 +656,7 @@ impl App {
             .count();
         let running = agents.iter().filter(|a| a.state == State::Running).count();
         let mut header = vec![
-            Span::styled(" VENDETTA ", Style::default().fg(BLUE).bold()),
+            Span::styled(" VENDETTA ", Style::default().fg(BLUE)),
             Span::raw(format!(
                 " {total_sessions} sessions   {} panes   ",
                 self.panes.len()
@@ -893,6 +881,14 @@ impl App {
                 (team(Action::NewAgent), "new manager"),
                 (team(Action::Absorb), "selected manages them"),
                 (team(Action::Release), "release"),
+                (
+                    if self.tagged_approvals() {
+                        keys.label(Action::ApproveTagged)
+                    } else {
+                        String::new()
+                    },
+                    "allow tagged approvals",
+                ),
                 (keys.label(Action::CloseTagged), "close tagged"),
                 (keys.label(Action::Stop), "stop tagged"),
                 (team(Action::Mute), "mute/unmute tagged"),
@@ -919,7 +915,6 @@ impl App {
                 (Action::Tasks, "tasks"),
                 (Action::Calendar, "calendar"),
                 (Action::Overview, "overview"),
-                (Action::ByState, "by state"),
                 (Action::Chats, "chats"),
                 (Action::FocusHistory, self.focus_hint()),
                 (Action::Down, "move"),
@@ -979,6 +974,7 @@ impl App {
                 (Action::Keep, self.keep_hint()),
                 (Action::Stop, "stop"),
                 (Action::Restart, "restart: update available"),
+                (Action::ByState, "by state"),
                 (Action::Help, "help"),
                 (Action::Quit, "close"),
             ]
@@ -1132,10 +1128,7 @@ impl App {
             };
             format!(" {name}  {position}/{} ", list.len())
         };
-        let mut block = Block::default()
-            .borders(if compact { Borders::TOP } else { Borders::ALL })
-            .border_style(Style::default().fg(if active { BLUE } else { Color::Rgb(69, 71, 90) }))
-            .title(title);
+        let mut block = crate::dialog::quiet_panel(active, compact).title(title);
         if compact {
             let keys = &self.config.keys;
             let help = keys.label(Action::Help);
@@ -1346,9 +1339,9 @@ impl App {
             };
             let rect = Rect::new(area.x, area.y + visible as u16, area.width, 1);
             let style = if selected {
-                Style::default().bg(Color::Rgb(49, 50, 68)).fg(FG).bold()
+                Style::default().bg(SURFACE).fg(FG)
             } else if context == Some(index) {
-                Style::default().bg(Color::Rgb(40, 41, 58)).fg(FG)
+                Style::default().bg(RAISED).fg(FG)
             } else {
                 Style::default().fg(FG)
             };
@@ -1812,10 +1805,7 @@ impl App {
         if self.interaction.is_none()
             && let Some(lines) = self.selection_detail()
         {
-            let block = Block::default()
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::Rgb(69, 71, 90)))
-                .title(" Project file ");
+            let block = crate::dialog::quiet(false).title(" Project file ");
             let inner = block.inner(rect);
             frame.render_widget(block, rect);
             self.preview_area = inner;
@@ -1853,14 +1843,7 @@ impl App {
                     " Preview ".into()
                 }
             });
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(if self.interaction.is_some() {
-                GREEN
-            } else {
-                Color::Rgb(69, 71, 90)
-            }))
-            .title(title);
+        let block = crate::dialog::quiet_panel(self.interaction.is_some(), compact).title(title);
         let inner = block.inner(rect);
         frame.render_widget(block, rect);
         let pieces = Layout::vertical([
@@ -2167,12 +2150,12 @@ impl App {
         let render = |(title, rows): &(&str, Vec<(String, &str)>)| {
             let mut lines = vec![Line::styled(
                 title.to_uppercase(),
-                Style::default().fg(SECTION).bold(),
+                Style::default().fg(SECTION),
             )];
             for (key, description) in rows {
                 if !aligned {
                     lines.push(Line::from(vec![
-                        Span::styled(key.clone(), Style::default().fg(BLUE).bold()),
+                        Span::styled(key.clone(), Style::default().fg(BLUE)),
                         Span::styled(format!("  {description}"), Style::default().fg(FG)),
                     ]));
                     continue;
@@ -2198,7 +2181,7 @@ impl App {
                     lines.push(Line::from(vec![
                         Span::styled(
                             format!("{key}{}", " ".repeat(pad)),
-                            Style::default().fg(BLUE).bold(),
+                            Style::default().fg(BLUE),
                         ),
                         Span::styled(format!("  {chunk}"), Style::default().fg(FG)),
                     ]));
@@ -2375,7 +2358,7 @@ impl App {
         let w = self.overlay_width(area, max_width);
         let paragraph = Paragraph::new(content).wrap(Wrap { trim: false });
         let lines = paragraph
-            .line_count(w.saturating_sub(4))
+            .line_count(w.saturating_sub(2))
             .min(u16::MAX as usize) as u16;
         let h = lines
             .saturating_add(2)
@@ -2405,14 +2388,14 @@ impl App {
             .right_aligned()
         });
         frame.render_widget(Clear, rect);
-        let mut block = Block::bordered()
-            .border_type(ratatui::widgets::BorderType::Rounded)
+        let mut block = Block::default()
+            .borders(Borders::TOP | Borders::BOTTOM)
+            .border_set(crate::dialog::BLANK)
             .padding(ratatui::widgets::Padding::horizontal(1))
             .title(Line::styled(
                 format!(" {title} "),
-                Style::default().fg(BLUE).bold(),
-            ))
-            .border_style(Style::default().fg(BLUE));
+                Style::default().fg(SECONDARY),
+            ));
         if let Some(position) = position {
             block = block.title_bottom(position);
         }
@@ -2427,19 +2410,18 @@ impl App {
                     0,
                 ))
                 .block(block)
-                .style(Style::default().fg(FG).bg(BG))
+                .style(Style::default().fg(FG).bg(RAISED))
                 .wrap(Wrap { trim: false }),
             rect,
         );
     }
 }
 
-const BG: Color = Color::Rgb(24, 24, 37);
+use crate::dialog::{BG, KEPT, RAISED, SURFACE};
 
-const KEPT: Color = Color::Rgb(116, 199, 236);
 /// The pin mark's colour.
-const PINNED: Color = Color::Rgb(250, 179, 135);
-const EPHEMERAL: Color = Color::Rgb(249, 226, 175);
+const PINNED: Color = PEACH;
+const EPHEMERAL: Color = YELLOW;
 
 fn deletion_title(deletion: &Deletion) -> String {
     let count =
@@ -2556,7 +2538,7 @@ fn deletion_lines(
                 (true, false) => clean(&entry.tab),
                 (true, true) => entry.provider.clone(),
             },
-            Style::default().fg(FG).bold(),
+            Style::default().fg(FG),
         ));
         spans.extend(team_trail(teams, &conversation));
         lines.push(Line::from(spans));

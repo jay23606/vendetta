@@ -92,6 +92,9 @@ pub(super) struct StateView {
 pub(super) struct Who {
     provider: String,
     pid: u32,
+    session_id: String,
+    /// A sandbox's, another worker's or a shared agent's: the worker lists it by this, with no PID.
+    process_key: Option<String>,
     title: String,
 }
 
@@ -307,7 +310,14 @@ impl App {
             Some(Action::Cancel | Action::Quit | Action::ByState) => self.by_state = None,
             Some(Action::Help) => self.mode = Mode::Help,
             Some(Action::Tag) => {
-                let row = entries.get(at).and_then(|entry| self.entry_row(&entry.id));
+                let mut row = entries.get(at).and_then(|entry| self.entry_row(&entry.id));
+                // A collapsed branch opens to show the agent.
+                if row.is_none()
+                    && let Some(entry) = entries.get(at)
+                    && self.select_entry(&entry.id.clone())
+                {
+                    row = self.entry_row(&entry.id);
+                }
                 match row {
                     Some(row) => {
                         let key = self.rows[row].key.clone();
@@ -331,8 +341,16 @@ impl App {
                 if let Some(entry) = entries.get(at) {
                     self.focus = Focus::Tree;
                     let id = entry.id.clone();
-                    self.select_entry(&id);
-                    if let Some(target) = self.open_selected(terminals) {
+                    if !self.select_entry(&id) {
+                        self.error =
+                            "It is hidden by the tree's search or filters; clear them to open it."
+                                .into();
+                        return None;
+                    }
+                    if self.enter_opens_chat() {
+                        self.by_state = None;
+                        self.open_chat_panel();
+                    } else if let Some(target) = self.open_selected(terminals) {
                         return Some(Flow::Exit(Some(target)));
                     }
                 }
@@ -365,24 +383,27 @@ impl App {
     }
 
     /// Selects the tree row of the agent an entry id names.
-    fn select_entry(&mut self, id: &str) {
+    fn select_entry(&mut self, id: &str) -> bool {
         let (kind, index) = id.split_at(1);
         let Ok(index) = index.parse::<usize>() else {
-            return;
+            return false;
         };
         if kind == "p" {
-            self.reveal(index);
-            return;
+            return self.reveal(index);
         }
         let Some(agent) = self.unplaced.get(index) else {
-            return;
+            return false;
         };
         let project = self.unplaced_project(agent);
         self.expanded.insert(project, true);
         self.rebuild();
-        if let Some(row) = self.rows.iter().position(|row| row.agents.contains(&index)) {
-            self.selected = row;
-            self.keep_visible();
+        match self.rows.iter().position(|row| row.agents.contains(&index)) {
+            Some(row) => {
+                self.selected = row;
+                self.keep_visible();
+                true
+            }
+            None => false,
         }
     }
 
@@ -405,7 +426,7 @@ impl App {
             .iter()
             .filter(|entry| entry.group == Group::NeedsYou)
             .count();
-        let mut title = vec![Span::styled(" By state", Style::default().fg(FG).bold())];
+        let mut title = vec![Span::styled(" By state", Style::default().fg(FG))];
         title.push(Span::styled(
             if needs == 0 {
                 "  nothing needs you".to_owned()
@@ -432,7 +453,7 @@ impl App {
                 lines.push(Line::from(vec![
                     Span::styled(
                         entry.group.title().to_uppercase(),
-                        Style::default().fg(SECTION).bold(),
+                        Style::default().fg(SECTION),
                     ),
                     Span::styled(format!(" {count}"), muted),
                 ]));
@@ -446,7 +467,7 @@ impl App {
                 if tagged { "+" } else { " " },
                 entry.shown.icon(&self.icons)
             );
-            let right = format!("{}  {}", entry.project, age(entry.since_ms, now));
+            let right = age(entry.since_ms, now);
             let room = width
                 .saturating_sub(crate::dialog::width(&mark) + crate::dialog::width(&right) + 3);
             let name = crate::dialog::head(&entry.title, room);
@@ -457,13 +478,20 @@ impl App {
                 Span::raw(" ".repeat(gap + 2)),
                 Span::styled(right, muted),
             ]);
-            let second = Line::styled(
-                format!(
-                    "    {}",
-                    crate::dialog::head(&entry.detail, width.saturating_sub(6))
-                ),
-                muted,
+            // The project in faint ink leads the second line.
+            let project = format!("    {}", entry.project);
+            let rest = format!(" · {}", entry.detail);
+            let rest = crate::dialog::head(
+                &rest,
+                width.saturating_sub(crate::dialog::width(&project) + 2),
             );
+            let pad =
+                width.saturating_sub(crate::dialog::width(&project) + crate::dialog::width(&rest));
+            let second = Line::from(vec![
+                Span::styled(project, Style::default().fg(FAINT)),
+                Span::styled(rest, muted),
+                Span::raw(" ".repeat(pad)),
+            ]);
             if selected {
                 span = (lines.len(), lines.len() + 1);
             }
@@ -543,6 +571,10 @@ impl App {
         Who {
             provider: agent.provider.as_str().to_owned(),
             pid: agent.pid,
+            session_id: agent.session_id.clone(),
+            process_key: self
+                .sandbox(agent.pid)
+                .map(|sandbox| sandbox.process_key.clone()),
             title: if agent.title.is_empty() {
                 crate::harnesses::name(agent.provider.as_str())
             } else {
@@ -561,6 +593,11 @@ impl App {
 
     /// `K`: the selected row's agent, in the tree.
     pub(super) fn peek_selected(&mut self, socket: &std::path::Path) {
+        if self.focus == Focus::History {
+            self.error =
+                "Peek works on the list's agents; press the history key to go back to them.".into();
+            return;
+        }
         let agents: Vec<Agent> = self
             .rows
             .get(self.selected)
@@ -580,7 +617,7 @@ impl App {
         }
     }
 
-    fn peek(&mut self, agent: &Agent, socket: &std::path::Path) {
+    pub(super) fn peek(&mut self, agent: &Agent, socket: &std::path::Path) {
         let who = self.who(agent);
         let asks = match waiting_state(agent) {
             AgentState::Approval => true,
@@ -612,6 +649,9 @@ impl App {
         let KeyCode::Char(digit @ '1'..='9') = key.code else {
             return;
         };
+        if !crate::keys::plain(&key) {
+            return;
+        }
         let n = digit as usize - '1' as usize;
         let choices = match &peek.answers {
             Answers::Question { options, .. } => options.len().min(9),
@@ -644,18 +684,18 @@ impl App {
             Answers::Question { options, .. } => {
                 for (i, option) in options.iter().take(9).enumerate() {
                     lines.push(Line::from(vec![
-                        Span::styled(format!("{} ", i + 1), Style::default().fg(BLUE).bold()),
+                        Span::styled(format!("{} ", i + 1), Style::default().fg(BLUE)),
                         Span::raw(option.clone()),
                     ]));
                 }
             }
             Answers::Approval { .. } => {
                 lines.push(Line::from(vec![
-                    Span::styled("1 ", Style::default().fg(BLUE).bold()),
+                    Span::styled("1 ", Style::default().fg(BLUE)),
                     Span::raw("Allow once"),
                 ]));
                 lines.push(Line::from(vec![
-                    Span::styled("2 ", Style::default().fg(BLUE).bold()),
+                    Span::styled("2 ", Style::default().fg(BLUE)),
                     Span::raw("Deny"),
                 ]));
             }
@@ -665,15 +705,36 @@ impl App {
             )),
         }
         lines.push(Line::raw(""));
-        lines.push(Line::styled(
-            format!("1-9 answers · {} closes", keys.label(Action::Cancel)),
-            Style::default().fg(MUTED),
-        ));
+        let legend = match &peek.answers {
+            Answers::Question { options, .. } => {
+                format!(
+                    "1-{} answers · {} closes",
+                    options.len().min(9),
+                    keys.label(Action::Cancel)
+                )
+            }
+            Answers::Approval { .. } => {
+                format!("1-2 answer · {} closes", keys.label(Action::Cancel))
+            }
+            Answers::Elsewhere => format!("{} closes", keys.label(Action::Cancel)),
+        };
+        lines.push(Line::styled(legend, Style::default().fg(MUTED)));
         let title = format!("{} · {}", peek.who.title, peek.who.provider);
         self.overlay(frame, &title, lines, 90);
     }
 
     /// `B`: allow the tagged agents' open approvals together, after asking.
+    /// Whether a tagged agent waits on an approval.
+    pub(super) fn tagged_approvals(&self) -> bool {
+        self.rows
+            .iter()
+            .filter(|row| self.tags.contains(&row.key))
+            .any(|row| {
+                row_agents(row, &self.panes, &self.unplaced)
+                    .any(|agent| agent.state == State::Approval)
+            })
+    }
+
     pub(super) fn approve_mode(&mut self, socket: &std::path::Path) {
         let mut seen = HashSet::new();
         let agents: Vec<Agent> = self
@@ -739,7 +800,7 @@ impl App {
         for item in &pending {
             lines.push(Line::styled(
                 item.who.title.clone(),
-                Style::default().fg(FG).bold(),
+                Style::default().fg(FG),
             ));
             lines.push(Line::styled(
                 format!("  {} {}", item.tool, item.command),
@@ -944,7 +1005,19 @@ impl App {
             .map_err(|error| format!("{error:#}"))?
             .agents
             .into_iter()
-            .find(|agent| agent.pid == who.pid && agent.provider.as_str() == who.provider)
+            .find(|agent| match &who.process_key {
+                Some(key) => &agent.process_key == key,
+                None => {
+                    agent.pid == who.pid
+                        && agent.provider.as_str() == who.provider
+                        && agent.sandbox.is_none()
+                        && agent.worker.is_none()
+                        && agent.shared.is_none()
+                        && (agent.session_id.is_empty()
+                            || who.session_id.is_empty()
+                            || agent.session_id == who.session_id)
+                }
+            })
             .map(|agent| agent.id)
             .ok_or_else(|| format!("{} is gone.", who.title))
     }
