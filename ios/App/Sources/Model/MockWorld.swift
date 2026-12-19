@@ -216,6 +216,9 @@ extension MockSocket {
         // Its agent ran on after the owner's Stop.
         if let since = stoppingSince[id], topic["state"] != "exited" { topic["stopping_ms"] = .number(since) }
         if let pins = pins[id], !pins.isEmpty { topic["pins"] = .array(pins) }
+        if let until = MockSocket.snoozed[id] { topic["snoozed_until_ms"] = .number(until) }
+        if MockSocket.settledChats.contains(id) { topic["settled"] = ["at_ms": .number(base - 3_600_000), "why": "manual"] }
+        if let git = MockSocket.gitTotals[id] { topic["git"] = git }
         topic["sandbox"] = sandboxes[id]
         topic["checkout"] = checkout(id, group: group)
         topic["declared"] = declaredChats[id].map { ["folder": .string(Self.shopFolder), "id": .string($0), "paused": false, "idle_stopped": false] }

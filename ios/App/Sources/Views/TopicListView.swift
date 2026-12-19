@@ -78,6 +78,8 @@ struct TopicListView: View {
         // Covered by a chat, as on a phone, it waits for when chats were last active.
         .onAppear {
             model.homeCovered = false
+            model.minute.tick = { [weak model] in model?.refreshRights() }
+            model.refreshRights()
             model.minute.run(true)
         }
         .onDisappear {
@@ -329,7 +331,7 @@ private struct ChatsTabView: View, Equatable {
             Section {
                 if open {
                     ForEach(group.topics, id: \.self) { id in
-                        if let topic = listing.topics[id] { chatRow(topic, projectName: listing.projectName(topic)) }
+                        if let topic = listing.topics[id] { chatRow(topic, projectName: group.projects[id]) }
                     }
                 }
             } header: {
@@ -1329,6 +1331,7 @@ struct ChatActions: ViewModifier {
         case .mute, .unmute: Task { await model.setMuted(topic: topic.id, action == .mute) }
         case .keep, .unkeep: Task { await model.setKept(topic: topic.id, action == .keep) }
         case .ephemeral, .notEphemeral: Task { await model.setEphemeral(topic: topic.id, action == .ephemeral) }
+        case .snooze: model.askSnooze(topic.id)
         case .unsnooze: Task { await model.setSnoozed(topic: topic.id, until: nil) }
         case .settle, .unsettle: Task { await model.setSettled(topic: topic.id, action == .settle) }
         case .terminal: model.inspect(topic: topic.id)
@@ -1353,8 +1356,7 @@ struct ChatActions: ViewModifier {
         case .stop, .pause: stop(topic)
         case .delete: modals?.dialog = .delete(topic: topic.id, title: title)
         // Only in the open chat's bar.
-        // Snooze waits for its time picker.
-        case .photos, .refresh, .search, .agents, .newInTeam, .plugins, .snooze: break
+        case .photos, .refresh, .search, .agents, .newInTeam, .plugins: break
         }
     }
 }
@@ -1385,6 +1387,10 @@ private struct ChatSwipes: View {
                 .disabled(stopShown?.acts == false)
             case .pin, .unpin:
                 Button { perform(item.action) } label: { Label(item.title, systemImage: item.action.symbol) }.tint(.orange)
+            case .snooze, .unsnooze:
+                Button { perform(item.action) } label: { Label(item.title, systemImage: item.action.symbol) }.tint(.indigo)
+            case .settle, .unsettle:
+                Button { perform(item.action) } label: { Label(item.title, systemImage: item.action.symbol) }.tint(.teal)
             case .voiceNote:
                 Button {
                     Haptics.select()
@@ -1982,6 +1988,10 @@ struct TopicRow: View, Equatable {
                             .foregroundStyle(look.unread || look.state.asks ? Quiet.ink : Quiet.ink2)
                             .lineLimit(1)
                             .truncationMode(.tail)
+                        // Its unread count, small and faint, right after the title.
+                        if let count = look.count {
+                            Text(count).font(Quiet.Fonts.time).foregroundStyle(Quiet.faint).lineLimit(1).fixedSize()
+                        }
                         busy(look.mark)
                         HostIcon(topic: topic)
                     }
@@ -1995,10 +2005,17 @@ struct TopicRow: View, Equatable {
                 }
                 Spacer(minLength: 4)
                 VStack(alignment: .trailing, spacing: 2) {
-                    if let since = lines.sinceMs { RowAgo(since: since) }
-                    // The unread count, faint, under the time.
-                    if let count = look.count {
-                        Text(count).font(Quiet.Fonts.time).foregroundStyle(Quiet.faint)
+                    let right = feed.right
+                    if let waited = right.waited {
+                        Text(waited).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
+                    }
+                    // Its changes or pull request, faint, under the age.
+                    if let git = right.git {
+                        Text(git)
+                            .font(Quiet.Fonts.time)
+                            .foregroundStyle(Quiet.faint)
+                            .opacity(right.pull == .merged || right.pull == .closed ? 0.6 : 1)
+                            .lineLimit(1)
                     }
                 }
             }
@@ -2039,19 +2056,6 @@ struct TopicRow: View, Equatable {
 
 /// Where a chat's agent runs, as an icon at the end of its row and its chat's title: its host;
 /// out of reach, its worker, dimmed; a sandbox that is down, dimmed. The name is VoiceOver's.
-/// How long ago a chat's newest message came, in the row's right column, ticking each minute.
-struct RowAgo: View {
-    @Environment(AppModel.self) private var model
-    var since: Int64
-
-    var body: some View {
-        Text(RowLines.ago(since, now: model.minute.now))
-            .font(Quiet.Fonts.time)
-            .foregroundStyle(Quiet.muted)
-            .lineLimit(1)
-    }
-}
-
 struct HostIcon: View {
     @Environment(AppModel.self) private var model
     var topic: Topic

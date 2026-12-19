@@ -12,12 +12,13 @@ struct RowLines: Equatable {
 
     init() {}
 
-    init(latest message: Message?, state: AgentState, tool: CurrentTool?) {
+    /// `preview` is the kit's line for the chat's newest message (`ChatState.rowPreview`).
+    init(latest message: Message?, state: AgentState, tool: CurrentTool?, preview: String? = nil) {
         sinceMs = message?.ts
-        subtitle = Self.line(message, state: state, tool: tool)
+        subtitle = Self.line(message, state: state, tool: tool, preview: preview)
     }
 
-    private static func line(_ message: Message?, state: AgentState, tool: CurrentTool?) -> String {
+    private static func line(_ message: Message?, state: AgentState, tool: CurrentTool?, preview: String?) -> String {
         if let message {
             if state == .approval, let card = Approvals.card(message) {
                 // The whole command on one line: a continued one is not cut at its first.
@@ -35,8 +36,8 @@ struct RowLines: Equatable {
         if state == .running || state == .teamWorking, let call = tool?.call, !call.done {
             return oneLine([call.name, call.detail].compactMap { $0 }.joined(separator: " · "))
         }
-        let words = oneLine(message?.text ?? "")
-        return words.isEmpty ? state.label : words
+        let words = (preview ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return words.isEmpty ? state.label : oneLine(words)
     }
 
     /// The text's first lines run together: Markdown marks, fences and runs of blanks gone.
@@ -57,17 +58,6 @@ struct RowLines: Equatable {
         while line.hasPrefix("#") || line.hasPrefix(">") { line.removeFirst() }
         return String(line.trimmingCharacters(in: .whitespaces).prefix(160))
     }
-
-    /// How long ago, as the right column reads it: `now`, `44m`, `2h`, `3d`.
-    static func ago(_ ms: Int64, now: Date) -> String {
-        let seconds = Int(now.timeIntervalSince1970 - Double(ms) / 1000)
-        switch seconds {
-        case ..<60: return "now"
-        case ..<3600: return "\(seconds / 60)m"
-        case ..<86400: return "\(seconds / 3600)h"
-        default: return "\(seconds / 86400)d"
-        }
-    }
 }
 
 /// One shared tick each minute for every row's time, running only while the home list shows.
@@ -75,6 +65,8 @@ struct RowLines: Equatable {
 @Observable
 final class MinuteClock {
     private(set) var now = Date()
+    /// Runs on each tick: the rows word their wait again.
+    @ObservationIgnored var tick: (@MainActor () -> Void)?
     @ObservationIgnored private var task: Task<Void, Never>?
 
     func run(_ on: Bool) {
@@ -88,6 +80,7 @@ final class MinuteClock {
                 try? await Task.sleep(for: .seconds(wait))
                 guard !Task.isCancelled else { return }
                 self?.now = Date()
+                self?.tick?()
             }
         }
     }
