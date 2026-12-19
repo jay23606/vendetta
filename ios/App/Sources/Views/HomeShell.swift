@@ -28,7 +28,7 @@ struct StateGroup: Identifiable, Equatable {
     var title: String
     /// The chats, by id, in the order shown.
     var topics: [String]
-    /// Each chat's project name, faint at the start of its second line.
+    /// What each chat's second line starts with, faint: its project's name, then its manager's.
     var projects: [String: String]
     /// Folded away until the owner opens it.
     var folds: Bool
@@ -49,7 +49,12 @@ enum HomeGroups {
         let out = ListSections.sections(.state, list: listing.list, chats: chats, nowMs: Int64(now.timeIntervalSince1970 * 1000))
         return out.sections.filter { !$0.rows.isEmpty }.map { section in
             var projects: [String: String] = [:]
-            for row in section.rows { if let name = row.projectName { projects[row.topic] = name } }
+            // Faint at the start of line 2: its project, then its manager's name when it has one.
+            for row in section.rows {
+                let manager = row.managedBy.flatMap { listing.topics[$0]?.title }
+                let words = [row.projectName, manager].compactMap { $0 }
+                if !words.isEmpty { projects[row.topic] = words.joined(separator: " · ") }
+            }
             return StateGroup(
                 id: section.kind.rawValue, title: section.title, topics: section.rows.map(\.topic), projects: projects,
                 folds: section.folded)
@@ -488,10 +493,17 @@ struct SnoozeSheet: View {
             .navigationTitle("Snooze until")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.foregroundStyle(Quiet.ink) }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.height(Self.height(choosing: choosing, count: pick.choices.count))])
+        .presentationDragIndicator(.hidden)
+        .tint(Quiet.ink)
+    }
+
+    /// The sheet's height: its title, each choice, and the time controls when they show.
+    private static func height(choosing: Bool, count: Int) -> CGFloat {
+        66 + CGFloat(count) * 46 + (choosing ? 112 : 0) + 24
     }
 
     private func snooze(_ until: Date) {

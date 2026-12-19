@@ -526,7 +526,8 @@ pull request never settles it again.
 Another worker's chat may be snoozed or settled too: the state is the owner's, here.
 
 The list sections are the kit's (`list_state`): By state puts the Master first, then Needs
-you, Review, Working, Snoozed and Settled; By project is the list above, each project's
+you, Review, Working, Snoozed and Settled, flat: each chat once in the section of its own state, a team's
+member still naming its manager; By project is the list above, each project's
 Needs you rows first.
 
 ### Workers

@@ -1987,6 +1987,11 @@ struct TopicRow: View, Equatable {
                             .foregroundStyle(look.unread || look.state.asks ? Quiet.ink : Quiet.ink2)
                             .lineLimit(1)
                             .truncationMode(.tail)
+                            .layoutPriority(1)
+                        // Its unread count, small and faint, right after the title.
+                        if let count = look.count {
+                            Text(count).font(Quiet.Fonts.time).foregroundStyle(Quiet.faint).lineLimit(1)
+                        }
                         busy(look.mark)
                         HostIcon(topic: topic)
                     }
@@ -2004,17 +2009,13 @@ struct TopicRow: View, Equatable {
                     if let waited = right.waited {
                         Text(waited).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
                     }
-                    // Its changes or pull request, faint, then the unread count.
-                    if right.git != nil || look.count != nil {
-                        HStack(spacing: 6) {
-                            if let git = right.git {
-                                Text(git).opacity(right.pull == .merged || right.pull == .closed ? 0.6 : 1)
-                            }
-                            if let count = look.count { Text(count) }
-                        }
-                        .font(Quiet.Fonts.time)
-                        .foregroundStyle(Quiet.faint)
-                        .lineLimit(1)
+                    // Its changes or pull request, faint, under the age.
+                    if let git = right.git {
+                        Text(git)
+                            .font(Quiet.Fonts.time)
+                            .foregroundStyle(Quiet.faint)
+                            .opacity(right.pull == .merged || right.pull == .closed ? 0.6 : 1)
+                            .lineLimit(1)
                     }
                 }
             }

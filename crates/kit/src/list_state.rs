@@ -168,30 +168,6 @@ fn block_kind(topics: &[&str], kinds: &HashMap<&str, Kind>) -> Option<Kind> {
     topics.iter().filter_map(|t| kinds.get(t).copied()).min()
 }
 
-/// The longest wait among a block's chats that need the owner.
-fn block_since(
-    topics: &[&str],
-    chats: &HashMap<&str, &StateChat>,
-    kinds: &HashMap<&str, Kind>,
-) -> i64 {
-    topics
-        .iter()
-        .filter(|t| kinds.get(*t) == Some(&Kind::NeedsYou))
-        .filter_map(|t| chats.get(t)?.since_ms)
-        .min()
-        .unwrap_or(i64::MAX)
-}
-
-fn unread_block(
-    topics: &[&str],
-    chats: &HashMap<&str, &StateChat>,
-    kinds: &HashMap<&str, Kind>,
-) -> bool {
-    topics
-        .iter()
-        .any(|t| kinds.get(t) == Some(&Kind::Review) && chats.get(t).is_some_and(|c| c.unread))
-}
-
 /// A chat's project: its own group, else its section's. The name is the
 /// list's title for it; a chat in no project, or the catch-all, has none.
 fn project_of(
@@ -223,9 +199,10 @@ fn kinds(chats: &[StateChat], now_ms: i64) -> HashMap<&str, Kind> {
 }
 
 /// The list by state: the Master, then Needs you (longest wait first), Review
-/// (unread first), Working, and Snoozed and Settled folded. Each chat shows
-/// once, a team with its manager; a team's manager is placed with its most
-/// urgent member. Sections with no chat are left out.
+/// (unread first), Working, and Snoozed and Settled folded. The list is flat:
+/// each chat shows once, in the section of its own state, with no nesting; a
+/// team's member keeps `managed_by`, so its row can name its manager. Sections
+/// with no chat are left out.
 pub fn by_state(list: &ChatList, chats: &[StateChat], now_ms: i64) -> StateList {
     let by_topic: HashMap<&str, &StateChat> = chats.iter().map(|c| (c.topic.as_str(), c)).collect();
     let kind = kinds(chats, now_ms);
@@ -234,52 +211,41 @@ pub fn by_state(list: &ChatList, chats: &[StateChat], now_ms: i64) -> StateList 
         .iter()
         .map(|s| (s.id.as_str(), &s.title))
         .collect();
-    // Each section's rows flattened in list order, a chat once: the first
-    // top-level row of it wins, and a nested row of a chat shown earlier goes.
+    // A chat once: the first row of it in the list.
     let mut seen: HashSet<&str> = HashSet::new();
-    // Each placed block: its wait, whether it holds unread, its place in the list, its rows.
-    type Placed = (i64, bool, usize, Vec<Row>);
+    // Each placed chat: its wait, whether it is unread, its place in the list, its row.
+    type Placed = (i64, bool, usize, Row);
     let mut buckets: HashMap<Kind, Vec<Placed>> = HashMap::new();
     let mut order = 0usize;
     for section in &list.sections {
-        for block in blocks(&section.rows) {
-            let head = section.rows[block.rows[0]].topic.as_str();
-            if !by_topic.contains_key(head) || !seen.insert(head) {
-                continue;
-            }
-            let rows: Vec<Row> = block
-                .rows
-                .iter()
-                .enumerate()
-                .filter(|&(at, &i)| {
-                    at == 0
-                        || (by_topic.contains_key(section.rows[i].topic.as_str())
-                            && seen.insert(section.rows[i].topic.as_str()))
-                })
-                .map(|(_, &i)| {
-                    let (project, project_name) = project_of(
-                        by_topic.get(section.rows[i].topic.as_str()).copied(),
-                        section,
-                        &titles,
-                    );
-                    Row {
-                        row: section.rows[i].clone(),
-                        project,
-                        project_name,
-                    }
-                })
-                .collect();
-            // Placed by the rows kept, not by a member shown earlier.
-            let kept: Vec<&str> = rows.iter().map(|r| r.row.topic.as_str()).collect();
-            let Some(placed) = block_kind(&kept, &kind) else {
+        for row in &section.rows {
+            let topic = row.topic.as_str();
+            let (Some(chat), Some(&placed)) = (by_topic.get(topic), kind.get(topic)) else {
                 continue;
             };
-            let since = block_since(&kept, &by_topic, &kind);
-            let unread = unread_block(&kept, &by_topic, &kind);
+            if !seen.insert(topic) {
+                continue;
+            }
+            let (project, project_name) = project_of(Some(chat), section, &titles);
+            let since = if placed == Kind::NeedsYou {
+                chat.since_ms.unwrap_or(i64::MAX)
+            } else {
+                i64::MAX
+            };
+            let unread = placed == Kind::Review && chat.unread;
+            let row = Row {
+                row: ListRow {
+                    depth: 0,
+                    elsewhere: false,
+                    ..row.clone()
+                },
+                project,
+                project_name,
+            };
             buckets
                 .entry(placed)
                 .or_default()
-                .push((since, unread, order, rows));
+                .push((since, unread, order, row));
             order += 1;
         }
     }
@@ -291,18 +257,15 @@ pub fn by_state(list: &ChatList, chats: &[StateChat], now_ms: i64) -> StateList 
         Kind::Snoozed,
         Kind::Settled,
     ] {
-        let Some(mut blocks) = buckets.remove(&kind) else {
+        let Some(mut placed) = buckets.remove(&kind) else {
             continue;
         };
         match kind {
-            Kind::NeedsYou => blocks.sort_by_key(|(since, _, order, _)| (*since, *order)),
-            Kind::Review => blocks.sort_by_key(|(_, unread, order, _)| (!*unread, *order)),
-            _ => blocks.sort_by_key(|(_, _, order, _)| *order),
+            Kind::NeedsYou => placed.sort_by_key(|(since, _, order, _)| (*since, *order)),
+            Kind::Review => placed.sort_by_key(|(_, unread, order, _)| (!*unread, *order)),
+            _ => placed.sort_by_key(|(_, _, order, _)| *order),
         }
-        let rows: Vec<Row> = blocks
-            .into_iter()
-            .flat_map(|(_, _, _, rows)| rows)
-            .collect();
+        let rows: Vec<Row> = placed.into_iter().map(|(_, _, _, row)| row).collect();
         sections.push(Section {
             id: serde_json::to_value(kind)
                 .ok()
@@ -537,9 +500,8 @@ mod tests {
     }
 
     #[test]
-    fn a_block_is_placed_by_the_rows_it_keeps() {
-        // `b` was shown above, so the team under `m` keeps only `c`: a block
-        // placed by `b`'s question would be Needs you for a row it does not hold.
+    fn each_chat_sits_in_its_own_states_section() {
+        // `b` asks, so only `b` is in Needs you: the team under `m` is not dragged there.
         let list = ChatList {
             master: None,
             sections: vec![
@@ -556,9 +518,27 @@ mod tests {
         let kinds: Vec<_> = got
             .sections
             .iter()
-            .map(|s| (s.kind, s.rows.len()))
+            .map(|s| {
+                (
+                    s.kind,
+                    s.rows
+                        .iter()
+                        .map(|r| r.row.topic.as_str())
+                        .collect::<Vec<_>>(),
+                )
+            })
             .collect();
-        assert_eq!(kinds, vec![(Kind::NeedsYou, 1), (Kind::Working, 2)]);
+        assert_eq!(
+            kinds,
+            vec![(Kind::NeedsYou, vec!["b"]), (Kind::Working, vec!["m", "c"])]
+        );
+        // Flat, and a member still names its manager.
+        let member = got.sections[1]
+            .rows
+            .iter()
+            .find(|r| r.row.topic == "c")
+            .unwrap();
+        assert_eq!(member.row.depth, 0);
     }
 
     #[test]
