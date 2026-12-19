@@ -99,6 +99,17 @@ struct Request {
     again: Option<(Value, bool)>,
 }
 
+/// A `tool_detail` request in flight: a read, so one refused as busy goes
+/// again under the same ID after the kit's pauses.
+struct ToolAsk {
+    topic: String,
+    key: String,
+    /// Busy refusals so far.
+    tries: usize,
+    /// When it goes again, while it waits for that.
+    due: Option<std::time::Instant>,
+}
+
 /// A send the last connection wrote and heard nothing of.
 struct Unanswered {
     frame: Value,
@@ -161,8 +172,8 @@ pub(crate) struct Model {
     fetching: HashMap<String, outgoing::Fetching>,
     /// `media` requests to open what they answer.
     opening_media: HashSet<String>,
-    /// In-flight `tool_detail` requests by `request` ID: `(topic, key)`.
-    tool_detail_requests: HashMap<String, (String, String)>,
+    /// In-flight `tool_detail` requests by `request` ID.
+    tool_detail_requests: HashMap<String, ToolAsk>,
     /// Images whose preview was asked for.
     previews_asked: HashSet<String>,
     /// What arrived for the view to open or preview, taken by it.
@@ -331,7 +342,7 @@ impl Model {
                     )),
                 );
             }
-            for (_, (topic, key)) in self.tool_detail_requests.drain() {
+            for (_, ToolAsk { topic, key, .. }) in self.tool_detail_requests.drain() {
                 if let Some(ui) = self.chats.get_mut(&topic)
                     && matches!(
                         ui.view.tool_details.get(&key),
@@ -419,9 +430,6 @@ impl Model {
         // app's, not the chat engine's.
         if matches!(frame["type"].as_str(), Some("ui" | "ui_action_result")) {
             return self.plugin_frame(frame);
-        }
-        if frame["type"] == "tool_detail_result" {
-            return self.tool_detail_result(frame);
         }
         let effects = vendetta_kit::passed::expand(self.chat.apply(frame), frame);
         let mut changed = self.changes();
@@ -583,10 +591,14 @@ impl Model {
             ok,
             message,
             uncertain,
+            busy,
             value,
             ..
         } = result;
         let message = message.unwrap_or_else(|| "Vendetta refused it".to_owned());
+        if self.tool_detail_requests.contains_key(&request) {
+            return self.tool_detail_settled(&request, ok.then_some(&value), busy);
+        }
         if self.opening_media.remove(&request) {
             self.media_result(if ok { Ok(value) } else { Err(message) });
             return Changed::default();
@@ -1197,7 +1209,8 @@ impl Model {
                 .unfolded
                 .retain(|id| !id.starts_with(super::transcript::TOOL_PREFIX));
         }
-        self.tool_detail_requests.retain(|_, (t, _)| t != topic);
+        self.tool_detail_requests
+            .retain(|_, ask| ask.topic != topic);
     }
 
     /// Fetches a tool call's full input and capped output on demand when expanded.
@@ -1223,8 +1236,15 @@ impl Model {
             .tool_details
             .insert(key.to_owned(), ToolDetailState::Loading);
         let request = self.next_id("tool-detail");
-        self.tool_detail_requests
-            .insert(request.clone(), (topic.to_owned(), key.to_owned()));
+        self.tool_detail_requests.insert(
+            request.clone(),
+            ToolAsk {
+                topic: topic.to_owned(),
+                key: key.to_owned(),
+                tries: 0,
+                due: None,
+            },
+        );
         let mut frame = json!({
             "type": "tool_detail",
             "request": request,
@@ -1236,30 +1256,72 @@ impl Model {
         self.outbox.push(frame);
     }
 
-    /// Applies a `tool_detail_result` reply into the open chat's in-memory cache.
-    fn tool_detail_result(&mut self, frame: &Value) -> Changed {
-        let Ok(reply) = serde_json::from_value::<ToolDetailResult>(frame.clone()) else {
-            return Changed::default();
-        };
-        let target_topic = match self.tool_detail_requests.remove(&reply.request) {
-            Some((topic, _)) => topic,
-            None => reply.topic.unwrap_or_default(),
-        };
-        if self.open.as_deref() != Some(target_topic.as_str()) {
+    /// A `tool_detail` request's reply, `answer` its frame, none for a refusal. One
+    /// refused as busy ran nothing and goes again after the kit's pauses
+    /// (`poll`); any other refusal, or the pauses spent, leaves the call
+    /// unavailable instead of loading for good.
+    fn tool_detail_settled(
+        &mut self,
+        request: &str,
+        answer: Option<&Value>,
+        busy: bool,
+    ) -> Changed {
+        if answer.is_none()
+            && busy
+            && let Some(ask) = self.tool_detail_requests.get_mut(request)
+            && let Some(pause) = vendetta_kit::requests::busy_pause(ask.tries)
+        {
+            ask.tries += 1;
+            ask.due = Some(
+                std::time::Instant::now() + std::time::Duration::from_millis(pause.max(0) as u64),
+            );
             return Changed::default();
         }
-        let state = match reply.detail {
+        let Some(ToolAsk { topic, key, .. }) = self.tool_detail_requests.remove(request) else {
+            return Changed::default();
+        };
+        if self.open.as_deref() != Some(topic.as_str()) {
+            return Changed::default();
+        }
+        let detail = answer
+            .and_then(|frame| serde_json::from_value::<ToolDetailResult>(frame.clone()).ok())
+            .and_then(|reply| reply.detail);
+        let state = match detail {
             Some(detail) => ToolDetailState::Loaded(detail),
             None => ToolDetailState::Unavailable,
         };
-        self.ui(&target_topic)
-            .view
-            .tool_details
-            .insert(reply.key, state);
+        self.ui(&topic).view.tool_details.insert(key, state);
         Changed {
             open: true,
             ..Changed::default()
         }
+    }
+
+    /// Tests: every pause over.
+    #[cfg(test)]
+    pub(crate) fn tool_detail_pauses_over(&mut self) {
+        for ask in self.tool_detail_requests.values_mut() {
+            if ask.due.is_some() {
+                ask.due = Some(std::time::Instant::now());
+            }
+        }
+    }
+
+    /// Asks again the tool calls refused as busy whose pause is over.
+    pub(crate) fn ask_busy_tool_details_again(&mut self) {
+        let now = std::time::Instant::now();
+        let mut again = Vec::new();
+        for (request, ask) in &mut self.tool_detail_requests {
+            if ask.due.is_some_and(|due| due <= now) {
+                ask.due = None;
+                let mut frame = json!({"type": "tool_detail", "request": request, "key": ask.key});
+                if !ask.topic.is_empty() {
+                    frame["topic"] = json!(ask.topic);
+                }
+                again.push(frame);
+            }
+        }
+        self.outbox.extend(again);
     }
 
     /// Marks the chat read up to its newest agent message, as the apps do

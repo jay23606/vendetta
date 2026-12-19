@@ -479,6 +479,7 @@ impl ChatView {
                 self.model.read_info(&topic);
             }
         }
+        self.model.ask_busy_tool_details_again();
         let delivered = self.deliver();
         self.settle(changed) || delivered
     }
