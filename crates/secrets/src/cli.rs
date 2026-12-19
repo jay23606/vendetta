@@ -428,6 +428,8 @@ pub fn command(command: Command) -> Result<()> {
     Ok(())
 }
 
+pub use super::ask_cli::run_as_agent;
+
 /// An agent asks the owner to confirm `subject` on a card in its chat: exits
 /// 75 with the request while they have not answered.
 pub fn confirm_as_agent(

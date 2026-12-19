@@ -18,7 +18,7 @@ export ISIM_MEMORY_MAX=${ISIM_MEMORY_MAX:-6G}
 . "$(dirname "$0")/isim-scenario.sh"
 scenario secrets "${1:-}"
 
-# A case's MUX_SECRETS is 1 for every card, or settled, read, save, ask, sent, confirm, owner; its dumps land in $out/NAME*.txt.
+# A case's MUX_SECRETS is 1 for every card, or settled, read, save, ask, sent, confirm, owner, command, commandallowed; its dumps land in $out/NAME*.txt.
 has() { grep -q "id=$2\b" "$out/$1.txt"; }
 says() { grep -q "text=.*$2" "$out/$1.txt"; }
 
@@ -31,6 +31,8 @@ want() { [ -z "${CASES:-}" ] || [[ " $CASES " == *" $1 "* ]]; }
 want ask && run ask "wait 8; openurl $chat; wait 10; dump views $out/ask.txt; shot $out/ask.png; tap 200 604; wait 2; type 246810; wait 2; dump views $out/ask-typed.txt; shot $out/ask-typed.png; quit" MUX_SECRETS=ask
 want sent && run sent "wait 8; openurl $chat; wait 10; dump views $out/sent.txt; shot $out/sent.png; taptext Sent; wait 6; dump views $out/sent-open.txt; shot $out/sent-open.png; quit" MUX_SECRETS=sent
 want confirm && run confirm "wait 8; openurl $chat; wait 10; dump views $out/confirm.txt; shot $out/confirm.png; quit" MUX_SECRETS=confirm
+want command && run command "wait 8; openurl $chat; wait 10; dump views $out/command.txt; shot $out/command.png; quit" MUX_SECRETS=command
+want commandallowed && run commandallowed "wait 8; openurl $chat; wait 10; dump views $out/commandallowed.txt; shot $out/commandallowed.png; quit" MUX_SECRETS=commandallowed
 want owner && run owner "wait 8; openurl $chat; wait 10; dump views $out/owner.txt; shot $out/owner.png; quit" MUX_SECRETS=owner
 [ -n "${CASES:-}" ] && { cases_done; exit 0; }
 run read "wait 8; openurl $chat; wait 10; dump views $out/read.txt; shot $out/read.png; tapid secret-choice-always; wait 4; dump views $out/always-ask.txt; shot $out/always-ask.png; quit" MUX_SECRETS=read
@@ -67,6 +69,15 @@ check says confirm "asks you to confirm"
 check says confirm "Proton Pass: see Agents"
 check says confirm "Allow shop to read GitHub PAT"
 check says confirm "Confirm"
+check says command "asks you to confirm"
+check says command "running workflow_remove"
+check says command "Command"
+check says command "careful"
+check says command "Allow"
+check has command secret-deny
+check not says command "Config"
+check says commandallowed "Allowed"
+check not says commandallowed "Confirmed"
 check says owner "what agents may do in your place"
 check says owner "trust_project (new)"
 check says owner "lets it start agents and schedules"

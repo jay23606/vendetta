@@ -174,4 +174,17 @@ fn an_ask_and_a_confirmation_say_what_the_owner_types_or_confirms() {
             .text
             .ends_with("\nConfirmed.")
     );
+
+    // A command an agent asked to run is a command: Allow, and Allowed.
+    let mut command = confirm.clone();
+    command.confirm.as_mut().unwrap().subject = contract::ConfirmSubject::Command;
+    command.confirm.as_mut().unwrap().title = "running workflow_remove".into();
+    let card = wire_card(&command, "t", 480, None).unwrap();
+    assert!(card.confirm.unwrap().command);
+    assert_eq!(card.choices[0].label, "Allow");
+    assert!(
+        card_text(&command, Some(&sent), 0)
+            .text
+            .ends_with("\nAllowed.")
+    );
 }

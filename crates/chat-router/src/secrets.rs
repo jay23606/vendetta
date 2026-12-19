@@ -21,7 +21,8 @@ use super::*;
 use crate::app_wire as wire;
 use crate::{Rendered, StyledText};
 use vendetta_protocol::secrets::{
-    self as contract, Access, Actor, Changed, DecideArgs, ErrorCode, Scope, SecretRequest,
+    self as contract, Access, Actor, Changed, ConfirmSubject, DecideArgs, ErrorCode, Scope,
+    SecretRequest,
 };
 
 /// Vaults a save's card offers at most.
@@ -478,7 +479,7 @@ impl Router {
         };
         self.settle_secret(&card, decision.clone());
         let mut said = StyledText::default();
-        outcome(&decision, request.access, &mut said);
+        outcome(&decision, request.access, is_command(&request), &mut said);
         match answer {
             Ok(_) => self.callback_notice(update, &said.text),
             Err(_) if expired => {
@@ -701,7 +702,7 @@ fn card_text(
     }
     text.push("\n");
     match decision {
-        Some(decision) => outcome(decision, request.access, &mut text),
+        Some(decision) => outcome(decision, request.access, is_command(request), &mut text),
         None => {
             let left = request
                 .expires_ms
@@ -717,10 +718,19 @@ fn card_text(
     text
 }
 
+/// Whether the request asks the owner to run a command.
+fn is_command(request: &SecretRequest) -> bool {
+    request
+        .confirm
+        .as_ref()
+        .is_some_and(|confirm| confirm.subject == ConfirmSubject::Command)
+}
+
 /// How a card's request ended, as one sentence.
-fn outcome(decision: &wire::SecretDecision, access: Access, text: &mut StyledText) {
+fn outcome(decision: &wire::SecretDecision, access: Access, command: bool, text: &mut StyledText) {
     let allowed = match decision.state {
         wire::SecretState::Allowed if access == Access::Ask => "Sent",
+        wire::SecretState::Allowed if access == Access::Confirm && command => "Allowed",
         wire::SecretState::Allowed if access == Access::Confirm => "Confirmed",
         wire::SecretState::Allowed => match decision.scope {
             Some(wire::SecretScope::Session) => "Allowed for this session",
@@ -801,6 +811,7 @@ fn wire_card(
             origin: ask.origin.as_deref().map(|origin| shown(origin, MAX_NAME)),
         }),
         confirm: request.confirm.as_ref().map(|confirm| wire::SecretConfirm {
+            command: confirm.subject == ConfirmSubject::Command,
             title: shown(&confirm.title, MAX_NAME),
             changes: confirm
                 .changes
@@ -830,6 +841,7 @@ fn wire_card(
                 scope: wire_scope(*scope),
                 label: match request.access {
                     Access::Ask => "Send".to_owned(),
+                    Access::Confirm if is_command(request) => "Allow".to_owned(),
                     Access::Confirm => "Confirm".to_owned(),
                     _ => scope_label(*scope, minutes),
                 },

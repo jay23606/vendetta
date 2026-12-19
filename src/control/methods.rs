@@ -1109,6 +1109,16 @@ impl Control {
         self
     }
 
+    /// A control that acts as the owner, for what the owner approved an
+    /// agent's asking to run (`owner_run.rs`).
+    pub(crate) fn as_owner(&self) -> Self {
+        let owner = Self::new(self.terminals.clone()).owner(Owner::Always);
+        match &self.prompts {
+            Some(prompts) => owner.prompts(prompts.clone()),
+            None => owner,
+        }
+    }
+
     /// The worker's manager relay: its prompts leave a quiet turn quiet.
     pub(crate) fn for_relay(mut self) -> Self {
         self.relay = true;
@@ -5713,6 +5723,17 @@ mod workflows;
 type Method = (&'static str, fn(&mut Control, &str, Value) -> Result<Value>);
 
 /// Every method `call_host` serves, by area.
+/// Whether [`Control::call`] dispatches `name`: its own table, or the
+/// people administration's and sharing's.
+pub(crate) fn dispatches(name: &str) -> bool {
+    METHODS
+        .iter()
+        .flat_map(|methods| methods.iter())
+        .any(|(method, _)| *method == name)
+        || vendetta_people::people::admin::serves(name)
+        || vendetta_people::people::sharing::serves(name)
+}
+
 const METHODS: &[&[Method]] = &[
     agents::METHODS,
     conversation::METHODS,

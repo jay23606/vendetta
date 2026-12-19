@@ -84,6 +84,13 @@ extension MockSocket {
                 ["title": "Never", "detail": "agents never approve permission prompts, secret requests and grants, change the secrets policy or vault settings, or confirm this list"],
             ]],
         ]),
+        MockSecretRequest(id: "r-cmd", number: 100, minutes: 9.5, card: [
+            "access": "confirm",
+            "confirm": ["title": "running workflow_remove", "command": true, "changes": [
+                ["title": "Method", "detail": "workflow_remove"],
+                ["title": "name", "detail": "\"careful\""],
+            ]],
+        ]),
     ]
 
     static let secretChoices: [(scope: String, label: String)] = [
@@ -92,10 +99,10 @@ extension MockSocket {
 
     /// The ways to allow a request: an ask's Send, a confirmation's Confirm,
     /// a save's all but Always, a read's all.
-    static func secretChoices(_ access: String) -> [(scope: String, label: String)] {
+    static func secretChoices(_ access: String, command: Bool = false) -> [(scope: String, label: String)] {
         switch access {
         case "ask": [("once", "Send")]
-        case "confirm": [("once", "Confirm")]
+        case "confirm": [("once", command ? "Allow" : "Confirm")]
         case "save": secretChoices.filter { $0.scope != "always" }
         default: secretChoices
         }
@@ -108,7 +115,7 @@ extension MockSocket {
         card["requester"] = deployer
         card["expires_ms"] = .number(ts + 600_000)
         let access = card["access"]?.string ?? "read"
-        let choices = secretChoices(access)
+        let choices = secretChoices(access, command: item.card["confirm"]?["command"] == true)
         card["choices"] = .array(choices.map { ["scope": .string($0.scope), "label": .string($0.label), "data": .string("k:\(item.id):\($0.scope)")] })
         card["deny"] = .string("k:\(item.id):deny")
         let decision = secretDecisions[item.id]
@@ -139,14 +146,15 @@ extension MockSocket {
     }
 
     /// The cards in Deploy's chat: every one, or with MUX_SECRETS `settled`,
-    /// `read`, `save`, `ask`, `sent` (the ask, sent), `confirm`, or `owner`
-    /// (agents_may's confirmation) only those,
+    /// `read`, `save`, `ask`, `sent` (the ask, sent), `confirm`, `owner`
+    /// (agents_may's confirmation), `command` (a command an agent asked to run), or `commandallowed` (it, allowed) only those,
     /// so each shows at the chat's end.
     static func secretMessages(base: Double) -> [JSON] {
         guard MockSecrets.on else { return [] }
         let only = ProcessInfo.processInfo.environment["MUX_SECRETS"] ?? ""
         let settled: Set<String> = ["r-stripe", "r-ssh", "r-npm"]
         if only == "sent", secretDecisions["r-otp"] == nil { secretDecisions["r-otp"] = ["state": "allowed", "scope": "once"] }
+        if only == "commandallowed", secretDecisions["r-cmd"] == nil { secretDecisions["r-cmd"] = ["state": "allowed", "scope": "once"] }
         return secretRequests.filter { item in
             switch only {
             case "settled": settled.contains(item.id)
@@ -155,6 +163,7 @@ extension MockSocket {
             case "ask", "sent": item.id == "r-otp"
             case "confirm": item.id == "r-conf"
             case "owner": item.id == "r-owner"
+            case "command", "commandallowed": item.id == "r-cmd"
             default: true
             }
         }

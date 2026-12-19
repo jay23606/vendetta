@@ -188,7 +188,10 @@ fn verb(access: SecretAccess) -> &'static str {
 
 fn provider(card: &SecretCard) -> String {
     if card.access == SecretAccess::Confirm {
-        return "Config".into();
+        return match card.confirm.as_ref().is_some_and(|confirm| confirm.command) {
+            true => "Command".into(),
+            false => "Config".into(),
+        };
     }
     card.save
         .as_ref()
@@ -244,9 +247,10 @@ fn save(save: &SecretSave) -> String {
 }
 
 /// How it ended: an ask's yes is "Sent", a confirmation's "Confirmed".
-pub fn outcome(decision: &SecretDecision, access: SecretAccess) -> String {
+pub fn outcome(decision: &SecretDecision, access: SecretAccess, command: bool) -> String {
     match decision.state {
         SecretState::Allowed if access == SecretAccess::Ask => "Sent".into(),
+        SecretState::Allowed if access == SecretAccess::Confirm && command => "Allowed".into(),
         SecretState::Allowed if access == SecretAccess::Confirm => "Confirmed".into(),
         SecretState::Allowed => std::iter::once("Allowed".to_owned())
             .chain(decision.scope.map(|s| scope(s).to_owned()))
@@ -321,10 +325,10 @@ pub fn words(card: &SecretCard, harnesses: &[Harness]) -> SecretCardWords {
         always_message: format!(
             "Every agent of {project} reads it without asking until you revoke it with vendetta secret."
         ),
-        outcome: card
-            .decision
-            .as_ref()
-            .map(|decision| outcome(decision, card.access)),
+        outcome: card.decision.as_ref().map(|decision| {
+            let command = card.confirm.as_ref().is_some_and(|confirm| confirm.command);
+            outcome(decision, card.access, command)
+        }),
         what,
     }
 }

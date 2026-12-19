@@ -21,6 +21,7 @@ mod create_photos;
 mod ephemeral;
 mod held_restart;
 mod owner_agents;
+mod owner_run;
 mod people;
 mod people_overview;
 mod placement;
@@ -195,6 +196,8 @@ pub(crate) struct World {
     pub(crate) dir: tempfile::TempDir,
     owner: std::cell::RefCell<Option<Control>>,
     agents: std::cell::RefCell<std::collections::HashMap<u32, Control>>,
+    /// The coordinator's fleet installs an agent's `secret_run` card reads.
+    installs: std::cell::RefCell<vendetta_protocol::rpc::coordinator::FleetInstalls>,
     terminals: Arc<vendetta_agents::terminals::terminal::Terminals>,
     /// The owned tmux server's socket, or a path no server listens on.
     pub(crate) socket: PathBuf,
@@ -239,6 +242,7 @@ impl World {
             dir,
             owner: Default::default(),
             agents: Default::default(),
+            installs: Default::default(),
             terminals,
             tmux: tmux.then(|| vendetta_layers_testing::reaper::OnExit::tmux(&socket).unwrap()),
             socket,
@@ -470,13 +474,30 @@ impl World {
             }
         };
         let started = std::time::Instant::now();
-        let result = vendetta_secrets::methods::serve(
-            secrets,
-            method,
-            arguments,
-            Ok(who),
-            &std::sync::atomic::AtomicBool::new(false),
-        );
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let result = match (method, agent, &who) {
+            (
+                vendetta_protocol::secrets::SECRET_RUN,
+                Some(agent),
+                vendetta_secrets::Who::Agent(by),
+            ) => {
+                let mut agents = self.agents.borrow_mut();
+                let control = agents.get_mut(&agent.pid).expect("listed above");
+                let installs = self.installs.borrow().clone();
+                crate::control::owner_run::serve_with(
+                    control,
+                    secrets,
+                    by,
+                    arguments,
+                    &stop,
+                    &|_| Ok(installs.clone()),
+                )
+            }
+            (vendetta_protocol::secrets::SECRET_RUN, ..) => {
+                Err(anyhow::anyhow!("owner_only: secret_run is for agents"))
+            }
+            _ => vendetta_secrets::methods::serve(secrets, method, arguments, Ok(who), &stop),
+        };
         trace(method, started);
         result
     }

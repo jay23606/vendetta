@@ -6,7 +6,9 @@ puts a card in its chat saying what each name lets agents do, which the agent ca
 decide; the owner's decision on it confirms the list it showed. After it the install runs, the worker's log says so and the agent's chat gets a note; a
 method the list leaves out stays refused; a name taken out of the config stops at once;
 and a name an agent adds to the config, or puts back after it was taken out, does nothing
-until the owner confirms it."""
+until the owner confirms it. An agent's `owner run METHOD JSON` for a method the list leaves
+out puts a card in its chat with the method and every argument; the owner's allow runs it
+once, as the owner, and an approval method is refused."""
 import contextlib
 import json
 import os
@@ -195,6 +197,30 @@ def main():
             assert 'trust_project' in ran['stdout'] and 'new, waits for you' in ran['stdout'], ran
             assert "trust a project's vendetta.toml" in ran['stdout'], ran
             print('PASS a name taken out stops at once; put back or added, it waits for the owner\'s confirm')
+
+            # Any other owner-only method an agent asks for: a card shows it, and it runs
+            # once, as the owner, only when they allow it. Approvals are never asked.
+            arguments = json.dumps({'source': str(workflow), 'live': True, 'projects': []})
+            ran = as_agent('owner', 'run', 'workflow_install', arguments, '--wait', '0')
+            assert ran['code'] == 75 and 'card in your chat' in ran['stderr'], ran
+            cards = [r for r in rpc.call('secret_requests')['requests']
+                     if r.get('confirm', {}).get('subject') == 'command']
+            assert len(cards) == 1, cards
+            card = cards[0]
+            assert card['requester']['conversation_key'] == key, card
+            titles = [c['title'] for c in card['confirm']['changes']]
+            assert titles == ['Method', 'live', 'projects', 'source'], titles
+            assert 'careful' not in installed()
+            ran = as_agent('secret', 'decide', card['id'], '--allow')
+            assert ran['code'] != 0 and 'owner_only' in ran['stderr'], ran
+            rpc.call('secret_decide', {'request': card['id'], 'allow': True})
+            ran = as_agent('owner', 'run', 'workflow_install', arguments, '--request', card['id'])
+            assert ran['code'] == 0 and 'careful' in installed(), ran
+            ran = as_agent('owner', 'run', 'workflow_install', arguments, '--request', card['id'])
+            assert ran['code'] != 0 and 'used already' in ran['stderr'], ran
+            ran = as_agent('owner', 'run', 'answer_agent_dialog', '{}')
+            assert ran['code'] != 0 and 'never run on an agent' in ran['stderr'], ran
+            print('PASS an agent asks the owner to run an owner-only method on a card; it runs once when allowed')
         finally:
             stack.close()
             if rpc is not None:

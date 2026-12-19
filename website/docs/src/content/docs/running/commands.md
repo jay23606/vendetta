@@ -3440,7 +3440,7 @@ Options:
 
 ### `vendetta plugin fleet confirm`
 
-Install fleet install ID on every worker that turns it on, now and later: the coordinator pins its source and commit for every worker
+Install fleet install ID on every worker that turns it on, now and later: the coordinator pins its source and commit for every worker. From an agent, asks the owner on a card in its chat; exits 75 with the request while they have not answered
 
 ```text
 vendetta plugin fleet confirm [OPTIONS] <ID>
@@ -3454,6 +3454,8 @@ Arguments:
 ```text
 Options:
       --yes              Confirm without asking, after reviewing `vendetta plugin fleet list`
+      --wait <SECONDS>   An agent's: seconds to wait for the owner (90 by default, at most 600)
+      --request <ID>     An agent's: pick up the answer to a request an earlier run printed
 ```
 
 ### `vendetta plugin fleet retry`
@@ -3755,6 +3757,26 @@ Options:
       --wait <SECONDS>   An agent's: seconds to wait for the owner (90 by default, at most 600)
       --request <ID>     An agent's: pick up the answer to a request an earlier run printed
       --json             
+```
+
+### `vendetta owner run`
+
+Agents only: ask the owner to run an owner-only method, METHOD with its arguments as a JSON object. A card in your chat shows both; it runs once, as the owner, when they allow it, and prints what it answered. Exits 75 with the request while they have not answered. Approvals and secrets are never run this way
+
+```text
+vendetta owner run [OPTIONS] <METHOD> [JSON]
+```
+
+```text
+Arguments:
+  <METHOD>  
+  [JSON]    The method's arguments, a JSON object
+```
+
+```text
+Options:
+      --wait <SECONDS>   Seconds to wait for the owner (90 by default, at most 600)
+      --request <ID>     Pick up the answer to a request an earlier run printed; give the same METHOD and JSON
 ```
 
 ## `vendetta app`

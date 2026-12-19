@@ -83,9 +83,18 @@ fn hours(minutes: u32) -> String {
     }
 }
 
+/// Whether `request` asks the owner to run a command an agent asked for.
+fn is_command(request: &SecretRequest) -> bool {
+    request
+        .confirm
+        .as_ref()
+        .is_some_and(|confirm| confirm.subject == ConfirmSubject::Command)
+}
+
 /// A choice's words on `request`'s card.
 pub(crate) fn label_on(request: &SecretRequest, choice: Choice) -> String {
     match (request.access, choice) {
+        (Access::Confirm, Choice::Allow(_)) if is_command(request) => "Allow".into(),
         (Access::Confirm, Choice::Allow(_)) => "Confirm".into(),
         _ => label(choice),
     }
@@ -222,6 +231,7 @@ fn ask(request: &SecretRequest, picked: Option<&String>) -> Ask {
                     Some(ConfirmSubject::OwnerAgents) => {
                         "config.toml · [owner] agents_may: what agents do in your place"
                     }
+                    Some(ConfirmSubject::Command) => "owner-only command · runs once, as you",
                     _ => "config.toml · what it lets agents and plugins read",
                 }
                 .to_owned(),
@@ -334,6 +344,7 @@ pub(crate) fn decide_with(
     call("secret_decide", params).map_err(|error| refused(&error))?;
     match (request.access, allow) {
         (Access::Ask, true) => return Ok(format!("Sent {what}.")),
+        (Access::Confirm, true) if is_command(request) => return Ok(format!("Allowed {what}.")),
         (Access::Confirm, true) => return Ok(format!("Confirmed {what}.")),
         _ => {}
     }

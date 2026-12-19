@@ -36,6 +36,29 @@ pub(crate) fn does(name: &str) -> &'static str {
 pub(crate) const NEVER: &str = "approve permission prompts, secret requests and grants, change \
      the secrets policy or vault settings, or confirm this list";
 
+/// Methods an agent's ask (`secret_run`) never puts on a card, beside every
+/// method with a `NEVER_ASKED_PREFIXES` prefix: what answers an agent's
+/// prompt, and what confirms the owner's own lists. These stay the owner's, at
+/// the prompt or its card.
+pub(crate) const NEVER_ASKED: &[&str] = &[
+    "answer_agent_dialog",
+    "answer_agent_approval",
+    "answer_agent_question",
+    "owner_agents_confirm",
+];
+
+/// Secrets, credentials, and what is shared with people (logins, passwords,
+/// vault items, MCP, Git, and Voice): never asked for.
+pub(crate) const NEVER_ASKED_PREFIXES: &[&str] = &["secret_", "credential_", "sharing_"];
+
+/// Whether `method` is one an agent's ask never runs.
+pub(crate) fn never_asked(method: &str) -> bool {
+    NEVER_ASKED.contains(&method)
+        || NEVER_ASKED_PREFIXES
+            .iter()
+            .any(|prefix| method.starts_with(prefix))
+}
+
 /// Where the owner's confirmed list is kept.
 fn confirmed_path() -> PathBuf {
     vendetta_protocol::state_directory().join("owner-agents.json")

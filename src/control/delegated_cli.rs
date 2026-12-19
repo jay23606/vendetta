@@ -30,6 +30,22 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Agents only: ask the owner to run an owner-only method, METHOD with its arguments as
+    /// a JSON object. A card in your chat shows both; it runs once, as the owner, when they
+    /// allow it, and prints what it answered. Exits 75 with the request while they have
+    /// not answered. Approvals and secrets are never run this way.
+    Run {
+        method: String,
+        /// The method's arguments, a JSON object.
+        #[arg(value_name = "JSON")]
+        params: Option<String>,
+        /// Seconds to wait for the owner (90 by default, at most 600).
+        #[arg(long, value_name = "SECONDS")]
+        wait: Option<u64>,
+        /// Pick up the answer to a request an earlier run printed; give the same METHOD and JSON.
+        #[arg(long, value_name = "ID")]
+        request: Option<String>,
+    },
 }
 
 fn worker() -> Result<Client> {
@@ -103,6 +119,32 @@ fn asked() -> Result<bool> {
 }
 
 pub fn run(command: Command) -> Result<()> {
+    if let Command::Run {
+        method,
+        params,
+        wait,
+        request,
+    } = command
+    {
+        let params = match params {
+            Some(text) => serde_json::from_str(&text)
+                .context("The arguments are a JSON object, such as '{\"id\": 4}'")?,
+            None => serde_json::json!({}),
+        };
+        let again = match &params {
+            serde_json::Value::Object(object) if object.is_empty() => {
+                format!("vendetta owner run {method}")
+            }
+            _ => format!("vendetta owner run {method} '{params}'"),
+        };
+        let Some(result) =
+            vendetta_secrets::cli::run_as_agent(&method, params, wait, request, &again)?
+        else {
+            bail!("`vendetta owner run` is for agents: you are the owner, call {method} yourself");
+        };
+        println!("{}", serde_json::to_string_pretty(&result)?);
+        return Ok(());
+    }
     let client = worker()?;
     match command {
         Command::Status { json } => {
@@ -167,6 +209,7 @@ pub fn run(command: Command) -> Result<()> {
                 println!("Confirmed. In force: {}.", list(&state.effective));
             }
         }
+        Command::Run { .. } => unreachable!("handled above"),
     }
     Ok(())
 }

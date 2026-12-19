@@ -1927,6 +1927,26 @@ impl Session {
                     vendetta_secrets::methods::serve_fill(secrets, &agent, args, stop)
                 })
             })(),
+            vendetta_protocol::secrets::SECRET_RUN => {
+                let who = secrets_caller(&mut *control, peer, reporter);
+                let peer = writer.peer()?;
+                while_connected(&peer, stop, |stop| match who {
+                    Ok(vendetta_secrets::Who::Agent(agent)) => super::owner_run::serve(
+                        &mut *control,
+                        vendetta_people::secrets::worker(),
+                        &agent,
+                        params,
+                        stop,
+                    ),
+                    Ok(vendetta_secrets::Who::Owner) => {
+                        Err(anyhow::anyhow!("owner_only: secret_run is for agents"))
+                    }
+                    Ok(_) => Err(anyhow::anyhow!(
+                        "owner_only: secret_run: a plugin does not ask the owner to run commands"
+                    )),
+                    Err(why) => Err(anyhow::anyhow!("owner_only: secret_run: {why}")),
+                })
+            }
             method if vendetta_secrets::methods::serves(method) => {
                 let who = secrets_caller(&mut *control, peer, reporter);
                 let peer = writer.peer()?;

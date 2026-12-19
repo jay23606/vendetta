@@ -24,6 +24,15 @@ pub(crate) struct AskValue {
     pub origin: Option<String>,
 }
 
+/// A command an agent asks the owner to run: what its card names, a hash
+/// that changes with anything it shows, and its lines as `(title, detail)`.
+#[derive(Clone, Debug)]
+pub struct Command {
+    pub title: String,
+    pub hash: String,
+    pub changes: Vec<(String, String)>,
+}
+
 /// Whether `who` sees and decides asks and confirmations: the owner's
 /// terminal and the app plugin.
 pub(crate) fn sees_typed(who: &Who) -> bool {
@@ -203,6 +212,8 @@ impl Secrets {
                 .owner_agents()?
                 .waiting()?
                 .map(|(hash, changes)| (hash, lines(changes))),
+            // A command's card is one agent's own and waits on nothing.
+            ConfirmSubject::Command => None,
         })
     }
 
@@ -216,11 +227,21 @@ impl Secrets {
         request: Option<&str>,
         stop: &AtomicBool,
     ) -> Result<SecretRequestAnswer> {
+        ensure!(
+            subject != ConfirmSubject::Command,
+            "A command is asked for with secret_run"
+        );
         let until = Self::until(wait_ms);
         let open = match request {
             Some(id) => {
                 let open = self.own_request(id, |requester| requester_is(requester, agent))?;
-                if open.request.access != Access::Confirm {
+                if open.request.access != Access::Confirm
+                    || open
+                        .request
+                        .confirm
+                        .as_ref()
+                        .is_none_or(|confirm| confirm.subject != subject)
+                {
                     return Err(error(ErrorCode::NotFound, "no such confirmation"));
                 }
                 open
@@ -264,6 +285,80 @@ impl Secrets {
             request: asked.request,
             granted: asked.granted,
         })
+    }
+
+    /// `secret_run`: a card showing `command` for `agent`, answered as
+    /// `secret_confirm` is. `request` picks up an earlier card, which must
+    /// show this same command.
+    pub fn command_request(
+        &self,
+        agent: &AgentRef,
+        command: &Command,
+        wait_ms: Option<u64>,
+        request: Option<&str>,
+        stop: &AtomicBool,
+    ) -> Result<SecretRequestAnswer> {
+        let until = Self::until(wait_ms);
+        let shows = |open: &Open| {
+            open.request.confirm.as_ref().is_some_and(|confirm| {
+                confirm.subject == ConfirmSubject::Command && confirm.hash == command.hash
+            })
+        };
+        let open = match request {
+            Some(id) => {
+                let open = self.own_request(id, |requester| requester_is(requester, agent))?;
+                if !shows(&open) {
+                    return Err(error(
+                        ErrorCode::NotFound,
+                        "no such request for this command",
+                    ));
+                }
+                open
+            }
+            None => {
+                // One card per agent and command: asking again waits on it.
+                let mine = self
+                    .requests
+                    .undecided()
+                    .into_iter()
+                    .find(|open| requester_is(&open.request.requester, agent) && shows(open));
+                match mine {
+                    Some(open) => open,
+                    None => self.open_typed(
+                        agent,
+                        Access::Confirm,
+                        None,
+                        Some(ConfirmTarget {
+                            subject: ConfirmSubject::Command,
+                            title: command.title.clone(),
+                            hash: command.hash.clone(),
+                            changes: command
+                                .changes
+                                .iter()
+                                .map(|(title, detail)| ConfigChange {
+                                    title: title.clone(),
+                                    detail: detail.clone(),
+                                })
+                                .collect(),
+                        }),
+                        None,
+                        &[],
+                    )?,
+                }
+            }
+        };
+        let asked = self.await_decision(open, until, stop);
+        Ok(SecretRequestAnswer {
+            state: asked.state,
+            request: asked.request,
+            granted: asked.granted,
+        })
+    }
+
+    /// Takes the one run a granted command card allows: `false` when it was
+    /// taken already.
+    pub fn claim_command(&self, request: &str) -> bool {
+        self.requests.use_once(request)
     }
 
     /// The owner's decision on an ask or a confirmation, from the owner's
@@ -350,6 +445,7 @@ impl Secrets {
                         Some(_) => match subject {
                             ConfirmSubject::Secrets => self.confirm(who, &hash),
                             ConfirmSubject::OwnerAgents => self.owner_agents()?.confirm(&hash),
+                            ConfirmSubject::Command => Ok(()),
                         },
                     });
                 match confirmed {

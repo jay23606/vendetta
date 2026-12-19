@@ -391,7 +391,7 @@ export function secretsRoute(url: URL): Response | undefined {
 // says only how long each was). A press answers it once; the settling edit
 // drops the command.
 //   /secret-values      the lengths of the values asks were answered with, in order
-//   /secret?kind=read|save|many|sneaky|ask|confirm[&topic=T][&state=allowed|denied|expired|closed][&quiet]
+//   /secret?kind=read|save|many|sneaky|ask|confirm|owner|command[&topic=T][&state=allowed|denied|expired|closed][&quiet]
 //                       a card, live unless `quiet`; settled when `state` names how
 //   /secret/settle?request=ID&state=S[&scope=SC][&quiet]   it ends elsewhere, or expires; `quiet` tells no device
 
@@ -448,6 +448,24 @@ function cardOf(kind: string, request: string): { secret: J; text: string } {
             ],
           },
           choices: [{ scope: "once", label: "Confirm", data: `s:${request}:scope:once` }],
+        },
+      };
+    case "command":
+      return {
+        text: "Deploy bot asks you to confirm running workflow_remove",
+        secret: {
+          ...base,
+          access: "confirm",
+          requester: { name: "Deploy bot", provider: "claude", project: "vendetta" },
+          confirm: {
+            title: "running workflow_remove",
+            command: true,
+            changes: [
+              { title: "Method", detail: "workflow_remove" },
+              { title: "name", detail: "\"careful\"" },
+            ],
+          },
+          choices: [{ scope: "once", label: "Allow", data: `s:${request}:scope:once` }],
         },
       };
     case "owner":

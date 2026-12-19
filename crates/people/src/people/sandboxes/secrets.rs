@@ -229,6 +229,7 @@ mod tests {
             "secret_policy_set",
             "secret_config",
             "secret_confirm",
+            "secret_run",
         ] {
             let error = payload(owners, json!({}), &agent())
                 .unwrap_err()

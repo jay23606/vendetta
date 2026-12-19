@@ -240,6 +240,11 @@ export interface SecretConfirm {
 	/** What the card names after "asks you to confirm", in the server's words. */
 	title: string;
 	changes: SecretChange[];
+	/**
+	 * An owner-only command an agent asked to run: the card says so, and allowing
+	 * it is "Allowed", not "Confirmed".
+	 */
+	command?: boolean;
 }
 
 /** The agent that asks. */
