@@ -335,6 +335,11 @@ export function KeyboardHost() {
           }
           return;
         }
+        // An empty message box gives its digits to the question waiting beneath the chat.
+        if (/^[1-9]$/.test(pressed) && !target!.textContent?.trim() && target!.closest(".composer") && answerByDigit(pressed)) {
+          event.preventDefault();
+          return;
+        }
         // A key that types text types it; only keys with a modifier act from a field.
         if (!held(pressed)) return;
       }
