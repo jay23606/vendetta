@@ -59,11 +59,34 @@ const HANDLES: &[&str] = &[
     "wait_for_agent",
 ];
 
+/// Methods that answer only the caller they serve (a supervised plugin, the
+/// coordinator's or a sandbox's link, an agent, or a coordinator), so running
+/// them as the owner on an ask never succeeds.
+const NOT_AS_OWNER: &[&str] = &[
+    "coordinator_invite",
+    "coordinator_remove",
+    "delete_bound_chats",
+    "deletions_list",
+    "deletions_recover_prepared",
+    "deletions_transition",
+    "list_releases",
+    "master_feed",
+    "notify_reply",
+    "rollout_start",
+    "rollout_status",
+    "set_declared",
+    "team_update",
+    "trigger_schedule",
+];
+
 /// Whether an agent may ask the owner to run `method`: one the worker's
-/// control dispatches, that takes no connection handle, and is not among
-/// those that stay the owner's (`delegated::never_asked`).
+/// control dispatches, that takes no connection handle, runs as the owner,
+/// and is not among those that stay the owner's (`delegated::never_asked`).
 pub(crate) fn askable(method: &str) -> bool {
-    dispatches(method) && !never_asked(method) && !HANDLES.contains(&method)
+    dispatches(method)
+        && !never_asked(method)
+        && !HANDLES.contains(&method)
+        && !NOT_AS_OWNER.contains(&method)
 }
 
 /// Whether `c` shows nothing or changes direction, so a card line could read
@@ -173,9 +196,17 @@ fn fleet(entry: &FleetInstall) -> Result<(Lines, Lines)> {
     Ok((fixed, workers))
 }
 
-/// Checks `params` against the method's own arguments, as the worker reads them.
-fn valid(method: &str, params: &Value) -> Result<()> {
-    static DOCUMENT: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+/// The compiled argument validator of each method asked for, built once.
+fn validator(method: &str) -> Result<std::sync::Arc<jsonschema::Validator>> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    static DOCUMENT: OnceLock<Value> = OnceLock::new();
+    static VALIDATORS: OnceLock<Mutex<HashMap<String, Arc<jsonschema::Validator>>>> =
+        OnceLock::new();
+    let cache = VALIDATORS.get_or_init(Default::default);
+    if let Some(found) = cache.lock().unwrap().get(method) {
+        return Ok(found.clone());
+    }
     let document = DOCUMENT.get_or_init(vendetta_protocol::schema::control);
     let Some(entry) = document["methods"]
         .as_array()
@@ -185,8 +216,17 @@ fn valid(method: &str, params: &Value) -> Result<()> {
     };
     let mut schema = entry["x-arguments"].clone();
     schema["components"] = document["components"].clone();
-    let validator = jsonschema::validator_for(&schema)?;
-    validator
+    let built = Arc::new(jsonschema::validator_for(&schema)?);
+    cache
+        .lock()
+        .unwrap()
+        .insert(method.to_owned(), built.clone());
+    Ok(built)
+}
+
+/// Checks `params` against the method's own arguments, as the worker reads them.
+fn valid(method: &str, params: &Value) -> Result<()> {
+    validator(method)?
         .validate(params)
         .map_err(|error| anyhow::anyhow!("{method} does not take these arguments: {error}"))
 }
@@ -286,6 +326,11 @@ pub(crate) fn serve_with(
     ensure!(
         dispatches(method),
         "{method} is not a method an agent can ask the owner to run"
+    );
+    ensure!(
+        !NOT_AS_OWNER.contains(&method),
+        "{method} answers only the caller it serves (a plugin, a link, an agent or a coordinator), \
+         so it cannot run as the owner on an ask"
     );
     ensure!(
         askable(method),
@@ -397,19 +442,13 @@ mod tests {
             "caller_identity",
             "check_links",
             "check_project_file",
-            "coordinator_invite",
-            "coordinator_remove",
             "coordinator_status",
             "create_agent",
             "create_schedule",
             "delete_agent",
-            "delete_bound_chats",
             "delete_history",
             "delete_schedule",
             "delete_selection",
-            "deletions_list",
-            "deletions_recover_prepared",
-            "deletions_transition",
             "deliver_first",
             "disable_schedule",
             "enable_schedule",
@@ -433,14 +472,11 @@ mod tests {
             "list_history",
             "list_order",
             "list_projects",
-            "list_releases",
             "list_schedules",
             "list_tmux_sessions",
             "list_workers",
-            "master_feed",
             "master_location",
             "mute_agents",
-            "notify_reply",
             "open_project",
             "overview",
             "owner_agents",
@@ -468,8 +504,6 @@ mod tests {
             "record_prompt",
             "release_agents",
             "resources_snapshot",
-            "rollout_start",
-            "rollout_status",
             "run_schedule",
             "sandbox_fetch",
             "sandbox_project_create",
@@ -489,7 +523,6 @@ mod tests {
             "schedule_sync",
             "scheduler_status",
             "set_agent_order",
-            "set_declared",
             "set_managers",
             "set_pin",
             "set_team_choice",
@@ -498,9 +531,7 @@ mod tests {
             "start_scheduler",
             "stop_scheduler",
             "team",
-            "team_update",
             "teams",
-            "trigger_schedule",
             "trust_project",
             "update_schedule",
             "window_viewports",
@@ -548,6 +579,24 @@ mod tests {
             "secret_confirm",
         ] {
             assert!(!askable(never), "{never}");
+        }
+        for not_owner in [
+            "coordinator_invite",
+            "coordinator_remove",
+            "delete_bound_chats",
+            "deletions_list",
+            "deletions_recover_prepared",
+            "deletions_transition",
+            "list_releases",
+            "master_feed",
+            "notify_reply",
+            "rollout_start",
+            "rollout_status",
+            "set_declared",
+            "team_update",
+            "trigger_schedule",
+        ] {
+            assert!(!askable(not_owner), "{not_owner}");
         }
         for server_only in [
             "service_call",

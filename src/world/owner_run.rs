@@ -270,6 +270,8 @@ fn what_cannot_run_is_refused_before_any_card_and_another_agent_cannot_pick_one_
         "credential_sync",
         "sharing_set",
         "sharing_search",
+        "master_feed",
+        "deletions_list",
     ] {
         let error = world
             .secret(
@@ -281,7 +283,8 @@ fn what_cannot_run_is_refused_before_any_card_and_another_agent_cannot_pick_one_
         assert!(
             format!("{error:#}").contains("method an agent can ask")
                 || format!("{error:#}").contains("handle")
-                || format!("{error:#}").contains("never run"),
+                || format!("{error:#}").contains("never run")
+                || format!("{error:#}").contains("only the caller it serves"),
             "{method}: {error:#}"
         );
     }
