@@ -2802,7 +2802,7 @@ final class AppModel {
 
     /// Tells the server whether to send live diffs on this connection.
     func setLiveDiffs(_ on: Bool) {
-        send(["type": "live_diffs", "on": .bool(on)])
+        if let frame = try? JSON.parse(linkLiveDiffsFrame(on: on)) { send(frame) }
     }
 
     func sendPresence() {

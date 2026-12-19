@@ -393,13 +393,8 @@ export class Session {
         // A state that cannot say what it holds asks for everything.
         console.error("Vendetta: the messages held could not be listed", error);
       }
-      let first = this.link.opened(point.epoch, point.seq, JSON.stringify(known), true);
-      if (hello && this.options.liveDiffs && !this.options.liveDiffs()) {
-        const frame = JSON.parse(first) as Record<string, unknown>;
-        frame.live_diffs = false;
-        first = JSON.stringify(frame);
-      }
-      socket.send(first);
+      this.link.setLiveDiffs(this.options.liveDiffs?.() ?? true);
+      socket.send(this.link.opened(point.epoch, point.seq, JSON.stringify(known), true));
       const interval = this.options.pingInterval === undefined ? TIMES.pingIntervalMs : this.options.pingInterval * 1000;
       clearInterval(this.pinger);
       // Each ping gets a pong; a silent link is closed so it reconnects quickly.

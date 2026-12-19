@@ -271,16 +271,6 @@ public actor Session {
         linkSilent(lastFrameMs: Self.ms(lastFrame), nowMs: Self.now(), intervalMs: Int64(interval * 1000))
     }
 
-    /// A hello that says live diffs are off; any other frame, and a hello without the preference, as it is.
-    static func helloWith(liveDiffs: Bool, _ frame: String) -> String {
-        guard !liveDiffs, var object = (try? JSONSerialization.jsonObject(with: Data(frame.utf8))) as? [String: Any],
-            object["type"] as? String == "hello"
-        else { return frame }
-        object["live_diffs"] = false
-        guard let data = try? JSONSerialization.data(withJSONObject: object), let text = String(data: data, encoding: .utf8) else { return frame }
-        return text
-    }
-
     /// Returns true when the server refused this device.
     func connectOnce() async throws -> Bool {
         link.connecting()
@@ -289,8 +279,8 @@ public actor Session {
         let hello = link.token() != nil
         let point = hello && !link.fresh() ? await resume() : (epoch: "", seq: UInt64(0))
         let known = hello ? await self.known() : []
-        try await socket.send(
-            Self.helloWith(liveDiffs: liveDiffs(), link.opened(epoch: point.epoch, seq: point.seq, known: known, stream: socket.streams)))
+        link.setLiveDiffs(on: liveDiffs())
+        try await socket.send(link.opened(epoch: point.epoch, seq: point.seq, known: known, stream: socket.streams))
         lastFrame = Date()
         // Each ping gets a pong; a silent link is closed so receive fails fast.
         let pinger = Task { [pingInterval] in

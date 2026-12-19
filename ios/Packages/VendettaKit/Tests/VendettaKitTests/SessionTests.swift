@@ -114,13 +114,14 @@ final class SessionTests: XCTestCase {
     let url = URL(string: "wss://example.invalid/v1")!
 
     func testAHelloSaysLiveDiffsAreOffOnlyWhenTheyAre() throws {
-        let hello = #"{"type":"hello","token":"t","epoch":"","cursor":"0"}"#
-        XCTAssertEqual(Session.helloWith(liveDiffs: true, hello), hello)
-        let off = try JSON.parse(Session.helloWith(liveDiffs: false, hello))
+        let link = KitLink.withToken(token: "t")
+        let on = try JSON.parse(link.opened(epoch: "", seq: 0, known: [], stream: false))
+        XCTAssertNil(on["live_diffs"].bool)
+        link.setLiveDiffs(on: false)
+        let off = try JSON.parse(link.opened(epoch: "", seq: 0, known: [], stream: false))
         XCTAssertEqual(off["live_diffs"], false)
         XCTAssertEqual(off["token"], "t")
-        let pair = #"{"type":"pair","code":"C","device_name":"P"}"#
-        XCTAssertEqual(Session.helloWith(liveDiffs: false, pair), pair)
+        XCTAssertEqual(try JSON.parse(linkLiveDiffsFrame(on: true)), ["type": "live_diffs", "on": true])
     }
 
     func testPairingThenResumeWithTheIssuedToken() async throws {

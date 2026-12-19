@@ -2130,7 +2130,7 @@ export class AppStore {
     if (this.showLiveDiffs === value) return;
     this.showLiveDiffs = value;
     writeLocal("showLiveDiffs", value);
-    this.sendFrame({ type: "live_diffs", on: value });
+    this.sendFrame(JSON.parse(kit.KitLink.liveDiffsFrame(value)));
     this.changed();
   }
 
