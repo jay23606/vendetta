@@ -213,6 +213,32 @@ mod tests {
     }
 
     #[test]
+    fn a_pending_fleet_install_shows_what_it_installs_and_asks_for() {
+        use vendetta_protocol::rpc::coordinator::FleetInstallWorker;
+        let mut entry = FleetInstall {
+            id: 4,
+            plugin: "notes".into(),
+            source: "me/notes".into(),
+            commit: "0123456789abcdef".into(),
+            asks: vec!["Runs `./notes` as you".into()],
+            confirmed: false,
+            retry: 0,
+            workers: vec![FleetInstallWorker {
+                id: "a".into(),
+                name: "arch".into(),
+                state: InstallState::NeedsConfirm,
+            }],
+        };
+        let shown = fleet_lines(&entry).unwrap();
+        let titles: Vec<&str> = shown.iter().map(|(title, _)| title.as_str()).collect();
+        assert_eq!(titles, ["Plugin", "From", "Commit", "It asks for", "arch"]);
+        assert_eq!(shown[4].1, "waits for you");
+        // A commit that moved is another card.
+        entry.commit = "fedcba9876543210".into();
+        assert_ne!(shown, fleet_lines(&entry).unwrap());
+    }
+
+    #[test]
     fn a_card_shows_every_argument_whole_or_is_refused() {
         let shown = lines("trust_project", &json!({"folder": "/tmp/a", "n": 1})).unwrap();
         assert_eq!(

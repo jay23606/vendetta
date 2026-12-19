@@ -21,6 +21,7 @@ mod create_photos;
 mod ephemeral;
 mod held_restart;
 mod owner_agents;
+mod owner_run;
 mod people;
 mod people_overview;
 mod placement;
@@ -470,13 +471,22 @@ impl World {
             }
         };
         let started = std::time::Instant::now();
-        let result = vendetta_secrets::methods::serve(
-            secrets,
-            method,
-            arguments,
-            Ok(who),
-            &std::sync::atomic::AtomicBool::new(false),
-        );
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let result = match (method, agent, &who) {
+            (
+                vendetta_protocol::secrets::SECRET_RUN,
+                Some(agent),
+                vendetta_secrets::Who::Agent(by),
+            ) => {
+                let mut agents = self.agents.borrow_mut();
+                let control = agents.get_mut(&agent.pid).expect("listed above");
+                crate::control::owner_run::serve(control, secrets, by, arguments, &stop)
+            }
+            (vendetta_protocol::secrets::SECRET_RUN, ..) => {
+                Err(anyhow::anyhow!("owner_only: secret_run is for agents"))
+            }
+            _ => vendetta_secrets::methods::serve(secrets, method, arguments, Ok(who), &stop),
+        };
         trace(method, started);
         result
     }
