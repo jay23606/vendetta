@@ -112,3 +112,41 @@ extension AppModelTests {
         XCTAssertFalse(model.toolDetails.isOpen(ToolDetails.id("t-running", "kc1")))
     }
 }
+
+/// The chat's view modes, plan bar and queued cards, drawn from the kit on Run's chat.
+extension AppModelTests {
+    func testViewModeFixesWhatItNames() {
+        XCTAssertFalse(ChatViewMode.reply.resolves(true, reply: false, all: true))
+        XCTAssertTrue(ChatViewMode.all.resolves(false, reply: false, all: true))
+        XCTAssertTrue(ChatViewMode.normal.resolves(true, reply: false, all: true))
+        XCTAssertFalse(ChatViewMode.normal.resolves(false, reply: false, all: true))
+        XCTAssertEqual(ViewMode(name: "reply"), .reply)
+        XCTAssertEqual(ViewMode(name: "nonsense"), .normal)
+    }
+
+    func testNormalFoldsToolCallsIntoARunAndReplyDropsThem() async {
+        let model = await toolDetailsModel()
+        func parts(_ mode: ViewMode) -> [WirePart] {
+            model.rows(
+                "t-running",
+                RowsOptions(
+                    rows: 1000, showThinking: true, showToolCalls: true, showLiveDiffs: true, foldResponses: false, running: true,
+                    mode: mode)
+            ).shown.flatMap { $0.parts ?? [] }
+        }
+        XCTAssertTrue(parts(.normal).contains { $0.kind == .run })
+        XCTAssertFalse(parts(.all).contains { $0.kind == .run })
+        XCTAssertTrue(parts(.reply).allSatisfy { $0.kind == .text })
+    }
+
+    func testPlanBarAndQueuedCardsComeFromTheKit() async {
+        let model = await toolDetailsModel()
+        let bar = model.state.planBar("t-running")
+        XCTAssertEqual(bar?.total, 4)
+        XCTAssertEqual(bar?.done, 1)
+        let queued = model.state.queued("t-running", running: true, deliversNow: false)
+        XCTAssertEqual(queued?.cards.count, 2)
+        XCTAssertEqual(queued?.cards.first?.actions, [.edit, .remove])
+        XCTAssertNil(model.state.queued("t-docs", running: false, deliversNow: false))
+    }
+}

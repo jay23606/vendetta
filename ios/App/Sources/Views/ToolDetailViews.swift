@@ -80,6 +80,7 @@ struct ToolPartRun: View {
 
 /// One keyed tool line: tapping it opens the call's input and output under it.
 struct ToolPartLine: View {
+    @AppStorage(ChatViewMode.key) private var modeSetting = ChatViewMode.normal.rawValue
     @Environment(AppModel.self) private var model
     @Environment(\.chatScroll) private var scroll
     @Environment(\.chatRowID) private var rowID
@@ -110,6 +111,10 @@ struct ToolPartLine: View {
             .accessibilityLabel(detail.map { "\(name): \($0)" } ?? name)
             .accessibilityHint(open ? "Hides the details" : "Shows the details")
             .accessibilityIdentifier("tool-line-\(key)")
+            .task {
+                // All shows every call opened.
+                if modeSetting == ChatViewMode.all.rawValue, !model.toolDetails.isOpen(id) { model.toggleToolDetail(topic: topic, key: key) }
+            }
             // The card grows as its answer comes: the row stays in view.
             .onChange(of: model.toolDetails.entry(id)) { _, _ in
                 guard open else { return }
@@ -241,7 +246,7 @@ struct ToolRunLine: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint(open ? "Folds the calls" : "Shows the calls")
-            .accessibilityIdentifier("tool-run")
+            .accessibilityIdentifier("tool-run-\(run.parts.first?.key ?? "0")")
             if open { ToolPartRun(topic: topic, parts: run.parts) }
         }
     }
