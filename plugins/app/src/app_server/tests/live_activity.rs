@@ -306,7 +306,7 @@ fn the_status_activity_starts_at_once_with_usage_as_the_apps_show_it() {
     assert_eq!(aps["attributes"]["kind"], "status");
     assert_eq!(aps["input-push-token"], 1);
     let state = &aps["content-state"];
-    assert_eq!(state["title"], "All quiet");
+    assert_eq!(state["title"], "1 ready");
     assert_eq!(state["summary"]["needs"], 0);
     assert_eq!(state["summary"]["working"], 0);
     assert_eq!(state["summary"]["machines"], 1, "{aps}");
