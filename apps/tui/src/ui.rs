@@ -30,6 +30,8 @@ use vendetta_protocol::rpc::{
 use vendetta_ui_common::team;
 
 const FG: Color = Color::Rgb(205, 214, 244);
+/// Section titles: help's, and the By state groups'.
+const SECTION: Color = Color::Rgb(203, 166, 247);
 const MUTED: Color = Color::Rgb(127, 132, 156);
 const BLUE: Color = Color::Rgb(137, 180, 250);
 const GREEN: Color = Color::Rgb(166, 227, 161);

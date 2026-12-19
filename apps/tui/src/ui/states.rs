@@ -432,7 +432,7 @@ impl App {
                 lines.push(Line::from(vec![
                     Span::styled(
                         entry.group.title().to_uppercase(),
-                        Style::default().fg(Color::Rgb(203, 166, 247)).bold(),
+                        Style::default().fg(SECTION).bold(),
                     ),
                     Span::styled(format!(" {count}"), muted),
                 ]));

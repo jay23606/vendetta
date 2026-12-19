@@ -2167,7 +2167,7 @@ impl App {
         let render = |(title, rows): &(&str, Vec<(String, &str)>)| {
             let mut lines = vec![Line::styled(
                 title.to_uppercase(),
-                Style::default().fg(Color::Rgb(203, 166, 247)).bold(),
+                Style::default().fg(SECTION).bold(),
             )];
             for (key, description) in rows {
                 if !aligned {
