@@ -20,28 +20,22 @@ test("declutters header and rows and keeps live+exited unified", async () => {
   // Exited chats stay inline (no Show exited agents toggle).
   expect(screen.queryByRole("button", { name: /Show .* exited/i })).toBeNull();
 
-  // Manager row: coloured state ring on the avatar, team strip below, harness chip bottom-right, host at row end, never the word Manager.
+  // Manager row: a state mark in its colour, two lines (what it manages), host at row end, never the word Manager.
   const mgrRow = await waitFor(() => row("Fix the HUD resize"));
-  expect(mgrRow.querySelector(".chat-mark .q-mark__ring.tone-ask")).not.toBeNull();
-  expect(mgrRow.querySelector(".q-mark__team")).toBeNull();
-  expect(mgrRow.querySelector(".q-mark__state")).toBeNull();
-  expect(mgrRow.querySelector(".team-strip")).not.toBeNull();
+  expect(mgrRow.querySelector(".row__glyph .state-dot.tone-ask")).not.toBeNull();
   expect(mgrRow.querySelector(".row__fold")).toBeNull();
   expect(mgrRow.querySelector(".team-tag--manager")).toBeNull();
   expect(mgrRow.textContent).not.toContain("Manager");
   expect(mgrRow.querySelector(".worker-icon")).toBeNull();
   expect(mgrRow.textContent).not.toContain("update available");
-  // One line: harness chip at avatar bottom-right and host icon at row end; no branch or last words.
-  expect(mgrRow.querySelector(".q-mark .q-mark__chip")).not.toBeNull();
   expect(mgrRow.querySelector(".row__end .row__host")).toHaveAccessibleName(/desk/);
   expect(mgrRow.querySelector(".row__where")).toBeNull();
-  expect(mgrRow.querySelector(".row__subtitle, .row__bottom, .row__time")).toBeNull();
+  expect(mgrRow.querySelector(".row__subtitle")).toHaveTextContent(/^Manages \d+/);
+  expect(mgrRow.querySelector(".q-mark")).toBeNull();
 
-  // A muted chat dims only its avatar picture (not its ring or row); no muted bell on row or avatar.
+  // A muted chat dims its row; no muted bell.
   const muted = row("Resumed audit");
   expect(muted).toHaveClass("is-muted");
-  expect(muted.querySelector(".q-mark")).toHaveClass("is-muted");
-  expect(muted.querySelector(".q-mark")).not.toHaveClass("is-dim");
   expect(muted.querySelector(".muted-mark")).toBeNull();
 
   // A checkout's branch is no longer on its row.
@@ -75,7 +69,7 @@ test("declutters header and rows and keeps live+exited unified", async () => {
     expect(el).toBeTruthy();
     return el!;
   });
-  expect(docsLead.querySelector(".q-mark__ring.is-team-working")).not.toBeNull();
+  expect(docsLead.querySelector(".state-dot.is-team")).not.toBeNull();
   await user.click(docsLead.querySelector<HTMLElement>(".row__link")!);
   await waitFor(() => {
     const h = document.querySelector(".chat__head") as HTMLElement | null;

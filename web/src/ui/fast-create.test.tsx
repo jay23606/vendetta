@@ -2,7 +2,7 @@
 // is ready, played by the mock from fixtures/kit/fast_create.json: each phase, Retry, the
 // composer queuing meanwhile, leaving and coming back, and Delete while it starts.
 import { describe, expect, test } from "vitest";
-import { type Opened, agentsSent, all, mock, newChatScreen, openApp, poll, screen, sentFrames, startNewChat, waitFor, within } from "../test/app";
+import { type Opened, newAgent, agentsSent, all, mock, newChatScreen, openApp, poll, screen, sentFrames, startNewChat, waitFor, within } from "../test/app";
 
 /** The next starts' script: a fixture scenario, ms between its frames, a phase it stays in, and how long ago each phase began. */
 const script = (params: Record<string, string | number>) => mock(`/start?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))}`);
@@ -14,9 +14,7 @@ const lastAgent = () => all(".bubble--agent, .message--agent", chatEl()).at(-1);
 const phase = (value: string) => waitFor(() => expect(card()).toHaveAttribute("data-phase", value));
 
 async function create(user: Opened["user"], text = "Fix the failing test") {
-  // A phone's dock, else the chat list's head.
-  const scope = document.querySelector<HTMLElement>(".dock") ?? document.querySelector<HTMLElement>(".sidebar__head")!;
-  await user.click(within(scope).getAllByRole("button", { name: "New agent" })[0]);
+  await newAgent(user);
   await startNewChat(user, { project: "dot", provider: "Claude", text });
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
 }

@@ -740,6 +740,7 @@ export function Sidebar() {
             <span className="list-by__title">History</span>
           </span>
         )}
+        <span className={cx("link-dot", `link-${link.kind}`)} title={link.kind === "online" ? "Connected" : link.kind === "refused" ? link.message : "Not connected"} role="img" aria-label={link.kind === "online" ? "Connected" : "Not connected"} />
       </div>
       <ConnectionBanner />
       <div className="sidebar__list" ref={list}>

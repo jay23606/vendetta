@@ -2,21 +2,21 @@
 // status, one login card per account/provider with window meters, meter-only
 // warning tone, Refresh, empty state, and absence of removed sections.
 import { describe, expect, test } from "vitest";
-import { all, mock, openApp, screen, waitFor, within } from "../test/app";
+import { all, mock, navEntry, openApp, screen, waitFor, within } from "../test/app";
 
 const usageEl = () => screen.getByRole("main", { name: "Usage" });
 const usage = () => within(usageEl());
 
 const navItem = () => {
-  const found = all(".sidebar .nav-item").find((el) => el.textContent?.includes("Usage"));
+  const found = navEntry("Usage");
   if (!found) throw new Error("no Usage nav item");
   return found;
 };
 
 const navStatus = () => {
-  const el = navItem().querySelector<HTMLElement>(".nav-item__status");
-  if (!el) throw new Error("no Usage nav status");
-  return el;
+  const status = navItem().status;
+  if (!status) throw new Error("no Usage nav status");
+  return status;
 };
 
 const usageActions = async () =>
@@ -47,8 +47,8 @@ for (const size of [
       await openUsage(size.width, size.height);
 
       if (!narrow) {
-        await waitFor(() => expect(navStatus().textContent?.trim()).toBe("84%"));
-        expect(navStatus()).toHaveClass("is-ask");
+        await waitFor(() => expect(navStatus().text.trim()).toBe("84%"));
+        expect(navStatus().tone).toBe("ask");
       }
 
       const cards = all(".ui-grid > .ui-section.is-card", usageEl());
@@ -107,10 +107,10 @@ for (const size of [
 
         await mock("/usage?variant=empty");
         await waitFor(() => expect(usage().getByText("No usage recorded yet")).toBeInTheDocument());
-        await waitFor(() => expect(navItem().querySelector(".nav-item__status")).toBeNull());
+        await waitFor(() => expect(navItem().status).toBeUndefined());
 
         await mock("/usage?on=0");
-        await waitFor(() => expect(all(".sidebar .nav-item").filter((el) => el.textContent?.includes("Usage"))).toHaveLength(0));
+        await waitFor(() => expect(navEntry("Usage")).toBeUndefined());
       });
     }
   });

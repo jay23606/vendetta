@@ -1,14 +1,14 @@
 // The palette (Ctrl+K): one box for jumping and doing. Empty, it lists what needs the owner, then
 // recent chats, then a few actions; typing searches chats, projects and messages; ">" lists the
 // actions only. Ctrl+1…9 opens the numbered chats.
-import { CheckCheck, Clock, Home, Keyboard, MessageSquareText, Pin, Play, Plus, Search, Settings, SquareCheck, AudioLines, Headset, History, ListTree, Layers } from "lucide-react";
+import { CheckCheck, Home, Keyboard, MessageSquareText, Pin, Play, Plus, Search, Settings, SquareCheck, AudioLines, Headset, History, ListTree, Layers } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import type { SearchHit } from "../kit/chatState";
 import { type BindingId, MAC, hint } from "../kit/keymap";
 import { bandOf } from "../kit/listBands";
 import { stateLabel, topicPlace, unreachableWorker, type Topic } from "../kit/models";
-import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchable } from "../kit/search";
+import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable } from "../kit/search";
 import { groupTitle } from "../kit/sharing";
 import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
 import { type SwitcherEntry, chatVisit, projectVisit, rankSwitcher } from "../kit/switcher";
@@ -31,6 +31,8 @@ interface PaletteAction {
   icon: ReactNode;
   /** Its keys, as the keyboard names them. */
   keys?: string;
+  /** A screen's figure beside its name: a plugin's status, or a count. */
+  detail?: { text: string; tone?: string };
   run: () => void;
 }
 
@@ -69,7 +71,11 @@ function useActions(): PaletteAction[] {
     ...(voice ? [at("command", "command", "Command mode", <Headset size={15} />, () => store.enterCommand())] : []),
     at("master", "master", "Open the Master", <MessageSquareText size={15} />),
     at("history", "history", "History", <History size={15} />),
-    ...screens.map((screen) => at(screen.id, `screen:${screen.id}`, screen.home ? "Home" : screen.label, screen.id === "schedules" ? <Clock size={15} /> : screen.home ? <Home size={15} /> : screen.icon(15), screen.run)),
+    { key: "home", label: "Home", icon: <Home size={15} />, run: () => store.show({ kind: "home" }) },
+    ...screens.map((screen) => ({
+      ...at(screen.id, `screen:${screen.id}`, screen.label, screen.icon(15), screen.run),
+      detail: screen.status ? { text: screen.status.text, tone: screen.status.tone } : screen.count ? { text: String(screen.count) } : undefined,
+    })),
     by === "state" ? at("chats", "by-project", "Group by project", <ListTree size={15} />, () => store.setListBy("project")) : at("chats", "by-state", "Group by state", <Layers size={15} />, () => store.setListBy("state")),
     { key: "pins", label: "Edit pins", icon: <Pin size={15} />, run: () => store.editPins(true) },
     at("settings", "settings", "Settings", <Settings size={15} />, () => store.show({ kind: "settings" })),
@@ -231,7 +237,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
           ref={input}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={doing ? "Actions" : "Jump to a chat, or > for actions"}
+          placeholder={doing ? "Actions" : scope === "all" && !query ? "Jump to a chat, or > for actions" : searchPrompt(scope)}
           aria-label={doing ? "Action" : scope === "messages" ? "Search messages" : "Chat, project, or message"}
           role="combobox"
           aria-expanded
@@ -299,6 +305,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
                   <span className="switcher__text">
                     <span className="switcher__title">{o.action.label}</span>
                   </span>
+                  {o.action.detail && <span className={cx("switcher__detail num", o.action.detail.tone && `is-${o.action.detail.tone}`)}>{o.action.detail.text}</span>}
                   {keys && <kbd className="switcher__keys">{keys}</kbd>}
                 </div>
               );

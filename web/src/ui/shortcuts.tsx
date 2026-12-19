@@ -127,11 +127,16 @@ function altReleased() {
   setAlt(false);
 }
 
-/** Whether controls show their keys now: the owner wants them, a keyboard is at hand, and Alt is held. */
-export function useHintsShown(): boolean {
+/** Whether the owner wants key hints and a keyboard is at hand: the composer's own hints show on this alone. */
+export function useHintsAllowed(): boolean {
   const keyboard = useSyncExternalStore(onKeyboardChange, keyboardAtHand, () => false);
+  return useApp((s) => s.shortcutHints) && keyboard;
+}
+
+/** Whether controls show their keys now: hints are allowed and Alt is held. */
+export function useHintsShown(): boolean {
   const alt = useSyncExternalStore(onAltChange, () => altDown, () => false);
-  return useApp((s) => s.shortcutHints) && keyboard && alt;
+  return useHintsAllowed() && alt;
 }
 
 /** An action's first binding as the keyboard names it, shown whether or not Alt is held; none on a touch screen or unbound. */

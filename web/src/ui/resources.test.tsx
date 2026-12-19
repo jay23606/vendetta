@@ -4,7 +4,7 @@
 // Overview's Hosts row and notices opening the page. Where a phone puts a host's meters, and figures
 // that move holding their width, stay in e2e/resources.spec.ts: they are layout.
 import { describe, expect, test } from "vitest";
-import { all, go, mock, openApp, screen, waitFor, within } from "../test/app";
+import { all, go, navEntry, mock, openApp, screen, waitFor, within } from "../test/app";
 
 /** Opens the app on fresh fixtures with the resources plugin on, its figures still unless `move`. */
 const open = (route: string, query = "variant=full&move=0", width?: number, height?: number) => openApp(route, { width, height, before: () => mock(`/resources?on=1&${query}`) });
@@ -18,7 +18,7 @@ const must = <T extends HTMLElement = HTMLElement>(selector: string, root: Paren
 const resources = () => screen.getByRole("main", { name: "Resources" });
 const host = (name: string) => must(`[data-section="host:${name}"]`, resources());
 const nav = () => {
-  const found = all(".sidebar .nav-item").find((el) => el.textContent?.includes("Resources"));
+  const found = navEntry("Resources");
   if (!found) throw new Error("no Resources nav item");
   return found;
 };
@@ -27,11 +27,8 @@ const texts = (els: Element[]) => els.map((el) => el.textContent?.trim());
 describe("on a computer", () => {
   test("the nav entry shows its status, F opens the page, and its hosts open to their figures", async () => {
     const { user } = await open("#/settings");
-    await waitFor(() => expect(must(".nav-item__status", nav()).textContent?.trim()).toBe("91%"));
-    expect(must(".nav-item__status", nav())).toHaveClass("is-ask");
-    expect(must(".nav-status__dot", nav())).toBeInTheDocument();
-    expect($(".nav-item__count", nav())).toBeNull();
-    expect(nav()).toHaveAttribute("aria-label", "Resources, 91%");
+    await waitFor(() => expect(nav().status?.text).toBe("91%"));
+    expect(nav().status?.tone).toBe("ask");
     const row = () => must('[data-action="nav:resources/resources"]', screen.getByRole("region", { name: "Shortcuts" }));
     await waitFor(() => expect(row()).toHaveTextContent("F"));
     await user.click(within(row()).getByRole("button", { name: "Change Resources" }));
@@ -42,11 +39,10 @@ describe("on a computer", () => {
     await user.click(within(row()).getByRole("button", { name: "Reset Resources" }));
     await waitFor(() => expect(must(".shortcut__keys", row())).toHaveTextContent("F"));
 
-    go("#/");
+    go("#/p/dashboard/overview");
     await screen.findByRole("main", { name: "Overview" });
     await user.keyboard("f");
     await waitFor(() => expect(location.hash).toMatch(/#\/p\/resources\/resources$/));
-    await waitFor(() => expect(nav()).toHaveAttribute("aria-current", "page"));
     await waitFor(() => within(resources()).getByRole("heading", { name: "Resources" }));
     await waitFor(() => within(resources()).getByText("4 hosts · 1 needs attention"));
     expect(all(".dash-notice", resources())).toHaveLength(3);
@@ -81,7 +77,7 @@ describe("on a computer", () => {
   });
 
   test("the Overview's Hosts row and its notices open Resources", async () => {
-    const { user } = await open("#/");
+    const { user } = await open("#/p/dashboard/overview");
     const overview = () => screen.getByRole("main", { name: "Overview" });
     const hosts = () => {
       const found = all(".dash-strip__part", overview()).find((el) => el.textContent?.includes("Hosts"));
@@ -110,14 +106,14 @@ describe("on a computer", () => {
     expect(within(host("arch")).queryAllByRole("button")).toHaveLength(0);
     await mock("/resources?variant=measuring");
     await waitFor(() => expect(must(".ui-section__subtitle", host("arch")).textContent?.trim()).toBe("Measuring…"));
-    await waitFor(() => expect($(".nav-item__status", nav())).toBeNull());
+    await waitFor(() => expect(nav().status).toBeUndefined());
   });
 
   test("with the plugin off, nothing changes", async () => {
-    await open("#/");
+    await open("#/p/dashboard/overview");
     await waitFor(() => nav());
     await mock("/resources?on=0");
-    await waitFor(() => expect(all(".sidebar .nav-item").filter((el) => el.textContent?.includes("Resources"))).toHaveLength(0));
+    await waitFor(() => expect(navEntry("Resources")).toBeUndefined());
     expect(all(".dash-strip__part", screen.getByRole("main", { name: "Overview" })).filter((el) => el.textContent?.includes("Hosts"))).toHaveLength(0);
   });
 });

@@ -2,13 +2,12 @@
 // what the agent runs on, Send to start it, and To Master. Where its buttons sit, a voice
 // note, and a pasted photo: e2e/new-chat.spec.ts.
 import { describe, expect, test } from "vitest";
-import { type Opened, all, launched, mock, newChatScreen, openApp, poll, recordId, screen, waitFor, within } from "../test/app";
+import { type Opened, newAgent, all, launched, mock, newChatScreen, openApp, poll, recordId, screen, waitFor, within } from "../test/app";
 
 const chat = () => newChatScreen();
 
 async function newChat(user: Opened["user"], phone: boolean) {
-  const scope = document.querySelector<HTMLElement>(phone ? ".dock" : ".sidebar__head")!;
-  await user.click(within(scope).getByRole("button", { name: "New agent" }));
+  await newAgent(user);
   await screen.findByRole("dialog", { name: "New chat" });
 }
 

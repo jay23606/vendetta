@@ -29,7 +29,6 @@ for (const size of [
 
     test(`the Apps page lists apps in use, the marketplace, and sources, narrowed by source and search (${size.name})`, async () => {
       const { user } = await openApps();
-      if (!narrow) expect(all(".sidebar .nav-item").some((el) => el.textContent?.includes("Apps"))).toBe(true);
       const inUse = () => apps().getByRole("region", { name: "In use" });
       await waitFor(() => expect(all(".ui-row--actions", inUse())).toHaveLength(2));
       // Newest use first: the app's name, under it the page's title, its agent and project; the age at the end.
@@ -144,11 +143,10 @@ test("a page_view of a page the folder no longer has says so", async () => {
 });
 
 describe("phone", () => {
-  test("a phone's dock keeps what fits beside New agent, and the list's ⋯ menu holds the plugins' screens past it", async () => {
+  test("a phone's tab bar keeps Inbox, Tasks and More, and More holds the plugins' screens", async () => {
     const { user } = await openApp("#/", { width: 390, height: 844 });
-    const dock = () => within(screen.getByRole("navigation", { name: "Screens" }));
-    await waitFor(() => expect(dock().getAllByRole("button").map((el) => el.getAttribute("aria-label"))).toEqual(["Chats", "Overview", "Apps", "Tasks", "Schedules", "Settings"]));
-    await user.click(screen.getAllByRole("button", { name: "More" })[0]);
+    await waitFor(() => expect(all(".tabbar__item").map((el) => el.getAttribute("aria-label")?.split(",")[0])).toEqual(expect.arrayContaining(["Inbox", "Tasks", "More"])));
+    await user.click(screen.getByRole("button", { name: "More" }));
     await screen.findByRole("menuitem", { name: "Changes" });
     await user.click(screen.getByRole("menuitem", { name: "Issues" }));
     await waitFor(() => expect(location.hash).toMatch(/#\/p\/forges\/forges$/));

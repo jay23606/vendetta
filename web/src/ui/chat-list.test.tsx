@@ -1,7 +1,7 @@
 // The web client against the mock endpoint: the queue, search, history, new agents, pins, renames, and usage.
 // Usage kept current on the page's clock: e2e/chat-list.spec.ts.
 import { expect, test } from "vitest";
-import { type Opened, all, go, mock, openApp, openRow, reloadApp, startNewChat, row, screen, sentFrames, waitFor, within } from "../test/app";
+import { type Opened, newAgent, all, go, mock, openApp, openRow, reloadApp, startNewChat, row, screen, sentFrames, waitFor, within, showHistory, startSelecting, doAction } from "../test/app";
 
 const composer = () => screen.getByRole("textbox", { name: "Message" });
 
@@ -65,7 +65,7 @@ test("a queued message with mentions shows its text, and an edit keeps the refer
 test("the list's search box opens the search, which finds titles, messages, and exited conversations", async () => {
   const { user } = await openApp();
   const box = screen.getByLabelText("Search chats");
-  expect(box).toHaveAttribute("placeholder", "Chats, projects, messages");
+  expect(box).toHaveAttribute("placeholder", "Search or jump");
   // Typing in the box opens the search with the letters typed so far.
   await user.click(box);
   const dialog = () => within(screen.getByRole("dialog", { name: "Search" }));
@@ -128,7 +128,7 @@ test("the list's search box opens the search, which finds titles, messages, and 
 
 test("History filters its own list in place", async () => {
   const { user } = await openApp();
-  await user.click(screen.getByRole("radio", { name: "History" }));
+  await showHistory(user);
   await user.type(screen.getByLabelText("Search history"), "coach");
   expect(screen.queryByRole("dialog")).toBeNull();
   const history = (text: string) => all(".row--history").filter((el) => el.textContent?.includes(text));
@@ -148,7 +148,7 @@ test("searches inside a chat and steps between matches", async () => {
 
 test("lists history and resumes an exited conversation", async () => {
   const { user } = await openApp();
-  await user.click(screen.getByRole("radio", { name: "History" }));
+  await showHistory(user);
   await waitFor(() => expect(all(".list__label").some((el) => el.textContent?.includes("Live"))).toBe(true));
   // An agent still starting shows no time rather than one from 1970.
   const starting = () => all(".row--history").find((el) => el.querySelector(".row__title")?.textContent === "Claude");
@@ -158,7 +158,7 @@ test("lists history and resumes an exited conversation", async () => {
   await user.click(coach.querySelector<HTMLElement>(".row__link")!);
   await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Resume" }));
   await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent("Resuming Personal coach"));
-  await user.click(screen.getByRole("radio", { name: "Chats" }));
+  await user.click(screen.getByRole("button", { name: "Chats" }));
   await openRow(user, "Personal coach");
   // Its transcript arrives as one batch, in order.
   await waitFor(() => expect(all(".message")).toHaveLength(2));
@@ -168,7 +168,7 @@ test("lists history and resumes an exited conversation", async () => {
 
 test("History lists muted agents below the rest, and search ranks them after the unmuted", async () => {
   const { user } = await openApp();
-  await user.click(screen.getByRole("radio", { name: "History" }));
+  await showHistory(user);
   const list = () => document.querySelector<HTMLElement>(".sidebar__list .list")!;
   // Each row after the Muted label is muted, every one before it not: the labels and rows in order.
   const sections = () =>
@@ -192,7 +192,7 @@ test("History lists muted agents below the rest, and search ranks them after the
   expect(filtered.indexOf("API reference lead")).toBeGreaterThan(filtered.indexOf("# Muted"));
   expect(filtered.indexOf("Docs lead")).toBeLessThan(filtered.indexOf("# Muted"));
   // The search popup: a muted name after the unmuted ones holding the same text.
-  await user.click(screen.getByRole("radio", { name: "Chats" }));
+  await user.click(screen.getByRole("button", { name: "Chats" }));
   await user.keyboard("{Control>}k{/Control}");
   await user.keyboard("lead");
   const titles = () => all(".switcher__title", screen.getByRole("dialog", { name: "Search" })).filter((el) => el.closest('[role="option"]'));
@@ -209,7 +209,7 @@ const rightClick = (user: Opened["user"], target: Element) => user.pointer({ key
 
 test("starts a new agent in a project without agents, its chat open and its row there at once", async () => {
   const { user } = await openApp();
-  await user.click(within(document.querySelector<HTMLElement>(".sidebar__head")!).getByRole("button", { name: "New agent" }));
+  await newAgent(user);
   await startNewChat(user, { provider: "Codex", project: "dot" });
   await screen.findByRole("main", { name: "New codex" });
   expect(location.hash).toMatch(/^#\/topic\/t\d+$/);
@@ -224,7 +224,7 @@ test("starts a new agent in a project without agents, its chat open and its row 
 
 test("opens a new manager's chat at once", async () => {
   const { user } = await openApp();
-  await user.click(screen.getByRole("button", { name: "Select agents" }));
+  await startSelecting(user);
   await user.click(await screen.findByRole("checkbox", { name: "Select Checkout copy" }));
   await user.click(within(screen.getByRole("toolbar", { name: "Selected agents" })).getByRole("button", { name: "New Manager" }));
   const dialog = within(await screen.findByRole("dialog", { name: "New manager" }));
@@ -257,8 +257,7 @@ test("pins projects and chats for every device, and lists the pins", async () =>
   await rightClick(again.user, row("Health check"));
   expect(await screen.findByRole("menuitem", { name: "Unpin" })).toBeInTheDocument();
   await again.user.keyboard("{Escape}");
-  await again.user.click(screen.getAllByRole("button", { name: "More" })[0]);
-  await again.user.click(await screen.findByRole("menuitem", { name: "Edit pins" }));
+  await doAction(again.user, "Edit pins");
   const dialog = screen.getByRole("dialog");
   await waitFor(() => expect(all(".pins__item", dialog)).toHaveLength(2));
   await again.user.click(within(dialog).getByRole("button", { name: "Unpin Health check" }));

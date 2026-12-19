@@ -4,7 +4,7 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { IDBFactory } from "fake-indexeddb";
 import userEvent from "@testing-library/user-event";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import { MOCK } from "./dom";
 
 export { MOCK };
@@ -48,6 +48,8 @@ export async function openApp(route = "#/", { prefs = {}, delays = {}, width = 1
   (globalThis as unknown as { happyDOM: { setViewport(size: { width: number; height: number }): void } }).happyDOM.setViewport({ width, height });
   localStorage.clear();
   localStorage.setItem("vendetta.credentials", JSON.stringify({ server: `${MOCK.replace(/^http/, "ws")}/v1`, token: "mock-token" }));
+  // The tests of the project tree start there; By state, the default, is a pref away (`listBy`).
+  localStorage.setItem("vendetta.listBy", JSON.stringify("project"));
   for (const [name, value] of Object.entries(prefs)) localStorage.setItem(`vendetta.${name}`, value);
   history.replaceState(null, "", `/${route}`);
   return load();
@@ -216,4 +218,33 @@ export async function startNewChat(user: Opened["user"], { project, provider, te
   }
   await user.type(chat.getByRole("textbox", { name: /^(First message|Request)$/ }), text);
   await user.click(chat.getByRole("button", { name: /^Start in / }));
+}
+
+/** Runs an action from the palette (Ctrl+K, `>`, the action's name, Enter): what the sidebar's old strip and nav did. */
+export async function doAction(user: Opened["user"], name: string) {
+  await user.keyboard("{Control>}k{/Control}");
+  const box = await screen.findByRole("combobox");
+  await user.type(box, `>${name}`);
+  const options = within(screen.getByRole("listbox")).getAllByRole("option");
+  await user.click(options.find((o) => o.textContent?.toLowerCase().startsWith(name.toLowerCase())) ?? options[0]);
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+}
+
+/** Shows History in the sidebar, as its key does. */
+export const showHistory = (user: Opened["user"]) => doAction(user, "History");
+
+/** Starts choosing agents on the list. */
+export const startSelecting = (user: Opened["user"]) => doAction(user, "Select agents");
+
+/** A plugin's screen entry (`nav`) by its label, as the palette lists it: its status and count; none when the plugin is off. */
+export function navEntry(label: string) {
+  const list = (last as { uiContributions(): { slot?: string; label: string; status?: { text: string; tone?: string }; badge?: number; on: unknown }[] }).uiContributions();
+  return list.find((c) => "page" in (c.on as object) && c.label.includes(label) && (c as { slot?: string }).slot !== "chat_menu");
+}
+
+/** Opens the new agent flow: the phone's compose button, else the palette's action. */
+export async function newAgent(user: Opened["user"]) {
+  const compose = document.querySelector<HTMLElement>(".tabbar__compose");
+  if (compose) await user.click(compose);
+  else await doAction(user, "New agent");
 }

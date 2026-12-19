@@ -4,7 +4,7 @@
 // what a phone's pager scrolls into view, and frame times with many cards need a browser:
 // e2e/dashboard.spec.ts.
 import { describe, expect, test } from "vitest";
-import { all, mock, openApp, poll, reloadApp, screen, sentFrames, waitFor, within } from "../test/app";
+import { all, mock, openApp, poll, reloadApp, screen, sentFrames, waitFor, within, doAction } from "../test/app";
 
 const dashEl = () => screen.getByRole("main", { name: "Overview" });
 const dash = () => within(dashEl());
@@ -22,7 +22,7 @@ const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 
 async function openDash() {
-  const app = await openApp("#/", DESKTOP);
+  const app = await openApp("#/p/dashboard/overview", DESKTOP);
   await waitFor(() => expect(dash().getByRole("heading", { name: "Overview" })).toBeInTheDocument());
   return app;
 }
@@ -327,7 +327,7 @@ describe("desktop", () => {
     await user.click(within(cardEl("Checkout copy")).getByRole("button", { name: "Send" }));
     await poll(() => sends.length, (n) => expect(n).toBe(1));
     expect(sends[0]).toMatchObject({ type: "send", topic: "t4", text: "Ship that headline" });
-    expect(location.hash).toMatch(/^#\/?$/);
+    expect(location.hash).toBe("#/p/dashboard/overview");
   });
 
   test("manages agents from Overview cards (pin, mute, rename, restart, delete, open project, new agent)", async () => {
@@ -420,8 +420,8 @@ describe("desktop", () => {
 describe("phone", () => {
   /** A phone's overview, opened from the chat list. */
   async function openOverview() {
-    const app = await openApp("#/", PHONE);
-    await app.user.click(screen.getAllByRole("button", { name: "Overview" })[0]);
+    const app = await openApp("#/p/dashboard/overview", PHONE);
+    await doAction(app.user, "Overview");
     await waitFor(() => expect(location.hash).toMatch(/#\/p\/dashboard\/overview$/));
     await waitFor(() => expect(dashEl()).toBeInTheDocument());
     return app;

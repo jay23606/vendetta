@@ -19,7 +19,7 @@ import { ReplyQuote } from "./MessageRow";
 import { ProgressItemQuote } from "./Progress";
 import { PhotoEditor } from "./PhotoEditor";
 import { FormatBar, RichField, type RichFieldHandle } from "./RichField";
-import { HintChip, focusComposerSoon, useHint, useHintsShown, useShortcut } from "./shortcuts";
+import { HintChip, focusComposerSoon, useHint, useHintsAllowed, useShortcut } from "./shortcuts";
 
 const MAX_PHOTO = 8 * 1024 * 1024;
 const MAX_ATTACHMENTS = 10;
@@ -618,7 +618,7 @@ export function Composer({
   // Telegram's expand shows once the text takes more than one line.
   const [multiLine, setMultiLine] = useState(false);
   const focusHint = useHint("focusComposer");
-  const hintsOn = useHintsShown();
+  const hintsOn = useHintsAllowed();
   const [expanded, setExpanded] = useState(false);
   useLayoutEffect(() => {
     const el = field.current?.element;

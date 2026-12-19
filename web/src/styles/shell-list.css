@@ -503,3 +503,23 @@
     place-items: center;
   }
 }
+/* The link's dot, at the end of the switch's line. */
+.sidebar__search {
+  position: relative;
+}
+.sidebar__search > .link-dot {
+  position: absolute;
+  right: var(--space-sm);
+  bottom: 9px;
+}
+.switcher__detail {
+  flex: none;
+  font: 400 var(--text-xs) / 1 var(--font-mono);
+  color: var(--q-faint);
+}
+.switcher__detail.is-ask {
+  color: var(--tone-ask);
+}
+.switcher__detail.is-alarm {
+  color: var(--tone-alarm);
+}
