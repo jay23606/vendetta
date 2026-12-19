@@ -156,11 +156,13 @@ impl Shared for Teams {
             }
             team.briefed |= theirs.briefed;
             team.unnamed |= theirs.unnamed;
+            team.team_updates = team.team_updates.or(theirs.team_updates);
             for (provider, choice) in theirs.choices {
                 team.choices.entry(provider).or_insert(choice);
             }
         }
         self.next = offset + other.next;
+        self.team_updates |= other.team_updates;
     }
 
     fn dropped(&self, after: &Self) -> Vec<String> {
@@ -431,6 +433,17 @@ mod tests {
         assert_eq!(teams.members("m"), ["a", "b", "c"]);
         assert_eq!(teams.members("n"), ["d"]);
         assert_eq!(teams.managers_of("c"), ["m"]);
+        // The global setting is no key: mapping keeps it, a merge ORs it.
+        let mut on = Teams::default();
+        on.assign("m", &["a".into()]).unwrap();
+        on.set_team_updates(None, true).unwrap();
+        on.set_team_updates(Some("m"), false).unwrap();
+        let mapped = on.mapped(&|key| format!("x{key}"));
+        assert!(mapped.team_updates);
+        assert_eq!(mapped.managers["xm"].team_updates, Some(false));
+        teams.merge(on);
+        assert!(teams.team_updates);
+        assert_eq!(teams.managers["m"].team_updates, Some(false));
         let mut pins = Pins {
             agents: vec!["a".into()],
             projects: vec!["web".into()],

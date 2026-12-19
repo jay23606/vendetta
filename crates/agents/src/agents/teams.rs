@@ -23,6 +23,10 @@ pub struct Teams {
     /// managers list oldest first.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub next: u64,
+    /// Whether a manager's reply to a team update alerts the owner as any
+    /// reply does (`Team::team_updates` overrides it); off is quiet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub team_updates: bool,
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -48,6 +52,10 @@ pub struct Team {
     /// names its own; a part left out is the workflows' `[team]`'s.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub choices: BTreeMap<String, crate::agents::harnesses::Choice>,
+    /// This manager's own setting for its replies to team updates, when it
+    /// differs from `Teams::team_updates`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_updates: Option<bool>,
 }
 
 /// What changed for one call: who joined or left which team.
@@ -274,6 +282,7 @@ impl Teams {
                         }
                         kept.briefed |= team.briefed;
                         kept.unnamed &= team.unnamed;
+                        kept.team_updates = kept.team_updates.or(team.team_updates);
                         for (provider, choice) in team.choices {
                             kept.choices.entry(provider).or_insert(choice);
                         }
@@ -326,6 +335,42 @@ impl Teams {
             team.choices.insert(provider.to_owned(), choice);
         }
         Ok(())
+    }
+
+    /// Whether `manager`'s replies to team updates alert the owner: its own
+    /// setting, else the global one.
+    pub fn alerts(&self, manager: &str) -> bool {
+        self.managers
+            .get(manager)
+            .and_then(|team| team.team_updates)
+            .unwrap_or(self.team_updates)
+    }
+
+    /// Sets whether replies to team updates alert the owner: `manager`'s own
+    /// setting, or with none the global one, which drops every override now
+    /// equal to it. A setting equal to the global one is no override.
+    /// Whether anything changed; refuses an agent that leads no team.
+    pub fn set_team_updates(&mut self, manager: Option<&str>, on: bool) -> Result<bool> {
+        let before = self.clone();
+        match manager {
+            None => {
+                self.team_updates = on;
+                for team in self.managers.values_mut() {
+                    if team.team_updates == Some(on) {
+                        team.team_updates = None;
+                    }
+                }
+            }
+            Some(manager) => {
+                let global = self.team_updates;
+                let team = self
+                    .managers
+                    .get_mut(manager)
+                    .context("That agent manages no team")?;
+                team.team_updates = (on != global).then_some(on);
+            }
+        }
+        Ok(*self != before)
     }
 
     /// Records that a manager took its brief.
@@ -724,6 +769,53 @@ mod tests {
             marked(&ended).is_empty(),
             "an exited member works for nobody"
         );
+    }
+
+    #[test]
+    fn a_managers_team_updates_setting_overrides_the_global_one() {
+        let mut teams = Teams::default();
+        teams.assign("m", &keys(&["a"])).unwrap();
+        teams.assign("n", &keys(&["b"])).unwrap();
+        assert!(!teams.alerts("m"), "off by default");
+        assert!(!teams.alerts("nobody"));
+        // A manager's own setting differs from the global one.
+        assert!(teams.set_team_updates(Some("m"), true).unwrap());
+        assert!(teams.alerts("m") && !teams.alerts("n"));
+        assert!(!teams.set_team_updates(Some("m"), true).unwrap(), "again");
+        // Setting it to the global value removes the override.
+        assert!(teams.set_team_updates(Some("m"), false).unwrap());
+        assert_eq!(teams.managers["m"].team_updates, None);
+        // The global value drops the overrides that now equal it, keeps the others.
+        teams.set_team_updates(Some("m"), true).unwrap();
+        assert!(teams.set_team_updates(None, true).unwrap());
+        assert_eq!(teams.managers["m"].team_updates, None);
+        assert!(teams.alerts("m") && teams.alerts("n"));
+        teams.set_team_updates(Some("n"), false).unwrap();
+        assert_eq!(teams.managers["n"].team_updates, Some(false));
+        assert!(!teams.alerts("n") && teams.alerts("m"));
+        teams.set_team_updates(None, false).unwrap();
+        assert_eq!(teams.managers["n"].team_updates, None);
+        assert!(!teams.set_team_updates(None, false).unwrap(), "again");
+        let error = teams.set_team_updates(Some("a"), true).unwrap_err();
+        assert!(error.to_string().contains("manages no team"));
+    }
+
+    #[test]
+    fn team_updates_settings_are_stored_only_when_set_and_follow_a_rename() {
+        let mut teams = Teams::default();
+        teams.assign("m", &keys(&["a"])).unwrap();
+        let plain = serde_json::to_string(&teams).unwrap();
+        assert!(!plain.contains("team_updates"));
+        teams.set_team_updates(Some("m"), true).unwrap();
+        teams.set_team_updates(None, true).unwrap();
+        teams.set_team_updates(Some("m"), false).unwrap();
+        let text = serde_json::to_string(&teams).unwrap();
+        assert!(text.contains("\"team_updates\":true"), "{text}");
+        assert_eq!(serde_json::from_str::<Teams>(&text).unwrap(), teams);
+        // A manager's process key joins its conversation's team: the setting stays.
+        teams.assign("conv", &keys(&["b"])).unwrap();
+        assert!(teams.rename(&[("m".into(), "conv".into())]));
+        assert_eq!(teams.managers["conv"].team_updates, Some(false));
     }
 
     #[test]
