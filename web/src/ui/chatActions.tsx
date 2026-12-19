@@ -206,6 +206,7 @@ const SWIPE_ICONS: Partial<Record<ChatAction, ReactNode>> = {
   pin: <Pin size={18} />,
   unpin: <PinOff size={18} />,
   voiceNote: <Mic size={18} />,
+  ...lifecycleIcons,
 };
 
 /**
