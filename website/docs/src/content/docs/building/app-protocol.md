@@ -697,7 +697,7 @@ stores nothing, and a call for Telegram or Discord is never made. `detail` is
   shows the line as it is.
 
 A connection reads at most 2 calls at once, and all connections 3; past that the request
-is refused with `busy` and may be asked again.
+is refused with `busy`, and the kit asks again as for any read.
 
 The kit gives each shown response its `parts` (`Message.parts`): `{kind, text, key?, edit?}`
 in the order the agent made them. `kind` is `text` (markdown), `tool` (`text` is its line,

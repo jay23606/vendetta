@@ -37,6 +37,8 @@ pub fn is_read(kind: &str, action: &str) -> bool {
         "task" => action == "list",
         "notes" => action == "people",
         "page" => matches!(action, "open" | "load"),
+        // A tool call read from the transcript: busy when too many are being read.
+        "tool_detail" => true,
         _ => false,
     }
 }
