@@ -174,7 +174,7 @@ impl State {
             agent: line(&agent.title, vendetta_kit::live::MAX_AGENT),
             text: Some(line(&text, vendetta_kit::live::MAX_ASK_TEXT))
                 .filter(|text| preview && !text.is_empty()),
-            since: Some(message.ts.into()).filter(|ts: &i64| *ts > 0),
+            since: Some(message.ts).filter(|ts: &i64| *ts > 0),
             options,
         })
     }
