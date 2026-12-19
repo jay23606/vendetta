@@ -948,8 +948,8 @@ vendetta_harness::both_ways! {
         // The whole command, not the intent the line shows.
         assert!(running.input.starts_with("ls -la\necho done"), "{}", running.input);
         assert!(running.output.is_none());
-        write!(file, "{}\n", json!({"type":"message","message":{"role":"toolResult","toolCallId":"b1","content":[{"type":"text","text":"total 4\ndone\n"}]}})).unwrap();
-        write!(file, "{}\n", json!({"type":"message","message":{"role":"toolResult","toolCallId":"r1","isError":true,"content":[{"type":"text","text":"missing"}]}})).unwrap();
+        writeln!(file, "{}", json!({"type":"message","message":{"role":"toolResult","toolCallId":"b1","content":[{"type":"text","text":"total 4\ndone\n"}]}})).unwrap();
+        writeln!(file, "{}", json!({"type":"message","message":{"role":"toolResult","toolCallId":"r1","isError":true,"content":[{"type":"text","text":"missing"}]}})).unwrap();
         let ok = tool_detail("omp", "detail", Some(file.path()), keys[0]).unwrap().unwrap();
         assert_eq!(ok.status, vendetta_protocol::relayed::ToolStatus::Ok);
         assert_eq!(ok.output.as_deref(), Some("total 4\ndone"));
