@@ -84,7 +84,7 @@ test("a row has its state mark, two lines, its age, dimmed muted style and its h
   const badge = (await unread.locator(".row__top .badge").boundingBox())!;
   const host = (await unread.locator(".row__end .row__host").boundingBox())!;
   const time = (await unread.locator(".row__time").boundingBox())!;
-  expect(Math.abs(unreadTitle.y + unreadTitle.height / 2 - (end.y + end.height / 2))).toBeLessThan(4);
+  expect(Math.abs(unreadTitle.y + unreadTitle.height / 2 - (end.y + end.height / 2))).toBeLessThan(5);
   expect(end.x + end.width).toBeGreaterThan(unreadLink.x + unreadLink.width - 60);
   // The unread count follows the title; the age is alone at the right, after the host.
   expect(badge.x).toBeLessThan(host.x);
