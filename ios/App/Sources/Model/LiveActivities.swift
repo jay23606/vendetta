@@ -243,27 +243,15 @@ final class LiveActivities {
     static func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
 
     /// The status activity's first content, from the chats the app holds,
-    /// until the server's first update counts the Overview's lanes:
-    /// `project` names each chat's project and colour.
-    static func status(_ topics: [Topic], project: (Topic) -> (name: String, color: Int?)) -> LiveContent {
+    /// until the server's first update counts the Overview's lanes. It has
+    /// the counts for the ring and no answers: the server's update brings them.
+    static func status(_ topics: [Topic]) -> LiveContent {
         let live = topics.filter { $0.state != .exited }
         let asking = live.filter { $0.state.needsAttention }
         let working = live.filter { $0.state.working }
-        var rows: [LiveContent.ProjectRow] = []
-        for topic in asking + working {
-            let (name, color) = project(topic)
-            let index = rows.firstIndex { $0.name == name } ?? {
-                rows.append(.init(name: String(name.prefix(32)), color: color, needs: 0, working: 0))
-                return rows.count - 1
-            }()
-            if topic.state.needsAttention { rows[index].needs += 1 } else { rows[index].working += 1 }
-        }
-        rows.sort { ($0.needs, $0.needs + $0.working) > ($1.needs, $1.needs + $1.working) }
-        let shown = Array(rows.prefix(4))
+        let summary = LiveContent.Summary(
+            needs: asking.count, working: working.count, approvals: asking.filter { $0.state == .approval }.count)
         return LiveContent(
-            title: shown.first.map { $0.name } ?? "All quiet",
-            summary: .init(needs: asking.count, working: working.count),
-            projects: shown, more: rows.count > shown.count ? rows.count - shown.count : nil,
-            topic: asking.first?.id ?? working.first?.id)
+            title: LiveFleet(summary).headline, summary: summary, topic: asking.first?.id ?? working.first?.id)
     }
 }

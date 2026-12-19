@@ -1968,7 +1968,7 @@ push-starts what should show and the device lacks, sends updates to each activit
 most every 20 s at priority 5, at once at priority 10 when something newly needs the
 owner; an agent's at most every 5 s at priority 10) with a `stale-date` 30 minutes out
 on the status one, ends what should no longer show, and restarts one after 7 h 45 min.
-Live pushes never sound. A token APNs disowns is dropped. The status
+Live pushes never sound. The status activity's `summary` carries the fleet (`needs`, `approvals` among them, `working`, `ready`, `machines`) for its ring, and `asks` the longest-waiting question and approval with their `topic`, `message`, and up to two answers (`options`, each the `data` a `press` sends); with no ask waiting, `projects` (at most four, `more` for the rest) gives the plain per-project counts line; the lock screen's buttons send that `press`, an approval's behind Face ID. A push notice rings only for a question, an approval, a secret request, a mention, or an alert; a reply arrives silently. A token APNs disowns is dropped. The status
 activity's `usage` is one account's weekly and 5-hour limits, or each account's weekly, from `agent_info`, as the apps'
 usage strip reads it: harnesses whose model vendor and weekly reset match are one account, named by that vendor
 (with its plan, or a number, beside another account of the vendor), its freshest reading shown; a change to it alone

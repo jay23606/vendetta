@@ -13,7 +13,11 @@ const START: &str = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdc
 fn status(needs: u32, working: u32, topic: &str) -> Content {
     Content {
         title: format!("{topic} title"),
-        summary: Some(Summary { needs, working }),
+        summary: Some(Summary {
+            needs,
+            working,
+            ..Summary::default()
+        }),
         topic: Some(topic.into()),
         ..Content::default()
     }
@@ -429,18 +433,41 @@ fn usage_alone_pushes_only_when_it_crosses_twenty_or_ten_percent() {
 fn a_full_status_with_usage_fits_apples_limit() {
     let mut content = status(9, 99, "t-0123456789abcdef0123456789abcdef");
     content.title = "x".repeat(kit::MAX_TITLE);
-    content.subtitle = Some("y".repeat(kit::MAX_SUBTITLE));
     content.icon = Some("questionmark.bubble".into());
     content.tone = Some(kit::Tone::Ask);
+    content.summary = Some(Summary {
+        needs: 99,
+        working: 99,
+        approvals: 99,
+        ready: 99,
+        machines: 99,
+    });
     content.projects = (0..kit::MAX_PROJECTS)
-        .map(|n| kit::ProjectRow {
+        .map(|n| kit::ProjectCount {
             name: format!("{n}{}", "p".repeat(kit::MAX_PROJECT_NAME - 1)),
-            color: Some(11),
-            needs: 99,
-            working: 99,
+            count: 99,
         })
         .collect();
     content.more = Some(99);
+    content.failure = Some("f".repeat(kit::MAX_FAILURE));
+    content.asks = [kit::AskKind::Question, kit::AskKind::Approval]
+        .into_iter()
+        .map(|kind| kit::Ask {
+            kind,
+            topic: "t".repeat(64),
+            message: "m".repeat(64),
+            agent: "a".repeat(kit::MAX_AGENT),
+            text: Some("q".repeat(kit::MAX_ASK_TEXT)),
+            since: Some(NOW),
+            options: vec![
+                kit::AskOption {
+                    label: "l".repeat(kit::MAX_OPTION_LABEL),
+                    data: "d".repeat(kit::MAX_OPTION_DATA),
+                };
+                kit::MAX_ASK_OPTIONS
+            ],
+        })
+        .collect();
     content.usage = vec![
         kit::Usage {
             name: "c".repeat(kit::MAX_USAGE_NAME),

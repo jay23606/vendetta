@@ -22,6 +22,8 @@ targets:
     sources:
       - App/Sources
       - App/Resources
+      # The lock screen's intents run in the app: built here and in the widgets.
+      - Widgets/CommandIntent.swift
     dependencies:
       - package: VendettaKit
         product: VendettaKit

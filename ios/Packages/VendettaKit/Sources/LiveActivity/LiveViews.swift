@@ -9,15 +9,24 @@ import UIKit
 // truncates, and colours are the app's quiet tones: needs you is ask, working
 // is live, anything else the tone the agent chose.
 
+/// The activity's shape and weight in one place, so the restyle changes these only.
+public enum LiveStyle {
+    public static let radius: CGFloat = 8
+    public static let ringTrack = 0.18
+    public static let buttonFill = 0.10
+    public static let primaryFill = 0.20
+}
+
 /// The app's tones (Quiet.swift), light and dark; the island is always dark.
 public enum LiveTone {
     static func pair(_ tone: String?) -> (UInt32, UInt32) {
+        // The minimal style's desaturated state tones (Quiet.swift's): light, dark.
         switch tone {
-        case "ask": (0x9d6400, 0xf3c443)
-        case "alarm": (0xc2181d, 0xff645f)
-        case "ok", "live": (0x00792f, 0x56d57b)
-        case "muted": (0x6e7076, 0x848486)
-        default: (0x1666aa, 0x72b8f2)
+        case "ask": (0xa8904c, 0xc4ab6a)
+        case "alarm": (0xad6b5b, 0xc58676)
+        case "ok", "live": (0x5a9271, 0x6fae86)
+        case "muted": (0x86868b, 0x76767a)
+        default: (0x6286ab, 0x86a6c6)
         }
     }
 
@@ -54,11 +63,13 @@ public struct LivePresentation {
     public let progress: LiveContent.Progress?
     public let symbol: String
     public let tone: String?
-    /// The status activity's busy projects and how many more there are.
-    public let rows: [LiveContent.ProjectRow]
-    public let more: Int
-    /// What the agent waiting longest asks, shown after the rows when they leave room.
-    public let question: String?
+    /// The status activity's fleet, and the questions and approvals it answers.
+    public let fleet: LiveFleet?
+    public let asks: [LiveContent.Ask]
+    /// A failure to answer, shown until the next push.
+    public let failure: String?
+    /// The status activity's projects as one line of text, shown when no ask waits.
+    public let projectLine: String?
     /// The status activity's provider usage, under the rows.
     public let usage: [LiveContent.Usage]
     /// The provider critically low on usage, when nothing needs the owner:
@@ -69,8 +80,10 @@ public struct LivePresentation {
         title = content.title
         source = kind == .agent ? content.source.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } : nil
         progress = content.progress
-        rows = kind == .status ? content.projects ?? [] : []
-        more = kind == .status ? max(content.more ?? 0, 0) : 0
+        fleet = kind == .status ? LiveFleet(content.summary) : nil
+        asks = kind == .status ? Array((content.asks ?? []).prefix(2)) : []
+        failure = kind == .status ? content.failure : nil
+        projectLine = kind == .status ? LiveFleet.projectLine(content.projects, more: content.more) : nil
         usage = kind == .status ? content.usage ?? [] : []
         let lowest = usage.filter(\.critical).min { $0.left < $1.left }
         critical = (content.summary?.needs ?? 0) > 0 ? nil : lowest
@@ -78,16 +91,19 @@ public struct LivePresentation {
         switch kind {
         case .status:
             let summary = content.summary ?? .init(needs: 0, working: 0)
-            question = summary.needs > 0 ? content.subtitle : nil
             secondary = nil
             if summary.needs > 0 {
                 focus = .count(summary.needs, label: "needs you")
-                tone = "ask"
+                tone = (summary.approvals ?? 0) > 0 && (summary.approvals ?? 0) == summary.needs ? "alarm" : "ask"
                 symbol = symbolOK ? content.icon! : "exclamationmark.bubble.fill"
             } else if summary.working > 0 {
                 focus = .count(summary.working, label: "working")
                 tone = "live"
                 symbol = "circle.dotted"
+            } else if let ready = summary.ready, ready > 0 {
+                focus = .count(ready, label: "ready")
+                tone = "accent"
+                symbol = "checkmark.circle"
             } else {
                 focus = .glyph
                 tone = "muted"
@@ -105,7 +121,6 @@ public struct LivePresentation {
             }
             let counters = (content.counters ?? []).map { "\($0.label) \($0.value)" }
             secondary = content.subtitle ?? Self.join(counters)
-            question = nil
         }
     }
 
@@ -137,59 +152,299 @@ extension LivePalette {
 
 }
 
-/// The status activity's busy projects: a colour mark, the name, and its
-/// counts, needs you in the attention tone and working in the working tone,
-/// in columns that line up; then "+N more", and what the longest wait asks
-/// when the rows leave room for it.
-struct LiveProjectRows: View {
-    let presentation: LivePresentation
+/// The ring: one segment per agent in its state colour (an approval, a
+/// question, working, ready), a gap between them; past 24 agents the
+/// segments merge into one arc per state. An empty fleet is a quiet track.
+public struct LiveRing: View {
+    let fleet: LiveFleet
+    let size: CGFloat
     let island: Bool
-    /// Rows shown; the rest join "+N more".
-    var limit = 3
-    /// Lines the rows, "+N more", and the question may take together.
-    var lines = 4
 
-    var body: some View {
-        let shown = Array(presentation.rows.prefix(limit))
-        let more = presentation.rows.count - shown.count + presentation.more
-        let needsColumn = shown.contains { $0.needs > 0 }
-        let used = shown.count + (more > 0 ? 1 : 0)
-        VStack(alignment: .leading, spacing: 3) {
-            ForEach(Array(shown.enumerated()), id: \.offset) { _, row in
-                HStack(spacing: 8) {
+    public init(_ fleet: LiveFleet, size: CGFloat, island: Bool = false) {
+        self.fleet = fleet
+        self.size = size
+        self.island = island
+    }
+
+    private var width: CGFloat { max(2.5, size * 0.11) }
+
+    public var body: some View {
+        ZStack {
+            if fleet.total == 0 {
+                Circle().stroke(island ? Color.white.opacity(0.25) : Color.primary.opacity(LiveStyle.ringTrack), lineWidth: width)
+            } else {
+                ForEach(Array(arcs.enumerated()), id: \.offset) { _, arc in
                     Circle()
-                        .fill(island ? LivePalette.island(row.color) : LivePalette.color(row.color))
-                        .frame(width: 8, height: 8)
-                    LiveLine(row.name)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(island ? Color.white : Color.primary)
-                    Spacer(minLength: 8)
-                    if needsColumn {
-                        count(row.needs, tone: "ask")
-                    }
-                    count(row.working, tone: "live")
+                        .trim(from: arc.from, to: arc.to)
+                        .stroke(island ? LiveTone.island(arc.tone) : LiveTone.color(arc.tone),
+                                style: StrokeStyle(lineWidth: width, lineCap: .butt))
+                        .rotationEffect(.degrees(-90))
                 }
             }
-            if more > 0 {
-                Text("+\(more) more")
-                    .font(.footnote)
-                    .foregroundStyle(island ? Color.white.opacity(0.6) : Color.secondary)
+        }
+        .padding(width / 2)
+        .frame(width: size, height: size)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(fleet.headline)
+    }
+
+    /// The arcs as fractions of the circle: one per agent, or one per state.
+    var arcs: [(tone: String, from: CGFloat, to: CGFloat)] {
+        let total = max(fleet.total, 1)
+        let each = fleet.total <= 24
+        let gap: CGFloat = each ? (fleet.total == 1 ? 0 : 0.035) : 0.02
+        var out: [(String, CGFloat, CGFloat)] = []
+        var at = 0
+        for segment in fleet.segments {
+            if each {
+                for _ in 0..<segment.count {
+                    out.append((segment.tone, CGFloat(at) / CGFloat(total) + gap / 2, CGFloat(at + 1) / CGFloat(total) - gap / 2))
+                    at += 1
+                }
+            } else {
+                out.append((segment.tone, CGFloat(at) / CGFloat(total) + gap / 2, CGFloat(at + segment.count) / CGFloat(total) - gap / 2))
+                at += segment.count
             }
-            if let question = presentation.question, used < lines {
-                LiveLine(question)
-                    .font(.footnote)
-                    .foregroundStyle(island ? Color.white.opacity(0.6) : Color.secondary)
+        }
+        return out
+    }
+}
+
+/// What builds an answer's button: the widget's draws an App Intent's, the
+/// app's gallery a plain label. `Open` is a link either way.
+public struct LiveAnswerButton {
+    public var make: (LiveContent.Ask, LiveContent.Option, _ primary: Bool, _ island: Bool) -> AnyView
+    public init(_ make: @escaping (LiveContent.Ask, LiveContent.Option, Bool, Bool) -> AnyView) { self.make = make }
+}
+
+private struct LiveAnswerButtonKey: EnvironmentKey {
+    static let defaultValue = LiveAnswerButton { ask, option, primary, island in
+        AnyView(LiveAnswerLabel(option.label, primary: primary, locked: ask.approval, island: island))
+    }
+}
+
+extension EnvironmentValues {
+    public var liveAnswerButton: LiveAnswerButton {
+        get { self[LiveAnswerButtonKey.self] }
+        set { self[LiveAnswerButtonKey.self] = newValue }
+    }
+}
+
+/// An answer's label: a faint fill, the first one step stronger, never inverted; an approval's
+/// Allow carries a lock, since Face ID gates it.
+public struct LiveAnswerLabel: View {
+    let title: String
+    let primary: Bool
+    let locked: Bool
+    let island: Bool
+
+    public init(_ title: String, primary: Bool, locked: Bool = false, island: Bool = false) {
+        self.title = title
+        self.primary = primary
+        self.locked = locked
+        self.island = island
+    }
+
+    public var body: some View {
+        let ink = island ? Color.white : Color.primary
+        HStack(spacing: 4) {
+            if locked { Image(systemName: "faceid").font(.caption.weight(.semibold)) }
+            Text(title).lineLimit(1)
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(ink)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, minHeight: 26)
+        .background(
+            ink.opacity(primary ? LiveStyle.primaryFill : LiveStyle.buttonFill),
+            in: RoundedRectangle(cornerRadius: LiveStyle.radius, style: .continuous))
+        .accessibilityIdentifier("live-answer-\(title)")
+    }
+}
+
+/// The fleet's headline beside its ring on one line: "2 need you", then "3 working · 2 ready · across 2 machines", which drops whole words when the width is short.
+struct LiveFleetHeader: View {
+    let presentation: LivePresentation
+    let island: Bool
+    var ring: CGFloat = 36
+
+    var body: some View {
+        if let fleet = presentation.fleet {
+            HStack(spacing: 10) {
+                LiveRing(fleet, size: ring, island: island)
+                LiveFleetText(fleet: fleet, island: island)
+                Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
+/// "2 need you", then "3 working · 2 ready · across 2 machines" on the same
+/// line; short of width, the machines go first, then the rest.
+struct LiveFleetText: View {
+    let fleet: LiveFleet
+    let island: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(fleet.headline)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(island ? Color.white : Color.primary)
+                .fixedSize()
+            ViewThatFits(in: .horizontal) {
+                sub(fleet.subline(machines: true))
+                sub(fleet.subline(machines: false))
             }
         }
     }
 
-    /// A count in its tone, in a column as wide as two digits; empty at zero.
-    private func count(_ value: Int, tone: String) -> some View {
-        Text(value > 0 ? "\(value)" : "")
-            .font(.subheadline.weight(.semibold))
-            .monospacedDigit()
-            .foregroundStyle(island ? LiveTone.island(tone) : LiveTone.color(tone))
-            .frame(minWidth: 20, alignment: .trailing)
+    @ViewBuilder private func sub(_ text: String?) -> some View {
+        if let text {
+            Text(text).font(.caption).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(island ? Color.white.opacity(0.6) : Color.secondary)
+        } else {
+            EmptyView()
+        }
+    }
+}
+
+/// What the status shows when nothing waits: its projects as one line of
+/// text, then usage.
+struct LiveQuietLines: View {
+    let presentation: LivePresentation
+    let island: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let line = presentation.projectLine {
+                LiveLine(line).font(.footnote)
+                    .foregroundStyle(island ? Color.white.opacity(0.6) : Color.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !presentation.usage.isEmpty {
+                LiveUsageLine(usage: presentation.usage, island: island)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
+/// The status activity's questions and approvals: the first as a card with
+/// its answers and Open, the second as one line with its Allow; a failure
+/// to answer shows above them.
+struct LiveAsks: View {
+    let presentation: LivePresentation
+    let island: Bool
+    @Environment(\.liveAnswerButton) private var button
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let failure = presentation.failure {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.caption)
+                    LiveLine(failure).font(.footnote.weight(.semibold))
+                }
+                .foregroundStyle(island ? LiveTone.island("alarm") : LiveTone.color("alarm"))
+                .accessibilityIdentifier("live-failure")
+            }
+            // With a failure on top, one ask keeps the card under the lock screen's limit.
+            ForEach(Array(presentation.asks.prefix(presentation.failure == nil ? 2 : 1).enumerated()), id: \.offset) { index, ask in
+                if index == 0 { card(ask) } else { line(ask) }
+            }
+        }
+    }
+
+    private func tone(_ ask: LiveContent.Ask) -> Color {
+        island ? LiveTone.island(ask.approval ? "alarm" : "ask") : LiveTone.color(ask.approval ? "alarm" : "ask")
+    }
+
+    private var faint: Color { island ? .white.opacity(0.6) : .secondary }
+
+    private func wait(_ ask: LiveContent.Ask) -> some View {
+        Group {
+            if let since = ask.since { LiveClock(.init(starts: since), alignment: .trailing) }
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(faint)
+    }
+
+    /// The longest wait: who asks and for how long, what, then the answers and Open.
+    private func card(_ ask: LiveContent.Ask) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 7) {
+                LiveAskMark(approval: ask.approval).foregroundStyle(tone(ask))
+                LiveLine(ask.agent).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(island ? Color.white : Color.primary)
+                Spacer(minLength: 6)
+                wait(ask)
+            }
+            if let text = ask.text {
+                LiveLine(text).font(.footnote).foregroundStyle(faint)
+            }
+            HStack(spacing: 8) {
+                ForEach(Array((ask.options ?? []).prefix(2).enumerated()), id: \.offset) { index, option in
+                    // The first answer is the filled one.
+                    button.make(ask, option, index == 0, island)
+                }
+                open(ask, primary: (ask.options ?? []).isEmpty)
+            }
+        }
+    }
+
+    /// A later wait, one line: the agent and what, with its Allow.
+    private func line(_ ask: LiveContent.Ask) -> some View {
+        HStack(spacing: 7) {
+            LiveAskMark(approval: ask.approval).foregroundStyle(tone(ask))
+            Group {
+                let label = LiveLine(ask.text.map { "\(ask.agent) · \($0)" } ?? ask.agent)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(island ? Color.white : Color.primary)
+                // Its own chat, not the first ask's the whole activity opens.
+                if let url = ask.link { Link(destination: url) { label } } else { label }
+            }
+            Spacer(minLength: 6)
+            if let option = ask.options?.first {
+                button.make(ask, option, true, island).frame(width: 96)
+            } else {
+                open(ask, primary: false).frame(width: 64)
+            }
+        }
+    }
+
+    @ViewBuilder private func open(_ ask: LiveContent.Ask, primary: Bool) -> some View {
+        if let url = ask.link {
+            Link(destination: url) {
+                LiveAnswerLabel("Open", primary: primary, island: island).fixedSize(horizontal: true, vertical: false)
+            }
+        }
+    }
+}
+
+/// An ask's state mark, as the app's glyphs draw it: a diamond asks, a triangle
+/// needs approval. Takes the colour of its foreground style.
+struct LiveAskMark: View {
+    let approval: Bool
+
+    var body: some View {
+        Group {
+            if approval {
+                LiveTriangle().frame(width: 9, height: 9)
+            } else {
+                Rectangle().frame(width: 7, height: 7).rotationEffect(.degrees(45))
+            }
+        }
+        .frame(width: 10, height: 10)
+    }
+}
+
+private struct LiveTriangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.04))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.94))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + rect.height * 0.94))
+            path.closeSubpath()
+        }
     }
 }
 
@@ -404,23 +659,38 @@ public struct LiveLockScreenView: View {
     }
 
     public var body: some View {
+        if presentation.fleet != nil { fleet } else { agent }
+    }
+
+    /// The status activity: the fleet's ring and counts, the longest waits
+    /// with their answers, then usage.
+    private var fleet: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            LiveFleetHeader(presentation: presentation, island: false, ring: 22)
+            if !presentation.asks.isEmpty || presentation.failure != nil {
+                LiveAsks(presentation: presentation, island: false)
+            }
+            // The answers come first: projects and usage wait for room.
+            if presentation.asks.isEmpty { LiveQuietLines(presentation: presentation, island: false) }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        // A lock-screen activity is clipped at about 160 pt: its text stops growing at the default size.
+        .dynamicTypeSize(...DynamicTypeSize.large)
+    }
+
+    private var agent: some View {
         let tint = LiveTone.color(presentation.tone)
-        VStack(alignment: .leading, spacing: presentation.usage.isEmpty ? 12 : 8) {
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 14) {
                 LiveFocus(presentation: presentation, size: 40, tint: tint)
-                Group {
-                    if presentation.rows.isEmpty {
-                        VStack(alignment: .leading, spacing: 2) {
-                            if let source = presentation.source {
-                                LiveLine(source).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                            }
-                            LiveLine(presentation.title).font(.headline)
-                            if let secondary = presentation.secondary {
-                                LiveLine(secondary).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                    } else {
-                        LiveProjectRows(presentation: presentation, island: false)
+                VStack(alignment: .leading, spacing: 2) {
+                    if let source = presentation.source {
+                        LiveLine(source).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    }
+                    LiveLine(presentation.title).font(.headline)
+                    if let secondary = presentation.secondary {
+                        LiveLine(secondary).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -428,12 +698,9 @@ public struct LiveLockScreenView: View {
             if let progress = presentation.progress {
                 LiveBar(progress: progress, segmented: presentation.segmented, tint: tint, track: Color.primary.opacity(0.12))
             }
-            if !presentation.usage.isEmpty {
-                LiveUsageLine(usage: presentation.usage, island: false)
-            }
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, presentation.usage.isEmpty ? 16 : 14)
+        .padding(.vertical, 16)
     }
 }
 
@@ -446,8 +713,12 @@ public struct LiveExpandedLeading: View {
         presentation = LivePresentation(kind: kind, content: content)
     }
     public var body: some View {
-        LiveFocus(presentation: presentation, size: 34, tint: LiveTone.island(presentation.tone))
-            .padding(.leading, 6)
+        if let fleet = presentation.fleet {
+            LiveRing(fleet, size: 22, island: true).padding(.leading, 6)
+        } else {
+            LiveFocus(presentation: presentation, size: 34, tint: LiveTone.island(presentation.tone))
+                .padding(.leading, 6)
+        }
     }
 }
 
@@ -458,10 +729,10 @@ public struct LiveExpandedTrailing: View {
         presentation = LivePresentation(kind: kind, content: content)
     }
     public var body: some View {
-        // A glyph already leading is not repeated, and project rows need the room.
+        // A glyph already leading is not repeated; the fleet's ring leads.
         if case .glyph = presentation.focus {
             EmptyView()
-        } else if !presentation.rows.isEmpty {
+        } else if presentation.fleet != nil {
             EmptyView()
         } else {
             Image(systemName: presentation.symbol)
@@ -472,7 +743,7 @@ public struct LiveExpandedTrailing: View {
     }
 }
 
-/// Expanded, center: the status's project rows, else the title and the secondary line.
+/// Expanded, center: the status's headline and counts, else the title and the secondary line.
 public struct LiveExpandedCenter: View {
     let presentation: LivePresentation
     public init(kind: LiveKind, content: LiveContent) {
@@ -480,7 +751,9 @@ public struct LiveExpandedCenter: View {
     }
     public var body: some View {
         Group {
-            if presentation.rows.isEmpty {
+            if let fleet = presentation.fleet {
+                LiveFleetText(fleet: fleet, island: true)
+            } else {
                 VStack(alignment: .leading, spacing: 2) {
                     if let source = presentation.source {
                         LiveLine(source).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.6))
@@ -490,18 +763,13 @@ public struct LiveExpandedCenter: View {
                         LiveLine(secondary).font(.subheadline).foregroundStyle(.white.opacity(0.6))
                     }
                 }
-            } else {
-                // Two usage rows below take a project row's room in the island.
-                LiveProjectRows(
-                    presentation: presentation, island: true, limit: presentation.usage.count > 1 ? 2 : 3,
-                    lines: presentation.usage.count > 1 ? 3 : 4)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// Expanded, bottom: the bar, when there is progress, and the status's usage.
+/// Expanded, bottom: the bar, when there is progress, and the status's questions, approvals, and usage.
 public struct LiveExpandedBottom: View {
     let presentation: LivePresentation
     public init(kind: LiveKind, content: LiveContent) {
@@ -515,20 +783,21 @@ public struct LiveExpandedBottom: View {
                     tint: LiveTone.island(presentation.tone), track: .white.opacity(0.16)
                 )
             }
-            if !presentation.usage.isEmpty {
-                LiveUsageLine(usage: presentation.usage, island: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if !presentation.asks.isEmpty || presentation.failure != nil {
+                LiveAsks(presentation: presentation, island: true)
             }
+            if presentation.asks.isEmpty { LiveQuietLines(presentation: presentation, island: true) }
         }
         .padding(.horizontal, 6)
-        .padding(.top, presentation.progress == nil && presentation.usage.isEmpty ? 0 : 6)
+        .padding(.top, presentation.progress == nil && presentation.usage.isEmpty && presentation.asks.isEmpty && presentation.projectLine == nil ? 0 : 6)
+        .dynamicTypeSize(...DynamicTypeSize.large)
     }
 }
 
 /// The symbol for usage critically low.
 let liveUsageSymbol = "gauge.with.dots.needle.0percent"
 
-/// Compact, leading: the glyph in the activity's tint.
+/// Compact, leading: the fleet's ring, else the glyph in the activity's tint.
 public struct LiveCompactLeading: View {
     let presentation: LivePresentation
     public init(kind: LiveKind, content: LiveContent) {
@@ -539,6 +808,8 @@ public struct LiveCompactLeading: View {
             Image(systemName: liveUsageSymbol)
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(LiveTone.island("ask"))
+        } else if let fleet = presentation.fleet {
+            LiveRing(fleet, size: 22, island: true)
         } else {
             Image(systemName: presentation.symbol)
                 .font(.callout.weight(.semibold))
@@ -579,7 +850,7 @@ public struct LiveCompactTrailing: View {
 }
 
 /// Minimal, beside another app's activity: the count that needs the owner,
-/// else usage critically low, else the glyph.
+/// else usage critically low, else the fleet's ring or the glyph.
 public struct LiveMinimal: View {
     let presentation: LivePresentation
     public init(kind: LiveKind, content: LiveContent) {
@@ -587,10 +858,12 @@ public struct LiveMinimal: View {
     }
     public var body: some View {
         let tint = LiveTone.island(presentation.tone)
-        if case .count(let count, _) = presentation.focus, presentation.tone == "ask" {
+        if case .count(let count, _) = presentation.focus, presentation.tone == "ask" || presentation.tone == "alarm" {
             Text("\(count)").font(.callout.weight(.bold)).monospacedDigit().foregroundStyle(tint)
         } else if presentation.critical != nil {
             Image(systemName: liveUsageSymbol).font(.footnote.weight(.semibold)).foregroundStyle(LiveTone.island("ask"))
+        } else if let fleet = presentation.fleet {
+            LiveRing(fleet, size: 22, island: true)
         } else {
             Image(systemName: presentation.symbol).font(.footnote.weight(.semibold)).foregroundStyle(tint)
         }

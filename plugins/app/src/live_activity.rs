@@ -308,7 +308,12 @@ pub(crate) fn payload(push: &Push, now_ms: i64) -> String {
         // notice sounds.
         aps["alert"] = json!({
             "title": push.content.title,
-            "body": push.content.subtitle.clone().unwrap_or_default(),
+            "body": push
+                .content
+                .subtitle
+                .clone()
+                .or_else(|| push.content.asks.first().and_then(|ask| ask.text.clone()))
+                .unwrap_or_default(),
         });
     }
     json!({"aps": aps}).to_string()
