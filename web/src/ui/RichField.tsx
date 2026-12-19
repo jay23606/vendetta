@@ -251,6 +251,8 @@ export function RichField({
           emit();
           report();
           showCaret(el.current);
+          // The browser reveals the caret itself a moment after an insert, and on a phone it leaves a long paste short of the last line: look again after it.
+          requestAnimationFrame(() => showCaret(el.current));
         }}
         onKeyDown={keys}
         onKeyUp={report}
