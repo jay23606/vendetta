@@ -534,7 +534,7 @@ struct ReceiptLine: View {
             Haptics.select()
             open()
         } label: {
-            Text(text).font(.footnote).foregroundStyle(Quiet.muted).lineLimit(2)
+            Text(text).font(.footnote).foregroundStyle(Quiet.muted).lineLimit(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(minHeight: 28)
                 .contentShape(Rectangle())
