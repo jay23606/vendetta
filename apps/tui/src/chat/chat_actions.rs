@@ -2,6 +2,7 @@
 //! chat menu lists them (`vendetta_kit::chat_menu`), then the plugins'
 //! `chat_menu` items. Voice and voice mode, which need a microphone, are
 //! left out. Picked by digit, or ↑↓ and Enter.
+use ratatui::layout::Rect;
 use serde_json::Value;
 use vendetta_kit::agent_toasts::ToastSubject;
 use vendetta_kit::chat_menu;
@@ -233,10 +234,25 @@ impl ChatView {
     }
 
     /// The menu and dialog over the screen behind, which is not the chat view's.
-    pub(crate) fn draw_overlays(&mut self, frame: &mut ratatui::Frame) {
+    /// `keep` is the rows (top, bottom) of the selection:
+    /// the menu goes above them when it fits, else below, never over them.
+    pub(crate) fn draw_overlays(&mut self, frame: &mut ratatui::Frame, keep: Option<(u16, u16)>) {
         let area = frame.area();
         if let Some(menu) = &self.chat_menu {
-            super::reading::draw_chat_menu(frame, area, menu);
+            let need = menu.entries.len() as u16 + 3;
+            let place = keep.and_then(|(top, bottom)| {
+                let above = Rect {
+                    height: top.saturating_sub(area.y),
+                    ..area
+                };
+                let below = Rect {
+                    y: bottom + 1,
+                    height: area.bottom().saturating_sub(bottom + 1),
+                    ..area
+                };
+                [above, below].into_iter().find(|r| r.height >= need)
+            });
+            super::reading::draw_chat_menu(frame, place.unwrap_or(area), menu);
         }
         if let Some(dialog) = &self.dialog {
             self.draw_dialog(frame, dialog);

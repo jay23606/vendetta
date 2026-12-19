@@ -668,6 +668,7 @@ impl App {
             lines.push(Line::styled("  No agents are running.", muted));
         }
         let height = usize::from(list.height);
+        let mut selected_rows = None;
         if let Some(view) = self.by_state.as_mut() {
             // A group's header stays with its first entry in view.
             let lead = if span.0 > 0 && lines[span.0 - 1].spans.len() == 2 {
@@ -680,6 +681,10 @@ impl App {
             } else if span.1 >= view.scroll + height {
                 view.scroll = span.1 + 1 - height;
             }
+            selected_rows = Some((
+                list.y + (span.0 - view.scroll) as u16,
+                list.y + (span.1 - view.scroll) as u16,
+            ));
             lines = lines.split_off(view.scroll.min(lines.len()));
         }
         frame.render_widget(Paragraph::new(lines), list);
@@ -723,7 +728,7 @@ impl App {
         ]);
         frame.render_widget(Paragraph::new(hints), foot);
         if let Some(chats) = self.chats.as_mut() {
-            chats.draw_overlays(frame);
+            chats.draw_overlays(frame, selected_rows);
         }
         self.draw_mode_overlay(frame);
         if matches!(self.mode, Mode::Help) {
