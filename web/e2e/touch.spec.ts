@@ -87,7 +87,7 @@ test("a message swiped right stays put; a press held on it offers Reply", async 
 const row = (page: Page, title: string) => page.locator(".sidebar .row", { hasText: title });
 const actionsOf = (target: Locator) => target.locator(".swipe__action");
 
-test("a chat row swiped right shows Read, and left Snooze, Settle, Delete, Stop, Pin and Voice Note, as on iOS", async ({ page }) => {
+test("a chat row swiped right shows Read, and left Delete, Stop, Pin and More (the row's menu), as on iOS", async ({ page }) => {
   await open(page);
   const checkout = row(page, "Checkout copy");
   await expect(checkout.locator(".badge")).toHaveText("2");
@@ -96,8 +96,8 @@ test("a chat row swiped right shows Read, and left Snooze, Settle, Delete, Stop,
   await expect(actionsOf(checkout)).toHaveText(["Read"]);
   await page.touchscreen.tap(200, 20);
   await expect(actionsOf(checkout)).toHaveCount(0);
-  await swipeOn(page, checkout, -250);
-  await expect(actionsOf(checkout)).toHaveText(["Snooze…", "Settle", "Delete", "Stop", "Pin", "Voice Note"]);
+  await swipeOn(page, checkout, -160);
+  await expect(actionsOf(checkout)).toHaveText(["Delete", "Stop", "Pin", "More"]);
   // The first is at the screen's edge.
   const boxes = await actionsOf(checkout).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().right));
   expect(boxes[0]).toBeGreaterThan(boxes[1]);
@@ -109,9 +109,9 @@ test("a chat row swiped right shows Read, and left Snooze, Settle, Delete, Stop,
   // Swiped most of the way across, a row runs its first action: Read on the right.
   await swipeOn(page, checkout, 300);
   await expect(checkout.locator(".badge")).toHaveCount(0);
-  // On the left six actions fill the row, so no swipe runs the first by itself: Delete, tapped, asks first.
-  await swipeOn(page, checkout, -250);
-  await checkout.locator(".swipe__action", { hasText: "Delete" }).click();
+  // And Delete on the left, which asks first.
+  const right = await shown(page, checkout);
+  await swipe(page, { x: 380, y: right.y }, -360, 0);
   await expect(page.getByRole("dialog")).toContainText("Delete");
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   // Master has no Delete; an ended agent no Stop.
@@ -312,3 +312,12 @@ test("pulling a chat up past its newest message refreshes it, as on iOS; a short
   await expect(page.locator(".pull-up--pill")).toHaveCount(0);
 });
 
+
+test("More among a row's swipe actions opens its menu, with Snooze and Settle", async ({ page }) => {
+  await open(page);
+  const checkout = row(page, "Checkout copy");
+  await swipeOn(page, checkout, -160);
+  await checkout.locator(".swipe__action", { hasText: "More" }).click();
+  await expect(page.getByRole("menuitem", { name: /^Snooze/ })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Settle" })).toBeVisible();
+});
