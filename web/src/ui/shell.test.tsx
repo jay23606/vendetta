@@ -293,3 +293,14 @@ test("Home leaves a snoozed chat's ask out of Needs you, and Review rows carry t
   expect(review.querySelector(".row__git")).toHaveTextContent("+14 −2");
   expect(home().getByText("Product photos").closest(".home-row")!.querySelector(".row__git")).toHaveTextContent("#412");
 });
+
+test("By state lists each chat once in its own section: a manager's teammates are not under Needs you", async () => {
+  await openApp("#/", STATE);
+  await waitFor(() => row("Fix the HUD resize"));
+  const needs = document.querySelector<HTMLElement>('.sidebar .band[data-band="needs_you"]')!;
+  expect(within(needs).getByText("Fix the HUD resize")).toBeInTheDocument();
+  expect(within(needs).queryByText("Web client parity")).toBeNull();
+  expect(within(needs).queryByText("Resumed audit")).toBeNull();
+  expect(row("Web client parity").closest(".band")).toHaveAttribute("data-band", "working");
+  expect(all(".sidebar .row--chat").filter((r) => r.textContent?.includes("Web client parity"))).toHaveLength(1);
+});
