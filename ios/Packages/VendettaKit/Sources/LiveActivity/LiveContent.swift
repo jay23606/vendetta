@@ -20,6 +20,10 @@ public struct LiveContent: Codable, Hashable, Sendable {
     public var summary: Summary?
     /// The status activity's open questions and approvals: the longest-waiting question, and the longest-waiting approval.
     public var asks: [Ask]?
+    /// The status activity's projects with agents that need the owner or work, as plain text.
+    public var projects: [ProjectCount]?
+    /// How many more such projects there are than `projects` lists.
+    public var more: Int?
     /// A failure to answer from the lock screen, set by the phone's own update; the next push clears it.
     public var failure: String?
     /// The status activity's usage: one provider's weekly then 5-hour window, or each provider's weekly, Claude first.
@@ -33,7 +37,7 @@ public struct LiveContent: Codable, Hashable, Sendable {
     public init(
         title: String, subtitle: String? = nil, status: Status? = nil, progress: Progress? = nil,
         timer: Timer? = nil, counters: [Counter]? = nil, icon: String? = nil, tone: String? = nil,
-        summary: Summary? = nil, asks: [Ask]? = nil, failure: String? = nil, usage: [Usage]? = nil,
+        summary: Summary? = nil, asks: [Ask]? = nil, projects: [ProjectCount]? = nil, more: Int? = nil, failure: String? = nil, usage: [Usage]? = nil,
         source: String? = nil, topic: String? = nil
     ) {
         self.title = title
@@ -46,6 +50,8 @@ public struct LiveContent: Codable, Hashable, Sendable {
         self.tone = tone
         self.summary = summary
         self.asks = asks
+        self.projects = projects
+        self.more = more
         self.failure = failure
         self.usage = usage
         self.source = source
@@ -133,6 +139,15 @@ public struct LiveContent: Codable, Hashable, Sendable {
         public var link: URL? {
             guard let escaped = topic.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
             return URL(string: "vendetta://topic/\(escaped)")
+        }
+    }
+
+    public struct ProjectCount: Codable, Hashable, Sendable {
+        public var name: String
+        public var count: Int
+        public init(name: String, count: Int) {
+            self.name = name
+            self.count = count
         }
     }
 

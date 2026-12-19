@@ -69,6 +69,8 @@ public struct LivePresentation {
     public let asks: [LiveContent.Ask]
     /// A failure to answer, shown until the next push.
     public let failure: String?
+    /// The status activity's projects as one line of text, shown when no ask waits.
+    public let projectLine: String?
     /// The status activity's provider usage, under the rows.
     public let usage: [LiveContent.Usage]
     /// The provider critically low on usage, when nothing needs the owner:
@@ -82,6 +84,7 @@ public struct LivePresentation {
         fleet = kind == .status ? LiveFleet(content.summary) : nil
         asks = kind == .status ? Array((content.asks ?? []).prefix(2)) : []
         failure = kind == .status ? content.failure : nil
+        projectLine = kind == .status ? LiveFleet.projectLine(content.projects, more: content.more) : nil
         usage = kind == .status ? content.usage ?? [] : []
         let lowest = usage.filter(\.critical).min { $0.left < $1.left }
         critical = (content.summary?.needs ?? 0) > 0 ? nil : lowest
@@ -252,7 +255,7 @@ public struct LiveAnswerLabel: View {
         .font(.subheadline.weight(.semibold))
         .foregroundStyle(ink)
         .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, minHeight: 30)
+        .frame(maxWidth: .infinity, minHeight: 26)
         .background(
             ink.opacity(primary ? LiveStyle.primaryFill : LiveStyle.buttonFill),
             in: RoundedRectangle(cornerRadius: LiveStyle.radius, style: .continuous))
@@ -260,7 +263,7 @@ public struct LiveAnswerLabel: View {
     }
 }
 
-/// The fleet's headline beside its ring: "2 need you" over "3 working · 2 ready · across 2 machines".
+/// The fleet's headline beside its ring on one line: "2 need you", then "3 working · 2 ready · across 2 machines", which drops whole words when the width is short.
 struct LiveFleetHeader: View {
     let presentation: LivePresentation
     let island: Bool
@@ -270,16 +273,58 @@ struct LiveFleetHeader: View {
         if let fleet = presentation.fleet {
             HStack(spacing: 10) {
                 LiveRing(fleet, size: ring, island: island)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(fleet.headline)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(island ? Color.white : Color.primary)
-                    if let subline = fleet.subline {
-                        LiveLine(subline).font(.footnote)
-                            .foregroundStyle(island ? Color.white.opacity(0.6) : Color.secondary)
-                    }
-                }
+                LiveFleetText(fleet: fleet, island: island)
                 Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
+/// "2 need you", then "3 working · 2 ready · across 2 machines" on the same
+/// line; short of width, the machines go first, then the rest.
+struct LiveFleetText: View {
+    let fleet: LiveFleet
+    let island: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(fleet.headline)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(island ? Color.white : Color.primary)
+                .fixedSize()
+            ViewThatFits(in: .horizontal) {
+                sub(fleet.subline(machines: true))
+                sub(fleet.subline(machines: false))
+            }
+        }
+    }
+
+    @ViewBuilder private func sub(_ text: String?) -> some View {
+        if let text {
+            Text(text).font(.caption).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(island ? Color.white.opacity(0.6) : Color.secondary)
+        } else {
+            EmptyView()
+        }
+    }
+}
+
+/// What the status shows when nothing waits: its projects as one line of
+/// text, then usage.
+struct LiveQuietLines: View {
+    let presentation: LivePresentation
+    let island: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let line = presentation.projectLine {
+                LiveLine(line).font(.footnote)
+                    .foregroundStyle(island ? Color.white.opacity(0.6) : Color.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !presentation.usage.isEmpty {
+                LiveUsageLine(usage: presentation.usage, island: island)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -294,7 +339,7 @@ struct LiveAsks: View {
     @Environment(\.liveAnswerButton) private var button
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             if let failure = presentation.failure {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill").font(.caption)
@@ -325,7 +370,7 @@ struct LiveAsks: View {
 
     /// The longest wait: who asks and for how long, what, then the answers and Open.
     private func card(_ ask: LiveContent.Ask) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 7) {
                 RoundedRectangle(cornerRadius: LiveStyle.markRadius).fill(tone(ask)).frame(width: 9, height: 9)
                 LiveLine(ask.agent).font(.subheadline.weight(.semibold))
@@ -343,7 +388,6 @@ struct LiveAsks: View {
                 }
                 open(ask, primary: (ask.options ?? []).isEmpty)
             }
-            .padding(.top, 2)
         }
     }
 
@@ -589,18 +633,18 @@ public struct LiveLockScreenView: View {
     /// The status activity: the fleet's ring and counts, the longest waits
     /// with their answers, then usage.
     private var fleet: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            LiveFleetHeader(presentation: presentation, island: false, ring: 34)
+        VStack(alignment: .leading, spacing: 6) {
+            LiveFleetHeader(presentation: presentation, island: false, ring: 22)
             if !presentation.asks.isEmpty || presentation.failure != nil {
                 LiveAsks(presentation: presentation, island: false)
             }
-            // The answers come first: usage waits for room.
-            if !presentation.usage.isEmpty, presentation.asks.isEmpty {
-                LiveUsageLine(usage: presentation.usage, island: false)
-            }
+            // The answers come first: projects and usage wait for room.
+            if presentation.asks.isEmpty { LiveQuietLines(presentation: presentation, island: false) }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, 8)
+        // A lock-screen activity is clipped at about 160 pt: its text stops growing at the default size.
+        .dynamicTypeSize(...DynamicTypeSize.large)
     }
 
     private var agent: some View {
@@ -638,7 +682,7 @@ public struct LiveExpandedLeading: View {
     }
     public var body: some View {
         if let fleet = presentation.fleet {
-            LiveRing(fleet, size: 38, island: true).padding(.leading, 6)
+            LiveRing(fleet, size: 22, island: true).padding(.leading, 6)
         } else {
             LiveFocus(presentation: presentation, size: 34, tint: LiveTone.island(presentation.tone))
                 .padding(.leading, 6)
@@ -676,12 +720,7 @@ public struct LiveExpandedCenter: View {
     public var body: some View {
         Group {
             if let fleet = presentation.fleet {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(fleet.headline).font(.headline).foregroundStyle(.white)
-                    if let subline = fleet.subline {
-                        LiveLine(subline).font(.subheadline).foregroundStyle(.white.opacity(0.6))
-                    }
-                }
+                LiveFleetText(fleet: fleet, island: true)
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     if let source = presentation.source {
@@ -715,13 +754,11 @@ public struct LiveExpandedBottom: View {
             if !presentation.asks.isEmpty || presentation.failure != nil {
                 LiveAsks(presentation: presentation, island: true)
             }
-            if !presentation.usage.isEmpty, presentation.asks.isEmpty {
-                LiveUsageLine(usage: presentation.usage, island: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            if presentation.asks.isEmpty { LiveQuietLines(presentation: presentation, island: true) }
         }
         .padding(.horizontal, 6)
-        .padding(.top, presentation.progress == nil && presentation.usage.isEmpty && presentation.asks.isEmpty ? 0 : 6)
+        .padding(.top, presentation.progress == nil && presentation.usage.isEmpty && presentation.asks.isEmpty && presentation.projectLine == nil ? 0 : 6)
+        .dynamicTypeSize(...DynamicTypeSize.large)
     }
 }
 

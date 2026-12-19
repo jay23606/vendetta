@@ -44,12 +44,22 @@ public struct LiveFleet: Equatable, Sendable {
 
     /// The rest of the fleet: "3 working · 2 ready · across 2 machines"; with
     /// nothing needing the owner the headline already says what leads.
-    public var subline: String? {
+    public var subline: String? { subline(machines: true) }
+
+    /// The same, with or without the machines, for a line that is short of width.
+    public func subline(machines withMachines: Bool) -> String? {
         var parts: [String] = []
         // The headline names the first of these that is not zero.
         if needs > 0, working > 0 { parts.append("\(working) working") }
         if ready > 0, needs > 0 || working > 0 { parts.append("\(ready) ready") }
-        if machines > 1, total > 0 { parts.append("across \(machines) machines") }
+        if withMachines, machines > 1, total > 0 { parts.append("across \(machines) machines") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// "atlas-api 2 · infra 1 · shop 1 · +2 more": plain text, no marks.
+    public static func projectLine(_ projects: [LiveContent.ProjectCount]?, more: Int?) -> String? {
+        var parts = (projects ?? []).filter { $0.count > 0 }.map { "\($0.name) \($0.count)" }
+        if let more, more > 0, !parts.isEmpty { parts.append("+\(more) more") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

@@ -11,6 +11,8 @@ import SwiftUI
 struct LiveActivityGallery: View {
     let kind: LiveKind
     let content: LiveContent
+    /// The lock screen card's height as drawn, for checking it against iOS's limit.
+    @State private var lockHeight: CGFloat = 0
 
     static var current: LiveActivityGallery? {
         let env = ProcessInfo.processInfo.environment["MUX_LIVE_GALLERY"]
@@ -35,12 +37,12 @@ struct LiveActivityGallery: View {
     /// The status activity as the server sends it: the fleet's counts and the asks waiting.
     static func status(
         needs: Int = 0, approvals: Int = 0, working: Int, ready: Int = 0, machines: Int = 1,
-        asks: [LiveContent.Ask] = [], failure: String? = nil, usage: [LiveContent.Usage]? = nil
+        asks: [LiveContent.Ask] = [], projects: [LiveContent.ProjectCount]? = nil, more: Int? = nil, failure: String? = nil, usage: [LiveContent.Usage]? = nil
     ) -> LiveActivityGallery {
         let summary = LiveContent.Summary(needs: needs, working: working, approvals: approvals, ready: ready, machines: machines)
         return .init(kind: .status, content: LiveContent(
             title: LiveFleet(summary).headline, icon: needs > 0 ? "questionmark.bubble" : "gearshape.2",
-            tone: needs > 0 ? "ask" : "accent", summary: summary, asks: asks, failure: failure, usage: usage, topic: "t-rate"))
+            tone: needs > 0 ? "ask" : "accent", summary: summary, asks: asks, projects: projects, more: more, failure: failure, usage: usage, topic: "t-rate"))
     }
 
     /// A provider's usage, its window resetting `hours` from now.
@@ -48,11 +50,11 @@ struct LiveActivityGallery: View {
         .init(name: name, left: left, window: window, resets: ms(hours * 3600))
     }
 
-    static let status = Self.status(working: 4, ready: 2, machines: 2)
+    static let status = Self.status(working: 4, ready: 2, machines: 2, projects: [.init(name: "atlas-api", count: 2), .init(name: "infra", count: 1), .init(name: "shop", count: 1)])
 
     static let scenarios: [String: LiveActivityGallery] = [
         "status": status,
-        "many": Self.status(working: 27, ready: 4, machines: 3),
+        "many": Self.status(working: 27, ready: 4, machines: 3, projects: [.init(name: "atlas-api", count: 12), .init(name: "infra", count: 9), .init(name: "shop", count: 6), .init(name: "web", count: 4)], more: 3),
         "needs": Self.status(needs: 1, working: 3, ready: 2, machines: 2, asks: [question()]),
         "needs-busy": Self.status(needs: 2, approvals: 1, working: 3, ready: 2, machines: 2, asks: [question(), approval()]),
         "approval": Self.status(needs: 1, approvals: 1, working: 2, ready: 1, asks: [approval()]),
@@ -65,7 +67,7 @@ struct LiveActivityGallery: View {
             asks: [.init(kind: "question", topic: "t-1", message: "m1", agent: "infrastructure-provisioning-tools",
                          text: "Should I also migrate the Discord adapter to the new checkpoint format now?",
                          since: ms(-7300), options: [.init(label: "Yes, migrate", data: "q:1"), .init(label: "Not now", data: "q:2")])]),
-        "usage": Self.status(working: 4, ready: 1, usage: [usage("Claude", 70, "wk", hours: 52), usage("Claude", 62, "5h", hours: 2.3)]),
+        "usage": Self.status(working: 4, ready: 1, projects: [.init(name: "atlas-api", count: 2), .init(name: "infra", count: 1), .init(name: "shop", count: 1)], usage: [usage("Claude", 70, "wk", hours: 52), usage("Claude", 62, "5h", hours: 2.3)]),
         "usage-low": Self.status(working: 4, usage: [usage("Claude", 18, "wk", hours: 52), usage("Claude", 55, "5h", hours: 2.3)]),
         "usage-critical": Self.status(working: 3, usage: [usage("Claude", 7, "wk", hours: 30), usage("Claude", 40, "5h", hours: 1.2)]),
         "usage-critical-needs": Self.status(needs: 1, working: 3, asks: [question()],
@@ -105,7 +107,7 @@ struct LiveActivityGallery: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            label("Lock screen")
+            label("Lock screen · \(Int(lockHeight.rounded())) pt")
             Group {
                 if kind == .command {
                     LiveCommandView(content: content) { action, muted in LiveCommandLabel(action, muted: muted) }
@@ -114,6 +116,10 @@ struct LiveActivityGallery: View {
                 }
             }
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .background(GeometryReader { proxy in
+                Color.clear.onAppear { lockHeight = proxy.size.height }
+                    .onChange(of: proxy.size.height) { _, height in lockHeight = height }
+            })
             label("Dynamic Island, expanded")
             if kind == .command {
                 LiveCommandView(content: content, island: true) { action, muted in LiveCommandLabel(action, muted: muted, island: true) }
