@@ -286,7 +286,8 @@ A call refused `owner_only:` is the owner's. Ask for it yourself:
 card in your chat showing exactly that; it runs once, as the owner, only when they allow
 it, and prints what it answered. Exit 75 means they have not answered: run the same
 command with `--request ID`. If they decline it exits 1: do not ask again unless they
-say so. Approving permission prompts and secrets is never done this way. Confirming a
+say so. Approving permission prompts, secrets, credentials and sharing is never done this
+way, nor is a method that takes an agent handle (`list_agents` ids). Confirming a
 fleet plugin install is `vendetta plugin fleet confirm ID`, which raises the same card
 with the plugin, source, commit and what it asks for. The owner may also let agents make some in their place (installing, updating, and removing
 workflows, trusting projects) with `[owner] agents_may`; `vendetta owner status` shows

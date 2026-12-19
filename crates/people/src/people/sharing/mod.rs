@@ -27,6 +27,11 @@ const METHODS: &[&str] = &[
     "sharing_search",
 ];
 
+/// Whether this area answers `method`.
+pub fn serves(method: &str) -> bool {
+    METHODS.contains(&method)
+}
+
 /// The admin's state directory, where the store is: this worker's own on
 /// the admin's side.
 pub fn admin_state() -> std::path::PathBuf {

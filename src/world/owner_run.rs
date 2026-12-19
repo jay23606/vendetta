@@ -148,7 +148,10 @@ fn approvals_are_never_asked_and_only_agents_ask() {
             json!({"method": "no_such_method", "wait_ms": 0}),
         )
         .unwrap_err();
-    assert!(format!("{error:#}").contains("Unknown method"), "{error:#}");
+    assert!(
+        format!("{error:#}").contains("not a method an agent can ask"),
+        "{error:#}"
+    );
     let none = world.secret(None, "secret_requests", json!({})).unwrap();
     assert!(none["requests"].as_array().unwrap().is_empty(), "{none}");
     refused(world.secret(None, "secret_run", json!({"method": "workflows"})));

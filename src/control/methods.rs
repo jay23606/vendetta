@@ -5723,6 +5723,17 @@ mod workflows;
 type Method = (&'static str, fn(&mut Control, &str, Value) -> Result<Value>);
 
 /// Every method `call_host` serves, by area.
+/// Whether [`Control::call`] dispatches `name`: its own table, or the
+/// people administration's and sharing's.
+pub(crate) fn dispatches(name: &str) -> bool {
+    METHODS
+        .iter()
+        .flat_map(|methods| methods.iter())
+        .any(|(method, _)| *method == name)
+        || vendetta_people::people::admin::serves(name)
+        || vendetta_people::people::sharing::serves(name)
+}
+
 const METHODS: &[&[Method]] = &[
     agents::METHODS,
     conversation::METHODS,

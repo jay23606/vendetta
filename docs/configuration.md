@@ -126,7 +126,7 @@ card in its chat, with a line per name saying what it lets agents do, the new on
 Calls `agents_may` does not name are still the owner's, but an agent can ask for one:
 `vendetta owner run METHOD '{"arg": 1}'` puts a card in its chat with the method and every
 argument. It runs once, as you, only when you allow it there, and what it answers goes back
-to the agent; if you decline, it does not run. Approvals (permission prompts, secrets) never
+to the agent; if you decline, it does not run. Approvals (permission prompts, secrets, credentials, sharing) never
 run this way. A fleet plugin install waiting for you raises the same card when an agent runs
 `vendetta plugin fleet confirm ID`.
 

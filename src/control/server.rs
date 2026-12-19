@@ -1938,7 +1938,12 @@ impl Session {
                         params,
                         stop,
                     ),
-                    Ok(_) => Err(anyhow::anyhow!("owner_only: secret_run is for agents")),
+                    Ok(vendetta_secrets::Who::Owner) => {
+                        Err(anyhow::anyhow!("owner_only: secret_run is for agents"))
+                    }
+                    Ok(_) => Err(anyhow::anyhow!(
+                        "owner_only: secret_run: a plugin does not ask the owner to run commands"
+                    )),
                     Err(why) => Err(anyhow::anyhow!("owner_only: secret_run: {why}")),
                 })
             }

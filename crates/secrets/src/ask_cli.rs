@@ -205,7 +205,9 @@ pub fn run_as_agent(
     })?;
     let answer = match call(&client, wire::SECRET_RUN, args, wait) {
         Ok(answer) => answer,
-        Err(error) if format!("{error:#}").contains("owner_only: secret_run") => return Ok(None),
+        Err(error) if format!("{error:#}").contains("owner_only: secret_run is for agents") => {
+            return Ok(None);
+        }
         Err(error) => return Err(error),
     };
     let asked: SecretRunAnswer =

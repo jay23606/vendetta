@@ -53,6 +53,11 @@ const METHODS: &[&str] = &[
     "sandboxes_update_all",
 ];
 
+/// Whether this area answers `method`.
+pub fn serves(method: &str) -> bool {
+    METHODS.contains(&method)
+}
+
 /// Starts the worker's jobs, which tell its subscribers each step.
 pub fn start(publish: Box<dyn Fn(&Event) + Send + Sync>) {
     jobs::start(publish);

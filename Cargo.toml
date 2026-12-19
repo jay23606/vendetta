@@ -96,6 +96,7 @@ sha2.workspace = true
 tungstenite.workspace = true
 zeroize = "1"
 toml.workspace = true
+jsonschema = { version = "0.66.1", default-features = false }
 
 [dev-dependencies]
 vendetta-layers-testing = { path = "crates/layers-testing" }

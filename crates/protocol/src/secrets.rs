@@ -624,7 +624,7 @@ pub struct SecretRunArgs {
 #[serde(deny_unknown_fields)]
 pub struct SecretRunAnswer {
     pub state: RequestState,
-    /// The open request's id, while `pending`.
+    /// The card's request id, whatever its state: to pick the answer up again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
     /// What the method answered, `granted` only.
