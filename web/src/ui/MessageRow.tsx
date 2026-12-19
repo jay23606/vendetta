@@ -22,6 +22,7 @@ import { PageMarksReply } from "./PageMarksReply";
 import { resendMarked } from "./markResend";
 import { markableItems, openMarks } from "./MarkEditor";
 import { PageCard } from "./Pages";
+import { LiveEdits } from "./LiveEdits";
 import { TimerCard } from "./Timer";
 import { AnsweredCard, ChoiceButtons, QuestionCard, ResolvedQuestion } from "./QuestionCard";
 import { ApprovalCard } from "./ApprovalCard";
@@ -428,6 +429,7 @@ export function MessageContent({ message, look, active, collapsed, onToggle, gal
       {message.kind === "album" && files.map((b, i) => <DocumentBubble key={`${i}-${b.id}`} blob={b} />)}
       {message.from === "owner" && message.delivery === "sending" && <UploadProgress message={message} />}
       {message.text && (message.kind === "text" ? text() : <p className="plain">{linked(message.text)}</p>)}
+      {message.edits?.length ? <LiveEdits edits={message.edits} link={message.editsLink} /> : null}
       {/* A history copy of a reply carries its photos and videos under its text. */}
       {message.kind === "text" && message.blobs.some(isVisual) && <ImageGrid blobs={message.blobs} gallery={gallery} message={message} />}
       {/* The owner's marks, drawn over the media they mark, then their notes. */}
