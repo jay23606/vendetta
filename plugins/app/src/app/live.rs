@@ -52,6 +52,11 @@ fn approval_text(approval: &wire::Approval) -> String {
 }
 
 /// At most `limit` characters on one line.
+/// Whether one press answers it now; unknown counts as yes.
+fn answerable(how: Option<&wire::Answerable>) -> bool {
+    how.is_none_or(|how| how.by == wire::AnswerBy::Now)
+}
+
 fn line(text: &str, limit: usize) -> String {
     let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= limit {
@@ -105,19 +110,25 @@ impl State {
     /// `preview` the text is left out and a question's options with it.
     fn ask(&self, agent: &LaneAgent, preview: bool) -> Option<Ask> {
         let topic = agent.topic.as_deref()?;
+        let wanted = if agent.approval {
+            AskKind::Approval
+        } else {
+            AskKind::Question
+        };
         let message = self
             .messages
             .get(&Some(topic.to_owned()))?
             .iter()
             .rev()
-            .find(|message| {
-                message.question.as_ref().is_some_and(|q| !q.resolved)
-                    || message
-                        .approval
-                        .as_ref()
-                        .is_some_and(|approval| approval.decision.is_none())
+            .find(|message| match wanted {
+                AskKind::Question => message.question.as_ref().is_some_and(|q| !q.resolved),
+                AskKind::Approval => message
+                    .approval
+                    .as_ref()
+                    .is_some_and(|approval| approval.decision.is_none()),
             })?;
-        let (kind, text, options) = if let Some(approval) = &message.approval {
+        let (kind, text, options) = if wanted == AskKind::Approval {
+            let approval = message.approval.as_ref()?;
             let allow = message
                 .buttons
                 .iter()
@@ -129,7 +140,7 @@ impl State {
                     ) && !button.text.to_lowercase().starts_with("deny")
                 })
                 .find(|button| button.text.to_lowercase().contains("allow"))
-                .or_else(|| message.buttons.iter().flatten().next());
+                .filter(|_| answerable(approval.answerable.as_ref()));
             (
                 AskKind::Approval,
                 approval_text(approval),
@@ -143,7 +154,10 @@ impl State {
             )
         } else {
             let question = message.question.as_ref()?;
-            let options = if question.submits_on_pick && preview {
+            let options = if question.submits_on_pick
+                && preview
+                && answerable(question.answerable.as_ref())
+            {
                 // The recommended answers first, then in the order asked.
                 let mut options: Vec<&wire::QuestionOption> = question.options.iter().collect();
                 options.sort_by_key(|option| !option.recommended);
@@ -166,13 +180,27 @@ impl State {
         };
         let options: Vec<AskOption> = options
             .into_iter()
-            .filter(|option| option.data.len() <= vendetta_kit::live::MAX_OPTION_DATA)
+            .map(|option| AskOption {
+                label: line(&option.label, vendetta_kit::live::MAX_OPTION_LABEL),
+                data: option.data,
+            })
+            .filter(|option| {
+                !option.label.is_empty()
+                    && !option.data.trim().is_empty()
+                    && option.data.len() <= vendetta_kit::live::MAX_OPTION_DATA
+                    && !option.data.chars().any(char::is_control)
+            })
             .collect();
+        let agent_title = line(&agent.title, vendetta_kit::live::MAX_AGENT);
         Some(Ask {
             kind,
             topic: topic.to_owned(),
             message: message.id.clone(),
-            agent: line(&agent.title, vendetta_kit::live::MAX_AGENT),
+            agent: if agent_title.is_empty() {
+                "Agent".to_owned()
+            } else {
+                agent_title
+            },
             text: Some(line(&text, vendetta_kit::live::MAX_ASK_TEXT))
                 .filter(|text| preview && !text.is_empty()),
             since: Some(message.ts).filter(|ts: &i64| *ts > 0),
@@ -238,6 +266,8 @@ impl State {
             )
         } else if summary.working > 0 {
             format!("{} working", summary.working)
+        } else if summary.ready > 0 {
+            format!("{} ready", summary.ready)
         } else {
             "All quiet".to_owned()
         };
@@ -367,6 +397,72 @@ mod tests {
             destination,
             approval,
         }
+    }
+
+    #[test]
+    fn an_approval_never_offers_a_button_that_is_not_allow_and_titles_stay_valid() {
+        let (_directory, hub, mut app) = app();
+        let group = app.create_group("vendetta", "vendetta").unwrap();
+        let chat = app.create("? vendetta / push", Some(&group)).unwrap();
+        let topic = chat.thread.clone().unwrap();
+        let button = |text: &str, data: &str, role| wire::Button {
+            text: text.into(),
+            data: data.into(),
+            role,
+        };
+        {
+            let mut message = wire::Message::new(
+                "m1".into(),
+                Some(topic.clone()),
+                wire::Sender::Agent,
+                1_000,
+                wire::Kind::Text,
+                "git push".into(),
+            );
+            message.approval = Some(wire::Approval {
+                tool: "Bash".into(),
+                title: None,
+                code: Some("git push".into()),
+                path: None,
+                old: None,
+                new: None,
+                reason: None,
+                decision: None,
+                answerable: None,
+            });
+            message.buttons = vec![vec![
+                button("Deny", "a:m1:deny", Some(wire::ButtonRole::Destructive)),
+                button("Cancel", "a:m1:cancel", Some(wire::ButtonRole::Cancel)),
+            ]];
+            hub.lock().push_message(message);
+        }
+        let source = |ready| StatusSource {
+            needs: vec![agent("  ", Some(chat.clone()), true)],
+            working: Vec::new(),
+            projects: Vec::new(),
+            ready,
+            machines: 1,
+            usage: Vec::new(),
+        };
+        app.live_status(&source(0));
+        let content = hub.lock().live_status(true).unwrap().content;
+        assert_eq!(content.asks.len(), 1);
+        assert!(
+            content.asks[0].options.is_empty(),
+            "no Allow without an allow button: Open is left"
+        );
+        assert_eq!(content.asks[0].agent, "Agent", "a blank title falls back");
+        vendetta_kit::live::validate(&content, 0).unwrap();
+
+        // A question in a chat the overview counts as an approval is no ask of
+        // that kind, and a quiet fleet with chats ready says so.
+        app.live_status(&StatusSource {
+            needs: Vec::new(),
+            ..source(3)
+        });
+        let content = hub.lock().live_status(true).unwrap().content;
+        assert!(content.asks.is_empty());
+        assert_eq!(content.title, "3 ready");
     }
 
     #[test]
