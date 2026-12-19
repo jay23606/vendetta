@@ -544,6 +544,10 @@ fn rows_json(list: &[Message], day_starts: &[i64], drawn: &rows::ChatRows) -> St
         "rows": drawn.rows.iter().zip(days).map(|(r, day)| WebRow { id: &r.id, messages: &r.messages, day }).collect::<Vec<_>>(),
         "status": drawn.status.as_ref().map(message),
         "threads": threads(&drawn.threads),
+        "routine": drawn.routine.iter().map(|run| json!({
+            "id": run.id, "updates": run.updates, "title": run.title(),
+            "messages": run.messages.iter().map(message).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
         "interrupted": drawn.interrupted,
     });
     serde_json::to_string(&out).unwrap_or_default()

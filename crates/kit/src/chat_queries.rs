@@ -218,6 +218,34 @@ mod tests {
     }
 
     #[test]
+    fn progress_quiet_and_routine_messages_neither_count_nor_mark_nor_set_the_row() {
+        let topic = json!({"id": "t", "title": "t", "state": "idle", "master": false, "manager": true,
+            "read": "0", "created_ms": 1, "muted": false, "kept": false, "ephemeral": false, "reload_pending": false});
+        let msg = |id: &str, ts: i64, extra: Value| {
+            let mut m = json!({"id": id, "topic": "t", "from": "agent", "ts": ts, "kind": "text", "text": "x", "format": "markdown"});
+            m.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            m
+        };
+        let mut chat = Chat::new();
+        chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
+            "root_read": "0", "queues": [], "topics": [topic],
+            "messages": [
+                msg("1", 10, json!({})),
+                msg("2", 20, json!({"format": "progress", "text": "", "responses": ["a"]})),
+                msg("3", 30, json!({"quiet": true, "routine": true})),
+            ]}));
+        assert_eq!(chat.unread(Some("t")), 1);
+        assert_eq!(chat.unread_upto(Some("t")), Some(1));
+        let topic = chat.state.topics["t"].clone();
+        assert_eq!(chat.activity(&topic), 20);
+        chat.mark_all_read(Some("t"));
+        assert_eq!(chat.unread(Some("t")), 0);
+        assert!(chat.markable(None).is_empty());
+    }
+
+    #[test]
     fn snippets_match_the_fixture() {
         let cases: Value =
             serde_json::from_str(include_str!("../../../fixtures/kit/search.json")).unwrap();

@@ -87,6 +87,11 @@
       "look": { "state": "idle", "tone": "ready", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "No longer keeping" }, "spoken": "Ready" }
     },
     {
+      "name": "changing team updates shows pending",
+      "facts": { "state": "idle", "busy": { "team_updating": true } },
+      "look": { "state": "idle", "tone": "ready", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Changing Team Updates" }, "spoken": "Ready" }
+    },
+    {
       "name": "no state known",
       "facts": {},
       "look": { "state": "unknown", "tone": "quiet", "ring": false, "dimmed": false, "unread": false, "count": null, "mark": null, "spoken": "Unknown" }

@@ -657,6 +657,19 @@ impl Message {
         self.from == Sender::Owner && self.origin.is_none() && self.note.is_none()
     }
 
+    /// Whether it adds to a chat's unread count: an agent's own, loud, final message.
+    pub fn counts_unread(&self) -> bool {
+        self.from == Sender::Agent
+            && self.numeric_id() > 0
+            && !self.history
+            && !self.quiet
+            && self.responses.as_ref().is_none_or(Vec::is_empty)
+            && !matches!(
+                self.format,
+                Format::Progress | Format::ProgressCard | Format::ProgressUpdate
+            )
+    }
+
     pub fn numeric_id(&self) -> u64 {
         numeric_id(&self.id)
     }

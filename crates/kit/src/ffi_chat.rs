@@ -1253,6 +1253,17 @@ pub struct KitAsked {
     pub replies: Vec<String>,
 }
 
+/// A run of routine team updates, folded under its first card, whose ID it
+/// carries; messages packed.
+#[derive(uniffi::Record)]
+pub struct KitRoutineRun {
+    pub id: String,
+    pub updates: u32,
+    /// "1 routine team update" or "N routine team updates".
+    pub title: String,
+    pub messages: Vec<u8>,
+}
+
 /// What a chat draws (`rows::ChatRows`); messages packed.
 #[derive(uniffi::Record)]
 pub struct KitChatRows {
@@ -1264,6 +1275,7 @@ pub struct KitChatRows {
     pub rows: Vec<KitRow>,
     pub status: Option<Vec<u8>>,
     pub threads: Vec<KitQuestionThread>,
+    pub routine: Vec<KitRoutineRun>,
     pub interrupted: Vec<String>,
 }
 
@@ -1320,6 +1332,16 @@ fn kit_rows(list: &[Message], day_starts: &[i64], drawn: rows::ChatRows) -> KitC
                 },
                 titles: t.titles(),
                 note: t.menus().last().and_then(crate::row_look::asked_note),
+            })
+            .collect(),
+        routine: drawn
+            .routine
+            .iter()
+            .map(|run| KitRoutineRun {
+                id: run.id.clone(),
+                updates: run.updates as u32,
+                title: run.title(),
+                messages: pack(&run.messages),
             })
             .collect(),
         interrupted: drawn.interrupted,
