@@ -827,6 +827,7 @@ impl Message {
             && self.buttons.is_empty()
             && self.responses.as_ref().is_none_or(Vec::is_empty)
             && self.edits.is_empty()
+            && self.parts.is_empty()
             && self.timer.is_none()
             && self.alert.is_none()
             && self.marks.as_ref().is_none_or(Vec::is_empty)

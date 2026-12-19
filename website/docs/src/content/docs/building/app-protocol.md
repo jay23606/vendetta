@@ -728,6 +728,10 @@ in the order the agent made them. `kind` is `text` (markdown), `tool` (`text` is
 parts; the live-diffs setting turns `edit` parts into `tool` ones. Clients draw `parts` one after
 another instead of `text` and then cards. `fixtures/kit/tool_parts.json` holds its cases.
 
+### View modes and runs
+
+The reader's view mode (`reply`, `normal`, `all`; each device keeps its own and passes it to the kit's `rows`) decides what a chat shows. `reply`: owner prompts, final replies, questions, approvals; no in-between responses, thinking, tool calls or cards. `normal` (supersedes the fold-responses setting: text, runs and cards stay visible): two or more tool calls (live edits counted) between two pieces of agent text, across responses, fold into one `run` part `{label, tools, seconds?, added, removed, working, parts}`: `label` is `Worked 9m · 17 tools · +14 −2` (`Working · …` while the newest run's calls go on). `seconds` comes from a transcript's times only; `added`/`removed` from live edits. Edit cards follow their run's line. `all`: no runs, each tool call opens (`ViewMode::opens_tools`). Also from the kit: an answered question's one line (`receipt` on its look, `receiptLine` on its thread), a live question's options numbered with their digit keys, on its row look (`options`, `submitsOnPick`; none once it takes no answer from here), a chat's plan as one bar (`planBar(topic)`), and the cards for messages sent while the agent works (`queued`: waiting messages with Send now / Remove where the harness takes them, then the queue with Edit / Remove). `fixtures/kit/transcript.json` holds their cases.
+
 ## Requests
 
 | Request | Reply |

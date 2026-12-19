@@ -35,7 +35,7 @@ wire_types! {
     SandboxState, Declared, ProjectFile, PendingItem, FileSchedule, ProjectFileState,
     DeclaredAgent, DeclaredState, TopicWorker, AgentSandbox, Refusal, Topic, SettledWhy, Settled, TopicBackground, Pin,
     ToolCall, EditStatus, EditFile, LiveEdit, ToolStatus, ToolDetailRequest, ToolDetail,
-    ToolDetailResult, PartKind, Part, Subagent, SubagentStatus, Avatar, QueueItem, Queue, Features, VoiceCallPhase,
+    ToolDetailResult, PartKind, Part, ToolRun, Subagent, SubagentStatus, Avatar, QueueItem, Queue, Features, VoiceCallPhase,
     VoiceCallEnd, VoiceCallStart, VoiceCallStarted, VoiceCall, VoiceCallFocus, VoiceCallProvider,
     VoiceCallStop, Harness, HarnessLogo, Harnesses, Snapshot, ChatList, ListSection, ListRow,
     ListBand, Pinned, WorkerAddress, WorkerState, Older, OlderResult, Welcome, HistoryEntry,
