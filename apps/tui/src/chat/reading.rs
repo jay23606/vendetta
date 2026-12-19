@@ -322,18 +322,7 @@ impl ChatView {
             actions::draw(frame, area, menu);
         }
         if let Some(menu) = &self.chat_menu {
-            let labels: Vec<(&str, bool)> = menu
-                .entries
-                .iter()
-                .map(|e| (e.label.as_str(), e.enabled))
-                .collect();
-            actions::draw_list(
-                frame,
-                area,
-                "This chat · 1–9 or ↑↓ Enter · Esc closes",
-                &labels,
-                menu.at,
-            );
+            draw_chat_menu(frame, area, menu);
         }
     }
 
@@ -342,4 +331,20 @@ impl ChatView {
             reader.draw(frame, area);
         }
     }
+}
+
+/// A chat's actions, listed over the foot of `area`.
+pub(super) fn draw_chat_menu(frame: &mut Frame, area: Rect, menu: &super::chat_actions::Menu) {
+    let labels: Vec<(&str, bool)> = menu
+        .entries
+        .iter()
+        .map(|e| (e.label.as_str(), e.enabled))
+        .collect();
+    actions::draw_list(
+        frame,
+        area,
+        "This chat · 1–9 or ↑↓ Enter · Esc closes",
+        &labels,
+        menu.at,
+    );
 }

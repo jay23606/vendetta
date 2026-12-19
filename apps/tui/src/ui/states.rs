@@ -7,6 +7,8 @@ use super::*;
 use crate::chat::ChatView;
 use crate::dialog::SURFACE;
 use crossterm::event::KeyEvent;
+use vendetta_app_wire::{ChatList, ListBand, ListRow, ListSection, TopicGit};
+use vendetta_kit::list_state::{self, Kind as Section, StateChat};
 use vendetta_kit::models::AgentState;
 use vendetta_protocol::Answer;
 use vendetta_protocol::rpc::agents::ListAgents;
@@ -14,57 +16,30 @@ use vendetta_protocol::rpc::conversation::{
     AnswerAgentApproval, AnswerAgentQuestion, ReadAgentApproval, ReadAgentQuestion,
 };
 
-/// The groups of the By state view, in the order they list. The wording and
-/// order live here alone, so the kit's grouping can replace them.
+/// The groups of the By state view, in the order they list: the Master, then
+/// the kit's sections (`vendetta_kit::list_state`), whose order, wording and
+/// placement the kit decides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Group {
     Master,
-    NeedsYou,
-    Review,
-    Working,
-    Ready,
-    Snoozed,
-    Settled,
+    Kit(Section),
 }
 
 impl Group {
-    pub(super) const ORDER: [Group; 7] = [
-        Group::Master,
-        Group::NeedsYou,
-        Group::Review,
-        Group::Working,
-        Group::Ready,
-        Group::Snoozed,
-        Group::Settled,
-    ];
-
     fn title(self) -> &'static str {
         match self {
             Group::Master => "Master",
-            Group::NeedsYou => "Needs you",
-            Group::Review => "Review",
-            Group::Working => "Working",
-            Group::Ready => "Ready",
-            Group::Snoozed => "Snoozed",
-            Group::Settled => "Settled",
+            Group::Kit(kind) => kind.title(),
         }
     }
 
-    /// Where an agent in `state` with `unread` replies lists.
-    fn of(state: AgentState, unread: usize, master: bool) -> Self {
-        if master {
-            Group::Master
-        } else if state.needs_attention() {
-            Group::NeedsYou
-        } else if state.working() {
-            Group::Working
-        } else if unread > 0 {
-            Group::Review
-        } else {
-            Group::Ready
-        }
+    /// Shown folded, with its count, until opened.
+    fn folds(self) -> bool {
+        matches!(self, Group::Kit(Section::Snoozed | Section::Settled))
     }
 }
+
+const NEEDS_YOU: Group = Group::Kit(Section::NeedsYou);
 
 /// One agent in the By state view.
 #[derive(Clone)]
@@ -77,6 +52,12 @@ pub(super) struct Entry {
     shown: Shown,
     detail: String,
     since_ms: i64,
+    /// Its lines added and removed, and its pull request, when the chat knows them.
+    git: Option<TopicGit>,
+    /// Its chat's topic ID, once Chats knows it.
+    topic: Option<String>,
+    /// A folded group's one row, which opens or closes it; no agent.
+    pub(super) header: bool,
 }
 
 /// The By state view's own state.
@@ -85,6 +66,8 @@ pub(super) struct StateView {
     /// The selected entry's id.
     pub(super) selected: String,
     scroll: usize,
+    /// The folded groups the owner opened.
+    open: Vec<Group>,
 }
 
 /// A live agent, by what the worker lists it with.
@@ -149,29 +132,50 @@ fn command_of(approval: &vendetta_protocol::relayed::Approval) -> String {
         .to_owned()
 }
 
-fn age(since_ms: i64, now: i64) -> String {
-    if since_ms <= 0 {
-        return String::new();
-    }
-    let seconds = (now - since_ms).max(0) / 1000;
-    match seconds {
-        0..60 => format!("{seconds}s"),
-        60..3600 => format!("{}m", seconds / 60),
-        3600..86400 => format!("{}h", seconds / 3600),
-        _ => format!("{}d", seconds / 86400),
-    }
+/// A row's right column: `+A −D` or `#PR` (with two spaces after it only while
+/// a wait follows), then the wait. No known time is no wait, never one since the epoch.
+pub(super) fn right_column(since_ms: i64, git: Option<&TopicGit>, now: i64) -> (String, String) {
+    let column = vendetta_kit::chat_row::right((since_ms > 0).then_some(since_ms), now, git);
+    let waited = column.waited.unwrap_or_default();
+    let git = match column.git {
+        Some(git) if !waited.is_empty() => format!("{git}  "),
+        Some(git) => git,
+        None => String::new(),
+    };
+    (git, waited)
+}
+
+/// `line` padded with spaces to `width`, so a fill spans the row.
+fn pad_line(mut line: Line<'static>, width: usize) -> Line<'static> {
+    let used: usize = line
+        .spans
+        .iter()
+        .map(|span| crate::dialog::width(&span.content))
+        .sum();
+    line.spans
+        .push(Span::raw(" ".repeat(width.saturating_sub(used))));
+    line
 }
 
 impl App {
-    /// Every live agent, grouped and ordered: those that need the owner by
-    /// the longest wait, the rest by the latest activity.
+    /// Every live agent, grouped and ordered by the kit's sections (Needs you,
+    /// Review, Working, Snoozed, Settled), the Master first. A folded group
+    /// shows as one row, its agents only while it is open.
     pub(super) fn state_entries(&self) -> Vec<Entry> {
         let unread = self
             .chats
             .as_ref()
             .map(ChatView::unread_by_conversation)
             .unwrap_or_default();
-        let entry = |id: String, agent: &Agent, project: String, master: bool| {
+        let lifecycle = self
+            .chats
+            .as_ref()
+            .map(ChatView::lifecycle_by_conversation)
+            .unwrap_or_default();
+        let now = chrono::Utc::now().timestamp_millis();
+        // What the kit groups by, kept beside each entry by its id.
+        let mut chats: Vec<StateChat> = Vec::new();
+        let mut entry = |id: String, agent: &Agent, project: String, master: bool| {
             let key =
                 self.teams.key(agent).map(str::to_owned).unwrap_or_else(|| {
                     live_key(agent.provider.as_str(), agent.pid, &agent.session_id)
@@ -182,6 +186,17 @@ impl App {
             } else {
                 self.chat_unread(&unread, &key)
             };
+            let kept = lifecycle.get(&key).cloned();
+            chats.push(StateChat {
+                topic: id.clone(),
+                state: Some(state),
+                unread: unread > 0,
+                since_ms: (agent.updated_ms > 0).then_some(agent.updated_ms),
+                snoozed_until_ms: kept.as_ref().and_then(|k| k.snoozed_until_ms),
+                // The Master takes neither.
+                settled: !master && kept.as_ref().is_some_and(|k| k.settled),
+                group: None,
+            });
             let title = if agent.title.is_empty() {
                 crate::harnesses::name(agent.provider.as_str())
             } else {
@@ -189,7 +204,7 @@ impl App {
             };
             Entry {
                 id,
-                group: Group::of(state, unread, master),
+                group: if master { Group::Master } else { NEEDS_YOU },
                 title: title.split_whitespace().collect::<Vec<_>>().join(" "),
                 project,
                 shown: self.teams.shown(agent),
@@ -199,6 +214,9 @@ impl App {
                     .collect::<Vec<_>>()
                     .join(" "),
                 since_ms: agent.updated_ms,
+                git: kept.as_ref().and_then(|k| k.git),
+                topic: kept.as_ref().map(|k| k.topic.clone()),
+                header: false,
             }
         };
         let mut entries: Vec<Entry> = self
@@ -224,20 +242,68 @@ impl App {
                 self.is_master(agent),
             )
         }));
-        entries.sort_by_key(|entry| {
-            let order = Group::ORDER
-                .iter()
-                .position(|group| *group == entry.group)
-                .unwrap_or_default();
-            // The longest wait first among those needing the owner.
-            let recency = if entry.group == Group::NeedsYou {
-                entry.since_ms
-            } else {
-                -entry.since_ms
-            };
-            (order, recency)
-        });
-        entries
+        // The rest recent first, the kit keeps that order within a section.
+        entries.sort_by_key(|entry| -entry.since_ms);
+        let master: Vec<Entry> = entries
+            .iter()
+            .filter(|entry| entry.group == Group::Master)
+            .cloned()
+            .collect();
+        let rows = entries
+            .iter()
+            .filter(|entry| entry.group != Group::Master)
+            .map(|entry| ListRow {
+                topic: entry.id.clone(),
+                depth: 0,
+                band: ListBand::Live,
+                managed_by: None,
+                elsewhere: false,
+            })
+            .collect();
+        let list = ChatList {
+            master: None,
+            sections: vec![ListSection {
+                id: "all".into(),
+                title: String::new(),
+                rows,
+            }],
+        };
+        chats.retain(|chat| !master.iter().any(|m| m.id == chat.topic));
+        let sections = list_state::by_state(&list, &chats, now).sections;
+        let open = self
+            .by_state
+            .as_ref()
+            .map(|view| view.open.clone())
+            .unwrap_or_default();
+        let mut out = master;
+        for section in sections {
+            let group = Group::Kit(section.kind);
+            if group.folds() {
+                out.push(Entry {
+                    id: format!("g:{:?}", section.kind),
+                    group,
+                    title: section.title.clone(),
+                    project: String::new(),
+                    shown: Shown::Idle,
+                    detail: section.count.to_string(),
+                    since_ms: 0,
+                    git: None,
+                    topic: None,
+                    header: true,
+                });
+                if !open.contains(&group) {
+                    continue;
+                }
+            }
+            for row in section.rows {
+                if let Some(found) = entries.iter().find(|entry| entry.id == row.row.topic) {
+                    let mut found = found.clone();
+                    found.group = group;
+                    out.push(found);
+                }
+            }
+        }
+        out
     }
 
     /// The live agent an entry id names.
@@ -274,6 +340,7 @@ impl App {
         self.by_state = Some(StateView {
             selected,
             scroll: 0,
+            open: Vec::new(),
         });
     }
 
@@ -282,6 +349,15 @@ impl App {
     pub(super) fn states_key(&mut self, key: KeyEvent, terminals: &Terminals) -> Option<Flow> {
         if key.kind == KeyEventKind::Release {
             return None;
+        }
+        // A chat's actions open over the list, and their dialogs take the keys.
+        if let Some(chats) = self.chats.as_mut()
+            && (chats.overlay_open() || chats.opens_menu(key))
+        {
+            return self.states_menu(key);
+        }
+        if let Some(chats) = self.chats.as_mut() {
+            chats.clear_toast();
         }
         let action = self.config.keys.action(key);
         self.error.clear();
@@ -309,6 +385,7 @@ impl App {
             Some(Action::PreviousProject) => go(self, self.next_group(&entries, at, false)),
             Some(Action::Cancel | Action::Quit | Action::ByState) => self.by_state = None,
             Some(Action::Help) => self.mode = Mode::Help,
+            Some(Action::Tag) if entries.get(at).is_some_and(|entry| entry.header) => {}
             Some(Action::Tag) => {
                 let mut row = entries.get(at).and_then(|entry| self.entry_row(&entry.id));
                 // A collapsed branch opens to show the agent.
@@ -331,14 +408,18 @@ impl App {
                 }
             }
             Some(Action::ClearTags) => self.tags.clear(),
-            Some(Action::Peek) | Some(Action::ToggleBranch) => {
-                if let Some(entry) = entries.get(at) {
-                    self.peek_agent(&entry.id, terminals.socket());
-                }
-            }
+            Some(Action::Peek) | Some(Action::ToggleBranch) => match entries.get(at) {
+                Some(entry) if entry.header => self.fold(entry.group),
+                Some(entry) => self.peek_agent(&entry.id, terminals.socket()),
+                None => {}
+            },
             Some(Action::ApproveTagged) => self.approve_mode(terminals.socket()),
             Some(Action::Confirm) => {
                 if let Some(entry) = entries.get(at) {
+                    if entry.header {
+                        self.fold(entry.group);
+                        return None;
+                    }
                     self.focus = Focus::Tree;
                     let id = entry.id.clone();
                     if !self.select_entry(&id) {
@@ -361,16 +442,64 @@ impl App {
         None
     }
 
+    /// Alt+. on a row opens its chat's actions, as in Chats; the open menu or
+    /// dialog takes every key until it closes.
+    fn states_menu(&mut self, key: KeyEvent) -> Option<Flow> {
+        let open = self.chats.as_ref().is_some_and(ChatView::overlay_open);
+        if !open {
+            let entries = self.state_entries();
+            let at = self
+                .by_state
+                .as_ref()
+                .and_then(|view| entries.iter().position(|entry| entry.id == view.selected))
+                .unwrap_or(0);
+            self.error.clear();
+            self.notice.clear();
+            let topic = entries
+                .get(at)
+                .filter(|e| !e.header)
+                .and_then(|e| e.topic.clone());
+            let opened = match (self.chats.as_mut(), topic) {
+                (Some(chats), Some(topic)) => chats.open_menu_for(&topic),
+                _ => false,
+            };
+            if !opened {
+                self.notice =
+                    "Its chat is not in Chats yet; it appears once Chats has connected.".into();
+            }
+            return None;
+        }
+        if let Some(chats) = self.chats.as_mut() {
+            // What a pick asks of the screen (a terminal, a team) is for Chats.
+            let _ = chats.key(key);
+        }
+        None
+    }
+
+    /// Opens a folded group, or folds it again.
+    fn fold(&mut self, group: Group) {
+        if let Some(view) = self.by_state.as_mut() {
+            match view.open.iter().position(|open| *open == group) {
+                Some(at) => {
+                    view.open.remove(at);
+                }
+                None => view.open.push(group),
+            }
+        }
+    }
+
     /// The index of the first entry of the next (previous) group.
     fn next_group(&self, entries: &[Entry], at: usize, forward: bool) -> usize {
         let Some(current) = entries.get(at) else {
             return 0;
         };
         let first = |group: Group| entries.iter().position(|entry| entry.group == group);
-        let groups: Vec<Group> = Group::ORDER
-            .into_iter()
-            .filter(|group| entries.iter().any(|entry| entry.group == *group))
-            .collect();
+        let mut groups: Vec<Group> = Vec::new();
+        for entry in entries {
+            if !groups.contains(&entry.group) {
+                groups.push(entry.group);
+            }
+        }
         let Some(position) = groups.iter().position(|group| *group == current.group) else {
             return at;
         };
@@ -424,7 +553,7 @@ impl App {
         .areas(area);
         let needs = entries
             .iter()
-            .filter(|entry| entry.group == Group::NeedsYou)
+            .filter(|entry| entry.group == NEEDS_YOU)
             .count();
         let mut title = vec![Span::styled(" By state", Style::default().fg(FG))];
         title.push(Span::styled(
@@ -444,11 +573,44 @@ impl App {
         let mut span = (0, 0);
         let mut group = None;
         for (index, entry) in entries.iter().enumerate() {
+            if entry.header {
+                let open = self
+                    .by_state
+                    .as_ref()
+                    .is_some_and(|view| view.open.contains(&entry.group));
+                let selected = index == at;
+                let line = Line::from(vec![
+                    Span::styled(
+                        format!(
+                            "{} ",
+                            self.icons.get(if open {
+                                Icon::Expanded
+                            } else {
+                                Icon::Collapsed
+                            })
+                        ),
+                        Style::default().fg(SECTION),
+                    ),
+                    Span::styled(entry.title.to_uppercase(), Style::default().fg(SECTION)),
+                    Span::styled(format!(" {}", entry.detail), muted),
+                ]);
+                let line = pad_line(line, width);
+                if selected {
+                    span = (lines.len(), lines.len());
+                }
+                lines.push(if selected {
+                    line.style(Style::default().bg(SURFACE))
+                } else {
+                    line
+                });
+                group = Some(entry.group);
+                continue;
+            }
             if group != Some(entry.group) {
                 group = Some(entry.group);
                 let count = entries
                     .iter()
-                    .filter(|other| other.group == entry.group)
+                    .filter(|other| other.group == entry.group && !other.header)
                     .count();
                 lines.push(Line::from(vec![
                     Span::styled(
@@ -467,7 +629,8 @@ impl App {
                 if tagged { "+" } else { " " },
                 entry.shown.icon(&self.icons)
             );
-            let right = age(entry.since_ms, now);
+            let (git, waited) = right_column(entry.since_ms, entry.git.as_ref(), now);
+            let right = format!("{git}{waited}");
             let room = width
                 .saturating_sub(crate::dialog::width(&mark) + crate::dialog::width(&right) + 3);
             let name = crate::dialog::head(&entry.title, room);
@@ -476,7 +639,8 @@ impl App {
                 Span::styled(mark, Style::default().fg(entry.shown.color())),
                 Span::styled(name, Style::default().fg(FG)),
                 Span::raw(" ".repeat(gap + 3)),
-                Span::styled(right, muted),
+                Span::styled(git, Style::default().fg(FAINT)),
+                Span::styled(waited, muted),
             ]);
             // The project in faint ink leads the second line, a separator only between two words.
             let project = crate::dialog::head(&entry.project, width.saturating_sub(6));
@@ -513,6 +677,7 @@ impl App {
             lines.push(Line::styled("  No agents are running.", muted));
         }
         let height = usize::from(list.height);
+        let mut selected_rows = None;
         if let Some(view) = self.by_state.as_mut() {
             // A group's header stays with its first entry in view.
             let lead = if span.0 > 0 && lines[span.0 - 1].spans.len() == 2 {
@@ -523,8 +688,13 @@ impl App {
             if lead < view.scroll {
                 view.scroll = lead;
             } else if span.1 >= view.scroll + height {
-                view.scroll = span.1 + 1 - height;
+                // The row's first line stays in view, even where it has no room for the second.
+                view.scroll = (span.1 + 1).saturating_sub(height).min(span.0);
             }
+            selected_rows = Some((
+                list.y + span.0.saturating_sub(view.scroll) as u16,
+                list.y + span.1.saturating_sub(view.scroll) as u16,
+            ));
             lines = lines.split_off(view.scroll.min(lines.len()));
         }
         frame.render_widget(Paragraph::new(lines), list);
@@ -535,6 +705,8 @@ impl App {
             )
         } else if !self.notice.is_empty() {
             Line::styled(self.notice.clone(), muted)
+        } else if let Some((text, warning)) = self.chats.as_ref().and_then(ChatView::toast_text) {
+            Line::styled(text, Style::default().fg(if warning { RED } else { FG }))
         } else {
             Line::default()
         };
@@ -545,6 +717,13 @@ impl App {
             (keys.label(Action::NextProject), "group"),
             (keys.label(Action::Confirm), "open"),
             (keys.label(Action::Peek), "peek/answer"),
+            (
+                self.chats
+                    .as_ref()
+                    .map(ChatView::actions_label)
+                    .unwrap_or_default(),
+                "actions",
+            ),
             (keys.label(Action::Tag), "select"),
             (
                 if self.tags.is_empty() {
@@ -558,6 +737,9 @@ impl App {
             (keys.label(Action::Help), "help"),
         ]);
         frame.render_widget(Paragraph::new(hints), foot);
+        if let Some(chats) = self.chats.as_mut() {
+            chats.draw_overlays(frame, selected_rows);
+        }
         self.draw_mode_overlay(frame);
         if matches!(self.mode, Mode::Help) {
             let legend = format!(

@@ -27,14 +27,14 @@ final class ChatMenuTests: XCTestCase {
         XCTAssertEqual(
             ChatAction.menu(for: running, interrupt: true, open: true),
             [[.open, .voiceNote], [.interrupt],
-             [.snooze, .settle, .pin, .mute, .keep, .ephemeral, .usage, .terminal, .rename, .picture, .managers, .restart, .stop, .delete]])
+             [.pin, .mute, .keep, .ephemeral, .usage, .terminal, .rename, .picture, .snooze, .settle, .managers, .restart, .stop, .delete]])
         let items = ChatAction.items(for: running, interrupt: true, pending: [.interrupt]).joined()
         XCTAssertEqual(items.first { $0.action == .interrupt }?.enabled, false)
         XCTAssertEqual(items.first { $0.action == .open }, nil)
         XCTAssertEqual(items.filter(\.destructive).map(\.action), [.stop, .delete])
         XCTAssertEqual(items.first { $0.action == .terminal }?.title, "View Terminal")
         XCTAssertEqual(
-            ChatAction.menu(for: running, interrupt: true, unread: true, unreachable: true), [[.read, .snooze, .settle, .mute]])
+            ChatAction.menu(for: running, interrupt: true, unread: true, unreachable: true), [[.read, .mute, .snooze, .settle]])
     }
 
     func testTheKitsSwipesAndBarMenuRead() {
