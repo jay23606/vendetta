@@ -7,7 +7,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 use vendetta_app_wire::Receipt;
 use vendetta_kit::markdown::{self, blocks};
 use vendetta_kit::models::{Delivery, Message};
