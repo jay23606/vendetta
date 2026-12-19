@@ -90,7 +90,7 @@ describe("on a computer", () => {
     await user.click(hosts());
     await waitFor(() => expect(location.hash).toMatch(/#\/p\/resources\/resources$/));
     await waitFor(() => within(resources()).getByRole("heading", { name: "Resources" }));
-    go("#/");
+    go("#/p/dashboard/overview");
     const notice = await waitFor(() => {
       const found = all(".dash-notice", overview()).find((el) => el.textContent?.includes("Memory 92% used"));
       if (!found) throw new Error("no notice");

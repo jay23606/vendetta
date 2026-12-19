@@ -223,9 +223,9 @@ export async function startNewChat(user: Opened["user"], { project, provider, te
 /** Runs an action from the palette (Ctrl+K, `>`, the action's name, Enter): what the sidebar's old strip and nav did. */
 export async function doAction(user: Opened["user"], name: string) {
   await user.keyboard("{Control>}k{/Control}");
-  const box = await screen.findByRole("combobox");
-  await user.type(box, `>${name}`);
-  const options = within(screen.getByRole("listbox")).getAllByRole("option");
+  const palette = within(await screen.findByRole("dialog", { name: "Search" }));
+  await user.type(palette.getByRole("combobox"), `>${name}`);
+  const options = within(palette.getByRole("listbox")).getAllByRole("option");
   await user.click(options.find((o) => o.textContent?.toLowerCase().startsWith(name.toLowerCase())) ?? options[0]);
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
 }

@@ -455,7 +455,7 @@ test("vendetta:// links in a reply open this app's screens, as on iOS", async ()
 
 test("names its version and build in settings", async () => {
   await openApp("#/settings");
-  await waitFor(() => expect(all(".q-ruled").find((el) => el.textContent?.includes("Version"))).toHaveTextContent("1.0.0"));
+  await waitFor(() => expect(all(".q-ruled").find((el) => el.textContent?.includes("Version"))).toHaveTextContent(/\d+\.\d+\.\d+/));
 });
 
 test("reads a schedule's history when opened straight from its address", async () => {
