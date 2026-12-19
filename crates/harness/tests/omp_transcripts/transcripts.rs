@@ -917,7 +917,7 @@ vendetta_harness::both_ways! {
         let first = read_progress("omp", "many", "conversation", Some(file.path()), None, true, selected).unwrap();
         assert_eq!(first.edits.len(), 20);
         for n in 0..20 {
-            write!(file, "{}\n", json!({"type":"message","message":{"role":"toolResult","toolCallId":format!("e{n}"),"content":[]}})).unwrap();
+            writeln!(file, "{}", json!({"type":"message","message":{"role":"toolResult","toolCallId":format!("e{n}"),"content":[]}})).unwrap();
         }
         let later = read_progress("omp", "many", "conversation", Some(file.path()), Some(&first.cursor), false, selected).unwrap();
         assert_eq!(later.edits.len(), 20);
