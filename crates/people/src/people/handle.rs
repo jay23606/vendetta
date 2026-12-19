@@ -35,6 +35,26 @@ pub fn ask_tool(owner: impl FnOnce() -> Result<()>, name: &str, args: &Value) ->
     Ok(())
 }
 
+type Opener = Box<dyn Fn(Arc<Terminals>, Open) -> Box<dyn Handle> + Send + Sync>;
+
+static OPENER: OnceLock<Opener> = OnceLock::new();
+
+/// How handles open: the control registers it before any area opens one. A
+/// second registration panics.
+pub fn install(opener: Opener) {
+    assert!(
+        OPENER.set(opener).is_ok(),
+        "people's control handles are installed once"
+    );
+}
+
+/// A new control handle on `terminals`.
+pub fn open(terminals: Arc<Terminals>, open: Open) -> Box<dyn Handle> {
+    OPENER
+        .get()
+        .expect("control handles are installed at startup")(terminals, open)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -55,24 +75,4 @@ mod tests {
         assert!(error.to_string().starts_with("invalid:"), "{error}");
         ask_tool(|| Ok(()), "read_agent_tool", &named).unwrap();
     }
-}
-
-type Opener = Box<dyn Fn(Arc<Terminals>, Open) -> Box<dyn Handle> + Send + Sync>;
-
-static OPENER: OnceLock<Opener> = OnceLock::new();
-
-/// How handles open: the control registers it before any area opens one. A
-/// second registration panics.
-pub fn install(opener: Opener) {
-    assert!(
-        OPENER.set(opener).is_ok(),
-        "people's control handles are installed once"
-    );
-}
-
-/// A new control handle on `terminals`.
-pub fn open(terminals: Arc<Terminals>, open: Open) -> Box<dyn Handle> {
-    OPENER
-        .get()
-        .expect("control handles are installed at startup")(terminals, open)
 }
