@@ -1,4 +1,4 @@
-import { chatAtRest, frames, settled, steady, test, online } from "./helpers";
+import { chatAtRest, frames, settled, steady, test, online, showHistory } from "./helpers";
 // The web client on a phone's touch screen: swipe actions,
 // pull to refresh, the calendar's day swipe, dragging pins, and the overview's pages.
 import { type Locator, type Page, expect } from "@playwright/test";
@@ -55,8 +55,8 @@ async function swipe(page: Page, from: { x: number; y: number }, dx: number, dy:
 async function shown(page: Page, target: Locator) {
   await expect(target).toBeVisible();
   await target.scrollIntoViewIfNeeded();
-  // Clear of the dock floating over the list's end.
-  const dock = await page.locator(".dock").boundingBox();
+  // Clear of the tab bar floating over the list's end.
+  const dock = await page.locator(".tabbar").boundingBox();
   const at = (await target.boundingBox())!;
   if (dock && at.y + at.height / 2 > dock.y - 8) await target.evaluate((el) => el.scrollIntoView({ block: "center" }));
   const box = (await target.boundingBox())!;
@@ -135,7 +135,7 @@ test("a mouse drag never swipes a row; it keeps its menus", async ({ page }) => 
 
 test("a history row swiped left shows Resume, Delete, and Keep for an ended conversation", async ({ page }) => {
   await open(page);
-  await page.getByRole("radio", { name: "History" }).click();
+  await showHistory(page);
   const seed = page.locator(".sidebar .row--history", { hasText: "Flaky test triage" });
   await swipeOn(page, seed, -200);
   await expect(actionsOf(seed)).toHaveText(["Resume", "Delete", "Keep"]);
@@ -175,7 +175,7 @@ test("pulling the lists, Tasks, Schedules, and History down from the top refresh
   await expect(list.getByRole("status", { name: "Refreshing" })).toBeVisible();
   await expect(list.getByRole("status", { name: "Refreshing" })).toHaveCount(0);
   // The history rereads.
-  await page.getByRole("radio", { name: "History" }).click();
+  await showHistory(page);
   await expect(list.locator(".row--history").first()).toBeVisible();
   const reads = () => history.filter((f) => f.action === "history").length;
   await steady(reads);
@@ -242,8 +242,7 @@ test("a finger drags a pin by its grip to a new place", async ({ page }) => {
 });
 
 test("on a phone the Overview's lanes are pages a finger swipes between, the tab's underline following", async ({ page }) => {
-  await open(page);
-  await page.getByRole("button", { name: "Overview" }).click();
+  await open(page, "#/p/dashboard/overview");
   const overview = page.getByRole("main", { name: "Overview" });
   const tabs = overview.getByRole("tablist", { name: "Lanes" });
   await expect(tabs.getByRole("tab", { name: /Needs you/ })).toHaveAttribute("aria-selected", "true");
@@ -267,7 +266,7 @@ test("on a phone the Overview's lanes are pages a finger swipes between, the tab
 test("the Master's history row offers no Keep when swiped, as its menu does not", async ({ page }) => {
   await open(page);
   await fetch(`${MOCK}/master-history`);
-  await page.getByRole("radio", { name: "History" }).click();
+  await showHistory(page);
   await page.locator(".sidebar__list").evaluate((el) => el.scrollTo({ top: 0 }));
   const masterRow = page.locator(".sidebar .row--history").filter({ has: page.locator(".row__title", { hasText: /^Master$/ }) });
   await pull(page, page.locator(".sidebar__list"), 200);

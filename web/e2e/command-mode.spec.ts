@@ -3,7 +3,7 @@
 // its agent beside the Master, and Mute keeps what arrives until it is lifted.
 import { readFileSync } from "node:fs";
 import { type Page, expect } from "@playwright/test";
-import { MOCK, agentsSent, open, sentFrames, test, watchAlerts } from "./helpers";
+import { MOCK, agentsSent, commandMode, open, sentFrames, test, watchAlerts } from "./helpers";
 
 /** A microphone that hears nothing, so the line listens and never sends. */
 async function silentMicrophone(page: Page) {
@@ -35,7 +35,7 @@ async function speaking(page: Page, delay = 1500) {
 const line = (page: Page) => page.getByRole("region", { name: "Command line" });
 
 async function enter(page: Page) {
-  await page.locator(".sidebar__head").getByRole("button", { name: "Command" }).click();
+  await commandMode(page);
   await expect(page).toHaveURL(/#\/command$/);
   await expect(line(page).getByRole("status")).toHaveText("Listening", { timeout: 20_000 });
 }
@@ -148,7 +148,7 @@ test("on a narrow window the agent opens as a sheet", async ({ page }) => {
   await page.setViewportSize({ width: 600, height: 900 });
   await open(page, "#/");
   // Started from the chat list's corner, as on a wide window.
-  await page.locator(".sidebar__head").getByRole("button", { name: "Command" }).click();
+  await commandMode(page);
   await expect(line(page).getByRole("status")).toHaveText("Listening", { timeout: 20_000 });
   await fetch(`${MOCK}/command-feed`);
   await page.locator(".agent-row", { hasText: "Release notes" }).click();

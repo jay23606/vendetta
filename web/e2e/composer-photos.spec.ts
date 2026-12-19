@@ -1,6 +1,6 @@
 // The composer's photos: draft attachments kept on the device, @Photo N references, and editing a photo before it goes.
 import { type Page, expect } from "@playwright/test";
-import { MOCK, open, row, sentFrames, settled, test, online } from "./helpers";
+import { MOCK, newAgent, open, row, sentFrames, settled, test, online } from "./helpers";
 
 const library = (page: Page) => page.locator("input[type=file][accept='image/*,video/*']:not([capture])");
 const files = (page: Page) => page.locator("input[type=file]:not([accept])");
@@ -299,7 +299,7 @@ test("a failed message shows its @Photo chips before Vendetta has it, and Send a
 
 test("the new chat's attached photo opens in the editor, and Done puts the edited one in its place", async ({ page }) => {
   await open(page, "#/");
-  await page.locator(".sidebar__head").getByRole("button", { name: "New agent" }).click();
+  await newAgent(page);
   const screen = page.getByRole("dialog", { name: "New chat" });
   await expect(screen).toBeVisible();
   const buffer = await png(page, 400, 300);

@@ -1,4 +1,4 @@
-// Chat rows at every sidebar width: one line, the title cut with an ellipsis before the icons at its end give way,
+// Chat rows at every sidebar width: the title on one line, cut with an ellipsis before the icons at its end give way,
 // the project's sandbox is left to its header, and nothing on a row is cut at its right edge.
 import { type Page, expect } from "@playwright/test";
 import { MOCK, open, test } from "./helpers";
@@ -58,53 +58,34 @@ for (const width of [1280, 1650, 1900, 2400, 390]) {
   });
 }
 
-test("a row has its state ring, bottom-right harness chip, dimmed muted style, end host icon, and manager team strip", async ({ page }) => {
+test("a row has its state mark, two lines, its age, dimmed muted style and its host icon at the end", async ({ page }) => {
   await crowded(page, 1280);
   const nested = page.locator(".sidebar .row", { hasText: "acme-web pricing copy" });
   const link = (await nested.locator(".row__link").boundingBox())!;
-  expect(link.height).toBeLessThanOrEqual(52);
-  // State ring around the avatar, bottom-right harness chip; muted dims only the picture (no bell, normal row text/counts/host).
-  await expect(nested.locator(".q-mark .q-mark__ring")).toBeVisible();
-  await expect(nested.locator(".q-mark .q-mark__chip")).toBeVisible();
-  await expect(nested.locator(".q-mark .q-mark__team")).toHaveCount(0);
-  await expect(nested.locator(".q-mark .q-mark__state")).toHaveCount(0);
+  expect(link.height).toBeLessThanOrEqual(56);
+  // A small state mark before the title; muted dims the row (no bell), its text, counts and host stay readable.
+  await expect(nested.locator(".row__glyph .state-dot")).toBeVisible();
+  await expect(nested.locator(".q-mark")).toHaveCount(0);
   await expect(nested.locator(".muted-mark")).toHaveCount(0);
   await expect(nested).toHaveClass(/is-muted/);
-  await expect(nested.locator(".q-mark")).toHaveClass(/is-muted/);
-  await expect(nested.locator(".q-mark")).not.toHaveClass(/is-dim/);
-  expect(await nested.locator(".q-mark__circle").evaluate((el) => Number(getComputedStyle(el).opacity))).toBeLessThan(0.6);
   expect(await nested.locator(".row__body").evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
   expect(await nested.locator(".row__end .row__host").evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
   await expect(nested.locator(".row__end .row__host")).toBeVisible();
   await expect(nested.locator(".row__where")).toHaveCount(0);
-  // Bottom-right harness chip sits inside the avatar corner without clipping past the row.
-  const chip = (await nested.locator(".q-mark .q-mark__chip").boundingBox())!;
-  const avatar = (await nested.locator(".q-mark").boundingBox())!;
-  expect(chip.x).toBeGreaterThan(avatar.x + avatar.width * 0.45);
-  expect(chip.y).toBeGreaterThan(avatar.y + avatar.height * 0.45);
-  // Unread count followed by host icon sits at the line's end; manager wears a strip directly below the title area.
+  // The title and the age share the first line, the second line sits beneath the title.
+  const title = (await nested.locator(".row__title").boundingBox())!;
+  const second = (await nested.locator(".row__bottom").boundingBox())!;
+  expect(second.y).toBeGreaterThanOrEqual(title.y + title.height - 2);
+  // The unread count then the host icon sit at the first line's end.
   const unread = page.locator(".sidebar .row", { hasText: "acme-web offer import" });
   const unreadLink = (await unread.locator(".row__link").boundingBox())!;
   const unreadTitle = (await unread.locator(".row__title").boundingBox())!;
   const end = (await unread.locator(".row__end").boundingBox())!;
   const badge = (await unread.locator(".row__end .badge").boundingBox())!;
   const host = (await unread.locator(".row__end .row__host").boundingBox())!;
-  expect(Math.abs(unreadTitle.y + unreadTitle.height / 2 - (end.y + end.height / 2))).toBeLessThan(2);
-  expect(end.x + end.width).toBeGreaterThan(unreadLink.x + unreadLink.width - 16);
+  expect(Math.abs(unreadTitle.y + unreadTitle.height / 2 - (end.y + end.height / 2))).toBeLessThan(4);
+  expect(end.x + end.width).toBeGreaterThan(unreadLink.x + unreadLink.width - 60);
   expect(host.x).toBeGreaterThan(badge.x + badge.width);
-  const strip = unread.locator(".team-strip");
-  await expect(strip).toBeVisible();
-  await expect(unread.locator(".row__fold")).toHaveCount(0);
-  const stripBox = (await strip.boundingBox())!;
-  expect(stripBox.y).toBeGreaterThanOrEqual(unreadTitle.y + unreadTitle.height - 2);
-  await strip.click();
-  await expect(strip).toHaveClass(/is-collapsed/);
-  const stripCounts = strip.locator(".q-counts");
-  await expect(stripCounts).toBeVisible();
-  const countsBox = (await stripCounts.boundingBox())!;
-  expect(countsBox.x + countsBox.width).toBeGreaterThan(stripBox.x + stripBox.width - 6);
-  // No last words, time, or branch.
-  await expect(nested.locator(".row__subtitle, .row__time, .row__bottom")).toHaveCount(0);
 });
 
 test("collapsed projects sit tightly together without host icons, and See all opens the project page", async ({ page }) => {

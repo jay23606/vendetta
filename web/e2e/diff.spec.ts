@@ -6,7 +6,7 @@
 // and the revision picker that opens an earlier revision's in the page's place.
 import { inflateRawSync } from "node:zlib";
 import { type Page, expect } from "@playwright/test";
-import { MOCK, open, row, sentFrames, test } from "./helpers";
+import { MOCK, actionOption, open, row, sentFrames, test } from "./helpers";
 
 const TITLE = "Reconnect the app link with backoff";
 const list = (page: Page) => page.getByRole("main", { name: "Changes" });
@@ -35,11 +35,11 @@ function receivedUi(page: Page) {
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
-test("the Changes nav shows its badge, and the list filters and searches", async ({ page }) => {
+test("the Changes action shows its count, and the list filters and searches", async ({ page }) => {
   await open(page, "#/");
-  const nav = page.locator(".sidebar .nav-item", { hasText: "Changes" });
-  await expect(nav.locator(".nav-item__count")).toHaveText("2");
-  await nav.click();
+  const entry = await actionOption(page, "Changes");
+  await expect(entry).toContainText("2");
+  await entry.click();
   await expect(changeRows(page)).toHaveCount(5);
   // Its title over project, branch, state, counts, comments, and age.
   await expect(changeRows(page).first().locator(".ui-row__title")).toHaveText(TITLE);
@@ -217,15 +217,6 @@ test("a vendetta:// link quoted as code still opens, drawn as code", async ({ pa
   await expect(link.locator("code")).toHaveCount(1);
   await link.click();
   await expect(page).toHaveURL(/#\/p\/diff\/change-c91be$/);
-});
-
-test("the Changes nav entry's letter opens it", async ({ page }) => {
-  await open(page, "#/topic/t4");
-  await page.locator(".chat .composer__field").blur();
-  const entry = page.locator('.sidebar .nav-item[data-action="nav:diff/changes"]');
-  await expect(entry).toHaveAttribute("data-key-badge", /^[A-Z]$/);
-  await page.keyboard.press((await entry.getAttribute("data-key-badge"))!.toLowerCase());
-  await expect(changeRows(page)).toHaveCount(5);
 });
 
 test("the segmented control switches between a change's views, and back", async ({ page }) => {

@@ -11,7 +11,7 @@ test.describe("narrow desktop", () => {
   test.use({ viewport: { width: 1024, height: 800 } });
 
   test("a nested tree's disclosure keeps one line beside its chevron", async ({ page }) => {
-    await open(page, "#/");
+    await open(page, "#/p/dashboard/overview");
     await mutedToggle(page).getByRole("radio", { name: "Show muted" }).click();
     await disclosure(page, "Docs lead").click();
     const sub = dash(page).getByRole("group", { name: "Team of Docs lead" }).getByRole("button", { name: /^Team of API reference lead: / });

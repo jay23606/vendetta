@@ -203,7 +203,7 @@ test("offers no voice while Vendetta has no transcription", async ({ page }) => 
   await expect(page.getByRole("menuitem", { name: "Send Voice Note" })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "Voice Mode" })).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(page.locator(".sidebar__head").getByRole("button", { name: "Talk to Master" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Talk to Master" })).toHaveCount(0);
   // Typing still sends.
   await page.getByLabel("Message", { exact: true }).fill("Typed instead");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
