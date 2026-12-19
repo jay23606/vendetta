@@ -1,5 +1,6 @@
 // The web chat's header switch, numbered question keys, queued cards and composer chips.
 import { expect, test } from "vitest";
+import { permissionWords } from "./Composer";
 import { all, mock, openApp, screen, sentFrames, waitFor, within } from "../test/app";
 
 const header = () => within(document.querySelector<HTMLElement>(".chat__head")!);
@@ -203,4 +204,11 @@ test("a waiting prompt's pressed Cancel frees again when the worker's state for 
   await waitFor(() => expect(screen.queryByTestId("cancel-waiting")).toBeNull());
   await mock("/receipt?topic=t1&receipt=waiting&cancellable");
   await waitFor(() => expect(screen.getByTestId("cancel-waiting")).toBeEnabled());
+});
+
+test("the composer names a permission mode in plain words", () => {
+  expect(permissionWords("acceptEdits")).toBe("accept edits");
+  expect(permissionWords("bypassPermissions")).toBe("bypass");
+  expect(permissionWords("plan")).toBe("plan");
+  expect(permissionWords("some_new-mode")).toBe("some new mode");
 });

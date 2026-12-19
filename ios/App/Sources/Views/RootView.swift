@@ -35,6 +35,7 @@ struct RootView: View {
             }
             .fullScreenCover(item: newAgentAsk) { ask in NewChatScreen(project: ask.project, draft: ask.draft).environment(model) }
             .sheet(item: forwardAsk) { ask in ForwardSheet(draft: ask.draft).environment(model) }
+            .sheet(item: snoozeAsk) { SnoozeSheet(pick: $0).environment(model) }
             .fullScreenCover(item: pageViewAsk) { view in AppPageScreen(view: view).environment(model) }
             .fullScreenCover(isPresented: $previewGallery) { PreviewGallery().environment(model) }
             .fullScreenCover(isPresented: commandOn) {
@@ -262,6 +263,10 @@ extension RootView {
 
     var newAgentAsk: Binding<NewAgentAsk?> {
         Binding(get: { model.newAgentAsk }, set: { model.newAgentAsk = $0 })
+    }
+
+    var snoozeAsk: Binding<SnoozePick?> {
+        Binding(get: { model.snoozing }, set: { model.snoozing = $0 })
     }
 
     var forwardAsk: Binding<ForwardAsk?> {

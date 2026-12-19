@@ -99,6 +99,12 @@ public struct RowRight: Codable, Equatable, Sendable {
     public var git: String?
     /// The pull request's state, for its colour: merged and closed are quiet.
     public var pull: WirePullState?
+
+    public init(waited: String? = nil, git: String? = nil, pull: WirePullState? = nil) {
+        self.waited = waited
+        self.git = git
+        self.pull = pull
+    }
 }
 
 public enum ListSections {
