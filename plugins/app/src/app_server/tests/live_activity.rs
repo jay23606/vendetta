@@ -296,7 +296,7 @@ impl Setup {
 }
 
 /// Always on: the status activity push-starts with nothing happening,
-/// "All quiet", carrying usage as the apps' strip shows the chat's `agents info`.
+/// "1 ready", carrying usage as the apps' strip shows the chat's `agents info`.
 #[test]
 fn the_status_activity_starts_at_once_with_usage_as_the_apps_show_it() {
     let mut setup = setup();
