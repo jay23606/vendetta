@@ -35,6 +35,10 @@ pub(crate) enum Act {
     Restart,
     Stop,
     Delete,
+    /// Hidden until a time the owner picks; or woken.
+    Snooze(bool),
+    /// Done with; or back.
+    Settle(bool),
     /// A plugin's item: its plugin and node.
     Plugin(String, String),
 }
@@ -120,6 +124,10 @@ pub(crate) fn entries(
             "restart" => Act::Restart,
             "stop" | "pause" => Act::Stop,
             "delete" => Act::Delete,
+            "snooze" => Act::Snooze(true),
+            "unsnooze" => Act::Snooze(false),
+            "settle" => Act::Settle(true),
+            "unsettle" => Act::Settle(false),
             // Voice needs a microphone; the rest the chooser does elsewhere.
             _ => continue,
         };
@@ -372,6 +380,21 @@ impl ChatView {
                     topic: topic.to_owned(),
                 })
             }
+            Act::Snooze(true) => {
+                self.dialog = Some(Dialog::Snooze(super::snooze::Snooze::new(
+                    topic,
+                    super::now_ms(),
+                    super::snooze::local_offset_min(),
+                )));
+            }
+            Act::Snooze(false) => {
+                agent("unsnooze", json!({"topic": topic}), ToastSubject::default())
+            }
+            Act::Settle(settle) => agent(
+                if settle { "settle" } else { "unsettle" },
+                json!({"topic": topic}),
+                ToastSubject::default(),
+            ),
             Act::Delete => {
                 self.dialog = Some(Dialog::Delete {
                     topics: vec![topic.to_owned()],

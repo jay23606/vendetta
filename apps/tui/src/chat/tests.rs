@@ -1625,6 +1625,8 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
         labels,
         [
             "Search in chat",
+            "Snooze…",
+            "Settle",
             "Pin",
             "Mute",
             "Keep",
@@ -1642,9 +1644,9 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
     );
     let screen = drawn(&mut view, 120, 30).join("\n");
     assert!(screen.contains("This chat · 1–9 or ↑↓ Enter"), "{screen}");
-    // 2 pins it, 3 mutes it, as the apps do.
+    // 4 pins it, 5 mutes it, as the apps do.
     view.model.outbox.clear();
-    press(&mut view, KeyCode::Char('2'));
+    press(&mut view, KeyCode::Char('4'));
     assert!(view.chat_menu.is_none());
     let sent = view.model.outbox.clone();
     assert!(
@@ -1655,7 +1657,7 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
     );
     view.key(alt_period);
     view.model.outbox.clear();
-    press(&mut view, KeyCode::Char('3'));
+    press(&mut view, KeyCode::Char('5'));
     assert!(view.chat_menu.is_none());
     let sent = view.model.outbox.clone();
     assert!(
@@ -1666,7 +1668,7 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
     );
     // ↓ to the plugin's item and Enter: its ui_action, with this chat.
     view.key(alt_period);
-    for _ in 0..10 {
+    for _ in 0..12 {
         press(&mut view, KeyCode::Down);
     }
     press(&mut view, KeyCode::Enter);
@@ -2160,8 +2162,10 @@ fn another_workers_chat_on_a_worker_is_read_only() {
         .collect();
     use chat_actions::Act;
     assert!(
-        acts.iter()
-            .all(|act| matches!(act, Act::Find | Act::Mute(_) | Act::Read | Act::Usage)),
+        acts.iter().all(|act| matches!(
+            act,
+            Act::Find | Act::Mute(_) | Act::Read | Act::Usage | Act::Snooze(_) | Act::Settle(_)
+        )),
         "{acts:?}"
     );
     // Ctrl+X says why, and nothing goes.
@@ -2357,6 +2361,49 @@ fn pick(view: &mut ChatView, label: &str) {
         .position(|e| e.label == label)
         .unwrap_or_else(|| panic!("{label}: {:?}", menu.entries));
     press(view, KeyCode::Enter);
+}
+
+#[test]
+fn snooze_offers_the_kits_choices_and_settle_acts_at_once() {
+    let mut view = view(&[teams()]);
+    open_row(&mut view, "t3");
+    view.model.outbox.clear();
+    pick(&mut view, "Snooze…");
+    let shown = drawn(&mut view, 100, 24).join("\n");
+    assert!(
+        shown.contains("In 1 hour") && shown.contains("Tomorrow morning"),
+        "{shown}"
+    );
+    assert!(shown.contains("Pick a time…"), "{shown}");
+    press(&mut view, KeyCode::Char('1'));
+    assert!(view.dialog.is_none());
+    let sent = view.model.outbox.clone();
+    let snooze = sent
+        .iter()
+        .find(|f| f["type"] == "agents" && f["action"] == "snooze")
+        .unwrap_or_else(|| panic!("{sent:?}"));
+    assert_eq!(snooze["args"]["topic"], "t3");
+    assert!(snooze["args"]["until_ms"].as_i64().unwrap() > now_ms());
+    answer(&mut view, json!({"ok": true, "value": {}}));
+    // Settle goes with no question, and the menu then offers the way back.
+    view.model.outbox.clear();
+    pick(&mut view, "Settle");
+    let sent = view.model.outbox.clone();
+    assert!(
+        sent.iter()
+            .any(|f| f["action"] == "settle" && f["args"] == json!({"topic": "t3"})),
+        "{sent:?}"
+    );
+    // A time typed that is not one is refused and nothing goes.
+    pick(&mut view, "Snooze…");
+    press(&mut view, KeyCode::End);
+    press(&mut view, KeyCode::Enter);
+    assert!(matches!(&view.dialog, Some(Dialog::Snooze(p)) if p.typed.is_some()));
+    typed(&mut view, "soon");
+    view.model.outbox.clear();
+    press(&mut view, KeyCode::Enter);
+    assert!(matches!(view.dialog, Some(Dialog::Snooze(_))));
+    assert!(view.model.outbox.iter().all(|f| f["action"] != "snooze"));
 }
 
 /// Answers the last `agents` request sent.

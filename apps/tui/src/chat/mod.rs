@@ -23,6 +23,7 @@ mod queue;
 pub(crate) mod reader;
 mod reading;
 pub(crate) mod session;
+mod snooze;
 pub(crate) mod transcript;
 pub(crate) mod usage;
 
@@ -85,6 +86,8 @@ enum Dialog {
     },
     /// The chat's managers: those it has, checked, then the agents that could be.
     Managers(chat_actions::Managers),
+    /// Snooze's choices, and a typed time.
+    Snooze(snooze::Snooze),
     /// A chat menu action that asks first: its words, then the request.
     Confirm {
         topic: String,
@@ -2140,6 +2143,20 @@ impl ChatView {
                 KeyCode::Char(c) if crate::keys::plain(&key) => input.push(c),
                 _ => {}
             },
+            Dialog::Snooze(picker) => match picker.key(key, now_ms(), snooze::local_offset_min()) {
+                snooze::Picked::Stay => {}
+                snooze::Picked::Refused(why) => self.model.toast = Some((why, true)),
+                snooze::Picked::Until(until_ms) => {
+                    let topic = picker.topic.clone();
+                    self.dialog = None;
+                    self.model.agent_action(
+                        &topic,
+                        "snooze",
+                        serde_json::json!({"topic": topic, "until_ms": until_ms}),
+                        Default::default(),
+                    );
+                }
+            },
             Dialog::Managers(managers) => {
                 if let Some(save) = managers.key(key, &self.model) {
                     self.dialog = None;
@@ -3033,6 +3050,7 @@ impl ChatView {
                 managers.draw(frame, &self.model);
                 return;
             }
+            Dialog::Snooze(picker) => ("Snooze", picker.body(), false),
             Dialog::Usage(view) => {
                 let info = self.model.infos.get(&view.topic);
                 let title = self
