@@ -32,6 +32,7 @@ fn topic(id: &str, name: &str, group: Option<&str>, read: u64) -> wire::Topic {
         group: group.map(str::to_owned),
         master: name == "Master",
         manager: false,
+        team_updates: None,
         managers: Vec::new(),
         read: read.to_string(),
         created_ms: 1_700_000_000_000,

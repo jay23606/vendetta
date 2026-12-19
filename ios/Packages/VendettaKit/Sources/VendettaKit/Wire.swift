@@ -1066,6 +1066,10 @@ public struct WireMessage: Codable, Equatable, Sendable {
 	/// a muted agent's chat gets but an approval: a message that never
 	/// pushes, counts as unread, or badges.
 	public let quiet: Bool?
+	/// A manager's reply to a team update it did not flag, while its updates
+	/// are quiet: `quiet` too. Clients fold each run of these, with the team
+	/// updates that started them, into one row.
+	public let routine: Bool?
 	/// Web links in the text, in order and without repeats.
 	public let links: [String]?
 	/// Content keys: a history message sharing one with a live message is
@@ -1107,7 +1111,7 @@ public struct WireMessage: Codable, Equatable, Sendable {
 	/// delivery, receipt, or Resend.
 	public let note: WireNote?
 
-	public init(id: String, topic: String?, from: WireSender, ts: Int64, kind: WireKind, text: String, format: WireTextFormat, bold: [[UInt32]]?, responses: [String]?, thinking: [UInt32]?, edits: [WireLiveEdit]?, edits_link: String?, progress: WireProgress?, progress_update: WireProgressUpdate?, progress_item: WireProgressItemRef?, buttons: [[WireButton]]?, question: WireQuestion?, answered: WireAnswered?, approval: WireApproval?, secret: WireSecretCard?, reply_prompt: Bool?, reply_to: String?, blobs: [WireBlobRef]?, client_id: String?, outcome: WireOutcome?, reason: String?, receipt: WireReceipt?, cancellable: Bool?, edited: Int64?, transcript: String?, interrupted: Bool?, history: Bool?, quiet: Bool?, links: [String]?, same: [String]?, alert: WireAlertSound?, page: String?, timer: WireTimer?, anchor: String?, refs: [WireRef]?, origin: WireOrigin?, rev: UInt64?, marks: [WireMark]?, marked: [WireBlobRef]?, spoken: [WireSpoken]?, page_marks: [WirePageMarkShown]?, note: WireNote?) {
+	public init(id: String, topic: String?, from: WireSender, ts: Int64, kind: WireKind, text: String, format: WireTextFormat, bold: [[UInt32]]?, responses: [String]?, thinking: [UInt32]?, edits: [WireLiveEdit]?, edits_link: String?, progress: WireProgress?, progress_update: WireProgressUpdate?, progress_item: WireProgressItemRef?, buttons: [[WireButton]]?, question: WireQuestion?, answered: WireAnswered?, approval: WireApproval?, secret: WireSecretCard?, reply_prompt: Bool?, reply_to: String?, blobs: [WireBlobRef]?, client_id: String?, outcome: WireOutcome?, reason: String?, receipt: WireReceipt?, cancellable: Bool?, edited: Int64?, transcript: String?, interrupted: Bool?, history: Bool?, quiet: Bool?, routine: Bool?, links: [String]?, same: [String]?, alert: WireAlertSound?, page: String?, timer: WireTimer?, anchor: String?, refs: [WireRef]?, origin: WireOrigin?, rev: UInt64?, marks: [WireMark]?, marked: [WireBlobRef]?, spoken: [WireSpoken]?, page_marks: [WirePageMarkShown]?, note: WireNote?) {
 		self.id = id
 		self.topic = topic
 		self.from = from
@@ -1141,6 +1145,7 @@ public struct WireMessage: Codable, Equatable, Sendable {
 		self.interrupted = interrupted
 		self.history = history
 		self.quiet = quiet
+		self.routine = routine
 		self.links = links
 		self.same = same
 		self.alert = alert
@@ -1840,6 +1845,10 @@ public struct WireTopic: Codable, Equatable, Sendable {
 	public let master: Bool
 	/// The agent manages a team: the chats whose `managers` name it.
 	public let manager: Bool
+	/// On a manager's chat: its replies to team updates alert the owner as
+	/// any reply does (its own Manager updates setting, else the global one);
+	/// absent on any other chat.
+	public let team_updates: Bool?
 	/// The chats of the managers whose teams this agent is in, oldest first.
 	public let managers: [String]?
 	/// The newest message read on any device.
@@ -1946,13 +1955,14 @@ public struct WireTopic: Codable, Equatable, Sendable {
 	/// worker knows them (the `diff` plugin's changes); live state, never history.
 	public let git: WireTopicGit?
 
-	public init(id: String, title: String, state: WireTopicState, group: String?, master: Bool, manager: Bool, managers: [String]?, read: String, created_ms: Int64, avatar: WireAvatar?, tools: [WireToolCall]?, subagents: [WireSubagent]?, pins: [WirePin]?, muted: Bool, kept: Bool, ephemeral: Bool, reload_pending: Bool, stale_ms: Int64?, limit_resets_ms: Int64?, background: WireTopicBackground?, turn_started_ms: Int64?, permission_mode: String?, stopping_ms: Int64?, stale_build: WireStaleBuild?, history: WireTopicHistory?, ended: String?, deletes_ms: Int64?, sandbox: WireAgentSandbox?, worker: WireTopicWorker?, checkout: WireTopicCheckout?, declared: WireDeclared?, shared: WireSharedFrom?, shares: [WireShareTo]?, start: WireStart?, conversation: String?, fleet_key: String?, provider: String?, snoozed_until_ms: Int64?, settled: WireSettled?, git: WireTopicGit?) {
+	public init(id: String, title: String, state: WireTopicState, group: String?, master: Bool, manager: Bool, team_updates: Bool?, managers: [String]?, read: String, created_ms: Int64, avatar: WireAvatar?, tools: [WireToolCall]?, subagents: [WireSubagent]?, pins: [WirePin]?, muted: Bool, kept: Bool, ephemeral: Bool, reload_pending: Bool, stale_ms: Int64?, limit_resets_ms: Int64?, background: WireTopicBackground?, turn_started_ms: Int64?, permission_mode: String?, stopping_ms: Int64?, stale_build: WireStaleBuild?, history: WireTopicHistory?, ended: String?, deletes_ms: Int64?, sandbox: WireAgentSandbox?, worker: WireTopicWorker?, checkout: WireTopicCheckout?, declared: WireDeclared?, shared: WireSharedFrom?, shares: [WireShareTo]?, start: WireStart?, conversation: String?, fleet_key: String?, provider: String?, snoozed_until_ms: Int64?, settled: WireSettled?, git: WireTopicGit?) {
 		self.id = id
 		self.title = title
 		self.state = state
 		self.group = group
 		self.master = master
 		self.manager = manager
+		self.team_updates = team_updates
 		self.managers = managers
 		self.read = read
 		self.created_ms = created_ms
@@ -2851,6 +2861,17 @@ public struct WireTeamChoices: Codable, Equatable, Sendable {
 
 	public init(choices: [String: WireLaunchChoice]) {
 		self.choices = choices
+	}
+}
+
+/// `agents team_updates` and `set_team_updates`: whether a manager's replies to
+/// team updates alert the owner as any reply does; the global setting for
+/// `team_updates`, and the one `set_team_updates` set (a chat's effective one).
+public struct WireTeamUpdates: Codable, Equatable, Sendable {
+	public let on: Bool
+
+	public init(on: Bool) {
+		self.on = on
 	}
 }
 

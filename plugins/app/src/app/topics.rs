@@ -20,6 +20,10 @@ impl State {
             // the chat that was its is an ordinary chat.
             master: self.has_master && self.masters.contains(&topic.id),
             manager: self.teams.get(&topic.id).is_some_and(|place| place.manager),
+            team_updates: self
+                .teams
+                .get(&topic.id)
+                .and_then(|place| place.team_updates),
             managers: self.topic_managers(topic),
             read: topic.read.to_string(),
             created_ms: topic.created_ms,

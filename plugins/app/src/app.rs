@@ -469,6 +469,8 @@ pub(crate) struct Placement {
     pub manager: bool,
     /// Its managers' chats, oldest first.
     pub managers: Vec<String>,
+    /// A manager's effective Manager updates setting.
+    pub team_updates: Option<bool>,
 }
 
 /// A pinned page as its file was when last read.

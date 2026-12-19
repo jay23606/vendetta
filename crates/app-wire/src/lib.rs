@@ -922,6 +922,11 @@ pub struct Message {
     /// pushes, counts as unread, or badges.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quiet: bool,
+    /// A manager's reply to a team update it did not flag, while its updates
+    /// are quiet: `quiet` too. Clients fold each run of these, with the team
+    /// updates that started them, into one row.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub routine: bool,
     /// Web links in the text, in order and without repeats.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<String>,
@@ -1766,6 +1771,11 @@ pub struct Topic {
     pub master: bool,
     /// The agent manages a team: the chats whose `managers` name it.
     pub manager: bool,
+    /// On a manager's chat: its replies to team updates alert the owner as
+    /// any reply does (its own Manager updates setting, else the global one);
+    /// absent on any other chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_updates: Option<bool>,
     /// The chats of the managers whose teams this agent is in, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub managers: Vec<String>,
@@ -2962,6 +2972,15 @@ pub struct TeamChoices {
     pub choices: std::collections::HashMap<String, LaunchChoice>,
 }
 
+/// `agents team_updates` and `set_team_updates`: whether a manager's replies to
+/// team updates alert the owner as any reply does; the global setting for
+/// `team_updates`, and the one `set_team_updates` set (a chat's effective one).
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TeamUpdates {
+    pub on: bool,
+}
+
 /// What an owner's attachment is.
 #[typeshare]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -3342,6 +3361,7 @@ impl Message {
             interrupted: false,
             history: false,
             quiet: false,
+            routine: false,
             links: Vec::new(),
             same: Vec::new(),
             alert: None,

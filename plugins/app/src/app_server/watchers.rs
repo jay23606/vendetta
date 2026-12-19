@@ -367,7 +367,9 @@ pub(super) fn placements(
         std::collections::HashMap::new();
     for team in &teams.teams {
         if let Some(topic) = chats.get(team.manager.as_str()) {
-            placements.entry((*topic).to_owned()).or_default().manager = true;
+            let place = placements.entry((*topic).to_owned()).or_default();
+            place.manager = true;
+            place.team_updates = Some(team.team_updates);
         }
     }
     for (member, managers) in &teams.managers {
