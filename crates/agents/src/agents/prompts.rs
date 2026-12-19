@@ -696,6 +696,7 @@ fn bridged(target: &Target) -> Agent {
         auth_failed: None,
         background: None,
         turn_started_ms: None,
+        permission_mode: None,
     }
 }
 

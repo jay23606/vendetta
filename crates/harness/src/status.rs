@@ -55,6 +55,14 @@ pub struct HookRecord {
     /// ended ([`HookRecord::background_shown`]). The worker's reading, never written.
     #[serde(skip)]
     pub background_since_ms: Option<i64>,
+    /// Its harness's permission mode as it last said it (`default`, `plan`,
+    /// …), kept across records that omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<String>,
+    /// The harness's id of the turn this record belongs to, where it names
+    /// one: a new id while running is a new turn, even with no idle between.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<String>,
 }
 
 /// The most background items a record carries.
@@ -248,6 +256,8 @@ mod tests {
             auth_failed: None,
             background_since_ms: None,
             policy_wait: false,
+            permission_mode: None,
+            turn: None,
         };
         let shown = record("Turn complete · ready for you").background_shown();
         assert_eq!(

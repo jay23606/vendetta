@@ -269,6 +269,7 @@ mod tests {
             created_ms: None,
             background: None,
             turn_started_ms: None,
+            permission_mode: None,
         }
     }
 

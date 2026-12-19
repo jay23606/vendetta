@@ -178,15 +178,18 @@ pub enum View {
     Branch,
     Commits,
     Uncommitted,
+    /// The work tree against its state at the agent's latest turn's start.
+    Turn,
 }
 
 /// The segmented control that moves between a change's views.
 pub fn segmented(
     selected: View,
     base: &str,
-    pages: [&str; 3],
+    pages: [&str; 4],
     commits: usize,
     uncommitted: Option<usize>,
+    this_turn: Option<usize>,
 ) -> Value {
     let option =
         |view: View, label: &str, short: Option<&str>, page: &str, count: Option<usize>| {
@@ -208,6 +211,7 @@ pub fn segmented(
         option(View::Branch, &format!("Branch vs {base}"), Some("Branch"), pages[0], None),
         option(View::Commits, "Commits", None, pages[1], Some(commits)),
         option(View::Uncommitted, "Uncommitted", None, pages[2], uncommitted),
+        option(View::Turn, "This turn", None, pages[3], this_turn),
     ]})
 }
 

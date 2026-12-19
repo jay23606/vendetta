@@ -66,6 +66,8 @@ fn host() -> Host {
             background: Vec::new(),
             limit: None,
             auth_failed: false,
+            permission_mode: None,
+            turn: None,
         }),
         healthy: Some(Instant::now()),
         pending: None,

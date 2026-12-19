@@ -106,6 +106,21 @@ struct WireSnapshot {
     limit: Option<Value>,
     #[serde(default)]
     auth_failed: Option<Value>,
+    #[serde(default)]
+    permission_mode: Option<Value>,
+    #[serde(default)]
+    turn: Option<Value>,
+}
+/// A short token the Mod names (a permission mode, a turn id), else nothing:
+/// ASCII letters, digits, and `-_.:`, at most 64. Never free text.
+fn token(value: Option<Value>) -> Option<String> {
+    part::<String>(value).filter(|text| {
+        !text.is_empty()
+            && text.len() <= 64
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+    })
 }
 /// A part of a snapshot in this build's shape, or left out.
 fn part<T: serde::de::DeserializeOwned>(value: Option<Value>) -> Option<T> {
@@ -151,6 +166,10 @@ struct Snapshot {
     limit: Option<limit::Hit>,
     /// The main loop's last turn ended on Claude's login refused, until another starts.
     auth_failed: bool,
+    /// Claude's permission mode, as its engine reports it.
+    permission_mode: Option<String>,
+    /// The main loop's current turn, which changes as each turn starts.
+    turn: Option<String>,
 }
 impl Snapshot {
     fn read(bytes: &[u8]) -> Result<Self> {
@@ -183,6 +202,8 @@ impl Snapshot {
             background: part(wire.background).unwrap_or_default(),
             limit: part::<limit::Hit>(wire.limit).filter(limit::Hit::valid),
             auth_failed: part::<bool>(wire.auth_failed).unwrap_or(false),
+            permission_mode: token(wire.permission_mode),
+            turn: token(wire.turn),
         })
     }
 }
@@ -493,6 +514,8 @@ struct Observed {
     /// The id of the dialog open in Claude's terminal; `None` when unknown,
     /// as an earlier helper's record does not say.
     dialog: Option<Option<String>>,
+    /// The turn it was in, where the Mod named one.
+    turn: Option<String>,
     at: i64,
 }
 
@@ -525,6 +548,7 @@ fn carried(records: &[(PathBuf, bool)], root: u32, start: &str) -> Option<Observ
                 question: known.question,
                 session: record.hook.session_id,
                 dialog: None,
+                turn: record.hook.turn.clone(),
                 at: record.hook.updated_ms,
             })
         })
@@ -1239,13 +1263,17 @@ impl Host {
             .filter(|_| self.fresh())
             .and_then(|s| s.dialog.as_ref())
             .map(|dialog| dialog.id.clone());
+        let fresh = self.snapshot.as_ref().filter(|_| self.fresh());
+        let turn = fresh.and_then(|s| s.turn.clone());
+        let permission_mode = fresh.and_then(|s| s.permission_mode.clone());
         let updated_ms = match &self.observed {
             Some(was) if state == State::Unknown => was.at,
             Some(was)
                 if was.state == state
                     && was.question == question
                     && was.session == self.identity.session_id
-                    && was.dialog.as_ref().is_none_or(|was| *was == dialog) =>
+                    && was.dialog.as_ref().is_none_or(|was| *was == dialog)
+                    && !matches!((&was.turn, &turn), (Some(was), Some(now)) if was != now) =>
             {
                 was.at
             }
@@ -1278,6 +1306,8 @@ impl Host {
             auth_failed,
             background_since_ms: None,
             policy_wait: waiting,
+            permission_mode,
+            turn: turn.clone(),
         };
         // As shown: a stale record's last state never lets an idle stop through
         // while background work runs.
@@ -1362,6 +1392,7 @@ impl Host {
                 question,
                 session: self.identity.session_id.clone(),
                 dialog: Some(dialog),
+                turn: turn.clone(),
                 at: updated_ms,
             });
         }

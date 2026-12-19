@@ -57,6 +57,7 @@ fn the_list_comes_in_the_snapshot_and_again_only_when_it_changed() {
                     crate::app::Live {
                         state: *state,
                         turn_started_ms: None,
+                        permission_mode: None,
                     },
                 )
             })

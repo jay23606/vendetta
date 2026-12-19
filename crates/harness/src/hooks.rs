@@ -96,7 +96,21 @@ pub fn observe(plugin: &dyn Plugin, raw: &[u8]) -> Result<Option<HookRecord>> {
         auth_failed: None,
         background_since_ms: None,
         policy_wait: false,
+        permission_mode: word(&value["permission_mode"]),
+        turn: word(&value["turn_id"]),
     }))
+}
+
+/// A short token a hook payload names (a permission mode, a turn id): ASCII
+/// letters, digits, and `-_.:` only, at most 64, else nothing. Never free text.
+fn word(value: &Value) -> Option<String> {
+    let text = value.as_str()?;
+    (!text.is_empty()
+        && text.len() <= 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b)))
+    .then(|| text.to_owned())
 }
 
 /// The process among `pid` and its ancestors in `tree` (pid to parent and

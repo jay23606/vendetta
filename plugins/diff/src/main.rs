@@ -23,6 +23,7 @@ mod diff;
 mod git;
 mod pages;
 mod store;
+mod turn;
 mod views;
 mod watch;
 mod work;
@@ -79,6 +80,9 @@ struct Live {
     process_key: String,
     /// When its state last changed, by the agent's own records.
     updated_ms: i64,
+    /// While it runs a turn: when the worker says that turn began. A new
+    /// value is a new turn, signalled by its harness where it can.
+    turn_ms: Option<i64>,
 }
 
 /// Who asks a command, as the worker found them.
@@ -139,6 +143,10 @@ struct Plugin {
     more: HashMap<String, usize>,
     /// Each change's work tree as last read.
     snapshots: HashMap<String, Rc<work::Snapshot>>,
+    /// Each agent's work tree as its latest turn began.
+    turns: turn::Snapshots,
+    /// How many files each change's This turn view last showed.
+    turn_counts: HashMap<String, usize>,
     /// Work tree views to read again when next built: opened, or the agent's turn ended.
     reread: HashSet<String>,
     watch: watch::Watch,
@@ -191,6 +199,8 @@ impl Plugin {
             expanded: HashSet::new(),
             more: HashMap::new(),
             snapshots: HashMap::new(),
+            turns: turn::Snapshots::default(),
+            turn_counts: HashMap::new(),
             reread: HashSet::new(),
             watch: watch::Watch::new(),
             held: VecDeque::new(),
@@ -414,6 +424,7 @@ impl Plugin {
                     state: agent["state"].as_str().unwrap_or_default().to_owned(),
                     process_key: agent["process_key"].as_str().unwrap_or_default().to_owned(),
                     updated_ms: agent["updated_ms"].as_i64().unwrap_or(0),
+                    turn_ms: agent["turn_started_ms"].as_i64().filter(|ms| *ms > 0),
                 },
             );
         }
@@ -436,6 +447,19 @@ impl Plugin {
             }
         }
         self.turn_began.retain(|key, _| live.contains_key(key));
+        // A turn began (its harness said so, or its state changed to running):
+        // the work tree is held as it is now, in place of the last turn's.
+        for (key, agent) in &live {
+            let Some(began) = agent.turn_ms else { continue };
+            if self.turns.began(key) == Some(began) {
+                continue;
+            }
+            match self.agent_place(key, agent) {
+                Some(place) => self.turns.begin(&self.root, key, place.top, began),
+                None => self.turns.forget(&self.root, key),
+            }
+        }
+        self.turns.retain(&self.root, |key| live.contains_key(key));
         // A turn ended: seen running, now idle; or, too quick for two reads to
         // see it run, an idle time that moved on with a new final reply. An
         // idle agent's time also moves without a turn, as when it is renamed.
@@ -474,7 +498,7 @@ impl Plugin {
                 .iter()
                 .filter(|page| {
                     comments::page_of(page).is_some_and(|(id, shows)| {
-                        shows == comments::Shows::Work
+                        matches!(shows, comments::Shows::Work | comments::Shows::Turn)
                             && self.store.changes.get(&id).is_some_and(|c| c.owner == key)
                     })
                 })
@@ -975,8 +999,8 @@ impl Plugin {
             let set = self.client.call_timeout(
                 "ui_set_contributions",
                 json!({"contributions": pages::contributions(badge),
-                    "on_demand": ["change-", "commits-", "commit-", "work-", "agent-", "team-"],
-                    "fresh": ["work-"]}),
+                    "on_demand": ["change-", "commits-", "commit-", "work-", "turn-", "agent-", "team-"],
+                    "fresh": ["work-", "turn-"]}),
                 CALL_TIME,
             );
             self.say("contributions", set.as_ref().err());
@@ -1409,6 +1433,7 @@ fn run() -> Result<()> {
     let root = vendetta_protocol::state_directory().join("diff");
     let store = Store::load(&root.join("changes.json"))?;
     let mut plugin = Plugin::new(client, root, store);
+    turn::clear(&plugin.root);
     plugin.read_context()?;
     let owners: Vec<String> = plugin
         .store

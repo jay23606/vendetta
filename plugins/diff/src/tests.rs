@@ -429,7 +429,10 @@ fn an_agent_s_change_opens_follows_its_branch_and_shows_every_view() {
         .iter()
         .map(|o| o["label"].as_str().unwrap())
         .collect();
-    assert_eq!(labels, ["Branch vs main", "Commits", "Uncommitted"]);
+    assert_eq!(
+        labels,
+        ["Branch vs main", "Commits", "Uncommitted", "This turn"]
+    );
     assert_eq!(views["options"][0]["short"], "Branch");
     assert_eq!(views["options"][0]["selected"], true);
     assert_eq!(
@@ -547,6 +550,77 @@ fn an_agent_s_change_opens_follows_its_branch_and_shows_every_view() {
     let tree = kind(&again, "file_tree")[0].1;
     assert_eq!(tree["entries"].as_array().unwrap().len(), 1);
     assert_eq!(tree["entries"][0]["path"], "app.rs");
+    git(&project, &["checkout", "--", "app.rs"]);
+
+    // This turn: the work tree against how it was when the agent's turn began.
+    let owner_key = rig.plugin.store.changes[&id].owner.clone();
+    let state_root = rig.plugin.root.clone();
+    std::fs::write(project.join("before.txt"), "there at the start\n").unwrap();
+    rig.plugin
+        .turns
+        .begin(&state_root, &owner_key, project.clone(), now_ms());
+    for _ in 0..400 {
+        if matches!(rig.plugin.turns.get(&owner_key), Some(turn::Slot::Ready(_))) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    let empty = rig.open(&format!("turn-{id}"));
+    assert_eq!(
+        kind(&empty, "empty")[0].1["title"],
+        "Nothing changed this turn"
+    );
+    std::fs::write(
+        project.join("app.rs"),
+        "fn main() {\n    let tries = 5;\n    run(tries); // in the turn\n}\n",
+    )
+    .unwrap();
+    std::fs::write(project.join("turn-note.txt"), "made in the turn\n").unwrap();
+    std::fs::write(
+        project.join("before.txt"),
+        "there at the start\nand edited\n",
+    )
+    .unwrap();
+    let this_turn = rig.open(&format!("turn-{id}"));
+    let tree = kind(&this_turn, "file_tree")[0].1;
+    let entries: BTreeSet<(&str, &str)> = tree["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| (e["path"].as_str().unwrap(), e["status"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        entries,
+        BTreeSet::from([
+            ("app.rs", "modified"),
+            ("before.txt", "modified"),
+            ("turn-note.txt", "added")
+        ])
+    );
+    let views = kind(&this_turn, "segmented")[0].1;
+    assert!(
+        views["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|o| o["label"] == "This turn" && o["selected"] == true)
+    );
+    // The edit made before the turn is not in its diff.
+    let before_hunk = kind(&this_turn, "diff_hunk").into_iter().any(|(_, n)| {
+        n["lines"]
+            .as_array()
+            .unwrap()
+            .contains(&line("+", "there at the start"))
+    });
+    assert!(!before_hunk);
+    assert!(
+        kind(&this_turn, "diff_hunk")
+            .into_iter()
+            .any(|(_, n)| n["mark"]["item"].as_str().unwrap().contains(" this turn "))
+    );
+    for name in ["before.txt", "turn-note.txt"] {
+        std::fs::remove_file(project.join(name)).unwrap();
+    }
     git(&project, &["checkout", "--", "app.rs"]);
 
     // A fast-forward shows the change merged; a deleted branch keeps its revisions.

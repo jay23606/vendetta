@@ -470,6 +470,7 @@ fn the_workers_state_shows_at_once_and_only_changes_reemit() {
                         crate::app::Live {
                             state: *state,
                             turn_started_ms: None,
+                            permission_mode: None,
                         },
                     )
                 })
@@ -532,6 +533,7 @@ fn a_chat_the_worker_lists_running_says_since_when_at_once() {
     let idle = crate::app::Live {
         state: TopicState::Idle,
         turn_started_ms: None,
+        permission_mode: None,
     };
     emitted(&mut state, idle);
     // Running before the router's bindings bring the turn start: the
@@ -539,6 +541,7 @@ fn a_chat_the_worker_lists_running_says_since_when_at_once() {
     let running = crate::app::Live {
         state: TopicState::Running,
         turn_started_ms: Some(1_000),
+        permission_mode: None,
     };
     let topics = emitted(&mut state, running);
     assert_eq!(topics.len(), 1);
@@ -549,6 +552,7 @@ fn a_chat_the_worker_lists_running_says_since_when_at_once() {
         &mut state,
         crate::app::Live {
             turn_started_ms: Some(2_000),
+            permission_mode: None,
             ..running
         },
     );
@@ -558,6 +562,7 @@ fn a_chat_the_worker_lists_running_says_since_when_at_once() {
             &mut state,
             crate::app::Live {
                 turn_started_ms: Some(2_000),
+                permission_mode: None,
                 ..running
             }
         )
