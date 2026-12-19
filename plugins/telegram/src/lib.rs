@@ -96,7 +96,11 @@ pub fn start(
         vendetta_chat_router::run::Platform {
             name: PLUGIN,
             secret_approvals: settings.secret_approvals,
-            progress: settings.progress,
+            // Live edits are the app's alone.
+            progress: vendetta_protocol::ProgressContent {
+                edits: false,
+                ..settings.progress
+            },
             connect: Box::new(move |stop: Arc<_>| {
                 Ok(Box::new(telegram::Telegram::connect(&connect, stop)?) as Box<dyn Transport>)
             }),

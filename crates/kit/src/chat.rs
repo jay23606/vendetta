@@ -481,7 +481,9 @@ fn applied(delta: &wire::ProgressDelta, held: &Message) -> Option<Message> {
                     held.files = edit.files.clone();
                 }
             }
-            None => next.edits.push(edit.clone()),
+            // A status for a change never held has nothing to show a card with.
+            None if !edit.files.is_empty() => next.edits.push(edit.clone()),
+            None => {}
         }
     }
     if delta.edits_link.is_some() {

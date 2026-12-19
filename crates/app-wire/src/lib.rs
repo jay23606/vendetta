@@ -1932,7 +1932,7 @@ pub const EDIT_MARK: char = '\u{FDD1}';
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EditStatus {
-    /// The call was made; its result has not arrived (or the harness never says).
+    /// The call was made; its result has not arrived (agy, which never says, shows `Applied`).
     Pending,
     Applied,
     /// The tool refused or failed: nothing changed.

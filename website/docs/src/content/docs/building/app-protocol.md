@@ -666,7 +666,7 @@ Discord.
 - **Per connection.** Live edits are on unless the `hello` says `live_diffs: false`
   or a `live_diffs {on: false}` request turns them off. Off, no frame to the
   connection carries `edits` (its tool lines show as any tool line); turning
-  them on sends the running turns' held edits at once. The kit's link carries the setting: `Link::set_live_diffs(on)` (web `setLiveDiffs`, iOS `set_live_diffs`) makes every `hello` say it, and `Link::live_diffs_frame(on)` (web `liveDiffsFrame`, iOS `link_live_diffs_frame`) is the request for an open connection. Clients keep the setting
+  them on sends the running turns' held edits at once. The kit's link carries the setting: `Link::set_live_diffs(on)` (web `setLiveDiffs`, iOS `setLiveDiffs(on:)`) makes every `hello` say it, and `Link::live_diffs_frame(on)` (web `liveDiffsFrame`, iOS `linkLiveDiffsFrame(on:)`) is the request for an open connection. Clients keep the setting
   with their other chat display settings, on by default, and never write `edits` to disk.
 
 The kit draws them (`RowsOptions.show_live_diffs`): a shown response's `edits`

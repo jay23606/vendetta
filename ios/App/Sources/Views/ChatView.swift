@@ -484,6 +484,13 @@ struct ChatView: View {
         hasher.combine(message.isThinking)
         hasher.combine(message.step)
         hasher.combine(message.buttons)
+        // Cards change the height: which changes, how settled, how many files, and the link.
+        for edit in message.edits ?? [] {
+            hasher.combine(edit.key)
+            hasher.combine(edit.status)
+            hasher.combine(edit.files?.count)
+        }
+        hasher.combine(message.editsLink != nil)
         hasher.combine(message.replyPrompt)
         hasher.combine(message.replyTo)
         hasher.combine(message.blobs.count)
@@ -752,6 +759,13 @@ struct ChatView: View {
                 if look.open {
                     ForEach(Array(run.enumerated()), id: \.element.id) { offset, message in
                         messageRow(message, look, first: false)
+                    }
+                } else {
+                    // The changes stay in view under a folded run, as on web.
+                    let edits = run.flatMap { $0.edits ?? [] }
+                    if !edits.isEmpty {
+                        LiveEditCards(edits: edits, link: run.last(where: { $0.editsLink != nil })?.editsLink)
+                            .padding(.horizontal, 16)
                     }
                 }
             }

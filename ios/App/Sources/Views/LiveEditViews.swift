@@ -9,6 +9,7 @@ struct LiveEditCards: View {
     let link: String?
     @State private var opened: Set<String> = []
     @Environment(\.openURL) private var openURL
+    @Environment(\.chatScroll) private var scroll
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -17,6 +18,7 @@ struct LiveEditCards: View {
                     let id = "\(edit.key)/\(index)"
                     LiveEditCard(file: file, status: edit.status, open: opened.contains(id)) {
                         Haptics.select()
+                        scroll?.holdPlace()
                         withAnimation(.quietMotion) {
                             if opened.contains(id) { opened.remove(id) } else { opened.insert(id) }
                         }
@@ -88,6 +90,8 @@ struct LiveEditCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("\(file.path), \(file.added) added, \(file.removed) removed\(status == .applied ? "" : ", \(status.rawValue)")")
+            .accessibilityHint(open ? "Hides the lines" : "Shows the lines")
             if open {
                 Rectangle().fill(Quiet.rule).frame(height: Quiet.Metrics.hairline)
                 VStack(alignment: .leading, spacing: 0) {
@@ -122,10 +126,7 @@ struct LiveEditCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Quiet.rule, lineWidth: Quiet.Metrics.hairline))
         .opacity(status == .failed ? 0.75 : 1)
-        .accessibilityElement(children: open ? .contain : .ignore)
-        .accessibilityLabel("\(file.path), \(file.added) added, \(file.removed) removed\(status == .applied ? "" : ", \(status.rawValue)")")
-        .accessibilityHint(open ? "Hides the lines" : "Shows the lines")
-        .accessibilityAddTraits(.isButton)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("live-edit-card-\(file.path.split(separator: "/").last ?? "")")
     }
 

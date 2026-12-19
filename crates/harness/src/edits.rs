@@ -60,7 +60,19 @@ pub fn key_of(id: &str) -> String {
 
 /// The wire edit of a call, pending or as applied at once.
 pub fn live_edit(key: String, call: &EditCall) -> Option<LiveEdit> {
-    let files: Vec<EditFile> = call.files.iter().take(MAX_FILES).filter_map(file).collect();
+    let mut files: Vec<EditFile> = Vec::new();
+    let mut left_out = false;
+    for found in call.files.iter().filter_map(file) {
+        // Several changes to one file (a MultiEdit) are one card.
+        match files.iter().position(|held| held.path == found.path) {
+            Some(at) => join(&mut files[at], found),
+            None if files.len() < MAX_FILES => files.push(found),
+            None => left_out = true,
+        }
+    }
+    if left_out && let Some(last) = files.last_mut() {
+        last.truncated = true;
+    }
     (!files.is_empty()).then_some(LiveEdit {
         key,
         status: if call.confirmed {
@@ -70,6 +82,22 @@ pub fn live_edit(key: String, call: &EditCall) -> Option<LiveEdit> {
         },
         files,
     })
+}
+
+/// `more` after `held`, within the caps; `truncated` when some was left out.
+fn join(held: &mut EditFile, more: EditFile) {
+    held.added = held.added.saturating_add(more.added);
+    held.removed = held.removed.saturating_add(more.removed);
+    held.truncated |= more.truncated;
+    let mut bytes: usize = held.lines.iter().map(String::len).sum();
+    for line in more.lines {
+        if held.lines.len() >= MAX_LINES || bytes + line.len() > MAX_BYTES {
+            held.truncated = true;
+            break;
+        }
+        bytes += line.len();
+        held.lines.push(line);
+    }
 }
 
 /// A path a client can show: no control characters, at most 1,024 bytes; none left, none shown.
@@ -345,14 +373,36 @@ fn unquoted(input: Value) -> Value {
     )
 }
 
+const EDIT_TOOLS: [&str; 15] = [
+    "apply_patch",
+    "shell",
+    "exec",
+    "exec_command",
+    "local_shell",
+    "edit",
+    "multiedit",
+    "replace_file_content",
+    "multi_replace_file_content",
+    "edit_file",
+    "str_replace",
+    "write",
+    "write_to_file",
+    "create_file",
+    "write_file",
+];
+
 /// What the tool `name` called with `input` changes in files, for the edit
 /// tools of Claude Code, Codex, omp and Antigravity; none for any other.
 pub fn from_input(name: &str, input: &Value) -> Vec<FileChange> {
+    let name = name.to_ascii_lowercase();
+    // Most calls (reads, searches, commands) change no file: no copy of their input.
+    if !EDIT_TOOLS.contains(&name.as_str()) {
+        return Vec::new();
+    }
     let input = match input {
         Value::String(raw) => serde_json::from_str(raw).unwrap_or_else(|_| input.clone()),
         other => other.clone(),
     };
-    let name = name.to_ascii_lowercase();
     let mut changes = Vec::new();
     match name.as_str() {
         "apply_patch" | "shell" | "exec" | "exec_command" | "local_shell" => {
@@ -523,6 +573,36 @@ mod tests {
         assert!(
             matches!(&written[..], [FileChange::Write { path, content }] if path == "b.rs" && content == "hi")
         );
+    }
+
+    #[test]
+    fn changes_to_one_file_are_one_card_and_more_files_than_fit_say_so() {
+        let replace = |path: &str, old: &str| FileChange::Replace {
+            path: path.into(),
+            old: old.into(),
+            new: format!("{old}!"),
+        };
+        let call = |files| EditCall {
+            index: 0,
+            id: Some("c".into()),
+            files,
+            confirmed: true,
+        };
+        let multi = live_edit(
+            "k".into(),
+            &call((0..8).map(|n| replace("a.rs", &format!("{n}"))).collect()),
+        )
+        .unwrap();
+        assert_eq!(multi.files.len(), 1);
+        assert_eq!((multi.files[0].added, multi.files[0].removed), (8, 8));
+        assert!(multi.files[0].lines.len() <= MAX_LINES);
+        let many = live_edit(
+            "k".into(),
+            &call((0..8).map(|n| replace(&format!("{n}.rs"), "x")).collect()),
+        )
+        .unwrap();
+        assert_eq!(many.files.len(), MAX_FILES);
+        assert!(many.files.last().unwrap().truncated);
     }
 
     #[test]

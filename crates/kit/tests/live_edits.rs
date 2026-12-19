@@ -117,3 +117,16 @@ fn a_mark_outside_any_response_is_never_shown_or_saved() {
     assert!(!list[0].text.contains('\u{FDD1}'), "{:?}", list[0].text);
     assert!(!chat.save_chat(&chat::key(None)).contains("kone"));
 }
+
+#[test]
+fn a_status_for_a_change_never_held_adds_no_card() {
+    let case = &fixture("live_edits")["delta"];
+    let mut before = case["before"].clone();
+    before["edits"] = json!([]);
+    let mut chat = engine(&json!([before]));
+    let mut frame = case["frame"].clone();
+    frame["edits"] = json!([{"key": "kb2", "status": "applied"}]);
+    chat.apply(&frame);
+    let list = chat.list(&chat::key(None));
+    assert!(list[0].edits.is_empty(), "{:?}", list[0].edits);
+}
