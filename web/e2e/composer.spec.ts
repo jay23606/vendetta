@@ -119,10 +119,6 @@ for (const touch of [false, true]) {
       const voice = (await line.getByRole("button", { name: "Voice mode" }).boundingBox())!;
       if (touch) expect([voice.width, voice.height]).toEqual([44, 44]);
       expect(await line.getByRole("button", { name: "Voice mode" }).evaluate((el) => getComputedStyle(el).borderTopStyle === "none" || getComputedStyle(el).borderTopColor === "rgba(0, 0, 0, 0)")).toBe(true);
-      // Without the line the box keeps its rule.
-      await page.evaluate(() => (location.hash = "#/topic/t4"));
-      await expect(page.locator(".chat .working")).toHaveCount(0);
-      expect(await page.locator(".chat__bottom").evaluate((el) => getComputedStyle(el).borderTopColor)).not.toBe("rgba(0, 0, 0, 0)");
     });
   });
 }

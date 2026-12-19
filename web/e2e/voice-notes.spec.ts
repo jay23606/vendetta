@@ -1,6 +1,6 @@
 // The web client against the mock endpoint: voice notes, recording, and the voice limit.
 import { type Page, expect } from "@playwright/test";
-import { MOCK, frames, open, row, holdToRecord, online, test } from "./helpers";
+import { MOCK, actionOption, frames, open, row, holdToRecord, online, test } from "./helpers";
 
 test("plays a voice note and shows its transcription", async ({ page }) => {
   await open(page, "#/topic/t4");
@@ -194,7 +194,8 @@ test("offers no voice while Vendetta has no transcription", async ({ page }) => 
   await openSaying(page, "#/topic/t5", { transcription: false });
   await expect(page.getByRole("button", { name: "Record a voice message" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Talk to Master" })).toHaveCount(0);
+  await expect(await actionOption(page, "Talk to Master")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   const chat = page.getByRole("main", { name: "Product photos" });
   await expect(chat.getByRole("button", { name: "Voice mode" })).toHaveCount(0);
   await expect(chat.locator(".modes").getByRole("button", { name: /Voice/ })).toHaveCount(0);
@@ -203,7 +204,8 @@ test("offers no voice while Vendetta has no transcription", async ({ page }) => 
   await expect(page.getByRole("menuitem", { name: "Send Voice Note" })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "Voice Mode" })).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Talk to Master" })).toHaveCount(0);
+  await expect(await actionOption(page, "Talk to Master")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   // Typing still sends.
   await page.getByLabel("Message", { exact: true }).fill("Typed instead");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();

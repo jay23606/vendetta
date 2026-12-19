@@ -3,7 +3,7 @@
 // second and a half after the last word, and noise alone sends nothing.
 import { readFileSync } from "node:fs";
 import { type Page, expect } from "@playwright/test";
-import { open, sentFrames, test } from "./helpers";
+import { action, open, sentFrames, test } from "./helpers";
 
 /** Plays `name` (from src/test/audio) as the microphone, starting `delay` ms after the page asks for it. */
 async function microphone(page: Page, name: string, delay = 4000) {
@@ -41,7 +41,7 @@ test("sends what was said over noise soon after the last word, without the noise
   await microphone(page, "speech-in-noise.wav");
   const sends = voiceSends(page);
   await open(page, "#/tasks");
-  await page.getByRole("button", { name: "Talk to Master" }).click();
+  await action(page, "Talk to Master");
   await expect.poll(() => sends.voice().length, { timeout: 20_000 }).toBe(1);
   const started = await page.evaluate(() => (window as unknown as { micStartedAt: number }).micStartedAt);
   // Speech ends 5.46 s into the recording.
@@ -61,7 +61,7 @@ test("noise alone sends nothing", async ({ page }) => {
   await microphone(page, "noise.wav", 1000);
   const sends = voiceSends(page);
   await open(page, "#/tasks");
-  await page.getByRole("button", { name: "Talk to Master" }).click();
+  await action(page, "Talk to Master");
   await expect.poll(() => page.evaluate(() => (window as unknown as { micEndedAt?: number }).micEndedAt), { timeout: 30_000 }).toBeGreaterThan(0);
   // A turn would have ended by now, had the noise started one.
   // sleep-ok: a turn's end timer, in which noise must start no turn.

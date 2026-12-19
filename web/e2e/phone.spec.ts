@@ -239,6 +239,7 @@ test("each provider shows as its own small mark, named for assistive technology"
     const mark = overview.getByRole("img", { name, exact: true }).first();
     await expect(mark, name).toBeVisible();
     await expect(mark, name).toHaveAttribute("data-provider", key);
+    await expect(mark.locator("img:visible"), name).toBeVisible();
     const box = (await mark.locator("img:visible").boundingBox())!;
     expect(box.width, name).toBeLessThanOrEqual(12);
     expect(box.height, name).toBeLessThanOrEqual(12);

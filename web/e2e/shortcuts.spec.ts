@@ -101,7 +101,10 @@ test.describe("on a computer", () => {
     const targetRow = row(page, "Endpoint examples");
     await expect(targetRow).toBeVisible();
     const rowBox = (await targetRow.boundingBox())!;
-    expect(Math.abs(headerBox.y - listBox.y)).toBeLessThan(3);
+    // The header is at the top, unless the list ends first: then it is scrolled as far as it goes.
+    const atEnd = await page.locator(".sidebar__list").evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 2);
+    if (!atEnd) expect(Math.abs(headerBox.y - listBox.y)).toBeLessThan(3);
+    else expect(headerBox.y).toBeGreaterThanOrEqual(listBox.y - 1);
     expect(rowBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height - 1);
     expect(rowBox.y + rowBox.height).toBeLessThanOrEqual(listBox.y + listBox.height + 2);
   });
