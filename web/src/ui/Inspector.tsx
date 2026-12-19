@@ -97,7 +97,8 @@ export function Inspector({ topic }: { topic?: string }) {
   // The tab the owner chose stays as they move between chats, when this chat has it; else Changes when there are
   // changes, then Plan, then Usage.
   const offered = (v: InspectorView) => (v === "changes" ? changes.length > 0 : v === "plan" ? hasPlan : v === "team" ? !info?.master : v === "terminal" ? !away : true);
-  const view: InspectorView = chosen && offered(chosen) ? chosen : changes.length ? "changes" : hasPlan ? "plan" : "usage";
+  // A terminal asked for from anywhere (a starting agent's card) opens its tab.
+  const view: InspectorView = mine ? "terminal" : chosen && offered(chosen) ? chosen : changes.length ? "changes" : hasPlan ? "plan" : "usage";
   // Terminal reads the chat now shown.
   useEffect(() => {
     if (!topic || view !== "terminal") return;

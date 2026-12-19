@@ -10,8 +10,9 @@ for (const width of [1280, 1440, 1600, 1920, 2200]) {
     expect((await fetch(`${MOCK}/retitle?topic=t1&title=${encodeURIComponent("Identifying Code Suitable for Plugins across every package")}`)).ok).toBe(true);
     const inspector = page.getByRole("complementary", { name: /^About / });
     await expect(inspector).toBeVisible();
-    await inspector.getByRole("button", { name: "Terminal" }).click();
-    await expect(inspector.getByRole("heading", { name: "Terminal" })).toBeVisible();
+    await inspector.getByRole("tab", { name: "Terminal" }).click();
+    await expect(inspector.getByRole("region", { name: "Terminal" })).toBeVisible();
+    await inspector.getByRole("tab", { name: "Usage" }).click();
     await expect(inspector.getByRole("heading", { name: "Usage & Context" })).toBeVisible();
     await expect(inspector.getByRole("meter", { name: "Context used" })).toBeVisible({ timeout: 10_000 });
     const past = await inspector.evaluate((aside) => {

@@ -30,7 +30,7 @@ test("queues messages for after the turn, edits and reorders them", async () => 
   await waitFor(() => expect(all(".queue-item__text", dialog()).at(-1)).toHaveTextContent("first, edited"));
   await user.click(within(item("second queued")).getByRole("button", { name: "Remove" }));
   await waitFor(() => expect(all(".queue-item", dialog())).toHaveLength(1));
-  expect(within(document.querySelector<HTMLElement>(".inspector")!).getByText("first, edited")).toBeInTheDocument();
+  expect(within(screen.getByRole("list", { name: "Queued messages" })).getByText("first, edited")).toBeInTheDocument();
 });
 
 test("a queued message with mentions shows its text, and an edit keeps the references it still names", async () => {
