@@ -570,6 +570,163 @@ button.thinking__label {
   color: var(--q-ink);
   text-decoration: underline;
 }
+
+/* Ordered response parts (text, expandable tool lines, in-place live-diff cards). */
+.message-parts {
+  display: grid;
+  gap: 0.55em;
+  min-width: 0;
+}
+.message-parts > .live-edits {
+  margin-top: 0;
+}
+
+/* Expandable tool-call line: quiet hairline row until opened into a compact card. */
+.tool-call {
+  min-width: 0;
+}
+.message-parts > .tool-call:not(.is-open) + .tool-call:not(.is-open) {
+  margin-top: -0.45em;
+}
+.tool-call.is-static {
+  padding: 3px 0 3px var(--space-sm);
+  border-left: var(--rule-hair) solid var(--q-rule-2);
+  color: var(--q-muted);
+}
+.tool-call__toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 3px var(--space-xs) 3px var(--space-xs);
+  border: 0;
+  border-left: var(--rule-hair) solid var(--q-rule-2);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  background: transparent;
+  color: var(--q-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--q-dur) var(--q-ease), color var(--q-dur) var(--q-ease);
+}
+.tool-call__toggle:hover {
+  background: var(--color-hover);
+}
+.tool-call__chevron {
+  flex: none;
+  color: var(--q-faint);
+}
+.tool-call__toggle:hover .tool-call__chevron,
+.tool-call.is-open .tool-call__chevron {
+  color: var(--q-muted);
+}
+.tool-call .tool-line {
+  flex: 1;
+  min-width: 0;
+  font-size: inherit;
+  line-height: 1.4;
+}
+.tool-call .tool-line__icon {
+  color: var(--q-muted);
+}
+.tool-call .tool-line__name {
+  font: 500 var(--text-sm) / 1.5 var(--font-body);
+  color: var(--q-ink);
+}
+.tool-call .tool-line__name + .tool-line__detail {
+  margin-left: -4px;
+}
+.tool-call .tool-line__detail {
+  font-size: var(--text-xs);
+}
+.tool-call.is-open {
+  border: var(--rule-hair) solid var(--q-rule-2);
+  border-radius: var(--radius-card);
+  background: var(--q-paper);
+  overflow: hidden;
+}
+.tool-call.is-open.is-failed {
+  border-color: color-mix(in oklab, var(--tone-alarm) 35%, var(--q-rule-2));
+}
+.tool-call.is-open .tool-call__toggle {
+  min-height: 32px;
+  padding: 4px var(--space-xs) 4px 6px;
+  border-left: 0;
+  border-bottom: var(--rule-hair) solid var(--q-rule);
+  border-radius: 0;
+  background: var(--q-paper-2);
+}
+.tool-call__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  margin-left: auto;
+  font-size: var(--text-2xs);
+  color: var(--q-muted);
+}
+.tool-call__status.is-running::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tone-live);
+  opacity: 0.7;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.tool-call__status.is-ok {
+  color: var(--q-faint);
+}
+.tool-call__status.is-failed {
+  color: var(--tone-alarm);
+}
+.tool-call__panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.tool-call__section {
+  min-width: 0;
+}
+.tool-call__section + .tool-call__section {
+  border-top: var(--rule-hair) solid var(--q-rule);
+}
+.tool-call__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  padding: 4px var(--space-sm) 2px;
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  color: var(--q-muted);
+}
+.tool-call__truncated {
+  font-weight: 400;
+  color: var(--q-faint);
+}
+.tool-call__code {
+  margin: 0;
+  padding: 2px var(--space-sm) 8px;
+  max-height: 260px;
+  overflow: auto;
+  font: 400 var(--text-xs) / 1.5 var(--font-mono);
+  color: var(--q-ink-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+  tab-size: 4;
+}
+.tool-call__loading,
+.tool-call__unavailable {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 8px var(--space-sm);
+  font-size: var(--text-xs);
+  color: var(--q-muted);
+}
 /* The reply a reference opened: ringed in ink a moment, then as before. */
 .message.is-referenced .message__stack {
   border-radius: var(--radius-card);

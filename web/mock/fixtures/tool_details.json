@@ -1,0 +1,46 @@
+{
+  "kr1": {
+    "key": "kr1",
+    "name": "Read",
+    "status": "ok",
+    "input": "{\n  \"file_path\": \"src/a.rs\",\n  \"offset\": 1,\n  \"limit\": 40\n}",
+    "output": "1\tfn main() {\n2\t    let n = 1;\n3\t    println!(\"{n}\");\n4\t}"
+  },
+  "ka1": {
+    "key": "ka1",
+    "name": "Edit",
+    "status": "ok",
+    "input": "{\n  \"file_path\": \"src/a.rs\",\n  \"old_string\": \"let n = 1;\",\n  \"new_string\": \"let n = 2;\"\n}",
+    "output": "Updated src/a.rs"
+  },
+  "kb2": {
+    "key": "kb2",
+    "name": "Bash",
+    "status": "ok",
+    "input": "cargo test -p vendetta-kit",
+    "output": "running 24 tests\ntest live_edits::parts_keep_order ... ok\ntest result: ok. 24 passed; 0 failed; 0 ignored",
+    "output_truncated": true
+  },
+  "krun1": {
+    "key": "krun1",
+    "name": "Bash",
+    "status": "running",
+    "input": "cargo test --workspace --no-fail-fast"
+  },
+  "kfail1": {
+    "key": "kfail1",
+    "name": "Bash",
+    "status": "failed",
+    "input": "cargo clippy --all-targets -- -D warnings",
+    "output": "error[E0308]: mismatched types\n  --> src/a.rs:2:13\n   |\n2  |     let n: &str = 2;\n   |                   ^ expected `&str`, found integer"
+  },
+  "ktrunc1": {
+    "key": "ktrunc1",
+    "name": "Grep",
+    "status": "ok",
+    "input": "{\n  \"pattern\": \"tool_detail\",\n  \"path\": \"crates/\",\n  \"glob\": \"*.rs\"\n}",
+    "input_truncated": true,
+    "output": "crates/app-wire/src/lib.rs:412: pub struct ToolDetail\ncrates/kit/src/live_edits.rs:97: pub fn parts(",
+    "output_truncated": true
+  }
+}

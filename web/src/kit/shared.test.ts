@@ -343,3 +343,22 @@ describe("a running turn's live edits", () => {
     expect(held.responses).toEqual(delta.expected.responses);
   });
 });
+
+describe("a running turn's parts", () => {
+  it("keep text, tool lines, and edit cards in the order they were made", () => {
+    const { cases } = fixture("tool_parts");
+    for (const c of cases) {
+      const state = engineState(c.messages as Wire.Message[]);
+      const drawn = chat.rows(state, undefined, {
+        rows: 60,
+        showThinking: true,
+        showToolCalls: c.showToolCalls,
+        showLiveDiffs: c.showLiveDiffs,
+        foldResponses: false,
+        running: true,
+      });
+      const parts = drawn.shown.filter((m) => m.step).map((m) => m.parts ?? []);
+      expect(parts, c.name).toEqual(c.expected.parts);
+    }
+  });
+});
