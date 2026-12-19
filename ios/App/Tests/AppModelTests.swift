@@ -3846,7 +3846,7 @@ extension AppModelTests {
         let ready = await wait { model.feed("t-question").lines.subtitle.contains("Which storage backend") }
         XCTAssertTrue(ready)
         XCTAssertTrue(model.feed("t-approval").lines.subtitle.hasPrefix("git push origin main"))
-        let grouped = await wait { model.stateGroups.first?.id == "needs" }
+        let grouped = await wait { model.stateGroups.first?.id == "needs_you" }
         XCTAssertTrue(grouped)
         let needs = try XCTUnwrap(model.stateGroups.first)
         XCTAssertTrue(needs.topics.contains("t-question") && needs.topics.contains("t-approval"))
@@ -3865,5 +3865,31 @@ extension AppModelTests {
         model.perform(.select)
         XCTAssertTrue(model.path.isEmpty)
         XCTAssertEqual(model.tab, .inbox)
+    }
+
+    func testTheKitSectionsFoldSnoozedAndSettledAndSnoozeOffersItsChoices() async throws {
+        MockSocket.snoozed = ["t-pantry": MockSocket.base + 3_600_000]
+        MockSocket.settledChats = ["t-docs"]
+        defer {
+            MockSocket.snoozed = [:]
+            MockSocket.settledChats = []
+        }
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let grouped = await wait { model.stateGroups.contains { $0.id == "snoozed" } }
+        XCTAssertNotNil(model.homeListing.topics["t-pantry"]?.snoozedUntilMs, "the topic carries its snooze")
+        XCTAssertTrue(grouped, "\(model.stateGroups.map { "\($0.id)=\($0.topics)" })")
+        let groups = model.stateGroups
+        XCTAssertEqual(groups.first { $0.topics.contains("t-pantry") }?.id, "snoozed")
+        XCTAssertEqual(groups.first { $0.topics.contains("t-docs") }?.id, "settled")
+        XCTAssertTrue(groups.filter { $0.id == "snoozed" || $0.id == "settled" }.allSatisfy(\.folds))
+        XCTAssertFalse(groups.filter { $0.id != "snoozed" && $0.id != "settled" }.contains { $0.folds })
+        model.askSnooze("t-pantry")
+        XCTAssertEqual(model.snoozing?.choices.first?.id, "hour")
+        XCTAssertEqual(model.snoozing?.choices.last?.id, "custom")
+        await model.setSnoozed(topic: "t-pantry", until: nil)
+        let back = await wait { !(model.stateGroups.first { $0.id == "snoozed" }?.topics.contains("t-pantry") ?? false) }
+        XCTAssertTrue(back)
     }
 }

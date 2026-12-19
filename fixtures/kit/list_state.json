@@ -222,7 +222,7 @@
     ]
   },
   {
-    "name": "a manager goes with its most urgent member, its team beneath it",
+    "name": "a team's members each sit in their own state's section, flat, the member still naming its manager",
     "view": "state",
     "now_ms": 10000,
     "list": {
@@ -239,12 +239,14 @@
             {
               "topic": "m1",
               "depth": 1,
-              "band": "live"
+              "band": "live",
+              "managed_by": "boss"
             },
             {
               "topic": "m2",
               "depth": 1,
-              "band": "live"
+              "band": "live",
+              "managed_by": "boss"
             },
             {
               "topic": "calm",
@@ -278,11 +280,9 @@
     "want": [
       {
         "kind": "needs_you",
-        "count": 3,
+        "count": 1,
         "rows": [
-          "boss",
-          "  m1",
-          "  m2"
+          "m2"
         ]
       },
       {
@@ -291,11 +291,19 @@
         "rows": [
           "calm"
         ]
+      },
+      {
+        "kind": "working",
+        "count": 2,
+        "rows": [
+          "boss",
+          "m1"
+        ]
       }
     ]
   },
   {
-    "name": "a settled manager with a working member shows under Working",
+    "name": "a settled manager stays in Settled while its working member shows under Working",
     "view": "state",
     "now_ms": 10000,
     "list": {
@@ -312,12 +320,14 @@
             {
               "topic": "m1",
               "depth": 1,
-              "band": "live"
+              "band": "live",
+              "managed_by": "boss"
             },
             {
               "topic": "m2",
               "depth": 1,
-              "band": "live"
+              "band": "live",
+              "managed_by": "boss"
             },
             {
               "topic": "calm",
@@ -353,18 +363,18 @@
     "want": [
       {
         "kind": "working",
-        "count": 3,
+        "count": 1,
         "rows": [
-          "boss",
-          "  m1",
-          "  m2"
+          "m1"
         ]
       },
       {
         "kind": "settled",
-        "count": 1,
+        "count": 3,
         "folded": true,
         "rows": [
+          "boss",
+          "m2",
           "calm"
         ]
       }
