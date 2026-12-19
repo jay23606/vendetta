@@ -835,3 +835,340 @@ fn live_edit_cards_hidden_when_show_live_diffs_is_false() {
         "{rendered:#?}"
     );
 }
+
+fn tool_parts_fixture() -> Value {
+    let path = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("../../fixtures/kit/tool_parts.json");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn tool_parts_messages(case_index: usize) -> Vec<Message> {
+    let fixture = tool_parts_fixture();
+    let case = &fixture["cases"][case_index];
+    let mut chat = Chat::new();
+    chat.apply(&json!({
+        "type": "snapshot",
+        "epoch": "e",
+        "seq": 1,
+        "device": "d",
+        "groups": [],
+        "topics": [],
+        "root_read": "0",
+        "queues": [],
+        "features": {"personal_hub": false, "narration": false, "narration_rewrite": false, "voice_max_seconds": 900},
+        "messages": case["messages"],
+    }));
+    chat.list(&chat::key(None)).to_vec()
+}
+
+#[test]
+fn tool_parts_render_in_order_with_keyed_tools_and_edit_cards_in_place() {
+    let messages = tool_parts_messages(0);
+    let mut opts = options(true);
+    opts.fold_responses = false;
+    let view = TranscriptView::default();
+    let drawn = transcript(&messages, &view, 70, NOW, &opts);
+    let rendered = screen(&drawn.lines, 70, 24);
+
+    let pos = |needle: &str| {
+        rendered
+            .iter()
+            .position(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("missing {needle:?} in {rendered:#?}"))
+    };
+    let p_looking = pos("Looking.");
+    let p_read = pos("▸ ⏺ Read(src/a.rs)");
+    let p_found = pos("Found it, fixing.");
+    let p_edit = pos("▸ src/a.rs");
+    let p_bash = pos("▸ ⏺ Bash(cargo test)");
+    let p_grep = pos("⏺ Grep(old)");
+    let p_done = pos("Done.");
+    let p_plain = pos("Plain answer.");
+    assert!(
+        p_looking < p_read
+            && p_read < p_found
+            && p_found < p_edit
+            && p_edit < p_bash
+            && p_bash < p_grep
+            && p_grep < p_done
+            && p_done < p_plain,
+        "parts out of order: {rendered:#?}"
+    );
+    // Unkeyed tool line has no expand chevron and no tool span.
+    assert!(
+        !rendered[p_grep].contains("▸"),
+        "unkeyed tool line should not be expandable: {:?}",
+        rendered[p_grep]
+    );
+    assert!(
+        drawn
+            .spans
+            .iter()
+            .any(|(id, _)| id == &tool_part_id("t1~0", "kr1")),
+        "{:?}",
+        drawn.spans
+    );
+    assert!(
+        drawn
+            .spans
+            .iter()
+            .any(|(id, _)| id == &edit_card_id("t1~0", "ka1")),
+        "{:?}",
+        drawn.spans
+    );
+    assert!(
+        drawn
+            .spans
+            .iter()
+            .any(|(id, _)| id == &tool_part_id("t1~0", "kb2")),
+        "{:?}",
+        drawn.spans
+    );
+
+    // Case 1: with live diffs off, the edit becomes an expandable tool row.
+    let messages_no_diffs = tool_parts_messages(1);
+    let mut opts_no_diffs = options(true);
+    opts_no_diffs.fold_responses = false;
+    opts_no_diffs.show_live_diffs = false;
+    let drawn = transcript(&messages_no_diffs, &view, 70, NOW, &opts_no_diffs);
+    let rendered = screen(&drawn.lines, 70, 24);
+    assert!(
+        rendered.iter().any(|l| l.contains("▸ ⏺ Edit(src/a.rs)")),
+        "{rendered:#?}"
+    );
+    assert!(
+        !drawn
+            .spans
+            .iter()
+            .any(|(id, _)| id.starts_with(EDIT_PREFIX)),
+        "{:?}",
+        drawn.spans
+    );
+    assert!(
+        drawn
+            .spans
+            .iter()
+            .any(|(id, _)| id == &tool_part_id("t1~0", "ka1")),
+        "{:?}",
+        drawn.spans
+    );
+}
+
+#[test]
+fn show_tool_calls_false_hides_tool_parts_keeping_text_and_edit_cards() {
+    let messages = tool_parts_messages(2);
+    let mut opts = options(true);
+    opts.fold_responses = false;
+    opts.show_tool_calls = false;
+    opts.show_live_diffs = true;
+    let view = TranscriptView::default();
+    let drawn = transcript(&messages, &view, 70, NOW, &opts);
+    let rendered = screen(&drawn.lines, 70, 24);
+
+    assert!(
+        rendered.iter().any(|l| l.contains("Looking.")),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered.iter().any(|l| l.contains("Found it, fixing.")),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered.iter().any(|l| l.contains("▸ src/a.rs")),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered.iter().any(|l| l.contains("Done.")),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered.iter().any(|l| l.contains("Plain answer.")),
+        "{rendered:#?}"
+    );
+    assert!(
+        !rendered.iter().any(|l| l.contains("Read(src/a.rs)")),
+        "{rendered:#?}"
+    );
+    assert!(
+        !rendered.iter().any(|l| l.contains("Bash(cargo test)")),
+        "{rendered:#?}"
+    );
+    assert!(
+        !rendered.iter().any(|l| l.contains("Grep(old)")),
+        "{rendered:#?}"
+    );
+    assert!(
+        !drawn
+            .spans
+            .iter()
+            .any(|(id, _)| id.starts_with(TOOL_PREFIX)),
+        "{:?}",
+        drawn.spans
+    );
+}
+
+#[test]
+fn expanded_tool_row_renders_loading_status_input_output_truncated_and_unavailable() {
+    let messages = tool_parts_messages(0);
+    let mut opts = options(true);
+    opts.fold_responses = false;
+    let mut view = TranscriptView::default();
+    view.unfolded.insert(tool_part_id("t1~0", "kb2"));
+
+    // Loading state.
+    view.tool_details
+        .insert("kb2".to_owned(), ToolDetailState::Loading);
+    let drawn = transcript(&messages, &view, 70, NOW, &opts);
+    let rendered = screen(&drawn.lines, 70, 24);
+    assert!(
+        rendered.iter().any(|l| l.contains("▾ ⏺ Bash(cargo test)")),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered.iter().any(|l| l.contains("Loading…")),
+        "{rendered:#?}"
+    );
+
+    // Running state (no output yet).
+    view.tool_details.insert(
+        "kb2".to_owned(),
+        ToolDetailState::Loaded(ToolDetail {
+            key: "kb2".to_owned(),
+            name: "Bash".to_owned(),
+            status: ToolStatus::Running,
+            input: "cargo test -p vendetta-tui".to_owned(),
+            input_truncated: false,
+            output: None,
+            output_truncated: false,
+        }),
+    );
+    let drawn = transcript(&messages, &view, 70, NOW, &opts);
+    let rendered = screen(&drawn.lines, 70, 24);
+    assert!(
+        rendered
+            .iter()
+            .any(|l| l.contains("▾ ⏺ Bash(cargo test)") && l.contains("running")),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered
+            .iter()
+            .any(|l| l.contains("cargo test -p vendetta-tui")),
+        "{rendered:#?}"
+    );
+    assert!(
+        !rendered.iter().any(|l| l.contains("Output")),
+        "{rendered:#?}"
+    );
+
+    // Ok state with truncated input and truncated output.
+    view.tool_details.insert(
+        "kb2".to_owned(),
+        ToolDetailState::Loaded(ToolDetail {
+            key: "kb2".to_owned(),
+            name: "Bash".to_owned(),
+            status: ToolStatus::Ok,
+            input: "cargo test".to_owned(),
+            input_truncated: true,
+            output: Some("test result: ok. 12 passed".to_owned()),
+            output_truncated: true,
+        }),
+    );
+    let drawn = transcript(&messages, &view, 70, NOW, &opts);
+    let rendered = screen(&drawn.lines, 70, 24);
+    assert!(
+        rendered
+            .iter()
+            .any(|l| l.contains("▾ ⏺ Bash(cargo test)") && l.contains('✓')),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered.iter().any(|l| l.contains("Input")),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered.iter().any(|l| l.contains("Output")),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered
+            .iter()
+            .any(|l| l.contains("test result: ok. 12 passed")),
+        "{rendered:#?}"
+    );
+    assert_eq!(
+        rendered
+            .iter()
+            .filter(|l| l.contains("… truncated"))
+            .count(),
+        2,
+        "{rendered:#?}"
+    );
+
+    // Failed state shows failed marker in red.
+    view.tool_details.insert(
+        "kb2".to_owned(),
+        ToolDetailState::Loaded(ToolDetail {
+            key: "kb2".to_owned(),
+            name: "Bash".to_owned(),
+            status: ToolStatus::Failed,
+            input: "cargo test".to_owned(),
+            input_truncated: false,
+            output: Some("error: failed".to_owned()),
+            output_truncated: false,
+        }),
+    );
+    let drawn = transcript(&messages, &view, 70, NOW, &opts);
+    let rendered = screen(&drawn.lines, 70, 24);
+    assert!(
+        rendered
+            .iter()
+            .any(|l| l.contains("▾ ⏺ Bash(cargo test)") && l.contains("✗ failed")),
+        "{rendered:#?}"
+    );
+    let failed_span = drawn
+        .lines
+        .iter()
+        .flat_map(|l| &l.spans)
+        .find(|s| s.content == "failed")
+        .unwrap();
+    assert_eq!(failed_span.style.fg, Some(RED));
+
+    // Absent detail keeps the tool line and shows quiet "details unavailable".
+    view.tool_details
+        .insert("kb2".to_owned(), ToolDetailState::Unavailable);
+    let drawn = transcript(&messages, &view, 70, NOW, &opts);
+    let rendered = screen(&drawn.lines, 70, 24);
+    assert!(
+        rendered.iter().any(|l| l.contains("▾ ⏺ Bash(cargo test)")),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered.iter().any(|l| l.contains("details unavailable")),
+        "{rendered:#?}"
+    );
+}
+
+#[test]
+fn falls_back_to_text_and_edits_when_parts_is_empty() {
+    let mut messages = live_edits_messages(0);
+    // Clear tool_keys so shown_of builds parts without edit cards, then test
+    // direct fallback on a Message whose parts is empty.
+    let mut msg = messages.remove(0);
+    msg.step = false;
+    msg.format = Format::Markdown;
+    msg.responses = None;
+    msg.parts.clear();
+    msg.text = "Fallback body.".to_owned();
+    let view = TranscriptView::default();
+    let (drawn, _) = draw(&[msg], &view, 70, false);
+    let rendered = screen(&drawn.lines, 70, 12);
+    assert!(
+        rendered.iter().any(|l| l.contains("Fallback body.")),
+        "{rendered:#?}"
+    );
+    assert!(
+        rendered.iter().any(|l| l.contains("▸ src/parse.rs")),
+        "{rendered:#?}"
+    );
+}
