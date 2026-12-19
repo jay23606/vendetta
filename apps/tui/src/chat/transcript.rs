@@ -723,6 +723,12 @@ impl Drawing<'_> {
                         self.spans.push((span_id, seg_start..self.lines.len()));
                     }
                 }
+                PartKind::Run => {
+                    if let Some(run) = &part.run {
+                        self.lines
+                            .push(Line::from(Span::styled(run.label.clone(), dim())));
+                    }
+                }
                 PartKind::Tool => {
                     if interactive && !used_message_id && self.lines.len() > message_start {
                         used_message_id = true;

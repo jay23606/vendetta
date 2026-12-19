@@ -84,6 +84,16 @@ pub struct MessageLook {
     /// here now (`question::shows_buttons`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub buttons: Option<String>,
+    /// A live question's options, numbered with the digit key that picks each
+    /// (`question::options`); none when it shows no buttons.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<crate::question::NumberedOption>,
+    /// Picking an option answers at once, as its digit key does.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub submits_on_pick: bool,
+    /// An answered question's one line: "You answered *Per key or per IP?* · Per key".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub receipt: Option<crate::question::Receipt>,
     /// Each of its files' sizes, by blob id, as its row shows them beside
     /// their names (`words::file_size`).
     #[serde(skip_serializing_if = "HashMap::is_empty")]
@@ -231,13 +241,21 @@ pub fn look(message: &Message, target: Option<&Message>, first: bool, last: bool
     let resolved = (kind == RowKind::Resolved)
         .then_some(message.question.as_ref())
         .flatten();
+    let buttons = buttons(message);
+    let live = buttons
+        .is_some()
+        .then_some(message.question.as_ref())
+        .flatten();
     MessageLook {
         kind,
+        options: live.map(crate::question::options).unwrap_or_default(),
+        submits_on_pick: live.is_some_and(|q| q.submits_on_pick),
         approval: message.approval.as_ref().map(crate::approval::card),
         latest: None,
+        receipt: message.answered.as_ref().map(crate::question::receipt),
         asked: resolved.map(crate::asked::title),
         asked_note: asked_note(message),
-        buttons: buttons(message),
+        buttons,
         sizes: message
             .blobs
             .iter()

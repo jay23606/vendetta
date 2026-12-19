@@ -645,6 +645,38 @@ export function rowPreview(state: ChatState, topic: string | undefined, agent: A
 
 const previews = new WeakMap<ChatState, Map<string, string | undefined>>();
 
+/** A message sent while a chat's agent works, as the card above the composer shows it (`queued::Card`). */
+export interface QueuedCard {
+  id: string;
+  text: string;
+  /** "queue": goes after the turn (`queue` requests); "harness": the agent's harness has it (`press`). */
+  waits: "queue" | "harness";
+  sending: boolean;
+  /** "send_now": `press` n:now; "edit": `queue` edit; "remove": `queue` remove, or `press` n:cancel on a harness card. */
+  actions: ("send_now" | "edit" | "remove")[];
+}
+
+/** The cards above a chat's composer: waiting messages, then its queue; `paused` when a refused message stopped the queue. */
+export function queued(state: ChatState, topic: string | undefined, running: boolean, deliversNow: boolean): { cards: QueuedCard[]; paused: boolean } {
+  const json = engines.get(state)?.queued(topic, running, deliversNow);
+  return json ? JSON.parse(json) : { cards: [], paused: false };
+}
+
+/** The pinned plan as one bar: done of total, the step in hand, and the fill (`plan_bar::PlanBar`); none without a plan. */
+export interface PlanBar {
+  done: number;
+  total: number;
+  step?: string;
+  fraction: number;
+  finished: boolean;
+  blocked: boolean;
+}
+
+export function planBar(state: ChatState, topic: string | undefined): PlanBar | undefined {
+  const json = engines.get(state)?.planBar(topic);
+  return json ? JSON.parse(json) : undefined;
+}
+
 /**
  * When a chat's running turn began, as the kit works it out over every message it holds,
  * not only those shown: the worker's `started` whenever it says; else the owner's prompt
@@ -708,7 +740,12 @@ export interface RowsOptions {
   foldResponses: boolean;
   /** The chat's agent is running a turn. */
   running: boolean;
+  /** How much of the agent's work shows (`ViewMode`); "all" when absent. */
+  mode?: ViewMode;
 }
+
+/** Reply: prompts, final replies, questions and approvals. Normal: tool calls fold into runs. All: every tool call expanded. */
+export type ViewMode = "reply" | "normal" | "all";
 
 /** What a chat draws of its messages, as the kit works it out (`crates/kit/src/rows.rs`). */
 /** Which card or bubble a message's row draws (`row_look::RowKind`). */
@@ -723,6 +760,12 @@ export interface MessageLook {
   /** The one-line preview of the message it replies to, while the chat holds it, and who wrote that. */
   quote: string | null;
   quoteFrom: string | null;
+  /** An answered question's one line (`question::Receipt`). */
+  receipt?: AnswerReceipt;
+  /** A live question's options numbered with the digit key that picks each; none when it shows no buttons. */
+  options?: { number: number; key?: string; label: string; detail?: string; recommended: boolean; selected: boolean; data: string }[];
+  /** Picking an option, or its digit key, answers at once. */
+  submitsOnPick?: boolean;
   /** Where its Markdown cuts collapsed: from the start, or for live progress from the end. */
   collapse: "start" | "end" | null;
   /** Its other text, or a transcript, as it shows collapsed, when it is long enough to collapse. */
@@ -730,6 +773,13 @@ export interface MessageLook {
   /** Its time, delivery and receipt show under it. */
   footer: boolean;
   edited: boolean;
+}
+
+/** "You answered *Per key or per IP?* · Per key": the lead, then each question with its answer. */
+export interface AnswerReceipt {
+  lead: string;
+  items: { question: string; answer: string | null }[];
+  text: string;
 }
 
 export interface ChatRows {
@@ -752,7 +802,7 @@ export interface ChatRows {
   days: boolean[];
 }
 
-type KitThread = { id: string; run: Message[]; ending: Resolution; asked: { question: Wire.Question; replies: string[] }[]; titles: string[] };
+type KitThread = { id: string; run: Message[]; ending: Resolution; receiptLine?: AnswerReceipt; asked: { question: Wire.Question; replies: string[] }[]; titles: string[] };
 
 /** The shown messages with each question thread's run and ending on the message it stands in for. */
 function threaded(shown: Message[], threads: KitThread[]): Message[] {
@@ -763,7 +813,7 @@ function threaded(shown: Message[], threads: KitThread[]): Message[] {
     if (!thread) return m;
     const byRun = new Map(thread.run.map((r) => [r.id, r]));
     const questionAsked = thread.asked.map((a) => ({ page: a.question, replies: a.replies.flatMap((id) => byRun.get(id) ?? []) }));
-    return { ...m, questionRun: thread.run, resolution: thread.ending, questionAsked, questionTitles: thread.titles };
+    return { ...m, questionRun: thread.run, resolution: thread.ending, questionAsked, questionTitles: thread.titles, questionReceipt: thread.receiptLine };
   });
 }
 
@@ -816,7 +866,7 @@ const NO_ROWS: ChatRows = { start: 0, earlier: false, shown: [], rows: [], inter
 export function rows(state: ChatState, topic: string | undefined, options: RowsOptions): ChatRows {
   const engine = engines.get(state);
   if (!engine) return NO_ROWS;
-  const drawn = JSON.parse(engine.rows(topic, options.rows, options.showThinking, options.showToolCalls, options.showLiveDiffs ?? true, options.foldResponses, options.running, new Float64Array(dayStarts(state.messages[key(topic)] ?? [])))) as {
+  const drawn = JSON.parse(engine.rows(topic, options.rows, options.showThinking, options.showToolCalls, options.showLiveDiffs ?? true, options.foldResponses, options.running, options.mode ?? "all", new Float64Array(dayStarts(state.messages[key(topic)] ?? [])))) as {
     start: number;
     earlier: boolean;
     shown: Message[];
@@ -843,7 +893,7 @@ export function rows(state: ChatState, topic: string | undefined, options: RowsO
 
 /** How many rows a chat's messages from `from` on draw, as the window counts them. */
 export function rowCount(state: ChatState, topic: string | undefined, from: number, options: Omit<RowsOptions, "rows" | "running">): number {
-  return engines.get(state)?.rowCount(topic, Math.max(0, from), options.showThinking, options.showToolCalls, options.showLiveDiffs ?? true, options.foldResponses) ?? 0;
+  return engines.get(state)?.rowCount(topic, Math.max(0, from), options.showThinking, options.showToolCalls, options.showLiveDiffs ?? true, options.foldResponses, options.mode ?? "all") ?? 0;
 }
 
 /** A chat's newest `last` messages, each question's resolved menus as one message carrying its `questionRun` and `resolution`. */
