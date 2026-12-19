@@ -1625,8 +1625,6 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
         labels,
         [
             "Search in chat",
-            "Snooze…",
-            "Settle",
             "Pin",
             "Mute",
             "Keep",
@@ -1635,6 +1633,8 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
             "View Terminal",
             "Rename…",
             "Change Picture…",
+            "Snooze…",
+            "Settle",
             "Managers…",
             "Pin to board",
             "Restart",
@@ -1644,9 +1644,9 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
     );
     let screen = drawn(&mut view, 120, 30).join("\n");
     assert!(screen.contains("This chat · 1–9 or ↑↓ Enter"), "{screen}");
-    // 4 pins it, 5 mutes it, as the apps do.
+    // 2 pins it, 3 mutes it, as the apps do.
     view.model.outbox.clear();
-    press(&mut view, KeyCode::Char('4'));
+    press(&mut view, KeyCode::Char('2'));
     assert!(view.chat_menu.is_none());
     let sent = view.model.outbox.clone();
     assert!(
@@ -1657,7 +1657,7 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
     );
     view.key(alt_period);
     view.model.outbox.clear();
-    press(&mut view, KeyCode::Char('5'));
+    press(&mut view, KeyCode::Char('3'));
     assert!(view.chat_menu.is_none());
     let sent = view.model.outbox.clone();
     assert!(

@@ -101,8 +101,10 @@ enum Dialog {
 }
 
 /// A chat's lifecycle and git, as the By state view groups and shows it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Lifecycle {
+    /// The chat's topic ID.
+    pub topic: String,
     pub snoozed_until_ms: Option<i64>,
     pub settled: bool,
     pub git: Option<vendetta_app_wire::TopicGit>,
@@ -700,6 +702,7 @@ impl ChatView {
         let mut out = std::collections::HashMap::new();
         for topic in self.model.chat.state.topics.values() {
             let lifecycle = Lifecycle {
+                topic: topic.id.clone(),
                 snoozed_until_ms: topic.snoozed_until_ms,
                 settled: topic.settled.is_some(),
                 git: topic.git,
@@ -708,7 +711,7 @@ impl ChatView {
                 .into_iter()
                 .flatten()
             {
-                out.insert(hash.clone(), lifecycle);
+                out.insert(hash.clone(), lifecycle.clone());
             }
         }
         out

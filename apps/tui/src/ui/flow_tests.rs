@@ -627,6 +627,50 @@ fn by_state_folds_snoozed_and_settled_and_shows_git_on_the_right() {
 }
 
 #[test]
+fn alt_period_on_a_by_state_row_opens_its_chats_actions_and_unsettles_it() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    for (i, pane) in app.panes.iter_mut().take(3).enumerate() {
+        pane.agents[0].session_id = format!("session-{i}");
+    }
+    app.chats = Some(lifecycle_chats(&app));
+    flow.key_with(&mut app, KeyCode::Char('U'), KeyModifiers::SHIFT);
+    // Open Settled and move onto its agent.
+    for _ in 0..2 {
+        flow.key(&mut app, KeyCode::Char('j'));
+    }
+    flow.key(&mut app, KeyCode::Enter);
+    flow.key(&mut app, KeyCode::Char('j'));
+    flow.key_with(&mut app, KeyCode::Char('.'), KeyModifiers::ALT);
+    let screen = rendered(&mut app, 100, 30);
+    assert!(
+        screen.contains("Unsettle") && screen.contains("Snooze…"),
+        "{screen}"
+    );
+    // What needs the open chat is listed but does nothing: no digit moves.
+    flow.key(&mut app, KeyCode::Char('1'));
+    assert!(app.chats.as_ref().unwrap().overlay_open());
+    // Down to Unsettle (after Change Picture and Snooze) and Enter.
+    flow.key(&mut app, KeyCode::Home);
+    for _ in 0..10 {
+        flow.key(&mut app, KeyCode::Down);
+    }
+    flow.key(&mut app, KeyCode::Enter);
+    let pending = app.chats.as_ref().unwrap().pending_for_test("c1");
+    assert!(
+        pending.iter().any(|a| a == "unsettle"),
+        "{pending:?}\n{}",
+        rendered(&mut app, 100, 30)
+    );
+    assert!(app.by_state.is_some());
+    // The same keys close the menu with Esc and leave the list as it was.
+    flow.key_with(&mut app, KeyCode::Char('.'), KeyModifiers::ALT);
+    flow.key(&mut app, KeyCode::Esc);
+    assert!(!app.chats.as_ref().unwrap().overlay_open());
+    assert!(app.by_state.is_some());
+}
+
+#[test]
 fn space_peeks_at_a_question_and_a_number_answers_it() {
     let flow = Flow::new();
     let mut app = waiting_app(&flow);

@@ -11,8 +11,6 @@
       "sections": [
         [
           "voiceNote",
-          "snooze",
-          "settle",
           "pin",
           "mute",
           "keep",
@@ -22,6 +20,8 @@
           "voiceMode",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "restart",
           "stop",
@@ -50,8 +50,6 @@
       "context": {},
       "sections": [
         [
-          "snooze",
-          "settle",
           "pin",
           "mute",
           "keep",
@@ -60,6 +58,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "restart",
           "stop",
@@ -88,8 +88,6 @@
         ],
         [
           "read",
-          "snooze",
-          "settle",
           "pin",
           "mute",
           "keep",
@@ -98,6 +96,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "restart",
           "stop",
@@ -124,8 +124,6 @@
           "interrupt"
         ],
         [
-          "snooze",
-          "settle",
           "pin",
           "mute",
           "keep",
@@ -134,6 +132,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "restart",
           "stop",
@@ -163,8 +163,6 @@
           "interrupt"
         ],
         [
-          "snooze",
-          "settle",
           "pin",
           "mute",
           "keep",
@@ -173,6 +171,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "restart",
           "stop",
@@ -206,8 +206,6 @@
       },
       "sections": [
         [
-          "snooze",
-          "settle",
           "unpin",
           "unmute",
           "unkeep",
@@ -216,6 +214,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "restart",
           "stop",
@@ -286,8 +286,6 @@
       "context": {},
       "sections": [
         [
-          "snooze",
-          "settle",
           "pin",
           "mute",
           "keep",
@@ -296,6 +294,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "teamChoices",
           "stopManaging",
@@ -318,8 +318,6 @@
       },
       "sections": [
         [
-          "snooze",
-          "settle",
           "pin",
           "mute",
           "keep",
@@ -328,6 +326,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "removeFromManager",
           "managers",
           "restart",
@@ -358,8 +358,6 @@
       },
       "sections": [
         [
-          "snooze",
-          "settle",
           "pin",
           "mute",
           "keep",
@@ -368,6 +366,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "removeFromManager",
           "managers",
           "restart",
@@ -392,8 +392,6 @@
       "context": {},
       "sections": [
         [
-          "snooze",
-          "settle",
           "pin",
           "mute",
           "keep",
@@ -402,6 +400,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "removeFromManager",
           "managers",
           "restart",
@@ -426,8 +426,6 @@
       "context": {},
       "sections": [
         [
-          "snooze",
-          "settle",
           "pin",
           "mute",
           "keep",
@@ -436,6 +434,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "removeFromManager",
           "managers",
           "teamChoices",
@@ -457,14 +457,14 @@
       "context": {},
       "sections": [
         [
-          "snooze",
-          "settle",
           "pin",
           "mute",
           "keep",
           "usage",
           "terminal",
           "picture",
+          "snooze",
+          "settle",
           "teamChoices",
           "restart",
           "pause",
@@ -488,14 +488,14 @@
       "context": {},
       "sections": [
         [
-          "snooze",
-          "settle",
           "pin",
           "mute",
           "keep",
           "usage",
           "terminal",
           "picture",
+          "snooze",
+          "settle",
           "start",
           "delete"
         ]
@@ -513,8 +513,6 @@
       },
       "sections": [
         [
-          "snooze",
-          "settle",
           "pin",
           "mute",
           "keep",
@@ -523,6 +521,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "delete"
         ]
@@ -543,8 +543,6 @@
           "open"
         ],
         [
-          "snooze",
-          "settle",
           "pin",
           "mute",
           "keep",
@@ -553,6 +551,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "retry",
           "delete"
@@ -584,12 +584,12 @@
         [
           "voiceNote",
           "read",
-          "snooze",
-          "settle",
           "mute",
           "usage",
           "terminal",
-          "voiceMode"
+          "voiceMode",
+          "snooze",
+          "settle"
         ]
       ]
     },
@@ -609,11 +609,11 @@
           "voiceNote"
         ],
         [
-          "snooze",
-          "settle",
           "mute",
           "usage",
-          "terminal"
+          "terminal",
+          "snooze",
+          "settle"
         ]
       ]
     },
@@ -630,11 +630,11 @@
       },
       "sections": [
         [
-          "snooze",
-          "settle",
           "mute",
           "usage",
-          "terminal"
+          "terminal",
+          "snooze",
+          "settle"
         ]
       ]
     },
@@ -658,9 +658,9 @@
         ],
         [
           "read",
+          "unmute",
           "snooze",
-          "settle",
-          "unmute"
+          "settle"
         ]
       ]
     },
@@ -674,8 +674,6 @@
       "context": {},
       "sections": [
         [
-          "snooze",
-          "settle",
           "pin",
           "mute",
           "keep",
@@ -684,6 +682,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "restart",
           "stop",
@@ -1178,8 +1178,6 @@
       "context": {},
       "sections": [
         [
-          "unsnooze",
-          "unsettle",
           "pin",
           "mute",
           "keep",
@@ -1188,6 +1186,8 @@
           "terminal",
           "rename",
           "picture",
+          "unsnooze",
+          "unsettle",
           "managers",
           "restart",
           "stop",
@@ -1224,9 +1224,9 @@
       "sections": [
         [
           "read",
+          "mute",
           "snooze",
-          "settle",
-          "mute"
+          "settle"
         ]
       ]
     },

@@ -54,6 +54,8 @@ pub(super) struct Entry {
     since_ms: i64,
     /// Its lines added and removed, and its pull request, when the chat knows them.
     git: Option<TopicGit>,
+    /// Its chat's topic ID, once Chats knows it.
+    topic: Option<String>,
     /// A folded group's one row, which opens or closes it; no agent.
     pub(super) header: bool,
 }
@@ -171,15 +173,15 @@ impl App {
             } else {
                 self.chat_unread(&unread, &key)
             };
-            let kept = lifecycle.get(&key).copied();
+            let kept = lifecycle.get(&key).cloned();
             chats.push(StateChat {
                 topic: id.clone(),
                 state: Some(state),
                 unread: unread > 0,
                 since_ms: Some(agent.updated_ms),
-                snoozed_until_ms: kept.and_then(|k| k.snoozed_until_ms),
+                snoozed_until_ms: kept.as_ref().and_then(|k| k.snoozed_until_ms),
                 // The Master takes neither.
-                settled: !master && kept.is_some_and(|k| k.settled),
+                settled: !master && kept.as_ref().is_some_and(|k| k.settled),
                 group: None,
             });
             let title = if agent.title.is_empty() {
@@ -199,7 +201,8 @@ impl App {
                     .collect::<Vec<_>>()
                     .join(" "),
                 since_ms: agent.updated_ms,
-                git: kept.and_then(|k| k.git),
+                git: kept.as_ref().and_then(|k| k.git),
+                topic: kept.as_ref().map(|k| k.topic.clone()),
                 header: false,
             }
         };
@@ -272,6 +275,7 @@ impl App {
                     detail: section.count.to_string(),
                     since_ms: 0,
                     git: None,
+                    topic: None,
                     header: true,
                 });
                 if !open.contains(&group) {
@@ -332,6 +336,15 @@ impl App {
     pub(super) fn states_key(&mut self, key: KeyEvent, terminals: &Terminals) -> Option<Flow> {
         if key.kind == KeyEventKind::Release {
             return None;
+        }
+        // A chat's actions open over the list, and their dialogs take the keys.
+        if let Some(chats) = self.chats.as_mut()
+            && (chats.overlay_open() || chats.opens_menu(key))
+        {
+            return self.states_menu(key);
+        }
+        if let Some(chats) = self.chats.as_mut() {
+            chats.clear_toast();
         }
         let action = self.config.keys.action(key);
         self.error.clear();
@@ -412,6 +425,40 @@ impl App {
             }
             Some(Action::Native) => return Some(Flow::Native),
             _ => {}
+        }
+        None
+    }
+
+    /// Alt+. on a row opens its chat's actions, as in Chats; the open menu or
+    /// dialog takes every key until it closes.
+    fn states_menu(&mut self, key: KeyEvent) -> Option<Flow> {
+        let open = self.chats.as_ref().is_some_and(ChatView::overlay_open);
+        if !open {
+            let entries = self.state_entries();
+            let at = self
+                .by_state
+                .as_ref()
+                .and_then(|view| entries.iter().position(|entry| entry.id == view.selected))
+                .unwrap_or(0);
+            self.error.clear();
+            self.notice.clear();
+            let topic = entries
+                .get(at)
+                .filter(|e| !e.header)
+                .and_then(|e| e.topic.clone());
+            let opened = match (self.chats.as_mut(), topic) {
+                (Some(chats), Some(topic)) => chats.open_menu_for(&topic),
+                _ => false,
+            };
+            if !opened {
+                self.notice =
+                    "Its chat is not in Chats yet; it appears once Chats has connected.".into();
+            }
+            return None;
+        }
+        if let Some(chats) = self.chats.as_mut() {
+            // What a pick asks of the screen (a terminal, a team) is for Chats.
+            let _ = chats.key(key);
         }
         None
     }
@@ -643,6 +690,8 @@ impl App {
             )
         } else if !self.notice.is_empty() {
             Line::styled(self.notice.clone(), muted)
+        } else if let Some((text, warning)) = self.chats.as_ref().and_then(ChatView::toast_text) {
+            Line::styled(text, Style::default().fg(if warning { RED } else { FG }))
         } else {
             Line::default()
         };
@@ -653,6 +702,13 @@ impl App {
             (keys.label(Action::NextProject), "group"),
             (keys.label(Action::Confirm), "open"),
             (keys.label(Action::Peek), "peek/answer"),
+            (
+                self.chats
+                    .as_ref()
+                    .map(ChatView::actions_label)
+                    .unwrap_or_default(),
+                "actions",
+            ),
             (keys.label(Action::Tag), "select"),
             (
                 if self.tags.is_empty() {
@@ -666,6 +722,9 @@ impl App {
             (keys.label(Action::Help), "help"),
         ]);
         frame.render_widget(Paragraph::new(hints), foot);
+        if let Some(chats) = self.chats.as_mut() {
+            chats.draw_overlays(frame);
+        }
         self.draw_mode_overlay(frame);
         if matches!(self.mode, Mode::Help) {
             let legend = format!(
