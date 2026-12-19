@@ -776,6 +776,9 @@ fn place(
     let muted = vendetta_agents::agents::mutes::muted(mutes, &key, &process);
     value["manager"] = json!(teams.is_manager(&key));
     value["managers"] = json!(teams.managers_of(&key));
+    if teams.is_manager(&key) {
+        value["team_updates"] = json!(teams.alerts(&key));
+    }
     value["muted"] = json!(muted);
     value["kept"] = json!(vendetta_agents::agents::kept::is_kept(kept, &key, &process));
 }
@@ -3062,6 +3065,55 @@ impl Control {
         Ok(serde_json::to_value(pins_view(
             &vendetta_agents::agents::pins::current(),
         ))?)
+    }
+
+    /// Whether a manager's replies to team updates alert the owner: one
+    /// manager's own setting, or with none the global one. The owner's and
+    /// supervised plugins' alone.
+    fn set_team_updates(
+        &mut self,
+        args: &vendetta_protocol::rpc::teams::SetTeamUpdates,
+    ) -> Result<Value> {
+        self.require_owner_or_worker("set_team_updates")?;
+        ensure!(
+            self.peer.is_none() || self.supervised_caller() || self.launcher().is_none(),
+            "owner_only: only the owner sets Manager updates; an agent may not"
+        );
+        let manager = match &args.agent {
+            None => None,
+            Some(key) => {
+                ensure!(!key.is_empty(), "An agent needs a key");
+                let live = self.listed_with_fleet("list_agents", json!({}))?;
+                let history = self.listed_with_fleet("list_history", json!({"limit": 2000}))?;
+                let conversation = conversation_of(key, &live["agents"])
+                    .or_else(|| conversation_of(key, &history["entries"]))
+                    .transpose()?;
+                let teams = vendetta_agents::agents::teams::current();
+                let named = [conversation.as_deref(), Some(key.as_str())]
+                    .into_iter()
+                    .flatten()
+                    .find(|candidate| teams.is_manager(candidate))
+                    .map(str::to_owned);
+                match (named, conversation) {
+                    (Some(manager), _) => Some(manager),
+                    (None, Some(_)) => bail!("That agent manages no team"),
+                    (None, None) => bail!("Unknown agent {key}"),
+                }
+            }
+        };
+        let on = args.on;
+        let (agent, on) = vendetta_agents::agents::teams::update(|teams| {
+            teams.set_team_updates(manager.as_deref(), on)?;
+            Ok((
+                manager.clone(),
+                manager
+                    .as_deref()
+                    .map_or(teams.team_updates, |manager| teams.alerts(manager)),
+            ))
+        })?;
+        Ok(serde_json::to_value(
+            vendetta_protocol::rpc::teams::TeamUpdatesSet { agent, on },
+        )?)
     }
 
     /// Deletes an agent: the owner any but the Master, a manager a member of

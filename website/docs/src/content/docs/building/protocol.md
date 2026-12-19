@@ -1,7 +1,7 @@
 ---
 title: "Control protocol"
 description: "The reference for the notification worker's control socket, the only way plugins reach Vendetta."
-lastUpdated: 2026-12-19
+lastUpdated: 2026-12-20
 lead: false
 ---
 
@@ -155,7 +155,7 @@ afresh.
 | `live` | A Live Activity started, changed, or ended; read them through `live`. |
 | `canvas` | A project's color changed; reread `project_colors`. |
 | `projects` | A [project](#projects)'s record changed: its name, colour, default place, or checkouts; reread `list_projects`. |
-| `teams` | `{teams: [{manager, members: [key], choices}], managers: {key: [key]}}`, members in the order they joined, and each member's managers oldest first. A member with several managers is in each of their `members`; a sub-manager is one team's `manager` and others' member. |
+| `teams` | `{teams: [{manager, members: [key], choices, team_updates}], managers: {key: [key]}, team_updates}`, members in the order they joined, and each member's managers oldest first. `team_updates` is the global Manager updates setting; a team's is its manager's effective one (its own override, else the global value). A member with several managers is in each of their `members`; a sub-manager is one team's `manager` and others' member. |
 | `order` | The owner's manual agent order changed; reread `agent_order`. |
 | `pins` | The owner's pins changed; reread `pins`. |
 | `list_order` | The [list order](#list-order) changed; reread `list_order`. Only when the list it answers changed: never for a message, activity, or a state change within a group. |
@@ -366,7 +366,10 @@ beneath it (its members, their members, any depth, by `teams`) is live with `sta
 `running`, `input`, or `approval`, `question_pending`, or `starting`; `false` on every other
 entry. `state` stays the agent's own, so delivery and idle checks read it unchanged; clients
 show `team_working` as its own status, "Team working", wherever they show an agent's state.
-A manager is done only when it and its whole tree are idle. `list_history` marks live entries
+A manager is done only when it and its whole tree are idle. A manager's `list_agents` and
+`list_history` entries also carry `team_updates`, the effective Manager updates setting: `true`
+when its replies to team updates alert the owner as any reply does, `false` while its update
+turns are quiet; absent on any other agent. `list_history` marks live entries
 the same way. A member's change is an `agents` event, so its managers' marks change with it.
 
 `idle_member_ms` is on a team member idle with nothing to do (`state` `idle`, no team at
@@ -541,7 +544,7 @@ beneath every one of its `managers`, marking there the others it has.
 
 | Method | Notes |
 |---|---|
-| `teams` | `{teams: [{manager, members: [key], choices}], managers: {key: [key]}}`, members in the order they joined, and each member's managers oldest first. A member with several managers is in each of their `members`; a sub-manager is one team's `manager` and others' member. |
+| `teams` | `{teams: [{manager, members: [key], choices, team_updates}], managers: {key: [key]}, team_updates}`, members in the order they joined, and each member's managers oldest first. `team_updates` is the global Manager updates setting; a team's is its manager's effective one (its own override, else the global value). A member with several managers is in each of their `members`; a sub-manager is one team's `manager` and others' member. |
 | `team {manager?}` | `{manager, members, choices}`: the manager and each direct member as `list_agents` or `list_history` lists it (`{conversation_key, state: "unknown", manager, managers, muted, kept}` when neither does), and its team's `choices`. A member with `manager: true` leads a team of its own; one whose `managers` name others is in their teams too. Without `manager`, the calling agent's team. |
 | `set_team_choice {manager?, provider?, model?, effort?}` | Sets what the manager's agents of `provider` (default: `[harnesses] default`) run with, replacing what it had; a part left out falls to the workflows' `[team]`. `{manager, choices}`. Without `manager`, the calling agent's team; an agent sets only its own. Refuses an effort or model the provider does not take. |
 | `launch_options` | What `create_agent` takes: `{default_provider, ephemeral_after_ms, master_start, window, terminal, providers: [{provider, models: [{id, name, login?, source?}], team: {model?, effort?}, logins?: [{provider, source, label}], default_login?: {provider, source}}], placement?}`, `ephemeral_after_ms` how long an ephemeral conversation stays idle before it goes, `master_start` whether `start_master` can start the Master (`[master.start]` is set), `window` whether agents can start in a terminal window of their own (`[launch] window`), `terminal` the terminal (tmux or Kitty) a launch with no place to follow goes to (`[launch] terminal`), each launchable provider's suggested models, by the `id` a launch takes and the `name` its picker shows (`[harnesses.PROVIDER] models`, named by id, else what Claude's and Codex's own pickers offer, read on each call; any other may be named), and what agents a manager creates run with (the team settings of the workflows every project reads). A model's `login` is the login it runs on (absent: every one), `source` set when only that source has it. `logins` is every login a new agent can start on here (`provider` `claude`, `codex`, `google`, or `native`, the harness's own, always `own`; `source` `own` or `coordinator`, the coordinator's while it serves them; a sandbox's, its Sharing's), `label` the Login row's words, and `default_login` the one a create naming none takes: `[harnesses.ID] login`, else the first its harness runs on, from its configured source. `placement` (`{PLACE: {PROVIDER: {reason?, logins?: [{provider, source, reason}], default_login?}}}`, omitted when empty) is what [placement rules](/running/configuration/#placement) deny on each place, and each sandbox's harnesses with no usable login there (Codex or agy with no login of the admin's shared to it, `reason` `login_missing: …`), as the app's `options` says (docs/app-protocol.md). A create naming no harness in a sandbox never takes one of those: the default, else Claude, else the first that has a login there. `project_teams` (`{PROJECT: {PROVIDER: {model?, effort?}}}`, omitted when empty) gives each project whose workflows set other team settings for a provider those, whole. Its efforts, and whether a running agent of it takes another model and effort (`changes_model_live`, for `set_agent_choice`), are its [harness](#harnesses)'s. |
@@ -613,6 +616,7 @@ managers flags it.
 | Method | Notes |
 |---|---|
 | `mute_agents {agents, muted}` | Mutes or unmutes agents named by conversation or process key: `{agents: [conversation_key], muted}`, then `agents` and `history`. The chooser, supervised plugins, and callers no agent runs may name any agent; an agent only members of its own team (any of a member's managers may). Refuses, changing nothing, unknown keys. |
+| `set_team_updates {agent?, on}` | The owner's and supervised plugins' alone, as `set_pin` is; an agent is refused. Sets whether a manager's reply to a team update alerts the owner as any reply does (`on: true`), or is quiet unless it runs `vendetta agent notify` (`false`, the default). With `agent` (a conversation or process key) it is that manager's own setting, removed when it equals the global one; without, it is the global setting, which removes every manager's own that now equals it. Applies from the next update sent; a muted manager's updates are always quiet. Replies `{agent?, on}`, `agent` its conversation, `on` the effective value; then `teams` is emitted. Refuses an unknown key and an agent that leads no team. |
 | `agent_order {}` | Returns the owner's manual agent order: `{order: [conversation_key]}`. |
 | `set_agent_order {agents}` | Splices `agents` (sibling conversation or process keys) into the shared manual order in their given relative order: `{order: [conversation_key]}`, then emits `order`. Stored on the coordinator when joined (cached on each worker), else on the worker. |
 | `list_order {}` | The [list order](#list-order): `{master?, sections: [{project, rows: [{key, depth, band, managed_by?, elsewhere?}]}]}`, every agent `list_agents` lists and every conversation `list_history` lists that no live agent holds. `key` is its conversation key, else its process key; `master` the Master's. `project` is the project's name as `list_agents` gives it. `depth` (0 to 8) is how many managers above it a row is listed beneath, its manager the nearest row above it one level up; `band` is `pinned`, `declared`, `live`, or `exited`; `managed_by`, on a top-level row of a member none of whose managers share its project, its oldest manager's key; `elsewhere`, on a nested row whose agent's project differs from its manager's. Once `set_pin` or `set_agent_order` answers, `list_order` reads its change, and the `list_order` event it caused was sent before that answer. Any client. |
