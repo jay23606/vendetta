@@ -8,6 +8,7 @@ import type { TeamFold } from "../kit/teams";
 import { store, useApp } from "../model/store";
 import { type Confirmation, GlyphCounts, RowHost, Spinner, UnreadBadge, cx, ChatMark, StateGlyph } from "./common";
 import { rowRight } from "../kit/lists";
+import { useMinute } from "./minute";
 import { groupTitle } from "../kit/sharing";
 import { useSwipeActions } from "./touch";
 import { useChatActions } from "./chatActions";
@@ -133,9 +134,12 @@ export const TopicRow = memo(function TopicRow({
   above = "",
   siblings,
   by = "project",
+  lead,
 }: TeamProps & {
   /** The list it is in: By state names each row's project; By project has the project's header. */
   by?: "state" | "project";
+  /** By state: what line 2 starts with, faint: its project, then its manager's name, as the kit's list names them. */
+  lead?: string;
   /** Sibling topic IDs at this level (project top-level or inside a team), enabling drag reorder. */
   siblings?: string[];
   /** The managers it is listed beneath, outermost first, one per line: the last is this row's. */
@@ -194,7 +198,8 @@ export const TopicRow = memo(function TopicRow({
   const line = useApp((s) => (topic.master || topic.start ? undefined : chat.rowPreview(s.state, topic.id, topic.state)));
   const waited = useApp((s) => chat.activity(s.state, topic));
   // The right column: how long it has waited; its changes or pull request.
-  const right = useMemo(() => rowRight(waited || undefined, Date.now(), topic.git), [waited, topic.git]);
+  const minute = useMinute();
+  const right = useMemo(() => rowRight(waited || undefined, Date.now(), topic.git), [waited, topic.git, minute]);
   const project = useApp((s) => (topic.group && s.state.groups[topic.group] ? groupTitle(s.state.groups[topic.group]) : undefined));
   const body = (
     <>
@@ -228,7 +233,7 @@ export const TopicRow = memo(function TopicRow({
         </span>
         <span className="row__bottom">
           <span className="row__subtitle">
-            {by === "state" && project && <span className="row__project-name">{project}{(team || line) && " · "}</span>}
+            {by === "state" && (lead ?? project) && <span className="row__project-name">{lead ?? project}{(team || line) && " · "}</span>}
             {team ? teamLine(team, line) : line}
           </span>
           {!topic.master && right.git && <span className={cx("row__git num", right.pull && right.pull !== "open" && "is-quiet")}>{right.git}</span>}

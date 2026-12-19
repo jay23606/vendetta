@@ -1,7 +1,8 @@
 // The shell: the list's By state bands and its switch, a project's glance, the foot, the palette's empty
 // sections and its numbered chats, and Home. Their layout: e2e/narrow-rows.spec.ts, e2e/phone.spec.ts.
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { all, mock, openApp, row, screen, sentFrames, waitFor, within } from "../test/app";
+import { act } from "@testing-library/react";
 
 const STATE = { prefs: { listBy: '"state"' } };
 const home = () => within(screen.getByRole("main", { name: "Home" }));
@@ -318,4 +319,31 @@ test("a project's header counts only the chats it lists: settled and snoozed one
   await user.click(await screen.findByRole("menuitem", { name: /^Snooze/ }));
   await user.click(await screen.findByRole("menuitem", { name: "In 1 hour" }));
   await waitFor(() => expect(header("vendetta").querySelector(".state-counts .state-dot")?.className ?? "").not.toMatch(/tone-alarm/));
+});
+
+test("By state line 2 starts with the project, then its manager's name, as the kit's list names them", async () => {
+  await openApp("#/", STATE);
+  await waitFor(() => row("Web client parity"));
+  expect(row("Web client parity").querySelector(".row__project-name")).toHaveTextContent(/^vendetta · Fix the HUD resize/);
+  expect(row("Fix the HUD resize").querySelector(".row__project-name")).toHaveTextContent(/^vendetta ·/);
+  expect(row("Fix the HUD resize").querySelector(".row__project-name")).not.toHaveTextContent("Fix the HUD resize ·");
+});
+
+test("row ages move on the minute, in the sidebar and on Home", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    await openApp("#/", STATE);
+    await waitFor(() => row("Web client parity"));
+    const age = () => row("Web client parity").querySelector(".row__time")?.textContent;
+    const homeAge = () => home().getByText("Checkout copy").closest(".home-row")!.querySelector(".home-row__age")?.textContent;
+    const was = [age(), homeAge()];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3 * 3_600_000 + 60_000);
+    });
+    await waitFor(() => expect([age(), homeAge()]).not.toEqual(was));
+    expect(age()).not.toBe(was[0]);
+    expect(homeAge()).not.toBe(was[1]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
