@@ -46,7 +46,7 @@ describe("snooze and the right column", () => {
     const choices = snoozeChoices(noon, 0);
     expect(choices.map((c) => c.id)).toEqual(["hour", "tonight", "tomorrow", "custom"]);
     expect(choices[0].untilMs).toBe(noon + 3_600_000);
-    expect(choices[3].untilMs).toBeUndefined();
+    expect(choices[3].untilMs).toBeNull();
   });
 
   it("writes the wait, then changes or the pull request", () => {

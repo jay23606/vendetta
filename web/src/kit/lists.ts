@@ -62,7 +62,7 @@ export interface SnoozeChoice {
   id: "hour" | "tonight" | "tomorrow" | "custom";
   title: string;
   /** When it comes back; none for `custom`, which the app asks for. */
-  untilMs?: number;
+  untilMs: number | null;
 }
 
 /** What Snooze offers at `nowMs` to an owner `offsetMin` minutes east of UTC. */

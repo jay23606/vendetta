@@ -22,6 +22,17 @@ public struct StateChat: Codable, Equatable, Sendable {
     /// Its project's group, which names its project in By state.
     public var group: String?
 
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        topic = try values.decode(String.self, forKey: .topic)
+        state = try values.decodeIfPresent(WireTopicState.self, forKey: .state)
+        unread = try values.decodeIfPresent(Bool.self, forKey: .unread) ?? false
+        sinceMs = try values.decodeIfPresent(Int64.self, forKey: .sinceMs)
+        snoozedUntilMs = try values.decodeIfPresent(Int64.self, forKey: .snoozedUntilMs)
+        settled = try values.decodeIfPresent(Bool.self, forKey: .settled) ?? false
+        group = try values.decodeIfPresent(String.self, forKey: .group)
+    }
+
     public init(
         topic: String, state: WireTopicState? = nil, unread: Bool = false, sinceMs: Int64? = nil, snoozedUntilMs: Int64? = nil,
         settled: Bool = false, group: String? = nil
