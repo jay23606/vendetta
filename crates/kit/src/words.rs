@@ -364,3 +364,35 @@ pub fn subagent_status(status: &str) -> String {
     }
     .to_owned()
 }
+
+/// A harness's permission mode in words, as the composer's settings line shows it; the default
+/// mode, and an empty one, read as nothing. `acceptEdits` is "accept edits", `bypassPermissions`
+/// "bypass", `dontAsk` "don't ask"; any other name is split at its capitals, `_` and `-` into
+/// lowercase words.
+pub fn permission_mode_label(mode: &str) -> Option<String> {
+    match mode {
+        "" | "default" => None,
+        "acceptEdits" => Some("accept edits".to_owned()),
+        "bypassPermissions" => Some("bypass".to_owned()),
+        "dontAsk" => Some("don't ask".to_owned()),
+        "plan" | "auto" => Some(mode.to_owned()),
+        other => {
+            let mut words = String::new();
+            let mut last: Option<char> = None;
+            for c in other.chars() {
+                if matches!(c, '_' | '-') {
+                    if !words.ends_with(' ') {
+                        words.push(' ');
+                    }
+                } else {
+                    if c.is_uppercase() && last.is_some_and(|l| l.is_lowercase()) {
+                        words.push(' ');
+                    }
+                    words.extend(c.to_lowercase());
+                }
+                last = Some(c);
+            }
+            Some(words.trim().to_owned()).filter(|w| !w.is_empty())
+        }
+    }
+}

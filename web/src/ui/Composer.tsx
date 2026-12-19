@@ -7,6 +7,7 @@ import { displayName, key as chatKey, quote } from "../kit/chatState";
 import { type Mention, insertMention, mentionMatches, mentionRefs, noteWarning, peopleNamed, personMention, photoMention, photoNumbers, photoRefs, photoRemoved, typingMention } from "../kit/mentions";
 import type { Message } from "../kit/models";
 import type { NotePerson } from "../kit/wire";
+import { permissionModeLabel } from "../kit/rust";
 import { clock } from "../kit/time";
 import { leftLabel } from "../kit/voice";
 import { Recorder, type VoiceNote } from "../model/recorder";
@@ -124,19 +125,13 @@ export function AttachmentTray({ attachments, onRemove, onEdit }: { attachments:
 }
 
 /** The agent's model and effort as plain text, and how full its context is as a percent: each opens Usage in the details. */
-/** A harness's permission mode in words: Claude's `acceptEdits` reads "accept edits", `bypassPermissions` "bypass"; any other name as lowercase words. */
-export function permissionWords(mode: string): string {
-  const known: Record<string, string> = { default: "default", acceptEdits: "accept edits", plan: "plan", bypassPermissions: "bypass", dontAsk: "don't ask", auto: "auto" };
-  return known[mode] ?? mode.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase();
-}
-
 function ComposerChips({ topic, running, onUsage }: { topic: string; running: boolean; onUsage: () => void }) {
   const facts = useAgentFacts(topic, running);
   const mode = useApp((s) => s.state.topics[topic]?.permissionMode);
   // Its line holds its place while the facts come, so the box does not move when they do.
   if (!facts?.supported || (!facts.model && !facts.context)) return <div className="composer__chips" aria-hidden />;
   const percent = facts.context?.window ? percentOf(facts.context.used, facts.context.window) : undefined;
-  const setting = [facts.model && (facts.model.name || facts.model.id), facts.model?.effort, mode && permissionWords(mode)].filter(Boolean).join(" · ");
+  const setting = [facts.model && (facts.model.name || facts.model.id), facts.model?.effort, mode && permissionModeLabel(mode)].filter(Boolean).join(" · ");
   return (
     <div className="composer__chips">
       {setting && (

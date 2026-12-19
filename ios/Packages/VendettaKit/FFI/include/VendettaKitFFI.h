@@ -2023,6 +2023,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_page_title(RustBuffer html, RustBuffer fi
 RustBuffer uniffi_vendetta_kit_fn_func_page_waiting_text(RustBuffer delivery, RustBuffer reason, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PERMISSION_MODE_LABEL
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PERMISSION_MODE_LABEL
+RustBuffer uniffi_vendetta_kit_fn_func_permission_mode_label(RustBuffer mode, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PHOTO_EDIT_ARROW_HEAD
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PHOTO_EDIT_ARROW_HEAD
 RustBuffer uniffi_vendetta_kit_fn_func_photo_edit_arrow_head(RustBuffer from, RustBuffer to, double width, RustCallStatus *_Nonnull out_status
@@ -2677,16 +2682,6 @@ double uniffi_vendetta_kit_fn_func_video_frame_paused(double seconds, double dur
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_VIDEO_FRAME_PLAY_START
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_VIDEO_FRAME_PLAY_START
 double uniffi_vendetta_kit_fn_func_video_frame_play_start(double time, double duration, RustBuffer duration_ms, double fps, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_VIEW_MODE_NAME
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_VIEW_MODE_NAME
-RustBuffer uniffi_vendetta_kit_fn_func_view_mode_name(RustBuffer name, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_VIEW_MODE_OPENS_TOOLS
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_VIEW_MODE_OPENS_TOOLS
-int8_t uniffi_vendetta_kit_fn_func_view_mode_opens_tools(RustBuffer name, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_VOICE_CALL_ENDING
@@ -3853,6 +3848,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_page_waiting_text(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PERMISSION_MODE_LABEL
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PERMISSION_MODE_LABEL
+uint16_t uniffi_vendetta_kit_checksum_func_permission_mode_label(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PHOTO_EDIT_ARROW_HEAD
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PHOTO_EDIT_ARROW_HEAD
 uint16_t uniffi_vendetta_kit_checksum_func_photo_edit_arrow_head(void
@@ -4630,18 +4631,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_video_frame_paused(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_VIDEO_FRAME_PLAY_START
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_VIDEO_FRAME_PLAY_START
 uint16_t uniffi_vendetta_kit_checksum_func_video_frame_play_start(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_VIEW_MODE_NAME
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_VIEW_MODE_NAME
-uint16_t uniffi_vendetta_kit_checksum_func_view_mode_name(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_VIEW_MODE_OPENS_TOOLS
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_VIEW_MODE_OPENS_TOOLS
-uint16_t uniffi_vendetta_kit_checksum_func_view_mode_opens_tools(void
     
 );
 #endif

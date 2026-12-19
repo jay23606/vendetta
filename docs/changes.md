@@ -18,10 +18,9 @@ read it and comment on it without a push or a forge. The `diff` plugin
 
 ## In the apps
 
-**Changes** in the sidebar lists every change, filtered by state, project, and agent;
-its count is changes with open comments. A chat's menu has **Changes** for that
-agent's. On the web, the column beside a chat lists that agent's changes, and a
-manager's team's, each with its state and line counts. A change has three views:
+**Changes** in a chat's menu opens that agent's changes (a manager's team's too):
+beside the chat on the web, in a sheet on the phone, each with its state and line counts.
+A change has four views:
 
 - **Branch vs main** (or its base): the whole branch against where it forked, its revisions, and how
   far the base has moved on since.
