@@ -59,13 +59,21 @@ pub(crate) fn read_tool_detail(
     );
     let deadline = Instant::now() + SCAN_TIME;
     let mut found = Found::default();
-    scan_back(&mut file, metadata.len(), deadline, CHUNK, |line| {
-        let Ok(value) = serde_json::from_slice::<Value>(line) else {
-            return false;
-        };
-        found.take(provider, &value, key);
-        found.call.is_some()
-    })?;
+    let max_line = crate::served::transcripts::MAX_LINE_BYTES as u64;
+    scan_back(
+        &mut file,
+        metadata.len(),
+        deadline,
+        CHUNK,
+        max_line,
+        |line| {
+            let Ok(value) = serde_json::from_slice::<Value>(line) else {
+                return false;
+            };
+            found.take(provider, &value, key);
+            found.call.is_some()
+        },
+    )?;
     Ok(found.detail(provider, key))
 }
 
@@ -82,12 +90,14 @@ impl Found {
         let plugin = provider.plugin;
         // Seen newest first: the last result written is the first met.
         if self.result.is_none() {
-            let failed = plugin.failed(value);
-            for id in provider.answered(value) {
-                if crate::edits::key_of(id) == key {
-                    self.result = Some((plugin.result_text(value, id), failed.contains(&id)));
-                    break;
-                }
+            // Only a record that answers this call is read further.
+            if let Some(id) = provider
+                .answered(value)
+                .into_iter()
+                .find(|id| crate::edits::key_of(id) == key)
+            {
+                let failed = plugin.failed(value).contains(&id);
+                self.result = Some((plugin.result_text(value, id), failed));
             }
         }
         let calls = plugin.full_calls(value);
@@ -139,37 +149,62 @@ impl Found {
 }
 
 /// Each complete line of the file's newest `SCAN_BYTES`, the newest chunk of
-/// `chunk` bytes first and in order within it, until a chunk in which `each`
+/// `base` bytes first and in order within it, until a chunk in which `each`
 /// said stop, or the time is up. A call's result comes after it: the chunk
-/// holding the call is read whole.
+/// holding the call is read whole. A line longer than the chunk is read by
+/// growing the chunk, up to `max_line`; a longer one is not read at all.
 fn scan_back(
     file: &mut File,
     len: u64,
     deadline: Instant,
-    mut chunk: u64,
+    base: u64,
+    max_line: u64,
     mut each: impl FnMut(&[u8]) -> bool,
 ) -> Result<()> {
     let floor = len.saturating_sub(SCAN_BYTES);
     let mut end = len;
+    let mut chunk = base;
+    // `end` is inside a line over the limit, which is passed over.
+    let mut skipping = false;
     while end > floor && Instant::now() < deadline {
         let start = end.saturating_sub(chunk).max(floor);
         let mut bytes = vec![0; (end - start) as usize];
         file.seek(SeekFrom::Start(start))?;
         file.read_exact(&mut bytes)?;
+        if skipping {
+            // What follows this chunk's last newline is the start of that line.
+            match bytes.iter().rposition(|byte| *byte == b'\n') {
+                Some(at) => {
+                    bytes.truncate(at + 1);
+                    skipping = false;
+                }
+                None if start == 0 || start == floor => return Ok(()),
+                None => {
+                    end = start;
+                    continue;
+                }
+            }
+        }
         // A line cut by the chunk's start belongs to the next, earlier chunk.
         let from = if start == 0 {
             0
         } else {
-            match bytes.iter().position(|byte| *byte == b'\n') {
+            // The last byte may be the newline that ends the line before it.
+            let before = &bytes[..bytes.len() - 1];
+            match before.iter().position(|byte| *byte == b'\n') {
                 Some(at) => at + 1,
+                None if start == floor => return Ok(()),
                 // One line longer than the chunk: read it whole, if it may be.
-                None if start > floor
-                    && chunk < crate::served::transcripts::MAX_LINE_BYTES as u64 =>
-                {
-                    chunk *= 2;
+                None if chunk < max_line => {
+                    chunk = (chunk * 2).min(max_line);
                     continue;
                 }
-                None => return Ok(()),
+                None => {
+                    skipping = true;
+                    chunk = base;
+                    end = start;
+                    continue;
+                }
             }
         };
         let mut stop = false;
@@ -182,6 +217,7 @@ fn scan_back(
         if stop || start == 0 || start == floor {
             return Ok(());
         }
+        chunk = base;
         end = start + from as u64;
     }
     Ok(())
@@ -312,6 +348,7 @@ mod tests {
             len,
             Instant::now() + Duration::from_secs(5),
             4096,
+            1 << 20,
             |line| {
                 seen.push(String::from_utf8(line.to_vec()).unwrap());
                 false
@@ -338,6 +375,7 @@ mod tests {
             len,
             Instant::now() + Duration::from_secs(5),
             4096,
+            1 << 20,
             |line| {
                 let n: u32 = std::str::from_utf8(line).unwrap().trim()[5..]
                     .trim_end_matches('}')
@@ -351,5 +389,41 @@ mod tests {
         // Its result comes after it: the lines after it in its chunk were read too.
         assert!(seen.contains(&1500) && seen.contains(&1501) && seen.contains(&1999));
         assert!(!seen.contains(&0) && seen.len() < 800, "{}", seen.len());
+    }
+
+    #[test]
+    fn a_line_longer_than_the_chunk_is_read_whole_and_one_over_the_limit_is_passed_over() {
+        use std::io::Write;
+        let mut file = tempfile::tempfile().unwrap();
+        for n in 0..50 {
+            writeln!(file, "{{\"n\":{n}}}").unwrap();
+        }
+        // Over the chunk, within the limit; then over the limit; then a short one,
+        // each ending the file's chunk with its newline.
+        writeln!(file, "{{\"big\":\"{}\"}}", "a".repeat(10_000)).unwrap();
+        writeln!(file, "{{\"huge\":\"{}\"}}", "b".repeat(100_000)).unwrap();
+        writeln!(file, "{{\"last\":1}}").unwrap();
+        writeln!(file, "{{\"large\":\"{}\"}}", "c".repeat(10_000)).unwrap();
+        let len = file.metadata().unwrap().len();
+        let mut seen = Vec::new();
+        scan_back(
+            &mut file,
+            len,
+            Instant::now() + Duration::from_secs(5),
+            1024,
+            64 * 1024,
+            |line| {
+                seen.push(String::from_utf8_lossy(&line[..line.len().min(12)]).into_owned());
+                false
+            },
+        )
+        .unwrap();
+        let has = |start: &str| seen.iter().any(|line| line.starts_with(start));
+        assert!(has("{\"large\""), "{seen:?}");
+        assert!(has("{\"last\""), "{seen:?}");
+        assert!(!has("{\"huge\""), "a line over the limit was read");
+        assert!(has("{\"big\""), "{seen:?}");
+        assert!(has("{\"n\":0}") && has("{\"n\":49}"), "{seen:?}");
+        assert_eq!(seen.len(), 53, "{seen:?}");
     }
 }
