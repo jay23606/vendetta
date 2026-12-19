@@ -937,16 +937,25 @@ fn muted() -> Value {
         message.quiet = true;
         message
     };
+    let mut approval = message("502", Some("t1"), Sender::Agent, "Approval needed.");
+    approval.approval = Some(wire::Approval {
+        tool: "Bash".into(),
+        title: Some("List the call sites".into()),
+        code: None,
+        path: None,
+        old: None,
+        new: None,
+        reason: None,
+        decision: None,
+        answerable: Some(wire::Answerable::NOW),
+    });
     let frames = vec![
         snapshot("a", 1, vec![chat], vec![]),
         event(
             2,
             json!({"type": "message", "message": quiet("501", "Done with the parser.")}),
         ),
-        event(
-            3,
-            json!({"type": "message", "message": message("502", Some("t1"), Sender::Agent, "Approval needed.")}),
-        ),
+        event(3, json!({"type": "message", "message": approval})),
         event(
             4,
             json!({"type": "message", "message": quiet("503", "Which branch?")}),

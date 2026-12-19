@@ -670,6 +670,13 @@ impl Message {
             )
     }
 
+    /// Whether it counts in a muted chat: only what sounds despite the mute,
+    /// an approval, alert or timer that is not itself quiet.
+    pub fn counts_unread_muted(&self) -> bool {
+        self.counts_unread()
+            && (self.approval.is_some() || self.alert.is_some() || self.timer.is_some())
+    }
+
     pub fn numeric_id(&self) -> u64 {
         numeric_id(&self.id)
     }

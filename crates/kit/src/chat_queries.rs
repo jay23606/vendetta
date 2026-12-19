@@ -200,7 +200,7 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
-    fn a_muted_chat_with_unread_counts_as_its_own_but_not_in_the_total() {
+    fn a_muted_chat_counts_only_what_sounds_despite_the_mute() {
         let topic = |id: &str, muted: bool| {
             json!({"id": id, "title": id, "state": "idle", "master": false, "manager": false,
                    "read": "0", "created_ms": 1, "muted": muted, "kept": false, "ephemeral": false,
@@ -210,10 +210,12 @@ mod tests {
         let mut chat = Chat::new();
         chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
             "root_read": "0", "queues": [], "topics": [topic("loud", false), topic("quiet", true)],
-            "messages": [message("1", "loud"), message("2", "quiet"), message("3", "quiet")]}));
+            "messages": [message("1", "loud"), message("2", "quiet"), message("3", "quiet"),
+                {"id": "4", "topic": "quiet", "from": "agent", "ts": 1, "kind": "text", "text": "Run?", "format": "plain",
+                 "approval": {"answerable": {"by": "now"}, "code": "ls", "title": "List", "tool": "Bash"}}]}));
         let mut counts = chat.unread_counts();
         counts.sort();
-        assert_eq!(counts, vec![("loud".into(), 1), ("quiet".into(), 2)]);
+        assert_eq!(counts, vec![("loud".into(), 1), ("quiet".into(), 1)]);
         assert_eq!(chat.total_unread(), 1);
     }
 
