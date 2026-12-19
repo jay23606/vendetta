@@ -293,6 +293,7 @@ mod tests {
             auth_failed: None,
             background: None,
             turn_started_ms: None,
+            permission_mode: None,
         };
         let mut shell = master_pane();
         shell.active = true;
@@ -388,6 +389,7 @@ mod tests {
             auth_failed: None,
             background: None,
             turn_started_ms: None,
+            permission_mode: None,
         };
         let pane = |id: &str, agent: Option<&Agent>| {
             let mut pane = master_pane();

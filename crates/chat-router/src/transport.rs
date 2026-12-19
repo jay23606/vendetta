@@ -765,6 +765,8 @@ pub struct Chat {
     pub background: Option<vendetta_protocol::agent::BackgroundWork>,
     /// While it runs a turn: when the turn began, the same on every client.
     pub turn_started_ms: Option<i64>,
+    /// Its harness's permission mode.
+    pub permission_mode: Option<String>,
     /// When a Stop reached its agent, which has not exited since: after
     /// `FORCE_STOP_AFTER_MS`, Force stop.
     pub stopping_ms: Option<i64>,

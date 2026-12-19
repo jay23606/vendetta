@@ -118,6 +118,8 @@ impl Reader {
             auth_failed: None,
             background_since_ms: None,
             policy_wait: false,
+            permission_mode: None,
+            turn: None,
         };
         if record.write(directory).is_ok() {
             self.written = Some(status);

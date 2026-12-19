@@ -1149,6 +1149,11 @@ export interface Topic {
 	 */
 	turn_started_ms?: number;
 	/**
+	 * Its harness's permission mode (`default`, `plan`, …) as it reports it,
+	 * for the composer; absent where the harness reports none.
+	 */
+	permission_mode?: string;
+	/**
 	 * When the owner's Stop reached its agent, while it has not exited: clients
 	 * show it stopping, and Force stop (`agents force_stop`) once
 	 * `FORCE_STOP_AFTER_MS` passed; live state, never history.

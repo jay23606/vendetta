@@ -55,6 +55,14 @@ pub struct HookRecord {
     /// ended ([`HookRecord::background_shown`]). The worker's reading, never written.
     #[serde(skip)]
     pub background_since_ms: Option<i64>,
+    /// Its harness's permission mode as it last said it (`default`, `plan`,
+    /// …), kept across records that omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<String>,
+    /// The harness's id of the turn this record belongs to, where it names
+    /// one: a new id while running is a new turn, even with no idle between.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<String>,
 }
 
 /// The most background items a record carries.
@@ -126,11 +134,26 @@ impl HookRecord {
             .mode(0o700)
             .create(directory)?;
         let destination = directory.join(format!("{}-{}.json", self.pid, self.session_id));
+        // A record that omits the permission mode keeps the last one said.
+        let kept;
+        let record = if self.permission_mode.is_none() {
+            kept = Self {
+                permission_mode: fs::read(&destination)
+                    .ok()
+                    .and_then(|raw| serde_json::from_slice::<Self>(&raw).ok())
+                    .filter(|last| last.process_start == self.process_start)
+                    .and_then(|last| last.permission_mode),
+                ..self.clone()
+            };
+            &kept
+        } else {
+            self
+        };
         let temporary = directory.join(format!(".{}-{}.tmp", self.pid, std::process::id()));
         vendetta_protocol::write_atomic(
             &temporary,
             &destination,
-            &serde_json::to_vec(self)?,
+            &serde_json::to_vec(record)?,
             vendetta_protocol::Atomic::UNSYNCED,
         )
     }
@@ -248,6 +271,8 @@ mod tests {
             auth_failed: None,
             background_since_ms: None,
             policy_wait: false,
+            permission_mode: None,
+            turn: None,
         };
         let shown = record("Turn complete · ready for you").background_shown();
         assert_eq!(
@@ -262,5 +287,43 @@ mod tests {
         let unknown: Background =
             serde_json::from_str(r#"{"id":"x","kind":"something_new"}"#).unwrap();
         assert_eq!(unknown.kind, BackgroundKind::Other);
+    }
+
+    #[test]
+    fn a_record_without_a_permission_mode_keeps_the_last_one_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let record = |mode: Option<&str>, start: &str| HookRecord {
+            provider: "codex".into(),
+            pid: 7,
+            process_start: start.into(),
+            session_id: "s".into(),
+            state: State::Running,
+            activity: None,
+            question_pending: None,
+            detail: String::new(),
+            updated_ms: 1,
+            cwd: String::new(),
+            terminal: Vec::new(),
+            heartbeat_ms: 0,
+            stale: false,
+            background: Vec::new(),
+            limit_resets_ms: None,
+            auth_failed: None,
+            policy_wait: false,
+            background_since_ms: None,
+            permission_mode: mode.map(str::to_owned),
+            turn: None,
+        };
+        let read = || -> HookRecord {
+            serde_json::from_slice(&fs::read(dir.path().join("7-s.json")).unwrap()).unwrap()
+        };
+        record(Some("plan"), "1").write(dir.path()).unwrap();
+        record(None, "1").write(dir.path()).unwrap();
+        assert_eq!(read().permission_mode.as_deref(), Some("plan"));
+        record(Some("default"), "1").write(dir.path()).unwrap();
+        assert_eq!(read().permission_mode.as_deref(), Some("default"));
+        // Another process under the same pid says nothing of the old one's.
+        record(None, "2").write(dir.path()).unwrap();
+        assert_eq!(read().permission_mode, None);
     }
 }

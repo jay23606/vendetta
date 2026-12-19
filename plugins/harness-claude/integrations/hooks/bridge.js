@@ -863,7 +863,17 @@ export class NativeBridge {
       ...(this.dialog ? { dialog: { id: this.dialog.id, ...this.dialog.shown } } : {}),
       background: this.suspended ? [] : this.background(),
       ...(this.limit && !this.suspended ? { limit: this.limit } : {}),
-      ...(this.authFailed && !this.suspended ? { auth_failed: true } : {}) };
+      ...(this.authFailed && !this.suspended ? { auth_failed: true } : {}),
+      // The permission mode and the turn's id, which changes as each turn starts: tokens only.
+      ...(typeof this.permissionMode === 'string' ? { permission_mode: this.permissionMode } : {}),
+      ...(typeof this.currentTurn === 'string' && this.state === 'running' ? { turn: this.currentTurn } : {}) };
+  }
+  // Claude's permission mode, for the composer's plain-text settings.
+  async readMode(api) {
+    try {
+      const mode = (await api.engine.mode())?.value;
+      this.permissionMode = typeof mode === 'string' && mode.length <= 64 ? mode : undefined;
+    } catch { /* Unknown stays absent. */ }
   }
   async post(api, socket, path, body) {
     let response;
@@ -962,6 +972,7 @@ export class NativeBridge {
       if (!this.suspended) {
         await this.refresh(api);
         await this.refreshAgents(api);
+        await this.readMode(api);
         this.agentsSettled(true);
         await this.readUsage(api);
       }

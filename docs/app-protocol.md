@@ -145,7 +145,8 @@ Events (`type`):
   since the turn ended, never as a running turn's timer; any other `running` chat carries
   `turn_started_ms` (live, never history), when its turn began by the worker, kept through
   approvals and questions: its working line's elapsed time counts from it on every client and
-  open; `team_working` is
+  open; `permission_mode` (live, never history), the harness's permission mode, shown as
+  plain text after the effort, absent where it reports none; `team_working` is
   an idle manager with an agent beneath it at any depth still working (`list_agents`'
   `team_working`): shown as "Team working", and treated as `idle` wherever an app waits for
   a turn to end or decides what may be sent; `starting` is an
