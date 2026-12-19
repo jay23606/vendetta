@@ -33,9 +33,21 @@ export function ToolCallPart({ text, toolKey, topic }: { text: string; toolKey?:
 
   // In All every tool call shows its input and output.
   const everything = useApp((s) => s.chatMode === "all");
+  // Opened by All, it closes again with it; one the owner opened or closed stays as they left it.
+  const autoOpened = useRef(false);
   useEffect(() => {
-    if (everything && toolKey) void expandRef.current();
+    if (!toolKey) return;
+    if (everything) {
+      autoOpened.current = true;
+      void expandRef.current();
+    } else if (autoOpened.current) {
+      autoOpened.current = false;
+      seq.current += 1;
+      setOpen(false);
+      setLoading(false);
+    }
   }, [everything, toolKey, topic]);
+
   const expandRef = useRef<() => Promise<void>>(async () => {});
 
   if (!toolKey) {
@@ -66,6 +78,7 @@ export function ToolCallPart({ text, toolKey, topic }: { text: string; toolKey?:
   };
   expandRef.current = expand;
   const toggle = async () => {
+    autoOpened.current = false;
     if (open) {
       seq.current += 1;
       setOpen(false);

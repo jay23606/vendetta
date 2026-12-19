@@ -1,6 +1,6 @@
 // The web chat's header switch, numbered question keys, queued cards and composer chips.
 import { expect, test } from "vitest";
-import { all, openApp, screen, sentFrames, waitFor, within } from "../test/app";
+import { all, mock, openApp, screen, sentFrames, waitFor, within } from "../test/app";
 
 const header = () => within(document.querySelector<HTMLElement>(".chat__head")!);
 const composerField = () => document.querySelector<HTMLElement>(".composer__row .composer__field")!;
@@ -22,7 +22,7 @@ test("the header names the project, harness and model", async () => {
   await waitFor(() => expect(document.querySelector(".chat__project")?.textContent).toMatch(/Claude/));
 });
 
-test("the newest question takes 1–9, and Ctrl+Enter answers the recommended option", async () => {
+test("the newest question takes 1–9", async () => {
   const frames = sentFrames(["press"]);
   const { user } = await openApp("#/topic/t2");
   const card = await waitFor(() => {
@@ -55,4 +55,50 @@ test("the composer shows the model as text and the context as a percent", async 
   await openApp("#/topic/t2");
   await waitFor(() => expect(document.querySelector(".composer__chips")).not.toBeNull());
   expect(all(".composer__context")[0]).toHaveTextContent(/%$/);
+});
+
+test("Ctrl+Enter answers the recommended option and opens the next chat that needs the owner", async () => {
+  const frames = sentFrames(["press"]);
+  const { user } = await openApp("#/topic/t2");
+  await waitFor(() => expect(document.querySelector(".question")).not.toBeNull());
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  await waitFor(() => expect(frames).toHaveLength(1));
+  await waitFor(() => expect(location.hash).not.toBe("#/topic/t2"));
+});
+
+test("Ctrl+Enter leaves a draft in the message box to the box", async () => {
+  const frames = sentFrames(["press"]);
+  const { user } = await openApp("#/topic/t2");
+  await waitFor(() => expect(document.querySelector(".question")).not.toBeNull());
+  await user.type(composerField(), "a note");
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  expect(frames).toHaveLength(0);
+  expect(location.hash).toBe("#/topic/t2");
+});
+
+test("tool calls opened by All close again in Normal", async () => {
+  const { user } = await openApp("#/topic/t4", { before: async () => void (await mock("/tool-parts?topic=t4&extra=1")) });
+  const group = await waitFor(() => header().getByRole("radiogroup", { name: "View" }));
+  await user.click(within(group).getByRole("radio", { name: "All" }));
+  await waitFor(() => expect(all(".tool-call.is-open").length).toBeGreaterThan(0));
+  await user.click(within(group).getByRole("radio", { name: "Normal" }));
+  await waitFor(() => expect(all(".tool-call.is-open")).toHaveLength(0));
+});
+
+test("on a phone the View choice leads the chat's menu", async () => {
+  const { user } = await openApp("#/topic/t1", { width: 390, height: 844 });
+  await user.click(await waitFor(() => header().getByRole("button", { name: /^More/ })));
+  await user.click(await screen.findByText("View: Reply"));
+  expect(localStorage.getItem("vendetta.chatMode")).toBe('"reply"');
+});
+
+test("Ctrl+Enter in another field, such as the chat's search, does not answer", async () => {
+  const frames = sentFrames(["press"]);
+  const { user } = await openApp("#/topic/t2");
+  await waitFor(() => expect(document.querySelector(".question")).not.toBeNull());
+  await user.click(header().getByRole("button", { name: "Search in chat" }));
+  await user.keyboard("redis");
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  expect(frames).toHaveLength(0);
+  expect(location.hash).toBe("#/topic/t2");
 });

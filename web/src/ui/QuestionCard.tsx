@@ -10,7 +10,7 @@ import { store } from "../model/store";
 import { AnswerableNote } from "./ApprovalCard";
 import { Button, cx } from "./common";
 import { takeDigits } from "./questionKeys";
-import { stepWaiting, useShortcut } from "./shortcuts";
+import { stepWaiting } from "./shortcuts";
 
 /**
  * `onReply` puts the composer in reply to the card: Other / custom and the note are typed there.
@@ -62,24 +62,36 @@ export function QuestionCard({ card, message, buttons = true, onReply, latest = 
       return true;
     });
   }, [keys]);
-  useShortcut(
-    "sendDraft",
-    () => {
-      if (document.querySelector(".chat .composer button.send-button[aria-label='Send']:not(:disabled)")) return false;
+  useEffect(() => {
+    if (!keys) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.defaultPrevented || event.isComposing) return;
+      // Only from the message box with nothing typed, or from no field at all: a note, a search or a queued draft keeps its own Ctrl+Enter.
+      const at = document.activeElement;
+      const field = at?.closest<HTMLElement>(".composer__field");
+      if (at && at !== document.body && !field) return;
+      if (field?.textContent?.trim() || document.querySelector(".chat .composer .tray")) return;
       const { card: now, pick: choose, tap: press } = live.current;
-      const focused = document.activeElement?.closest<HTMLElement>(".question .option")?.dataset.number;
+      const focused = at?.closest<HTMLElement>(".question .option")?.dataset.number;
       const option = now.options.find((o) => String(o.number) === focused) ?? now.options.find((o) => o.recommended) ?? now.options[0];
       if (now.multi) {
         const done = now.actions.find((b) => b.text === "Submit" || b.text === "Done");
-        if (!done) return false;
+        if (!done) return;
         press(done);
       } else if (option) {
         choose(option);
-      } else return false;
+        // Another page of the same question comes next: the owner stays to answer it.
+        if (!now.submitsOnPick) {
+          event.preventDefault();
+          return;
+        }
+      } else return;
+      event.preventDefault();
       stepWaiting(true);
-    },
-    keys,
-  );
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [keys]);
   return (
     <section className="question" aria-label={card.review ? "Review answers" : "Question"}>
       <header className="question__head">

@@ -4,6 +4,7 @@
 // Pair with code MOCKMOCKMOCKMOCKMOCK, or reuse token "mock-token".
 // MOCK_DEMO=1 replaces the test fixtures with the demo world in the README's
 // screenshots; add MOCK_QUIET=1 so its running agents keep running.
+// MOCK_RUN=1 adds a plan and a run of tool calls to the demo's running chat (t1).
 // MOCK_SHARING=1 (or GET /sharing?on) adds people and shares (mock/sharing.ts).
 
 const portArg = process.argv.indexOf("--port");
@@ -207,6 +208,11 @@ if (process.env.MOCK_DEMO) {
   // The release lead stays first in atlas-api, whatever its agents do.
   setPins({ agents: ["t8"] });
   resetProjects(groups.filter((g) => g.name !== "Chats").map((g) => ({ name: g.name, cwd: `/home/me/projects/${g.name}` })));
+}
+// MOCK_RUN=1 gives the demo's running chat (t1) a plan and a run of tool calls, for the plan bar, the Plan tab and folded runs.
+if (process.env.MOCK_RUN) {
+  progressRoute(new URL("http://mock/progress?topic=t1&plan=1"));
+  toolDetailsRoute(new URL("http://mock/tool-parts?topic=t1&extra=1"));
 }
 if (process.env.MOCK_WORLD) {
   const arrange = (await import(resolve(process.env.MOCK_WORLD))).default;

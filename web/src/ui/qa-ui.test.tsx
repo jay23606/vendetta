@@ -23,7 +23,7 @@ test("#14 #15 a running chat: Send sends, Queue keeps one message for after the 
   await waitFor(() => expect(row().queryByRole("button", { name: "Stop" })).toBeNull());
   await user.click(row().getByRole("button", { name: "Queue for after this turn" }));
   await waitFor(() => expect(field()).toHaveTextContent(/^$/));
-  await waitFor(() => expect(document.querySelector(".working__queue")).toHaveTextContent("1 queued"));
+  await waitFor(() => expect(all(".queued__card")).toHaveLength(1));
   // Send while it runs sends at once, as before.
   await user.type(field(), "now, please");
   await user.click(row().getByRole("button", { name: "Send" }));

@@ -188,6 +188,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const provider = info?.provider ?? historyProvider;
   const stoppedEntry = useApp((s) => (topic && shared && info?.sandbox?.state === "stopped" ? s.history?.find((e) => e.topic === topic && e.exited) : undefined));
   const unreadCount = useApp((s) => unread(s.state, topic));
+  // Its queued messages show as cards above the composer; the working line counts them only when none show.
+  const queuedItems = useApp((s) => !!topic && (s.state.queues[topic]?.items.length ?? 0) > 0);
   const hasQueue = useApp((s) => !!topic && (!!s.state.queues[topic] || !!s.state.droppedQueues[topic]));
   const voiceTopic = useApp((s) => (s.voiceMode ? s.voiceMode.topic ?? "" : s.voiceCall ? s.voiceCallTopic ?? "" : null));
   const speakingHere = useApp((s) => !!s.speaker.current && s.speaker.current.topic === topic);
@@ -436,6 +438,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
 
   // Open at the bottom, and follow new content while the reader is there or just sent something.
   const lastId = messages[messages.length - 1]?.id;
+  // The newest question still waiting takes 1–9 and Ctrl+Enter, whatever came after it.
+  const waitingId = [...messages].reverse().find((m) => !!m.question && !m.answered && !isResolvedMenu(m) && showsButtons(m, shared))?.id;
   // This device ended the turn: marked under it until a newer message.
   const interruptedHere = useApp((s) => !!topic && !!lastId && s.interrupted.get(topic) === lastId) && !running;
   // Vendetta marks the message too, for every device and a reload: the mark then sits under it.
@@ -914,6 +918,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                 message={message}
                 look={look}
                 latest={message.id === lastId}
+                waiting={message.id === waitingId}
                 running={running}
                 gallery={gallery}
                 highlighted={found[match] === message.id}
@@ -981,7 +986,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         {speakingHere && !voiceHere && !command && !beside && <ListenBar />}
         {topic && info?.start && <StartCard topic={topic} start={info.start} />}
         {topic && hasQueue && !running && !away && <QueueBar topic={topic} />}
-        {(running || !!progress) && <WorkingBar working={running} since={running ? since : undefined} progress={progress} topic={topic} queued={topic && hasQueue && running ? topic : undefined} background={background} accessory={!voiceHere && !blocked && !away ? <ComposerModes topic={topic} compact /> : undefined} />}
+        {(running || !!progress) && <WorkingBar working={running} since={running ? since : undefined} progress={progress} topic={topic} queued={topic && hasQueue && running && !queuedItems ? topic : undefined} background={background} accessory={!voiceHere && !blocked && !away ? <ComposerModes topic={topic} compact /> : undefined} />}
         {topic && hasQueue && running && !away && <QueuedCards topic={topic} />}
         {topic && info?.subagents?.length ? <SubagentStrip subagents={info.subagents} /> : null}
         {topic && info?.ended && info.state === "exited" ? (

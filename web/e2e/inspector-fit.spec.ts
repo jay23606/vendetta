@@ -10,21 +10,27 @@ for (const width of [1280, 1440, 1600, 1920, 2200]) {
     expect((await fetch(`${MOCK}/retitle?topic=t1&title=${encodeURIComponent("Identifying Code Suitable for Plugins across every package")}`)).ok).toBe(true);
     const inspector = page.getByRole("complementary", { name: /^About / });
     await expect(inspector).toBeVisible();
+    const past = () =>
+      inspector.evaluate((aside) => {
+        const edge = aside.getBoundingClientRect().right;
+        const out: string[] = [];
+        for (const el of Array.from(aside.querySelectorAll("*"))) {
+          const r = el.getBoundingClientRect();
+          if (r.width && r.right > edge + 0.5) out.push(`${el.tagName.toLowerCase()}.${String(el.className).split(" ").join(".")} ends at ${Math.round(r.right)} past ${Math.round(edge)}`);
+        }
+        return out;
+      });
+    // The default tab, Changes, holds the diff page in place: its header, views, tree and hunks fit too.
+    await expect(inspector.getByRole("tab", { name: /^Changes/ })).toHaveAttribute("aria-selected", "true");
+    await expect(inspector.locator(".changes-pane .ui-file").first()).toBeVisible({ timeout: 10_000 });
+    expect(await past()).toEqual([]);
     await inspector.getByRole("tab", { name: "Terminal" }).click();
     await expect(inspector.getByRole("region", { name: "Terminal" })).toBeVisible();
+    expect(await past()).toEqual([]);
     await inspector.getByRole("tab", { name: "Usage" }).click();
     await expect(inspector.getByRole("heading", { name: "Usage & Context" })).toBeVisible();
     await expect(inspector.getByRole("meter", { name: "Context used" })).toBeVisible({ timeout: 10_000 });
-    const past = await inspector.evaluate((aside) => {
-      const edge = aside.getBoundingClientRect().right;
-      const out: string[] = [];
-      for (const el of Array.from(aside.querySelectorAll("*"))) {
-        const r = el.getBoundingClientRect();
-        if (r.width && r.right > edge + 0.5) out.push(`${el.tagName.toLowerCase()}.${String(el.className).split(" ").join(".")} ends at ${Math.round(r.right)} past ${Math.round(edge)}`);
-      }
-      return out;
-    });
-    expect(past).toEqual([]);
+    expect(await past()).toEqual([]);
     expect(await inspector.evaluate((aside) => aside.scrollWidth <= aside.clientWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     if (process.env.COMPOSER_SHOTS) await page.screenshot({ path: `${process.env.COMPOSER_SHOTS}/inspector-${width}.png` });

@@ -360,3 +360,14 @@
 :root {
   --inspector: clamp(340px, 28vw, 480px);
 }
+
+/* The tab's column is the panel's width, whatever a page inside would like. */
+.inspector__pane {
+  grid-template-columns: minmax(0, 1fr);
+}
+.changes-pane {
+  min-width: 0;
+}
+.inspector .dash.is-embedded {
+  --q-gutter: 0px;
+}

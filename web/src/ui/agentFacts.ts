@@ -8,6 +8,14 @@ const known = new Map<string, AgentInfo>();
 /** A read already out, which a second reader of the same chat joins. */
 const reading = new Map<string, Promise<AgentInfo | undefined>>();
 
+const listeners = new Set<(topic: string, info: AgentInfo) => void>();
+
+/** A fresher read from elsewhere (Usage, after a model or effort switch) replaces what the header and composer show. */
+export function noteFacts(topic: string, info: AgentInfo) {
+  known.set(topic, info);
+  for (const listener of listeners) listener(topic, info);
+}
+
 function read(topic: string): Promise<AgentInfo | undefined> {
   let pending = reading.get(topic);
   if (!pending) {
@@ -26,8 +34,19 @@ export function useAgentFacts(topic: string | undefined, running: boolean): Agen
   const online = useApp((s) => s.link.kind === "online");
   const [info, setInfo] = useState<AgentInfo | undefined>(() => (topic ? known.get(topic) : undefined));
   useEffect(() => {
+    const heard = (changed: string, fresh: AgentInfo) => changed === topic && setInfo(fresh);
+    listeners.add(heard);
+    return () => void listeners.delete(heard);
+  }, [topic]);
+  useEffect(() => {
+    // Another endpoint, or none: what was read belongs to the one before.
+    if (!online) {
+      known.clear();
+      setInfo(undefined);
+      return;
+    }
     setInfo(topic ? known.get(topic) : undefined);
-    if (!topic || !online) return;
+    if (!topic) return;
     let live = true;
     void read(topic).then((fresh) => {
       if (live && fresh) setInfo(fresh);

@@ -631,6 +631,7 @@ export const MessageRow = memo(function MessageRow({
   message,
   look,
   latest,
+  waiting = false,
   running,
   gallery,
   highlighted,
@@ -646,6 +647,8 @@ export const MessageRow = memo(function MessageRow({
   /** How it draws, as the kit decides it with the chat's rows. */
   look: MessageLook;
   latest: boolean;
+  /** The chat's newest question still waiting for an answer: it takes the digits and Ctrl+Enter. */
+  waiting?: boolean;
   running: boolean;
   gallery: ViewerItem[];
   highlighted?: boolean;
@@ -819,7 +822,7 @@ export const MessageRow = memo(function MessageRow({
           </span>
         )}
         {bubble}
-        {message.buttons.length > 0 && !approval && !message.secret && (card ? <QuestionCard card={card} message={message} buttons={buttons} onReply={onReply} latest={latest} /> : !readOnly && <ChoiceButtons message={message} />)}
+        {message.buttons.length > 0 && !approval && !message.secret && (card ? <QuestionCard card={card} message={message} buttons={buttons} onReply={onReply} latest={waiting} /> : !readOnly && <ChoiceButtons message={message} />)}
         {message.replyPrompt && onReply && (
           <button type="button" className="btn btn--secondary btn--sm reply-prompt" onClick={() => onReply(message)}>
             <CornerUpLeft size={14} aria-hidden /> Reply

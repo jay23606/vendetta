@@ -393,7 +393,7 @@
     display: none;
   }
 }
-@media (pointer: coarse) {
+@media (max-width: 640px), (pointer: coarse) {
   .question__keys {
     display: none;
   }

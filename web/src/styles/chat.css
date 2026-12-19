@@ -990,3 +990,12 @@ button.thinking__label {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.chat__actions .segmented__option {
+  background: none;
+  box-shadow: none;
+  color: var(--q-muted);
+}
+.chat__actions .segmented__option.is-on {
+  background: none;
+  color: var(--q-ink);
+}

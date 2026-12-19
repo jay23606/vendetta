@@ -229,7 +229,7 @@ export function WorkingBar({ working, progress, topic, accessory, since, label =
           }}
         >
           {working && <Dots />}
-          {working && background ? <BackgroundLabel jobs={background.jobs} sinceMs={background.sinceMs} /> : <span className="working__label">{working ? label : "Progress"}</span>}
+          {working && background ? <BackgroundLabel jobs={background.jobs} sinceMs={background.sinceMs} /> : <span className="working__label">{working ? label : "Plan"}</span>}
           {working && !background && since !== undefined && <Elapsed since={since} />}
           {progress && (
             <>
@@ -325,29 +325,46 @@ export function QueuedCards({ topic }: { topic: string }) {
   return (
     <>
       <ul className="queued" aria-label="Queued messages">
-        {items.slice(0, 3).map((item) => (
-          <li key={item.id} className="queued__card">
-            <span className="queued__label">Queued</span>
-            <span className="queued__text">{queuedShown(item.text)}</span>
+        {queue?.paused && (
+          <li className="queued__card">
+            <span className="queued__label">Queue paused</span>
+            <span className="queued__text">A queued message was refused.</span>
             <span className="queued__actions">
-              <button type="button" onClick={() => setOpen(true)}>
-                Edit
-              </button>
-              <button
-                type="button"
-                aria-label="Remove queued message"
-                disabled={removing === item.id}
-                onClick={async () => {
-                  setRemoving(item.id);
-                  await store.queue("remove", topic, { id: item.id });
-                  setRemoving(undefined);
-                }}
-              >
-                <X size={13} aria-hidden />
+              <button type="button" onClick={() => void store.queue("resume", topic)}>
+                Resume
               </button>
             </span>
           </li>
-        ))}
+        )}
+        {items.slice(0, 3).map((item) => {
+          // The one with the agent now can no longer be changed.
+          const sending = queue?.sending === item.id;
+          return (
+            <li key={item.id} className="queued__card">
+              <span className="queued__label">{sending ? "Sending" : "Queued"}</span>
+              <span className="queued__text">{queuedShown(item.text)}</span>
+              {!sending && (
+                <span className="queued__actions">
+                  <button type="button" onClick={() => setOpen(true)}>
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Remove queued message"
+                    disabled={removing === item.id}
+                    onClick={async () => {
+                      setRemoving(item.id);
+                      await store.queue("remove", topic, { id: item.id });
+                      setRemoving(undefined);
+                    }}
+                  >
+                    <X size={13} aria-hidden />
+                  </button>
+                </span>
+              )}
+            </li>
+          );
+        })}
         {items.length > 3 && (
           <li className="queued__more">
             <button type="button" onClick={() => setOpen(true)}>

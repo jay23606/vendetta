@@ -14,10 +14,11 @@ test("queues messages for after the turn, edits and reorders them", async () => 
   await waitFor(() => expect(composer()).toHaveTextContent(/^$/));
   await user.type(composer(), "second queued");
   await user.keyboard("{Control>}{Enter}{/Control}");
-  // While the turn runs, the working line counts the queue, as on iOS: no separate bar.
-  await waitFor(() => expect(document.querySelector(".working__queue")).toHaveAccessibleName("2 queued"));
+  // While the turn runs, each queued message is a card above the composer: no separate bar, no second count.
+  await waitFor(() => expect(within(screen.getByRole("list", { name: "Queued messages" })).getAllByText(/queued$/)).toHaveLength(2));
   expect(document.querySelector(".queue-bar")).toBeNull();
-  await user.click(document.querySelector<HTMLElement>(".working__queue")!);
+  expect(document.querySelector(".working__queue")).toBeNull();
+  await user.click(within(screen.getByRole("list", { name: "Queued messages" })).getAllByRole("button", { name: "Edit" })[0]);
   const dialog = () => screen.getByRole("dialog");
   const item = (text: string) => all(".queue-item", dialog()).find((el) => el.textContent?.includes(text))!;
   await user.click(within(item("second queued")).getByRole("button", { name: "Move up" }));
@@ -43,8 +44,8 @@ test("a queued message with mentions shows its text, and an edit keeps the refer
   await user.keyboard("about @renew");
   await user.click(await screen.findByRole("option", { name: /Renew the domain/ }));
   await user.keyboard("{Control>}{Enter}{/Control}");
-  await waitFor(() => expect(document.querySelector(".working__queue")).toHaveAccessibleName("1 queued"));
-  await user.click(document.querySelector<HTMLElement>(".working__queue")!);
+  await waitFor(() => expect(all(".queued__card")).toHaveLength(1));
+  await user.click(within(screen.getByRole("list", { name: "Queued messages" })).getByRole("button", { name: "Edit" }));
   const dialog = () => within(screen.getByRole("dialog"));
   // The queue shows what was typed; the references block is the agent's.
   await waitFor(() => expect(document.querySelector(".queue-item__text")).toHaveTextContent("Ask @Fix the HUD resize about @Renew the domain"));
