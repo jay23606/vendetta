@@ -1,7 +1,7 @@
 // One conversation: its messages, the bars beneath them, and the composer.
 import { above, isManager } from "../kit/teams";
 import { type RowFacts, rowLook, teamWords } from "../kit/rowLook";
-import { MailOpen, Pin as PinIcon, PinOff, UsersRound, ArrowDown, ArrowUpRight, AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, ChevronDown, Gauge, Hand, ImageIcon, Images, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Search, Server, Share, Square, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserPlus, Users, X } from "lucide-react";
+import { MailOpen, Pin as PinIcon, PinOff, UsersRound, ArrowDown, ArrowUpRight, AudioLines, Bell, BellMinus, BellOff, BellRing, Bookmark, BookmarkOff, Flame, Infinity as Lasting, ChevronDown, Gauge, Hand, ImageIcon, Images, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Search, Server, Share, Square, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserPlus, Users, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { displayName, unread } from "../kit/chatState";
@@ -138,6 +138,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   });
   const busyMark = busyFacts ? rowLook(JSON.parse(busyFacts) as RowFacts).mark : null;
   const busy = busyMark?.kind === "busy" ? busyMark.label : undefined;
+  const teamUpdatingThis = useApp((s) => !!topic && s.teamUpdating.has(topic));
   const mutingThis = useApp((s) => !!topic && s.muting.has(topic));
   const keepingThis = useApp((s) => !!topic && s.keeping.has(topic));
   const ephemeraling = useApp((s) => !!topic && s.ephemeraling.has(topic));
@@ -531,6 +532,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     unpin: <PinOff size={15} />,
     mute: <BellOff size={15} />,
     unmute: <Bell size={15} />,
+    teamUpdatesOn: <BellRing size={15} />,
+    teamUpdatesOff: <BellMinus size={15} />,
     read: <MailOpen size={15} />,
     ...lifecycleIcons,
     keep: <Bookmark size={15} />,
@@ -575,6 +578,9 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
       case "mute":
       case "unmute":
         return void store.muteAgent(topic, action === "mute");
+      case "teamUpdatesOn":
+      case "teamUpdatesOff":
+        return void store.setTeamUpdates(topic, action === "teamUpdatesOn");
       case "read":
         return store.markReadAll({ chats: [topic] });
       case "unsnooze":
@@ -622,6 +628,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const barPending: ChatAction[] = [
     ...(interrupting ? (["interrupt"] as const) : []),
     ...(mutingThis ? (["mute"] as const) : []),
+    ...(teamUpdatingThis ? (["teamUpdates"] as const) : []),
     ...(keepingThis ? (["keep"] as const) : []),
     ...(ephemeraling ? (["ephemeral"] as const) : []),
     ...(starting ? (["start"] as const) : []),

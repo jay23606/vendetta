@@ -1,5 +1,5 @@
 // Settings and pairing.
-import { Bell, BellOff, BellRing, Brain, Check, FileDiff, Layers, Link2, ListTree, Palette, Monitor, Moon, Paintbrush, RotateCw, Server, Sun, Unlink, Volume2 } from "lucide-react";
+import { Bell, BellOff, BellRing, Brain, Check, FileDiff, Layers, Link2, ListTree, Palette, Monitor, Moon, Paintbrush, RotateCw, Server, Sun, Unlink, Users, Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ALERT_SOUNDS, alertLabel } from "../kit/alerts";
 import { type PairingLink, enteredPairing, parsePairingLink, sameOriginServer } from "../kit/support";
@@ -163,10 +163,12 @@ export function Settings({ section }: { section?: "shortcuts" }) {
   const notifications = useApp((s) => s.notificationsEnabled);
   const push = useApp((s) => s.pushEnabled);
   const pushProblem = useApp((s) => s.pushProblem);
+  const managerUpdates = useApp((s) => s.managerUpdates);
   const alertSounds = useApp((s) => s.alertSounds);
   const matchProjects = useApp((s) => s.matchProjects);
   const narration = useApp((s) => s.state.narration);
   const [confirm, setConfirm] = useState<Confirmation>();
+  useEffect(() => void store.loadManagerUpdates(), []);
   const [permission, setPermission] = useState(() => ("Notification" in window ? Notification.permission : "unsupported"));
   const host = server ? new URL(server.replace(/^ws/, "http")).host : "Not paired";
   const status =
@@ -314,6 +316,14 @@ export function Settings({ section }: { section?: "shortcuts" }) {
                   if ("Notification" in window) setPermission(Notification.permission);
                 }}
               />
+            </div>
+            <div className="setting">
+              <Users size={18} aria-hidden />
+              <div className="setting__text">
+                <strong>Manager updates</strong>
+                <span className="small muted">A manager’s replies to its team’s updates alert you too. Each manager can override this in its menu. While off, those replies fold in its chat.</span>
+              </div>
+              <Switch checked={!!managerUpdates} label="Manager updates" disabled={managerUpdates === undefined} onChange={(on) => void store.setManagerUpdates(on)} />
             </div>
           </section>
           <section className="panel">

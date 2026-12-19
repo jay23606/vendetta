@@ -724,6 +724,8 @@ export const INITIAL_TEAM_CHOICES: Record<string, Record<string, J>> = { t2: { c
 export const teamChoices: Record<string, Record<string, J>> = structuredClone(INITIAL_TEAM_CHOICES);
 /** The `set_team_choice` requests the mock took, in order, as `/team-choices` lists them. */
 export const teamChoiceSets: J[] = [];
+/** The Manager updates setting: the global value, and the managers that override it. */
+export const teamUpdates = { global: false, overrides: new Set<string>() };
 /** The model name and effort each chat's agent was moved to by `set_choice`, as its records then read. */
 export const agentChoices: Record<string, { name?: string; effort?: string }> = {};
 /** The `set_choice` requests the mock took, in order, as `/agent-choices` lists them. */
