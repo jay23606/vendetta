@@ -15,6 +15,10 @@ struct ChatView: View {
     /// The chat's width, at first the window's: the title, built for its width, is
     /// built once as the chat opens, not again once the chat is first laid out.
     @State private var chatWidth: CGFloat = ChatView.windowWidth
+    /// Where the bars below the list start and where the list ends, on screen: the list clears
+    /// whatever of the bars it reaches into, however the safe area reports them.
+    @State private var barsTop: CGFloat = .infinity
+    @State private var listBottom: CGFloat = 0
     /// How many of the newest rows the chat holds, a folded run one of them; more
     /// as the reader reaches the top, a page again once they are back at the end.
     /// The list lays out only the rows that show, whatever it holds.
@@ -263,6 +267,7 @@ struct ChatView: View {
             .animation(.quietMotion, value: model.speaker.current?.id)
             .animation(.quietMotion, value: model.voiceMode?.topic)
             .animation(.quietMotion, value: model.voiceCall == nil)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barsTop = $0 }
         }
             ,
             title: title, running: running, messages: messages)
@@ -344,15 +349,24 @@ struct ChatView: View {
         model.toolDetails.clear(topic: topic)
     }
 
+    /// The list's insets, with the bottom raised by whatever of the bars the list reaches under.
+    private func clearing(_ insets: EdgeInsets) -> EdgeInsets {
+        var insets = insets
+        let reach = listBottom - barsTop
+        if reach.isFinite { insets.bottom = max(insets.bottom, reach) }
+        return insets
+    }
+
     /// The chat's list and what it does as it changes.
     @ViewBuilder private func messagesList(_ items: [ChatItem], rows: [ChatRow], messages: [Message], found: [String]) -> some View {
             GeometryReader { geometry in
                 ChatListView(
-                    scroll: puller, items: items, insets: geometry.safeAreaInsets, render: { item in AnyView(cell(item)) },
+                    scroll: puller, items: items, insets: clearing(geometry.safeAreaInsets), render: { item in AnyView(cell(item)) },
                     native: native, actions: bubbleActions
                 )
                 .ignoresSafeArea()
             }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listBottom = $0 }
             #if DEBUG
                 // UI tests read how many frames showed a following chat away from its end;
                 // only theirs (MUX_FRAME_PROBE): isim redraws the whole chat at each of its ticks.

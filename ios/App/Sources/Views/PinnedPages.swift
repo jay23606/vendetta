@@ -40,7 +40,7 @@ struct PinnedPagesBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(Quiet.paper2.opacity(0.6))
+        .background { ZStack { Quiet.paper; Quiet.paper2.opacity(0.6) } }
         .contextMenu {
             ForEach(pins.reversed()) { pin in
                 Button(role: .destructive) { unpin(pin) } label: {

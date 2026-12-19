@@ -85,7 +85,7 @@ struct QueuedCardsView: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .background(Quiet.paper2.opacity(0.6))
+                .background { ZStack { Quiet.paper; Quiet.paper2.opacity(0.6) } }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("queued-card")
             }
