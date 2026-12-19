@@ -1,7 +1,7 @@
 ---
 title: "Telegram and Discord"
 description: "Messaging gives each conversation its own Telegram topic or Discord channel."
-lastUpdated: 2026-12-18
+lastUpdated: 2026-12-19
 lead: false
 ---
 
@@ -306,7 +306,9 @@ vendetta telegram recovery retire --checkpoint BASENAME --revision REVISION \
 
 Checkpoints in `~/.local/state/vendetta/notifications/` hold IDs, cursors, and
 receipts, never credentials, prompts, or replies. Don't delete them to force a
-retry.
+retry. A chat whose checkpoint is out of step is dropped as it loads, with a
+journal line. If a platform's checkpoint can't be read at all, its chats stop
+updating and you get an alert naming the platform.
 
 `worker.log` records each message's handling as `messaging_delivery` lines with IDs
 and fixed categories, never content; a `rejected` line's `reason` says why, such as
