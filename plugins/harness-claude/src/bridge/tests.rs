@@ -1957,3 +1957,33 @@ fn a_failed_write_is_retried_within_beat_even_when_state_reverts() {
     let updated: NativeRecord = serde_json::from_slice(&fs::read(&host.hook).unwrap()).unwrap();
     assert!(updated.hook.heartbeat_ms > initial.hook.heartbeat_ms);
 }
+
+#[test]
+fn the_permission_mode_and_a_new_turn_reach_the_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut host = host();
+    host.hook = dir.path().join("claude-native.json");
+    let read = |host: &Host| -> HookRecord {
+        serde_json::from_slice(&fs::read(&host.hook).unwrap()).unwrap()
+    };
+    {
+        let s = host.snapshot.as_mut().unwrap();
+        s.state = State::Running;
+        s.permission_mode = Some("acceptEdits".into());
+        s.turn = Some("turn-1".into());
+    }
+    host.persist().unwrap();
+    let first = read(&host);
+    assert_eq!(first.permission_mode.as_deref(), Some("acceptEdits"));
+    assert_eq!(first.turn.as_deref(), Some("turn-1"));
+    // Another turn while still running is activity: the record's time moves.
+    next_ms();
+    host.snapshot.as_mut().unwrap().turn = Some("turn-2".into());
+    host.persist().unwrap();
+    let second = read(&host);
+    assert_eq!(second.turn.as_deref(), Some("turn-2"));
+    assert!(second.updated_ms > first.updated_ms);
+    // A mode that is not a short token is dropped on arrival.
+    let wire = br#"{"v":1,"seq":2,"session_id":"s","cwd":"/","state":"idle","can_submit":true,"permission_mode":"not a token"}"#;
+    assert_eq!(Snapshot::read(wire).unwrap().permission_mode, None);
+}

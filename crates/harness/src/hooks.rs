@@ -143,3 +143,28 @@ pub fn ancestor(
     }
     None
 }
+
+#[cfg(test)]
+mod word_tests {
+    use super::word;
+    use serde_json::json;
+
+    #[test]
+    fn a_payload_names_a_mode_or_turn_only_as_a_short_token() {
+        assert_eq!(word(&json!("acceptEdits")).as_deref(), Some("acceptEdits"));
+        assert_eq!(
+            word(&json!("019e-aa:1.x_y")).as_deref(),
+            Some("019e-aa:1.x_y")
+        );
+        for bad in [
+            json!(""),
+            json!("two words"),
+            json!("a\nb"),
+            json!(7),
+            json!(null),
+        ] {
+            assert_eq!(word(&bad), None);
+        }
+        assert_eq!(word(&json!("x".repeat(65))), None);
+    }
+}
