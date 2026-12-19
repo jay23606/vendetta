@@ -458,6 +458,34 @@ export class AgentsSlice {
     return outcome;
   }
 
+  /** Hides a chat from the list until `untilMs` (`agents snooze`); its topic event brings the change. Never resent. */
+  async snoozeAgent(this: AppStore, topic: string, untilMs: number): Promise<RequestOutcome> {
+    const outcome = await this.call("agents", "snooze", { topic, until_ms: untilMs }, 20);
+    const at = new Date(untilMs).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+    this.lifecycleToast(outcome, `Snoozed ${displayName(this.state, topic)} until ${at}`, "Couldn’t snooze");
+    return outcome;
+  }
+
+  /** Brings a snoozed chat back now. */
+  async unsnoozeAgent(this: AppStore, topic: string): Promise<RequestOutcome> {
+    const outcome = await this.call("agents", "unsnooze", { topic }, 20);
+    this.lifecycleToast(outcome, `${displayName(this.state, topic)} is back`, "Couldn’t unsnooze");
+    return outcome;
+  }
+
+  /** Settles a chat, or opens it again. */
+  async settleAgent(this: AppStore, topic: string, settled: boolean): Promise<RequestOutcome> {
+    const outcome = await this.call("agents", settled ? "settle" : "unsettle", { topic }, 20);
+    const name = displayName(this.state, topic);
+    this.lifecycleToast(outcome, settled ? `Settled ${name}` : `${name} is back`, settled ? "Couldn’t settle" : "Couldn’t unsettle");
+    return outcome;
+  }
+
+  lifecycleToast(this: AppStore, outcome: RequestOutcome, done: string, failed: string) {
+    if (outcome.kind === "done") this.showToast(done, false);
+    else this.showToast(outcome.kind === "failed" && outcome.message ? outcome.message : failed, true);
+  }
+
   /**
    * Keeps a conversation from auto-delete, or no longer, for every app: by its chat,
    * or a history entry without one by its key. The chat's topic event brings the

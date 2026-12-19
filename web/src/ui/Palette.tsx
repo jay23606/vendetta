@@ -6,8 +6,10 @@ import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "
 import * as chat from "../kit/chatState";
 import type { SearchHit } from "../kit/chatState";
 import { type BindingId, MAC, hint } from "../kit/keymap";
-import { bandOf } from "../kit/listBands";
-import { stateLabel, topicPlace, unreachableWorker, type Topic } from "../kit/models";
+import { snoozeChoices } from "../kit/lists";
+import { lifecycleIcons, runLifecycle } from "./lifecycle";
+import { sectionOf, useSections } from "./sections";
+import { needsAttention, stateLabel, topicPlace, unreachableWorker, type Topic } from "../kit/models";
 import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable } from "../kit/search";
 import { groupTitle } from "../kit/sharing";
 import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
@@ -59,6 +61,18 @@ function useActions(): PaletteAction[] {
   const voice = useApp((s) => !!s.state.transcription);
   const unread = useApp((s) => s.unreadChats());
   const by = useApp((s) => s.listBy);
+  // The chat in view, which Snooze and Settle act on: not the Master, which stays in the list.
+  const here = useApp((s) => (s.route.kind === "topic" && s.route.topic ? s.state.topics[s.route.topic] : undefined));
+  const lifecycle: PaletteAction[] =
+    here && !here.master && here.state !== "exited"
+      ? here.snoozedUntilMs && here.snoozedUntilMs > Date.now()
+        ? [{ key: "unsnooze", label: "Unsnooze", icon: lifecycleIcons.unsnooze, run: () => runLifecycle("unsnooze", here.id) }]
+        : snoozeChoices(Date.now(), -new Date().getTimezoneOffset())
+            .filter((choice) => choice.untilMs !== null)
+            .map((choice) => ({ key: `snooze:${choice.id}`, label: `Snooze ${choice.title.toLowerCase()}`, icon: lifecycleIcons.snooze, run: () => void store.snoozeAgent(here.id, choice.untilMs as number) }))
+      : [];
+  const settling: PaletteAction[] =
+    here && !here.master ? [here.settled ? { key: "unsettle", label: "Unsettle", icon: lifecycleIcons.unsettle, run: () => runLifecycle("unsettle", here.id) } : { key: "settle", label: "Settle", icon: lifecycleIcons.settle, run: () => runLifecycle("settle", here.id) }] : [];
   const keyOf = (id: BindingId) => {
     const first = currentKeys().get(id)?.[0];
     return first ? hint(first, MAC) : undefined;
@@ -82,6 +96,8 @@ function useActions(): PaletteAction[] {
     { key: "pins", label: "Edit pins", icon: <Pin size={15} />, run: () => store.editPins(true) },
     at("settings", "settings", "Settings", <Settings size={15} />, () => store.show({ kind: "settings" })),
     at("cheatSheet", "keys", "Keyboard shortcuts", <Keyboard size={15} />, () => store.openKeyboard("cheatSheet")),
+    ...lifecycle,
+    ...settling,
   ];
 }
 
@@ -126,6 +142,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
     // Which provider each chat runs comes from the history, as do ended conversations.
     if (!store.history && !store.historyLoading) void store.refreshHistory();
   }, []);
+  const sections = useSections();
   const doing = query.startsWith(">");
   const empty = !query.trim();
   const typed = doing ? query.slice(1).trim().toLowerCase() : query;
@@ -189,9 +206,10 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
     if (doing) return actions.filter((a) => !typed || a.label.toLowerCase().includes(typed)).map((a) => action(a));
     if (empty) {
       // What waits longest first, then where the owner was; the rest of the actions are a `>` away.
+      const asking = new Map((sectionOf(sections, "needs_you")?.rows ?? []).map((r, i) => [r.topic, i]));
       const needs = all
-        .filter((c): c is Choice & { kind: "chat" } => c.kind === "chat" && !c.topic.master && bandOf(c.topic) === "needs")
-        .sort((a, b) => a.activity - b.activity);
+        .filter((c): c is Choice & { kind: "chat" } => c.kind === "chat" && !c.topic.master && asking.has(c.topic.id) && needsAttention(c.topic.state))
+        .sort((a, b) => (asking.get(a.topic.id) ?? 0) - (asking.get(b.topic.id) ?? 0));
       const taken = new Set(needs.map((c) => c.key));
       const recent = ranked.filter((c) => c.kind === "chat" && !taken.has(c.key)).slice(0, RECENT);
       return [...needs.map((c, i) => choice(c, i === 0 ? "Needs you" : undefined)), ...recent.map((c, i) => choice(c, i === 0 ? "Recent" : undefined)), ...actions.slice(0, FEATURED).map((a, i) => action(a, i === 0 ? "Actions" : undefined))];
@@ -201,7 +219,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
       ...hits.map((hit, i): Option => ({ kind: "hit", key: `hit:${hit.topic ?? ""}:${hit.message.id}`, hit, section: i === 0 ? "Messages" : undefined })),
       ...exited.map((entry, i): Option => ({ kind: "resume", key: `resume:${entry.id}`, entry, section: i === 0 ? "Exited" : undefined })),
     ];
-  }, [doing, empty, typed, actions, all, ranked, hits, exited]);
+  }, [doing, empty, sections, typed, actions, all, ranked, hits, exited]);
   // The first nine chats listed, numbered for Ctrl+1…9.
   const numbered = useMemo(() => {
     const out = new Map<number, number>();

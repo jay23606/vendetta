@@ -7,7 +7,8 @@ import { needsAttention } from "../kit/models";
 import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable } from "../kit/search";
 import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
 import { type FileNeed, type ProjectSummary, COUNTED_STATES, fileNeedSpoken, fileNeedTag, homeTree, projectSummaries } from "../kit/projects";
-import { type Band, BAND_TITLES, FOLDED_BANDS, bands } from "../kit/listBands";
+import type { SectionKind } from "../kit/lists";
+import { useSections } from "./sections";
 import { countIn } from "../kit/tasks";
 import { between, foldTeams, inTeams } from "../kit/teams";
 import { relative } from "../kit/time";
@@ -226,9 +227,19 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
   const empty = chat.noAgents(tree) && !query;
   // By state lists every chat once, in its band; a search lists matches under their projects.
   const grouped = by === "state" && !searching;
-  const listed = useMemo(() => (grouped ? bands(state, tree.sections.flatMap((section) => section.topics)) : []), [grouped, state, tree]);
-  const [opened, setOpened] = useState<Band[]>([]);
-  const bandOpen = (band: Band) => !FOLDED_BANDS.includes(band) || opened.includes(band) || listed.some((b) => b.band === band && b.topics.some((t) => t.id === selected));
+  const kitSections = useSections("state");
+  const listed = useMemo(
+    () =>
+      grouped
+        ? kitSections.sections
+            .map((section) => ({ ...section, topics: section.rows.flatMap((r) => (state.topics[r.topic] && !state.topics[r.topic].master ? [state.topics[r.topic]] : [])) }))
+            .filter((section) => section.topics.length > 0)
+        : [],
+    [grouped, kitSections, state],
+  );
+  const [opened, setOpened] = useState<SectionKind[]>([]);
+  const bandOpen = (band: { kind: SectionKind; folded: boolean; topics: { id: string }[] }) =>
+    !band.folded || opened.includes(band.kind) || band.topics.some((t) => t.id === selected);
   const folded = (section: chat.TreeSection) => !query && s.collapsedProjects.includes(section.id);
   // Folded teams show only their managers, but a search shows every match.
   const filtering = !!query.trim();
@@ -247,7 +258,7 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
   /** The agents' rows as listed, for choosing a range of them. */
   const order = useRef<string[]>([]);
   order.current = grouped
-    ? listed.flatMap((b) => (bandOpen(b.band) ? b.topics.map((t) => t.id) : []))
+    ? listed.flatMap((b) => (bandOpen(b) ? b.topics.map((t) => t.id) : []))
     : titles ? tree.sections.flatMap((section) => (folded(section) ? [] : rowsOf(section).slice(0, limitOf(section)).map((row) => row.topic.id))) : [];
   const anchor = useRef<string>(undefined);
   const pick = useCallback((topic: string, event: React.MouseEvent) => {
@@ -281,20 +292,21 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
       )}
       {titles &&
         grouped &&
-        listed.map(({ band, topics }) => {
-          const open = bandOpen(band);
-          const folding = FOLDED_BANDS.includes(band);
+        listed.map((sect) => {
+          const { kind: band, title, topics } = sect;
+          const open = bandOpen(sect);
+          const folding = sect.folded;
           return (
-            <section key={band} className="band" aria-label={BAND_TITLES[band]} data-band={band}>
+            <section key={sect.id} className="band" aria-label={title} data-band={band}>
               {folding ? (
                 <button type="button" className="band__head is-fold" aria-expanded={open} onClick={() => setOpened(open ? opened.filter((b) => b !== band) : [...opened, band])}>
                   <ChevronRight size={12} className={cx("band__chevron", open && "is-open")} aria-hidden />
-                  {BAND_TITLES[band]}
+                  {title}
                   <span className="band__count num">{topics.length}</span>
                 </button>
               ) : (
                 <h2 className="band__head">
-                  {BAND_TITLES[band]}
+                  {title}
                   <span className="band__count num">{topics.length}</span>
                 </h2>
               )}

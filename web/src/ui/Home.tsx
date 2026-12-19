@@ -2,7 +2,7 @@
 // then what runs next, what is due today, and the plan's usage.
 import { useMemo } from "react";
 import * as chat from "../kit/chatState";
-import { bandOf } from "../kit/listBands";
+import { sectionOf, useSections } from "./sections";
 import { when } from "../kit/overview";
 import { type FileNeed, fileNeed, fileNeedSpoken, homeTree } from "../kit/projects";
 import { type PersonalTask, agenda, overdue, snoozed } from "../kit/tasks";
@@ -184,13 +184,13 @@ function Usage() {
 export function Home() {
   const state = useApp((s) => s.state);
   const needs = useMemo(() => [...priorityCards(state)].sort((a, b) => a.ts - b.ts), [state]);
+  const sections = useSections();
   const review = useMemo(
     () =>
-      Object.values(state.topics)
-        .filter((t) => !t.master && bandOf(t) === "review" && chat.unread(state, t.id) > 0)
-        .sort((a, b) => chat.activity(state, b) - chat.activity(state, a))
-        .map((t) => t.id),
-    [state],
+      (sectionOf(sections, "review")?.rows ?? [])
+        .map((r) => r.topic)
+        .filter((id) => !state.topics[id]?.master && chat.unread(state, id) > 0),
+    [sections, state],
   );
   const caughtUp = needs.length === 0 && review.length === 0;
   return (

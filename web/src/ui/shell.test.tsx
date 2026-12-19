@@ -175,3 +175,84 @@ test("on a phone the Inbox tab leaves History, and More holds Mark all as read b
   await user.click(dialog.getByRole("button", { name: "Mark as read" }));
   await waitFor(() => expect(reads.length).toBe(1));
 });
+
+const menu = async (user: Awaited<ReturnType<typeof openApp>>["user"], name: string) => {
+  await user.pointer({ keys: "[MouseRight]", target: row(name) });
+  return screen.findByRole("menu");
+};
+
+test("a row's right column holds its age on line 1 and its changes or pull request on line 2", async () => {
+  await openApp("#/", STATE);
+  await waitFor(() => row("Checkout copy"));
+  expect(row("Checkout copy").querySelector(".row__bottom .row__git")).toHaveTextContent("+14 −2");
+  expect(row("Product photos").querySelector(".row__bottom .row__git")).toHaveTextContent("#412");
+  expect(row("Fix the HUD resize").querySelector(".row__git")).toBeNull();
+  expect(row("Checkout copy").querySelector(".row__top .row__time")).not.toBeNull();
+});
+
+test("Snooze folds a chat into Snoozed, and Unsnooze brings it back, each with a toast", async () => {
+  const sent = sentFrames(["agents"]);
+  const { user } = await openApp("#/", STATE);
+  await waitFor(() => row("Product photos"));
+  await menu(user, "Product photos");
+  await user.click(await screen.findByRole("menuitem", { name: /^Snooze/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "In 1 hour" }));
+  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Snoozed Product photos until /));
+  const sentSnooze = sent.filter((f) => f.action === "snooze");
+  expect(sentSnooze).toHaveLength(1);
+  expect(sentSnooze[0].args.topic).toBe("t5");
+  expect(sentSnooze[0].args.until_ms).toBeGreaterThan(Date.now());
+  // Snoozed is a folded band with its count; its rows show once it is opened.
+  const band = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>('.sidebar .band[data-band="snoozed"]');
+    if (!found) throw new Error("no Snoozed band");
+    return found;
+  });
+  expect(band.querySelector(".band__head")).toHaveTextContent(/^Snoozed\s*1$/);
+  expect(band.querySelectorAll(".row--chat")).toHaveLength(0);
+  await user.click(band.querySelector(".band__head")!);
+  await user.pointer({ keys: "[MouseRight]", target: row("Product photos") });
+  expect(screen.queryByRole("menuitem", { name: /^Snooze/ })).toBeNull();
+  await user.click(await screen.findByRole("menuitem", { name: "Unsnooze" }));
+  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent("Product photos is back"));
+  expect(sent.filter((f) => f.action === "unsnooze").map((f) => f.args)).toEqual([{ topic: "t5" }]);
+  await waitFor(() => expect(document.querySelector('.sidebar .band[data-band="snoozed"]')).toBeNull());
+});
+
+test("Settle moves a chat to Settled, and Unsettle returns it", async () => {
+  const sent = sentFrames(["agents"]);
+  const { user } = await openApp("#/", STATE);
+  await waitFor(() => row("Checkout copy"));
+  await menu(user, "Checkout copy");
+  await user.click(await screen.findByRole("menuitem", { name: "Settle" }));
+  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent("Settled Checkout copy"));
+  expect(sent.filter((f) => f.action === "settle").map((f) => f.args)).toEqual([{ topic: "t4" }]);
+  const band = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>('.sidebar .band[data-band="settled"]');
+    if (!found) throw new Error("no Settled band");
+    return found;
+  });
+  await user.click(band.querySelector(".band__head")!);
+  await menu(user, "Checkout copy");
+  await user.click(await screen.findByRole("menuitem", { name: "Unsettle" }));
+  expect(sent.filter((f) => f.action === "unsettle").map((f) => f.args)).toEqual([{ topic: "t4" }]);
+  await waitFor(() => expect(row("Checkout copy").closest(".band")).not.toHaveAttribute("data-band", "settled"));
+});
+
+test("the palette snoozes and settles the chat in view", async () => {
+  const sent = sentFrames(["agents"]);
+  const { user } = await openApp("#/topic/t4", STATE);
+  await screen.findByRole("main", { name: "Checkout copy" });
+  await user.keyboard("{Control>}k{/Control}");
+  const palette = within(await screen.findByRole("dialog", { name: "Search" }));
+  await user.type(palette.getByRole("combobox"), ">snooze");
+  expect(palette.getAllByRole("option").map((o) => o.textContent)).toEqual(expect.arrayContaining([expect.stringMatching(/Snooze in 1 hour/i), expect.stringMatching(/Snooze tomorrow morning/i)]));
+  await user.click(palette.getByRole("option", { name: /Snooze in 1 hour/i }));
+  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Snoozed Checkout copy until /));
+  expect(sent.filter((f) => f.action === "snooze").map((f) => f.args.topic)).toEqual(["t4"]);
+  await user.keyboard("{Control>}k{/Control}");
+  const again = within(await screen.findByRole("dialog", { name: "Search" }));
+  await user.type(again.getByRole("combobox"), ">settle");
+  await user.click(again.getByRole("option", { name: /^Settle/ }));
+  await waitFor(() => expect(sent.filter((f) => f.action === "settle").map((f) => f.args.topic)).toEqual(["t4"]));
+});

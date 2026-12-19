@@ -29,6 +29,7 @@ import { chatTarget, deleteConfirmation, renameConfirmation, restartAgent, stopC
 import { type ChatAction, type ChatMenuItem, chatMenu } from "../kit/chatMenu";
 import { NewChat } from "./NewChat";
 import { TeamChoicesDialog } from "./TeamChoices";
+import { SnoozeDialog, lifecycleIcons, runLifecycle, snoozeItem } from "./lifecycle";
 import { UsageDialog } from "./Usage";
 import { useAgentFacts } from "./agentFacts";
 import { providerName } from "../kit/usage";
@@ -513,6 +514,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const closePicture = useCallback(() => setPicture(false), []);
   const closeUsage = useCallback(() => setUsage(false), []);
   const closeTeamChoices = useCallback(() => setTeamChoices(false), []);
+  const [snoozing, setSnoozing] = useState(false);
 
   const pluginItems = useChatMenuItems(topic, info ? info.state !== "exited" : true);
   // The bar's menu, as the kit lists it (crates/kit/src/chat_menu.rs `bar`); web draws no quick actions.
@@ -530,6 +532,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     mute: <BellOff size={15} />,
     unmute: <Bell size={15} />,
     read: <MailOpen size={15} />,
+    ...lifecycleIcons,
     keep: <Bookmark size={15} />,
     unkeep: <BookmarkOff size={15} />,
     ephemeral: <Flame size={15} />,
@@ -574,6 +577,12 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         return void store.muteAgent(topic, action === "mute");
       case "read":
         return store.markReadAll({ chats: [topic] });
+      case "unsnooze":
+      case "settle":
+      case "unsettle":
+        return runLifecycle(action, topic);
+      case "snooze":
+        return setSnoozing(true);
       case "keep":
       case "unkeep":
         return void store.keepAgent({ topic }, action === "keep");
@@ -632,6 +641,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const barBadge = barSections.some((section) => section.some((item) => item.badge));
   const barItem = ({ action, title: label, destructive, enabled, badge, checked }: ChatMenuItem): MenuItem[] => {
     if (action === "plugins") return pluginItems;
+    if (action === "snooze" && topic) return [snoozeItem(topic, label, () => setSnoozing(true))];
     const item: MenuItem = { label, icon: barIcons[action], danger: destructive, disabled: !enabled, badge: badge ?? undefined, checked, onSelect: () => barRun(action) };
     if ((action === "stop" || action === "pause") && topic) return [stopItem(topic, stopControl, item, forcing, setConfirm)];
     return [item];
@@ -976,6 +986,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
       {picture && topic && <ChatPictureDialog topic={topic} onClose={closePicture} />}
       {usage && topic && <UsageDialog topic={topic} onClose={closeUsage} />}
       {teamChoices && topic && <TeamChoicesDialog topic={topic} onClose={closeTeamChoices} />}
+      {snoozing && topic && <SnoozeDialog topic={topic} onClose={() => setSnoozing(false)} />}
       {addingToTeam && topic && <NewChat project={project} inTeam={topic} onClose={() => setAddingToTeam(false)} />}
       {pinned && <PageViewer page={{ id: pinned.blob, fileName: `${pinned.page}.html` }} topic={topic} title={pinned.title} onClose={() => setPinned(undefined)} />}
       {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}

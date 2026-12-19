@@ -45,15 +45,16 @@ under its row, remembered on the device. Folded, the strip ends with its members
 by state, as a project's header counts its agents. A member of several managers shows beneath each.
 
 Each chat's row has two lines: a small mark for its state, its title (medium weight, bold
-while unread), and the time it has waited or since it last did something; below, what it
-needs or does (the question, the command awaiting approval, its latest line), with the
-project's name first when the list is by state. A muted chat is dimmed. Its menu and its
+while unread, with its unread count as a faint figure after the title), and the time it has
+waited or since it last did something; below, what it needs or does (the question, the
+command awaiting approval, its latest line), with the project's name first when the list is
+by state, and at the end its changes (`+14 −2`) or its pull request (`#412`). A muted chat is dimmed. Its menu and its
 chat hold the rest. A chat's top bar shows its avatar, its host at the end of its name, and
 below, its state and, for a manager, its team's counts by state.
 
 The web list groups **By state** (Needs you, Review, Working, then folded Snoozed and
 Settled) or **By project**, the tree with teams under their managers, pins, and per-project
-menus; a switch above the list picks one for this device. In the web client Ctrl+K is the
+menus; a switch above the list picks one for this device. A project's header shows its chat count and one mark for its most urgent state. In the web client Ctrl+K is the
 one box for jumping and doing: empty, it lists what needs you, recent chats, and a few
 actions; typing searches chats, projects, and messages; `>` lists only actions, which
 include every screen. Ctrl+1 to 9 open the numbered chats. Row keys show while Alt is held.
@@ -67,6 +68,11 @@ A chat's menu holds, among others:
 
 - **Interrupt**: ends the current turn as Escape does; the agent keeps running and your
   queued messages go on.
+- **Snooze…** (in 1 hour, tonight, tomorrow morning, or a time you pick) hides the chat in
+  the list's folded Snoozed section until then, and a question, an approval, an error or a new
+  reply brings it back sooner; **Unsnooze** brings it back now. **Settle** moves a chat you are
+  done with to the folded Settled section; **Unsettle** returns it. The web palette offers the
+  same for the chat in view.
 - **Mark as Read**, **Mute**, **Keep**, **Make Ephemeral**: see [unread](/using/notifications/#unread),
   [muted agents](/using/notifications/#muted-agents), and
   [keeping and deleting](/using/agents/#keeping-and-deleting).

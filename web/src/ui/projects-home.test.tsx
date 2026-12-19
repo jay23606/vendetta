@@ -10,7 +10,8 @@ test("counts each project's agents by state beside its name in the tree, and sta
   const group = (name: string) => within(document.querySelector<HTMLElement>(".sidebar")!).getByRole("region", { name });
   const counts = (scope: Element) => scope.querySelector(".state-counts");
   await waitFor(() => expect(counts(group("vendetta").querySelector(".project")!)).toHaveAttribute("aria-label", "1 approval required, 1 question waiting, 1 running, 1 starting, 2 exited"));
-  expect(counts(group("vendetta").querySelector(".project")!)!.querySelectorAll(".state-dot")).toHaveLength(5);
+  // One mark for the most urgent state, and the chat count beside it.
+  expect(counts(group("vendetta").querySelector(".project")!)!.querySelectorAll(".state-dot")).toHaveLength(1);
   expect(counts(group("acme-art.shop").querySelector(".project")!)).toHaveAttribute("aria-label", "2 ready, 1 exited");
   await user.click(projectGroup("vendetta").getByRole("button", { name: "Start an agent in vendetta" }));
   await waitFor(() => expect(newChat().getByRole("button", { name: /^Project: / })).toHaveAccessibleName("Project: vendetta"));

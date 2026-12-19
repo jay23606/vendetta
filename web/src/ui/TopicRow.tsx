@@ -7,7 +7,7 @@ import { rowLook, teamWords } from "../kit/rowLook";
 import type { TeamFold } from "../kit/teams";
 import { store, useApp } from "../model/store";
 import { type Confirmation, GlyphCounts, RowHost, Spinner, UnreadBadge, cx, ChatMark, StateGlyph } from "./common";
-import { ago } from "../kit/words";
+import { rowRight } from "../kit/lists";
 import { groupTitle } from "../kit/sharing";
 import { useSwipeActions } from "./touch";
 import { useChatActions } from "./chatActions";
@@ -193,6 +193,8 @@ export const TopicRow = memo(function TopicRow({
   // Two lines: the state mark and title with its age; what it needs or does, and its git.
   const line = useApp((s) => (topic.master || topic.start ? undefined : chat.rowPreview(s.state, topic.id, topic.state)));
   const waited = useApp((s) => chat.activity(s.state, topic));
+  // The right column: how long it has waited; its changes or pull request.
+  const right = useMemo(() => rowRight(waited || undefined, Date.now(), topic.git), [waited, topic.git]);
   const project = useApp((s) => (topic.group && s.state.groups[topic.group] ? groupTitle(s.state.groups[topic.group]) : undefined));
   const body = (
     <>
@@ -222,13 +224,14 @@ export const TopicRow = memo(function TopicRow({
           <span className="row__end">
             <RowHost place={place} away={awayOn} sandbox={topic.sandbox} />
           </span>
-          {!topic.start && waited > 0 && <span className="row__time num">{ago(waited)}</span>}
+          {!topic.start && right.waited && <span className="row__time num">{right.waited}</span>}
         </span>
         <span className="row__bottom">
           <span className="row__subtitle">
             {by === "state" && project && <span className="row__project-name">{project}{(team || line) && " · "}</span>}
             {team ? teamLine(team, line) : line}
           </span>
+          {!topic.master && right.git && <span className={cx("row__git num", right.pull && right.pull !== "open" && "is-quiet")}>{right.git}</span>}
         </span>
       </span>
     </>

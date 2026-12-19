@@ -547,3 +547,23 @@
 .row--chat.is-muted .row__title {
   opacity: 0.5;
 }
+
+/* Line 2's right column: changes or pull request, fainter than the line. */
+.row--chat .row__bottom {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.row--chat .row__bottom .row__subtitle {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.row__git {
+  flex: none;
+  font-size: var(--q-count);
+  color: var(--q-faint);
+  opacity: 0.8;
+}
+.row__git.is-quiet {
+  opacity: 0.5;
+}
