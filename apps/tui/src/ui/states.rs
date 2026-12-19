@@ -130,6 +130,18 @@ fn command_of(approval: &vendetta_protocol::relayed::Approval) -> String {
         .to_owned()
 }
 
+/// `line` padded with spaces to `width`, so a fill spans the row.
+fn pad_line(mut line: Line<'static>, width: usize) -> Line<'static> {
+    let used: usize = line
+        .spans
+        .iter()
+        .map(|span| crate::dialog::width(&span.content))
+        .sum();
+    line.spans
+        .push(Span::raw(" ".repeat(width.saturating_sub(used))));
+    line
+}
+
 impl App {
     /// Every live agent, grouped and ordered by the kit's sections (Needs you,
     /// Review, Working, Snoozed, Settled), the Master first. A folded group
@@ -522,6 +534,7 @@ impl App {
                     Span::styled(entry.title.to_uppercase(), Style::default().fg(SECTION)),
                     Span::styled(format!(" {}", entry.detail), muted),
                 ]);
+                let line = pad_line(line, width);
                 if selected {
                     span = (lines.len(), lines.len());
                 }
