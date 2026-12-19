@@ -658,7 +658,7 @@ Discord.
   changes, while the agent has a change to show; a host agent's only.
 - **Per connection.** Live edits are on unless the `hello` says `live_diffs: false`
   or a `live_diffs {on: false}` request turns them off. Off, no frame to the
-  connection carries `edits` (its tool lines show as any tool line); turning
+  connection carries `edits` or `edits_link` (its tool lines show as any tool line, with their [tool keys](#tool-details)); turning
   them on sends the running turns' held edits at once. The kit's link carries the setting: `Link::set_live_diffs(on)` (web `setLiveDiffs`, iOS `setLiveDiffs(on:)`) makes every `hello` say it, and `Link::live_diffs_frame(on)` (web `liveDiffsFrame`, iOS `linkLiveDiffsFrame(on:)`) is the request for an open connection. Clients keep the setting
   with their other chat display settings, on by default, and never write `edits` to disk.
 
@@ -673,7 +673,7 @@ ends with U+FDD1, a key, U+FDD1, as a [live edit](#live-edits)'s line does: the 
 is `k` and 12 hex digits of the call's ID. The kit strips the marks and ties each
 line to its key. A line with no key cannot be expanded.
 
-A client asks for a call when the owner expands its line:
+Every connection gets the keys, whatever its live-diffs setting. A client asks for a call when the owner expands its line:
 `tool_detail {request, topic?, key}`, answered with `tool_detail_result {request, topic?, key, detail?}`
 to that connection alone, without `seq`. The worker reads the call, and its result when
 it is written, from the agent's transcript at that moment; it holds nothing of it and

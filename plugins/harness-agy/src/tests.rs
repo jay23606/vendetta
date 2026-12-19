@@ -598,3 +598,15 @@ fn the_real_edit_and_write_tools_are_edit_calls() {
     assert_eq!(calls[0].id.as_deref(), Some("agy-5-0"));
     assert!(calls.iter().all(|call| !call.confirmed));
 }
+
+#[test]
+fn agy_calls_get_made_up_ids_and_record_no_results() {
+    let record = json!({"step_index": 7, "type": "PLANNER_RESPONSE", "tool_calls": [
+        {"name": "run_command", "args": {"CommandLine": "ls"}},
+        {"name": "read_file", "args": {"Path": "/w/a.rs"}}]});
+    assert_eq!(
+        Agy.call_ids(&record),
+        [Some("agy-7-0".to_owned()), Some("agy-7-1".to_owned())]
+    );
+    assert!(!Agy.records_results());
+}

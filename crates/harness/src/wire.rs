@@ -81,6 +81,16 @@ pub struct ProgressRead {
     pub content: ProgressContent,
 }
 
+/// One tool call to read in full: the line's key in `conversation`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolRead {
+    pub session: SessionRef,
+    pub conversation: String,
+    /// `edits::key_of` of the call's ID: letters and digits.
+    pub key: String,
+}
+
 /// The open turn's text and tool calls past a cursor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

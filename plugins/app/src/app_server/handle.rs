@@ -112,22 +112,27 @@ pub(super) fn handle(
                         && request.key.bytes().all(|byte| byte.is_ascii_alphanumeric()),
                     "Missing request or tool key"
                 );
-                // Read from the agent's transcript once the worker side is wired.
-                Ok(Some(
-                    json!(wire::ToolDetailResult {
-                        request: request.request,
-                        topic: request.topic,
-                        key: request.key,
-                        detail: None,
-                    })
-                    .as_object()
-                    .map(|fields| {
-                        let mut frame = fields.clone();
-                        frame.insert("type".into(), json!("tool_detail_result"));
-                        Value::Object(frame)
-                    })
-                    .unwrap_or_default(),
-                ))
+                // Read from the transcript when asked, held nowhere, on a thread of its own.
+                let wire::ToolDetailRequest {
+                    request,
+                    topic,
+                    key,
+                } = request;
+                spawn_reply(shared, connection, move |worker| {
+                    let detail = super::agents::tool_detail(worker, topic.as_deref(), &key)
+                        .ok()
+                        .flatten();
+                    wire::tagged(
+                        "tool_detail_result",
+                        &wire::ToolDetailResult {
+                            request,
+                            topic,
+                            key,
+                            detail,
+                        },
+                    )
+                })?;
+                Ok(None)
             }
             "retry_history" => {
                 let request: wire::RetryHistory = read_frame(value, "Invalid history retry")?;

@@ -1,0 +1,355 @@
+//! One tool call in full, found in a transcript by its line's key: what the
+//! owner sees when they expand a tool line. Read backwards from the
+//! transcript's end in chunks, within a byte and a time budget; nothing is
+//! kept of it.
+
+use anyhow::{Context, Result, ensure};
+use serde_json::{Map, Value};
+use std::{
+    fs::{File, OpenOptions},
+    io::{Read, Seek, SeekFrom},
+    os::unix::fs::OpenOptionsExt,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+use super::Kit;
+use vendetta_protocol::relayed::{
+    DETAIL_INPUT_BYTES, DETAIL_OUTPUT_BYTES, DETAIL_OUTPUT_LINES, ToolDetail, ToolStatus,
+};
+
+/// How far back from the transcript's end a call is looked for.
+const SCAN_BYTES: u64 = 256 * 1024 * 1024;
+/// How long the look may take, kept below a plugin's heartbeat.
+const SCAN_TIME: Duration = Duration::from_secs(3);
+const CHUNK: u64 = 2 * 1024 * 1024;
+
+pub(crate) fn read_tool_detail(
+    provider: &Kit,
+    session_id: &str,
+    hint: Option<&Path>,
+    key: &str,
+) -> Result<Option<ToolDetail>> {
+    ensure!(
+        provider.capabilities.transcripts,
+        "unsupported: {provider} keeps no transcripts"
+    );
+    ensure!(
+        !session_id.is_empty()
+            && !key.is_empty()
+            && key.len() <= 32
+            && key.bytes().all(|byte| byte.is_ascii_alphanumeric()),
+        "invalid: exact session and tool key required"
+    );
+    let path = provider
+        .resolve(session_id, hint)?
+        .context("Exact transcript is temporarily unavailable")?;
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&path)
+        .context("Exact transcript is temporarily unavailable")?;
+    let metadata = file.metadata()?;
+    ensure!(metadata.is_file(), "Transcript is not a regular file");
+    ensure!(
+        provider
+            .session_metadata_file(&mut file, session_id)
+            .is_some(),
+        "Transcript header does not match this conversation"
+    );
+    let deadline = Instant::now() + SCAN_TIME;
+    let mut found = Found::default();
+    scan_back(&mut file, metadata.len(), deadline, CHUNK, |line| {
+        let Ok(value) = serde_json::from_slice::<Value>(line) else {
+            return false;
+        };
+        found.take(provider, &value, key);
+        found.call.is_some()
+    })?;
+    Ok(found.detail(provider, key))
+}
+
+#[derive(Default)]
+struct Found {
+    /// The call: its name and whole input.
+    call: Option<(String, Value)>,
+    /// Its result: the text, and whether it failed.
+    result: Option<(Option<String>, bool)>,
+}
+
+impl Found {
+    fn take(&mut self, provider: &Kit, value: &Value, key: &str) {
+        let plugin = provider.plugin;
+        // Seen newest first: the last result written is the first met.
+        if self.result.is_none() {
+            let failed = plugin.failed(value);
+            for id in provider.answered(value) {
+                if crate::edits::key_of(id) == key {
+                    self.result = Some((plugin.result_text(value, id), failed.contains(&id)));
+                    break;
+                }
+            }
+        }
+        let calls = plugin.full_calls(value);
+        if calls.is_empty() {
+            return;
+        }
+        let ids = plugin.call_ids(value);
+        for (index, (own, name, input)) in calls.into_iter().enumerate() {
+            let id = ids
+                .get(index)
+                .cloned()
+                .flatten()
+                .or_else(|| own.map(str::to_owned));
+            if id.is_some_and(|id| crate::edits::key_of(&id) == key) {
+                self.call = Some((
+                    name.to_owned(),
+                    provider.plugin.call_input(input).into_owned(),
+                ));
+            }
+        }
+    }
+
+    fn detail(self, provider: &Kit, key: &str) -> Option<ToolDetail> {
+        let (name, input) = self.call?;
+        let (input, input_truncated) = render_input(&input);
+        let (status, output) = match self.result {
+            Some((text, true)) => (ToolStatus::Failed, text),
+            Some((text, false)) => (ToolStatus::Ok, text),
+            None if provider.plugin.records_results() => (ToolStatus::Running, None),
+            None => (ToolStatus::Ok, None),
+        };
+        let (output, output_truncated) = match output {
+            Some(text) => {
+                let (text, cut) = tail(&text);
+                (Some(text), cut)
+            }
+            None => (None, false),
+        };
+        Some(ToolDetail {
+            key: key.to_owned(),
+            name,
+            status,
+            input,
+            input_truncated,
+            output,
+            output_truncated,
+        })
+    }
+}
+
+/// Each complete line of the file's newest `SCAN_BYTES`, the newest chunk of
+/// `chunk` bytes first and in order within it, until a chunk in which `each`
+/// said stop, or the time is up. A call's result comes after it: the chunk
+/// holding the call is read whole.
+fn scan_back(
+    file: &mut File,
+    len: u64,
+    deadline: Instant,
+    mut chunk: u64,
+    mut each: impl FnMut(&[u8]) -> bool,
+) -> Result<()> {
+    let floor = len.saturating_sub(SCAN_BYTES);
+    let mut end = len;
+    while end > floor && Instant::now() < deadline {
+        let start = end.saturating_sub(chunk).max(floor);
+        let mut bytes = vec![0; (end - start) as usize];
+        file.seek(SeekFrom::Start(start))?;
+        file.read_exact(&mut bytes)?;
+        // A line cut by the chunk's start belongs to the next, earlier chunk.
+        let from = if start == 0 {
+            0
+        } else {
+            match bytes.iter().position(|byte| *byte == b'\n') {
+                Some(at) => at + 1,
+                // One line longer than the chunk: read it whole, if it may be.
+                None if start > floor
+                    && chunk < crate::served::transcripts::MAX_LINE_BYTES as u64 =>
+                {
+                    chunk *= 2;
+                    continue;
+                }
+                None => return Ok(()),
+            }
+        };
+        let mut stop = false;
+        for line in bytes[from..].split_inclusive(|byte| *byte == b'\n') {
+            // The last line may still be written: it is not a record yet.
+            if line.ends_with(b"\n") {
+                stop |= each(line);
+            }
+        }
+        if stop || start == 0 || start == floor {
+            return Ok(());
+        }
+        end = start + from as u64;
+    }
+    Ok(())
+}
+
+/// What a tool was given, as the owner would read it: a command as typed,
+/// anything else as indented JSON. At most `DETAIL_INPUT_BYTES` of it.
+fn render_input(input: &Value) -> (String, bool) {
+    let text = match input {
+        Value::String(text) => text.clone(),
+        Value::Object(map) => match command(map) {
+            Some((command, rest)) if rest.is_empty() => command,
+            Some((command, rest)) => format!("{command}\n\n{}", pretty(&Value::Object(rest))),
+            None => pretty(input),
+        },
+        other => pretty(other),
+    };
+    cut_end(text, DETAIL_INPUT_BYTES)
+}
+
+fn pretty(value: &Value) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_default()
+}
+
+/// A shell call's command, and the arguments besides it.
+fn command(map: &Map<String, Value>) -> Option<(String, Map<String, Value>)> {
+    let key = ["command", "cmd"].into_iter().find(|key| {
+        map.get(*key).is_some_and(|value| {
+            value.is_string()
+                || value
+                    .as_array()
+                    .is_some_and(|items| items.iter().all(Value::is_string))
+        })
+    })?;
+    let text = match &map[key] {
+        Value::String(text) => text.clone(),
+        Value::Array(items) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => return None,
+    };
+    let mut rest = map.clone();
+    rest.remove(key);
+    Some((text, rest))
+}
+
+/// `text` within `max` bytes, from its start.
+fn cut_end(mut text: String, max: usize) -> (String, bool) {
+    if text.len() <= max {
+        return (text, false);
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    (text, true)
+}
+
+/// The end of `text`: its last lines within the line and byte caps.
+fn tail(text: &str) -> (String, bool) {
+    let text = text.trim_end_matches(['\n', '\r']);
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut cut = lines.len() > DETAIL_OUTPUT_LINES;
+    let kept = lines[lines.len().saturating_sub(DETAIL_OUTPUT_LINES)..].join("\n");
+    if kept.len() <= DETAIL_OUTPUT_BYTES {
+        return (kept, cut);
+    }
+    cut = true;
+    let mut start = kept.len() - DETAIL_OUTPUT_BYTES;
+    while !kept.is_char_boundary(start) {
+        start += 1;
+    }
+    (kept[start..].to_owned(), cut)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_command_reads_as_typed_and_other_arguments_as_json() {
+        let (shell, cut) = render_input(&json!({"command": "cargo test\n--locked"}));
+        assert_eq!((shell.as_str(), cut), ("cargo test\n--locked", false));
+        let (mixed, _) = render_input(&json!({"command": "ls", "timeout": 5}));
+        assert!(
+            mixed.starts_with("ls\n\n{") && mixed.contains("\"timeout\": 5"),
+            "{mixed}"
+        );
+        let (args, _) = render_input(&json!({"file_path": "/a", "limit": 3}));
+        assert!(args.contains("\n  \"file_path\": \"/a\""), "{args}");
+        let (argv, _) = render_input(&json!({"cmd": ["ls", "-la"]}));
+        assert_eq!(argv, "ls -la");
+    }
+
+    #[test]
+    fn a_long_input_keeps_its_start_and_a_long_output_its_end() {
+        let (input, cut) = render_input(&json!({"command": "é".repeat(DETAIL_INPUT_BYTES)}));
+        assert!(cut && input.len() <= DETAIL_INPUT_BYTES);
+        let many: String = (0..100).map(|n| format!("line {n}\n")).collect();
+        let (out, cut) = tail(&many);
+        assert!(
+            cut && out.starts_with("line 60") && out.ends_with("line 99"),
+            "{out}"
+        );
+        let (short, cut) = tail("done\n");
+        assert_eq!((short.as_str(), cut), ("done", false));
+        let (wide, cut) = tail(&"x".repeat(DETAIL_OUTPUT_BYTES * 2));
+        assert!(cut && wide.len() == DETAIL_OUTPUT_BYTES);
+    }
+
+    #[test]
+    fn scanning_back_reads_every_line_once_newest_chunk_first() {
+        use std::io::Write;
+        let mut file = tempfile::tempfile().unwrap();
+        let lines: Vec<String> = (0..2000).map(|n| format!("{{\"n\":{n}}}\n")).collect();
+        for line in &lines {
+            file.write_all(line.as_bytes()).unwrap();
+        }
+        file.write_all(b"{\"partial\"").unwrap();
+        let len = file.metadata().unwrap().len();
+        let mut seen = Vec::new();
+        scan_back(
+            &mut file,
+            len,
+            Instant::now() + Duration::from_secs(5),
+            4096,
+            |line| {
+                seen.push(String::from_utf8(line.to_vec()).unwrap());
+                false
+            },
+        )
+        .unwrap();
+        seen.sort();
+        let mut want = lines.clone();
+        want.sort();
+        assert_eq!(seen, want);
+    }
+
+    #[test]
+    fn a_chunk_holding_the_call_is_read_whole_and_older_ones_not_at_all() {
+        use std::io::Write;
+        let mut file = tempfile::tempfile().unwrap();
+        for n in 0..2000 {
+            writeln!(file, "{{\"n\":{n}}}").unwrap();
+        }
+        let len = file.metadata().unwrap().len();
+        let mut seen = Vec::new();
+        scan_back(
+            &mut file,
+            len,
+            Instant::now() + Duration::from_secs(5),
+            4096,
+            |line| {
+                let n: u32 = std::str::from_utf8(line).unwrap().trim()[5..]
+                    .trim_end_matches('}')
+                    .parse()
+                    .unwrap();
+                seen.push(n);
+                n == 1500
+            },
+        )
+        .unwrap();
+        // Its result comes after it: the lines after it in its chunk were read too.
+        assert!(seen.contains(&1500) && seen.contains(&1501) && seen.contains(&1999));
+        assert!(!seen.contains(&0) && seen.len() < 800, "{}", seen.len());
+    }
+}

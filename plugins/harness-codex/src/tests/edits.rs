@@ -31,3 +31,21 @@ fn a_patch_that_did_not_apply_is_failed_and_one_that_did_is_not() {
     );
     assert!(Codex.failed(&clean).is_empty());
 }
+
+#[test]
+fn a_tools_output_is_unwrapped_from_codexs_json() {
+    let wrapped = output(
+        "custom_tool_call_output",
+        "{\"output\":\"Success. Updated\\nM a.rs\\n\",\"metadata\":{\"exit_code\":0}}",
+    );
+    assert_eq!(
+        Codex.result_text(&wrapped, "c1").as_deref(),
+        Some("Success. Updated\nM a.rs\n")
+    );
+    let plain = output("function_call_output", "Chunk\nProcess exited with code 0");
+    assert_eq!(
+        Codex.result_text(&plain, "c1").as_deref(),
+        Some("Chunk\nProcess exited with code 0")
+    );
+    assert_eq!(Codex.result_text(&plain, "other"), None);
+}

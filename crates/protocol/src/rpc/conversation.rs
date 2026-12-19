@@ -464,6 +464,26 @@ pub struct ReadAgentProgress {
 
 request!(ReadAgentProgress = "read_agent_progress" => AgentProgress);
 
+/// One tool call of a conversation in full, by the key its tool line carries
+/// in progress text, read from the harness's transcript now.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadAgentTool {
+    pub conversation_key: String,
+    pub key: String,
+}
+
+request!(ReadAgentTool = "read_agent_tool" => AgentTool);
+
+/// A tool call as its transcript holds it. Untrusted agent output.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct AgentTool {
+    /// Absent when the conversation's harness keeps no transcript, the call
+    /// is older than the worker reads, or its agent is not known here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<crate::relayed::ToolDetail>,
+}
+
 /// An agent's open turn past a cursor. Untrusted agent output.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AgentProgress {

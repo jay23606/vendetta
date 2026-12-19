@@ -1305,41 +1305,51 @@ fn tool_input<'v>(provider: &Kit, input: &'v Value) -> std::borrow::Cow<'v, Valu
 const MAX_EDITS: usize = 48;
 const MAX_EDIT_KEYS: usize = 32;
 
-/// Appends each tool call's line; with `marking`, a call that edits files
-/// also puts its key after its line and its diff in the edits.
+/// Appends each tool call's line; with `marking`, a call with an ID also
+/// puts its key after its line, and one that edits files its diff in the edits.
 fn append_tool_calls(
     provider: &Kit,
     value: &Value,
     text: &mut String,
     mut marking: Option<(&mut Vec<LiveEdit>, &mut Vec<String>)>,
 ) {
-    let found = if marking.is_some() {
-        provider.plugin.edit_calls(value)
+    let (found, ids) = if marking.is_some() {
+        (
+            provider.plugin.edit_calls(value),
+            provider.plugin.call_ids(value),
+        )
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
-    for (index, (id, name, input)) in provider.plugin.calls(value).into_iter().enumerate() {
+    for (index, (_, name, input)) in provider.plugin.calls(value).into_iter().enumerate() {
         let line = crate::tool_line(name, &tool_input(provider, input));
         let mut line = agent_text(&line).into_owned();
-        if let Some((edits, keys)) = marking.as_mut()
-            && let Some(call) = found.iter().find(|call| call.index == index)
-            && let Some(id) = call.id.as_deref().or(id)
-            && let Some(edit) = crate::edits::live_edit(crate::edits::key_of(id), call)
-        {
-            line.push(vendetta_protocol::relayed::EDIT_MARK);
-            line.push_str(&edit.key);
-            line.push(vendetta_protocol::relayed::EDIT_MARK);
-            if call.confirmed {
-                keys.retain(|key| key != &edit.key);
-                keys.push(edit.key.clone());
-                if keys.len() > MAX_EDIT_KEYS {
-                    keys.remove(0);
+        if let Some((edits, keys)) = marking.as_mut() {
+            let call = found.iter().find(|call| call.index == index);
+            let id = call
+                .and_then(|call| call.id.clone())
+                .or_else(|| ids.get(index).cloned().flatten());
+            if let Some(id) = id {
+                let key = crate::edits::key_of(&id);
+                line.push(vendetta_protocol::relayed::EDIT_MARK);
+                line.push_str(&key);
+                line.push(vendetta_protocol::relayed::EDIT_MARK);
+                if let Some(call) = call
+                    && let Some(edit) = crate::edits::live_edit(key, call)
+                {
+                    if call.confirmed {
+                        keys.retain(|key| key != &edit.key);
+                        keys.push(edit.key.clone());
+                        if keys.len() > MAX_EDIT_KEYS {
+                            keys.remove(0);
+                        }
+                    }
+                    edits.retain(|held| held.key != edit.key);
+                    edits.push(edit);
+                    if edits.len() > MAX_EDITS {
+                        edits.remove(0);
+                    }
                 }
-            }
-            edits.retain(|held| held.key != edit.key);
-            edits.push(edit);
-            if edits.len() > MAX_EDITS {
-                edits.remove(0);
             }
         }
         append_progress_suffix(text, "\n\n");

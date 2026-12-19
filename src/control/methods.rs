@@ -379,6 +379,7 @@ pub(crate) fn reads_recent_scan(method: &str) -> bool {
             | "read_agent_history"
             | "read_agent_messages"
             | "read_agent_progress"
+            | "read_agent_tool"
             | "read_agent_todos"
             | "read_agent_question"
             | "read_agent_approval"

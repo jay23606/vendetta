@@ -6,6 +6,7 @@ mod calls;
 mod fates;
 mod sessions;
 mod titles;
+mod tool_detail;
 pub(crate) mod transcripts;
 mod usage;
 mod watch;
@@ -211,6 +212,18 @@ impl Harness for Served {
             reset: result.reset,
             path: result.path,
         })
+    }
+
+    fn tool_detail(
+        &self,
+        read: &ToolRead,
+    ) -> Result<Option<vendetta_protocol::relayed::ToolDetail>> {
+        tool_detail::read_tool_detail(
+            self.transcripts()?,
+            &read.session.session_id,
+            read.session.hint.as_deref(),
+            &read.key,
+        )
     }
 
     fn history(&self, read: &HistoryRead) -> Result<Option<Vec<HistoryEntry>>> {

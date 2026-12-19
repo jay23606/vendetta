@@ -437,6 +437,19 @@ impl Plugin for Agy {
             .collect()
     }
 
+    /// A call made up an ID from its step, as its edits do.
+    fn call_ids(&self, value: &Value) -> Vec<Option<String>> {
+        let step = value["step_index"].as_u64().unwrap_or_default();
+        (0..self.calls(value).len())
+            .map(|index| Some(format!("agy-{step}-{index}")))
+            .collect()
+    }
+
+    /// agy's transcript says nothing of what a call returned.
+    fn records_results(&self) -> bool {
+        false
+    }
+
     /// agy's calls carry no ID and are never answered: their edits show applied.
     fn edit_calls(&self, value: &Value) -> Vec<vendetta_harness::edits::EditCall> {
         let step = value["step_index"].as_u64().unwrap_or_default();
