@@ -362,3 +362,49 @@ describe("a running turn's parts", () => {
     }
   });
 });
+
+describe("what a chat shows of the agent's work", () => {
+  const transcript = fixture("transcript") as {
+    cases: { name: string; mode: chat.ViewMode; running?: boolean; foldResponses?: boolean; messages: Wire.Message[]; expected: { parts: { kind: string; text: string; run?: { label: string } }[] }[] }[];
+    questions: { name: string; question: Wire.Question; buttons?: boolean; options: unknown[]; submitsOnPick: boolean }[];
+    plans: { name: string; progress: Wire.Progress; expected: unknown }[];
+    queued: { name: string; running: boolean; deliversNow: boolean; messages: Wire.Message[]; queue?: Wire.Queue; expected: { cards: { id: string; actions: string[] }[]; paused: boolean } }[];
+  };
+  const snapshot = (messages: Wire.Message[], extra: object = {}) =>
+    chat.apply(chat.emptyState(), { type: "snapshot", epoch: "e", seq: 1, device: "d", groups: [], topics: [], root_read: "0", queues: [], features: { personal_hub: false, narration: false, narration_rewrite: false, voice_max_seconds: 900 }, messages, ...extra })[0];
+
+  it("folds tool calls into runs, by mode", () => {
+    for (const c of transcript.cases) {
+      const drawn = chat.rows(snapshot(c.messages), undefined, { rows: 60, showThinking: false, showToolCalls: true, foldResponses: c.foldResponses ?? false, running: c.running ?? false, mode: c.mode });
+      const shown = drawn.shown.map((m) => (m.parts ?? []).map((p) => ({ kind: p.kind, text: p.text, label: p.run?.label })));
+      const expected = c.expected.map((m) => m.parts.map((p) => ({ kind: p.kind, text: p.text, label: p.run?.label })));
+      expect(shown, c.name).toEqual(expected);
+    }
+  });
+
+  it("numbers a live question's options on its look", () => {
+    for (const c of transcript.questions) {
+      const message = { id: "1", from: "agent", ts: 1, kind: "text", format: "question", text: "Per key or per IP?", rev: 1, question: c.question, ...(c.buttons === false ? {} : { buttons: [[{ text: "Per key", data: "q:1:0" }]] }) } as unknown as Wire.Message;
+      const look = chat.rows(snapshot([message]), undefined, { rows: 60, showThinking: false, showToolCalls: true, foldResponses: false, running: false }).looks.get("1");
+      expect(look?.options ?? [], c.name).toEqual(c.options);
+      expect(look?.submitsOnPick ?? false, c.name).toBe(c.submitsOnPick);
+    }
+  });
+
+  it("reads a plan as one bar", () => {
+    for (const c of transcript.plans) {
+      const state = snapshot([], { progress: [{ topic: "t", progress: c.progress }] });
+      expect(chat.planBar(state, "t"), c.name).toEqual(c.expected ?? undefined);
+    }
+  });
+
+  it("shows waiting messages and the queue as cards", () => {
+    for (const c of transcript.queued) {
+      const messages = c.messages.map((m) => ({ ...m, topic: "t" }));
+      const state = snapshot(messages, { queues: c.queue ? [c.queue] : [] });
+      const queued = chat.queued(state, "t", c.running, c.deliversNow);
+      expect(queued.paused, c.name).toBe(c.expected.paused);
+      expect(queued.cards.map((card) => [card.id, card.actions]), c.name).toEqual(c.expected.cards.map((card) => [card.id, card.actions]));
+    }
+  });
+});

@@ -1994,6 +1994,35 @@ public enum WirePartKind: String, Codable, Equatable, Sendable {
 	case tool
 	/// A code change drawn as a card.
 	case edit
+	/// Consecutive tool calls folded into one line: `run`.
+	case run
+}
+
+/// Tool calls between two pieces of agent text, folded into one line.
+public struct WireToolRun: Codable, Equatable, Sendable {
+	/// The line: `Worked 9m · 17 tools · +14 −2`; `Working · 3 tools` while its calls go on.
+	public let label: String
+	/// Calls in the run, edits included.
+	public let tools: UInt32
+	/// How long it took, in seconds, when the chat's times tell.
+	public let seconds: UInt32?
+	/// Lines the run's live edits added and removed; zero without any.
+	public let added: UInt32
+	public let removed: UInt32
+	/// The run is the running turn's newest and its calls go on.
+	public let working: Bool?
+	/// The `Tool` parts it folds, in order; its edit cards follow it as parts of their own.
+	public let parts: [WirePart]
+
+	public init(label: String, tools: UInt32, seconds: UInt32?, added: UInt32, removed: UInt32, working: Bool?, parts: [WirePart]) {
+		self.label = label
+		self.tools = tools
+		self.seconds = seconds
+		self.added = added
+		self.removed = removed
+		self.working = working
+		self.parts = parts
+	}
 }
 
 /// One piece of a shown response, in the order the agent made them. The kit
@@ -2006,12 +2035,15 @@ public struct WirePart: Codable, Equatable, Sendable {
 	public let key: String?
 	/// `Edit`: the change.
 	public let edit: WireLiveEdit?
+	/// `Run`: the calls it folds.
+	public let run: WireToolRun?
 
-	public init(kind: WirePartKind, text: String, key: String?, edit: WireLiveEdit?) {
+	public init(kind: WirePartKind, text: String, key: String?, edit: WireLiveEdit?, run: WireToolRun?) {
 		self.kind = kind
 		self.text = text
 		self.key = key
 		self.edit = edit
+		self.run = run
 	}
 }
 

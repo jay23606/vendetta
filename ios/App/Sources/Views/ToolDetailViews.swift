@@ -16,10 +16,11 @@ struct MessageParts: View {
         case text(Int, String)
         case tools(Int, [WirePart])
         case edit(Int, WireLiveEdit)
+        case run(Int, WireToolRun)
 
         var id: Int {
             switch self {
-            case .text(let id, _), .tools(let id, _), .edit(let id, _): id
+            case .text(let id, _), .tools(let id, _), .edit(let id, _), .run(let id, _): id
             }
         }
     }
@@ -36,6 +37,7 @@ struct MessageParts: View {
                     groups.append(.tools(index, [part]))
                 }
             case .edit: if let edit = part.edit { groups.append(.edit(index, edit)) }
+            case .run: if let run = part.run { groups.append(.run(index, run)) }
             }
         }
         return groups
@@ -48,6 +50,7 @@ struct MessageParts: View {
                 case .text(_, let text): MarkdownView(text: text, cut: cut, collapsed: collapsed, toggle: toggle)
                 case .tools(_, let run): ToolPartRun(topic: message.topic, parts: run)
                 case .edit(_, let edit): LiveEditCards(edits: [edit], link: nil)
+                case .run(_, let run): Text(run.label).font(.footnote).foregroundStyle(.secondary)
                 }
             }
             if message.editsLink != nil, parts.contains(where: { $0.kind == .edit }) {

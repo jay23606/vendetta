@@ -118,6 +118,7 @@ pub fn parts(
                 text: joined.to_owned(),
                 key: None,
                 edit: None,
+                run: None,
             });
         }
     };
@@ -133,6 +134,7 @@ pub fn parts(
                 text: String::new(),
                 key: Some(key.clone()),
                 edit: Some(edit.clone()),
+                run: None,
             });
         } else if show_tools {
             parts.push(Part {
@@ -140,6 +142,7 @@ pub fn parts(
                 text: line.trim().to_owned(),
                 key: Some(key.clone()),
                 edit: None,
+                run: None,
             });
         }
     }
