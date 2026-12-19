@@ -1003,6 +1003,9 @@ button.thinking__label {
 /* A run of tool calls as one quiet line. */
 .tool-run__line {
   display: inline-flex;
+  background: none;
+  border: 0;
+  cursor: pointer;
   align-items: center;
   gap: var(--space-xs);
   padding: 2px 0;
