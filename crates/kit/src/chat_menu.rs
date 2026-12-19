@@ -234,7 +234,6 @@ pub fn actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
     if c.unread {
         rest.push("read");
     }
-    rest.extend(lifecycle(topic));
     let mute = if topic.muted { "unmute" } else { "mute" };
     let declared = topic.declared;
     if !manages {
@@ -242,6 +241,7 @@ pub fn actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
         if c.voice_mode && drives {
             rest.push("voiceMode");
         }
+        rest.extend(lifecycle(topic));
     } else {
         // Pins are the owner's own agents': never a shared chat's or the Master's.
         if !topic.master {
@@ -268,6 +268,8 @@ pub fn actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
             rest.push("rename");
         }
         rest.push("picture");
+        // After the items that always had a place, so none of them moves.
+        rest.extend(lifecycle(topic));
         if teamed && !topic.managers.is_empty() {
             rest.push("removeFromManager");
         }

@@ -123,6 +123,10 @@ final class ChatFeed {
     private(set) var dropped: [MessageQueue.Item]?
     /// The agent's Progress, while it has one, as the strip shows it.
     private(set) var progress: WireProgress?
+    /// Its plan as the one bar above the composer, as the kit words it.
+    private(set) var plan: PlanBar?
+    /// Its waiting messages as cards above the composer, as the kit words them; read as the chat changes.
+    private(set) var cards: Queued?
     /// Its new agent's start, as the kit words it at each time, while it starts:
     /// worked out as the start changes, so a tick picks a view without asking the kit.
     private(set) var start: StartTimeline?
@@ -196,13 +200,16 @@ final class ChatFeed {
         queue = summary.queue
         dropped = summary.dropped
         progress = id.flatMap { state.progress[$0] }
+        plan = state.planBar(id)
+        cards = Self.waiting(state.queued(id, running: topic?.state == .running, deliversNow: false))
         keepStart(topic?.start)
     }
 
     /// Takes this chat's part of `state`, setting only what changed, so views
     /// of other chats, and readers of other fields, stay as they are.
     /// `messages` says the engine changed this chat's messages.
-    func update(_ state: ChatState, messages changed: Bool, home: Bool = true) {
+    /// `deliversNow`: the agent's harness takes Send now.
+    func update(_ state: ChatState, messages changed: Bool, home: Bool = true, deliversNow: Bool = false) {
         // The engine says it changed: no list compare, which costs as much as the chat is long.
         if changed {
             messages = state.messages[ChatState.key(id)] ?? []
@@ -233,7 +240,19 @@ final class ChatFeed {
         if dropped != summary.dropped { dropped = summary.dropped }
         let plan = id.flatMap { state.progress[$0] }
         if progress != plan { progress = plan }
+        let bar = state.planBar(id)
+        if self.plan != bar { self.plan = bar }
+        refreshCards(state, deliversNow: deliversNow)
     }
+
+    /// The cards again, as the harness's Send now or the chat's agent changes.
+    func refreshCards(_ state: ChatState, deliversNow: Bool) {
+        let waiting = Self.waiting(state.queued(id, running: topic?.state == .running, deliversNow: deliversNow))
+        if cards != waiting { cards = waiting }
+    }
+
+    /// The kit's cards, or nothing when none wait and the queue runs.
+    private static func waiting(_ queued: Queued) -> Queued? { queued.cards.isEmpty && !queued.paused ? nil : queued }
 
     func show(_ look: RowLook) {
         if self.look != look { self.look = look }
@@ -697,7 +716,10 @@ final class AppModel {
             for entry in history {
                 if let topic = entry.topic, map[topic] == nil { map[topic] = entry.provider }
             }
-            if map != providerByTopic { providerByTopic = map }
+            if map != providerByTopic {
+                providerByTopic = map
+                refreshCards()
+            }
             summarize()
             placeDeclared()
             warmRows()
@@ -948,6 +970,9 @@ final class AppModel {
     /// Narrations being read, by request: where each piece's audio goes.
     /// The tool calls expanded in the open chat, in memory only.
     @ObservationIgnored let toolDetails = ToolDetails()
+    /// Tool detail answers gathered before they show together, and the wait that shows them.
+    @ObservationIgnored var arrived: [(String, ToolDetails.Entry)] = []
+    @ObservationIgnored var flushing: Task<Void, Never>?
     @ObservationIgnored private var narrations: [String: @MainActor (Data, TimeInterval?) -> Void] = [:]
 
     /// Pages being pinned or unpinned, by blob, until the server answers.
@@ -1249,6 +1274,16 @@ final class AppModel {
 
     /// Brings the feeds and the listing up to what changed, setting only what
     /// differs, so only the views showing it redraw.
+    /// Whether a chat's agent runs on a harness that takes Send now.
+    private func deliversNow(_ topic: String) -> Bool {
+        (chat.topics[topic]?.provider ?? providerByTopic[topic]).map { harnesses.has($0, "delivers_now") } ?? false
+    }
+
+    /// Every chat's cards, as the harnesses or the agents' providers become known.
+    func refreshCards() {
+        for (key, feed) in feeds { feed.refreshCards(chat, deliversNow: deliversNow(key)) }
+    }
+
     private func project(_ changes: Changes, listing changed: Bool, stays: Bool = false) {
         // Every chat has its feed before a view asks, so asking never reads the state.
         for id in chat.topics.keys where feeds[id] == nil { feeds[id] = ChatFeed(topic: id, state: chat) }
@@ -1256,7 +1291,9 @@ final class AppModel {
         let every = changes.queues || changes.dropped
         var updated: [String] = []
         for (key, feed) in feeds where every || changes.chats.contains(key) || changes.topics.contains(key) || key == ChatState.rootKey {
-            feed.update(chat, messages: changes.chats.contains(key), home: !homeCovered || isViewing(feed.id))
+            feed.update(
+                chat, messages: changes.chats.contains(key), home: !homeCovered || isViewing(feed.id),
+                deliversNow: deliversNow(key))
             updated.append(key)
         }
         // Every screen's rows, a pushed project's too: their unread is the home list's (`homeUnread`).
@@ -1775,6 +1812,7 @@ final class AppModel {
             if listed != harnesses {
                 harnesses = listed
                 KnownHarnesses.current = listed
+                refreshCards()
                 launchOptions = launchOptions?.with(harnesses: harnesses)
                 reworded = true
                 warmRows()
