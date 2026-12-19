@@ -11,7 +11,8 @@ tests/fixtures/rustc-wrapper:
   checkout's own in a build;
 - a compile another checkout holds the lock of waits for it and copies its result;
 - past its size or short of free disk, entries go;
-- with VENDETTA_CRATE_CACHE=0 nothing is kept.
+- with VENDETTA_CRATE_CACHE=0 nothing is kept;
+- behind a rustup proxy, the compiler is the toolchain the proxy runs, not the proxy.
 Without bwrap or rustc the checks are skipped.
 
 Run: python3 tests/crate_cache.py
@@ -180,6 +181,24 @@ def main():
         lines = len(log())
         compile(b, 'dep', VENDETTA_CRATE_CACHE='0')
         assert len(log()) == lines
+        # A rustup proxy: the compiler is the toolchain it runs, which changes under the same proxy file.
+        sys.path.insert(0, str(ROOT / 'tests/fixtures'))
+        import crate_cache
+        proxy = temp / 'proxy'
+        proxy.mkdir()
+        (proxy / 'rustup').write_text('#!/bin/sh\n[ "$1 $2" = "--print sysroot" ] && exec echo "$FAKE_SYSROOT"\n'
+                                      'exec "$FAKE_SYSROOT/bin/rustc" "$@"\n')
+        (proxy / 'rustup').chmod(0o755)
+        (proxy / 'rustc').symlink_to('rustup')
+        for name in ('stable', 'nightly'):
+            (temp / name / 'bin').mkdir(parents=True)
+            (temp / name / 'bin/rustc').write_text(f'#!/bin/sh\necho "rustc {name}"\n')
+            (temp / name / 'bin/rustc').chmod(0o755)
+        seen = []
+        for name in ('stable', 'nightly', 'stable'):
+            os.environ['FAKE_SYSROOT'] = str(temp / name)
+            seen.append(crate_cache.compiler(store, str(proxy / 'rustc')))
+        assert 'rustc stable' in seen[0] and 'rustc nightly' in seen[1] and seen[2] == seen[0], seen
     print('crate_cache: ok')
     return 0
 

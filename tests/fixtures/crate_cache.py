@@ -111,8 +111,14 @@ class Digests:
 
 
 def compiler(store, tool, flag='-vV'):
-    """A compiler's or linker's identity: its version, kept by its path, size and modification time."""
+    """A compiler's or linker's identity: its version, kept by its path, size and modification time.
+    A rustup proxy's is the compiler it runs here: its toolchain changes with an update, a `+nightly`
+    or an override, the proxy file staying as it was."""
     path = shutil.which(tool) or tool
+    if os.path.basename(os.path.realpath(path)) == 'rustup':
+        sysroot = subprocess.run([path, '--print', 'sysroot'], capture_output=True, text=True, timeout=30,
+                                 check=True).stdout.strip()
+        path = os.path.join(sysroot, 'bin', os.path.basename(path))
     st = os.stat(path)
     stamp = f'{path}\0{st.st_size}\0{st.st_mtime_ns}\0'
     kept = store / 'c' / hashlib.sha256(stamp.encode()).hexdigest()
