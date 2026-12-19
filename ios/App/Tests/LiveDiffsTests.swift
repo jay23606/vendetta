@@ -33,7 +33,7 @@ extension AppModelTests {
         let edits = try XCTUnwrap(cards.first).edits ?? []
         XCTAssertEqual(edits.map(\.key), ["ka1", "kb2"])
         XCTAssertEqual(edits.map(\.status), [.applied, .pending])
-        XCTAssertEqual(edits[0].files?.first?.path, "src/scheduler/retry.rs")
+        XCTAssertEqual(edits[0].files?.first?.path, "src/scheduler/attempt.rs")
         XCTAssertEqual(edits[0].files?.first.map { ($0.added, $0.removed) }?.0, 3)
         XCTAssertEqual(cards.first?.editsLink, "vendetta://page/diff/work-9")
         // The tool lines the cards stand for are gone from the text; others stay.
@@ -50,7 +50,7 @@ extension AppModelTests {
         let shown = model.rows(
             "t-running", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, showLiveDiffs: false, foldResponses: false, running: true)
         ).shown.map(\.text).joined(separator: "\n")
-        XCTAssertTrue(shown.contains("⏺ Edit(src/scheduler/retry.rs)"))
+        XCTAssertTrue(shown.contains("⏺ Edit(src/scheduler/attempt.rs)"))
         XCTAssertFalse(shown.contains(MockLiveDiffs.mark))
     }
 

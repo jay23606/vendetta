@@ -120,7 +120,7 @@ struct LiveEditCard: View {
         .accessibilityLabel("\(file.path), \(file.added) added, \(file.removed) removed\(status == .applied ? "" : ", \(status.rawValue)")")
         .accessibilityHint(open ? "Hides the lines" : "Shows the lines")
         .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("live-edit-card")
+        .accessibilityIdentifier("live-edit-card-\(file.path.split(separator: "/").last ?? "")")
     }
 
     enum Drawn {

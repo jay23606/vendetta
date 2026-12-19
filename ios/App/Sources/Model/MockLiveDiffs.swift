@@ -27,7 +27,7 @@ enum MockLiveDiffs {
             guard let text = response.string else { return response }
             return .string(
                 text.replacingOccurrences(
-                    of: "⏺ Edit(src/scheduler/retry.rs)", with: "⏺ Edit(src/scheduler/retry.rs)\(mark)ka1\(mark)\n\n⏺ Write(src/scheduler/lease.rs)\(mark)kb2\(mark)"))
+                    of: "⏺ Edit(src/scheduler/retry.rs)", with: "⏺ Edit(src/scheduler/attempt.rs)\(mark)ka1\(mark)\n\n⏺ Write(src/scheduler/lease.rs)\(mark)kb2\(mark)"))
         }
     }
 
@@ -41,7 +41,7 @@ enum MockLiveDiffs {
             "key": "ka1", "status": "applied",
             "files": [
                 [
-                    "path": "src/scheduler/retry.rs", "added": 3, "removed": 2,
+                    "path": "src/scheduler/attempt.rs", "added": 3, "removed": 2,
                     "lines": [
                         "@ fn retry",
                         " fn retry(lease: &Lease) -> Result<()> {",
