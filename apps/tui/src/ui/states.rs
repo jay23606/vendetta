@@ -475,7 +475,7 @@ impl App {
             let first = Line::from(vec![
                 Span::styled(mark, Style::default().fg(entry.shown.color())),
                 Span::styled(name, Style::default().fg(FG)),
-                Span::raw(" ".repeat(gap + 2)),
+                Span::raw(" ".repeat(gap + 3)),
                 Span::styled(right, muted),
             ]);
             // The project in faint ink leads the second line.

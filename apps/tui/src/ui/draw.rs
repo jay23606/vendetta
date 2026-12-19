@@ -918,6 +918,8 @@ impl App {
                 (Action::Chats, "chats"),
                 (Action::FocusHistory, self.focus_hint()),
                 (Action::Down, "move"),
+                // Help stays within the footer's first line at any width.
+                (Action::Help, "help"),
                 // In the projects view, the way to the other list.
                 (
                     Action::Confirm,
@@ -975,7 +977,6 @@ impl App {
                 (Action::Stop, "stop"),
                 (Action::Restart, "restart: update available"),
                 (Action::ByState, "by state"),
-                (Action::Help, "help"),
                 (Action::Quit, "close"),
             ]
             .into_iter()
