@@ -36,7 +36,13 @@ final class ToolDetails {
     }
 
     func settle(_ id: String, _ entry: Entry) {
-        entries[id] = entry
+        settle([(id, entry)])
+    }
+
+    /// Several answers as one change: what observes the calls redraws once.
+    func settle(_ answers: [(String, Entry)]) {
+        guard !answers.isEmpty else { return }
+        for (id, entry) in answers { entries[id] = entry }
         version += 1
     }
 
@@ -64,10 +70,24 @@ extension AppModel {
             } else {
                 entry = .unavailable
             }
-            // Closed meanwhile: the answer is dropped with it.
-            if toolDetails.isOpen(id) { toolDetails.settle(id, entry) }
+            arrived.append((id, entry))
+            // Answers within a short window land together: All opens every call at once.
+            if flushing == nil {
+                flushing = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: Self.answerWindow)
+                    guard let self else { return }
+                    let answers = arrived
+                    arrived = []
+                    flushing = nil
+                    // Closed meanwhile: the answer is dropped with it.
+                    toolDetails.settle(answers.filter { toolDetails.isOpen($0.0) })
+                }
+            }
         }
     }
+
+    /// How long answers to tool details gather before they show.
+    static let answerWindow: UInt64 = 120_000_000
 
     /// The `detail` of a `tool_detail_result` frame.
     nonisolated static func toolDetail(_ frame: JSON) -> WireToolDetail? {

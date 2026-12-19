@@ -2208,12 +2208,14 @@ struct ManagerLink: View {
     var topic: Topic
     /// After other text on its line, behind a dot.
     var separated = false
+    /// The glyph in the manager's colour; off, muted like the words.
+    var tinted = true
 
     var body: some View {
         if let tag = TeamTag.of(topic, in: model.listing.topics) {
             let others = TeamTag.others(of: topic, in: model.listing.topics)
             if separated { Text("·") }
-            TeamTagLabel(words: model.listing.words(tag), color: model.managerColor(id: others.first?.id))
+            TeamTagLabel(words: model.listing.words(tag), color: tinted ? model.managerColor(id: others.first?.id) : nil, faintGlyph: !tinted)
                 .modifier(OpensManagers(managers: others))
         }
     }
@@ -2397,10 +2399,12 @@ struct TeamTagLabel: View {
     var size: CGFloat? = nil
     /// The manager's colour, the glyph's.
     var color: UInt32? = nil
+    /// The glyph as muted as the words.
+    var faintGlyph = false
 
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: "person.2.fill").imageScale(.small).foregroundStyle(color.map(Quiet.project) ?? Quiet.faint)
+            Image(systemName: "person.2.fill").imageScale(.small).foregroundStyle(faintGlyph ? Quiet.muted : color.map(Quiet.project) ?? Quiet.faint)
             Text(words.drawn).foregroundStyle(Quiet.muted)
         }
         .font(size.map { .system(size: $0, weight: .medium) } ?? Quiet.Fonts.meta.weight(.medium))

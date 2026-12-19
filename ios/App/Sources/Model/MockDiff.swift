@@ -441,7 +441,7 @@ extension MockSocket {
     private static func views(_ selected: Int) -> JSON {
         let options: [(String, String, Int?)] = [
             ("Branch vs main", "change-\(diffChange)", nil), ("Commits", "commits-\(diffChange)", diffCommits.count),
-            ("Uncommitted", "work-\(diffChange)", workFiles.count),
+            ("Uncommitted", "work-\(diffChange)", workFiles.count), ("This turn", "turn-\(diffChange)", 1),
         ]
         return [
             "kind": "segmented", "label": "Views",
@@ -577,6 +577,13 @@ extension MockSocket {
             let keys = files(&nodes, page: page, workFiles, [], item: item)
             nodes["top"] = root(["head", "views", "uncommitted", "read"] + keys)
             return ("Uncommitted · \(title)", nodes)
+        case "turn-\(diffChange)":
+            nodes["head"] = ["kind": "header", "title": .string(title), "subtitle": "Release lead · changed since this turn began"]
+            nodes["views"] = views(3)
+            let item = { (path: String) in "change \(diffChange) this turn · \(path)" }
+            let keys = files(&nodes, page: page, Array(workFiles.prefix(1)), [], item: item)
+            nodes["top"] = root(["head", "views"] + keys)
+            return ("This turn · \(title)", nodes)
         default:
             return nil
         }

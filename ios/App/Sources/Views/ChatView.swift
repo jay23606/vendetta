@@ -15,6 +15,10 @@ struct ChatView: View {
     /// The chat's width, at first the window's: the title, built for its width, is
     /// built once as the chat opens, not again once the chat is first laid out.
     @State private var chatWidth: CGFloat = ChatView.windowWidth
+    /// Where the bars below the list start and where the list ends, on screen: the list clears
+    /// whatever of the bars it reaches into, however the safe area reports them.
+    @State private var barsTop: CGFloat = .infinity
+    @State private var listBottom: CGFloat = 0
     /// How many of the newest rows the chat holds, a folded run one of them; more
     /// as the reader reaches the top, a page again once they are back at the end.
     /// The list lays out only the rows that show, whatever it holds.
@@ -42,6 +46,10 @@ struct ChatView: View {
     @State private var renaming = false
     @State private var picturing = false
     @State private var inspecting = false
+    /// The chat's Changes screen, open.
+    @State private var viewingChanges = false
+    /// The agent's model, effort and context use, read as the chat opens and its turns end.
+    @State private var facts = ChatFacts()
     /// A manager's team model and effort, open.
     @State private var choosingTeam = false
     /// A new agent in this manager's team, its screen open.
@@ -62,8 +70,12 @@ struct ChatView: View {
     @AppStorage(ChatView.toolCallsKey) private var toolCallsSetting = true
     /// A running turn's code changes as cards, on this device; off, the server sends no diffs.
     @AppStorage(ChatView.liveDiffsKey) private var liveDiffsSetting = true
-    private var showThinking: Bool { thinkingSetting }
-    private var showToolCalls: Bool { toolCallsSetting }
+    /// What this chat shows, on this device: Reply, Normal, or All.
+    @AppStorage(ChatViewMode.key) private var modeSetting = ChatViewMode.normal.rawValue
+    private var mode: ChatViewMode { ChatViewMode(rawValue: modeSetting) ?? .normal }
+    private var showThinking: Bool { mode.resolves(thinkingSetting, reply: false, all: true) }
+    private var showToolCalls: Bool { mode.resolves(toolCallsSetting, reply: false, all: true) }
+    private var showLiveDiffs: Bool { mode.resolves(liveDiffsSetting, reply: false, all: true) }
     /// A pinned page open full screen.
     @State private var openPage: PageRef?
     /// The list of the chat's pinned pages, opened from its bar.
@@ -85,8 +97,8 @@ struct ChatView: View {
     /// message, so each match can be scrolled to.
     private func options(rows: Int) -> RowsOptions {
         RowsOptions(
-            rows: rows, showThinking: showThinking, showToolCalls: showToolCalls, showLiveDiffs: liveDiffsSetting,
-            running: info?.state == .running)
+            rows: rows, showThinking: showThinking, showToolCalls: showToolCalls, showLiveDiffs: showLiveDiffs,
+            running: info?.state == .running, mode: mode.kit)
     }
 
     private var chatMedia: [MediaItem] { feed.media }
@@ -128,7 +140,8 @@ struct ChatView: View {
         let lastMarked = messages.last.map { interruptMarks.contains($0.id) } ?? false
         let items = chatItems(drawn, away: away, starting: starting, found: found)
         let _ = prerender(rows)
-        messagesList(items, rows: rows, messages: messages, found: found)
+        decorated(
+            messagesList(items, rows: rows, messages: messages, found: found)
         // Over the messages, below the bar it opens from, so nothing moves.
         .overlay(alignment: .top) {
             if pinsOpen, let topic, let pins = info?.pins, pins.count > 1 {
@@ -191,8 +204,10 @@ struct ChatView: View {
                     ListenBar(text: current.text)
                         .transition(.opacity)
                 }
-                // While the agent works, the working line counts what is queued.
-                if let topic, feed.queued, !running {
+                if let plan = feed.plan { PlanBarLine(bar: plan, progress: feed.progress) }
+                if let topic, let cards = feed.cards { QueuedCardsView(topic: topic, queued: cards) }
+                // The cards are the queue; this line stays for a queue with none, such as one a restart dropped.
+                if let topic, feed.queued, feed.cards == nil, !running {
                     QueueBar(topic: topic)
                         .transition(.opacity)
                 }
@@ -208,10 +223,10 @@ struct ChatView: View {
                 // Its subagents, whatever its state: background ones outlive a turn.
                 SubagentsBar(feed: feed)
                 // Working, and the agent's Progress while it has one, all done included.
-                if running || feed.progress != nil {
+                if running {
                     WorkingBar(
-                        working: running, progress: feed.progress, width: chatWidth,
-                        queued: feed.queued && (running) ? topic : nil,
+                        working: running, progress: nil, width: chatWidth,
+                        queued: feed.queued && feed.cards == nil ? topic : nil,
                         turn: { [feed] in TurnMark(feed.messages) },
                         turnStart: { [model] in model.state.turnStart(topic, seen: $0, started: $1) },
                         label: running ? "Working" : AgentState.starting.label,
@@ -240,8 +255,8 @@ struct ChatView: View {
                     SharedComposerNote(note: note)
                 } else {
                     Composer(
-                        topic: topic, replyTo: $replyTo, replyItem: $replyItem, running: running,
-                        queues: feed.start?.view().queues == true, showsModes: !running && !starting,
+                        topic: topic, replyTo: $replyTo, replyItem: $replyItem, facts: facts, running: running,
+                        queues: feed.start?.view().queues == true, showsModes: !starting,
                         ruled: ruled)
                 }
             }
@@ -252,8 +267,16 @@ struct ChatView: View {
             .animation(.quietMotion, value: model.speaker.current?.id)
             .animation(.quietMotion, value: model.voiceMode?.topic)
             .animation(.quietMotion, value: model.voiceCall == nil)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barsTop = $0 }
         }
+            ,
+            title: title, running: running, messages: messages)
+    }
+
+    private func decorated<V: View>(_ base: V, title: String, running: Bool, messages: [Message]) -> some View {
+        base
         .sheet(item: $reading) { MessageReader(message: $0) }
+
         .fullScreenCover(item: $openPage) { PageViewer(page: $0, topic: topic).environment(model) }
         .onChange(of: info?.pins.count ?? 0) { _, count in
             if count < 2 { pinsOpen = false }
@@ -271,12 +294,36 @@ struct ChatView: View {
         .onChange(of: replyTo?.id) { _, id in if id != nil { replyItem = nil } }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .toolbar { chatToolbar(title: title, running: running) }
+        .modifier(ChatAlerts(
+            topic: topic ?? "", title: title, stoppingMs: info?.stoppingMs, renaming: $renaming, stopNow: $stopNow,
+            restartAsking: $restartAsking))
+        .modifier(ChatDialogs(
+            topic: topic, title: title, info: info,
+            picturing: $picturing, inspecting: $inspecting, viewingChanges: $viewingChanges, facts: facts, running: running, choosingTeam: $choosingTeam,
+            choosingManagers: $choosingManagers, addingToTeam: $addingToTeam,
+            confirmStop: $confirmStop, confirmForceStop: $confirmForceStop, confirmDelete: $confirmDelete))
+        .onAppear {
+            #if DEBUG
+            if let shown = ProcessInfo.processInfo.environment["MUX_OPEN_CHANGES"], shown == topic { viewingChanges = true }
+            if let mode = ProcessInfo.processInfo.environment["MUX_CHAT_MODE"] { modeSetting = mode }
+            #endif
+            model.pruneMarkDrafts()
+            model.markRead(topic)
+            model.sendPresence()
+        }
+        .onDisappear(perform: closed)
+        .environment(\.hidesToolCalls, !showToolCalls)
+        .sensoryFeedback(.impact(weight: .light), trigger: messages.last?.id)
+        .tint(Quiet.ink)
+    }
+
+    @ToolbarContentBuilder
+    private func chatToolbar(title: String, running: Bool) -> some ToolbarContent {
             ToolbarItem(placement: .principal) {
                 // The system bar keeps a title item it already shows, at the size it
                 // first had: a new name, as after a rename, or a new width builds a new one.
-                ChatTitle(topic: topic, title: title, width: ChatTitle.width(in: chatWidth))
-                    .id("\(title) \(Int(chatWidth))")
+                titleMenu(title)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 ChatMenu(
@@ -285,23 +332,15 @@ struct ChatView: View {
                     choosingTeam: $choosingTeam, addingToTeam: $addingToTeam, picturing: $picturing, confirmStop: $confirmStop,
                     confirmForceStop: $confirmForceStop, confirmDelete: $confirmDelete, restartAsking: $restartAsking)
             }
+            }
+
+    private func titleMenu(_ title: String) -> some View {
+        ChatTitleMenu(
+            topic: topic, mode: $modeSetting, changes: $viewingChanges, inspecting: $inspecting, choosingTeam: $choosingTeam
+        ) {
+            ChatTitle(topic: topic, title: title, width: ChatTitle.width(in: chatWidth), facts: facts)
         }
-        .modifier(RenameAlert(topic: topic ?? "", title: title, isPresented: $renaming))
-        .modifier(StopTicker(stoppingMs: info?.stoppingMs, now: $stopNow))
-        .modifier(RestartConfirmation(topic: $restartAsking))
-        .modifier(ChatDialogs(
-            topic: topic, title: title, info: info,
-            picturing: $picturing, inspecting: $inspecting, choosingTeam: $choosingTeam,
-            choosingManagers: $choosingManagers, addingToTeam: $addingToTeam,
-            confirmStop: $confirmStop, confirmForceStop: $confirmForceStop, confirmDelete: $confirmDelete))
-        .onAppear {
-            model.pruneMarkDrafts()
-            model.markRead(topic)
-            model.sendPresence()
-        }
-        .onDisappear(perform: closed)
-        .environment(\.hidesToolCalls, !showToolCalls)
-        .sensoryFeedback(.impact(weight: .light), trigger: messages.last?.id)
+        .id("\(title) \(Int(chatWidth))")
     }
 
     /// The chat left the screen: its presence goes, and the tool calls opened in it are forgotten.
@@ -310,15 +349,24 @@ struct ChatView: View {
         model.toolDetails.clear(topic: topic)
     }
 
+    /// The list's insets, with the bottom raised by whatever of the bars the list reaches under.
+    private func clearing(_ insets: EdgeInsets) -> EdgeInsets {
+        var insets = insets
+        let reach = listBottom - barsTop
+        if reach.isFinite { insets.bottom = max(insets.bottom, reach) }
+        return insets
+    }
+
     /// The chat's list and what it does as it changes.
     @ViewBuilder private func messagesList(_ items: [ChatItem], rows: [ChatRow], messages: [Message], found: [String]) -> some View {
             GeometryReader { geometry in
                 ChatListView(
-                    scroll: puller, items: items, insets: geometry.safeAreaInsets, render: { item in AnyView(cell(item)) },
+                    scroll: puller, items: items, insets: clearing(geometry.safeAreaInsets), render: { item in AnyView(cell(item)) },
                     native: native, actions: bubbleActions
                 )
                 .ignoresSafeArea()
             }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listBottom = $0 }
             #if DEBUG
                 // UI tests read how many frames showed a following chat away from its end;
                 // only theirs (MUX_FRAME_PROBE): isim redraws the whole chat at each of its ticks.
@@ -419,7 +467,11 @@ struct ChatView: View {
     static func toolState(_ row: ChatRow, topic: String?, details: ToolDetails) -> Int {
         var hasher = Hasher()
         for message in row.messages {
-            for part in message.parts ?? [] where part.kind == .tool {
+            for (index, part) in (message.parts ?? []).enumerated() where part.run != nil {
+                let id = ToolDetails.id(topic, "run:\(message.id):\(index)")
+                if details.isOpen(id) { hasher.combine(id) }
+            }
+            for part in (message.parts ?? []).flatMap({ $0.run?.parts ?? [$0] }) where part.kind == .tool {
                 guard let key = part.key else { continue }
                 let id = ToolDetails.id(topic, key)
                 guard details.isOpen(id) else { continue }
@@ -913,7 +965,7 @@ struct ChatMenu: View {
         } label: {
             let updateBadge = info.map { restartable($0) && model.updateLine($0) != nil } ?? false
             ZStack(alignment: .topTrailing) {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis.circle").foregroundStyle(Quiet.ink)
                 if updateBadge {
                     Text("1")
                         .font(.system(size: 9, weight: .bold))
@@ -926,6 +978,7 @@ struct ChatMenu: View {
                 }
             }
         }
+        .tint(Quiet.ink)
         .accessibilityIdentifier("chat-actions")
     }
 }
@@ -948,6 +1001,9 @@ struct ChatTitle: View {
     let title: String
     /// The room between the bar's buttons; nil until the chat's width is known.
     let width: CGFloat?
+    /// The agent's model, shown beside its project.
+    var facts: ChatFacts? = nil
+    @AppStorage(ChatViewMode.key) private var modeSetting = ChatViewMode.normal.rawValue
     private var info: Topic? { model.feed(topic).topic }
 
     /// What the bar's buttons take on each side of the title: the margin, a button, and a gap.
@@ -975,13 +1031,12 @@ struct ChatTitle: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 if let info {
-                    AgentMark(
-                        topic: info, state: avatarState(info), symbol: masterSymbol, size: 26, bare: false,
-                        badges: AvatarBadges(provider: provider(info), muted: info.muted))
+                    // No state ring: the line below says the state.
+                    AgentMark(topic: info, state: avatarState(info), symbol: masterSymbol, size: 26, dimmed: info.muted)
                 }
                 Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                 if let info {
-                    if typeSize.isAccessibilitySize { ManagerLink(topic: info) }
+                    if typeSize.isAccessibilitySize { ManagerLink(topic: info, tinted: false) }
                     ReloadMark(topic: info)
                     DeclaredMark(declared: info.declared, state: false)
                     // Beside the name only at accessibility sizes, which have no line below.
@@ -1046,6 +1101,10 @@ struct ChatTitle: View {
         let quiet = info.manager && state == .teamWorking
         let word = info.declared?.stateLabel ?? state.label
         let team = meta ? team(info) : []
+        let reachable = model.unreachableWorker(info) == nil
+        // What stands first on the line, so a dot never leads it nor goes missing between items.
+        let hasState = reachable ? (model.feed(info.id).start != nil || !quiet) : label
+        let hasMeta = meta && !info.master && reachable
         return HStack(spacing: 4) {
             // A new agent's start stands in for its state, worded and toned as the start bar.
             if model.unreachableWorker(info) != nil {
@@ -1059,12 +1118,20 @@ struct ChatTitle: View {
                     .accessibilityHidden(label)
                 if label { Text(word) }
             }
+            if hasMeta {
+                if hasState { Text("·") }
+                Text(model.listing.projectName(info))
+                if let name = facts?.modelName {
+                    Text("·")
+                    Text(name)
+                }
+            }
             if !team.isEmpty {
-                if !quiet || info.starting { Text("·") }
+                if hasState || hasMeta { Text("·") }
                 GlyphCounts(counts: team).accessibilityIdentifier("chat-team-counts")
             }
             // A sub-manager names its own manager here too.
-            if !info.managers.isEmpty { ManagerLink(topic: info, separated: true) }
+            if !info.managers.isEmpty { ManagerLink(topic: info, separated: true, tinted: false) }
             if let sandbox = info.sandbox, sandbox.dimmed {
                 Text("·")
                 SandboxMark(sandbox: sandbox, name: false)
@@ -1089,11 +1156,23 @@ struct ChatTitle: View {
                 Text("·")
                 DeletesIn(deletesMs: info.deletesMs)
             }
+            // How much of the chat shows; the title opens the menu that changes it.
+            if label {
+                HStack(spacing: 3) {
+                    if let mode = ChatViewMode(rawValue: modeSetting), mode != .normal {
+                        Text("·")
+                        Text(mode.label).fixedSize()
+                    }
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+                }
+                .accessibilityIdentifier("chat-view-mode")
+            }
         }
         .font(.caption)
         .foregroundStyle(Quiet.muted)
         .lineLimit(1)
         .contentTransition(.opacity)
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 
@@ -2627,6 +2706,9 @@ private struct ChatDialogs: ViewModifier {
     let info: Topic?
     @Binding var picturing: Bool
     @Binding var inspecting: Bool
+    @Binding var viewingChanges: Bool
+    let facts: ChatFacts
+    let running: Bool
     @Binding var choosingTeam: Bool
     @Binding var choosingManagers: Bool
     @Binding var addingToTeam: Bool
@@ -2636,10 +2718,14 @@ private struct ChatDialogs: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .modifier(FactsReader(facts: facts, topic: topic, running: running))
+            .fullScreenCover(isPresented: $viewingChanges) {
+                if let topic { ChangesScreen(topic: topic).environment(model) }
+            }
             .sheet(isPresented: $picturing) {
                 if let topic { ChatPictureSheet(topic: topic).environment(model) }
             }
-            .sheet(isPresented: $inspecting) {
+            .sheet(isPresented: $inspecting, onDismiss: { facts.read(model, topic: topic) }) {
                 if let topic { AgentInfoSheet(topic: topic).environment(model) }
             }
             .sheet(isPresented: $choosingTeam) {
@@ -2683,3 +2769,38 @@ private struct ChatDialogs: ViewModifier {
             }
     }
 }
+
+
+/// Reads the agent's model and context as a chat opens and as its turns end.
+private struct FactsReader: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let facts: ChatFacts
+    let topic: String?
+    let running: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: topic) { facts.read(model, topic: topic) }
+            .onChange(of: running) { _, running in if !running { facts.read(model, topic: topic) } }
+    }
+}
+
+
+/// The chat's rename alert, stop clock and restart question.
+private struct ChatAlerts: ViewModifier {
+    let topic: String
+    let title: String
+    let stoppingMs: Int64?
+    @Binding var renaming: Bool
+    @Binding var stopNow: Date
+    @Binding var restartAsking: String?
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(RenameAlert(topic: topic, title: title, isPresented: $renaming))
+            .modifier(StopTicker(stoppingMs: stoppingMs, now: $stopNow))
+            .modifier(RestartConfirmation(topic: $restartAsking))
+    }
+}
+
+

@@ -933,7 +933,7 @@ private struct DiffFileHeader: View {
                     Button {
                         doc.edit(draft.id, model: model)
                     } label: {
-                        NumberBadge(number: number + 1)
+                        MarkNumber(number: number + 1)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Mark \(number + 1)")
@@ -1010,12 +1010,29 @@ private struct LineMarks {
 private let codeFont = Font.system(size: 12, design: .monospaced)
 private let numberFont = Font.system(size: 11, design: .monospaced)
 
+/// A comment's number in a diff: small, faint text, not a disc.
+struct MarkNumber: View {
+    let number: Int
+
+    var body: some View {
+        Text("\(number)").font(.caption.monospacedDigit()).foregroundStyle(Quiet.muted)
+    }
+}
+
 func lineTint(_ op: HunkLine.Op?) -> Color {
     switch op {
     case .added: return Quiet.diffAdd
     case .removed: return Quiet.diffRemove
     case .context: return .clear
     case nil: return Quiet.paper2.opacity(0.6)
+    }
+}
+
+func gutterTint(_ op: HunkLine.Op?) -> Color {
+    switch op {
+    case .added: return Quiet.live.opacity(0.05)
+    case .removed: return Quiet.alarm.opacity(0.05)
+    default: return .clear
     }
 }
 
@@ -1064,8 +1081,10 @@ private struct Gutter: View {
         .foregroundStyle(state.selected ? Quiet.ink : Quiet.faint)
         .padding(.top, 2)
         .padding(.trailing, 6)
+        // The gutter a step stronger than the line's 8% fill.
+        .background(gutterTint(line.op))
         .overlay(alignment: .leading) {
-            if let pin = state.pin { NumberBadge(number: pin).scaleEffect(0.8).offset(x: -2) }
+            if let pin = state.pin { MarkNumber(number: pin).offset(x: -2) }
         }
         // The kit labels a line only when its hunk takes marks.
         if marks, let label = line.label {
@@ -1108,7 +1127,7 @@ private struct UnderLine: View {
     }
 }
 
-private struct UnifiedLine: View {
+struct UnifiedLine: View {
     @Environment(AppModel.self) private var model
     var doc: DiffDocument
     var hunk: String
@@ -1125,7 +1144,7 @@ private struct UnifiedLine: View {
                     Gutter(doc: doc, hunk: hunk, line: line, numbers: [line.old, line.new], marks: marks)
                     Code(line: line)
                 }
-                .background(state.selected ? Color.app.opacity(0.22) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line.op))
+                .background(state.selected ? Quiet.ink.opacity(0.12) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line.op))
                 UnderLine(doc: doc, hunk: hunk, indices: [line.index], marks: marks)
             }
         }
@@ -1170,7 +1189,7 @@ private struct SplitLine: View {
             Code(line: line)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(state.selected ? Color.app.opacity(0.22) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line?.op))
+        .background(state.selected ? Quiet.ink.opacity(0.12) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line?.op))
     }
 }
 
@@ -1189,7 +1208,7 @@ struct UiThread: View {
         VStack(alignment: .leading, spacing: 8) {
             if number != nil || word != nil || !kicker.isEmpty {
                 HStack(spacing: 6) {
-                    if let number { NumberBadge(number: number) }
+                    if let number { MarkNumber(number: number) }
                     if let word {
                         Text(word).font(Quiet.Fonts.kicker).foregroundStyle(state == "addressed" ? Quiet.live : Quiet.muted)
                     }
@@ -1239,7 +1258,7 @@ private struct NoteComposer: View {
             let number = place.id.flatMap { id in drafts.firstIndex { $0.id == id } }.map { $0 + 1 } ?? drafts.count + 1
             let ok = !doc.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             HStack(alignment: .top, spacing: 10) {
-                NumberBadge(number: number)
+                MarkNumber(number: number)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(doc.editingWhere ?? "The whole file")
                         .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
@@ -1248,7 +1267,7 @@ private struct NoteComposer: View {
                         .font(Quiet.Fonts.rowSecondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
-                        .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
+                        .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
                         .focused($focused)
                         // Return adds the mark, as the button does; a note is one paragraph.
                         .submitLabel(.done)
@@ -1267,7 +1286,8 @@ private struct NoteComposer: View {
                         Button("Cancel") { doc.cancel() }
                             .accessibilityIdentifier("page-note-cancel")
                         Button(place.id == nil ? "Add mark" : "Save") { doc.save(model: model) }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.bordered)
+                            .tint(Quiet.ink2)
                             .disabled(!ok)
                             .accessibilityIdentifier("page-note-save")
                     }
@@ -1275,8 +1295,7 @@ private struct NoteComposer: View {
                 }
             }
             .padding(10)
-            .background(Quiet.paper, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous).strokeBorder(Color.app.opacity(0.6)))
+            .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
             .onAppear { focused = true }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("page-note")
@@ -1305,7 +1324,7 @@ private struct MarksTray: View {
                     HStack(spacing: 8) {
                         Image(systemName: open ? "chevron.down" : "chevron.up").font(.caption.weight(.semibold))
                         Text("Marks").font(Quiet.Fonts.section)
-                        NumberBadge(number: count)
+                        MarkNumber(number: count)
                     }
                     .foregroundStyle(Quiet.ink)
                     .contentShape(Rectangle())
@@ -1330,7 +1349,7 @@ private struct MarksTray: View {
                                 doc.edit(draft.id, model: model)
                             } label: {
                                 HStack(alignment: .top, spacing: 10) {
-                                    NumberBadge(number: number + 1)
+                                    MarkNumber(number: number + 1)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(doc.place(draft)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).lineLimit(1)
                                             .truncationMode(.head)

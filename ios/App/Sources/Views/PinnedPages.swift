@@ -18,21 +18,20 @@ struct PinnedPagesBar: View {
             tap()
         } label: {
             HStack(spacing: 10) {
-                PinTicks(count: pins.count)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(pins.count == 1 ? "Pinned page" : "\(pins.count) pinned pages")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(Quiet.faint)
                         .lineLimit(1)
                     Text(newest.title)
                         .font(.subheadline)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Quiet.ink)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: pins.count == 1 ? "arrow.up.left.and.arrow.down.right" : "chevron.down")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Quiet.faint)
                     .rotationEffect(.degrees(expanded ? 180 : 0))
             }
             .padding(.horizontal, 14)
@@ -41,8 +40,7 @@ struct PinnedPagesBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(.bar)
-        .overlay(alignment: .bottom) { Divider() }
+        .background { ZStack { Quiet.paper; Quiet.paper2.opacity(0.6) } }
         .contextMenu {
             ForEach(pins.reversed()) { pin in
                 Button(role: .destructive) { unpin(pin) } label: {
@@ -54,25 +52,6 @@ struct PinnedPagesBar: View {
         .accessibilityLabel(pins.count == 1 ? "Pinned page, \(newest.title)" : "\(pins.count) pinned pages, newest \(newest.title)")
         .accessibilityHint(pins.count == 1 ? "Opens the page" : expanded ? "Hides the list" : "Lists them")
         .accessibilityIdentifier("pinned-pages")
-    }
-}
-
-/// Telegram's mark for pinned messages: one line, or a segment for each of
-/// the first few with the newest lit.
-struct PinTicks: View {
-    var count: Int
-    static let height: CGFloat = 32
-
-    var body: some View {
-        let shown = min(max(count, 1), 4)
-        VStack(spacing: 2) {
-            ForEach(0..<shown, id: \.self) { index in
-                Capsule()
-                    .fill(index == shown - 1 ? Color.app : Color.app.opacity(0.3))
-            }
-        }
-        .frame(width: 3, height: Self.height)
-        .accessibilityHidden(true)
     }
 }
 

@@ -63,6 +63,17 @@ A chat's menu holds, among others:
   kept chat, a manager whose team has members, and an agent working or asking.
 - **Managers…**: add and remove its managers. **Remove from Manager** beneath a manager
   leaves that team.
+- Tapping the chat's title opens a menu: the view (**Reply** shows your prompts, final replies,
+  questions and approvals; **Normal** folds each run of tool calls into one line such as
+  `Worked 9m · 17 tools · +14 −2`; **All** opens every call), and **Changes**, **Team** and
+  **Usage**. The view is kept per device. **Changes** lists the chat's changes first when it has
+  several (title and +/−), then reads the change one hunk at a
+  time: switch between uncommitted work and the branch, step with the arrows or a swipe,
+  long-press a line to comment, and **Send N comments** sends every comment on the change as one
+  message.
+- Above the composer: the agent's model, effort and context use as one line (a tap opens
+  Usage), its plan as `Plan 3/5 · current step` (a tap opens it), and messages you sent while
+  it works as cards with **Edit**, **Send now** and ✕ where its harness allows them.
 - **Restart agent**, **Usage & Context**, **Team model & effort**, the chat's picture, and
   plugins' items such as **Changes**.
 
