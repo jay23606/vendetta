@@ -187,6 +187,16 @@ pub(super) fn pushes(message: &wire::Message) -> bool {
                 || is_progress(message)))
 }
 
+/// The log line for a reply a quiet turn keeps from pushing, when a push
+/// device waits and the message would otherwise push.
+pub(super) fn quiet_turn_skip(state: &State, message: &wire::Message) -> Option<String> {
+    if state.push.is_empty() || !pushes(message) {
+        return None;
+    }
+    let chat = message.topic.as_deref().unwrap_or("root");
+    Some(format!("App push skipped for topic {chat}: quiet turn"))
+}
+
 /// Queue a push notification for an agent message when no device is looking.
 pub(super) fn notify(state: &mut State, message: &wire::Message) {
     notify_alerting(state, message, false);

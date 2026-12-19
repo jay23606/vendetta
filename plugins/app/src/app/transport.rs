@@ -214,6 +214,8 @@ impl App {
         }
         if !self.quiet {
             notify_alerting(&mut state, &body, self.alerting);
+        } else if let Some(line) = quiet_turn_skip(&state, &body) {
+            eprintln!("{line}");
         }
         state.push_message(body);
         drop(state);

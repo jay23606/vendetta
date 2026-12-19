@@ -388,3 +388,41 @@ fn a_chat_deleted_on_a_worker_reads_up_to_its_last_message_on_the_coordinators_a
     coordinator.lock().take_fleet_reads(&reads).unwrap();
     assert_eq!(coordinator.lock().unread(), 0);
 }
+
+#[test]
+fn a_quiet_turns_reply_logs_why_it_did_not_push() {
+    let (_directory, hub, mut app) = hub();
+    let destination = topic(&mut app);
+    let reply = |text: &str| {
+        wire::Message::new(
+            "1".into(),
+            destination.thread.clone(),
+            Sender::Agent,
+            0,
+            Kind::Text,
+            text.into(),
+        )
+    };
+    let mut state = hub.lock();
+    assert_eq!(
+        quiet_turn_skip(&state, &reply("done")),
+        None,
+        "no device waits"
+    );
+    let (sender, _receiver) = std::sync::mpsc::sync_channel(16);
+    state.push = vec![sender];
+    assert_eq!(
+        quiet_turn_skip(&state, &reply("done")),
+        Some(format!(
+            "App push skipped for topic {}: quiet turn",
+            destination.thread.clone().unwrap()
+        ))
+    );
+    let mut progress = reply("working");
+    progress.format = TextFormat::Progress;
+    assert_eq!(
+        quiet_turn_skip(&state, &progress),
+        None,
+        "never pushed anyway"
+    );
+}
