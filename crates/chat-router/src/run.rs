@@ -74,6 +74,8 @@ impl Runtime {
                 ));
                 while !shutdown.load(Ordering::Acquire) {
                     heartbeat.beat();
+                    // Whether the saved state is what failed: the owner hears of that.
+                    let mut unreadable = false;
                     let connected = (|| -> Result<(router::Router, Backend, Arc<vendetta_protocol::Client>)> {
                         let transport = (platform.connect)(shutdown.clone())?;
                         let holds_alerts = transport.capabilities().holds_alerts;
@@ -96,7 +98,8 @@ impl Runtime {
                         let transcriber = vendetta_transcription::Worker::offered(&client, control.clone(), name)?
                             .map(|worker| Box::new(worker) as Box<dyn vendetta_transcription::Transcriber>);
                         let mut router = router::Router::open(path, backend.clone(), transport,
-                            master.on(), shutdown.clone(), transcriber)?;
+                            master.on(), shutdown.clone(), transcriber)
+                            .inspect_err(|_| unreadable = true)?;
                         router.configure_harnesses(client.harnesses()?);
                         let options = client.call("launch_options", serde_json::json!({}))?;
                         router.configure_default_provider(default_provider(&options));
@@ -186,6 +189,9 @@ impl Runtime {
                         Err(error) => {
                             if status.swap(2, Ordering::Release) != 2 {
                                 eprintln!("{name} messaging connection or state unavailable ({}); check credentials and private messaging state", diagnostic(&error));
+                                if unreadable {
+                                    tell_owner_unreadable(&control, name, &diagnostic(&error));
+                                }
                             }
                             rest(&shutdown);
                         }
@@ -229,6 +235,35 @@ impl Drop for Runtime {
 
 /// Waits before connecting again, unless the runtime is stopping: its drop
 /// unparks this thread, but a wait in between may have taken that wakeup.
+/// Tells the owner, once a down spell, that the platform's messaging stopped
+/// because its saved state could not be read: its chats stop updating while
+/// the platform still shows what it last had. An alert from the supervised
+/// plugin, which the worker sounds on the owner's other platforms; a failure
+/// to set it is logged.
+fn tell_owner_unreadable(control: &std::path::Path, name: &str, reason: &str) {
+    let text: String = format!(
+        "{name} messaging stopped: its saved state could not be read, so its chats won't update. {reason}"
+    )
+    .chars()
+    .take(300)
+    .collect();
+    let alerted = vendetta_protocol::Client::connect(control, name).and_then(|client| {
+        let alerted = client.call_timeout(
+            "alert",
+            serde_json::json!({"text": text}),
+            Duration::from_secs(10),
+        );
+        client.close();
+        alerted
+    });
+    if let Err(error) = alerted {
+        eprintln!(
+            "{name} messaging could not alert the owner: {}",
+            diagnostic(&error)
+        );
+    }
+}
+
 fn rest(shutdown: &AtomicBool) {
     if !shutdown.load(Ordering::Acquire) {
         thread::park_timeout(Duration::from_secs(5));

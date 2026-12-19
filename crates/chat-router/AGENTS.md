@@ -18,7 +18,7 @@ The owner's rules: change only when asked; add new ones here.
 - The router beats its 90 s watch before each bounded step; none blocks past 60 s; long work (transcription, read-aloud) runs on its own threads.
 - Messaging is a worker-supervised plugin reaching agents only through the control socket, never a separate daemon. Route all six providers by exact identity. Master is an optional agent role, not the transport's owner.
 - Preserve topic IDs, cursors, owner pinning, private metadata, uncertain-delivery checkpoints, existing bindings, and process-only provider promotion. Never merge distinct conversations by project/title.
-- A load repairs or drops one inconsistent topic, logged; never reject the whole state.
+- A load repairs or drops each inconsistent topic, logged; never reject the whole state. A state that can't load alerts the owner.
 - Create OMP/Codex/Claude topics only once a conversation ID is known: no orphan or duplicate topics.
 - Private-chat topic archive/resume is local routing state: never call Telegram's supergroup-only close/reopen.
 - Telegram topic names lead with a status symbol from observed state, not terminal titles; completion changes it with no extra message; archived titles lose the running marker. Discord channel names never change after creation.
