@@ -41,6 +41,7 @@ import { liveEditsRoute, resetLiveEdits } from "./live_edits";
 import { handleToolDetail, resetToolDetails, toolDetailsRoute } from "./tool_details";
 import { elevenLabsClose, elevenLabsMessage, elevenLabsOpen, handleVoice, resetVoice, voiceDropped, voiceRoute, voiceUpgrade } from "./voice";
 import { crowdedRoute } from "./rows";
+import { arrangeChanges, demoChanges } from "./diff";
 import { handleUploadCancel, handleUploadChunk, handleUploadStart, resetUploads, uploadsRoute } from "./uploads";
 function emptyWorld() {
   reset();
@@ -205,6 +206,7 @@ resetProjects(PROJECTS);
 // The demo's projects are its groups.
 if (process.env.MOCK_DEMO) {
   demoWorld();
+  arrangeChanges(demoChanges());
   // The release lead stays first in atlas-api, whatever its agents do.
   setPins({ agents: ["t8"] });
   resetProjects(groups.filter((g) => g.name !== "Chats").map((g) => ({ name: g.name, cwd: `/home/me/projects/${g.name}` })));

@@ -218,6 +218,7 @@
   flex: 1;
 }
 .menu__more {
+  display: inline-flex;
   color: var(--color-muted);
 }
 .menu__detail {
@@ -254,7 +255,7 @@
   position: fixed;
   color: var(--color-ink);
   left: 50%;
-  top: var(--toast-top, var(--space-md));
+  top: var(--toast-top, 64px);
   z-index: var(--z-toast);
   transform: translateX(-50%);
   max-width: min(560px, calc(100% - 32px));

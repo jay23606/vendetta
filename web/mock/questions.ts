@@ -23,7 +23,7 @@ export interface Draft {
   key: string;
   items: AskItem[];
   notes: boolean;
-  /** What the agent says once it has the answer. */
+  /** What the agent says once it has the answer; `{answer}` is the first question's choice (or its custom text). */
   then: string;
   /** Bumped by every page change: older pages' buttons go stale. */
   gen: number;
@@ -247,6 +247,13 @@ export function typedAnswer(d: Draft, text: string, kind: "custom" | "note" | "p
   }, 500);
 }
 
+/** The agent's reply to the answer, naming the choice made. */
+function thenText(d: Draft): string {
+  const s = d.selections[0];
+  const choice = d.items[0]?.options.find((_, j) => s?.options[j])?.label ?? s?.custom ?? "that";
+  return d.then.replaceAll("{answer}", choice);
+}
+
 /**
  * Answers or cancels the question: every menu it showed loses its buttons and
  * stays a resolved card, and a receipt says what the agent took.
@@ -287,7 +294,7 @@ function finishQuestion(d: Draft, cancelled: boolean, toast?: (text: string) => 
     }, 600);
   }
   later(() => {
-    emit({ type: "message", message: add({ topic: d.topic, from: "agent", ts: Date.now(), text: cancelled ? "Understood, I'll leave it as it is." : d.then }) });
+    emit({ type: "message", message: add({ topic: d.topic, from: "agent", ts: Date.now(), text: cancelled ? "Understood, I'll leave it as it is." : thenText(d) }) });
     setState(d.topic, "idle");
   }, 1500);
 }

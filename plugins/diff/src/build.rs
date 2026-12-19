@@ -636,7 +636,7 @@ impl Plugin {
     fn turn_page(&mut self, page: &str, change: &Change) -> Result<Value> {
         let latest = change.latest().map_or(0, |r| r.n);
         let header = json!({"kind": "header", "title": Self::header_title(change),
-            "subtitle": format!("{} · this turn in {}", self.context.title_of(change), change.repo.top.display())});
+            "subtitle": format!("{} → {} · this turn", change.branch.as_deref().unwrap_or("fixed range"), change.base)});
         let commits = change.latest().map_or(0, |r| r.commit_count() as usize);
         let slot = self.turns.get(&change.owner);
         let on_host = change.repo.sandbox.is_none() && change.repo.top.is_dir();
@@ -874,7 +874,7 @@ impl Plugin {
         };
         let latest = change.latest().map_or(0, |r| r.n);
         let header = json!({"kind": "header", "title": Self::header_title(change),
-            "subtitle": format!("{} · uncommitted in {}", self.context.title_of(change), change.repo.top.display())});
+            "subtitle": format!("{} → {} · uncommitted", change.branch.as_deref().unwrap_or("fixed range"), change.base)});
         let commits = change.latest().map_or(0, |r| r.commit_count() as usize);
         let segmented = self.segmented(change, None, View::Uncommitted, commits);
         let Some(snapshot) = snapshot else {

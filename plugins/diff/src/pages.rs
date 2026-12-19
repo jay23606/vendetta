@@ -76,10 +76,6 @@ pub struct Context {
 }
 
 impl Context {
-    pub fn title_of<'a>(&'a self, change: &'a Change) -> &'a str {
-        self.title(change)
-    }
-
     fn title<'a>(&'a self, change: &'a Change) -> &'a str {
         self.people
             .get(&change.owner)

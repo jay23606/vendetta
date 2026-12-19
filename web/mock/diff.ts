@@ -641,6 +641,94 @@ function changes(): Change[] {
   return list;
 }
 
+/** The demo world's changes: one for each chat that writes code, in its own project. */
+export function demoChanges(): Change[] {
+  const make = (c: { id: string; title: string; project: string; branch: string; topic: string; ago: number; pr?: number; commit: string; files: File[]; work: File[] }): Change => ({
+    id: c.id,
+    title: c.title,
+    project: c.project,
+    branch: c.branch,
+    base: "main",
+    behind: 0,
+    topic: c.topic,
+    state: "open",
+    updated: now - c.ago * minute,
+    remote: `https://forge.example/acme/${c.project}`,
+    ...(c.pr ? { pr: c.pr } : {}),
+    revisions: [{ n: 1, commits: [{ sha: SHA(c.commit), subject: c.title, author: "Claude", time: now - c.ago * minute }], files: c.files }],
+    threads: [],
+    work: { path: `/home/owner/projects/${c.project}`, read: now - 2 * minute, files: c.work, threads: [] },
+  });
+  const expiry: File = {
+    path: "tests/session_expiry.rs",
+    status: "modified",
+    hunks: [
+      h(
+        "@@ -40,10 +40,12 @@ async fn session_expires() {",
+        40,
+        40,
+        `
+     let lease = Duration::from_millis(50);
+     let session = Session::open(&clock, lease);
+-    std::thread::sleep(lease);
+-    assert!(session.expired());
++    clock.advance(lease + Duration::from_millis(1));
++    assert!(session.expired());
++    clock.advance(Duration::from_secs(1));
++    assert!(session.expired());
+     assert!(session.refresh().is_err());
+ }
+`,
+      ),
+    ],
+  };
+  const sessionRs: File = {
+    path: "src/auth/session.rs",
+    status: "modified",
+    hunks: [
+      h(
+        "@@ -12,6 +12,7 @@ impl Session {",
+        12,
+        12,
+        `
+     pub fn open(clock: &Clock, lease: Duration) -> Self {
++        let opened = clock.now();
+         Self { lease, opened }
+     }
+`,
+      ),
+    ],
+  };
+  const limiter: File = {
+    path: "src/limit/bucket.rs",
+    status: "added",
+    hunks: [h("@@ -0,0 +1,8 @@", 0, 1, "\n+pub struct Bucket {\n+    tokens: f64,\n+    rate: f64,\n+}\n+\n+impl Bucket {\n+    pub fn take(&mut self) -> bool {\n+        self.tokens >= 1.0\n+    }\n+}\n")],
+  };
+  const checkout: File = {
+    path: "src/checkout/Summary.tsx",
+    status: "modified",
+    hunks: [
+      h(
+        "@@ -18,5 +18,7 @@ export function Summary() {",
+        18,
+        18,
+        `
+   return (
+-    <Total />
++    <Total />
++    <Shipping />
+   );
+`,
+      ),
+    ],
+  };
+  return [
+    make({ id: "c7f3a", title: "Make the session expiry test deterministic", project: "atlas-api", branch: "fix-flaky-auth", topic: "t1", ago: 12, pr: 412, commit: "9e14b07", files: [expiry, sessionRs], work: [{ ...sessionRs, tree: "staged" }, { ...expiry, tree: "unstaged" }, { path: "tests/clock.rs", status: "added", tree: "untracked", hunks: [h("@@ -0,0 +1,2 @@", 0, 1, "\n+mod clock;\n+pub use clock::Clock;\n")] }] }),
+    make({ id: "c91be", title: "Rate limit the public API", project: "atlas-api", branch: "rate-limit", topic: "t2", ago: 55, commit: "51c0d2e", files: [limiter], work: [] }),
+    make({ id: "c4d20", title: "Checkout redesign behind a flag", project: "atlas-web", branch: "checkout-v2", topic: "t3", ago: 16, commit: "a21cc90", files: [checkout], work: [] }),
+  ];
+}
+
 const bigCommit = (c: BigCommit): Commit => ({ sha: c.sha, subject: c.subject, author: c.author, time: c.time });
 
 /** What tests switch and read: the changes, the page-mark sends the mock took, hunks loaded on request, and commits shown. */
@@ -1009,7 +1097,7 @@ function workPage(c: Change): J {
   const page = `work-${c.id}`;
   const nodes: Record<string, J> = {};
   nodes.top = { kind: "stack", chat: c.topic, children: ["head", "views", "notice"] };
-  nodes.head = { kind: "header", title: c.title, subtitle: w.sandbox ? `Uncommitted on ${w.sandbox}` : `Uncommitted in ${w.path}` };
+  nodes.head = { kind: "header", title: c.title, subtitle: `${c.branch} → ${c.base} · uncommitted` };
   nodes.views = views(c, "work", undefined, latest(c).commits.length);
   if (w.sandbox) {
     nodes.notice = { kind: "notice", kicker: "Not on this host", tone: "muted", text: `This change's work tree is in the sandbox ${w.sandbox}: Uncommitted shows only work trees on this host.` };
@@ -1037,7 +1125,7 @@ function turnPage(c: Change): J {
   const page = `turn-${c.id}`;
   const nodes: Record<string, J> = {};
   nodes.top = { kind: "stack", chat: c.topic, children: ["head", "views", "began"] };
-  nodes.head = { kind: "header", title: c.title, subtitle: `this turn in ${w.path}` };
+  nodes.head = { kind: "header", title: c.title, subtitle: `${c.branch} → ${c.base} · this turn` };
   nodes.views = views(c, "turn", undefined, latest(c).commits.length);
   if (w.sandbox) {
     nodes.began = { kind: "notice", kicker: "Not on this host", tone: "muted", text: "This change's work tree is not on this host: This turn shows only work trees on this host." };
