@@ -59,33 +59,49 @@
     {
       "name": "status activity",
       "content": {
-        "title": "vendetta",
-        "subtitle": "Run the migration now?",
+        "title": "2 need you",
         "summary": {
-          "needs": 1,
-          "working": 4
+          "needs": 2,
+          "working": 3,
+          "approvals": 1,
+          "ready": 2,
+          "machines": 2
         },
-        "projects": [
+        "asks": [
           {
-            "name": "vendetta",
-            "color": 6,
-            "needs": 1,
-            "working": 2
+            "kind": "question",
+            "topic": "t-1",
+            "message": "m1",
+            "agent": "Add rate limiting",
+            "text": "Which limiter backend?",
+            "since": 1799997360000,
+            "options": [
+              {
+                "label": "Redis",
+                "data": "q:1"
+              },
+              {
+                "label": "In-memory",
+                "data": "q:2"
+              }
+            ]
           },
           {
-            "name": "dot",
-            "color": 0,
-            "needs": 0,
-            "working": 1
-          },
-          {
-            "name": "fit",
-            "needs": 0,
-            "working": 1
+            "kind": "approval",
+            "topic": "t-2",
+            "message": "m2",
+            "agent": "Checkout redesign",
+            "text": "git push origin checkout",
+            "since": 1799999100000,
+            "options": [
+              {
+                "label": "Allow",
+                "data": "a:allow"
+              }
+            ]
           }
         ],
-        "more": 2,
-        "topic": "t-question",
+        "topic": "t-1",
         "icon": "questionmark.bubble",
         "tone": "ask"
       }
@@ -105,19 +121,13 @@
     {
       "name": "status with usage",
       "content": {
-        "title": "vendetta",
+        "title": "3 working",
         "summary": {
           "needs": 0,
-          "working": 2
+          "working": 3,
+          "ready": 1,
+          "machines": 1
         },
-        "projects": [
-          {
-            "name": "vendetta",
-            "color": 6,
-            "needs": 0,
-            "working": 2
-          }
-        ],
         "usage": [
           {
             "name": "Claude",
@@ -130,6 +140,65 @@
             "left": 8,
             "window": "wk",
             "resets": 1800259200000
+          }
+        ],
+        "topic": "t-1"
+      }
+    },
+    {
+      "name": "status failure",
+      "content": {
+        "title": "1 needs you",
+        "summary": {
+          "needs": 1,
+          "working": 0
+        },
+        "asks": [
+          {
+            "kind": "question",
+            "topic": "t-1",
+            "message": "m1",
+            "agent": "Add rate limiting",
+            "text": "Which limiter backend?",
+            "since": 1799997360000,
+            "options": [
+              {
+                "label": "Redis",
+                "data": "q:1"
+              },
+              {
+                "label": "In-memory",
+                "data": "q:2"
+              }
+            ]
+          }
+        ],
+        "failure": "Not sent: offline",
+        "topic": "t-1"
+      }
+    },
+    {
+      "name": "status without a preview",
+      "content": {
+        "title": "1 needs you",
+        "summary": {
+          "needs": 1,
+          "working": 0,
+          "approvals": 1
+        },
+        "asks": [
+          {
+            "kind": "approval",
+            "topic": "t-1",
+            "message": "m1",
+            "agent": "Add rate limiting",
+            "since": 1799997360000,
+            "options": [
+              {
+                "label": "Allow",
+                "data": "a:allow"
+              }
+            ]
           }
         ],
         "topic": "t-1"
@@ -233,68 +302,216 @@
       }
     },
     {
-      "name": "unknown field",
+      "name": "three asks",
       "content": {
         "title": "x",
-        "html": "<b>"
-      }
-    },
-    {
-      "name": "five projects",
-      "content": {
-        "title": "x",
-        "projects": [
+        "asks": [
           {
-            "name": "a",
-            "needs": 0,
-            "working": 1
+            "kind": "question",
+            "topic": "t-1",
+            "message": "m1",
+            "agent": "Add rate limiting",
+            "text": "Which limiter backend?",
+            "since": 1799997360000,
+            "options": [
+              {
+                "label": "Redis",
+                "data": "q:1"
+              },
+              {
+                "label": "In-memory",
+                "data": "q:2"
+              }
+            ]
           },
           {
-            "name": "b",
-            "needs": 0,
-            "working": 1
+            "kind": "question",
+            "topic": "t-1",
+            "message": "m1",
+            "agent": "Add rate limiting",
+            "text": "Which limiter backend?",
+            "since": 1799997360000,
+            "options": [
+              {
+                "label": "Redis",
+                "data": "q:1"
+              },
+              {
+                "label": "In-memory",
+                "data": "q:2"
+              }
+            ]
           },
           {
-            "name": "c",
-            "needs": 0,
-            "working": 1
-          },
-          {
-            "name": "d",
-            "needs": 0,
-            "working": 1
-          },
-          {
-            "name": "e",
-            "needs": 0,
-            "working": 1
+            "kind": "question",
+            "topic": "t-1",
+            "message": "m1",
+            "agent": "Add rate limiting",
+            "text": "Which limiter backend?",
+            "since": 1799997360000,
+            "options": [
+              {
+                "label": "Redis",
+                "data": "q:1"
+              },
+              {
+                "label": "In-memory",
+                "data": "q:2"
+              }
+            ]
           }
         ]
       }
     },
     {
-      "name": "colour past 11",
+      "name": "three answers",
       "content": {
         "title": "x",
-        "projects": [
+        "asks": [
           {
-            "name": "a",
-            "color": 12,
-            "needs": 0,
-            "working": 1
+            "kind": "question",
+            "topic": "t-1",
+            "message": "m1",
+            "agent": "Add rate limiting",
+            "text": "Which limiter backend?",
+            "since": 1799997360000,
+            "options": [
+              {
+                "label": "a",
+                "data": "1"
+              },
+              {
+                "label": "b",
+                "data": "2"
+              },
+              {
+                "label": "c",
+                "data": "3"
+              }
+            ]
           }
         ]
       }
     },
     {
-      "name": "ready is gone",
+      "name": "ask without a chat",
+      "content": {
+        "title": "x",
+        "asks": [
+          {
+            "kind": "question",
+            "topic": "",
+            "message": "m1",
+            "agent": "Add rate limiting",
+            "text": "Which limiter backend?",
+            "since": 1799997360000,
+            "options": [
+              {
+                "label": "Redis",
+                "data": "q:1"
+              },
+              {
+                "label": "In-memory",
+                "data": "q:2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ask answer without data",
+      "content": {
+        "title": "x",
+        "asks": [
+          {
+            "kind": "question",
+            "topic": "t-1",
+            "message": "m1",
+            "agent": "Add rate limiting",
+            "text": "Which limiter backend?",
+            "since": 1799997360000,
+            "options": [
+              {
+                "label": "Redis",
+                "data": ""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "long answer label",
+      "content": {
+        "title": "x",
+        "asks": [
+          {
+            "kind": "question",
+            "topic": "t-1",
+            "message": "m1",
+            "agent": "Add rate limiting",
+            "text": "Which limiter backend?",
+            "since": 1799997360000,
+            "options": [
+              {
+                "label": "xxxxxxxxxxxxxxxxxxxxx",
+                "data": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ask kind unknown",
+      "content": {
+        "title": "x",
+        "asks": [
+          {
+            "kind": "alert",
+            "topic": "t-1",
+            "message": "m1",
+            "agent": "Add rate limiting",
+            "text": "Which limiter backend?",
+            "since": 1799997360000,
+            "options": [
+              {
+                "label": "Redis",
+                "data": "q:1"
+              },
+              {
+                "label": "In-memory",
+                "data": "q:2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "long failure",
+      "content": {
+        "title": "x",
+        "failure": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    },
+    {
+      "name": "summary with a project",
       "content": {
         "title": "x",
         "summary": {
           "needs": 0,
           "working": 0,
-          "ready": 3
+          "projects": 1
         }
+      }
+    },
+    {
+      "name": "unknown field",
+      "content": {
+        "title": "x",
+        "html": "<b>"
       }
     },
     {

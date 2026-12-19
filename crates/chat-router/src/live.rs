@@ -35,9 +35,6 @@ pub(super) struct Live {
     /// Agents changed since the overview was last read.
     pub(super) overview_due: bool,
     overview_read: Option<std::time::Instant>,
-    /// Each project's colour as the worker last gave them, and when.
-    colors: Vec<(String, Option<String>, u32)>,
-    colors_read: Option<std::time::Instant>,
     /// Each target's reading as last read, the targets it was read for, and when.
     usage: Vec<(String, Reading)>,
     usage_providers: Vec<String>,
@@ -54,16 +51,6 @@ pub struct StatusAgent {
     pub approval: bool,
 }
 
-/// One project with agents that need the owner or work.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProjectCount {
-    /// As people see it: a shared one with its sharer.
-    pub name: String,
-    pub color: Option<u32>,
-    pub needs: u32,
-    pub working: u32,
-}
-
 /// The Overview's live lanes, as the dashboard draws them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StatusSource {
@@ -71,8 +58,10 @@ pub struct StatusSource {
     pub needs: Vec<StatusAgent>,
     /// The most recently active first.
     pub working: Vec<StatusAgent>,
-    /// Those needing the owner first, then the busiest, then by name.
-    pub projects: Vec<ProjectCount>,
+    /// Agents with a reply to read or changes to review.
+    pub ready: u32,
+    /// Machines the lanes' agents run on.
+    pub machines: u32,
     /// One account's weekly and 5-hour windows, or each account's weekly.
     pub usage: Vec<vendetta_kit::live::Usage>,
 }
@@ -297,58 +286,18 @@ pub(crate) fn usage_targets(
     targets
 }
 
-/// Each project with agents in Needs you or Working, counted as the lanes
-/// count them, in the order the status shows them.
-pub(crate) fn project_counts(
-    lanes: &vendetta_protocol::overview::Lanes,
-    colors: &[(String, Option<String>, u32)],
-) -> Vec<ProjectCount> {
-    let mut counts: Vec<(String, u32, u32)> = Vec::new();
-    for (lane, needs) in [(&lanes.needs, true), (&lanes.working, false)] {
-        for agent in lane {
-            let project = agent["project"].as_str().unwrap_or_default().to_owned();
-            let at = match counts.iter().position(|(name, ..)| *name == project) {
-                Some(at) => at,
-                None => {
-                    counts.push((project, 0, 0));
-                    counts.len() - 1
-                }
-            };
-            if needs {
-                counts[at].1 += 1;
-            } else {
-                counts[at].2 += 1;
-            }
+/// The machines the lanes' agents run on: this one, each other worker, each
+/// linked machine, counted once.
+pub(crate) fn machines(lanes: &vendetta_protocol::overview::Lanes) -> u32 {
+    let mut seen: Vec<&str> = Vec::new();
+    for agent in lanes.needs.iter().chain(&lanes.working).chain(&lanes.ready) {
+        let key = agent["conversation_key"].as_str().unwrap_or_default();
+        let machine = vendetta_protocol::worker_identity(key).map_or("", |(worker, _)| worker);
+        if !seen.contains(&machine) {
+            seen.push(machine);
         }
     }
-    counts.sort_by(|a, b| {
-        b.1.cmp(&a.1)
-            .then((b.1 + b.2).cmp(&(a.1 + a.2)))
-            .then(a.0.cmp(&b.0))
-    });
-    counts
-        .into_iter()
-        .map(|(project, needs, working)| {
-            let (name, person) = match crate::split_shared_project(&project) {
-                Some((name, person)) => (name, Some(person)),
-                None => (project.as_str(), None),
-            };
-            let color = colors
-                .iter()
-                .find(|(listed, by, _)| listed == name && by.as_deref() == person)
-                .map(|(.., color)| *color);
-            ProjectCount {
-                name: if project.is_empty() {
-                    "No project".into()
-                } else {
-                    crate::project_label(&project).into_owned()
-                },
-                color,
-                needs,
-                working,
-            }
-        })
-        .collect()
+    seen.len() as u32
 }
 
 /// One activity as the worker lists it, and its chat.
@@ -441,44 +390,6 @@ impl Router {
         };
         self.live.overview_due = false;
         let lanes = vendetta_protocol::overview::lanes(&overview);
-        let missing = lanes.needs.iter().chain(&lanes.working).any(|agent| {
-            let project = agent["project"].as_str().unwrap_or_default();
-            !project.is_empty()
-                && !self.live.colors.iter().any(|(name, person, _)| {
-                    crate::split_shared_project(project)
-                        .map_or(name == project && person.is_none(), |(shared, by)| {
-                            name == shared && person.as_deref() == Some(by)
-                        })
-                })
-        });
-        if self
-            .live
-            .colors_read
-            .is_none_or(|at| at.elapsed() >= OVERVIEW_EVERY)
-            || missing
-                && self
-                    .live
-                    .colors_read
-                    .is_some_and(|at| at.elapsed() >= OVERVIEW_GAP)
-        {
-            self.live.colors_read = Some(std::time::Instant::now());
-            if let Ok(listed) = self.call("project_colors", json!({})) {
-                self.live.colors = listed["colors"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|entry| {
-                        Some((
-                            entry["project"].as_str()?.to_owned(),
-                            entry["person"].as_str().map(str::to_owned),
-                            u32::try_from(entry["color"].as_u64()?)
-                                .ok()
-                                .filter(|c| *c < 12)?,
-                        ))
-                    })
-                    .collect();
-            }
-        }
         let agent = |agent: &&serde_json::Value| {
             let key = agent["conversation_key"].as_str().unwrap_or_default();
             let destination = self
@@ -502,7 +413,8 @@ impl Router {
         let mut source = StatusSource {
             needs: lanes.needs.iter().map(agent).collect(),
             working: lanes.working.iter().map(agent).collect(),
-            projects: project_counts(&lanes, &self.live.colors),
+            ready: lanes.ready.len() as u32,
+            machines: machines(&lanes),
             usage: Vec::new(),
         };
         let master = self.personal_master.as_ref().map(|(key, _)| key.clone());
@@ -627,37 +539,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn projects_count_the_lanes_needing_the_owner_first_then_the_busiest() {
+    fn machines_count_each_worker_the_lanes_agents_run_on_once() {
+        let inner = "vendetta:conversation:v1/6:claude/1:s";
+        let on = |worker: &str| {
+            format!(
+                "vendetta:worker:v1/{}:{worker}/{}:{inner}",
+                worker.len(),
+                inner.len()
+            )
+        };
+        let (mac, box_) = (on("57d7de7dc0f986f4"), on("1122334455667788"));
         let overview = json!({
-            "attention": [{"id": "q", "conversation_key": "q", "project": "fit"}],
-            "running": [
-                {"id": "a", "conversation_key": "a", "project": "vendetta", "muted": true},
-                {"id": "b", "conversation_key": "b", "project": "vendetta", "muted": true},
-                {"id": "c", "conversation_key": "c", "project": "dot"},
-                {"id": "q2", "conversation_key": "q", "project": "fit"},
-                {"id": "d", "conversation_key": "d", "project": "fit"},
-                {"id": "e", "conversation_key": "e", "project": ""},
-            ],
-            "ready": [{"id": "r", "conversation_key": "r", "project": "idle-only"}],
-            "ended": [],
+            "attention": [{"id": "q", "conversation_key": "q"}],
+            "running": [{"id": "a", "conversation_key": mac}, {"id": "b", "conversation_key": "b"}],
+            "ready": [{"id": "r", "conversation_key": box_}, {"id": "m", "conversation_key": mac}],
+            "ended": [{"id": "x", "conversation_key": on("ffffffffffffffff")}],
         });
         let lanes = vendetta_protocol::overview::lanes(&overview);
-        let colors = vec![
-            ("vendetta".to_owned(), None, 6),
-            ("fit".to_owned(), None, 2),
-        ];
-        let rows: Vec<_> = project_counts(&lanes, &colors)
-            .into_iter()
-            .map(|row| (row.name, row.color, row.needs, row.working))
-            .collect();
         assert_eq!(
-            rows,
-            [
-                ("fit".to_owned(), Some(2), 1, 1),
-                ("vendetta".to_owned(), Some(6), 0, 2),
-                ("No project".to_owned(), None, 0, 1),
-                ("dot".to_owned(), None, 0, 1),
-            ]
+            machines(&lanes),
+            3,
+            "here, the mac, and the box; ended ones do not count"
         );
     }
 

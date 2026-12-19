@@ -8,7 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 pub use vendetta_app_wire::live::{
-    Content, Counter, Progress, ProjectRow, Status, Summary, Timer, Tone, Update, Usage,
+    Ask, AskKind, AskOption, Content, Counter, Progress, Status, Summary, Timer, Tone, Update,
+    Usage,
 };
 
 pub const MAX_TITLE: usize = 40;
@@ -22,9 +23,17 @@ pub const MAX_PROGRESS: u32 = 10_000;
 pub const MAX_ICON: usize = 64;
 /// The encoded content's limit, leaving room for the rest of a 4 KB push.
 pub const MAX_BYTES: usize = 2048;
-/// Project rows the status activity carries; the rest are `more`.
-pub const MAX_PROJECTS: usize = 4;
-pub const MAX_PROJECT_NAME: usize = 32;
+/// Questions and approvals the status activity carries.
+pub const MAX_ASKS: usize = 2;
+/// Answers an ask carries.
+pub const MAX_ASK_OPTIONS: usize = 2;
+pub const MAX_AGENT: usize = 32;
+pub const MAX_ASK_TEXT: usize = 80;
+pub const MAX_OPTION_LABEL: usize = 20;
+/// A button's own data; an answer whose data is longer is left to Open.
+pub const MAX_OPTION_DATA: usize = 64;
+/// A failure the phone shows.
+pub const MAX_FAILURE: usize = 60;
 /// Providers whose usage the status activity carries.
 pub const MAX_USAGE: usize = 2;
 pub const MAX_USAGE_NAME: usize = 12;
@@ -206,16 +215,28 @@ pub fn validate(content: &Content, now_ms: i64) -> Result<(), String> {
     {
         return Err("A live activity's icon is an SF Symbol name, like figure.run".into());
     }
-    if content.projects.len() > MAX_PROJECTS {
+    if content.asks.len() > MAX_ASKS {
         return Err(format!(
-            "A live activity lists at most {MAX_PROJECTS} projects"
+            "A live activity carries at most {MAX_ASKS} questions or approvals"
         ));
     }
-    for row in &content.projects {
-        text("project name", &row.name, MAX_PROJECT_NAME, false)?;
-        if row.color.is_some_and(|color| color >= 12) {
-            return Err("A project's colour is 0 to 11".into());
+    for ask in &content.asks {
+        text("ask topic", &ask.topic, 128, false)?;
+        text("ask message", &ask.message, 64, false)?;
+        text("ask agent", &ask.agent, MAX_AGENT, false)?;
+        if let Some(asked) = &ask.text {
+            text("ask text", asked, MAX_ASK_TEXT, false)?;
         }
+        if ask.options.len() > MAX_ASK_OPTIONS {
+            return Err(format!("An ask carries at most {MAX_ASK_OPTIONS} answers"));
+        }
+        for option in &ask.options {
+            text("answer label", &option.label, MAX_OPTION_LABEL, false)?;
+            text("answer data", &option.data, MAX_OPTION_DATA, false)?;
+        }
+    }
+    if let Some(failure) = &content.failure {
+        text("failure", failure, MAX_FAILURE, false)?;
     }
     if content.usage.len() > MAX_USAGE {
         return Err(format!(
