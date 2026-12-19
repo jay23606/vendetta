@@ -482,6 +482,9 @@ struct WebThread<'a> {
     /// Each question as last shown, with the ids of the owner's replies to it (`asked`).
     asked: Vec<WebAsked<'a>>,
     titles: Vec<String>,
+    /// The answer's one line (`question::receipt`), when the thread has its receipt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receipt_line: Option<crate::question::Receipt>,
 }
 
 #[derive(Serialize)]
@@ -505,6 +508,11 @@ fn threads(list: &[rows::QuestionThread]) -> Vec<WebThread<'_>> {
                 })
                 .collect(),
             titles: t.titles(),
+            receipt_line: t
+                .receipt
+                .as_ref()
+                .and_then(|m| m.answered.as_ref())
+                .map(crate::question::receipt),
         })
         .collect()
 }
@@ -676,6 +684,19 @@ impl WebChatEngine {
         self.chat.row_preview(topic.as_deref(), state)
     }
 
+    /// The cards above a chat's composer for messages sent while its agent works,
+    /// as JSON (`queued::Queued`).
+    pub fn queued(&self, topic: Option<String>, running: bool, delivers_now: bool) -> String {
+        serde_json::to_string(&self.chat.queued(topic.as_deref(), running, delivers_now))
+            .unwrap_or_default()
+    }
+
+    /// A chat's pinned plan as one bar, as JSON (`plan_bar::PlanBar`); none without a plan.
+    #[wasm_bindgen(js_name = planBar)]
+    pub fn plan_bar(&self, topic: Option<String>) -> Option<String> {
+        serde_json::to_string(&self.chat.plan_bar(topic.as_deref())?).ok()
+    }
+
     /// A shown message's one-line preview, as a quote or a notification shows it.
     pub fn preview(&self, topic: Option<String>, id: &str) -> Option<String> {
         self.chat.shown(topic.as_deref(), id).map(|m| m.preview())
@@ -705,6 +726,7 @@ impl WebChatEngine {
         show_live_diffs: bool,
         fold_responses: bool,
         running: bool,
+        mode: &str,
         day_starts: Vec<f64>,
     ) -> String {
         let options = rows::RowsOptions {
@@ -714,6 +736,7 @@ impl WebChatEngine {
             show_live_diffs,
             fold_responses,
             running,
+            mode: crate::transcript::ViewMode::parse(mode),
         };
         let list = self.chat.list(&chat::key(topic.as_deref()));
         let starts: Vec<i64> = day_starts.into_iter().map(|start| start as i64).collect();
@@ -730,6 +753,7 @@ impl WebChatEngine {
         show_tool_calls: bool,
         show_live_diffs: bool,
         fold_responses: bool,
+        mode: &str,
     ) -> u32 {
         let options = rows::RowsOptions {
             rows: 0,
@@ -738,6 +762,7 @@ impl WebChatEngine {
             show_live_diffs,
             fold_responses,
             running: false,
+            mode: crate::transcript::ViewMode::parse(mode),
         };
         let list = self.chat.list(&chat::key(topic.as_deref()));
         rows::row_count(list, from as usize, &options) as u32

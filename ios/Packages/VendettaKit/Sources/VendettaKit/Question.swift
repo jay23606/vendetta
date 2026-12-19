@@ -106,6 +106,8 @@ public struct QuestionThread: Equatable, Sendable, Identifiable {
     public let note: String?
     /// The answer's receipt right after the menus, shown in their place.
     public var receipt: Message?
+    /// The answer as one line (`question::receipt`), when the thread has its receipt.
+    public var receiptLine: Receipt?
 
     /// Each question as last shown, in order, the owner's typed replies to
     /// each, and what each asked as one line, as the kit chose them
@@ -118,13 +120,15 @@ public struct QuestionThread: Equatable, Sendable, Identifiable {
     /// `asked`: each question's menu, by its place in `menus`, and the IDs of its replies among `replies`.
     public init(
         menus: [Message], replies: [Message] = [], ending: Ending, receipt: Message? = nil,
-        asked: [(menu: Int, replies: [String])]? = nil, titles: [String] = [], note: String? = nil
+        asked: [(menu: Int, replies: [String])]? = nil, titles: [String] = [], note: String? = nil,
+        receiptLine: Receipt? = nil
     ) {
         self.menus = menus
         self.replies = replies
         self.ending = ending
         self.receipt = receipt
         self.note = note
+        self.receiptLine = receiptLine
         let shown = asked?.filter { menus.indices.contains($0.menu) && menus[$0.menu].question != nil }
         if let shown {
             let byID = Dictionary(replies.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

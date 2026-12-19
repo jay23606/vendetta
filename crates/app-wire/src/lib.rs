@@ -2059,6 +2059,8 @@ pub enum PartKind {
     Tool,
     /// A code change drawn as a card.
     Edit,
+    /// Consecutive tool calls folded into one line: `run`.
+    Run,
 }
 
 /// One piece of a shown response, in the order the agent made them. The kit
@@ -2076,6 +2078,31 @@ pub struct Part {
     /// `Edit`: the change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edit: Option<LiveEdit>,
+    /// `Run`: the calls it folds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<ToolRun>,
+}
+
+/// Tool calls between two pieces of agent text, folded into one line.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolRun {
+    /// The line: `Worked 9m · 17 tools · +14 −2`; `Working · 3 tools` while its calls go on.
+    pub label: String,
+    /// Calls in the run, edits included.
+    pub tools: u32,
+    /// How long it took, in seconds, when the chat's times tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<u32>,
+    /// Lines the run's live edits added and removed; zero without any.
+    pub added: u32,
+    pub removed: u32,
+    /// The run is the running turn's newest and its calls go on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub working: bool,
+    /// The `Tool` parts it folds, in order; its edit cards follow it as parts of their own.
+    pub parts: Vec<Part>,
 }
 
 /// A subagent working for a chat's agent, as its harness lists it.

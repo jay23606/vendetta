@@ -1153,6 +1153,20 @@ impl ChatEngine {
         self.with(|chat| chat.row_preview(topic.as_deref(), state))
     }
 
+    /// The cards above a chat's composer for messages sent while its agent works,
+    /// as JSON (`queued::Queued`).
+    pub fn queued(&self, topic: Option<String>, running: bool, delivers_now: bool) -> String {
+        self.with(|chat| {
+            serde_json::to_string(&chat.queued(topic.as_deref(), running, delivers_now))
+                .unwrap_or_default()
+        })
+    }
+
+    /// A chat's pinned plan as one bar, as JSON (`plan_bar::PlanBar`); none without a plan.
+    pub fn plan_bar(&self, topic: Option<String>) -> Option<String> {
+        self.with(|chat| serde_json::to_string(&chat.plan_bar(topic.as_deref())?).ok())
+    }
+
     /// The prose a message the chat shows reads aloud, by its ID or a
     /// running turn's response's `id~index`.
     pub fn spoken_text(&self, topic: Option<String>, id: String, tool_calls: bool) -> String {
@@ -1169,6 +1183,8 @@ pub struct KitRowsOptions {
     pub show_live_diffs: bool,
     pub fold_responses: bool,
     pub running: bool,
+    /// How much of the agent's work shows (`transcript::ViewMode`).
+    pub mode: crate::transcript::ViewMode,
     /// Where the reader's local days start, in ms, ascending, covering the
     /// chat's messages, as the app's calendar has them (`row_look::day_of`).
     pub day_starts: Vec<i64>,
@@ -1183,6 +1199,7 @@ impl From<KitRowsOptions> for rows::RowsOptions {
             show_live_diffs: o.show_live_diffs,
             fold_responses: o.fold_responses,
             running: o.running,
+            mode: o.mode,
         }
     }
 }
@@ -1206,6 +1223,8 @@ pub struct KitQuestionThread {
     /// `answered`, `cancelled`, or `resolved`.
     pub ending: String,
     pub receipt: Option<Vec<u8>>,
+    /// The receipt's one line (`question::receipt`).
+    pub receipt_line: Option<crate::question::Receipt>,
     /// Each question as last shown, by its menu's place in `menus`, with the
     /// owner's typed replies to it (`asked`).
     pub asked: Vec<KitAsked>,
@@ -1267,6 +1286,11 @@ fn kit_rows(list: &[Message], day_starts: &[i64], drawn: rows::ChatRows) -> KitC
                 replies: pack(t.replies()),
                 ending: name(&t.ending),
                 receipt: t.receipt.as_ref().map(|m| pack([m])),
+                receipt_line: t
+                    .receipt
+                    .as_ref()
+                    .and_then(|m| m.answered.as_ref())
+                    .map(crate::question::receipt),
                 asked: {
                     let menus: Vec<_> = t.menus().collect();
                     t.asked()

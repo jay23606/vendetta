@@ -1276,7 +1276,24 @@ export interface ToolDetailResult {
 }
 
 /** What a [`Part`] is. */
-export type PartKind = "text" | "tool" | "edit";
+export type PartKind = "text" | "tool" | "edit" | "run";
+
+/** Tool calls between two pieces of agent text, folded into one line. */
+export interface ToolRun {
+	/** The line: `Worked 9m · 17 tools · +14 −2`; `Working · 3 tools` while its calls go on. */
+	label: string;
+	/** Calls in the run, edits included. */
+	tools: number;
+	/** How long it took, in seconds, when the chat's times tell. */
+	seconds?: number;
+	/** Lines the run's live edits added and removed; zero without any. */
+	added: number;
+	removed: number;
+	/** The run is the running turn's newest and its calls go on. */
+	working?: boolean;
+	/** The `Tool` parts it folds, in order; its edit cards follow it as parts of their own. */
+	parts: Part[];
+}
 
 /**
  * One piece of a shown response, in the order the agent made them. The kit
@@ -1290,6 +1307,8 @@ export interface Part {
 	key?: string;
 	/** `Edit`: the change. */
 	edit?: LiveEdit;
+	/** `Run`: the calls it folds. */
+	run?: ToolRun;
 }
 
 export interface QueueItem {
