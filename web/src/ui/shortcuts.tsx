@@ -96,10 +96,60 @@ function onKeyboardChange(changed: () => void) {
   return () => query.removeEventListener("change", changed);
 }
 
-/** Whether controls show their keys now: the owner wants them, and a keyboard is at hand, never on a touch screen. */
+/** Whether Alt is down: keys show only while it is held. */
+let altDown = false;
+const altWatchers = new Set<() => void>();
+
+function setAlt(down: boolean) {
+  if (altDown === down) return;
+  altDown = down;
+  for (const watch of altWatchers) watch();
+}
+
+function onAltChange(changed: () => void) {
+  if (altWatchers.size === 0 && typeof window !== "undefined") {
+    window.addEventListener("keydown", altKey, true);
+    window.addEventListener("keyup", altKey, true);
+    window.addEventListener("blur", altReleased);
+    document.addEventListener("visibilitychange", altReleased);
+  }
+  altWatchers.add(changed);
+  return () => {
+    altWatchers.delete(changed);
+    if (altWatchers.size === 0) {
+      window.removeEventListener("keydown", altKey, true);
+      window.removeEventListener("keyup", altKey, true);
+      window.removeEventListener("blur", altReleased);
+      document.removeEventListener("visibilitychange", altReleased);
+      altDown = false;
+    }
+  };
+}
+
+function altKey(event: KeyboardEvent) {
+  // Alt's own key, or any key pressed with it, says whether it is down.
+  setAlt(event.altKey);
+}
+
+function altReleased() {
+  setAlt(false);
+}
+
+/** Whether controls show their keys now: the owner wants them, a keyboard is at hand, and Alt is held. */
 export function useHintsShown(): boolean {
   const keyboard = useSyncExternalStore(onKeyboardChange, keyboardAtHand, () => false);
-  return useApp((s) => s.shortcutHints) && keyboard;
+  const alt = useSyncExternalStore(onAltChange, () => altDown, () => false);
+  return useApp((s) => s.shortcutHints) && keyboard && alt;
+}
+
+/** An action's first binding as the keyboard names it, shown whether or not Alt is held; none on a touch screen or unbound. */
+export function useActionKey(id: BindingId): string | undefined {
+  const keyboard = useSyncExternalStore(onKeyboardChange, keyboardAtHand, () => false);
+  const first = useApp((s) => {
+    void s.shortcuts;
+    return currentKeys().get(id)?.[0];
+  });
+  return keyboard && first ? hint(first, MAC) : undefined;
 }
 
 /** An action's first binding as a key hint beside its control; none while hints are off or it is unbound. */

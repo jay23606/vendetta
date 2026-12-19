@@ -6,7 +6,10 @@ import { type AgentState, type Topic, sandboxDown, topicPlace, unreachableWorker
 import { rowLook, teamWords } from "../kit/rowLook";
 import type { TeamFold } from "../kit/teams";
 import { store, useApp } from "../model/store";
-import { type Confirmation, GlyphCounts, RowHost, Spinner, UnreadBadge, cx, ChatMark, UnreadDot, colored, colorStyle, useManagerColor } from "./common";
+import { type Confirmation, GlyphCounts, RowHost, Spinner, UnreadBadge, cx, ChatMark, ProjectSquare, StateGlyph, colored, colorStyle, useManagerColor } from "./common";
+import { ago } from "../kit/words";
+import { groupTitle } from "../kit/sharing";
+import { priorityCards } from "../model/priority";
 import { useSwipeActions } from "./touch";
 import { useChatActions } from "./chatActions";
 import { StartIcon } from "./Start";
@@ -111,6 +114,34 @@ export function droppedOrder(siblings: readonly string[], dragged: string, targe
   return next.every((id, i) => id === siblings[i]) ? undefined : next;
 }
 
+/** A manager's second line: how many it manages, then what it says. */
+function teamLine(team: number, line?: string): string {
+  return [`Manages ${team}`, line].filter(Boolean).join(" · ");
+}
+
+/** A question's answers as small buttons under its row, where the list asks for them: one press answers. */
+function useRowOptions(topic: string, wanted: boolean): React.ReactNode {
+  const card = useApp((s) => (wanted && s.state.topics[topic]?.state === "question" ? priorityCards(s.state).find((c) => c.topic === topic && c.kind === "question") : undefined));
+  if (!card || !card.options.length) return null;
+  return (
+    <span className="row__options" role="group" aria-label={`Answer ${card.title}`}>
+      {card.options.slice(0, 4).map((option) => (
+        <button
+          key={option.data}
+          type="button"
+          className="row__option"
+          onClick={() => {
+            const message = chat.find(store.state, card.topic, card.message);
+            if (message) store.press(option, message);
+          }}
+        >
+          {option.text}
+        </button>
+      ))}
+    </span>
+  );
+}
+
 export const TopicRow = memo(function TopicRow({
   topic,
   title,
@@ -126,7 +157,10 @@ export const TopicRow = memo(function TopicRow({
   onOpen,
   above = "",
   siblings,
+  by = "project",
 }: TeamProps & {
+  /** The list it is in: By state names each row's project; By project has the project's header. */
+  by?: "state" | "project";
   /** Sibling topic IDs at this level (project top-level or inside a team), enabling drag reorder. */
   siblings?: string[];
   /** The managers it is listed beneath, outermost first, one per line: the last is this row's. */
@@ -181,7 +215,11 @@ export const TopicRow = memo(function TopicRow({
   const canDrag = !selecting && !topic.master && !!siblings && siblings.length > 1;
   // A drop lands only among the dragged row's own siblings: a manager never among its members.
   const takes = () => !!store.dragging && store.dragging !== topic.id && !!siblings?.includes(store.dragging);
-  // One line, as iOS keeps it: the picture, the title, and at the end its counts and where it runs.
+  // Two lines: the state mark and title with its age; what it needs or does, and its git.
+  const line = useApp((s) => (topic.master || topic.start ? undefined : chat.rowPreview(s.state, topic.id, topic.state)));
+  const waited = useApp((s) => chat.activity(s.state, topic));
+  const project = useApp((s) => (topic.group && s.state.groups[topic.group] ? groupTitle(s.state.groups[topic.group]) : undefined));
+  const options = useRowOptions(topic.id, by === "state");
   const body = (
     <>
       {selecting && (
@@ -189,30 +227,32 @@ export const TopicRow = memo(function TopicRow({
           {checked && <Check size={12} strokeWidth={2.5} />}
         </span>
       )}
-      {/* State ring around the avatar, bottom-right harness chip; muted dims only the picture. */}
-      <ChatMark
-        state={look.ring ? look.state : undefined}
-        tone={look.tone}
-        name={title}
-        master={topic.master}
-        avatar={topic.avatar}
-        provider={provider}
-        muted={topic.muted}
-        dim={look.dimmed}
-      />
+      {topic.master ? (
+        <ChatMark state={look.ring ? look.state : undefined} tone={look.tone} name={title} master avatar={topic.avatar} provider={provider} muted={topic.muted} dim={look.dimmed} />
+      ) : (
+        <span className="row__glyph">
+          <StateGlyph state={look.state} size={10} />
+        </span>
+      )}
       <span className="row__body">
-        {look.unread && <UnreadDot muted={topic.muted} />}
-        <span className="row__title" title={title}>{highlight(title, query)}</span>
-        {look.mark?.kind === "start" && topic.start ? (
-          <StartIcon start={topic.start} className="row__busy" />
-        ) : look.mark?.kind === "failed" ? (
-          <TriangleAlert size={12} className="row__busy tone-alarm-text" aria-label={look.mark.label} />
-        ) : (
-          look.mark?.kind === "busy" && <Spinner size={12} label={look.mark.label} className="row__busy" />
-        )}
-        <span className="row__end">
-          {look.count && <UnreadBadge count={unreadCount} text={look.count} muted={topic.muted} />}
-          <RowHost place={place} away={awayOn} sandbox={topic.sandbox} />
+        <span className="row__top">
+          <span className="row__title" title={title}>{highlight(title, query)}</span>
+          {by === "state" && project && <ProjectSquare project={project} />}
+          {look.mark?.kind === "start" && topic.start ? (
+            <StartIcon start={topic.start} className="row__busy" />
+          ) : look.mark?.kind === "failed" ? (
+            <TriangleAlert size={12} className="row__busy tone-alarm-text" aria-label={look.mark.label} />
+          ) : (
+            look.mark?.kind === "busy" && <Spinner size={12} label={look.mark.label} className="row__busy" />
+          )}
+          <span className="row__end">
+            {look.count && <UnreadBadge count={unreadCount} text={look.count} muted={topic.muted} />}
+            <RowHost place={place} away={awayOn} sandbox={topic.sandbox} />
+          </span>
+          {!topic.start && waited > 0 && <span className="row__time num">{ago(waited)}</span>}
+        </span>
+        <span className="row__bottom">
+          <span className="row__subtitle">{team ? teamLine(team, line) : line}</span>
         </span>
       </span>
     </>
@@ -287,6 +327,7 @@ export const TopicRow = memo(function TopicRow({
           {body}
         </a>
       )}
+      {options}
       {team !== undefined && <TeamStrip topic={topic.id} title={title} states={states} folded={folded} foldable={foldable} />}
       {!selecting && actions.voice("row__voice")}
       {!selecting && actions.more("row__more")}

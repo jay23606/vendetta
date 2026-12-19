@@ -1,0 +1,222 @@
+/* The sidebar as the refresh draws it: one search field, a quiet switch, bands of chats in two-line rows, a plain foot. Few rules, soft contrast. */
+
+.sidebar__search {
+  border-top: 0;
+  padding: var(--space-sm) var(--space-xs) var(--space-2xs);
+  gap: var(--space-2xs);
+}
+.sidebar .search {
+  background: color-mix(in oklab, var(--q-paper-2) 60%, var(--q-paper));
+  border-color: transparent;
+  box-shadow: none;
+}
+.key-hint--always {
+  opacity: 1;
+  border-color: transparent;
+  background: transparent;
+  color: var(--q-faint);
+}
+.list-by {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-2xs) var(--space-xs) 0;
+  font-size: var(--text-xs);
+}
+.list-by__option,
+.list-by__back {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  font: inherit;
+  color: var(--q-faint);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.list-by__option:hover,
+.list-by__back:hover {
+  color: var(--q-ink-2);
+}
+.list-by__option.is-on {
+  color: var(--q-ink);
+  font-weight: 500;
+}
+.list-by__title {
+  color: var(--q-ink);
+  font-weight: 500;
+}
+
+/* Bands */
+.band__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: var(--space-md) var(--space-md) var(--space-2xs);
+  border: 0;
+  background: none;
+  font: 500 var(--text-xs) / 1.3 var(--font-body);
+  color: var(--q-faint);
+  text-align: left;
+}
+.band__head.is-fold {
+  cursor: pointer;
+}
+.band__head.is-fold:hover {
+  color: var(--q-ink-2);
+}
+.band__count {
+  font: 400 var(--text-2xs) / 1 var(--font-mono);
+}
+.band__chevron {
+  transition: transform var(--q-dur) var(--q-ease);
+}
+.band__chevron.is-open {
+  transform: rotate(90deg);
+}
+
+/* Rows: mark, title and age, then what it needs or does. */
+.row--chat .row__glyph {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  width: 18px;
+  padding-top: 7px;
+}
+.row--chat .row__link {
+  gap: 8px;
+}
+.row--chat .row__top .row__end {
+  margin-left: auto;
+}
+.row--chat .row__top .row__time {
+  margin-left: 0;
+}
+.row--chat .row__subtitle {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--q-faint);
+}
+.row--chat .row__title {
+  font-weight: 450;
+}
+.row--chat.is-unread .row__title {
+  font-weight: 650;
+}
+.row--master .row__glyph {
+  display: none;
+}
+.q-psq {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--q-rule-2);
+  align-self: center;
+}
+.q-psq.has-pc {
+  background: var(--pc);
+}
+.row__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 0 0 100%;
+  padding: 0 var(--space-xs) var(--space-xs) 34px;
+}
+.row:has(> .row__options) {
+  flex-wrap: wrap;
+}
+.row__option {
+  appearance: none;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--q-paper-2);
+  color: var(--q-ink-2);
+  font: 400 var(--text-xs) / 1.2 var(--font-body);
+  padding: 4px 9px;
+  cursor: pointer;
+}
+.row__option:hover {
+  background: var(--q-paper-3);
+  color: var(--q-ink);
+}
+
+/* The foot: plain words, no rules. */
+.sidebar__foot {
+  display: grid;
+  gap: var(--space-2xs);
+  padding: var(--space-xs) var(--space-xs) var(--space-sm);
+  font-size: var(--text-xs);
+  color: var(--q-faint);
+}
+.sidebar__screens {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+}
+.foot-item {
+  appearance: none;
+  border: 0;
+  background: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border-radius: var(--radius-control);
+  font: inherit;
+  color: var(--q-muted);
+  cursor: pointer;
+}
+.foot-item:last-child {
+  margin-left: auto;
+}
+.foot-item:hover,
+.foot-item.is-current {
+  color: var(--q-ink);
+  background: color-mix(in oklab, var(--q-paper-2) 60%, var(--q-paper));
+}
+.foot-item__count {
+  font: 400 var(--text-2xs) / 1 var(--font-mono);
+  color: var(--q-faint);
+}
+.foot-usage {
+  appearance: none;
+  border: 0;
+  background: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: 4px 7px;
+  font: inherit;
+  color: var(--q-faint);
+  cursor: pointer;
+}
+.foot-usage__limit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.foot-usage__limit .usage__track {
+  width: 34px;
+}
+.foot-usage__faint {
+  color: var(--q-faint);
+}
+.row__top > .q-psq {
+  display: block;
+  min-height: 0;
+  height: 7px;
+  margin-top: calc((var(--row-line) - 7px) / 2);
+}
+.row--master .row__top .row__time {
+  margin-left: auto;
+}

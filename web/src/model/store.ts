@@ -1998,6 +1998,15 @@ export class AppStore {
     this.changed();
   }
 
+  /** How this device groups the chat list: by what needs the owner, or by project. */
+  listBy: "state" | "project" = readLocal<string>("listBy", "state") === "project" ? "project" : "state";
+  setListBy(value: "state" | "project") {
+    if (this.listBy === value) return;
+    this.listBy = value;
+    writeLocal("listBy", value);
+    this.changed();
+  }
+
   /** Shows or hides the inspector beside a chat, remembered. */
   toggleInspector(open = !this.inspectorOpen) {
     this.inspectorOpen = open;

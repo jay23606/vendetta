@@ -1244,14 +1244,16 @@ a.team-tag--member:hover {
   --q-row-pad: 6px;
 }
 .row--chat .row__link {
-  align-items: center;
+  align-items: flex-start;
   min-height: 0;
   padding: var(--q-row-pad) 6px;
 }
 .row--chat .row__body {
-  display: flex;
+  display: grid;
+  gap: 1px;
+}
+.row--master .row__link {
   align-items: center;
-  gap: 5px;
 }
 .row--chat .row__end {
   height: auto;

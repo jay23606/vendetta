@@ -1,0 +1,96 @@
+// The screens beside the chats: Tasks, Calendar, Schedules and the plugins' own. Their keys stay
+// bound wherever the sidebar is; the footer and the palette list them.
+import { CalendarDays, Clock, ListChecks } from "lucide-react";
+import type { ReactNode } from "react";
+import type { BindingId } from "../kit/keymap";
+import type { UiStatus } from "../kit/ui";
+import { writeLocal } from "../model/storage";
+import { store, useApp } from "../model/store";
+import { cx } from "./common";
+import { navCurrent, navIcon, runContribution, useHome, useSlot } from "./plugin/slots";
+import { navId, useShortcut } from "./shortcuts";
+
+/** A screen the owner can go to, with what shows beside its name. */
+export interface Screen {
+  id: BindingId;
+  label: string;
+  icon: (size: number) => ReactNode;
+  count?: number;
+  status?: UiStatus;
+  current?: boolean;
+  /** A plugin's screen, as opposed to the app's own. */
+  plugin?: boolean;
+  /** The home page: the palette calls it Home. */
+  home?: boolean;
+  run: () => void;
+}
+
+/** A `nav` entry's status: a figure in its tone, after a dot of that tone when it asks or alarms. */
+export function NavStatus({ status, className }: { status: UiStatus; className: string }) {
+  const tone = status.tone === "ask" || status.tone === "alarm" || status.tone === "ok" || status.tone === "muted" ? status.tone : undefined;
+  return (
+    <span className={cx(className, "num", tone && `is-${tone}`)} aria-hidden>
+      {(tone === "ask" || tone === "alarm") && <span className="nav-status__dot" />}
+      {status.text}
+    </span>
+  );
+}
+
+export function openTasks() {
+  writeLocal("tasksCalendar", false);
+  store.show({ kind: "tasks" });
+}
+
+export function openCalendar() {
+  writeLocal("tasksCalendar", true);
+  store.show({ kind: "tasks" });
+}
+
+/** Every screen now: the plugins', then Tasks and Calendar with a personal hub, then Schedules. */
+export function useScreens(): Screen[] {
+  const route = useApp((s) => s.route);
+  const nav = useSlot("nav");
+  const home = useHome();
+  const personalHub = useApp((s) => !!s.state.personalHub);
+  const tasks = useApp((s) => s.tasks?.tasks.filter((t) => t.status !== "done" && t.status !== "canceled").length ?? 0);
+  const schedules = useApp((s) => s.schedules?.schedules.length ?? 0);
+  const narrow = useApp(() => window.innerWidth < 900);
+  return [
+    ...nav.map(
+      (c): Screen => ({
+        id: c === home ? "overview" : navId(c.plugin, c.id),
+        label: c.label,
+        icon: (size) => navIcon(c, size),
+        count: c.badge,
+        status: c.status,
+        current: navCurrent(c, route, home, narrow),
+        plugin: true,
+        home: c === home,
+        run: () => runContribution(c),
+      }),
+    ),
+    ...(personalHub
+      ? [
+          { id: "tasks", label: "Tasks", icon: (size) => <ListChecks size={size} />, count: tasks, current: route.kind === "tasks" && !route.project, run: openTasks } satisfies Screen,
+          { id: "calendar", label: "Calendar", icon: (size) => <CalendarDays size={size} />, run: openCalendar } satisfies Screen,
+        ]
+      : []),
+    { id: "schedules", label: "Schedules", icon: (size) => <Clock size={size} />, count: schedules, current: (route.kind === "schedules" || route.kind === "schedule") && !route.project, run: () => store.show({ kind: "schedules" }) },
+  ];
+}
+
+function ScreenKey({ screen }: { screen: Screen }) {
+  useShortcut(screen.id, screen.run);
+  return null;
+}
+
+/** Keeps every screen's key bound while the sidebar is up. */
+export function ScreenKeys({ screens }: { screens: Screen[] }) {
+  return (
+    <>
+      {screens.map((screen) => (
+        <ScreenKey key={screen.id} screen={screen} />
+      ))}
+    </>
+  );
+}

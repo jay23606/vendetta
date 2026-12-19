@@ -943,6 +943,12 @@ export function ProjectBar({ project, small = false, className }: { project?: st
   return <span className={cx("q-pbar", small && "is-small", className, ...colored(color))} style={colorStyle(color)} aria-hidden />;
 }
 
+/** A small square in a project's colour, naming the project in a list that is not grouped by it; grey while the board has none. */
+export function ProjectSquare({ project, className }: { project: string; className?: string }) {
+  const color = useProjectColor(project);
+  return <span className={cx("q-psq", className, ...colored(color))} style={colorStyle(color)} title={project} aria-hidden />;
+}
+
 /** A project's mark: a folder in its colour on a tile tinted with it; grey with no colour known. */
 export function ProjectTile({ project, state, className }: { project: string; state?: AgentState; className?: string }) {
   const color = useProjectColor(project);
