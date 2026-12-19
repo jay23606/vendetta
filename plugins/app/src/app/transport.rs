@@ -278,8 +278,11 @@ pub(super) fn content(payload: &Value) -> Result<Content> {
     };
     // Each response of a running turn shows as its own message.
     let responses = if format == TextFormat::Progress
-        && text.contains(['\u{2029}', vendetta_protocol::THINKING])
-    {
+        && text.contains([
+            '\u{2029}',
+            vendetta_protocol::THINKING,
+            vendetta_chat_router::app_wire::EDIT_MARK,
+        ]) {
         wire::responses(&std::mem::take(&mut text))
     } else {
         wire::Responses::default()

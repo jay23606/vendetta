@@ -74,3 +74,46 @@ fn a_saved_chat_holds_no_edits() {
     assert!(!saved.contains("let n = 2"), "{saved}");
     assert!(!saved.contains('\u{FDD1}'));
 }
+
+fn edit_only(extra: Value) -> Value {
+    let mut message = json!({
+        "id": "1", "from": "agent", "ts": 1, "kind": "text", "format": "progress", "text": "", "rev": 1,
+    });
+    message
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    message
+}
+
+#[test]
+fn a_response_with_only_an_edit_is_not_blank() {
+    let case = &fixture("live_edits")["cases"][0];
+    let chat = engine(&case["messages"]);
+    let options = RowsOptions {
+        rows: 60,
+        show_thinking: true,
+        show_tool_calls: false,
+        show_live_diffs: true,
+        fold_responses: false,
+        running: true,
+    };
+    let drawn = rows::chat_rows(chat.list(&chat::key(None)), &options);
+    let with_edits: Vec<_> = drawn
+        .shown
+        .iter()
+        .filter(|m| m.step && !m.edits.is_empty())
+        .collect();
+    assert!(!with_edits.is_empty());
+    assert!(with_edits.iter().all(|m| !m.is_blank()));
+}
+
+#[test]
+fn a_mark_outside_any_response_is_never_shown_or_saved() {
+    let chat = engine(&json!([edit_only(
+        json!({"text": "\n\n⏺ Edit(a.rs)\u{FDD1}kone\u{FDD1}"})
+    )]));
+    let list = chat.list(&chat::key(None));
+    assert!(!list[0].text.contains('\u{FDD1}'), "{:?}", list[0].text);
+    assert!(!chat.save_chat(&chat::key(None)).contains("kone"));
+}

@@ -551,3 +551,23 @@ fn live_edits_ride_the_running_message_and_move_by_delta() {
     assert_eq!(last["edits"], json!([{"key":"kone","status":"applied"}]));
     assert!(last.get("edits_link").is_none());
 }
+
+#[test]
+fn a_turn_that_only_edits_still_splits_into_responses() {
+    let (_directory, hub, mut app) = hub();
+    let destination = topic(&mut app);
+    let topic = destination.thread.clone();
+    let mark = '\u{FDD1}';
+    let text = format!("\n\n⏺ Edit(a.rs){mark}kone{mark}");
+    let id = app
+        .send_tracked(
+            &destination,
+            &rendered(json!({"text":text,"format":"progress",
+                "edits":[{"key":"kone","status":"pending",
+                    "files":[{"path":"a.rs","added":1,"removed":0,"lines":["+x"]}]}]})),
+        )
+        .unwrap();
+    let message = hub.lock().message_json(&topic, &id).unwrap();
+    assert_eq!(message["text"], "");
+    assert_eq!(message["responses"].as_array().unwrap().len(), 1);
+}

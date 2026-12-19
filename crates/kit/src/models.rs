@@ -559,6 +559,11 @@ impl Message {
         };
         if let Some(responses) = &mut shown.responses {
             shown.edit_marks = crate::live_edits::strip(responses, 0);
+        } else if shown.text.contains(vendetta_app_wire::EDIT_MARK) {
+            // A mark outside a response is never shown.
+            let mut text = vec![std::mem::take(&mut shown.text)];
+            crate::live_edits::strip(&mut text, 0);
+            shown.text = text.remove(0);
         }
         // The agent got the references block; the owner sees the names as links.
         if shown.from == Sender::Owner
@@ -808,6 +813,7 @@ impl Message {
             && self.blobs.is_empty()
             && self.buttons.is_empty()
             && self.responses.as_ref().is_none_or(Vec::is_empty)
+            && self.edits.is_empty()
             && self.timer.is_none()
             && self.alert.is_none()
             && self.marks.as_ref().is_none_or(Vec::is_empty)
