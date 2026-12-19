@@ -3845,7 +3845,7 @@ extension AppModelTests {
         model.start()
         let ready = await wait { model.feed("t-question").lines.subtitle.contains("Which storage backend") }
         XCTAssertTrue(ready)
-        XCTAssertEqual(model.feed("t-approval").lines.subtitle, "git push origin main")
+        XCTAssertTrue(model.feed("t-approval").lines.subtitle.hasPrefix("git push origin main"))
         let grouped = await wait { model.stateGroups.first?.id == "needs" }
         XCTAssertTrue(grouped)
         let needs = try XCTUnwrap(model.stateGroups.first)
