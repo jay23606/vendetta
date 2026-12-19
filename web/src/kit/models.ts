@@ -123,6 +123,10 @@ export interface Topic {
   fleetKey?: string;
   /** Its harness provider ID (`claude`, `codex`, `omp`, …). */
   provider?: string;
+  /** While snoozed: when the chat comes back, unless a question, an approval, an error or a new reply wakes it first. */
+  snoozedUntilMs?: number;
+  /** While settled: when and why. */
+  settled?: Wire.Settled;
   /** When auto-delete will remove this stopped conversation, or an ephemeral one while it stays idle. */
   deletesMs?: number;
   /** The project sandbox the agent runs in; absent for the host's own. */

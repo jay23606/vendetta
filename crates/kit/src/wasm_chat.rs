@@ -318,6 +318,8 @@ fn topic(t: &Topic) -> Value {
     set("conversation", json!(t.conversation));
     set("fleetKey", json!(t.fleet_key));
     set("provider", json!(t.provider));
+    set("snoozedUntilMs", json!(t.snoozed_until_ms));
+    set("settled", json!(t.settled));
     set(
         "avatar",
         match &t.picture {

@@ -45,3 +45,86 @@ pub fn counted_states() -> Vec<String> {
         .map(|s| s.name().to_string())
         .collect()
 }
+
+/// The list in sections (`list_state`): `{view: "state"|"project", list,
+/// chats: [{topic, state, unread, sinceMs?, snoozedUntilMs?, settled, group?}],
+/// nowMs}` in, `{master?, sections: [{id, kind, title, folded, count, mark?,
+/// rows: [{topic, depth, band, managed_by?, elsewhere?, project?}]}]}` out;
+/// empty on input it cannot read. Give it the list after `listView`.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = listSections))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn list_sections(json: String) -> String {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input {
+        view: String,
+        list: vendetta_app_wire::ChatList,
+        #[serde(default)]
+        chats: Vec<crate::list_state::StateChat>,
+        now_ms: f64,
+    }
+    let Ok(input) = serde_json::from_str::<Input>(&json) else {
+        return String::new();
+    };
+    let now = input.now_ms as i64;
+    let sections = match input.view.as_str() {
+        "state" => crate::list_state::by_state(&input.list, &input.chats, now),
+        _ => crate::list_state::by_project(&input.list, &input.chats, now),
+    };
+    serde_json::to_string(&sections).unwrap_or_default()
+}
+
+/// What Snooze offers (`snooze::choices`): `{nowMs, offsetMin}` in, `[{id,
+/// title, untilMs?}]` out; `offsetMin` the owner's minutes east of UTC.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = snoozeChoices))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn snooze_choices(json: String) -> String {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input {
+        now_ms: f64,
+        offset_min: i32,
+    }
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Choice {
+        id: &'static str,
+        title: String,
+        until_ms: Option<i64>,
+    }
+    let Ok(input) = serde_json::from_str::<Input>(&json) else {
+        return "[]".into();
+    };
+    let choices: Vec<Choice> = crate::snooze::choices(input.now_ms as i64, input.offset_min)
+        .into_iter()
+        .map(|c| Choice {
+            id: c.id,
+            title: c.title,
+            until_ms: c.until_ms,
+        })
+        .collect();
+    serde_json::to_string(&choices).unwrap_or_else(|_| "[]".into())
+}
+
+/// A row's right column (`chat_row::right`): `{sinceMs?, nowMs, git?: {added,
+/// removed, pr?, ci?}}` in, `{waited?, git?, ci?}` out.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = rowRight))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn row_right(json: String) -> String {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input {
+        since_ms: Option<f64>,
+        now_ms: f64,
+        git: Option<crate::chat_row::Git>,
+    }
+    let Ok(input) = serde_json::from_str::<Input>(&json) else {
+        return String::new();
+    };
+    let right = crate::chat_row::right(
+        input.since_ms.map(|ms| ms as i64),
+        input.now_ms as i64,
+        input.git.as_ref(),
+    );
+    serde_json::to_string(&right).unwrap_or_default()
+}

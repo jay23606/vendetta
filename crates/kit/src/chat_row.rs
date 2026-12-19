@@ -90,7 +90,7 @@ pub struct RowLook {
     pub ring: bool,
     /// The picture dims: out of reach, a sandbox down, a share not linked.
     pub dimmed: bool,
-    /// The dot before the title, and the title in ink.
+    /// The title is bold (otherwise medium) and in ink, with the dot before it.
     pub unread: bool,
     /// The count at the end, from two: one unread is the dot alone.
     pub count: Option<String>,
@@ -156,6 +156,66 @@ pub fn look(facts: &RowFacts) -> RowLook {
         count: (facts.unread > 1).then(|| unread_count(facts.unread)),
         mark,
         spoken,
+    }
+}
+
+/// How a pull request's checks stand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ci {
+    Passing,
+    Failing,
+    Pending,
+}
+
+/// A chat's work in git, where the worker knows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Git {
+    pub added: u32,
+    pub removed: u32,
+    pub pr: Option<u32>,
+    pub ci: Option<Ci>,
+}
+
+/// The row's right column: how long it has waited, then its git.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Right {
+    /// "now", "5m", "2h", "3d": a question's wait, else since its last activity.
+    pub waited: Option<String>,
+    /// `+14 −2`, or `#412` when it has a pull request, then its checks.
+    pub git: Option<String>,
+    pub ci: Option<Ci>,
+}
+
+/// A span as a row writes it.
+pub fn waited(since_ms: i64, now_ms: i64) -> String {
+    let secs = (now_ms - since_ms).max(0) / 1000;
+    match secs {
+        0..60 => "now".into(),
+        60..3600 => format!("{}m", secs / 60),
+        3600..86_400 => format!("{}h", secs / 3600),
+        _ => format!("{}d", secs / 86_400),
+    }
+}
+
+/// The right column; a pull request shows in place of line counts.
+pub fn right(since_ms: Option<i64>, now_ms: i64, git: Option<&Git>) -> Right {
+    let (text, ci) = match git {
+        Some(Git {
+            pr: Some(number),
+            ci,
+            ..
+        }) => (Some(format!("#{number}")), *ci),
+        Some(g) if g.added > 0 || g.removed > 0 => {
+            (Some(format!("+{} \u{2212}{}", g.added, g.removed)), None)
+        }
+        _ => (None, None),
+    };
+    Right {
+        waited: since_ms.map(|since| waited(since, now_ms)),
+        git: text,
+        ci,
     }
 }
 
@@ -408,5 +468,41 @@ mod tests {
             );
             assert_eq!(s.spoken, case["spoken"].as_str().unwrap(), "{name}");
         }
+    }
+}
+
+#[cfg(test)]
+mod right_tests {
+    use super::*;
+
+    #[test]
+    fn the_right_column_reads_the_wait_then_the_git() {
+        assert_eq!(waited(0, 30_000), "now");
+        assert_eq!(waited(0, 29 * 60_000), "29m");
+        assert_eq!(waited(0, 3 * 3_600_000), "3h");
+        assert_eq!(waited(0, 3 * 86_400_000), "3d");
+        assert_eq!(waited(5, 0), "now");
+        let lines = Git {
+            added: 214,
+            removed: 88,
+            ..Git::default()
+        };
+        assert_eq!(
+            right(Some(0), 60_000, Some(&lines)).git.as_deref(),
+            Some("+214 \u{2212}88")
+        );
+        let pr = Git {
+            pr: Some(412),
+            ci: Some(Ci::Failing),
+            added: 9,
+            ..Git::default()
+        };
+        let shown = right(None, 0, Some(&pr));
+        assert_eq!(
+            (shown.git.as_deref(), shown.ci),
+            (Some("#412"), Some(Ci::Failing))
+        );
+        assert_eq!(shown.waited, None);
+        assert_eq!(right(None, 0, Some(&Git::default())).git, None);
     }
 }
