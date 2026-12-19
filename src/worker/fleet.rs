@@ -62,6 +62,7 @@ const BY_ID: &[&str] = &[
     "read_agent_messages",
     "prepare_agent_messages",
     "read_agent_progress",
+    "read_agent_tool",
     "read_agent_todos",
     "read_agent_question",
     "answer_agent_question",

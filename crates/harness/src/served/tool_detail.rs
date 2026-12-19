@@ -19,9 +19,9 @@ use vendetta_protocol::relayed::{
 };
 
 /// How far back from the transcript's end a call is looked for.
-const SCAN_BYTES: u64 = 256 * 1024 * 1024;
+const SCAN_BYTES: u64 = 64 * 1024 * 1024;
 /// How long the look may take, kept below a plugin's heartbeat.
-const SCAN_TIME: Duration = Duration::from_secs(3);
+const SCAN_TIME: Duration = Duration::from_secs(2);
 const CHUNK: u64 = 2 * 1024 * 1024;
 
 pub(crate) fn read_tool_detail(

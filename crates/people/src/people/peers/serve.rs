@@ -116,11 +116,12 @@ const MAX_CONNECTIONS: usize = 64;
 /// What a person may call on an agent or conversation of a project shared
 /// with them: everything but stopping, deleting, and the sandbox's own,
 /// which stay with the sharer.
-const BY_ID: [&str; 17] = [
+const BY_ID: [&str; 18] = [
     "read_agent_messages",
     "prepare_agent_messages",
     "read_agent_history",
     "read_agent_progress",
+    "read_agent_tool",
     "read_agent_todos",
     "read_agent_question",
     "read_agent_page",
@@ -135,6 +136,9 @@ const BY_ID: [&str; 17] = [
     "read_agent_file_image",
     "resume_agent",
 ];
+
+/// Of [`BY_ID`], those that may name a conversation instead of a handle.
+pub(super) const BY_CONVERSATION: [&str; 3] = ["agent_info", "agent_commands", "read_agent_tool"];
 
 /// Whether a person may call `method` on a shared agent.
 pub fn allowed(method: &str) -> bool {
@@ -897,11 +901,11 @@ impl Session {
                     .context("share_none: list first; this handle is not one you were given")?;
                 self.now(id, &shown)?
             }
-            // agent_info and agent_commands may name a conversation.
+            // agent_info, agent_commands, and read_agent_tool may name a conversation.
             None => {
                 let key = params["conversation_key"]
                     .as_str()
-                    .filter(|_| matches!(method, "agent_info" | "agent_commands"))
+                    .filter(|_| BY_CONVERSATION.contains(&method))
                     .context("share_none: name a shared agent by its handle")?;
                 Shown {
                     keys: vec![key.to_owned()],
@@ -1321,6 +1325,14 @@ mod tests {
             "/",
         ] {
             assert!(!prompt_allowed(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_tool_call_of_a_shared_chat_is_read_by_its_conversation() {
+        assert!(allowed("read_agent_tool"));
+        for method in BY_CONVERSATION {
+            assert!(allowed(method), "{method}");
         }
     }
 
