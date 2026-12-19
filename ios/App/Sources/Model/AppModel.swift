@@ -848,6 +848,10 @@ final class AppModel {
     /// Settings' switch for the status activity, mirrored to the server.
     private(set) var liveStatusOn = UserDefaults.standard.object(forKey: LiveActivities.statusKey) as? Bool ?? true
     @ObservationIgnored private(set) var foreground = true
+    /// How often the link came online, so a send can wait for a replaced one.
+    @ObservationIgnored private var onlineCount = 0
+    /// Messages whose buttons the server cleared: an answer it took, whether or not the chat is held here.
+    @ObservationIgnored private var cleared: Set<String> = []
     @ObservationIgnored private var presenceRenewal: Task<Void, Never>?
     @ObservationIgnored var presenceRenewalInterval: Duration = .seconds(60)
     /// When the app last left the foreground.
@@ -1229,6 +1233,20 @@ final class AppModel {
 
     // MARK: Connection
 
+    /// The lock screen's answers run here, even when iOS started the app only for
+    /// one: installed at launch, before any window, and connecting on demand.
+    func installLiveAnswers() {
+        LiveAnswer.handler = { [weak self] topic, message, data in
+            await self?.answerFromLiveActivity(topic: topic, message: message, data: data) ?? "Not sent: Vendetta is not running"
+        }
+    }
+
+    /// iOS started the app with no window: it is away, not on screen, until a scene says otherwise.
+    func launchedInBackground() {
+        foreground = false
+        backgrounded = backgrounded ?? Date()
+    }
+
     func start() {
         paths?.start { [weak self] path in self?.pathChanged(path) }
         // Rows fill spans of time and colours from the kit's tables as they draw: asked once, here.
@@ -1238,10 +1256,6 @@ final class AppModel {
         // Sends the agent accepted while the app was away settle from the saved state.
         if !markSends.isEmpty { settleAcceptedMarks() }
         if !VendettaApp.testing { liveActivities.begin { [weak self] in self?.sendLiveActivities() } }
-        // The lock screen's answers run here, even when iOS started the app only for one.
-        LiveAnswer.handler = { [weak self] topic, message, data in
-            await self?.answerFromLiveActivity(topic: topic, message: message, data: data) ?? "Not sent: Vendetta is not running"
-        }
         guard session == nil, let credentials = keychain.load() else { return }
         connect(url: credentials.server, credentials: .token(credentials.token))
     }
@@ -1641,6 +1655,7 @@ final class AppModel {
         }
         switch state {
         case .online:
+            onlineCount += 1
             commandLists = [:]
             sendPresence()
             if foreground { startPresenceRenewal() }
@@ -1724,6 +1739,12 @@ final class AppModel {
                 working: counts["working"].int ?? 0)
         }
         // Read here or anywhere, or answered: those notifications are done.
+        for event in events where event["type"].string == "buttons_cleared" {
+            if let id = event["id"].string {
+                cleared.insert(id)
+                if cleared.count > 200 { cleared.removeFirst() }
+            }
+        }
         let clears = events.compactMap { event -> DeliveredNotices.Clear? in
             switch event["type"].string {
             case "read": DeliveredNotices.Clear(topic: event["topic"].string, upto: event["upto"].string)
@@ -2615,40 +2636,53 @@ final class AppModel {
     }
 
     /// An answer pressed on the lock screen or in the island, the press a question card sends.
-    /// Waits for the connection (the app may have just been started for it), then for the
-    /// card to close; the failure's words, or nil once the agent has it. A failure shows on
-    /// the status activity too.
+    /// Connects if the app has no link yet (iOS may have started it only for this), checks a
+    /// link kept while away, then waits for the card to close; the failure's words, or nil
+    /// once the agent has it. The caller shows a failure on the status activity.
     func answerFromLiveActivity(topic: String, message id: String, data: String) async -> String? {
-        let failure = await sendLiveAnswer(topic: topic, message: id, data: data)
-        if let failure { liveActivities.showFailure(failure) }
-        return failure
-    }
-
-    private func sendLiveAnswer(topic: String, message id: String, data: String) async -> String? {
         let card = { [self] in state.messages[ChatState.key(topic)]?.last { $0.id == id } }
-        var waited = 0
-        while !isOnline, waited < 100 {
-            try? await Task.sleep(nanoseconds: 100_000_000)
-            waited += 1
+        let closed = { [self] () -> Bool in
+            if cleared.contains(id) { return true }
+            guard let held = card() else { return false }
+            return held.buttons.isEmpty || held.question?.resolved == true || held.approval?.decision != nil
         }
-        guard isOnline else { return "Not sent: Vendetta is offline" }
+        guard await linkReady() else { return "Not sent: Vendetta is offline" }
         // Held already answered, in the terminal or on another device: nothing to send.
-        if let held = card(), held.buttons.isEmpty { return nil }
+        if closed() { return nil }
         guard !refusedUnreachable(topic) else { return "Not sent: that agent is unreachable" }
-        let before = toast?.text
+        let before = toast?.id
         let frame: JSON = .object([
             "type": "press", "topic": .string(topic), "message": .string(id), "data": .string(data),
             "request": .string(UUID().uuidString),
         ])
         guard await send(frame).value else { return "Not sent: Vendetta is offline" }
-        waited = 0
-        while waited < 50 {
+        for _ in 0..<50 {
             try? await Task.sleep(nanoseconds: 200_000_000)
-            waited += 1
-            if let held = card(), held.buttons.isEmpty { return nil }
-            if let shown = toast, shown.isError, shown.text != before { return String(shown.text.prefix(60)) }
+            if closed() { return nil }
+            if let shown = toast, shown.isError, shown.id != before { return String(shown.text.prefix(60)) }
         }
-        return "Not answered: no reply from Vendetta"
+        return "Not confirmed: no reply from Vendetta"
+    }
+
+    /// A link to send on. Without a session it connects from the saved pairing; away from the
+    /// screen a link that still reads online may be dead from the suspension, so it is replaced
+    /// and waited for. False when none came up within ten seconds.
+    private func linkReady() async -> Bool {
+        var replace = false
+        if session == nil {
+            guard let credentials = keychain.load() else { return false }
+            connect(url: credentials.server, credentials: .token(credentials.token))
+        } else if !foreground, isOnline {
+            replace = true
+        }
+        let before = onlineCount
+        if replace, let session { await session.reconnect() }
+        else if !isOnline, let session { await session.nudge() }
+        for _ in 0..<100 {
+            if replace ? onlineCount > before : isOnline { return true }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return isOnline
     }
 
     // MARK: Collapsed messages

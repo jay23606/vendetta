@@ -26,6 +26,7 @@ struct VendettaApp: App {
         }
         _model = State(initialValue: model)
         AppDelegate.model = model
+        if !Self.testing, !Self.hostsUnitTests { model.installLiveAnswers() }
     }
 
     /// The in-process mock server's model under `-UITestScenario`; debug builds only.
@@ -112,6 +113,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // the UI tests' first launch, whose background assertion then times out.
         if !VendettaApp.testing, !VendettaApp.hostsUnitTests {
             Task { @MainActor in await Self.requestNotifications() }
+        }
+        // Started for a lock screen answer or a push, with no window: away until a scene says otherwise.
+        if application.applicationState == .background {
+            Task { @MainActor in Self.model?.launchedInBackground() }
         }
         return true
     }

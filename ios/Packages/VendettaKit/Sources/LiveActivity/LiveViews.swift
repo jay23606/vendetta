@@ -15,7 +15,6 @@ public enum LiveStyle {
     public static let ringTrack = 0.18
     public static let buttonFill = 0.10
     public static let primaryFill = 0.20
-    public static let markRadius: CGFloat = 2
 }
 
 /// The app's tones (Quiet.swift), light and dark; the island is always dark.
@@ -348,7 +347,8 @@ struct LiveAsks: View {
                 .foregroundStyle(island ? LiveTone.island("alarm") : LiveTone.color("alarm"))
                 .accessibilityIdentifier("live-failure")
             }
-            ForEach(Array(presentation.asks.enumerated()), id: \.offset) { index, ask in
+            // With a failure on top, one ask keeps the card under the lock screen's limit.
+            ForEach(Array(presentation.asks.prefix(presentation.failure == nil ? 2 : 1).enumerated()), id: \.offset) { index, ask in
                 if index == 0 { card(ask) } else { line(ask) }
             }
         }
@@ -372,7 +372,7 @@ struct LiveAsks: View {
     private func card(_ ask: LiveContent.Ask) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 7) {
-                RoundedRectangle(cornerRadius: LiveStyle.markRadius).fill(tone(ask)).frame(width: 9, height: 9)
+                LiveAskMark(approval: ask.approval).foregroundStyle(tone(ask))
                 LiveLine(ask.agent).font(.subheadline.weight(.semibold))
                     .foregroundStyle(island ? Color.white : Color.primary)
                 Spacer(minLength: 6)
@@ -394,10 +394,14 @@ struct LiveAsks: View {
     /// A later wait, one line: the agent and what, with its Allow.
     private func line(_ ask: LiveContent.Ask) -> some View {
         HStack(spacing: 7) {
-            RoundedRectangle(cornerRadius: LiveStyle.markRadius).fill(tone(ask)).frame(width: 9, height: 9)
-            LiveLine(ask.text.map { "\(ask.agent) · \($0)" } ?? ask.agent)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(island ? Color.white : Color.primary)
+            LiveAskMark(approval: ask.approval).foregroundStyle(tone(ask))
+            Group {
+                let label = LiveLine(ask.text.map { "\(ask.agent) · \($0)" } ?? ask.agent)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(island ? Color.white : Color.primary)
+                // Its own chat, not the first ask's the whole activity opens.
+                if let url = ask.link { Link(destination: url) { label } } else { label }
+            }
             Spacer(minLength: 6)
             if let option = ask.options?.first {
                 button.make(ask, option, true, island).frame(width: 96)
@@ -412,6 +416,34 @@ struct LiveAsks: View {
             Link(destination: url) {
                 LiveAnswerLabel("Open", primary: primary, island: island).fixedSize(horizontal: true, vertical: false)
             }
+        }
+    }
+}
+
+/// An ask's state mark, as the app's glyphs draw it: a diamond asks, a triangle
+/// needs approval. Takes the colour of its foreground style.
+struct LiveAskMark: View {
+    let approval: Bool
+
+    var body: some View {
+        Group {
+            if approval {
+                LiveTriangle().frame(width: 9, height: 9)
+            } else {
+                Rectangle().frame(width: 7, height: 7).rotationEffect(.degrees(45))
+            }
+        }
+        .frame(width: 10, height: 10)
+    }
+}
+
+private struct LiveTriangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.04))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.94))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + rect.height * 0.94))
+            path.closeSubpath()
         }
     }
 }

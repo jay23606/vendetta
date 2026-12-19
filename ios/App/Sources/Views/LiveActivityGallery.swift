@@ -62,6 +62,9 @@ struct LiveActivityGallery: View {
             needs: 2, approvals: 1, working: 3, ready: 2, machines: 2,
             asks: [{ var ask = question(options: []); ask.text = nil; return ask }(), { var ask = approval(); ask.text = nil; return ask }()]),
         "failure": Self.status(needs: 1, working: 3, ready: 2, machines: 2, asks: [question()], failure: "Not sent: Vendetta is offline"),
+        "failure-busy": Self.status(
+            needs: 2, approvals: 1, working: 3, ready: 2, machines: 2, asks: [question(), approval()],
+            failure: "Not sent: Vendetta is offline"),
         "long": Self.status(
             needs: 1, working: 7, machines: 2,
             asks: [.init(kind: "question", topic: "t-1", message: "m1", agent: "infrastructure-provisioning-tools",

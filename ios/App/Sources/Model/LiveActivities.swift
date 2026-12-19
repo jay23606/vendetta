@@ -254,18 +254,4 @@ final class LiveActivities {
         return LiveContent(
             title: LiveFleet(summary).headline, summary: summary, topic: asking.first?.id ?? working.first?.id)
     }
-
-    /// An answer from the lock screen that did not go through: the status
-    /// activity says so until the server's next update, never silently.
-    func showFailure(_ text: String) {
-        #if canImport(ActivityKit)
-            for activity in Activity<VendettaActivity>.activities
-            where activity.attributes.kind == .status && activity.activityState == .active {
-                var state = activity.content.state
-                state.failure = String(text.prefix(60))
-                let content = ActivityContent(state: state, staleDate: activity.content.staleDate, relevanceScore: 50)
-                Task { await activity.update(content) }
-            }
-        #endif
-    }
 }
