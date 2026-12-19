@@ -23,6 +23,7 @@ fn every_row_looks_as_listed() {
             show_live_diffs: true,
             fold_responses: true,
             running: false,
+            mode: vendetta_kit::transcript::ViewMode::All,
         };
         let drawn = rows::chat_rows(list, &options);
         let starts: Vec<i64> = serde_json::from_value(case["dayStarts"].clone()).unwrap();

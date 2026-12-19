@@ -354,3 +354,17 @@ pub fn team_member_spoken(names: Vec<String>, also: bool) -> String {
 pub fn team_shortened(name: &str, limit: u32) -> String {
     crate::team::shortened(name, limit as usize)
 }
+
+/// A view mode's name when it is stored: `reply`, `normal`, or `all`; anything else reads as Normal.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = viewModeName))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn view_mode_name(name: &str) -> String {
+    crate::transcript::ViewMode::parse(name).name().to_owned()
+}
+
+/// Whether a view mode shows every tool call expanded.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = viewModeOpensTools))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn view_mode_opens_tools(name: &str) -> bool {
+    crate::transcript::ViewMode::parse(name).opens_tools()
+}

@@ -525,6 +525,11 @@ struct ChatView: View {
             hasher.combine(part.kind.rawValue)
             hasher.combine(part.key)
             hasher.combine(part.text)
+            // A run's line and calls change as its calls go on.
+            hasher.combine(part.run?.label)
+            hasher.combine(part.run?.tools)
+            hasher.combine(part.run?.working)
+            hasher.combine(part.run?.parts.count)
         }
         hasher.combine(message.replyPrompt)
         hasher.combine(message.replyTo)

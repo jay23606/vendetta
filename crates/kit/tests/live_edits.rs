@@ -30,6 +30,7 @@ fn cards_stand_where_their_tool_lines_were() {
             show_live_diffs: case["showLiveDiffs"].as_bool().unwrap(),
             fold_responses: false,
             running: true,
+            mode: vendetta_kit::transcript::ViewMode::All,
         };
         let drawn = rows::chat_rows(list, &options);
         let shown: Vec<Value> = drawn
@@ -97,6 +98,7 @@ fn a_response_with_only_an_edit_is_not_blank() {
         show_live_diffs: true,
         fold_responses: false,
         running: true,
+        mode: vendetta_kit::transcript::ViewMode::All,
     };
     let drawn = rows::chat_rows(chat.list(&chat::key(None)), &options);
     let with_edits: Vec<_> = drawn
@@ -143,6 +145,7 @@ fn parts_keep_text_tools_and_cards_in_the_order_they_were_made() {
             show_live_diffs: case["showLiveDiffs"].as_bool().unwrap(),
             fold_responses: false,
             running: true,
+            mode: vendetta_kit::transcript::ViewMode::All,
         };
         let drawn = rows::chat_rows(list, &options);
         let parts: Vec<Value> = drawn
