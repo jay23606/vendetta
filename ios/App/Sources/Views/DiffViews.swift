@@ -1108,7 +1108,7 @@ private struct UnderLine: View {
     }
 }
 
-private struct UnifiedLine: View {
+struct UnifiedLine: View {
     @Environment(AppModel.self) private var model
     var doc: DiffDocument
     var hunk: String

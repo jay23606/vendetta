@@ -16,6 +16,8 @@ struct Composer: View {
     @State private var attachments: [OutgoingAttachment] = []
     /// This composer, as its chat's feed knows who set its reply (`ChatFeed.reply`).
     @State private var me = UUID()
+    /// The agent's model, effort and context use, for the chips and the ring.
+    var facts = ChatFacts()
     static let expandWidth: CGFloat = 32
 
     /// The quoted message's quote and who wrote it, as its chat keeps them
@@ -137,7 +139,7 @@ struct Composer: View {
                 .onAppear(perform: askPeople)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if !recorder.active && showsModes {
-                ComposerModes(topic: topic)
+                ComposerModes(topic: topic, facts: facts)
             }
             if let note, !recorder.active {
                 NoteWarning(blocked: note.blocked)
@@ -1226,14 +1228,21 @@ struct CameraPicker: UIViewControllerRepresentable {
 struct ComposerModes: View {
     @Environment(AppModel.self) private var model
     let topic: String?
+    /// The agent's model and effort, as chips ahead of the modes.
+    var facts: ChatFacts? = nil
     /// Icon-only, for the working line.
     var compact = false
+    @State private var inspecting = false
 
     var body: some View {
         if compact {
             HStack(spacing: 6) { buttons }
         } else {
             HStack(spacing: 8) {
+                if let facts, let topic {
+                    ComposerSettings(facts: facts) { inspecting = true }
+                        .sheet(isPresented: $inspecting) { AgentInfoSheet(topic: topic).environment(model) }
+                }
                 buttons
                 Spacer()
             }

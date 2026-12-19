@@ -1,0 +1,57 @@
+import SwiftUI
+import VendettaKit
+
+/// What a chat's agent records about its model, effort and context window, read
+/// when the chat opens and again as each turn ends: the composer's chips and
+/// context ring read it, never the chat's rows.
+@MainActor
+@Observable
+final class ChatFacts {
+    private(set) var info: AgentInfo?
+    private var reading: Task<Void, Never>?
+
+    /// The model's short name, `Opus 5.5`.
+    var modelName: String? { info?.model?.name ?? info?.model?.id }
+    var effort: String? { info?.model?.effort }
+    /// The share of the context window in use, 0...1.
+    var context: Double? { info?.context?.fraction }
+
+    /// Reads the figures unless a read is out; a failed read keeps what was known.
+    func read(_ model: AppModel, topic: String?) {
+        guard let topic, reading == nil else { return }
+        reading = Task {
+            if case .success(let value) = await model.agentInfo(topic: topic), value.supported != false { info = value }
+            reading = nil
+        }
+    }
+}
+
+/// The composer's settings as one line of plain text: model, effort, context use. A tap opens the
+/// agent's usage, where model and effort change.
+struct ComposerSettings: View {
+    let facts: ChatFacts
+    var open: () -> Void
+
+    private var line: String? {
+        guard let name = facts.modelName else { return nil }
+        var parts = [name]
+        if let effort = facts.effort { parts.append(effort) }
+        if let context = facts.context { parts.append("\(Int((context * 100).rounded()))% context") }
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        if let line {
+            Button {
+                Haptics.select()
+                open()
+            } label: {
+                Text(line).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).lineLimit(1)
+                    .frame(minHeight: 32).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the agent's usage and model")
+            .accessibilityIdentifier("composer-settings")
+        }
+    }
+}
