@@ -12640,6 +12640,7 @@ public struct KitRowFacts {
     public var renaming: Bool
     public var muting: Bool
     public var keeping: Bool
+    public var teamUpdating: Bool
     /**
      * Drawn in a chat's header rather than its row.
      */
@@ -12647,7 +12648,7 @@ public struct KitRowFacts {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(state: String, away: Bool, sandboxDown: Bool, unlinked: Bool, muted: Bool, kept: Bool, unread: UInt32, starting: Bool, failed: String?, deleting: Bool, stopping: Bool, forceStopping: Bool, restarting: Bool, interrupting: Bool, renaming: Bool, muting: Bool, keeping: Bool, 
+    public init(state: String, away: Bool, sandboxDown: Bool, unlinked: Bool, muted: Bool, kept: Bool, unread: UInt32, starting: Bool, failed: String?, deleting: Bool, stopping: Bool, forceStopping: Bool, restarting: Bool, interrupting: Bool, renaming: Bool, muting: Bool, keeping: Bool, teamUpdating: Bool, 
         /**
          * Drawn in a chat's header rather than its row.
          */header: Bool) {
@@ -12668,6 +12669,7 @@ public struct KitRowFacts {
         self.renaming = renaming
         self.muting = muting
         self.keeping = keeping
+        self.teamUpdating = teamUpdating
         self.header = header
     }
 }
@@ -12730,6 +12732,9 @@ extension KitRowFacts: Equatable, Hashable {
         if lhs.keeping != rhs.keeping {
             return false
         }
+        if lhs.teamUpdating != rhs.teamUpdating {
+            return false
+        }
         if lhs.header != rhs.header {
             return false
         }
@@ -12754,6 +12759,7 @@ extension KitRowFacts: Equatable, Hashable {
         hasher.combine(renaming)
         hasher.combine(muting)
         hasher.combine(keeping)
+        hasher.combine(teamUpdating)
         hasher.combine(header)
     }
 }
@@ -12784,6 +12790,7 @@ public struct FfiConverterTypeKitRowFacts: FfiConverterRustBuffer {
                 renaming: FfiConverterBool.read(from: &buf), 
                 muting: FfiConverterBool.read(from: &buf), 
                 keeping: FfiConverterBool.read(from: &buf), 
+                teamUpdating: FfiConverterBool.read(from: &buf), 
                 header: FfiConverterBool.read(from: &buf)
         )
     }
@@ -12806,6 +12813,7 @@ public struct FfiConverterTypeKitRowFacts: FfiConverterRustBuffer {
         FfiConverterBool.write(value.renaming, into: &buf)
         FfiConverterBool.write(value.muting, into: &buf)
         FfiConverterBool.write(value.keeping, into: &buf)
+        FfiConverterBool.write(value.teamUpdating, into: &buf)
         FfiConverterBool.write(value.header, into: &buf)
     }
 }

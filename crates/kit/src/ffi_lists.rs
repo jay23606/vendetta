@@ -385,6 +385,7 @@ pub struct KitRowFacts {
     pub renaming: bool,
     pub muting: bool,
     pub keeping: bool,
+    pub team_updating: bool,
     /// Drawn in a chat's header rather than its row.
     pub header: bool,
 }
@@ -427,6 +428,7 @@ pub fn row_looks(rows: Vec<KitRowFacts>) -> Vec<KitRowLook> {
                     renaming: f.renaming,
                     muting: f.muting,
                     keeping: f.keeping,
+                    team_updating: f.team_updating,
                 },
                 header: f.header,
             };
