@@ -377,7 +377,7 @@ describe("messages", () => {
     expect(engineRows([{ ...sent, responses: undefined, text: "No responses" }]).shown).toHaveLength(1);
   });
 
-  it("folds in-between responses around final replies", () => {
+  it("marks the final replies among the responses", () => {
     const live = wire({ id: "5", topic: "t", from: "agent", ts: 5, format: "progress", text: "Reading" });
     const drawn = engineRows(
       [
@@ -387,12 +387,11 @@ describe("messages", () => {
         wire({ id: "4", topic: "t", from: "agent", ts: 4, format: "styled", text: "Exited" }),
         live,
       ],
-      { foldResponses: true },
     );
     expect(drawn.shown.map(isFinal)).toEqual([false, false, false, true, false, false]);
     const rows = drawn.rows;
-    expect(rows.map((row) => row.id)).toEqual(["1", "responses-2~0", "3", "4", "responses-5"]);
-    expect(rowMessages(rows[1]).map((m) => m.text)).toEqual(["First look", "Then a fix"]);
+    expect(rows.map((row) => row.id)).toEqual(["1", "2~0", "2~1", "3", "4", "5"]);
+    expect(rows.flatMap(rowMessages).slice(1, 3).map((m) => m.text)).toEqual(["First look", "Then a fix"]);
     expect(latestLine({ ...fromWire(live)!, text: "Reading the **logs**\n\n> Checking `cache` keys\n>\n" })).toBe("Checking cache keys");
   });
 

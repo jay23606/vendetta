@@ -772,7 +772,7 @@ fn muted_agents_show_the_glyph_and_the_mute_key_toggles_them() {
     let mark = |screen: &str, title: &str| {
         screen
             .lines()
-            .map(|line| line.split("││").next().unwrap_or_default())
+            .map(|line| line.chars().take(90).collect::<String>())
             .find(|line| line.contains(title))
             .unwrap_or_else(|| panic!("{title} not drawn:\n{screen}"))
             .contains(glyph)
@@ -815,7 +815,7 @@ fn muted_agents_show_the_glyph_and_the_mute_key_toggles_them() {
     let column = |title: &str| {
         history
             .lines()
-            .filter_map(|line| line.split("││").nth(1))
+            .filter_map(|line| line.char_indices().nth(100).map(|(at, _)| &line[at..]))
             .find_map(|row| row.find(title).map(|at| row[..at].chars().count()))
             .unwrap_or_else(|| panic!("{title} not in history:\n{history}"))
     };
@@ -979,7 +979,7 @@ fn kept_conversations_show_the_pin_and_the_keep_key_toggles_them() {
     let mark = |screen: &str, title: &str| {
         screen
             .lines()
-            .map(|line| line.split("││").next().unwrap_or_default())
+            .map(|line| line.chars().take(90).collect::<String>())
             .find(|line| line.contains(title))
             .unwrap_or_else(|| panic!("{title} not drawn:\n{screen}"))
             .contains(glyph)
@@ -1036,7 +1036,7 @@ fn ephemeral_conversations_show_the_hourglass_live_and_exited() {
     let mark = |screen: &str, title: &str| {
         screen
             .lines()
-            .map(|line| line.split("││").next().unwrap_or_default())
+            .map(|line| line.chars().take(90).collect::<String>())
             .find(|line| line.contains(title))
             .unwrap_or_else(|| panic!("{title} not drawn:\n{screen}"))
             .contains(glyph)
@@ -2378,7 +2378,7 @@ fn the_default_layout_puts_projects_and_agents_left_and_history_and_preview_righ
     assert_eq!(app.preview_area, Rect::default());
     assert_eq!(
         app.history_area.height,
-        app.projects_area.height + app.tree_area.height + 2
+        app.projects_area.height + app.tree_area.height + 1
     );
     // Over an agent, the preview is beneath it.
     app.branch(true);
@@ -2394,7 +2394,7 @@ fn the_default_layout_puts_projects_and_agents_left_and_history_and_preview_righ
     assert_eq!(app.preview_area, Rect::default());
     assert_eq!(
         app.history_area.height,
-        app.projects_area.height + app.tree_area.height + 2
+        app.projects_area.height + app.tree_area.height + 1
     );
     // Without history, the preview does.
     app.config.history.enabled = false;
@@ -4944,7 +4944,7 @@ fn an_unlisted_provider_shows_its_id_and_the_generic_icon() {
     let icons = IconSet::detect(vendetta_ui_common::icons::Icons::Nerd);
     assert_eq!(
         icons.badge("newcode"),
-        (icons.get(Icon::Agent).to_owned(), MUTED)
+        (icons.get(Icon::Agent).to_owned(), Color::Rgb(127, 132, 156))
     );
     assert_eq!(crate::harnesses::name("newcode"), "newcode");
     assert_eq!(crate::harnesses::name(""), "Agent");

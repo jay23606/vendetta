@@ -6775,14 +6775,13 @@ public struct KitChatRows {
     public var status: Data?
     public var threads: [KitQuestionThread]
     public var interrupted: [String]
-    public var working: UInt32?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(start: UInt32, earlier: Bool, shown: Data, 
         /**
          * Each shown message's row (`row_look`), in `shown`'s order.
-         */looks: [MessageLook], rows: [KitRow], status: Data?, threads: [KitQuestionThread], interrupted: [String], working: UInt32?) {
+         */looks: [MessageLook], rows: [KitRow], status: Data?, threads: [KitQuestionThread], interrupted: [String]) {
         self.start = start
         self.earlier = earlier
         self.shown = shown
@@ -6791,7 +6790,6 @@ public struct KitChatRows {
         self.status = status
         self.threads = threads
         self.interrupted = interrupted
-        self.working = working
     }
 }
 
@@ -6826,9 +6824,6 @@ extension KitChatRows: Equatable, Hashable {
         if lhs.interrupted != rhs.interrupted {
             return false
         }
-        if lhs.working != rhs.working {
-            return false
-        }
         return true
     }
 
@@ -6841,7 +6836,6 @@ extension KitChatRows: Equatable, Hashable {
         hasher.combine(status)
         hasher.combine(threads)
         hasher.combine(interrupted)
-        hasher.combine(working)
     }
 }
 
@@ -6861,8 +6855,7 @@ public struct FfiConverterTypeKitChatRows: FfiConverterRustBuffer {
                 rows: FfiConverterSequenceTypeKitRow.read(from: &buf), 
                 status: FfiConverterOptionData.read(from: &buf), 
                 threads: FfiConverterSequenceTypeKitQuestionThread.read(from: &buf), 
-                interrupted: FfiConverterSequenceString.read(from: &buf), 
-                working: FfiConverterOptionUInt32.read(from: &buf)
+                interrupted: FfiConverterSequenceString.read(from: &buf)
         )
     }
 
@@ -6875,7 +6868,6 @@ public struct FfiConverterTypeKitChatRows: FfiConverterRustBuffer {
         FfiConverterOptionData.write(value.status, into: &buf)
         FfiConverterSequenceTypeKitQuestionThread.write(value.threads, into: &buf)
         FfiConverterSequenceString.write(value.interrupted, into: &buf)
-        FfiConverterOptionUInt32.write(value.working, into: &buf)
     }
 }
 
@@ -9746,11 +9738,10 @@ public struct KitMenuContext {
     public var under: String?
     public var pending: [String]
     public var root: Bool
-    public var folds: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(window: Bool, interrupt: Bool, voice: Bool, voiceMode: Bool, unread: Bool, unreachable: Bool, pinned: Bool, under: String?, pending: [String], root: Bool, folds: Bool) {
+    public init(window: Bool, interrupt: Bool, voice: Bool, voiceMode: Bool, unread: Bool, unreachable: Bool, pinned: Bool, under: String?, pending: [String], root: Bool) {
         self.window = window
         self.interrupt = interrupt
         self.voice = voice
@@ -9761,7 +9752,6 @@ public struct KitMenuContext {
         self.under = under
         self.pending = pending
         self.root = root
-        self.folds = folds
     }
 }
 
@@ -9802,9 +9792,6 @@ extension KitMenuContext: Equatable, Hashable {
         if lhs.root != rhs.root {
             return false
         }
-        if lhs.folds != rhs.folds {
-            return false
-        }
         return true
     }
 
@@ -9819,7 +9806,6 @@ extension KitMenuContext: Equatable, Hashable {
         hasher.combine(under)
         hasher.combine(pending)
         hasher.combine(root)
-        hasher.combine(folds)
     }
 }
 
@@ -9841,8 +9827,7 @@ public struct FfiConverterTypeKitMenuContext: FfiConverterRustBuffer {
                 pinned: FfiConverterBool.read(from: &buf), 
                 under: FfiConverterOptionString.read(from: &buf), 
                 pending: FfiConverterSequenceString.read(from: &buf), 
-                root: FfiConverterBool.read(from: &buf), 
-                folds: FfiConverterBool.read(from: &buf)
+                root: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -9857,7 +9842,6 @@ public struct FfiConverterTypeKitMenuContext: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.under, into: &buf)
         FfiConverterSequenceString.write(value.pending, into: &buf)
         FfiConverterBool.write(value.root, into: &buf)
-        FfiConverterBool.write(value.folds, into: &buf)
     }
 }
 
@@ -12514,7 +12498,6 @@ public func FfiConverterTypeKitRichRun_lower(_ value: KitRichRun) -> RustBuffer 
  * A row: one shown message, or a folded run of them, by index.
  */
 public struct KitRow {
-    public var folded: Bool
     public var id: String
     public var messages: [UInt32]
     /**
@@ -12524,11 +12507,10 @@ public struct KitRow {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(folded: Bool, id: String, messages: [UInt32], 
+    public init(id: String, messages: [UInt32], 
         /**
          * It starts a day, the row before it ending on another.
          */day: Bool) {
-        self.folded = folded
         self.id = id
         self.messages = messages
         self.day = day
@@ -12542,9 +12524,6 @@ extension KitRow: Sendable {}
 
 extension KitRow: Equatable, Hashable {
     public static func ==(lhs: KitRow, rhs: KitRow) -> Bool {
-        if lhs.folded != rhs.folded {
-            return false
-        }
         if lhs.id != rhs.id {
             return false
         }
@@ -12558,7 +12537,6 @@ extension KitRow: Equatable, Hashable {
     }
 
     public func hash(into hasher: inout Hasher) {
-        hasher.combine(folded)
         hasher.combine(id)
         hasher.combine(messages)
         hasher.combine(day)
@@ -12574,7 +12552,6 @@ public struct FfiConverterTypeKitRow: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitRow {
         return
             try KitRow(
-                folded: FfiConverterBool.read(from: &buf), 
                 id: FfiConverterString.read(from: &buf), 
                 messages: FfiConverterSequenceUInt32.read(from: &buf), 
                 day: FfiConverterBool.read(from: &buf)
@@ -12582,7 +12559,6 @@ public struct FfiConverterTypeKitRow: FfiConverterRustBuffer {
     }
 
     public static func write(_ value: KitRow, into buf: inout [UInt8]) {
-        FfiConverterBool.write(value.folded, into: &buf)
         FfiConverterString.write(value.id, into: &buf)
         FfiConverterSequenceUInt32.write(value.messages, into: &buf)
         FfiConverterBool.write(value.day, into: &buf)
@@ -13192,7 +13168,6 @@ public struct KitRowsOptions {
     public var showThinking: Bool
     public var showToolCalls: Bool
     public var showLiveDiffs: Bool
-    public var foldResponses: Bool
     public var running: Bool
     /**
      * How much of the agent's work shows (`transcript::ViewMode`).
@@ -13206,7 +13181,7 @@ public struct KitRowsOptions {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(rows: UInt32, showThinking: Bool, showToolCalls: Bool, showLiveDiffs: Bool, foldResponses: Bool, running: Bool, 
+    public init(rows: UInt32, showThinking: Bool, showToolCalls: Bool, showLiveDiffs: Bool, running: Bool, 
         /**
          * How much of the agent's work shows (`transcript::ViewMode`).
          */mode: ViewMode, 
@@ -13218,7 +13193,6 @@ public struct KitRowsOptions {
         self.showThinking = showThinking
         self.showToolCalls = showToolCalls
         self.showLiveDiffs = showLiveDiffs
-        self.foldResponses = foldResponses
         self.running = running
         self.mode = mode
         self.dayStarts = dayStarts
@@ -13244,9 +13218,6 @@ extension KitRowsOptions: Equatable, Hashable {
         if lhs.showLiveDiffs != rhs.showLiveDiffs {
             return false
         }
-        if lhs.foldResponses != rhs.foldResponses {
-            return false
-        }
         if lhs.running != rhs.running {
             return false
         }
@@ -13264,7 +13235,6 @@ extension KitRowsOptions: Equatable, Hashable {
         hasher.combine(showThinking)
         hasher.combine(showToolCalls)
         hasher.combine(showLiveDiffs)
-        hasher.combine(foldResponses)
         hasher.combine(running)
         hasher.combine(mode)
         hasher.combine(dayStarts)
@@ -13284,7 +13254,6 @@ public struct FfiConverterTypeKitRowsOptions: FfiConverterRustBuffer {
                 showThinking: FfiConverterBool.read(from: &buf), 
                 showToolCalls: FfiConverterBool.read(from: &buf), 
                 showLiveDiffs: FfiConverterBool.read(from: &buf), 
-                foldResponses: FfiConverterBool.read(from: &buf), 
                 running: FfiConverterBool.read(from: &buf), 
                 mode: FfiConverterTypeViewMode.read(from: &buf), 
                 dayStarts: FfiConverterSequenceInt64.read(from: &buf)
@@ -13296,7 +13265,6 @@ public struct FfiConverterTypeKitRowsOptions: FfiConverterRustBuffer {
         FfiConverterBool.write(value.showThinking, into: &buf)
         FfiConverterBool.write(value.showToolCalls, into: &buf)
         FfiConverterBool.write(value.showLiveDiffs, into: &buf)
-        FfiConverterBool.write(value.foldResponses, into: &buf)
         FfiConverterBool.write(value.running, into: &buf)
         FfiConverterTypeViewMode.write(value.mode, into: &buf)
         FfiConverterSequenceInt64.write(value.dayStarts, into: &buf)
@@ -16636,87 +16604,6 @@ public func FfiConverterTypeKitWorker_lower(_ value: KitWorker) -> RustBuffer {
 
 
 /**
- * A folded run's newest line: a tool call as its tool and what it was given.
- */
-public struct LatestLine {
-    public var text: String
-    public var tool: String?
-    public var detail: String?
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(text: String, tool: String?, detail: String?) {
-        self.text = text
-        self.tool = tool
-        self.detail = detail
-    }
-}
-
-#if compiler(>=6)
-extension LatestLine: Sendable {}
-#endif
-
-
-extension LatestLine: Equatable, Hashable {
-    public static func ==(lhs: LatestLine, rhs: LatestLine) -> Bool {
-        if lhs.text != rhs.text {
-            return false
-        }
-        if lhs.tool != rhs.tool {
-            return false
-        }
-        if lhs.detail != rhs.detail {
-            return false
-        }
-        return true
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(text)
-        hasher.combine(tool)
-        hasher.combine(detail)
-    }
-}
-
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeLatestLine: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LatestLine {
-        return
-            try LatestLine(
-                text: FfiConverterString.read(from: &buf), 
-                tool: FfiConverterOptionString.read(from: &buf), 
-                detail: FfiConverterOptionString.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: LatestLine, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.text, into: &buf)
-        FfiConverterOptionString.write(value.tool, into: &buf)
-        FfiConverterOptionString.write(value.detail, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeLatestLine_lift(_ buf: RustBuffer) throws -> LatestLine {
-    return try FfiConverterTypeLatestLine.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeLatestLine_lower(_ value: LatestLine) -> RustBuffer {
-    return FfiConverterTypeLatestLine.lower(value)
-}
-
-
-/**
  * One shown message's row.
  */
 public struct MessageLook {
@@ -16750,10 +16637,6 @@ public struct MessageLook {
      * A permission dialog's card (`approval::card`).
      */
     public var approval: ApprovalCard?
-    /**
-     * The newest line of the folded run it ends, as the run's row shows it while the turn works.
-     */
-    public var latest: LatestLine?
     /**
      * A question that takes no more answers: what it asked (`asked::title`),
      * for its card when no thread stands for it.
@@ -16813,9 +16696,6 @@ public struct MessageLook {
          * A permission dialog's card (`approval::card`).
          */approval: ApprovalCard?, 
         /**
-         * The newest line of the folded run it ends, as the run's row shows it while the turn works.
-         */latest: LatestLine?, 
-        /**
          * A question that takes no more answers: what it asked (`asked::title`),
          * for its card when no thread stands for it.
          */asked: String?, 
@@ -16852,7 +16732,6 @@ public struct MessageLook {
         self.footer = footer
         self.edited = edited
         self.approval = approval
-        self.latest = latest
         self.asked = asked
         self.askedNote = askedNote
         self.buttons = buttons
@@ -16900,9 +16779,6 @@ extension MessageLook: Equatable, Hashable {
         if lhs.approval != rhs.approval {
             return false
         }
-        if lhs.latest != rhs.latest {
-            return false
-        }
         if lhs.asked != rhs.asked {
             return false
         }
@@ -16938,7 +16814,6 @@ extension MessageLook: Equatable, Hashable {
         hasher.combine(footer)
         hasher.combine(edited)
         hasher.combine(approval)
-        hasher.combine(latest)
         hasher.combine(asked)
         hasher.combine(askedNote)
         hasher.combine(buttons)
@@ -16968,7 +16843,6 @@ public struct FfiConverterTypeMessageLook: FfiConverterRustBuffer {
                 footer: FfiConverterBool.read(from: &buf), 
                 edited: FfiConverterBool.read(from: &buf), 
                 approval: FfiConverterOptionTypeApprovalCard.read(from: &buf), 
-                latest: FfiConverterOptionTypeLatestLine.read(from: &buf), 
                 asked: FfiConverterOptionString.read(from: &buf), 
                 askedNote: FfiConverterOptionString.read(from: &buf), 
                 buttons: FfiConverterOptionString.read(from: &buf), 
@@ -16990,7 +16864,6 @@ public struct FfiConverterTypeMessageLook: FfiConverterRustBuffer {
         FfiConverterBool.write(value.footer, into: &buf)
         FfiConverterBool.write(value.edited, into: &buf)
         FfiConverterOptionTypeApprovalCard.write(value.approval, into: &buf)
-        FfiConverterOptionTypeLatestLine.write(value.latest, into: &buf)
         FfiConverterOptionString.write(value.asked, into: &buf)
         FfiConverterOptionString.write(value.askedNote, into: &buf)
         FfiConverterOptionString.write(value.buttons, into: &buf)
@@ -23532,30 +23405,6 @@ fileprivate struct FfiConverterOptionTypeKitWorker: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeKitWorker.read(from: &buf)
-        default: throw UniffiInternalError.unexpectedOptionalTag
-        }
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterOptionTypeLatestLine: FfiConverterRustBuffer {
-    typealias SwiftType = LatestLine?
-
-    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
-        guard let value = value else {
-            writeInt(&buf, Int8(0))
-            return
-        }
-        writeInt(&buf, Int8(1))
-        FfiConverterTypeLatestLine.write(value, into: &buf)
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
-        switch try readInt(&buf) as Int8 {
-        case 0: return nil
-        case 1: return try FfiConverterTypeLatestLine.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }

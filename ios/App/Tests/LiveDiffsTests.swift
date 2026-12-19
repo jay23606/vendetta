@@ -23,7 +23,7 @@ extension AppModelTests {
 
     private func turn(_ model: AppModel, diffs: Bool) -> [Message] {
         model.rows(
-            "t-running", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, showLiveDiffs: diffs, foldResponses: false, running: true)
+            "t-running", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, showLiveDiffs: diffs, running: true)
         ).shown.filter { $0.edits?.isEmpty == false }
     }
 
@@ -48,7 +48,7 @@ extension AppModelTests {
         let model = await liveDiffsModel()
         XCTAssertTrue(turn(model, diffs: false).isEmpty)
         let shown = model.rows(
-            "t-running", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, showLiveDiffs: false, foldResponses: false, running: true)
+            "t-running", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, showLiveDiffs: false, running: true)
         ).shown.map(\.text).joined(separator: "\n")
         XCTAssertTrue(shown.contains("⏺ Edit(src/scheduler/attempt.rs)"))
         XCTAssertFalse(shown.contains(MockLiveDiffs.mark))

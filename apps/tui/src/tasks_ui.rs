@@ -11,7 +11,7 @@ use chrono_tz::Tz;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     prelude::*,
-    widgets::{Block, BorderType, Borders, Paragraph, Wrap},
+    widgets::{Block, Borders, Paragraph, Wrap},
 };
 use serde_json::{Map, Value, json};
 use std::sync::mpsc;
@@ -853,7 +853,7 @@ impl Screen {
         let today = now.with_timezone(&zone).date_naive();
         let (mark, color) = status_mark(task.status);
         let mut lines = vec![
-            Line::styled(task.title.clone(), Style::default().fg(FG).bold()),
+            Line::styled(task.title.clone(), Style::default().fg(FG)),
             Line::from(vec![
                 Span::styled(
                     format!("{mark} {}", task.status.label()),
@@ -972,7 +972,7 @@ impl Screen {
         if wide && let Some((task, _)) = self.current(list) {
             let block = Block::default()
                 .borders(Borders::LEFT)
-                .border_style(Style::default().fg(SURFACE));
+                .border_set(crate::dialog::BLANK);
             let inner = block.inner(panes[1]);
             frame.render_widget(block, panes[1]);
             let inner = Rect::new(
@@ -1037,10 +1037,7 @@ impl Screen {
         .split(area);
         frame.render_widget(
             Paragraph::new(Line::from(vec![
-                Span::styled(
-                    monday.format("%B %Y").to_string(),
-                    Style::default().fg(FG).bold(),
-                ),
+                Span::styled(monday.format("%B %Y").to_string(), Style::default().fg(FG)),
                 Span::styled(
                     format!(
                         "  ·  week of {}  ·  {}",
@@ -1089,7 +1086,7 @@ impl Screen {
             let (due, color) = Self::due_text(task, zone, now);
             let mut spans = vec![Span::styled(
                 dialog::one_line(&task.title).into_owned(),
-                Style::default().fg(FG).bold(),
+                Style::default().fg(FG),
             )];
             if !due.is_empty() {
                 spans.push(Span::styled(format!("  {due}"), Style::default().fg(color)));
@@ -1201,19 +1198,13 @@ impl Screen {
                         date.format("%-d"),
                         if is_today { " •" } else { "" }
                     ),
-                    Style::default()
-                        .fg(if is_today {
-                            BLUE
-                        } else if picked {
-                            FG
-                        } else {
-                            MUTED
-                        })
-                        .add_modifier(if picked {
-                            Modifier::BOLD
-                        } else {
-                            Modifier::empty()
-                        }),
+                    Style::default().fg(if is_today {
+                        BLUE
+                    } else if picked {
+                        FG
+                    } else {
+                        MUTED
+                    }),
                 ),
                 Line::raw(""),
             ];
@@ -1272,7 +1263,7 @@ impl Screen {
                 });
             }
             let style = if picked {
-                Style::default().bg(Color::Rgb(30, 30, 46))
+                Style::default().bg(crate::dialog::RAISED)
             } else {
                 Style::default()
             };
@@ -1401,10 +1392,8 @@ impl Screen {
             areas[0],
         );
         if notes_height > 0 {
-            let block = Block::bordered()
-                .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(SURFACE))
-                .title(Line::styled(" Notes ", Style::default().fg(MUTED)));
+            let block =
+                crate::dialog::plain_box(Line::styled(" Notes ", Style::default().fg(MUTED)));
             let inner = block.inner(areas[1]);
             frame.render_widget(block, areas[1]);
             let total = notes.line_count(inner.width) as u16;
@@ -1466,7 +1455,7 @@ impl Screen {
             Span::styled(
                 format!(" {name} "),
                 if on {
-                    Style::default().fg(BG_TEXT).bg(BLUE).bold()
+                    Style::default().fg(FG).bg(SURFACE)
                 } else {
                     Style::default().fg(MUTED)
                 },
@@ -1611,9 +1600,6 @@ impl Screen {
 
 /// Columns for the calendar's hour labels.
 const TIME_GUTTER: u16 = 8;
-
-/// Dark text on a highlighted tab.
-const BG_TEXT: Color = dialog::BG;
 
 impl crate::ui::Screen for Screen {
     fn poll(&mut self) {

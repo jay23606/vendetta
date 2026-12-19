@@ -868,18 +868,12 @@ impl View {
                 let title = Rect { height: 1, ..area };
                 let provider = text(&node["provider"]);
                 let line = if provider.is_empty() {
-                    Line::styled(
-                        text(&node["title"]).to_owned(),
-                        Style::default().fg(FG).bold(),
-                    )
+                    Line::styled(text(&node["title"]).to_owned(), Style::default().fg(FG))
                 } else {
                     let (badge, color) = look.icons.badge(provider);
                     Line::from(vec![
                         Span::styled(format!("{badge} "), Style::default().fg(color)),
-                        Span::styled(
-                            text(&node["title"]).to_owned(),
-                            Style::default().fg(FG).bold(),
-                        ),
+                        Span::styled(text(&node["title"]).to_owned(), Style::default().fg(FG)),
                     ])
                 };
                 render(buf, Paragraph::new(line), title);
@@ -894,7 +888,7 @@ impl View {
             "header" => self.draw_header(buf, area, node, look),
             "text" => {
                 let style = match text(&node["style"]) {
-                    "title" => Style::default().fg(FG).bold(),
+                    "title" => Style::default().fg(FG),
                     "caption" | "kicker" => Style::default().fg(MUTED),
                     _ => Style::default().fg(FG),
                 };
@@ -939,7 +933,7 @@ impl View {
             "empty" => {
                 let mut lines = vec![Line::styled(
                     text(&node["title"]).to_owned(),
-                    Style::default().fg(MUTED).bold(),
+                    Style::default().fg(MUTED),
                 )];
                 if !text(&node["text"]).is_empty() {
                     lines.push(Line::styled(
@@ -988,7 +982,7 @@ impl View {
     fn draw_header(&self, buf: &mut Buffer, area: Rect, node: &Value, look: &Look) {
         let mut spans = vec![Span::styled(
             text(&node["title"]).to_owned(),
-            Style::default().fg(FG).bold(),
+            Style::default().fg(FG),
         )];
         if !self.narrow.get() && !text(&node["subtitle"]).is_empty() {
             spans.push(Span::styled(
@@ -997,7 +991,7 @@ impl View {
             ));
         }
         if node["search"] == true && (self.searching || !self.filter.query.is_empty()) {
-            spans.push(Span::styled("  / ", Style::default().fg(BLUE).bold()));
+            spans.push(Span::styled("  / ", Style::default().fg(BLUE)));
             spans.push(Span::styled(
                 self.filter.query.clone(),
                 Style::default().fg(FG),
@@ -1041,12 +1035,12 @@ impl View {
         let focused = self.focused(key);
         let label = text(&node["label"]);
         let style = match text(&node["style"]) {
-            "primary" => Style::default().fg(dialog::BG).bg(BLUE).bold(),
+            "primary" => Style::default().fg(FG).bg(dialog::STRONG),
             "ghost" => Style::default().fg(BLUE),
             _ => Style::default().fg(FG).bg(SURFACE),
         };
         let style = if focused {
-            style.add_modifier(Modifier::REVERSED)
+            style.fg(FG).bg(dialog::FOCUS)
         } else {
             style
         };
@@ -1073,7 +1067,7 @@ impl View {
                     Span::styled(
                         format!(" {label} "),
                         if active {
-                            Style::default().fg(BLUE).bold().reversed()
+                            Style::default().fg(BLUE).reversed()
                         } else {
                             Style::default().fg(MUTED)
                         },
@@ -1110,7 +1104,7 @@ impl View {
             spans.push(Span::styled(
                 words,
                 if picked.is_some() {
-                    Style::default().fg(BLUE).bold()
+                    Style::default().fg(BLUE)
                 } else {
                     Style::default().fg(FG)
                 },
@@ -1126,10 +1120,7 @@ impl View {
         if !title.is_empty() {
             render(
                 buf,
-                Paragraph::new(Line::styled(
-                    title.to_owned(),
-                    Style::default().fg(FG).bold(),
-                )),
+                Paragraph::new(Line::styled(title.to_owned(), Style::default().fg(FG))),
                 Rect { height: 1, ..area },
             );
             area.y += 1;
@@ -1222,9 +1213,7 @@ impl View {
         if !kicker.is_empty() {
             spans.push(Span::styled(
                 format!("{kicker} "),
-                Style::default()
-                    .fg(tone(&node["tone"]).unwrap_or(MUTED))
-                    .bold(),
+                Style::default().fg(tone(&node["tone"]).unwrap_or(MUTED)),
             ));
         }
         let mut parts = self.spans(node, look);
@@ -1287,7 +1276,7 @@ impl View {
             Span::styled(if focused { "▌" } else { " " }, Style::default().fg(BLUE)),
             Span::styled(
                 format!("{} ", text(&node["kicker"])),
-                Style::default().fg(color).bold(),
+                Style::default().fg(color),
             ),
             Span::styled(
                 dialog::one_line(text(&node["text"])).into_owned(),
@@ -1392,7 +1381,7 @@ impl View {
             .map(|(index, tab)| {
                 let title = format!(" {} ", text(&self.page.nodes[tab]["title"]));
                 if index == open {
-                    Span::styled(title, Style::default().fg(BLUE).bold().underlined())
+                    Span::styled(title, Style::default().fg(BLUE).underlined())
                 } else {
                     Span::styled(title, Style::default().fg(MUTED))
                 }
@@ -1439,7 +1428,7 @@ impl View {
                 String::new()
             };
             let style = if *lane == open {
-                Style::default().fg(BLUE).bold().underlined()
+                Style::default().fg(BLUE).underlined()
             } else {
                 Style::default().fg(MUTED)
             };
@@ -1501,10 +1490,7 @@ impl View {
                     format!("{} ", state_icon(glyph, look.icons)),
                     Style::default().fg(color),
                 ),
-                Span::styled(
-                    text(&node["title"]).to_owned(),
-                    Style::default().fg(FG).bold(),
-                ),
+                Span::styled(text(&node["title"]).to_owned(), Style::default().fg(FG)),
             ];
             if node["count"] != "none" {
                 spans.push(Span::styled(
@@ -1731,7 +1717,7 @@ impl View {
             Span::styled(if focused { "▌" } else { " " }, Style::default().fg(BLUE)),
             Span::styled(format!("{icon} "), Style::default().fg(state_color(glyph))),
         ];
-        first.extend(tag_spans(fitted, Style::default().fg(FG).bold()));
+        first.extend(tag_spans(fitted, Style::default().fg(FG)));
         first.push(Span::raw(" ".repeat(gap)));
         first.push(Span::styled(age, Style::default().fg(MUTED)));
         let mut second = vec![Span::raw(" ")];
@@ -1788,7 +1774,7 @@ impl View {
             for (index, answer) in answers.iter().enumerate() {
                 spans.push(Span::styled(
                     format!("{}", index + 1),
-                    Style::default().fg(BLUE).bold(),
+                    Style::default().fg(BLUE),
                 ));
                 spans.push(Span::styled(
                     format!(" {answer}  "),
@@ -2127,7 +2113,7 @@ fn ask_lines(
                 &dialog::one_line(&ask.headline),
                 width.saturating_sub(dialog::width(icon) + 2),
             ),
-            Style::default().fg(YELLOW).bold(),
+            Style::default().fg(YELLOW),
         ),
     ]));
     if !focused {
@@ -2183,10 +2169,7 @@ fn ask_lines(
         let mut spans = vec![Span::raw(pad.clone())];
         for (index, answer) in answers.iter().enumerate() {
             let number = row * ASK_ANSWERS_PER_ROW + index + 1;
-            spans.push(Span::styled(
-                format!("{number}"),
-                Style::default().fg(BLUE).bold(),
-            ));
+            spans.push(Span::styled(format!("{number}"), Style::default().fg(BLUE)));
             let color = if answer == "Deny" { RED } else { FG };
             spans.push(Span::styled(
                 format!(" {answer}  "),
@@ -2234,7 +2217,7 @@ pub(crate) fn tag_spans(fitted: team::Fitted, style: Style) -> Vec<Span<'static>
     if !fitted.manager.is_empty() {
         spans.push(Span::styled(
             fitted.manager,
-            Style::default().fg(crate::ui::MANAGER).bold(),
+            Style::default().fg(crate::ui::MANAGER),
         ));
     }
     spans.push(Span::styled(fitted.name, style));

@@ -512,12 +512,12 @@ export function notifies(message: Message): boolean {
   return !(message.format === "progress" || !!message.step || !!message.responses?.length);
 }
 
-/** A chat row: one message, or a run of in-between responses shown folded, as the kit's rows give them. */
-export type ChatRow = { id: string; message: Message } | { id: string; responses: Message[] };
+/** A chat row: one message, as the kit's rows give them. */
+export type ChatRow = { id: string; message: Message };
 
 /** The messages a row shows, oldest first. */
 export function rowMessages(row: ChatRow): Message[] {
-  return "responses" in row ? row.responses : [row.message];
+  return [row.message];
 }
 
 /** The newest line a message says, as plain text: what a working agent is on. */

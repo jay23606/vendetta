@@ -5,6 +5,8 @@ import type * as Wire from "./wire";
 
 export interface QuestionOption {
   number: number;
+  /** The digit key that picks it; later options have none. */
+  key?: string;
   label: string;
   detail?: string;
   recommended: boolean;
@@ -40,6 +42,7 @@ export function questionCard(message: Message): QuestionCard | undefined {
     freeform: card.freeform,
     options: card.options.map((option) => ({
       number: option.number,
+      key: option.number <= 9 ? String(option.number) : undefined,
       label: option.label,
       detail: option.detail,
       recommended: option.recommended,

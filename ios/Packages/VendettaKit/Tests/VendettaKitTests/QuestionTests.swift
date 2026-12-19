@@ -46,7 +46,7 @@ final class QuestionTests: XCTestCase {
     func look(_ message: Message) -> MessageLook {
         var state = ChatState()
         state.upsert(message)
-        return state.rows(message.topic, RowsOptions(rows: 100, showThinking: true, showToolCalls: true, foldResponses: false))
+        return state.rows(message.topic, RowsOptions(rows: 100, showThinking: true, showToolCalls: true))
             .looks[message.id]!
     }
 

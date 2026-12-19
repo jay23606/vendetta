@@ -4,7 +4,7 @@
 
 use super::{App, State, wire};
 use crate::Destination;
-use vendetta_kit::live::{Content, ProjectRow, Summary, Tone};
+use vendetta_kit::live::{Ask, AskKind, AskOption, Content, Summary, Tone};
 
 /// An agent's or plugin's activity as the app shows it.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,7 +36,9 @@ pub(crate) struct LaneAgent {
 pub(crate) struct Lanes {
     pub needs: Vec<LaneAgent>,
     pub working: Vec<LaneAgent>,
-    pub projects: Vec<crate::router::ProjectCount>,
+    pub projects: Vec<vendetta_kit::live::ProjectCount>,
+    pub ready: u32,
+    pub machines: u32,
     pub usage: Vec<vendetta_kit::live::Usage>,
 }
 
@@ -50,6 +52,11 @@ fn approval_text(approval: &wire::Approval) -> String {
 }
 
 /// At most `limit` characters on one line.
+/// Whether one press answers it now; unknown counts as yes.
+fn answerable(how: Option<&wire::Answerable>) -> bool {
+    how.is_none_or(|how| how.by == wire::AnswerBy::Now)
+}
+
 fn line(text: &str, limit: usize) -> String {
     let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= limit {
@@ -97,62 +104,151 @@ impl State {
         }))
     }
 
-    /// What a chat asks: its open question's prompt or approval, newest first.
-    fn asks(&self, topic: &str) -> Option<String> {
-        self.messages
+    /// What a chat asks: its newest open question or approval, as the lock
+    /// screen answers it. A question carries its options only when one press
+    /// answers it and they fit; an approval carries Allow once. Without
+    /// `preview` the text is left out and a question's options with it.
+    fn ask(&self, agent: &LaneAgent, preview: bool) -> Option<Ask> {
+        let topic = agent.topic.as_deref()?;
+        let wanted = if agent.approval {
+            AskKind::Approval
+        } else {
+            AskKind::Question
+        };
+        let message = self
+            .messages
             .get(&Some(topic.to_owned()))?
             .iter()
             .rev()
-            .find_map(|message| {
-                if let Some(question) = message.question.as_ref().filter(|q| !q.resolved) {
-                    Some(question.prompt.clone())
-                } else {
-                    message
-                        .approval
-                        .as_ref()
-                        .filter(|approval| approval.decision.is_none())
-                        .map(approval_text)
-                }
+            .find(|message| match wanted {
+                AskKind::Question => message.question.as_ref().is_some_and(|q| !q.resolved),
+                AskKind::Approval => message
+                    .approval
+                    .as_ref()
+                    .is_some_and(|approval| approval.decision.is_none()),
+            })?;
+        let (kind, text, options) = if wanted == AskKind::Approval {
+            let approval = message.approval.as_ref()?;
+            let allow = message
+                .buttons
+                .iter()
+                .flatten()
+                .filter(|button| {
+                    !matches!(
+                        button.role,
+                        Some(wire::ButtonRole::Destructive | wire::ButtonRole::Cancel)
+                    ) && !button.text.to_lowercase().starts_with("deny")
+                })
+                .find(|button| button.text.to_lowercase().contains("allow"))
+                .filter(|_| answerable(approval.answerable.as_ref()));
+            (
+                AskKind::Approval,
+                approval_text(approval),
+                allow
+                    .map(|button| AskOption {
+                        label: "Allow".into(),
+                        data: button.data.clone(),
+                    })
+                    .into_iter()
+                    .collect::<Vec<_>>(),
+            )
+        } else {
+            let question = message.question.as_ref()?;
+            let options = if question.submits_on_pick
+                && preview
+                && answerable(question.answerable.as_ref())
+            {
+                // The recommended answers first, then in the order asked.
+                let mut options: Vec<&wire::QuestionOption> = question.options.iter().collect();
+                options.sort_by_key(|option| !option.recommended);
+                options
+                    .into_iter()
+                    .filter(|option| {
+                        option.label.chars().count() <= vendetta_kit::live::MAX_OPTION_LABEL
+                            && option.data.len() <= vendetta_kit::live::MAX_OPTION_DATA
+                    })
+                    .take(vendetta_kit::live::MAX_ASK_OPTIONS)
+                    .map(|option| AskOption {
+                        label: option.label.clone(),
+                        data: option.data.clone(),
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            (AskKind::Question, question.prompt.clone(), options)
+        };
+        let options: Vec<AskOption> = options
+            .into_iter()
+            .map(|option| AskOption {
+                label: line(&option.label, vendetta_kit::live::MAX_OPTION_LABEL),
+                data: option.data,
             })
+            .filter(|option| {
+                !option.label.is_empty()
+                    && !option.data.trim().is_empty()
+                    && option.data.len() <= vendetta_kit::live::MAX_OPTION_DATA
+                    && !option.data.chars().any(char::is_control)
+            })
+            .collect();
+        let agent_title = line(&agent.title, vendetta_kit::live::MAX_AGENT);
+        Some(Ask {
+            kind,
+            topic: topic.to_owned(),
+            message: message.id.clone(),
+            agent: if agent_title.is_empty() {
+                "Agent".to_owned()
+            } else {
+                agent_title
+            },
+            text: Some(line(&text, vendetta_kit::live::MAX_ASK_TEXT))
+                .filter(|text| preview && !text.is_empty()),
+            since: Some(message.ts).filter(|ts: &i64| *ts > 0),
+            options,
+        })
     }
 
     /// The status activity, counted as the Overview's lanes count, muted
-    /// agents and all: the count that needs the owner, else the working one,
-    /// and a row per project with agents in either, those needing the owner
-    /// first; with something waiting, what the longest wait asks (its text
-    /// only with `preview`). A tap opens that chat, else the most recently
-    /// active working agent's. Each provider's usage left follows. `None`
-    /// until the router has read the overview.
+    /// agents and all: the fleet's counts, and the longest-waiting question
+    /// and approval, each with the answers a press sends (its text only with
+    /// `preview`). A tap opens the chat that waits longest, else the most
+    /// recently active working agent's. Each provider's usage left follows.
+    /// `None` until the router has read the overview.
     pub(crate) fn live_status(&self, preview: bool) -> Option<StatusLive> {
         let lanes = self.lanes.as_ref()?;
+        let approvals = lanes.needs.iter().filter(|agent| agent.approval).count() as u32;
         let summary = Summary {
             needs: lanes.needs.len() as u32,
             working: lanes.working.len() as u32,
+            approvals,
+            ready: lanes.ready,
+            machines: lanes.machines,
         };
-        let projects: Vec<ProjectRow> = lanes
+        let mut asks: Vec<Ask> = Vec::new();
+        for approval in [false, true] {
+            if let Some(ask) = lanes
+                .needs
+                .iter()
+                .filter(|agent| agent.approval == approval)
+                .find_map(|agent| self.ask(agent, preview))
+            {
+                asks.push(ask);
+            }
+        }
+        // The longest wait first.
+        asks.sort_by_key(|ask| ask.since.unwrap_or(i64::MAX));
+        let projects: Vec<_> = lanes
             .projects
             .iter()
             .take(vendetta_kit::live::MAX_PROJECTS)
-            .map(|row| ProjectRow {
+            .map(|row| vendetta_kit::live::ProjectCount {
                 name: line(&row.name, vendetta_kit::live::MAX_PROJECT_NAME),
-                color: row.color,
-                needs: row.needs,
-                working: row.working,
+                count: row.count,
             })
             .collect();
         let more = (lanes.projects.len() > projects.len())
             .then(|| (lanes.projects.len() - projects.len()) as u32);
         let first = lanes.needs.first();
-        let subtitle = first.map(|first| {
-            let asked = first.topic.as_deref().and_then(|topic| self.asks(topic));
-            match asked {
-                Some(text) if preview && !text.trim().is_empty() => {
-                    line(&text, vendetta_kit::live::MAX_SUBTITLE)
-                }
-                _ if first.approval => "Approval waiting".into(),
-                _ => "Question waiting".into(),
-            }
-        });
         let (icon, tone) = if first.is_some_and(|first| first.approval) {
             ("hand.raised", Tone::Ask)
         } else if first.is_some() {
@@ -162,15 +258,25 @@ impl State {
         } else {
             ("checkmark.circle", Tone::Ok)
         };
-        let title = projects
-            .first()
-            .map_or_else(|| "All quiet".to_owned(), |row| row.name.clone());
+        let title = if summary.needs > 0 {
+            format!(
+                "{} need{} you",
+                summary.needs,
+                if summary.needs == 1 { "s" } else { "" }
+            )
+        } else if summary.working > 0 {
+            format!("{} working", summary.working)
+        } else if summary.ready > 0 {
+            format!("{} ready", summary.ready)
+        } else {
+            "All quiet".to_owned()
+        };
         let content = Content {
-            title: line(&title, vendetta_kit::live::MAX_TITLE),
-            subtitle,
+            title,
             icon: Some(icon.into()),
             tone: Some(tone),
             summary: Some(summary),
+            asks,
             projects,
             more,
             usage: lanes.usage.clone(),
@@ -201,6 +307,8 @@ impl App {
             needs: source.needs.iter().map(|a| agent(a, &state)).collect(),
             working: source.working.iter().map(|a| agent(a, &state)).collect(),
             projects: source.projects.clone(),
+            ready: source.ready,
+            machines: source.machines,
             usage: source.usage.clone(),
         };
         let before = state.lanes_frame();
@@ -292,7 +400,73 @@ mod tests {
     }
 
     #[test]
-    fn the_status_counts_the_overviews_lanes_and_shows_who_waits_longest() {
+    fn an_approval_never_offers_a_button_that_is_not_allow_and_titles_stay_valid() {
+        let (_directory, hub, mut app) = app();
+        let group = app.create_group("vendetta", "vendetta").unwrap();
+        let chat = app.create("? vendetta / push", Some(&group)).unwrap();
+        let topic = chat.thread.clone().unwrap();
+        let button = |text: &str, data: &str, role| wire::Button {
+            text: text.into(),
+            data: data.into(),
+            role,
+        };
+        {
+            let mut message = wire::Message::new(
+                "m1".into(),
+                Some(topic.clone()),
+                wire::Sender::Agent,
+                1_000,
+                wire::Kind::Text,
+                "git push".into(),
+            );
+            message.approval = Some(wire::Approval {
+                tool: "Bash".into(),
+                title: None,
+                code: Some("git push".into()),
+                path: None,
+                old: None,
+                new: None,
+                reason: None,
+                decision: None,
+                answerable: None,
+            });
+            message.buttons = vec![vec![
+                button("Deny", "a:m1:deny", Some(wire::ButtonRole::Destructive)),
+                button("Cancel", "a:m1:cancel", Some(wire::ButtonRole::Cancel)),
+            ]];
+            hub.lock().push_message(message);
+        }
+        let source = |ready| StatusSource {
+            needs: vec![agent("  ", Some(chat.clone()), true)],
+            working: Vec::new(),
+            projects: Vec::new(),
+            ready,
+            machines: 1,
+            usage: Vec::new(),
+        };
+        app.live_status(&source(0));
+        let content = hub.lock().live_status(true).unwrap().content;
+        assert_eq!(content.asks.len(), 1);
+        assert!(
+            content.asks[0].options.is_empty(),
+            "no Allow without an allow button: Open is left"
+        );
+        assert_eq!(content.asks[0].agent, "Agent", "a blank title falls back");
+        vendetta_kit::live::validate(&content, 0).unwrap();
+
+        // A question in a chat the overview counts as an approval is no ask of
+        // that kind, and a quiet fleet with chats ready says so.
+        app.live_status(&StatusSource {
+            needs: Vec::new(),
+            ..source(3)
+        });
+        let content = hub.lock().live_status(true).unwrap().content;
+        assert!(content.asks.is_empty());
+        assert_eq!(content.title, "3 ready");
+    }
+
+    #[test]
+    fn the_status_counts_the_fleet_and_carries_the_longest_waits_with_their_answers() {
         let (_directory, hub, mut app) = app();
         assert_eq!(
             hub.lock().live_status(true),
@@ -301,11 +475,13 @@ mod tests {
         );
         let group = app.create_group("vendetta", "vendetta").unwrap();
         let asks = app.create("? vendetta / migration", Some(&group)).unwrap();
+        let pushes = app.create("? vendetta / checkout", Some(&group)).unwrap();
         // A chat's name says nothing to the status: the overview does.
         let stale = app
             .create("▶ dot / Setting Up World of Warcraft", Some(&group))
             .unwrap();
         let topic = asks.thread.clone().unwrap();
+        let approval_topic = pushes.thread.clone().unwrap();
         {
             let mut state = hub.lock();
             let mut message = wire::Message::new(
@@ -316,55 +492,127 @@ mod tests {
                 wire::Kind::Text,
                 "Run the   migration\nnow?".into(),
             );
-            message.question = Some(question("Run the   migration\nnow?"));
+            let mut open = question("Run the   migration\nnow?");
+            open.submits_on_pick = true;
+            let option = |number, label: &str, recommended| wire::QuestionOption {
+                number,
+                label: label.into(),
+                detail: None,
+                recommended,
+                selected: false,
+                data: format!("q:{number}"),
+            };
+            open.options = vec![
+                option(1, "Later", false),
+                option(2, "A label far too long to fit a button", false),
+                option(3, "Now", true),
+                option(4, "Never", false),
+            ];
+            message.question = Some(open);
+            state.push_message(message);
+            let mut message = wire::Message::new(
+                "m2".into(),
+                Some(approval_topic.clone()),
+                wire::Sender::Agent,
+                2_000,
+                wire::Kind::Text,
+                "git push".into(),
+            );
+            message.approval = Some(wire::Approval {
+                tool: "Bash".into(),
+                title: None,
+                code: Some("git push origin checkout".into()),
+                path: None,
+                old: None,
+                new: None,
+                reason: None,
+                decision: None,
+                answerable: None,
+            });
+            let button = |text: &str, data: &str, role| wire::Button {
+                text: text.into(),
+                data: data.into(),
+                role,
+            };
+            message.buttons = vec![vec![
+                button("Allow once", "a:m2:allow", None),
+                button("Deny", "a:m2:deny", Some(wire::ButtonRole::Destructive)),
+            ]];
             state.push_message(message);
         }
-        let row = |name: &str, color, needs, working| crate::router::ProjectCount {
-            name: name.into(),
-            color,
-            needs,
-            working,
-        };
-        let busy: Vec<_> = vec![
-            row("vendetta", Some(6), 1, 0),
-            row("team", Some(2), 0, 2),
-            row("dot", Some(0), 0, 1),
-            row("fit", None, 0, 1),
-            row("web", Some(9), 0, 1),
-            row("ios", Some(4), 0, 1),
-        ];
         app.live_status(&StatusSource {
-            needs: vec![agent("migration", Some(asks.clone()), false)],
+            needs: vec![
+                agent("migration", Some(asks.clone()), false),
+                agent("checkout", Some(pushes.clone()), true),
+            ],
             working: vec![
                 agent("member a", None, false),
                 agent("member b", None, false),
             ],
-            projects: busy.clone(),
+            projects: vec![vendetta_kit::live::ProjectCount {
+                name: "vendetta".into(),
+                count: 3,
+            }],
+            ready: 2,
+            machines: 2,
             usage: Vec::new(),
         });
         let content = hub.lock().live_status(true).unwrap().content;
         assert_eq!(
             content.summary,
             Some(Summary {
-                needs: 1,
-                working: 2
+                needs: 2,
+                working: 2,
+                approvals: 1,
+                ready: 2,
+                machines: 2
             })
         );
-        let names: Vec<_> = content.projects.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, ["vendetta", "team", "dot", "fit"]);
+        assert_eq!(content.title, "2 need you");
+        assert_eq!(content.projects.len(), 1);
+        assert_eq!(content.asks.len(), 2);
+        let question = &content.asks[0];
         assert_eq!(
-            (content.projects[0].color, content.projects[0].needs),
-            (Some(6), 1)
+            (
+                question.kind,
+                question.topic.as_str(),
+                question.message.as_str()
+            ),
+            (AskKind::Question, topic.as_str(), "m1")
         );
-        assert_eq!(content.more, Some(2));
-        assert_eq!(content.subtitle.as_deref(), Some("Run the migration now?"));
+        assert_eq!(question.text.as_deref(), Some("Run the migration now?"));
+        let labels: Vec<_> = question
+            .options
+            .iter()
+            .map(|o| (&*o.label, &*o.data))
+            .collect();
+        assert_eq!(
+            labels,
+            [("Now", "q:3"), ("Later", "q:1")],
+            "the recommended answer first; one too long for a button is left to Open"
+        );
+        let approval = &content.asks[1];
+        assert_eq!(approval.kind, AskKind::Approval);
+        assert_eq!(approval.text.as_deref(), Some("git push origin checkout"));
+        assert_eq!(
+            approval.options,
+            [AskOption {
+                label: "Allow".into(),
+                data: "a:m2:allow".into()
+            }]
+        );
         assert_eq!(content.topic.as_deref(), Some(topic.as_str()));
         vendetta_kit::live::validate(&content, 0).unwrap();
-        assert!(serde_json::to_vec(&content).unwrap().len() < 1024);
+        assert!(serde_json::to_vec(&content).unwrap().len() < 1400);
+        // Without a preview nothing says what is asked, and no answer shows
+        // that would: Allow stays, since the owner decides it at the lock
+        // screen with Face ID.
         let private = hub.lock().live_status(false).unwrap().content;
-        assert_eq!(private.subtitle.as_deref(), Some("Question waiting"));
+        assert_eq!(private.asks[0].text, None);
+        assert!(private.asks[0].options.is_empty());
+        assert_eq!(private.asks[1].options.len(), 1);
 
-        // Nothing needs the owner: rows only, and a tap opens the most
+        // Nothing needs the owner: counts only, and a tap opens the most
         // recently active working agent, never an idle one whose chat still
         // reads running.
         app.live_status(&StatusSource {
@@ -373,7 +621,9 @@ mod tests {
                 agent("Deploy the docs", None, false),
                 agent("member b", None, false),
             ],
-            projects: vec![row("team", Some(2), 0, 2)],
+            projects: Vec::new(),
+            ready: 1,
+            machines: 1,
             usage: Vec::new(),
         });
         let content = hub.lock().live_status(true).unwrap().content;
@@ -381,18 +631,21 @@ mod tests {
             content.summary,
             Some(Summary {
                 needs: 0,
-                working: 2
+                working: 2,
+                approvals: 0,
+                ready: 1,
+                machines: 1
             })
         );
-        assert_eq!((content.subtitle, content.more), (None, None));
+        assert_eq!(
+            (content.title.as_str(), content.asks.len()),
+            ("2 working", 0)
+        );
         assert_ne!(content.topic, stale.thread);
 
         app.live_status(&StatusSource::default());
         let content = hub.lock().live_status(true).unwrap().content;
-        assert_eq!(
-            (content.title.as_str(), content.projects.len()),
-            ("All quiet", 0)
-        );
+        assert_eq!(content.title, "All quiet");
     }
 
     #[test]
@@ -403,6 +656,8 @@ mod tests {
             needs: vec![agent("a", None, false), agent("b", None, true)],
             working: vec![agent("muted member", None, false)],
             projects: Vec::new(),
+            ready: 0,
+            machines: 0,
             usage: Vec::new(),
         };
         app.live_status(&source);

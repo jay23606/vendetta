@@ -668,8 +668,7 @@
         "running": true
       },
       "context": {
-        "voiceMode": true,
-        "folds": true
+        "voiceMode": true
       },
       "sections": [
         [
@@ -679,8 +678,7 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
@@ -706,9 +704,6 @@
         "delete": {
           "title": "Delete agent and chat…"
         },
-        "inBetween": {
-          "checked": false
-        },
         "interrupt": {
           "enabled": true
         }
@@ -729,8 +724,7 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
@@ -779,8 +773,7 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
@@ -811,9 +804,6 @@
         },
         "keep": {
           "enabled": false
-        },
-        "inBetween": {
-          "checked": true
         }
       }
     },
@@ -831,7 +821,6 @@
           "photos",
           "refresh",
           "search",
-          "inBetween",
           "agents"
         ]
       ]
@@ -853,8 +842,7 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
@@ -885,8 +873,7 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
@@ -923,8 +910,7 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
@@ -964,8 +950,7 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "mute",
@@ -986,8 +971,7 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "mute",

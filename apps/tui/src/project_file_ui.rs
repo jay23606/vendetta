@@ -9,8 +9,7 @@ use serde_json::{Value, json};
 use vendetta_protocol::project_file::{AgentStatus, FileStatus, Pending, ScheduleStatus};
 use vendetta_ui_common::icons::{Icon, IconSet};
 
-const FG: Color = Color::Rgb(205, 214, 244);
-const MUTED: Color = Color::Rgb(127, 132, 156);
+use crate::dialog::{FG, MUTED};
 const RED: Color = crate::dialog::RED;
 
 /// A project's `vendetta.toml`, as `project_files` lists it.

@@ -46,7 +46,7 @@ fn quoted(style: Style) -> Style {
     }
 }
 
-const RULE: ratatui::style::Color = ratatui::style::Color::Rgb(88, 91, 112);
+const RULE: ratatui::style::Color = crate::dialog::FAINT;
 
 // MARK: Links
 

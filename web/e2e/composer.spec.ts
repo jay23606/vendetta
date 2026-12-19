@@ -63,14 +63,14 @@ for (const size of [
 
       await queue.click();
       await expect(field).toHaveText("");
-      await expect(page.locator(".working__queue")).toContainText("1 queued");
+      await expect(page.locator(".queued__card")).toHaveCount(1);
       // With the text gone, Stop and the mic are back.
       expect(await buttons(page)).toEqual(["Attach", "Stop", "Record a voice message"]);
 
       // Ctrl+Enter still queues.
       await field.fill("and this");
       await field.press("Control+Enter");
-      await expect(page.locator(".working__queue")).toContainText("2 queued");
+      await expect(page.locator(".queued__card")).toHaveCount(2);
 
       if (size.name === "desktop") {
         // Its key shows beneath it.

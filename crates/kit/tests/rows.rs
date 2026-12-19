@@ -26,10 +26,6 @@ fn options(case: &Value) -> RowsOptions {
         show_thinking: case["showThinking"].as_bool().unwrap(),
         show_tool_calls: case["showToolCalls"].as_bool().unwrap_or(true),
         show_live_diffs: case["showLiveDiffs"].as_bool().unwrap_or(true),
-        fold_responses: case["foldResponses"]
-            .as_bool()
-            .or(case["folding"].as_bool())
-            .unwrap(),
         running: case["running"].as_bool().unwrap_or(false),
         mode: vendetta_kit::transcript::ViewMode::parse(case["mode"].as_str().unwrap_or("all")),
     }
@@ -59,7 +55,7 @@ fn chats_draw_their_rows_as_on_ios() {
         .collect();
     let messages = |name: &str| &chats.iter().find(|(n, _)| n == name).unwrap().1;
     let cases = fixture["cases"].as_array().unwrap();
-    assert!(cases.len() > 50);
+    assert!(cases.len() > 30);
     for case in cases {
         let drawn = rows::chat_rows(messages(case["chat"].as_str().unwrap()), &options(case));
         let mut interrupted = drawn.interrupted.clone();
@@ -67,14 +63,13 @@ fn chats_draw_their_rows_as_on_ios() {
         let actual = json!({
             "start": drawn.start, "earlier": drawn.earlier,
             "shown": drawn.shown.iter().map(view).collect::<Vec<_>>(),
-            "rows": drawn.rows.iter().map(|r| json!({"id": r.id, "folded": r.folded, "messages": r.messages})).collect::<Vec<_>>(),
+            "rows": drawn.rows.iter().map(|r| json!({"id": r.id, "messages": r.messages})).collect::<Vec<_>>(),
             "status": drawn.status.as_ref().map_or(Value::Null, view),
             "threads": drawn.threads.iter().map(|t| json!({
                 "id": t.id, "menus": ids(t.menus()), "replies": ids(t.replies()), "ending": t.ending,
                 "receipt": t.receipt.as_ref().map(|r| r.id.clone()),
             })).collect::<Vec<_>>(),
             "interrupted": interrupted,
-            "working": drawn.working,
         });
         let mut shown = case.clone();
         shown.as_object_mut().unwrap().remove("expected");

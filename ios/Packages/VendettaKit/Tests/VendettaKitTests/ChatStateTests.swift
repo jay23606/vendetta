@@ -662,7 +662,7 @@ final class ChatStateTests: XCTestCase {
                 "id": .string(String(100 + index)), "topic": "t1", "from": "owner", "ts": .number(ts), "text": "Hi",
             ]))
         }
-        let options = RowsOptions(rows: 100, showThinking: true, showToolCalls: true, foldResponses: false, zone: athens.identifier)
+        let options = RowsOptions(rows: 100, showThinking: true, showToolCalls: true, zone: athens.identifier)
         XCTAssertEqual(state.rows("t1", options).days, [true, true, false, true])
         XCTAssertEqual(state.rows("t1", options).looks["101"]?.first, true)
     }
@@ -678,7 +678,7 @@ final class ChatStateTests: XCTestCase {
             let date = calendar.date(from: DateComponents(year: 2026, month: 9, day: day, hour: hour, minute: minute))!
             return (date.timeIntervalSince1970 * 1000).rounded()
         }
-        let options = RowsOptions(rows: 100, showThinking: true, showToolCalls: true, foldResponses: false, zone: santiago.identifier)
+        let options = RowsOptions(rows: 100, showThinking: true, showToolCalls: true, zone: santiago.identifier)
         func days(_ batches: [[Double]]) -> [Bool] {
             var state = ChatState()
             _ = state.apply(snapshot(messages: []))
@@ -708,7 +708,7 @@ final class ChatStateTests: XCTestCase {
         ]))
         let progress = state.find("t1", id: "300")!
         XCTAssertEqual(progress.thinking, [1])
-        let turn = state.rows("t1", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false, running: true))
+        let turn = state.rows("t1", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, running: true))
         let rows = turn.shown.filter { $0.id.hasPrefix("300~") }
         XCTAssertEqual(rows.map { $0.isThinking == true }, [false, true, false])
         XCTAssertEqual(rows.map(\.mayBeSpoken), [true, false, true])

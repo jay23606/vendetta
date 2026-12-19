@@ -200,26 +200,13 @@ impl App {
     /// kit's `waiting::next` over every agent here, whatever the tree shows:
     /// a question or approval, then unread replies, never a muted one's.
     pub(super) fn step_waiting(&mut self, forward: bool) {
-        use vendetta_kit::models::AgentState;
         use vendetta_kit::waiting::{Waiting, next};
         let unread = self
             .chats
             .as_ref()
             .map(ChatView::unread_by_conversation)
             .unwrap_or_default();
-        let shown = |agent: &vendetta_protocol::agent::Agent| match agent.state {
-            State::Running => AgentState::Running,
-            State::Input
-                if !vendetta_protocol::history::asks(agent.question_pending, &agent.detail) =>
-            {
-                AgentState::Idle
-            }
-            State::Input => AgentState::Question,
-            State::Approval => AgentState::Approval,
-            State::Limited => AgentState::Limited,
-            State::Idle => AgentState::Idle,
-            State::Unknown => AgentState::Unknown,
-        };
+        let shown = waiting_state;
         let waiting = |id: String, agent: &vendetta_protocol::agent::Agent| {
             let key =
                 self.teams.key(agent).map(str::to_owned).unwrap_or_else(|| {
@@ -523,5 +510,25 @@ impl App {
             compact,
             status.as_ref().map(|(text, warn)| (text.as_str(), *warn)),
         );
+    }
+}
+
+/// What the kit's waiting order and the grouped views take an agent to be.
+pub(super) fn waiting_state(
+    agent: &vendetta_protocol::agent::Agent,
+) -> vendetta_kit::models::AgentState {
+    use vendetta_kit::models::AgentState;
+    match agent.state {
+        State::Running => AgentState::Running,
+        State::Input
+            if !vendetta_protocol::history::asks(agent.question_pending, &agent.detail) =>
+        {
+            AgentState::Idle
+        }
+        State::Input => AgentState::Question,
+        State::Approval => AgentState::Approval,
+        State::Limited => AgentState::Limited,
+        State::Idle => AgentState::Idle,
+        State::Unknown => AgentState::Unknown,
     }
 }
