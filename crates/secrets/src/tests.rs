@@ -2053,3 +2053,87 @@ fn a_coordinators_references_wait_for_confirmation_on_the_card_and_then_read() {
         Some(ErrorCode::NotFound)
     );
 }
+
+#[test]
+fn a_command_card_is_one_agents_and_one_commands_and_ends_unanswered() {
+    let setup = setup();
+    let command = Command {
+        title: "running trust_project".into(),
+        hash: "h1".into(),
+        changes: vec![("Method".into(), "trust_project".into())],
+    };
+    let ask = |who: &AgentRef, command: &Command, request: Option<&str>| {
+        setup
+            .secrets
+            .command_request(who, command, Some(0), request, &stop())
+    };
+    let id = ask(&agent("c1"), &command, None).unwrap().request.unwrap();
+    // Asking again waits on the same card.
+    assert_eq!(
+        ask(&agent("c1"), &command, None)
+            .unwrap()
+            .request
+            .as_deref(),
+        Some(id.as_str())
+    );
+    // Neither another agent, another command, nor another subject picks it up.
+    assert!(ask(&agent("c2"), &command, Some(&id)).is_err());
+    let other = Command {
+        hash: "h2".into(),
+        ..command.clone()
+    };
+    assert!(ask(&agent("c1"), &other, Some(&id)).is_err());
+    for subject in [ConfirmSubject::Secrets, ConfirmSubject::OwnerAgents] {
+        let error = setup
+            .secrets
+            .confirm_request(&agent("c1"), subject, Some(0), Some(&id), &stop())
+            .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("no such confirmation"),
+            "{error:#}"
+        );
+    }
+    assert!(
+        setup
+            .secrets
+            .confirm_request(
+                &agent("c1"),
+                ConfirmSubject::Command,
+                Some(0),
+                None,
+                &stop()
+            )
+            .is_err()
+    );
+    // Unanswered, it expires and nothing is claimed.
+    setup
+        .secrets
+        .requests
+        .expire(now_ms() + REQUEST_LIFETIME_MS + 1);
+    assert_eq!(
+        ask(&agent("c1"), &command, Some(&id)).unwrap().state,
+        RequestState::Expired
+    );
+    // Allowed, its one run is claimed once.
+    let id = ask(&agent("c1"), &command, None).unwrap().request.unwrap();
+    setup
+        .secrets
+        .decide(
+            &APP(),
+            &DecideArgs {
+                request: id.clone(),
+                allow: true,
+                scope: None,
+                minutes: None,
+                vault: None,
+                value: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        ask(&agent("c1"), &command, Some(&id)).unwrap().state,
+        RequestState::Granted
+    );
+    assert!(setup.secrets.claim_command(&id));
+    assert!(!setup.secrets.claim_command(&id));
+}

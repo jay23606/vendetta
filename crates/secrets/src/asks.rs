@@ -235,7 +235,13 @@ impl Secrets {
         let open = match request {
             Some(id) => {
                 let open = self.own_request(id, |requester| requester_is(requester, agent))?;
-                if open.request.access != Access::Confirm {
+                if open.request.access != Access::Confirm
+                    || open
+                        .request
+                        .confirm
+                        .as_ref()
+                        .is_none_or(|confirm| confirm.subject != subject)
+                {
                     return Err(error(ErrorCode::NotFound, "no such confirmation"));
                 }
                 open
