@@ -20,6 +20,7 @@ fn every_row_looks_as_listed() {
             rows: 60,
             show_thinking: false,
             show_tool_calls: true,
+            show_live_diffs: true,
             fold_responses: true,
             running: false,
         };

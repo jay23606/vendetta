@@ -14,6 +14,9 @@ pub struct RowsOptions {
     pub rows: usize,
     pub show_thinking: bool,
     pub show_tool_calls: bool,
+    /// A running turn's code changes show as diff cards where their tool
+    /// lines were (`Message::edits`); off, those lines show as any tool line.
+    pub show_live_diffs: bool,
     /// Runs of in-between responses fold into one row; off while searching.
     pub fold_responses: bool,
     /// The chat's agent is running a turn.
@@ -192,11 +195,20 @@ pub fn shown_of(message: &Message, options: &RowsOptions) -> Vec<Message> {
             if shown.is_thinking {
                 return options.show_thinking.then_some(shown);
             }
-            if options.show_tool_calls || !shown.step {
+            if !shown.step {
+                return Some(shown);
+            }
+            if options.show_live_diffs {
+                shown.text = crate::live_edits::without_lines(&shown.text, &shown.edit_lines);
+            } else {
+                shown.edits.clear();
+            }
+            shown.edit_lines.clear();
+            if options.show_tool_calls {
                 return Some(shown);
             }
             shown.text = without_tool_calls(&shown.text);
-            (!shown.text.is_empty()).then_some(shown)
+            (!shown.text.is_empty() || !shown.edits.is_empty()).then_some(shown)
         })
         .collect()
 }
@@ -218,7 +230,11 @@ fn drawn(message: &Message, options: &RowsOptions, mut each: impl FnMut(bool)) {
         let shows = if thought {
             options.show_thinking
         } else {
-            options.show_tool_calls || !without_tool_calls(text).is_empty()
+            let cards = options.show_live_diffs
+                && message.edit_marks.iter().any(|(response, _, key)| {
+                    *response as usize == index && message.edits.iter().any(|e| &e.key == key)
+                });
+            options.show_tool_calls || cards || !without_tool_calls(text).is_empty()
         };
         if shows {
             each(true);

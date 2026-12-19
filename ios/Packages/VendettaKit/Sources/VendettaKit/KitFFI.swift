@@ -13126,6 +13126,7 @@ public struct KitRowsOptions {
     public var rows: UInt32
     public var showThinking: Bool
     public var showToolCalls: Bool
+    public var showLiveDiffs: Bool
     public var foldResponses: Bool
     public var running: Bool
     /**
@@ -13136,7 +13137,7 @@ public struct KitRowsOptions {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(rows: UInt32, showThinking: Bool, showToolCalls: Bool, foldResponses: Bool, running: Bool, 
+    public init(rows: UInt32, showThinking: Bool, showToolCalls: Bool, showLiveDiffs: Bool, foldResponses: Bool, running: Bool, 
         /**
          * Where the reader's local days start, in ms, ascending, covering the
          * chat's messages, as the app's calendar has them (`row_look::day_of`).
@@ -13144,6 +13145,7 @@ public struct KitRowsOptions {
         self.rows = rows
         self.showThinking = showThinking
         self.showToolCalls = showToolCalls
+        self.showLiveDiffs = showLiveDiffs
         self.foldResponses = foldResponses
         self.running = running
         self.dayStarts = dayStarts
@@ -13166,6 +13168,9 @@ extension KitRowsOptions: Equatable, Hashable {
         if lhs.showToolCalls != rhs.showToolCalls {
             return false
         }
+        if lhs.showLiveDiffs != rhs.showLiveDiffs {
+            return false
+        }
         if lhs.foldResponses != rhs.foldResponses {
             return false
         }
@@ -13182,6 +13187,7 @@ extension KitRowsOptions: Equatable, Hashable {
         hasher.combine(rows)
         hasher.combine(showThinking)
         hasher.combine(showToolCalls)
+        hasher.combine(showLiveDiffs)
         hasher.combine(foldResponses)
         hasher.combine(running)
         hasher.combine(dayStarts)
@@ -13200,6 +13206,7 @@ public struct FfiConverterTypeKitRowsOptions: FfiConverterRustBuffer {
                 rows: FfiConverterUInt32.read(from: &buf), 
                 showThinking: FfiConverterBool.read(from: &buf), 
                 showToolCalls: FfiConverterBool.read(from: &buf), 
+                showLiveDiffs: FfiConverterBool.read(from: &buf), 
                 foldResponses: FfiConverterBool.read(from: &buf), 
                 running: FfiConverterBool.read(from: &buf), 
                 dayStarts: FfiConverterSequenceInt64.read(from: &buf)
@@ -13210,6 +13217,7 @@ public struct FfiConverterTypeKitRowsOptions: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value.rows, into: &buf)
         FfiConverterBool.write(value.showThinking, into: &buf)
         FfiConverterBool.write(value.showToolCalls, into: &buf)
+        FfiConverterBool.write(value.showLiveDiffs, into: &buf)
         FfiConverterBool.write(value.foldResponses, into: &buf)
         FfiConverterBool.write(value.running, into: &buf)
         FfiConverterSequenceInt64.write(value.dayStarts, into: &buf)

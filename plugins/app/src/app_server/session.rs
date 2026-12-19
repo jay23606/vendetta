@@ -70,9 +70,12 @@ pub(super) fn session(
             }
         }
     };
+    out.1 = shared.hub.lock().live_diffs(connection);
     out.text(socket, first)?;
     if *stream {
+        let diffs = out.1;
         out = Sender::new(true);
+        out.1 = diffs;
     }
     out.events(socket, &missed, cursor, &copies)?;
     out.send(socket, &ui::frame(shared))?;
@@ -167,6 +170,7 @@ pub(super) fn session(
                 });
                 mine
             };
+            out.1 = state.live_diffs(connection);
             match state.events_after(&epoch, cursor) {
                 Some(mut events) => {
                     cursor = state.seq;

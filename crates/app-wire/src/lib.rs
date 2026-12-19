@@ -853,6 +853,16 @@ pub struct Message {
     /// Which `responses` are the agent's thinking, by index, ascending.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub thinking: Vec<u32>,
+    /// The code changes a running turn's tool calls make, live and in
+    /// memory only: each `key` is the one the tool line of a `responses`
+    /// entry carries ([`EDIT_MARK`]). Never sent to a device that turned live
+    /// diffs off, never stored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<LiveEdit>,
+    /// The page with the turn's full uncommitted changes, `vendetta://page/diff/work-ID`,
+    /// where the agent has a change to show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edits_link: Option<String>,
     /// A `progress_card`'s plan.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<Progress>,
@@ -1034,6 +1044,12 @@ pub struct ProgressDelta {
     pub links: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refs: Vec<Ref>,
+    /// The live edits that are new or changed, each replacing the held one
+    /// with its `key`; an update with no `files` changes only its status.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<LiveEdit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edits_link: Option<String>,
     pub edited: Millis,
 }
 
@@ -1903,6 +1919,57 @@ pub struct ToolCall {
     /// Its result arrived: no call is open, and this was the turn's newest.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub done: bool,
+}
+
+/// Brackets the key of a tool call's [`LiveEdit`] after its tool line in a
+/// running turn's text: `⏺ Edit(a.rs)` U+FDD1 `k3a9f0c1d` U+FDD1. A Unicode
+/// noncharacter, removed from agent text, so it never collides; the kit
+/// strips it from what clients show.
+pub const EDIT_MARK: char = '\u{FDD1}';
+
+/// Whether a tool call's edit went through.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EditStatus {
+    /// The call was made; its result has not arrived (or the harness never says).
+    Pending,
+    Applied,
+    /// The tool refused or failed: nothing changed.
+    Failed,
+}
+
+/// One file's part of an edit, as a bounded unified diff.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EditFile {
+    pub path: String,
+    /// Lines added and removed in all, also those `lines` leaves out.
+    pub added: u32,
+    pub removed: u32,
+    /// The file did not exist: `lines` shows only its start.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_file: bool,
+    /// `lines` stops short of the whole change.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
+    /// At most 40 lines, each starting with its kind: `+` added, `-` removed,
+    /// a space for context, `@` for where a hunk begins (then its heading, possibly empty).
+    pub lines: Vec<String>,
+}
+
+/// The code change one tool call makes, live while the agent works.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LiveEdit {
+    /// Ties it to its tool line ([`EDIT_MARK`]): letters and digits.
+    pub key: String,
+    pub status: EditStatus,
+    /// The files it changes, up to 6; empty in an update that only moves `status`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<EditFile>,
 }
 
 /// A subagent working for a chat's agent, as its harness lists it.
@@ -3050,6 +3117,8 @@ impl Message {
             bold: Vec::new(),
             responses: Vec::new(),
             thinking: Vec::new(),
+            edits: Vec::new(),
+            edits_link: None,
             progress: None,
             progress_update: None,
             progress_item: None,

@@ -157,6 +157,11 @@ struct WebMessage<'a> {
     mentions: Option<&'a [crate::mentions::Link]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<&'a wire::Note>,
+    /// A shown response's live code changes, in the order of its tool lines.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    edits: &'a [wire::LiveEdit],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edits_link: Option<&'a str>,
     // What the kit works out of it.
     #[serde(skip_serializing_if = "skip")]
     is_own: bool,
@@ -252,6 +257,8 @@ fn message(m: &Message) -> WebMessage<'_> {
         page_marks: m.page_marks.as_deref(),
         mentions: m.mentions.as_deref(),
         note: m.note.as_ref(),
+        edits: &m.edits,
+        edits_link: m.edits_link.as_deref(),
         is_own: m.is_own(),
         offers_send_again: m.offers_send_again(),
         resend_text: m.resend_text(),
@@ -690,6 +697,7 @@ impl WebChatEngine {
         rows: u32,
         show_thinking: bool,
         show_tool_calls: bool,
+        show_live_diffs: bool,
         fold_responses: bool,
         running: bool,
         day_starts: Vec<f64>,
@@ -698,6 +706,7 @@ impl WebChatEngine {
             rows: rows as usize,
             show_thinking,
             show_tool_calls,
+            show_live_diffs,
             fold_responses,
             running,
         };
@@ -714,12 +723,14 @@ impl WebChatEngine {
         from: u32,
         show_thinking: bool,
         show_tool_calls: bool,
+        show_live_diffs: bool,
         fold_responses: bool,
     ) -> u32 {
         let options = rows::RowsOptions {
             rows: 0,
             show_thinking,
             show_tool_calls,
+            show_live_diffs,
             fold_responses,
             running: false,
         };

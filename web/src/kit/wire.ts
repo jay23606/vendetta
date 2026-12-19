@@ -458,6 +458,35 @@ export type Kind = "text" | "image" | "video" | "audio" | "speech" | "voice" | "
 /** How a message's text is shown. */
 export type TextFormat = "plain" | "markdown" | "question" | "progress" | "progress_card" | "progress_update" | "styled";
 
+/** Whether a tool call's edit went through. */
+export type EditStatus = "pending" | "applied" | "failed";
+
+/** One file's part of an edit, as a bounded unified diff. */
+export interface EditFile {
+	path: string;
+	/** Lines added and removed in all, also those `lines` leaves out. */
+	added: number;
+	removed: number;
+	/** The file did not exist: `lines` shows only its start. */
+	new_file?: boolean;
+	/** `lines` stops short of the whole change. */
+	truncated?: boolean;
+	/**
+	 * At most 40 lines, each starting with its kind: `+` added, `-` removed,
+	 * a space for context, `@` for where a hunk begins (then its heading, possibly empty).
+	 */
+	lines: string[];
+}
+
+/** The code change one tool call makes, live while the agent works. */
+export interface LiveEdit {
+	/** Ties it to its tool line ([`EDIT_MARK`]): letters and digits. */
+	key: string;
+	status: EditStatus;
+	/** The files it changes, up to 6; empty in an update that only moves `status`. */
+	files?: EditFile[];
+}
+
 export type Outcome = "accepted" | "rejected";
 
 /** What became of an owner prompt the agent accepted. */
@@ -551,6 +580,18 @@ export interface Message {
 	responses?: string[];
 	/** Which `responses` are the agent's thinking, by index, ascending. */
 	thinking?: number[];
+	/**
+	 * The code changes a running turn's tool calls make, live and in
+	 * memory only: each `key` is the one the tool line of a `responses`
+	 * entry carries ([`EDIT_MARK`]). Never sent to a device that turned live
+	 * diffs off, never stored.
+	 */
+	edits?: LiveEdit[];
+	/**
+	 * The page with the turn's full uncommitted changes, `vendetta://page/diff/work-ID`,
+	 * where the agent has a change to show.
+	 */
+	edits_link?: string;
 	/** A `progress_card`'s plan. */
 	progress?: Progress;
 	/** A `progress_update`'s change. */
@@ -678,6 +719,12 @@ export interface ProgressDelta {
 	/** The message's web links and references after the change, in full. */
 	links?: string[];
 	refs?: Ref[];
+	/**
+	 * The live edits that are new or changed, each replacing the held one
+	 * with its `key`; an update with no `files` changes only its status.
+	 */
+	edits?: LiveEdit[];
+	edits_link?: string;
 	edited: number;
 }
 

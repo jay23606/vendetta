@@ -1,0 +1,438 @@
+{
+ "about": "Live edits: a running turn's tool lines carry a key mark (U+FDD1 KEY U+FDD1); the kit strips marks, matches held edits, and draws diff cards in place of their tool lines when showLiveDiffs. `delta` frames apply to the message at `base`.",
+ "cases": [
+  {
+   "name": "cards replace edit tool lines",
+   "showLiveDiffs": true,
+   "showToolCalls": true,
+   "messages": [
+    {
+     "id": "t1",
+     "from": "agent",
+     "ts": 1700000100000,
+     "kind": "text",
+     "text": "",
+     "format": "progress",
+     "responses": [
+      "Fixing the parser.\n\n⏺ Edit(src/parse.rs)﷑ka1﷑\n\n⏺ Read(src/lib.rs)\n\n⏺ Write(src/new.rs)﷑kb2﷑"
+     ],
+     "edits": [
+      {
+       "key": "ka1",
+       "status": "applied",
+       "files": [
+        {
+         "path": "src/parse.rs",
+         "added": 1,
+         "removed": 1,
+         "lines": [
+          "@",
+          "-    let n = 1;",
+          "+    let n = 2;"
+         ]
+        }
+       ]
+      },
+      {
+       "key": "kb2",
+       "status": "pending",
+       "files": [
+        {
+         "path": "src/new.rs",
+         "added": 2,
+         "removed": 0,
+         "new_file": true,
+         "lines": [
+          "+fn a() {}",
+          "+fn b() {}"
+         ]
+        }
+       ]
+      }
+     ],
+     "edits_link": "vendetta://page/diff/work-9",
+     "rev": 1
+    }
+   ],
+   "expected": {
+    "shown": [
+     {
+      "id": "t1~0",
+      "text": "Fixing the parser.\n\n⏺ Read(src/lib.rs)",
+      "edits": [
+       "ka1",
+       "kb2"
+      ],
+      "paths": [
+       "src/parse.rs",
+       "src/new.rs"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "off keeps the tool lines and drops the cards",
+   "showLiveDiffs": false,
+   "showToolCalls": true,
+   "messages": [
+    {
+     "id": "t1",
+     "from": "agent",
+     "ts": 1700000100000,
+     "kind": "text",
+     "text": "",
+     "format": "progress",
+     "responses": [
+      "Fixing the parser.\n\n⏺ Edit(src/parse.rs)﷑ka1﷑\n\n⏺ Read(src/lib.rs)\n\n⏺ Write(src/new.rs)﷑kb2﷑"
+     ],
+     "edits": [
+      {
+       "key": "ka1",
+       "status": "applied",
+       "files": [
+        {
+         "path": "src/parse.rs",
+         "added": 1,
+         "removed": 1,
+         "lines": [
+          "@",
+          "-    let n = 1;",
+          "+    let n = 2;"
+         ]
+        }
+       ]
+      },
+      {
+       "key": "kb2",
+       "status": "pending",
+       "files": [
+        {
+         "path": "src/new.rs",
+         "added": 2,
+         "removed": 0,
+         "new_file": true,
+         "lines": [
+          "+fn a() {}",
+          "+fn b() {}"
+         ]
+        }
+       ]
+      }
+     ],
+     "edits_link": "vendetta://page/diff/work-9",
+     "rev": 1
+    }
+   ],
+   "expected": {
+    "shown": [
+     {
+      "id": "t1~0",
+      "text": "Fixing the parser.\n\n⏺ Edit(src/parse.rs)\n\n⏺ Read(src/lib.rs)\n\n⏺ Write(src/new.rs)",
+      "edits": [],
+      "paths": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "tool calls hidden, cards still show",
+   "showLiveDiffs": true,
+   "showToolCalls": false,
+   "messages": [
+    {
+     "id": "t1",
+     "from": "agent",
+     "ts": 1700000100000,
+     "kind": "text",
+     "text": "",
+     "format": "progress",
+     "responses": [
+      "Fixing the parser.\n\n⏺ Edit(src/parse.rs)﷑ka1﷑\n\n⏺ Read(src/lib.rs)\n\n⏺ Write(src/new.rs)﷑kb2﷑"
+     ],
+     "edits": [
+      {
+       "key": "ka1",
+       "status": "applied",
+       "files": [
+        {
+         "path": "src/parse.rs",
+         "added": 1,
+         "removed": 1,
+         "lines": [
+          "@",
+          "-    let n = 1;",
+          "+    let n = 2;"
+         ]
+        }
+       ]
+      },
+      {
+       "key": "kb2",
+       "status": "pending",
+       "files": [
+        {
+         "path": "src/new.rs",
+         "added": 2,
+         "removed": 0,
+         "new_file": true,
+         "lines": [
+          "+fn a() {}",
+          "+fn b() {}"
+         ]
+        }
+       ]
+      }
+     ],
+     "edits_link": "vendetta://page/diff/work-9",
+     "rev": 1
+    }
+   ],
+   "expected": {
+    "shown": [
+     {
+      "id": "t1~0",
+      "text": "Fixing the parser.",
+      "edits": [
+       "ka1",
+       "kb2"
+      ],
+      "paths": [
+       "src/parse.rs",
+       "src/new.rs"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a mark without its edit yet keeps its line",
+   "showLiveDiffs": true,
+   "showToolCalls": true,
+   "messages": [
+    {
+     "id": "t1",
+     "from": "agent",
+     "ts": 1700000100000,
+     "kind": "text",
+     "text": "",
+     "format": "progress",
+     "responses": [
+      "Fixing the parser.\n\n⏺ Edit(src/parse.rs)﷑ka1﷑\n\n⏺ Read(src/lib.rs)\n\n⏺ Write(src/new.rs)﷑kb2﷑"
+     ],
+     "edits": [
+      {
+       "key": "ka1",
+       "status": "applied",
+       "files": [
+        {
+         "path": "src/parse.rs",
+         "added": 1,
+         "removed": 1,
+         "lines": [
+          "@",
+          "-    let n = 1;",
+          "+    let n = 2;"
+         ]
+        }
+       ]
+      }
+     ],
+     "edits_link": "vendetta://page/diff/work-9",
+     "rev": 1
+    }
+   ],
+   "expected": {
+    "shown": [
+     {
+      "id": "t1~0",
+      "text": "Fixing the parser.\n\n⏺ Read(src/lib.rs)\n\n⏺ Write(src/new.rs)",
+      "edits": [
+       "ka1"
+      ],
+      "paths": [
+       "src/parse.rs"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a response of only edits shows cards when tool calls are hidden",
+   "showLiveDiffs": true,
+   "showToolCalls": false,
+   "messages": [
+    {
+     "id": "t1",
+     "from": "agent",
+     "ts": 1700000100000,
+     "kind": "text",
+     "text": "",
+     "format": "progress",
+     "responses": [
+      "⏺ Edit(src/parse.rs)﷑ka1﷑"
+     ],
+     "edits": [
+      {
+       "key": "ka1",
+       "status": "applied",
+       "files": [
+        {
+         "path": "src/parse.rs",
+         "added": 1,
+         "removed": 1,
+         "lines": [
+          "@",
+          "-    let n = 1;",
+          "+    let n = 2;"
+         ]
+        }
+       ]
+      }
+     ],
+     "edits_link": "vendetta://page/diff/work-9",
+     "rev": 1
+    }
+   ],
+   "expected": {
+    "shown": [
+     {
+      "id": "t1~0",
+      "text": "",
+      "edits": [
+       "ka1"
+      ],
+      "paths": [
+       "src/parse.rs"
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "delta": {
+  "name": "a delta adds a response and settles a status",
+  "before": {
+   "id": "t1",
+   "from": "agent",
+   "ts": 1700000100000,
+   "kind": "text",
+   "text": "",
+   "format": "progress",
+   "responses": [
+    "Fixing the parser.\n\n⏺ Edit(src/parse.rs)﷑ka1﷑\n\n⏺ Read(src/lib.rs)\n\n⏺ Write(src/new.rs)﷑kb2﷑"
+   ],
+   "edits": [
+    {
+     "key": "ka1",
+     "status": "applied",
+     "files": [
+      {
+       "path": "src/parse.rs",
+       "added": 1,
+       "removed": 1,
+       "lines": [
+        "@",
+        "-    let n = 1;",
+        "+    let n = 2;"
+       ]
+      }
+     ]
+    },
+    {
+     "key": "kb2",
+     "status": "pending",
+     "files": [
+      {
+       "path": "src/new.rs",
+       "added": 2,
+       "removed": 0,
+       "new_file": true,
+       "lines": [
+        "+fn a() {}",
+        "+fn b() {}"
+       ]
+      }
+     ]
+    }
+   ],
+   "edits_link": "vendetta://page/diff/work-9",
+   "rev": 1
+  },
+  "frame": {
+   "type": "progress",
+   "id": "t1",
+   "base": 1,
+   "rev": 2,
+   "from": 1,
+   "responses": [
+    "⏺ Edit(src/lib.rs)﷑kc3﷑"
+   ],
+   "same": [
+    "x"
+   ],
+   "edits": [
+    {
+     "key": "kb2",
+     "status": "applied"
+    },
+    {
+     "key": "kc3",
+     "status": "pending",
+     "files": [
+      {
+       "path": "src/lib.rs",
+       "added": 1,
+       "removed": 0,
+       "lines": [
+        "+// x"
+       ]
+      }
+     ]
+    }
+   ],
+   "edited": 1700000200000,
+   "seq": 2
+  },
+  "expected": {
+   "edits": [
+    [
+     "ka1",
+     "applied",
+     1
+    ],
+    [
+     "kb2",
+     "applied",
+     1
+    ],
+    [
+     "kc3",
+     "pending",
+     1
+    ]
+   ],
+   "marks": [
+    [
+     0,
+     2,
+     "ka1"
+    ],
+    [
+     0,
+     6,
+     "kb2"
+    ],
+    [
+     1,
+     0,
+     "kc3"
+    ]
+   ],
+   "responses": [
+    "Fixing the parser.\n\n⏺ Edit(src/parse.rs)\n\n⏺ Read(src/lib.rs)\n\n⏺ Write(src/new.rs)",
+    "⏺ Edit(src/lib.rs)"
+   ]
+  }
+ }
+}

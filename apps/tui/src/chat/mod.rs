@@ -2812,6 +2812,7 @@ impl ChatView {
                 rows: if finding { usize::MAX } else { window },
                 show_thinking: false,
                 show_tool_calls: true,
+                show_live_diffs: true,
                 fold_responses: !finding,
                 running: topic.state == AgentState::Running,
             };

@@ -461,6 +461,22 @@ pub(super) fn handle(
                 shared.hub.lock().set_command(connection, on, looking_at);
                 Ok(None)
             }
+            "live_diffs" => {
+                let diffs: wire::LiveDiffs = read_frame(value, "Invalid live_diffs")?;
+                let on = diffs.on.context("Say whether live edits are on")?;
+                let mut state = shared.hub.lock();
+                let was = state.live_diffs(connection);
+                state.set_live_diffs(connection, on);
+                // Turned on: what the running turns hold, which it was not sent.
+                if on && !was {
+                    for frame in state.held_edit_frames() {
+                        state.reply(connection, frame);
+                    }
+                }
+                drop(state);
+                shared.hub.changed.notify_all();
+                Ok(None)
+            }
             "presence" => {
                 let presence: wire::Presence = read_frame(value, "Invalid presence")?;
                 shared.hub.lock().set_foreground(

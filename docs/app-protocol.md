@@ -35,6 +35,8 @@ only as a SHA-256 digest. Failures reply `{"type":"error","code":"unauthorized"|
 and close. Ten failures in a minute make every new attempt wait. Revoked devices
 are disconnected within seconds.
 
+A `hello` with `live_diffs: false` gets no [live edits](#live-edits).
+
 A `hello` may list `known`, the content keys (`same`) of messages the client
 holds, each as `CONVERSATION/KEY`, where `CONVERSATION` is the chat's `fleet_key`,
 else its id (empty for the root chat), newest first, at most 10,000: a snapshot
@@ -631,6 +633,39 @@ The overview's `todo` `{done, total}` counts as `summary` does.
 `fixtures/app/progress-plan.json` holds the frames the server sends for one chat,
 with each step's strip and an item reply's prompt.
 
+## Live edits
+
+While an agent works, a running turn shows its code changes as they are made: a
+`progress` message carries `edits` `[{key, status, files}]`, one per tool call that
+changes files (Claude Edit, Write and MultiEdit; Codex `apply_patch`; omp `edit` and
+`write`; agy's file tools). The server reads them from the harness's transcript, in
+memory only: never stored, never in a snapshot of history, never sent to Telegram or
+Discord.
+
+- `key`: letters and digits. The tool line of the response it belongs to (`⏺ Edit(a.rs)`)
+  ends with U+FDD1, the key, U+FDD1 (`EDIT_MARK`); the kit strips these from
+  `responses` and ties each line to its edit. An edit with no line left (the
+  turn's text was cut) shows nowhere.
+- `status`: `pending` until the tool's result arrives, then `applied` or `failed`
+  (a harness that never says, agy, shows `applied`).
+- `files` (at most 6): `{path, added, removed, new_file?, truncated?, lines}`. `added`
+  and `removed` count the whole change; `lines` are at most 40 and 4 KiB of it,
+  each starting with its kind: `+`, `-`, a space (context), or `@` (a hunk starts,
+  the rest its heading, often empty). A new or huge file shows its start and
+  `truncated`. A `progress` event's `edits` holds the new or changed ones: each
+  replaces the held one with its `key`, and one with no `files` only moves `status`.
+- `edits_link`: `vendetta://page/diff/work-ID`, the turn's full uncommitted
+  changes, while the agent has a change to show; a host agent's only.
+- **Per connection.** Live edits are on unless the `hello` says `live_diffs: false`
+  or a `live_diffs {on: false}` request turns them off. Off, no frame to the
+  connection carries `edits` (its tool lines show as any tool line); turning
+  them on sends the running turns' held edits at once. Clients keep the setting
+  with their other chat display settings, on by default, and never write `edits` to disk.
+
+The kit draws them (`RowsOptions.show_live_diffs`): a shown response's `edits`
+come in the order of their tool lines, the lines themselves removed.
+`fixtures/kit/live_edits.json` holds its cases.
+
 ## Requests
 
 | Request | Reply |
@@ -644,6 +679,7 @@ with each step's strip and an item reply's prompt.
 | `fetch {blob, request?}` | `blob {blob,mime,data,…}`; a refusal is `error` with that `request` as `id`; videos use `media` |
 | `media {request, blob}` | `media_result {request, ok, url?, expires_ms?, gone?, message?}` (see [Photos, videos, and audio](#photos-videos-and-audio)) |
 | `presence {foreground, topic?}` | none; foreground devices suppress pushes |
+| `live_diffs {on}` | none; [live edits](#live-edits) on or off for this connection (a `hello` may carry `live_diffs` too) |
 | `push_token {token, sandbox, bundle?}` | `push_registered`; `bundle` is the app's bundle identifier, the APNs topic its pushes use |
 | `live {start?, activities: [{key, token?}], status?, info?}` | `live_registered {start, activities, status}`; with `features.live_activities` (see [Live Activities](#live-activities)) |
 | `web_push_subscribe {key, subscription}` | `web_push_registered` (see [Web Push](#web-push)) |

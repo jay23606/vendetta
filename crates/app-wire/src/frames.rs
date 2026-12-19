@@ -53,6 +53,10 @@ pub struct Hello {
     /// stream (`Features::deflate_stream`).
     #[serde(default)]
     pub deflate: Option<String>,
+    /// `false`: send no live edits (`Message::edits`) on this connection.
+    /// Absent means true. `live_diffs` changes it while connected.
+    #[serde(default)]
+    pub live_diffs: Option<bool>,
 }
 
 /// An event sequence number, as a decimal string or a number.
@@ -314,6 +318,14 @@ pub struct CommandMode {
     /// The conversation hash the owner looks at.
     #[serde(default)]
     pub looking_at: Option<String>,
+}
+
+/// `live_diffs`: whether this connection gets live edits (`Message::edits`).
+/// Turning them on sends the running turns' held edits at once.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+pub struct LiveDiffs {
+    #[serde(default)]
+    pub on: Option<bool>,
 }
 
 /// `presence`: whether the app is in the foreground, and on which chat.

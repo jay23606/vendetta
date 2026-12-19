@@ -12,6 +12,7 @@ fn options(running: bool) -> RowsOptions {
         rows: 60,
         show_thinking: true,
         show_tool_calls: true,
+        show_live_diffs: true,
         fold_responses: true,
         running,
     }
