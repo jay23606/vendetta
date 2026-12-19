@@ -957,6 +957,19 @@ impl Control {
         self.require_owner(name)
     }
 
+    /// The owner, and over the coordinator's link only a worker the owner's:
+    /// every link has the owner's rights here, so who is behind it is asked.
+    pub(crate) fn require_linked_owner(&self, name: &str) -> Result<()> {
+        if self.is_coordinator_link() {
+            ensure!(
+                self.is_linked_owner(),
+                "owner_only: {name} is only for the owner's workers"
+            );
+            return Ok(());
+        }
+        self.require_owner(name)
+    }
+
     /// The worker's own control, in process: no socket peer calls through it.
     pub(crate) fn worker_caller(&self) -> bool {
         self.peer.is_none()

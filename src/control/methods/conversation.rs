@@ -579,14 +579,7 @@ fn probe_linked_file(
 /// through the sharer's worker, which checks the share. The conversation is
 /// found as `agent_info` finds it, live or recorded; none known gives no detail.
 fn read_agent_tool(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
-    if control.is_coordinator_link() {
-        ensure!(
-            control.is_linked_owner(),
-            "owner_only: {name} is only for the owner's workers"
-        );
-    } else {
-        control.require_owner(name)?;
-    }
+    control.require_linked_owner(name)?;
     let args: ReadAgentTool = serde_json::from_value(arguments)?;
     ensure!(
         !args.conversation_key.is_empty()

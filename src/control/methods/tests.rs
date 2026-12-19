@@ -1544,6 +1544,36 @@ fn a_tool_calls_output_is_the_owners_to_read_not_an_agents_nor_another_workers()
 }
 
 #[test]
+fn over_the_coordinators_link_only_an_owners_worker_is_the_owner_for_a_tool_call() {
+    vendetta_layers_testing::serve();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let host =
+        vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+    let link = |linked_owner: bool| {
+        Control::new(host.clone())
+            .peer(std::process::id())
+            .supervised(|| false)
+            .owner(vendetta_agents::agents::owner::Owner::Always)
+            .coordinator_link(true)
+            .linked_owner(linked_owner)
+    };
+    // Every link has the owner's rights here: who is behind it decides.
+    let refused = link(false).require_linked_owner("read_agent_tool");
+    assert!(
+        refused.unwrap_err().to_string().starts_with("owner_only:"),
+        "a worker that is not the owner's passed"
+    );
+    link(true).require_linked_owner("read_agent_tool").unwrap();
+    // Not over the link: the owner's check as any call has it.
+    let agent = Control::new(host.clone())
+        .peer(std::process::id())
+        .supervised(|| false);
+    assert!(agent.require_linked_owner("read_agent_tool").is_err());
+    let owner = Control::new(host).owner(vendetta_agents::agents::owner::Owner::Always);
+    owner.require_linked_owner("read_agent_tool").unwrap();
+}
+
+#[test]
 fn preempted_send_returns_busy_before_typing_into_pane() {
     use std::sync::{
         Arc,

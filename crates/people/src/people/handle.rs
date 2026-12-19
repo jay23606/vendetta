@@ -18,7 +18,43 @@ pub trait Handle: vendetta_agents::agents::handle::Handle {
     fn require_not_agent(&self, name: &str) -> Result<()>;
     fn require_owner(&self, name: &str) -> Result<()>;
     fn require_owner_or_worker(&self, name: &str) -> Result<()>;
+    /// As `require_owner`, and over the coordinator's link only an owner's worker.
+    fn require_linked_owner(&self, name: &str) -> Result<()>;
     fn server_key(&self) -> Result<String>;
+}
+
+/// What a routed `read_agent_tool` asks before anything is forwarded: its
+/// caller is the owner (`owner`, which refuses `owner_only`), and it names a
+/// conversation, never a handle, which the owner's check would skip.
+pub fn ask_tool(owner: impl FnOnce() -> Result<()>, name: &str, args: &Value) -> Result<()> {
+    owner()?;
+    anyhow::ensure!(
+        args.get("id").is_none(),
+        "invalid: {name} names a conversation, not a handle"
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_tool_call_is_the_owners_and_names_a_conversation_never_a_handle() {
+        let refused = || -> Result<()> { anyhow::bail!("owner_only: read_agent_tool") };
+        let named = json!({"conversation_key": "k", "key": "kaaaaaaaaaaaa"});
+        let handle = json!({"id": "h1", "conversation_key": "k", "key": "kaaaaaaaaaaaa"});
+        // Not the owner: refused first, with or without a handle.
+        for args in [&named, &handle] {
+            let error = ask_tool(refused, "read_agent_tool", args).unwrap_err();
+            assert!(error.to_string().starts_with("owner_only:"), "{error}");
+        }
+        // The owner: a handle is refused, a conversation goes on.
+        let error = ask_tool(|| Ok(()), "read_agent_tool", &handle).unwrap_err();
+        assert!(error.to_string().starts_with("invalid:"), "{error}");
+        ask_tool(|| Ok(()), "read_agent_tool", &named).unwrap();
+    }
 }
 
 type Opener = Box<dyn Fn(Arc<Terminals>, Open) -> Box<dyn Handle> + Send + Sync>;
