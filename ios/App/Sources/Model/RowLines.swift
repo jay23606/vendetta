@@ -20,7 +20,9 @@ struct RowLines: Equatable {
     private static func line(_ message: Message?, state: AgentState, tool: CurrentTool?) -> String {
         if let message {
             if state == .approval, let card = Approvals.card(message) {
-                let command = (card.code ?? "").split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+                // The whole command on one line: a continued one is not cut at its first.
+                let command = (card.code ?? "").split(whereSeparator: \.isNewline)
+                    .map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
                 return oneLine(command.isEmpty ? card.title : command)
             }
             if state == .question, let card = QuestionCard(message: message) {

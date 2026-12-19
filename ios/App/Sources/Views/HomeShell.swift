@@ -199,7 +199,7 @@ struct MoreContent: View {
         let listing = model.homeListing
         // Review in the list replaces the Changes page.
         let items = HomePlaces.items(model).filter {
-            !["compose", "chats", "tasks", "settings"].contains($0.id) && $0.label != "Changes"
+            !["compose", "chats", "tasks", "schedules", "settings"].contains($0.id) && $0.label != "Changes"
         }
         List {
             Section {
