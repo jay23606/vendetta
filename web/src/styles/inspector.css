@@ -300,8 +300,8 @@
 .inspector__tabs {
   display: flex;
   gap: var(--space-sm);
+  flex-wrap: wrap;
   margin: 0;
-  overflow-x: auto;
 }
 .inspector__tab {
   display: inline-flex;
@@ -337,4 +337,26 @@
 }
 .inspector__about {
   padding-top: var(--space-sm);
+}
+
+/* A change opened in place keeps to the panel: it scrolls with it, and wide code scrolls inside itself. */
+.inspector .dash.is-embedded {
+  height: auto;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: visible;
+  background: transparent;
+}
+.inspector .dash.is-embedded :is(pre, .diff, .diff-hunk, table) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.inspector {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-x: hidden;
+}
+
+/* Room for a change's diff beside the chat. */
+:root {
+  --inspector: clamp(340px, 28vw, 480px);
 }
