@@ -99,7 +99,8 @@ struct ChatView: View {
     private func options(rows: Int) -> RowsOptions {
         RowsOptions(
             rows: rows, showThinking: showThinking, showToolCalls: showToolCalls, showLiveDiffs: showLiveDiffs,
-            foldResponses: foldResponses && finding == nil, running: info?.state == .running)
+            foldResponses: foldResponses && finding == nil, running: info?.state == .running,
+            mode: ViewMode(name: modeSetting))
     }
 
     private var chatMedia: [MediaItem] { feed.media }
@@ -207,6 +208,8 @@ struct ChatView: View {
                     ListenBar(text: current.text)
                         .transition(.opacity)
                 }
+                if let plan = feed.plan { PlanBarLine(bar: plan, progress: feed.progress) }
+                if let topic { QueuedDock(topic: topic, running: running) }
                 // While the agent works, the working line counts what is queued.
                 if let topic, feed.queued, !running {
                     QueueBar(topic: topic)
@@ -224,9 +227,9 @@ struct ChatView: View {
                 // Its subagents, whatever its state: background ones outlive a turn.
                 SubagentsBar(feed: feed)
                 // Working, and the agent's Progress while it has one, all done included.
-                if running || feed.progress != nil {
+                if running {
                     WorkingBar(
-                        working: running, progress: feed.progress, width: chatWidth,
+                        working: running, progress: nil, width: chatWidth,
                         queued: feed.queued && (running) ? topic : nil,
                         turn: { [feed] in TurnMark(feed.messages) },
                         turnStart: { [model] in model.state.turnStart(topic, seen: $0, started: $1) },
@@ -461,7 +464,11 @@ struct ChatView: View {
     static func toolState(_ row: ChatRow, topic: String?, details: ToolDetails) -> Int {
         var hasher = Hasher()
         for message in row.messages {
-            for part in message.parts ?? [] where part.kind == .tool {
+            for run in (message.parts ?? []).compactMap(\.run) {
+                let id = ToolDetails.id(topic, "run:" + (run.parts.first?.key ?? run.label))
+                if details.isOpen(id) { hasher.combine(id) }
+            }
+            for part in (message.parts ?? []).flatMap({ $0.run?.parts ?? [$0] }) where part.kind == .tool {
                 guard let key = part.key else { continue }
                 let id = ToolDetails.id(topic, key)
                 guard details.isOpen(id) else { continue }
@@ -2865,5 +2872,19 @@ private struct ChatAlerts: ViewModifier {
             .modifier(RenameAlert(topic: topic, title: title, isPresented: $renaming))
             .modifier(StopTicker(stoppingMs: stoppingMs, now: $stopNow))
             .modifier(RestartConfirmation(topic: $restartAsking))
+    }
+}
+
+
+/// The cards for messages waiting while the agent works; they read the kit's state apart from the chat.
+private struct QueuedDock: View {
+    @Environment(AppModel.self) private var model
+    let topic: String
+    let running: Bool
+
+    var body: some View {
+        if let queued = model.state.queued(topic, running: running, deliversNow: false) {
+            QueuedCardsView(topic: topic, queued: queued)
+        }
     }
 }

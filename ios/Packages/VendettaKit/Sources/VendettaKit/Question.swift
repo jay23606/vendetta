@@ -114,11 +114,13 @@ public struct QuestionThread: Equatable, Sendable, Identifiable {
     public let questions: [WireQuestion]
     public let answers: [[Message]]
     public let titles: [String]
+    /// The answer as one line, "You answered Q · A", as the kit words it.
+    public var receiptLine: Receipt?
 
     /// `asked`: each question's menu, by its place in `menus`, and the IDs of its replies among `replies`.
     public init(
         menus: [Message], replies: [Message] = [], ending: Ending, receipt: Message? = nil,
-        asked: [(menu: Int, replies: [String])]? = nil, titles: [String] = [], note: String? = nil
+        asked: [(menu: Int, replies: [String])]? = nil, titles: [String] = [], note: String? = nil, receiptLine: Receipt? = nil
     ) {
         self.menus = menus
         self.replies = replies
@@ -135,6 +137,7 @@ public struct QuestionThread: Equatable, Sendable, Identifiable {
             answers = questions.map { _ in [] }
         }
         self.titles = titles
+        self.receiptLine = receiptLine
     }
 
     /// The message the chat shows it as: its receipt, or else its first menu.

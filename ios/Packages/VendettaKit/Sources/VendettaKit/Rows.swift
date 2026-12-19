@@ -144,7 +144,7 @@ public struct ChatRows: Equatable, Sendable {
                 menus: menus, replies: Pack.messages(thread.replies), ending: ending,
                 receipt: thread.receipt.flatMap { Pack.messages($0).first },
                 asked: thread.asked.map { (menu: Int($0.menu), replies: $0.replies) }, titles: thread.titles,
-                note: thread.note)
+                note: thread.note, receiptLine: thread.receiptLine)
         }
         self.threads = threads
         interrupted = Set(kit.interrupted)

@@ -187,6 +187,7 @@
 		EC826D5B830C6154838F4600 /* ChatFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4F82C6449099B1340E548D5 /* ChatFacts.swift */; };
 		4EBD43F50B826A684857666D /* ChatMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 901D2D27B6F8187D5972E18B /* ChatMode.swift */; };
 		73E96D657D11F8738B727BF7 /* ChangesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 271C9578DA2B6E65AE498C08 /* ChangesView.swift */; };
+		9734B107A04B55842AABDE9B /* ChatDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2CB4809E4D0B5CC16CEEBBC /* ChatDock.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -419,6 +420,7 @@
 		C4F82C6449099B1340E548D5 /* ChatFacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatFacts.swift; sourceTree = "<group>"; };
 		901D2D27B6F8187D5972E18B /* ChatMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMode.swift; sourceTree = "<group>"; };
 		271C9578DA2B6E65AE498C08 /* ChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangesView.swift; sourceTree = "<group>"; };
+		F2CB4809E4D0B5CC16CEEBBC /* ChatDock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDock.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -707,6 +709,7 @@
 				3D6B2BF8FA735B402E1DDA0D /* ApprovalCardView.swift */,
 				601C4156D6252F481E67D31D /* ChatBarMenu.swift */,
 				1076D79CEB4F6B0C8B978246 /* ChatBubble.swift */,
+				F2CB4809E4D0B5CC16CEEBBC /* ChatDock.swift */,
 				271C9578DA2B6E65AE498C08 /* ChangesView.swift */,
 				901D2D27B6F8187D5972E18B /* ChatMode.swift */,
 				C4F82C6449099B1340E548D5 /* ChatFacts.swift */,
@@ -982,6 +985,7 @@
 				6EC6E2901A2E2E3DE74ED560 /* ApprovalCardView.swift in Sources */,
 				56FE511842211EC0B7CC7000 /* ChatBarMenu.swift in Sources */,
 				1572A3BD3E40F1C6CF729B93 /* ChatBubble.swift in Sources */,
+				9734B107A04B55842AABDE9B /* ChatDock.swift in Sources */,
 				73E96D657D11F8738B727BF7 /* ChangesView.swift in Sources */,
 				4EBD43F50B826A684857666D /* ChatMode.swift in Sources */,
 				EC826D5B830C6154838F4600 /* ChatFacts.swift in Sources */,

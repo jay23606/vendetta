@@ -16,10 +16,11 @@ struct MessageParts: View {
         case text(Int, String)
         case tools(Int, [WirePart])
         case edit(Int, WireLiveEdit)
+        case run(Int, WireToolRun)
 
         var id: Int {
             switch self {
-            case .text(let id, _), .tools(let id, _), .edit(let id, _): id
+            case .text(let id, _), .tools(let id, _), .edit(let id, _), .run(let id, _): id
             }
         }
     }
@@ -36,6 +37,7 @@ struct MessageParts: View {
                     groups.append(.tools(index, [part]))
                 }
             case .edit: if let edit = part.edit { groups.append(.edit(index, edit)) }
+            case .run: if let run = part.run { groups.append(.run(index, run)) }
             }
         }
         return groups
@@ -48,6 +50,7 @@ struct MessageParts: View {
                 case .text(_, let text): MarkdownView(text: text, cut: cut, collapsed: collapsed, toggle: toggle)
                 case .tools(_, let run): ToolPartRun(topic: message.topic, parts: run)
                 case .edit(_, let edit): LiveEditCards(edits: [edit], link: nil)
+                case .run(_, let run): ToolRunLine(topic: message.topic, run: run)
                 }
             }
             if message.editsLink != nil, parts.contains(where: { $0.kind == .edit }) {
@@ -206,5 +209,40 @@ struct ToolDetailCard: View {
         }
         .padding(8)
         .accessibilityIdentifier("tool-detail-\(title.lowercased())")
+    }
+}
+
+/// Tool calls folded into one line, "Worked 9m · 17 tools · +14 −2"; a tap opens the calls.
+struct ToolRunLine: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.chatScroll) private var scroll
+    let topic: String?
+    let run: WireToolRun
+
+    private var id: String { ToolDetails.id(topic, "run:" + (run.parts.first?.key ?? run.label)) }
+
+    var body: some View {
+        let open = model.toolDetails.isOpen(id)
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                Haptics.select()
+                scroll?.holdPlace()
+                withAnimation(.quietMotion) { _ = model.toolDetails.toggle(id) }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(run.label).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.faint)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .frame(minHeight: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(open ? "Folds the calls" : "Shows the calls")
+            .accessibilityIdentifier("tool-run")
+            if open { ToolPartRun(topic: topic, parts: run.parts) }
+        }
     }
 }

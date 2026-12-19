@@ -103,6 +103,8 @@ final class ChatFeed {
     private(set) var dropped: [MessageQueue.Item]?
     /// The agent's Progress, while it has one, as the strip shows it.
     private(set) var progress: WireProgress?
+    /// Its plan as the one bar above the composer, as the kit words it.
+    private(set) var plan: PlanBar?
     /// Its new agent's start, as the kit words it at each time, while it starts:
     /// worked out as the start changes, so a tick picks a view without asking the kit.
     private(set) var start: StartTimeline?
@@ -171,6 +173,7 @@ final class ChatFeed {
         queue = summary.queue
         dropped = summary.dropped
         progress = id.flatMap { state.progress[$0] }
+        plan = state.planBar(id)
         keepStart(topic?.start)
     }
 
@@ -201,6 +204,8 @@ final class ChatFeed {
         if dropped != summary.dropped { dropped = summary.dropped }
         let plan = id.flatMap { state.progress[$0] }
         if progress != plan { progress = plan }
+        let bar = state.planBar(id)
+        if self.plan != bar { self.plan = bar }
     }
 
     func show(_ look: RowLook) {

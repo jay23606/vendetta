@@ -22,10 +22,9 @@ struct QuestionCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                StateGlyph(state: .question, size: 9)
                 Text(card.review ? "Review answers" : "Question")
                     .font(Quiet.Fonts.kicker)
-                    .foregroundStyle(Quiet.ask)
+                    .foregroundStyle(Quiet.muted)
                 Spacer()
                 if let step = card.step, let steps = card.steps, steps > 1 {
                     Text("\(step) of \(steps)").font(Quiet.Fonts.time).monospacedDigit().foregroundStyle(Quiet.muted)
@@ -43,7 +42,6 @@ struct QuestionCardView: View {
             }
             VStack(spacing: 0) {
                 ForEach(card.options) { option in
-                    Hairline()
                     let ticked = option.selected != toggled.contains(option.button.data)
                     OptionRow(option: option, selected: ticked, multi: card.multi, busy: !buttons || pending != nil) {
                         if card.multi {
@@ -55,7 +53,6 @@ struct QuestionCardView: View {
                         }
                     }
                 }
-                Hairline()
             }
             ForEach(card.extras, id: \.self) { extra in
                 Text(extra).font(.footnote).foregroundStyle(Quiet.muted)
@@ -68,9 +65,7 @@ struct QuestionCardView: View {
             }
         }
         .padding(14)
-        .overlay(
-            RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous)
-                .strokeBorder(Quiet.rule2, lineWidth: 1))
+        .background(Quiet.paper2.opacity(0.6), in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
         .frame(maxWidth: 420, alignment: .leading)
         .onChange(of: message.text) { _, _ in
             pending = nil
@@ -117,14 +112,20 @@ struct OptionRow: View {
     var body: some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: multi
-                    ? (selected ? "checkmark.square.fill" : "square")
-                    : (selected ? "largecircle.fill.circle" : "circle"))
-                    .font(.body)
-                    .foregroundStyle(selected ? Quiet.ink : Quiet.muted)
+                if multi {
+                    Image(systemName: selected ? "checkmark.square.fill" : "square")
+                        .font(.body)
+                        .foregroundStyle(selected ? Quiet.ink : Quiet.muted)
+                } else {
+                    // Numbered; web answers with the digit keys.
+                    Text("\(option.number)")
+                        .font(Quiet.Fonts.time)
+                        .foregroundStyle(selected ? Quiet.ink : Quiet.muted)
+                        .frame(width: 18, alignment: .trailing)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     AdaptiveStack(spacing: 6) {
-                        Text(option.label).font(.body.weight(.medium)).foregroundStyle(Quiet.ink)
+                        Text(option.label).font(.body).foregroundStyle(Quiet.ink)
                             .multilineTextAlignment(.leading)
                         if option.recommended {
                             Text("Recommended").font(.footnote).foregroundStyle(Quiet.muted).fixedSize()
@@ -224,6 +225,8 @@ extension QuestionThread.Ending {
 struct ResolvedQuestionView: View {
     let thread: QuestionThread
     @State private var open = false
+    /// The receipt's line opened to the card.
+    @State private var expanded = false
     @Environment(\.chatScroll) private var scroll
     /// On the canvas, nothing takes a touch.
     @Environment(\.staticMessages) private var staticMessages
@@ -366,11 +369,24 @@ struct AnsweredCard: View {
     let answered: WireAnswered
     var thread: QuestionThread? = nil
     @State private var open = false
+    /// The receipt's line opened to the card.
+    @State private var expanded = false
     @Environment(\.chatScroll) private var scroll
     /// On the canvas, nothing takes a touch.
     @Environment(\.staticMessages) private var staticMessages
 
     var body: some View {
+        if !expanded, let receipt = thread?.receiptLine {
+            ReceiptLine(receipt: receipt) {
+                scroll?.holdPlace()
+                withAnimation(.quietMotion) { expanded = true }
+            }
+        } else {
+            card
+        }
+    }
+
+    @ViewBuilder private var card: some View {
         let items = AnsweredQuestion.list(answered)
         let cancelled = answered.cancelled
         let asked = staticMessages ? [] : thread?.questions ?? []
@@ -423,9 +439,7 @@ struct AnsweredCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(
-            RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous)
-                .strokeBorder(Quiet.rule, lineWidth: 1))
+        .background(Quiet.paper2.opacity(0.6), in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
         .frame(maxWidth: 420, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(cancelled ? "question-cancelled" : "answered-card")
@@ -477,5 +491,40 @@ struct AnsweredItem: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.spoken)
+    }
+}
+
+
+/// An answered question as one line: "You answered *Which backend?* · SQLite"; a tap opens the card.
+struct ReceiptLine: View {
+    let receipt: Receipt
+    var open: () -> Void
+
+    private var text: AttributedString {
+        var line = AttributedString(receipt.lead + " ")
+        for (index, item) in receipt.items.enumerated() {
+            if index > 0 { line += AttributedString("; ") }
+            var question = AttributedString(item.question)
+            question.inlinePresentationIntent = .emphasized
+            line += question
+            if let answer = item.answer { line += AttributedString(" · " + answer) }
+        }
+        return line
+    }
+
+    var body: some View {
+        Button {
+            Haptics.select()
+            open()
+        } label: {
+            Text(text).font(.footnote).foregroundStyle(Quiet.muted).lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minHeight: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(receipt.text)
+        .accessibilityHint("Shows the answer in full")
+        .accessibilityIdentifier("answer-receipt")
     }
 }
