@@ -1049,11 +1049,11 @@
           "read"
         ],
         [
-          "snooze",
-          "settle",
           "delete",
           "stop",
           "unpin",
+          "snooze",
+          "settle",
           "voiceNote"
         ]
       ],
@@ -1086,11 +1086,11 @@
       "sections": [
         [],
         [
-          "snooze",
-          "settle",
           "delete",
           "pause",
-          "pin"
+          "pin",
+          "snooze",
+          "settle"
         ]
       ],
       "items": {
@@ -1111,10 +1111,10 @@
       "sections": [
         [],
         [
-          "snooze",
-          "settle",
           "delete",
-          "pin"
+          "pin",
+          "snooze",
+          "settle"
         ]
       ]
     },
@@ -1231,18 +1231,18 @@
       ]
     },
     {
-      "name": "swipes offer Snooze and Settle first on the trailing side",
+      "name": "swipes offer Snooze and Settle after Delete, Stop and Pin",
       "chat": {},
       "context": {},
       "menu": "swipes",
       "sections": [
         [],
         [
-          "snooze",
-          "settle",
           "delete",
           "stop",
-          "pin"
+          "pin",
+          "snooze",
+          "settle"
         ]
       ]
     }
