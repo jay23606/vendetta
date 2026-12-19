@@ -13,6 +13,7 @@
 .key-hint--always {
   opacity: 1;
   border-color: transparent;
+  box-shadow: none;
   background: transparent;
   color: var(--q-faint);
 }
@@ -420,6 +421,8 @@
   padding: 0;
   color: var(--q-faint);
   font-weight: 400;
+  font-size: var(--q-count);
+  margin-left: 2px;
 }
 
 /* Phone: a large title and a tab bar. */
@@ -528,10 +531,19 @@
 .project__name {
   color: var(--q-muted);
 }
-.state-counts {
-  color: var(--q-faint);
-}
 .team-rail,
 .team-rail.has-pc {
   background: var(--q-rule-2);
+}
+
+/* Home: the usage meters keep their width beside the label. */
+.home-col__row .usage__track {
+  width: 56px;
+  flex: none;
+}
+
+/* A muted chat's row is dimmed; its text and host stay readable. */
+.row--chat.is-muted .row__glyph,
+.row--chat.is-muted .row__title {
+  opacity: 0.5;
 }

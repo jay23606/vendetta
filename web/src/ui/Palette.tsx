@@ -254,7 +254,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
           ref={input}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={doing ? "Actions" : scope === "all" && !query ? "Jump to a chat, or > for actions" : searchPrompt(scope)}
+          placeholder={doing ? "Actions" : !query ? "Jump to a chat, or > for actions" : searchPrompt(scope)}
           aria-label={doing ? "Action" : scope === "messages" ? "Search messages" : "Chat, project, or message"}
           role="combobox"
           aria-expanded

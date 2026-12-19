@@ -1,9 +1,9 @@
 // The home list: Master, projects and their agents, history, and search. Its rows
 // and dialogs are TopicRow, HistoryRow, NewAgentDialog, AddToManagerDialog, and PinsDialog.
-import { ArrowLeft, AudioLines, ChevronRight, History, Inbox, MailOpen, CalendarClock, Layers, ChevronDown, Folder, ListChecks, MoreHorizontal, Pin, PinOff, Plus, Search, Settings, SquareCheck, SquarePen, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, AudioLines, CheckCheck, Headset, ChevronRight, History, Inbox, MailOpen, CalendarClock, Layers, ChevronDown, Folder, ListChecks, MoreHorizontal, Pin, PinOff, Plus, Search, Settings, SquareCheck, SquarePen, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
-import { type AgentState, needsAttention } from "../kit/models";
+import { needsAttention } from "../kit/models";
 import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable } from "../kit/search";
 import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
 import { type FileNeed, type ProjectSummary, COUNTED_STATES, fileNeedSpoken, fileNeedTag, homeTree, projectSummaries } from "../kit/projects";
@@ -36,61 +36,23 @@ type Tab = "chats" | "history";
 export type ListBy = "state" | "project";
 
 /** Which counts a narrow place keeps, in the order it gives them up: exited first, then all but what needs the owner. */
-const COUNT_TIERS: ((state: AgentState) => boolean)[] = [() => true, (state) => state !== "exited", needsAttention, () => false];
 
 /**
- * A project's agents by state beside its name: each count before its state's
- * icon, only the states it has, then its exited conversations. With `fit`, it
- * keeps only what fits beside its siblings at their full width, so the name
- * stays whole; its label and tooltip always say every count.
+ * A project's chat count, faint, and the one state mark that matters most (what needs the
+ * owner first), whether it is open or folded. The label and tooltip say every count.
  */
-function StateCounts({ summary, className, fit = false }: { summary?: ProjectSummary; className?: string; fit?: boolean }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [tier, setTier] = useState(0);
-  const items: { state: AgentState; count: number }[] = summary
-    ? [...COUNTED_STATES.filter((state) => summary.counts[state]).map((state) => ({ state, count: summary.counts[state] ?? 0 })), ...(summary.exited ? [{ state: "exited" as const, count: summary.exited }] : [])]
-    : [];
-  const key = items.map((i) => `${i.state}${i.count}`).join(" ");
-  useLayoutEffect(() => {
-    const own = ref.current;
-    const parent = own?.parentElement;
-    if (!fit || !own || !parent) return;
-    const measure = () => {
-      const style = getComputedStyle(parent);
-      const gap = parseFloat(style.columnGap) || 0;
-      // Inline marks (such as the pin icon) are SVGs, with no offset sizes of their own.
-      const siblings = [...parent.children].filter((el) => el !== own && (el instanceof SVGElement || (el instanceof HTMLElement && el.offsetParent !== null)));
-      // Each sibling at its whole width: a clipped name counts as unclipped.
-      const whole = (el: Element) => (el instanceof HTMLElement ? Math.max(el.scrollWidth, el.offsetWidth) : el.getBoundingClientRect().width);
-      const taken = siblings.reduce((sum, el) => sum + whole(el) + gap, 0) + gap;
-      const room = parent.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0) - taken - (parseFloat(getComputedStyle(own).marginLeft) || 0);
-      const cells = [...own.querySelectorAll<HTMLElement>("[data-state]")];
-      const inner = parseFloat(getComputedStyle(own).columnGap) || 0;
-      const width = (keep: (state: AgentState) => boolean) => {
-        const kept = cells.filter((cell) => keep(cell.dataset.state as AgentState));
-        return kept.reduce((sum, cell) => sum + cell.offsetWidth, 0) + Math.max(0, kept.length - 1) * inner;
-      };
-      const next = COUNT_TIERS.findIndex((keep) => width(keep) <= room + 0.5);
-      setTier(next < 0 ? COUNT_TIERS.length - 1 : next);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(parent);
-    // The name settles once its font has loaded: measure again then too.
-    for (const el of parent.children) if (el !== own) observer.observe(el);
-    return () => observer.disconnect();
-  }, [fit, key]);
+function StateCounts({ summary, className }: { summary?: ProjectSummary; className?: string }) {
   if (!summary) return null;
-  const label = summary.spoken;
-  const keep = COUNT_TIERS[fit ? tier : 0];
+  const urgent = COUNTED_STATES.find((state) => summary.counts[state]);
+  const total = COUNTED_STATES.reduce((sum, state) => sum + (summary.counts[state] ?? 0), 0) + summary.exited;
   return (
-    <span ref={ref} className={cx("state-counts", fit && "is-fitted", className)} role="img" aria-label={label} title={label}>
-      {items.map(({ state, count }) => (
-        <span key={state} data-state={state} className={cx("state-count", "num", `is-${state}`, state === "exited" && "state-count--exited", !keep(state) && "is-dropped")} aria-hidden>
-          {count}
-          <StateGlyph state={state} size={9} />
+    <span className={cx("state-counts", className)} role="img" aria-label={summary.spoken} title={summary.spoken}>
+      {total > 0 && (
+        <span className="num project__total" aria-hidden>
+          {total}
         </span>
-      ))}
+      )}
+      {urgent && <StateGlyph state={urgent} size={9} />}
     </span>
   );
 }
@@ -192,7 +154,7 @@ function ProjectHeader({ section, summary, collapsed, pinned, onNewAgent }: { se
         {pinned && <Pin size={11} className="project__pin" aria-label="Pinned" />}
         {summary?.fileNeed && <FileNeedTag need={summary.fileNeed} />}
         {section.group?.sandbox && <SandboxMark sandbox={section.group.sandbox} named={false} className="project__sandbox" />}
-        <StateCounts summary={summary} className="project__counts" fit />
+        <StateCounts summary={summary} className="project__counts" />
       </button>
       <ProjectLinks project={section.title} />
       <NewHere project={section.title} group={section.group} onNewAgent={onNewAgent} />
@@ -456,11 +418,13 @@ function SelectionBar({ chosen, onNewManager, onAddTo, onConfirm }: { chosen: re
 }
 
 /** The phone's tab bar, as iOS has it: Inbox with what needs the owner, Tasks, Voice, and More for the rest. */
-function TabBar({ screens, onNewAgent, onSelect, onHistory }: { screens: Screen[]; onNewAgent: () => void; onSelect: () => void; onHistory: () => void }) {
+function TabBar({ screens, onNewAgent, onSelect, onHistory, onConfirm, onChats }: { screens: Screen[]; onNewAgent: () => void; onSelect: () => void; onHistory: () => void; onConfirm: (c: Confirmation) => void; onChats: () => void }) {
   const route = useApp((s) => s.route);
   const needs = useApp((s) => Object.values(s.view.topics).filter((t) => !t.master && needsAttention(t.state)).length);
   const talk = useApp(voiceModeOn);
   const voiceHere = useApp((s) => !!s.voiceMode);
+  const voiceOn = useApp((s) => !!s.state.transcription);
+  const unread = useApp((s) => s.unreadChats());
   const more = useMenu();
   const tasks = screens.find((x) => x.id === "tasks");
   const others = screens.filter((x) => x.id !== "tasks" && !x.home);
@@ -478,8 +442,11 @@ function TabBar({ screens, onNewAgent, onSelect, onHistory }: { screens: Screen[
   return (
     <div className="tabbar">
       <nav className="tabbar__bar" aria-label="Screens">
-        {tab("Inbox", <Inbox size={20} />, { current: route.kind === "home", badge: needs, onClick: () => document.querySelector(".sidebar__list")?.scrollTo({ top: 0, behavior: "smooth" }) })}
-        {tasks && tab("Tasks", <ListChecks size={20} />, { current: route.kind === "tasks" && !route.project, badge: tasks.count, onClick: tasks.run })}
+        {tab("Inbox", <Inbox size={20} />, { current: route.kind === "home", badge: needs, onClick: () => {
+          onChats();
+          document.querySelector(".sidebar__list")?.scrollTo({ top: 0, behavior: "smooth" });
+        } })}
+        {tasks && tab("Tasks", <ListChecks size={20} />, { current: route.kind === "tasks" && !route.project, onClick: tasks.run })}
         {talk && tab("Voice", <AudioLines size={20} />, { current: voiceHere, onClick: () => store.startVoiceMode(store.masterTopic) })}
         {tab("More", <MoreHorizontal size={20} />, { pressed: true, onClick: more.fromButton })}
       </nav>
@@ -494,6 +461,22 @@ function TabBar({ screens, onNewAgent, onSelect, onHistory }: { screens: Screen[
             ...others.map((x) => ({ label: x.label, icon: x.icon(15), onSelect: x.run })),
             { label: "History", icon: <History size={15} />, onSelect: onHistory },
             { label: "Select agents", icon: <SquareCheck size={15} />, onSelect: onSelect },
+            ...(voiceOn ? [{ label: "Command mode", icon: <Headset size={15} />, onSelect: () => store.enterCommand() }] : []),
+            ...(unread > 0
+              ? [
+                  {
+                    label: "Mark all as read",
+                    icon: <CheckCheck size={15} />,
+                    onSelect: () =>
+                      onConfirm({
+                        title: "Mark all as read?",
+                        message: unread === 1 ? "Mark 1 chat as read." : `Mark ${unread} chats as read.`,
+                        confirm: "Mark as read",
+                        onConfirm: () => void store.markAllRead(),
+                      }),
+                  },
+                ]
+              : []),
             { label: "Edit pins", icon: <Pin size={15} />, onSelect: () => store.editPins(true) },
             { label: "", separator: true },
             { label: "Settings", icon: <Settings size={15} />, onSelect: () => store.show({ kind: "settings" }) },
@@ -758,6 +741,8 @@ export function Sidebar() {
           screens={screens}
           onNewAgent={() => setNewAgent({})}
           onHistory={() => setTab("history")}
+          onChats={() => setTab("chats")}
+          onConfirm={setConfirm}
           onSelect={() => {
             setTab("chats");
             store.startSelecting();

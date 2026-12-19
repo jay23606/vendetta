@@ -711,7 +711,7 @@ export function ShortcutsPanel() {
         <Keyboard size={18} aria-hidden />
         <div className="setting__text">
           <strong>Show shortcut hints</strong>
-          <span className="small muted">Each screen in the sidebar and each row of the list shows its key, and each control with keys shows them, on a computer with a keyboard.</span>
+          <span className="small muted">Hold Alt to see the keys of the rows and controls, on a computer with a keyboard.</span>
         </div>
         <Switch checked={hintsOn} label="Show shortcut hints" onChange={(on) => store.setShortcutHints(on)} />
       </div>

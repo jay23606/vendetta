@@ -81,11 +81,15 @@ test("a row has its state mark, two lines, its age, dimmed muted style and its h
   const unreadLink = (await unread.locator(".row__link").boundingBox())!;
   const unreadTitle = (await unread.locator(".row__title").boundingBox())!;
   const end = (await unread.locator(".row__end").boundingBox())!;
-  const badge = (await unread.locator(".row__end .badge").boundingBox())!;
+  const badge = (await unread.locator(".row__top .badge").boundingBox())!;
   const host = (await unread.locator(".row__end .row__host").boundingBox())!;
+  const time = (await unread.locator(".row__time").boundingBox())!;
   expect(Math.abs(unreadTitle.y + unreadTitle.height / 2 - (end.y + end.height / 2))).toBeLessThan(4);
   expect(end.x + end.width).toBeGreaterThan(unreadLink.x + unreadLink.width - 60);
-  expect(host.x).toBeGreaterThan(badge.x + badge.width);
+  // The unread count follows the title; the age is alone at the right, after the host.
+  expect(badge.x).toBeLessThan(host.x);
+  expect(time.x).toBeGreaterThan(host.x);
+  expect(time.x).toBeGreaterThan(badge.x + badge.width + 20);
   // A manager wears a strip directly below its title area; clicking it folds the team and shows the counts at its end.
   const strip = unread.locator(".team-strip");
   await expect(strip).toBeVisible();

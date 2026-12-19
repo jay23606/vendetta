@@ -2024,6 +2024,15 @@ export class AppStore {
     this.changed();
   }
 
+  /** Whether the Tasks screen shows its calendar instead of its list, remembered. */
+  tasksCalendar = readLocal<boolean>("tasksCalendar", false);
+  setTasksCalendar(value: boolean) {
+    if (this.tasksCalendar === value) return;
+    this.tasksCalendar = value;
+    writeLocal("tasksCalendar", value);
+    this.changed();
+  }
+
   /** Shows or hides the inspector beside a chat, remembered. */
   toggleInspector(open = !this.inspectorOpen) {
     this.inspectorOpen = open;

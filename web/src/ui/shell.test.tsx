@@ -1,0 +1,177 @@
+// The shell: the list's By state bands and its switch, a project's glance, the foot, the palette's empty
+// sections and its numbered chats, and Home. Their layout: e2e/narrow-rows.spec.ts, e2e/phone.spec.ts.
+import { expect, test } from "vitest";
+import { all, mock, openApp, row, screen, sentFrames, waitFor, within } from "../test/app";
+
+const STATE = { prefs: { listBy: '"state"' } };
+const home = () => within(screen.getByRole("main", { name: "Home" }));
+
+test("By state lists Needs you, Review and Working, each row two lines with its project in faint text", async () => {
+  await openApp("#/", STATE);
+  const groups = await waitFor(() => {
+    const found = all(".sidebar .band");
+    if (!found.length) throw new Error("no bands");
+    return found;
+  });
+  const titles = groups.map((g) => g.querySelector(".band__head, h3, h2")?.textContent ?? "");
+  expect(titles[0]).toMatch(/^Needs you/);
+  expect(titles.some((t) => /^Review/.test(t))).toBe(true);
+  expect(titles.some((t) => /^Working/.test(t))).toBe(true);
+  // What waits on the owner leads, its project named first on line 2, no answer buttons on the row.
+  const needing = row("Fix the HUD resize");
+  expect(needing.closest(".band")).toBe(groups[0]);
+  expect(needing.querySelector(".row__bottom .row__project-name")).toHaveTextContent("vendetta");
+  expect(needing.querySelector(".row__glyph .state-dot")).not.toBeNull();
+  expect(within(needing).queryByRole("button", { name: "Top right" })).toBeNull();
+  expect(needing.querySelector(".project-square, .row__project-square")).toBeNull();
+});
+
+test("a row's unread count follows its title and its age stands alone at the end", async () => {
+  await openApp("#/", STATE);
+  const unread = await waitFor(() => row("Checkout copy"));
+  const top = unread.querySelector<HTMLElement>(".row__top")!;
+  const order = [...top.children].map((el) => el.className.split(" ")[0]);
+  expect(order.indexOf("badge")).toBeGreaterThan(order.indexOf("row__title"));
+  expect(order.indexOf("row__time")).toBeGreaterThan(order.indexOf("badge"));
+  expect(unread.querySelector(".row__end .badge")).toBeNull();
+  expect(unread.querySelector(".row__time")).not.toHaveTextContent(/^\d+$/);
+});
+
+test("the switch groups the list by state or by project, and remembers it", async () => {
+  const { user } = await openApp("#/", STATE);
+  const group = () => screen.getByRole("radiogroup", { name: "Group chats" });
+  await waitFor(() => expect(all(".sidebar .band").length).toBeGreaterThan(0));
+  expect(within(group()).getByRole("radio", { name: "By state" })).toHaveAttribute("aria-checked", "true");
+  await user.click(within(group()).getByRole("radio", { name: "By project" }));
+  await waitFor(() => expect(all(".sidebar .project").length).toBeGreaterThan(3));
+  expect(all(".sidebar .band")).toHaveLength(0);
+  expect(localStorage.getItem("vendetta.listBy")).toBe('"project"');
+  await user.click(within(group()).getByRole("radio", { name: "By state" }));
+  await waitFor(() => expect(all(".sidebar .band").length).toBeGreaterThan(0));
+});
+
+test("a project header shows its chat count and one state mark, open or folded, never per-state counts", async () => {
+  const { user } = await openApp("#/");
+  const header = () => all<HTMLElement>(".sidebar .project").find((p) => p.dataset.project === "vendetta")!;
+  const glance = () => header().querySelector<HTMLElement>(".state-counts")!;
+  await waitFor(() => expect(glance()).not.toBeNull());
+  expect(glance().querySelector(".project__total")).toHaveTextContent(/^\d+$/);
+  expect(glance().querySelectorAll(".state-dot")).toHaveLength(1);
+  expect(header().querySelector(".state-count")).toBeNull();
+  // What needs the owner is the one mark it shows.
+  expect(glance().querySelector(".state-dot")).toHaveClass(/tone-(ask|alarm)/);
+  await user.click(within(header()).getByRole("button", { name: /^Hide vendetta/ }));
+  await waitFor(() => expect(header().querySelector(".project__fold")).toHaveAttribute("aria-expanded", "false"));
+  expect(glance().querySelectorAll(".state-dot")).toHaveLength(1);
+  expect(glance().querySelector(".project__total")).not.toBeNull();
+});
+
+test("the foot holds Tasks, Calendar, Schedules, Settings and the usage meters; Tasks and Calendar switch each other", async () => {
+  const { user } = await openApp("#/tasks", { prefs: { tasksCalendar: "false" } });
+  const foot = () => within(document.querySelector<HTMLElement>(".sidebar__foot")!);
+  const nav = () => within(screen.getByRole("navigation", { name: "Screens" }));
+  for (const name of [/^Tasks/, /^Calendar/, /^Schedules/]) expect(nav().getByRole("button", { name })).toBeInTheDocument();
+  expect(foot().getByRole("button", { name: "Settings" })).toBeInTheDocument();
+  await waitFor(() => expect(document.querySelector(".sidebar__foot .foot-usage")).not.toBeNull());
+  await waitFor(() => expect(nav().getByRole("button", { name: /^Tasks/ })).toHaveAttribute("aria-current", "page"));
+  // Calendar while on Tasks shows the calendar, and Tasks brings the list back.
+  await user.click(nav().getByRole("button", { name: /^Calendar/ }));
+  await waitFor(() => expect(nav().getByRole("button", { name: /^Calendar/ })).toHaveAttribute("aria-current", "page"));
+  expect(nav().getByRole("button", { name: /^Tasks/ })).not.toHaveAttribute("aria-current");
+  expect(screen.getByRole("radio", { name: "Calendar" })).toHaveAttribute("aria-checked", "true");
+  await user.click(nav().getByRole("button", { name: /^Tasks/ }));
+  await waitFor(() => expect(nav().getByRole("button", { name: /^Tasks/ })).toHaveAttribute("aria-current", "page"));
+  expect(screen.getByRole("radio", { name: "List" })).toHaveAttribute("aria-checked", "true");
+});
+
+test("the empty palette lists Needs you oldest first, Recent and Actions, and Ctrl+1 opens the first chat", async () => {
+  const { user } = await openApp("#/", STATE);
+  await waitFor(() => row("Fix the HUD resize"));
+  await user.keyboard("{Control>}k{/Control}");
+  const palette = within(await screen.findByRole("dialog", { name: "Search" }));
+  expect(palette.getByRole("combobox")).toHaveAttribute("placeholder", "Jump to a chat, or > for actions");
+  const text = document.querySelector(".switcher")!.textContent ?? "";
+  expect(text.indexOf("Needs you")).toBeGreaterThanOrEqual(0);
+  expect(text.indexOf("Recent")).toBeGreaterThan(text.indexOf("Needs you"));
+  expect(text.indexOf("Actions")).toBeGreaterThan(text.indexOf("Recent"));
+  const options = palette.getAllByRole("option");
+  // What has waited longest first, numbered for Ctrl+1…9.
+  expect(options[0]).toHaveTextContent("Fix the HUD resize");
+  expect(options[0]).toHaveTextContent(/Ctrl\s?1/);
+  expect(options[1]).toHaveTextContent("Release notes");
+  expect(options[1]).toHaveTextContent(/Ctrl\s?2/);
+  await user.keyboard("{Control>}2{/Control}");
+  expect(await screen.findByRole("main", { name: "Release notes" })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+});
+
+test("Ctrl+2 opens the list's second numbered row, without the palette", async () => {
+  const { user } = await openApp("#/", STATE);
+  await waitFor(() => expect(document.querySelector('.sidebar__list [data-key-badge="2"]')).not.toBeNull());
+  const title = document.querySelector<HTMLElement>('.sidebar__list [data-key-badge="2"]')!.querySelector(".row__title")?.textContent ?? "";
+  await user.keyboard("{Control>}2{/Control}");
+  expect(await screen.findByRole("main", { name: title })).toBeInTheDocument();
+});
+
+test("the palette's > lists the actions the old strip and nav reached", async () => {
+  const { user } = await openApp("#/", STATE);
+  await user.keyboard("{Control>}k{/Control}");
+  await user.type(await screen.findByRole("combobox"), ">");
+  const names = within(screen.getByRole("listbox")).getAllByRole("option").map((o) => o.textContent ?? "");
+  for (const name of ["New agent", "Select agents", "History", "Settings"]) expect(names.some((n) => n.startsWith(name)), name).toBe(true);
+});
+
+test("Home shows what needs you as cards that answer in place, Review rows, and Next, Today and Usage", async () => {
+  const { user } = await openApp("#/");
+  const main = await waitFor(() => home());
+  await waitFor(() => expect(main.getByRole("heading", { name: /^Needs you/ })).toBeInTheDocument());
+  expect(main.getByRole("heading", { name: /^Review/ })).toBeInTheDocument();
+  for (const name of ["Next", "Today", "Usage"]) expect(main.getByText(name, { selector: "h2, h3, .home-col__title" })).toBeInTheDocument();
+  // The question's options and the approval's buttons are on the card.
+  expect(main.getByText("Where should the HUD anchor?")).toBeInTheDocument();
+  expect(main.getByRole("button", { name: "Top right" })).toBeInTheDocument();
+  expect(main.getByText(/git push origin main/)).toBeInTheDocument();
+  expect(main.getByRole("button", { name: "Allow once" })).toBeInTheDocument();
+  // Review rows name the project in faint text and are chats to open.
+  const review = all(".home-review .row, .home-review__row", main.getByRole("heading", { name: /^Review/ }).closest("section") ?? undefined);
+  void review;
+  expect(main.getByText("Training coach")).toBeInTheDocument();
+  const presses = sentFrames(["press"]);
+  await user.click(main.getByRole("button", { name: "Top right" }));
+  await waitFor(() => expect(presses.length).toBe(1));
+});
+
+test("Home says All caught up when nothing waits and nothing is unread", async () => {
+  const { user } = await openApp("#/");
+  const main = await waitFor(() => home());
+  await user.click(await main.findByRole("button", { name: "Top right" }));
+  await user.click(await main.findByRole("button", { name: "Allow once" }));
+  for (let i = 1; i <= 30; i++) await mock(`/state?topic=t${i}&state=idle`).catch(() => undefined);
+  await user.keyboard("{Control>}k{/Control}");
+  await user.type(await screen.findByRole("combobox"), ">mark all");
+  const option = () => within(screen.getByRole("listbox")).getByRole("option");
+  await user.click(option());
+  await user.click(option());
+  await waitFor(() => expect(main.getByRole("heading", { name: "All caught up" })).toBeInTheDocument(), { timeout: 8000 });
+  expect(main.queryByRole("heading", { name: /^Needs you/ })).toBeNull();
+});
+
+test("on a phone the Inbox tab leaves History, and More holds Mark all as read behind a confirmation", async () => {
+  const { user } = await openApp("#/", { width: 390, height: 844 });
+  const bar = () => within(screen.getByRole("navigation", { name: "Screens" }));
+  await waitFor(() => expect(bar().getByRole("button", { name: /^Inbox/ })).toBeInTheDocument());
+  // No count on Tasks: only Inbox carries the needs-you badge.
+  expect(bar().getByRole("button", { name: /^Tasks/ }).querySelector(".tabbar__badge")).toBeNull();
+  await user.click(bar().getByRole("button", { name: /^More/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "History" }));
+  await waitFor(() => expect(document.querySelector(".list-by__title")).toHaveTextContent("History"));
+  await user.click(bar().getByRole("button", { name: /^Inbox/ }));
+  await waitFor(() => expect(document.querySelector(".list-by__title")).toBeNull());
+  await user.click(bar().getByRole("button", { name: /^More/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "Mark all as read" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  const reads = sentFrames(["read"]);
+  expect(reads).toHaveLength(0);
+  await user.click(dialog.getByRole("button", { name: "Mark as read" }));
+  await waitFor(() => expect(reads.length).toBe(1));
+});

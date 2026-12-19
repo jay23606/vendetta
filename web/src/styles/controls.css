@@ -555,7 +555,6 @@ input[type="range"] {
   font-size: var(--text-sm);
 }
 .notice--warning {
-  border-color: color-mix(in oklab, var(--tone-ask) 45%, transparent);
   background: color-mix(in oklab, var(--tone-ask) 8%, var(--color-paper-2));
 }
 .notice strong {

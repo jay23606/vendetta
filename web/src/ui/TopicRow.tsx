@@ -218,8 +218,8 @@ export const TopicRow = memo(function TopicRow({
           ) : (
             look.mark?.kind === "busy" && <Spinner size={12} label={look.mark.label} className="row__busy" />
           )}
+          {look.count && <UnreadBadge count={unreadCount} text={look.count} muted={topic.muted} />}
           <span className="row__end">
-            {look.count && <UnreadBadge count={unreadCount} text={look.count} muted={topic.muted} />}
             <RowHost place={place} away={awayOn} sandbox={topic.sandbox} />
           </span>
           {!topic.start && waited > 0 && <span className="row__time num">{ago(waited)}</span>}

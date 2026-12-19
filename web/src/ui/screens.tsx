@@ -4,7 +4,6 @@ import { CalendarDays, Clock, ListChecks } from "lucide-react";
 import type { ReactNode } from "react";
 import type { BindingId } from "../kit/keymap";
 import type { UiStatus } from "../kit/ui";
-import { writeLocal } from "../model/storage";
 import { store, useApp } from "../model/store";
 import { cx } from "./common";
 import { navCurrent, navIcon, runContribution, useHome, useSlot } from "./plugin/slots";
@@ -37,18 +36,19 @@ export function NavStatus({ status, className }: { status: UiStatus; className: 
 }
 
 export function openTasks() {
-  writeLocal("tasksCalendar", false);
+  store.setTasksCalendar(false);
   store.show({ kind: "tasks" });
 }
 
 export function openCalendar() {
-  writeLocal("tasksCalendar", true);
+  store.setTasksCalendar(true);
   store.show({ kind: "tasks" });
 }
 
 /** Every screen now: the plugins', then Tasks and Calendar with a personal hub, then Schedules. */
 export function useScreens(): Screen[] {
   const route = useApp((s) => s.route);
+  const calendar = useApp((s) => s.tasksCalendar);
   const nav = useSlot("nav");
   const home = useHome();
   const personalHub = useApp((s) => !!s.state.personalHub);
@@ -71,8 +71,8 @@ export function useScreens(): Screen[] {
     ),
     ...(personalHub
       ? [
-          { id: "tasks", label: "Tasks", icon: (size) => <ListChecks size={size} />, count: tasks, current: route.kind === "tasks" && !route.project, run: openTasks } satisfies Screen,
-          { id: "calendar", label: "Calendar", icon: (size) => <CalendarDays size={size} />, run: openCalendar } satisfies Screen,
+          { id: "tasks", label: "Tasks", icon: (size) => <ListChecks size={size} />, count: tasks, current: route.kind === "tasks" && !route.project && !calendar, run: openTasks } satisfies Screen,
+          { id: "calendar", label: "Calendar", icon: (size) => <CalendarDays size={size} />, current: route.kind === "tasks" && !route.project && calendar, run: openCalendar } satisfies Screen,
         ]
       : []),
     { id: "schedules", label: "Schedules", icon: (size) => <Clock size={size} />, count: schedules, current: (route.kind === "schedules" || route.kind === "schedule") && !route.project, run: () => store.show({ kind: "schedules" }) },
