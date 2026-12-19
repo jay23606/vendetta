@@ -1797,6 +1797,20 @@ public struct WireSettled: Codable, Equatable, Sendable {
 	}
 }
 
+/// What a row shows of its agent's work in git: the lines its open change
+/// adds and removes (else its newest change's), and its pull request.
+public struct WireTopicGit: Codable, Equatable, Sendable {
+	public let added: UInt32
+	public let removed: UInt32
+	public let pr: WireTopicPull?
+
+	public init(added: UInt32, removed: UInt32, pr: WireTopicPull?) {
+		self.added = added
+		self.removed = removed
+		self.pr = pr
+	}
+}
+
 /// An agent chat.
 public struct WireTopic: Codable, Equatable, Sendable {
 	public let id: String
@@ -1906,8 +1920,11 @@ public struct WireTopic: Codable, Equatable, Sendable {
 	/// and why. The owner's, the same on every device; absent once any new
 	/// event brings it back.
 	public let settled: WireSettled?
+	/// What its agent's changes add up to and its pull request, where the
+	/// worker knows them (the `diff` plugin's changes); live state, never history.
+	public let git: WireTopicGit?
 
-	public init(id: String, title: String, state: WireTopicState, group: String?, master: Bool, manager: Bool, managers: [String]?, read: String, created_ms: Int64, avatar: WireAvatar?, tools: [WireToolCall]?, subagents: [WireSubagent]?, pins: [WirePin]?, muted: Bool, kept: Bool, ephemeral: Bool, reload_pending: Bool, stale_ms: Int64?, limit_resets_ms: Int64?, background: WireTopicBackground?, turn_started_ms: Int64?, stopping_ms: Int64?, stale_build: WireStaleBuild?, history: WireTopicHistory?, ended: String?, deletes_ms: Int64?, sandbox: WireAgentSandbox?, worker: WireTopicWorker?, checkout: WireTopicCheckout?, declared: WireDeclared?, shared: WireSharedFrom?, shares: [WireShareTo]?, start: WireStart?, conversation: String?, fleet_key: String?, provider: String?, snoozed_until_ms: Int64?, settled: WireSettled?) {
+	public init(id: String, title: String, state: WireTopicState, group: String?, master: Bool, manager: Bool, managers: [String]?, read: String, created_ms: Int64, avatar: WireAvatar?, tools: [WireToolCall]?, subagents: [WireSubagent]?, pins: [WirePin]?, muted: Bool, kept: Bool, ephemeral: Bool, reload_pending: Bool, stale_ms: Int64?, limit_resets_ms: Int64?, background: WireTopicBackground?, turn_started_ms: Int64?, stopping_ms: Int64?, stale_build: WireStaleBuild?, history: WireTopicHistory?, ended: String?, deletes_ms: Int64?, sandbox: WireAgentSandbox?, worker: WireTopicWorker?, checkout: WireTopicCheckout?, declared: WireDeclared?, shared: WireSharedFrom?, shares: [WireShareTo]?, start: WireStart?, conversation: String?, fleet_key: String?, provider: String?, snoozed_until_ms: Int64?, settled: WireSettled?, git: WireTopicGit?) {
 		self.id = id
 		self.title = title
 		self.state = state
@@ -1946,6 +1963,7 @@ public struct WireTopic: Codable, Equatable, Sendable {
 		self.provider = provider
 		self.snoozed_until_ms = snoozed_until_ms
 		self.settled = settled
+		self.git = git
 	}
 }
 
@@ -3150,4 +3168,12 @@ public enum WireRefusal: String, Codable, Equatable, Sendable {
 	case workerUnreachable = "worker_unreachable"
 	/// What only the coordinator does, while this worker's link is down.
 	case coordinatorUnreachable = "coordinator_unreachable"
+}
+
+/// Where a pull request stands.
+public enum WirePullState: String, Codable, Equatable, Sendable {
+	case open
+	case merged
+	/// Closed without merging.
+	case closed
 }

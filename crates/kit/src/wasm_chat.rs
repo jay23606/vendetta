@@ -320,6 +320,7 @@ fn topic(t: &Topic) -> Value {
     set("provider", json!(t.provider));
     set("snoozedUntilMs", json!(t.snoozed_until_ms));
     set("settled", json!(t.settled));
+    set("git", json!(t.git));
     set(
         "avatar",
         match &t.picture {

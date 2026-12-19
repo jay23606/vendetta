@@ -999,3 +999,29 @@ fn maintenance_runs_only_when_fetch_moves_refs_and_pack_threshold_is_passed() {
         "repack reduced packs from {before_packs} to {after_packs}"
     );
 }
+
+#[test]
+fn a_chats_git_is_its_open_change_else_its_newest() {
+    let change = |owner, state, active_ms, added, pr| ChatChange {
+        owner,
+        state,
+        active_ms,
+        added,
+        removed: 1,
+        pr,
+    };
+    let got = chats_git(&[
+        change("a", State::Merged, 9, 5, Some((7, "merged"))),
+        change("a", State::Open, 3, 40, Some((8, "open"))),
+        change("b", State::Merged, 1, 2, Some((3, "merged"))),
+        change("b", State::Merged, 4, 6, None),
+        change("c", State::Open, 1, 0, None),
+    ]);
+    assert_eq!(
+        got,
+        json!({"chats": [
+            {"owner": "a", "added": 40, "removed": 1, "state": "open", "pr": {"number": 8, "state": "open"}},
+            {"owner": "b", "added": 6, "removed": 1, "state": "merged"},
+            {"owner": "c", "added": 0, "removed": 1, "state": "open"}]})
+    );
+}

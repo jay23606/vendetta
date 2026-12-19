@@ -1891,6 +1891,40 @@ pub struct Topic {
     /// event brings it back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settled: Option<Settled>,
+    /// What its agent's changes add up to and its pull request, where the
+    /// worker knows them (the `diff` plugin's changes); live state, never history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git: Option<TopicGit>,
+}
+
+/// Where a pull request stands.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PullState {
+    Open,
+    Merged,
+    /// Closed without merging.
+    Closed,
+}
+
+/// A chat's pull request.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TopicPull {
+    pub number: u64,
+    pub state: PullState,
+}
+
+/// What a row shows of its agent's work in git: the lines its open change
+/// adds and removes (else its newest change's), and its pull request.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TopicGit {
+    pub added: u32,
+    pub removed: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<TopicPull>,
 }
 
 /// Why a chat settled.

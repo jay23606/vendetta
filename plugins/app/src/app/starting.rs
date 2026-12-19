@@ -212,6 +212,7 @@ impl State {
             master: false,
             snoozed_until_ms: None,
             settled: None,
+            pr_settled: None,
         };
         self.persisted.topics.insert(id.clone(), topic.clone());
         self.save()?;

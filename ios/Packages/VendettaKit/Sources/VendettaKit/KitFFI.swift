@@ -15316,6 +15316,18 @@ public struct KitTopic {
     public var fleetKey: String?
     public var provider: String?
     /**
+     * While snoozed: when it comes back.
+     */
+    public var snoozedUntilMs: Int64?
+    /**
+     * The wire `Settled`, as JSON, while settled.
+     */
+    public var settled: String?
+    /**
+     * The wire `TopicGit`, as JSON, where the worker knows it.
+     */
+    public var git: String?
+    /**
      * What its menus read of it, as the kit reads it (`chat_menu::Chat::of`).
      */
     public var menu: KitMenuChat
@@ -15347,6 +15359,15 @@ public struct KitTopic {
         /**
          * Its conversation as every endpoint of the fleet names it, for `kit_carry`.
          */fleetKey: String?, provider: String?, 
+        /**
+         * While snoozed: when it comes back.
+         */snoozedUntilMs: Int64?, 
+        /**
+         * The wire `Settled`, as JSON, while settled.
+         */settled: String?, 
+        /**
+         * The wire `TopicGit`, as JSON, where the worker knows it.
+         */git: String?, 
         /**
          * What its menus read of it, as the kit reads it (`chat_menu::Chat::of`).
          */menu: KitMenuChat) {
@@ -15389,6 +15410,9 @@ public struct KitTopic {
         self.conversation = conversation
         self.fleetKey = fleetKey
         self.provider = provider
+        self.snoozedUntilMs = snoozedUntilMs
+        self.settled = settled
+        self.git = git
         self.menu = menu
     }
 }
@@ -15517,6 +15541,15 @@ extension KitTopic: Equatable, Hashable {
         if lhs.provider != rhs.provider {
             return false
         }
+        if lhs.snoozedUntilMs != rhs.snoozedUntilMs {
+            return false
+        }
+        if lhs.settled != rhs.settled {
+            return false
+        }
+        if lhs.git != rhs.git {
+            return false
+        }
         if lhs.menu != rhs.menu {
             return false
         }
@@ -15563,6 +15596,9 @@ extension KitTopic: Equatable, Hashable {
         hasher.combine(conversation)
         hasher.combine(fleetKey)
         hasher.combine(provider)
+        hasher.combine(snoozedUntilMs)
+        hasher.combine(settled)
+        hasher.combine(git)
         hasher.combine(menu)
     }
 }
@@ -15615,6 +15651,9 @@ public struct FfiConverterTypeKitTopic: FfiConverterRustBuffer {
                 conversation: FfiConverterOptionString.read(from: &buf), 
                 fleetKey: FfiConverterOptionString.read(from: &buf), 
                 provider: FfiConverterOptionString.read(from: &buf), 
+                snoozedUntilMs: FfiConverterOptionInt64.read(from: &buf), 
+                settled: FfiConverterOptionString.read(from: &buf), 
+                git: FfiConverterOptionString.read(from: &buf), 
                 menu: FfiConverterTypeKitMenuChat.read(from: &buf)
         )
     }
@@ -15659,6 +15698,9 @@ public struct FfiConverterTypeKitTopic: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.conversation, into: &buf)
         FfiConverterOptionString.write(value.fleetKey, into: &buf)
         FfiConverterOptionString.write(value.provider, into: &buf)
+        FfiConverterOptionInt64.write(value.snoozedUntilMs, into: &buf)
+        FfiConverterOptionString.write(value.settled, into: &buf)
+        FfiConverterOptionString.write(value.git, into: &buf)
         FfiConverterTypeKitMenuChat.write(value.menu, into: &buf)
     }
 }
@@ -27913,8 +27955,8 @@ public func rowLooks(rows: [KitRowFacts]) -> [KitRowLook]  {
 })
 }
 /**
- * A row's right column (`chat_row::right`): `{sinceMs?, nowMs, git?: {added,
- * removed, pr?, ci?}}` in, `{waited?, git?, ci?}` out.
+ * A row's right column (`chat_row::right`): `{sinceMs?, nowMs, git?}` in,
+ * `git` the topic's wire `git`; `{waited?, git?, pull?}` out.
  */
 public func rowRight(json: String) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
@@ -29594,7 +29636,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_row_looks() != 35300) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_row_right() != 33599) {
+    if (uniffi_vendetta_kit_checksum_func_row_right() != 38242) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_save_as_app_draft() != 26834) {

@@ -124,6 +124,10 @@ pub(crate) struct TopicMeta {
     /// The owner settled it, or it settled on its own, and why.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settled: Option<wire::Settled>,
+    /// The pull request's number and state it last settled the chat for, so
+    /// the same one never settles it again after a new event brought it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr_settled: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -247,6 +251,8 @@ pub(crate) struct State {
     /// Whether a chat's checkout has nothing uncommitted, where known; never persisted.
     clean: HashMap<String, bool>,
     clean_pending: HashSet<String>,
+    /// Each chat's change totals and pull request from the `diff` plugin; never persisted.
+    git: HashMap<String, wire::TopicGit>,
     /// Each running chat's tool calls in flight; never persisted.
     tools: HashMap<String, Vec<wire::ToolCall>>,
     /// Each chat's working subagents, whatever its state; never persisted.
@@ -528,6 +534,7 @@ impl Hub {
                 settle_after_ms: None,
                 clean: HashMap::new(),
                 clean_pending: HashSet::new(),
+                git: HashMap::new(),
                 tools: HashMap::new(),
                 subagents: HashMap::new(),
                 progress: HashMap::new(),

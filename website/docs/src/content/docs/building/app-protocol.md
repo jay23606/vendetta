@@ -129,7 +129,7 @@ Events (`type`):
   for Pin or Unpin and for moving a pinned project, never to sort: the `list` is in order.
 - `projects` `{}`: a project record changed (its name, colour, default place, or checkouts):
   read `agents projects` again.
-- `topic` `{topic:{id,title,state,group,master,manager,managers?,read,created_ms,avatar?,tools?,pins?,muted,kept,ephemeral,reload_pending,stale_ms?,stopping_ms?,stale_build?,history?,ended?,deletes_ms?,sandbox?,worker?,checkout?,start?,conversation?,fleet_key?,provider?,snoozed_until_ms?,settled?}}`:
+- `topic` `{topic:{id,title,state,group,master,manager,managers?,read,created_ms,avatar?,tools?,pins?,muted,kept,ephemeral,reload_pending,stale_ms?,stopping_ms?,stale_build?,history?,ended?,deletes_ms?,sandbox?,worker?,checkout?,start?,conversation?,fleet_key?,provider?,snoozed_until_ms?,settled?,git?}}`:
   created, renamed, given a picture, muted, unmuted, kept, or no longer kept. `checkout`
   `{place, path, name, branch?, cwd?}` is the checkout or worktree its agent works in, `name` its folder's, `branch` the branch it has out (a detached one's short commit), `cwd` the agent's own folder with the home folder written `~`:
   apps group a project's chats by it (`place` and `path`), absent in Chats and for another
@@ -514,6 +514,13 @@ agent, and the Master takes neither.
   uncommitted), `idle` (`[plugins.app] settle_after`, default `7d`, `off` to never). Any new
   event (a prompt, a reply, a question, an approval, a new turn) unsettles it. A chat is
   never both snoozed and settled.
+
+`git`, on a `topic`, is `{added, removed, pr?: {number, state}}` (`state` `open`, `merged`,
+`closed`): the lines its agent's open change adds and removes (else its newest change's), and
+its pull request, as the `diff` plugin knows them, read every 30 s; absent when it knows none.
+A chat whose pull request merges or closes settles (`pr_merged`, `pr_closed`) once its turn
+has ended, once for each pull request and state: after a new event brings it back, the same
+pull request never settles it again.
 
 Another worker's chat may be snoozed or settled too: the state is the owner's, here.
 

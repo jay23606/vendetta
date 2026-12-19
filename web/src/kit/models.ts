@@ -127,6 +127,8 @@ export interface Topic {
   snoozedUntilMs?: number;
   /** While settled: when and why. */
   settled?: Wire.Settled;
+  /** Its agent's change totals and pull request, where the worker knows them. */
+  git?: Wire.TopicGit;
   /** When auto-delete will remove this stopped conversation, or an ephemeral one while it stays idle. */
   deletesMs?: number;
   /** The project sandbox the agent runs in; absent for the host's own. */

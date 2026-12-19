@@ -341,6 +341,12 @@ public struct Topic: Equatable, Sendable, Identifiable {
     public var fleetKey: String?
     /// Its harness provider ID (`claude`, `codex`, `omp`, …).
     public var provider: String?
+    /// While snoozed: when the chat comes back, unless something wakes it first.
+    public var snoozedUntilMs: Int64?
+    /// While settled: when and why.
+    public var settled: WireSettled?
+    /// Its agent's change totals and pull request, where the worker knows them.
+    public var git: WireTopicGit?
     /// What its menus read of it, as the kit reads the engine's chat
     /// (`chat_menu::Chat::of`); nothing for a chat the engine does not hold.
     public internal(set) var menu: KitMenuChat = .unknown
@@ -351,7 +357,8 @@ public struct Topic: Equatable, Sendable, Identifiable {
         picture: ChatPicture? = nil, tools: [ToolCall] = [], subagents: [Subagent] = [], pins: [PagePin] = [], muted: Bool = false,
         kept: Bool = false, ephemeral: Bool = false, reloadPending: Bool = false, staleMs: Int64? = nil, stoppingMs: Int64? = nil, staleBuild: WireStaleBuild? = nil, history: WireTopicHistory? = nil, ended: String? = nil, limitResetsMs: Int64? = nil, background: WireTopicBackground? = nil, turnStartedMs: Int64? = nil, deletesMs: Int64? = nil, sandbox: WireAgentSandbox? = nil, worker: WireTopicWorker? = nil, checkout: WireTopicCheckout? = nil,
         declared: WireDeclared? = nil, shared: WireSharedFrom? = nil, shares: [WireShareTo] = [], start: WireStart? = nil, conversation: String? = nil,
-        fleetKey: String? = nil, provider: String? = nil
+        fleetKey: String? = nil, provider: String? = nil, snoozedUntilMs: Int64? = nil, settled: WireSettled? = nil,
+        git: WireTopicGit? = nil
     ) {
         self.id = id
         self.title = title
@@ -389,6 +396,9 @@ public struct Topic: Equatable, Sendable, Identifiable {
         self.conversation = conversation
         self.fleetKey = fleetKey
         self.provider = provider
+        self.snoozedUntilMs = snoozedUntilMs
+        self.settled = settled
+        self.git = git
         currentTool = Self.current(state, tools)
     }
 
@@ -408,7 +418,8 @@ public struct Topic: Equatable, Sendable, Identifiable {
             subagents: (wire.subagents ?? []).map(Subagent.init(wire:)),
             pins: (wire.pins ?? []).map(PagePin.init(wire:)), muted: wire.muted, kept: wire.kept, ephemeral: wire.ephemeral,
             reloadPending: wire.reload_pending, staleMs: wire.stale_ms, stoppingMs: wire.stopping_ms, staleBuild: wire.stale_build, history: wire.history, ended: wire.ended, limitResetsMs: wire.limit_resets_ms, background: wire.background, turnStartedMs: wire.turn_started_ms, deletesMs: wire.deletes_ms, sandbox: wire.sandbox, worker: wire.worker, checkout: wire.checkout, declared: wire.declared, shared: wire.shared,
-            shares: wire.shares ?? [], start: wire.start, conversation: wire.conversation, fleetKey: wire.fleet_key, provider: wire.provider)
+            shares: wire.shares ?? [], start: wire.start, conversation: wire.conversation, fleetKey: wire.fleet_key, provider: wire.provider,
+            snoozedUntilMs: wire.snoozed_until_ms, settled: wire.settled, git: wire.git)
     }
 
     /// The pin of the page a blob holds: the same blob, or a later version of

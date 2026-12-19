@@ -1537,6 +1537,11 @@ host's figures, `summary` (plugins and the owner) `{hosts: [{name, state, cpu?, 
 disk?, warnings?: [{kind, text}]}]}`, `state` one of `live`, `measuring`, `unsupported`,
 `off`, `unreachable`, the figures shares of 0 to 1.
 
+The `diff` plugin serves the `diff` service: `chats_git` (plugins) answers `{chats: [{owner,
+added, removed, state, pr?: {number, state}}]}`, one per conversation key (`owner`): its open
+change's lines, else its newest change's, and the pull request found for it. The app reads it
+every 30 s for a chat's `git` and for settling a chat whose pull request merged or closed.
+
 ## Services
 
 Methods a supervised plugin serves for the rest of Vendetta: the worker itself, other

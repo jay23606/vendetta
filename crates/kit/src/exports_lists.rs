@@ -106,8 +106,8 @@ pub fn snooze_choices(json: String) -> String {
     serde_json::to_string(&choices).unwrap_or_else(|_| "[]".into())
 }
 
-/// A row's right column (`chat_row::right`): `{sinceMs?, nowMs, git?: {added,
-/// removed, pr?, ci?}}` in, `{waited?, git?, ci?}` out.
+/// A row's right column (`chat_row::right`): `{sinceMs?, nowMs, git?}` in,
+/// `git` the topic's wire `git`; `{waited?, git?, pull?}` out.
 #[cfg_attr(feature = "wasm", wasm_bindgen(js_name = rowRight))]
 #[cfg_attr(feature = "ffi", uniffi::export)]
 pub fn row_right(json: String) -> String {
@@ -116,7 +116,7 @@ pub fn row_right(json: String) -> String {
     struct Input {
         since_ms: Option<f64>,
         now_ms: f64,
-        git: Option<crate::chat_row::Git>,
+        git: Option<vendetta_app_wire::TopicGit>,
     }
     let Ok(input) = serde_json::from_str::<Input>(&json) else {
         return String::new();

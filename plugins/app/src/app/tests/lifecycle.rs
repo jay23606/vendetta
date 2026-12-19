@@ -292,3 +292,67 @@ fn a_folder_has_something_uncommitted_when_git_says_so() {
     git(&["commit", "-q", "-m", "a"]);
     assert_eq!(has_uncommitted(dir.path()), Some(false));
 }
+
+fn pull(number: u64, state: wire::PullState) -> wire::TopicGit {
+    wire::TopicGit {
+        added: 3,
+        removed: 1,
+        pr: Some(wire::TopicPull { number, state }),
+    }
+}
+
+#[test]
+fn a_chat_whose_pull_request_merged_or_closed_settles_once_its_turn_ended() {
+    let (_directory, hub, mut app) = hub();
+    let destination = app.create("▶ vendetta / a", None).unwrap();
+    let id = destination.thread.clone().unwrap();
+    hub.lock()
+        .conversation_keys
+        .insert(id.clone(), "key-a".into());
+    let git = |state: Option<wire::PullState>| {
+        hub.lock().set_git(
+            state
+                .map(|state| [("key-a".to_owned(), pull(7, state))].into())
+                .unwrap_or_default(),
+        )
+    };
+    sweep(&hub, NOW);
+    // The totals reach the chat's topic event.
+    git(Some(wire::PullState::Open));
+    assert_eq!(
+        last_topic(&hub)["git"]["pr"],
+        json!({"number": 7, "state": "open"})
+    );
+    sweep(&hub, NOW + 1);
+    assert!(shown(&hub, &id).1.is_none());
+    // Merged, but its agent still works: it stays.
+    git(Some(wire::PullState::Merged));
+    sweep(&hub, NOW + 2);
+    assert!(shown(&hub, &id).1.is_none());
+    // Its turn ends: it settles.
+    app.rename(&destination, "✓ vendetta / a").unwrap();
+    sweep(&hub, NOW + 3);
+    sweep(&hub, NOW + 4);
+    assert_eq!(
+        shown(&hub, &id).1.map(|s| s.why),
+        Some(wire::SettledWhy::PrMerged)
+    );
+    // A new reply brings it back, and the same pull request never settles it again.
+    hub.lock()
+        .push_message(message("90001", Some(&id), Sender::Agent, "one more thing"));
+    sweep(&hub, NOW + 5);
+    assert!(shown(&hub, &id).1.is_none());
+    sweep(&hub, NOW + 6);
+    sweep(&hub, NOW + 7);
+    assert!(shown(&hub, &id).1.is_none());
+    // A closed pull request is another state: it settles again, with its own reason.
+    git(Some(wire::PullState::Closed));
+    sweep(&hub, NOW + 8);
+    assert_eq!(
+        shown(&hub, &id).1.map(|s| s.why),
+        Some(wire::SettledWhy::PrClosed)
+    );
+    // The totals going leaves the chat as it is.
+    git(None);
+    assert!(last_topic(&hub).get("git").is_none());
+}

@@ -61,15 +61,15 @@ impl State {
     /// save fails.
     fn lifecycle_change(&mut self, topic: &str, change: impl FnOnce(&mut TopicMeta)) -> Result<()> {
         let meta = self.lifecycle_meta(topic)?;
-        let before = (meta.snoozed_until_ms, meta.settled);
+        let before = (meta.snoozed_until_ms, meta.settled, meta.pr_settled.clone());
         change(meta);
-        if (meta.snoozed_until_ms, meta.settled) == before {
+        if (meta.snoozed_until_ms, meta.settled, meta.pr_settled.clone()) == before {
             return Ok(());
         }
         let shown = meta.clone();
         if let Err(error) = self.save() {
             let meta = self.persisted.topics.get_mut(topic).expect("checked");
-            (meta.snoozed_until_ms, meta.settled) = before;
+            (meta.snoozed_until_ms, meta.settled, meta.pr_settled) = before;
             return Err(error);
         }
         self.emit_topic(&shown);
@@ -104,6 +104,47 @@ impl State {
         })?;
         self.observe_lifecycle(topic);
         Ok(())
+    }
+
+    /// Settles a chat whose pull request merged or closed, once for each
+    /// pull request and state: after a new event brings it back, it stays.
+    fn settle_for_pull(&mut self, topic: &str, pull: wire::TopicPull, now_ms: i64) -> Result<()> {
+        let why = match pull.state {
+            wire::PullState::Merged => wire::SettledWhy::PrMerged,
+            wire::PullState::Closed => wire::SettledWhy::PrClosed,
+            wire::PullState::Open => return Ok(()),
+        };
+        let key = format!("{}:{:?}", pull.number, pull.state);
+        self.lifecycle_change(topic, |meta| {
+            meta.settled = Some(wire::Settled { at_ms: now_ms, why });
+            meta.snoozed_until_ms = None;
+            meta.pr_settled = Some(key);
+        })?;
+        self.observe_lifecycle(topic);
+        Ok(())
+    }
+
+    /// The change totals and pull requests the `diff` plugin reports, by
+    /// conversation key; each chat whose own changed gets its `topic` event.
+    pub(crate) fn set_git(&mut self, by_key: HashMap<String, wire::TopicGit>) {
+        let now: HashMap<String, wire::TopicGit> = self
+            .conversation_keys
+            .iter()
+            .filter_map(|(topic, key)| Some((topic.clone(), *by_key.get(key)?)))
+            .collect();
+        let changed: Vec<String> = self
+            .git
+            .keys()
+            .chain(now.keys())
+            .filter(|topic| self.git.get(*topic) != now.get(*topic))
+            .cloned()
+            .collect();
+        self.git = now;
+        for topic in changed {
+            if let Some(meta) = self.topic(&topic).cloned() {
+                self.emit_topic(&meta);
+            }
+        }
     }
 
     pub(crate) fn unsettle(&mut self, topic: &str) -> Result<()> {
@@ -199,6 +240,18 @@ impl State {
                 if back || (previous.is_none() && is_activity(seen.state)) {
                     act = Some(Act::Unsettle);
                 }
+            } else if !master
+                && (seen.state.turn_ended() || seen.state == TopicState::Exited)
+                && let Some(pull) = self.git.get(&topic).and_then(|git| git.pr)
+                && matches!(
+                    pull.state,
+                    wire::PullState::Merged | wire::PullState::Closed
+                )
+                && self.topic(&topic).is_some_and(|meta| {
+                    meta.pr_settled.as_deref() != Some(&format!("{}:{:?}", pull.number, pull.state))
+                })
+            {
+                act = Some(Act::Pull(pull));
             } else if !master && let Some(before) = &previous {
                 let idle = seen.state.turn_ended() || seen.state == TopicState::Exited;
                 if idle
@@ -219,6 +272,7 @@ impl State {
                 Some(Act::Unsnooze) => self.unsnooze(&topic),
                 Some(Act::Unsettle) => self.unsettle(&topic),
                 Some(Act::Settle(why)) => self.settle(&topic, why, now_ms),
+                Some(Act::Pull(pull)) => self.settle_for_pull(&topic, pull, now_ms),
                 None => Ok(()),
             };
             if let Err(error) = outcome {
@@ -303,6 +357,7 @@ enum Act {
     Unsnooze,
     Unsettle,
     Settle(wire::SettledWhy),
+    Pull(wire::TopicPull),
 }
 
 /// `[plugins.app] settle_after` as milliseconds: `7d`, `72h`, `90m`, `1d12h`;

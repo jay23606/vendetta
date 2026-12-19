@@ -223,6 +223,9 @@ pub struct Topic {
     /// While settled: when and why.
     #[serde(default)]
     pub settled: Option<wire::Settled>,
+    /// Its agent's change totals and pull request, where the worker knows them.
+    #[serde(default)]
+    pub git: Option<wire::TopicGit>,
 }
 
 impl Topic {
@@ -290,6 +293,7 @@ impl Topic {
             provider: topic.provider,
             snoozed_until_ms: topic.snoozed_until_ms,
             settled: topic.settled,
+            git: topic.git,
         }
     }
 }

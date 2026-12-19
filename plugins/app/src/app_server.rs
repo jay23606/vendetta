@@ -345,6 +345,7 @@ pub(crate) fn start(
     if options.teams {
         watch_teams(shared.clone())?;
         watch_states(shared.clone())?;
+        watch_git(shared.clone())?;
         watch_known_projects(shared.clone())?;
         watch_project_files(shared.clone())?;
     }

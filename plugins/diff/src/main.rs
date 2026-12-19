@@ -47,6 +47,8 @@ const HISTORY: usize = 60;
 /// How often an open change's pull request is looked up again.
 const PULLS: Duration = Duration::from_secs(600);
 const PLUGIN: &str = "diff";
+/// The service the app reads each chat's change totals and pull request from.
+const SERVICE: &str = "diff";
 
 /// Changes: each agent's committed work as diffs you read and comment on in the apps.
 #[derive(Default, Deserialize, schemars::JsonSchema)]
@@ -1074,6 +1076,25 @@ impl Plugin {
         }
     }
 
+    /// Each chat's change totals and pull request, for the app's rows
+    /// (`chats_git`): `{chats: [{owner, added, removed, state, pr?}]}`.
+    fn chats_git(&self) -> Value {
+        let totals: Vec<ChatChange> = self
+            .store
+            .changes
+            .values()
+            .map(|change| ChatChange {
+                owner: &change.owner,
+                state: change.state,
+                active_ms: change.active_ms,
+                added: change.latest().map_or(0, |r| r.add),
+                removed: change.latest().map_or(0, |r| r.del),
+                pr: change.pr.as_ref().map(|pr| (pr.number, pr.state.as_str())),
+            })
+            .collect();
+        chats_git(&totals)
+    }
+
     fn summary(&self, change: &Change) -> Value {
         let latest = change.latest();
         json!({
@@ -1387,6 +1408,44 @@ fn change_link(id: &str) -> String {
     format!("vendetta://page/{PLUGIN}/{}", pages::change_page(id, None))
 }
 
+/// One change as `chats_git` reads it.
+struct ChatChange<'a> {
+    owner: &'a str,
+    state: State,
+    active_ms: i64,
+    added: u32,
+    removed: u32,
+    /// Its pull request's number and state, where one is found.
+    pr: Option<(u64, &'a str)>,
+}
+
+/// What a chat's row shows of its changes: its open change, else its most
+/// recently active, with that change's totals and pull request.
+fn chats_git(changes: &[ChatChange]) -> Value {
+    let mut best: std::collections::BTreeMap<&str, &ChatChange> = std::collections::BTreeMap::new();
+    for change in changes {
+        let rank = |c: &ChatChange| (c.state == State::Open, c.active_ms);
+        if best
+            .get(change.owner)
+            .is_none_or(|old| rank(change) > rank(old))
+        {
+            best.insert(change.owner, change);
+        }
+    }
+    let chats: Vec<Value> = best
+        .values()
+        .map(|c| {
+            let mut chat = json!({"owner": c.owner, "added": c.added, "removed": c.removed,
+                "state": c.state.word()});
+            if let Some((number, state)) = c.pr {
+                chat["pr"] = json!({"number": number, "state": state});
+            }
+            chat
+        })
+        .collect();
+    json!({"chats": chats})
+}
+
 fn run() -> Result<()> {
     let explicit = vendetta_ui_common::plugin::config_flag(
         "vendetta-diff",
@@ -1405,7 +1464,13 @@ fn run() -> Result<()> {
         Topic::UiCalls,
         Topic::Resync,
         Topic::Prompts,
+        Topic::ServiceCalls,
     ])?;
+    client.call(
+        "set_services",
+        json!({"services": [{"name": SERVICE, "methods": [{"name": "chats_git",
+            "callers": ["plugin"], "deadline_ms": 5_000, "max_calls": 2}]}]}),
+    )?;
     let root = vendetta_protocol::state_directory().join("diff");
     let store = Store::load(&root.join("changes.json"))?;
     let mut plugin = Plugin::new(client, root, store);
@@ -1457,6 +1522,19 @@ fn run() -> Result<()> {
                 }
                 Event::UiCall { call, plugin: name } if name == PLUGIN => {
                     dirty |= plugin.answer(call)?;
+                }
+                Event::ServiceCall { call, service } if service == SERVICE => {
+                    // From memory, so it answers inside the loop; never resent.
+                    if plugin
+                        .client
+                        .call("service_take", json!({"call": call}))
+                        .is_ok()
+                    {
+                        let _ = plugin.client.call(
+                            "service_reply",
+                            json!({"call": call, "result": plugin.chats_git()}),
+                        );
+                    }
                 }
                 Event::Transcript { process_key } => {
                     transcripts.insert(process_key);
