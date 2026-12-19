@@ -36,6 +36,7 @@ pub struct ProgressResult {
     pub tools: Vec<ToolCall>,
     /// The sub-agents its harness lists from its own records.
     pub subagents: Vec<vendetta_harness::native::Subagent>,
+    pub edits: Vec<vendetta_protocol::relayed::LiveEdit>,
     pub supported: bool,
     pub turn_id: Option<String>,
     pub schedule_run: Option<String>,
@@ -324,6 +325,7 @@ pub fn read_progress(
             text: String::new(),
             tools: Vec::new(),
             subagents: Vec::new(),
+            edits: Vec::new(),
             supported: false,
             turn_id: None,
             schedule_run: None,
@@ -348,6 +350,7 @@ pub fn read_progress(
         text: progress.text,
         tools: progress.tools,
         subagents: progress.subagents,
+        edits: progress.edits,
         supported: true,
         turn_id: progress.turn_id,
         schedule_run: progress.schedule_run,

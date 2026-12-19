@@ -48,7 +48,9 @@ pub struct HistoryEntry {
     pub hidden: bool,
 }
 
-pub use vendetta_app_wire::{Subagent, SubagentStatus, ToolCall};
+pub use vendetta_app_wire::{
+    EDIT_MARK, EditFile, EditStatus, LiveEdit, Subagent, SubagentStatus, ToolCall,
+};
 
 /// What became of a prompt after its settlement, as the helper saw it.
 pub use crate::rpc::plugins::Delivery;

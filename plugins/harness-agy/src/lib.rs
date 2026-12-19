@@ -437,6 +437,14 @@ impl Plugin for Agy {
             .collect()
     }
 
+    /// agy's calls carry no ID and are never answered: their edits show applied.
+    fn edit_calls(&self, value: &Value) -> Vec<vendetta_harness::edits::EditCall> {
+        let step = value["step_index"].as_u64().unwrap_or_default();
+        vendetta_harness::edits::edit_calls(self.calls(value), |index| {
+            Some(format!("agy-{step}-{index}"))
+        })
+    }
+
     fn checks_links(&self) -> bool {
         true
     }

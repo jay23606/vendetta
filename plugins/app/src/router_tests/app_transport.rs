@@ -1079,6 +1079,7 @@ fn app_progress_carries_thinking_as_marked_responses_beside_unchanged_commentary
         reasoning: true,
         tool_calls: false,
         separate_responses: true,
+        edits: false,
     };
     router.configure_progress(content);
     thinking(&harness, "turn-1", "");
@@ -1201,6 +1202,7 @@ fn app_progress_continues_below_a_full_message_and_never_drops_a_response() {
         reasoning: true,
         tool_calls: false,
         separate_responses: true,
+        edits: false,
     });
     let block = |name: &str| format!("\n\n\u{2029}\u{FDD0}{name} {}\u{2029}", "x".repeat(3000));
     let responses = |message: &Value| -> Vec<String> {

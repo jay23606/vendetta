@@ -23,6 +23,7 @@ use crate::{
     MAX_IMAGE_BASE64_BYTES, MAX_IMAGES, MAX_SCAN_BYTES, ParseContext, ProgressItem, TurnEvent,
     hash_bytes, same_blob_metadata,
 };
+use vendetta_protocol::relayed::{EditStatus, LiveEdit};
 use vendetta_protocol::{
     FinalReference, MAX_CURSOR_BYTES, MAX_MESSAGE_ID_BYTES, MAX_PROGRESS_TEXT_BYTES,
     ProgressContent, THINKING, trim_progress,
@@ -805,6 +806,7 @@ pub(crate) struct ProgressResult {
     /// The open turn's tool calls not yet answered, oldest first, or with
     /// none open its newest call, done.
     pub(crate) tools: Vec<ToolCall>,
+    pub(crate) edits: Vec<LiveEdit>,
     pub(crate) turn_id: Option<String>,
     pub(crate) schedule_run: Option<String>,
     pub(crate) reset: bool,
@@ -836,6 +838,10 @@ struct ProgressCursor {
     /// terminal keeps showing it until the next.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last: Option<ToolCall>,
+    /// The keys of the newest edits the turn made not yet answered, so a
+    /// later poll settles them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    edit_keys: Vec<String>,
 }
 
 /// A tool call of the open turn awaiting its result.
@@ -936,6 +942,7 @@ pub(crate) fn read_progress(
                 schedule_run: None,
                 calls: Vec::new(),
                 last: None,
+                edit_keys: Vec::new(),
             };
             let turn_start = baseline_progress(&mut file, len, provider, &mut cursor)?;
             if from_turn_start
@@ -952,6 +959,7 @@ pub(crate) fn read_progress(
         }
     };
     let mut text = String::new();
+    let mut edits = Vec::new();
     // A baseline is already at the last committed record. An incomplete last
     // record remains unconsumed until its newline arrives.
     scan_progress(
@@ -960,6 +968,7 @@ pub(crate) fn read_progress(
         provider,
         &mut cursor,
         &mut text,
+        &mut edits,
         &mut reset,
         content,
     )?;
@@ -992,6 +1001,7 @@ pub(crate) fn read_progress(
         cursor: encoded,
         text,
         tools,
+        edits,
         turn_id: cursor.turn_id,
         schedule_run: cursor.schedule_run,
         reset,
@@ -1072,6 +1082,7 @@ fn scan_progress(
     provider: &Kit,
     cursor: &mut ProgressCursor,
     text: &mut String,
+    edits: &mut Vec<LiveEdit>,
     reset: &mut bool,
     content: ProgressContent,
 ) -> Result<()> {
@@ -1098,16 +1109,25 @@ fn scan_progress(
             if cursor.offset >= cursor.baseline_end && cursor.turn_id.is_some() && !cursor.closed {
                 append_progress(provider, &value, text, content);
                 if content.tool_calls {
-                    append_tool_calls(provider, &value, text);
+                    let marking = content
+                        .edits
+                        .then_some((&mut *edits, &mut cursor.edit_keys));
+                    append_tool_calls(provider, &value, text, marking);
+                }
+                if content.edits {
+                    settle_edits(provider, &value, edits, &mut cursor.edit_keys);
                 }
                 track_calls(provider, &value, &mut cursor.calls, &mut cursor.last);
             }
             if progress_turn(provider, &value, cursor.offset, cursor) {
                 text.clear();
+                edits.clear();
+                cursor.edit_keys.clear();
                 cursor.calls.clear();
                 cursor.last = None;
             }
             if cursor.closed {
+                cursor.edit_keys.clear();
                 cursor.calls.clear();
                 cursor.last = None;
             }
@@ -1119,7 +1139,9 @@ fn scan_progress(
             cursor.closed = true;
             cursor.calls.clear();
             cursor.last = None;
+            cursor.edit_keys.clear();
             text.clear();
+            edits.clear();
             *reset = true;
         }
         cursor.offset += count as u64;
@@ -1231,10 +1253,11 @@ fn append_progress(provider: &Kit, value: &Value, text: &mut String, selected: P
     }
 }
 
-/// Agent text without the thinking marker, so only Vendetta places it.
+/// Agent text without the thinking and edit markers, so only Vendetta places them.
 fn agent_text(text: &str) -> std::borrow::Cow<'_, str> {
-    if text.contains(THINKING) {
-        text.replace(THINKING, "").into()
+    if text.contains([THINKING, vendetta_protocol::relayed::EDIT_MARK]) {
+        text.replace([THINKING, vendetta_protocol::relayed::EDIT_MARK], "")
+            .into()
     } else {
         text.into()
     }
@@ -1277,11 +1300,79 @@ fn tool_input<'v>(provider: &Kit, input: &'v Value) -> std::borrow::Cow<'v, Valu
     provider.call_input(input)
 }
 
-fn append_tool_calls(provider: &Kit, value: &Value, text: &mut String) {
-    for (name, input) in provider.tool_calls(value) {
+/// The most edits a poll returns, the newest, and the most open ones its cursor keeps.
+const MAX_EDITS: usize = 48;
+const MAX_EDIT_KEYS: usize = 8;
+
+/// Appends each tool call's line; with `marking`, a call that edits files
+/// also puts its key after its line and its diff in the edits.
+fn append_tool_calls(
+    provider: &Kit,
+    value: &Value,
+    text: &mut String,
+    mut marking: Option<(&mut Vec<LiveEdit>, &mut Vec<String>)>,
+) {
+    let found = if marking.is_some() {
+        provider.plugin.edit_calls(value)
+    } else {
+        Vec::new()
+    };
+    for (index, (id, name, input)) in provider.plugin.calls(value).into_iter().enumerate() {
         let line = crate::tool_line(name, &tool_input(provider, input));
+        let mut line = agent_text(&line).into_owned();
+        if let Some((edits, keys)) = marking.as_mut()
+            && let Some(call) = found.iter().find(|call| call.index == index)
+            && let Some(id) = call.id.as_deref().or(id)
+            && let Some(edit) = crate::edits::live_edit(crate::edits::key_of(id), call)
+        {
+            line.push(vendetta_protocol::relayed::EDIT_MARK);
+            line.push_str(&edit.key);
+            line.push(vendetta_protocol::relayed::EDIT_MARK);
+            if call.confirmed {
+                keys.retain(|key| key != &edit.key);
+                keys.push(edit.key.clone());
+                if keys.len() > MAX_EDIT_KEYS {
+                    keys.remove(0);
+                }
+            }
+            edits.retain(|held| held.key != edit.key);
+            edits.push(edit);
+            if edits.len() > MAX_EDITS {
+                edits.remove(0);
+            }
+        }
         append_progress_suffix(text, "\n\n");
-        append_progress_suffix(text, &agent_text(&line));
+        append_progress_suffix(text, &line);
+    }
+}
+
+/// Settles the edits a record's results answer: one made in this poll takes
+/// its status, an earlier one's comes as an update with no files.
+fn settle_edits(provider: &Kit, value: &Value, edits: &mut Vec<LiveEdit>, keys: &mut Vec<String>) {
+    let answered = provider.answered(value);
+    if answered.is_empty() {
+        return;
+    }
+    let failed = provider.plugin.failed(value);
+    for id in answered {
+        let key = crate::edits::key_of(id);
+        let status = if failed.contains(&id) {
+            EditStatus::Failed
+        } else {
+            EditStatus::Applied
+        };
+        if let Some(held) = edits.iter_mut().find(|held| held.key == key) {
+            held.status = status;
+        } else if keys.contains(&key) {
+            edits.push(LiveEdit {
+                key: key.clone(),
+                status,
+                files: Vec::new(),
+            });
+        } else {
+            continue;
+        }
+        keys.retain(|open| open != &key);
     }
 }
 

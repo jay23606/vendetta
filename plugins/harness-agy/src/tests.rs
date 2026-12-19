@@ -497,6 +497,7 @@ fn live_progress_reads_agy_thinking_commentary_and_tool_calls() {
             reasoning,
             tool_calls: true,
             separate_responses,
+            edits: false,
         };
         let base = vendetta_harness::testing::read_progress(
             harness,

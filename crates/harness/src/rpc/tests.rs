@@ -85,6 +85,7 @@ impl Harness for Echo {
                 done: read.from_turn_start,
             }],
             subagents: Vec::new(),
+            edits: Vec::new(),
             turn_id: Some("turn".into()),
             schedule_run: None,
             reset: true,

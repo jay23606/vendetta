@@ -95,6 +95,10 @@ pub struct Progress {
     /// harness lists them from its own records.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subagents: Vec<crate::native::Subagent>,
+    /// Code changes the poll's records made, or whose status they settled
+    /// (no `files`), when asked for (`ProgressContent::edits`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<vendetta_protocol::relayed::LiveEdit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

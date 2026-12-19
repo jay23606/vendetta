@@ -12,6 +12,7 @@ fn selected_transcript_progress_edits_once_and_keeps_finals_separate() {
                 reasoning,
                 tool_calls: false,
                 separate_responses: false,
+                edits: false,
             });
             router.tick().unwrap();
             harness.lock().agents[0]["state"] = json!("running");

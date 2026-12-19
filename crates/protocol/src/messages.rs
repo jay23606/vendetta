@@ -99,6 +99,11 @@ pub struct ProgressContent {
     /// show them as separate messages. Reasoning then is a response of its
     /// own, unquoted: U+2029 and [`THINKING`] before its text, U+2029 after it.
     pub separate_responses: bool,
+    /// The code changes tool calls make, as bounded diffs (`LiveEdit`), with
+    /// their status once a call is answered, and each edit tool line ending
+    /// in a [`vendetta_app_wire::EDIT_MARK`] key. Needs `tool_calls`. Held in
+    /// memory only; off by default.
+    pub edits: bool,
 }
 
 /// Marks a response of separated progress text as the agent's thinking. A
@@ -122,6 +127,7 @@ impl Default for ProgressContent {
             reasoning: true,
             tool_calls: false,
             separate_responses: false,
+            edits: false,
         }
     }
 }

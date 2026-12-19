@@ -476,6 +476,10 @@ pub struct AgentProgress {
     pub tools: Vec<crate::relayed::ToolCall>,
     /// The sub-agents it runs now, at most 16.
     pub subagents: Vec<crate::relayed::Subagent>,
+    /// With `content.edits`: the code changes its new records made, and the
+    /// status of earlier ones (no `files`). In memory only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<crate::relayed::LiveEdit>,
     pub turn_id: Option<String>,
     pub schedule_run: Option<String>,
     pub reset: bool,

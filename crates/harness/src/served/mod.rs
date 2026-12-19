@@ -80,15 +80,6 @@ impl Kit {
     pub(crate) fn rewrites_transcripts(&self) -> bool {
         self.capabilities.rewrites_transcripts
     }
-
-    /// The tool calls a record makes, as `(name, input)`.
-    pub(crate) fn tool_calls<'v>(&self, value: &'v Value) -> Vec<(&'v str, &'v Value)> {
-        self.plugin
-            .calls(value)
-            .into_iter()
-            .map(|(_, name, input)| (name, input))
-            .collect()
-    }
 }
 
 /// `plugin`, answering the worker's calls; a call its capabilities do not
@@ -215,6 +206,7 @@ impl Harness for Served {
             text: result.text,
             tools: result.tools,
             subagents,
+            edits: result.edits,
             turn_id: result.turn_id,
             schedule_run: result.schedule_run,
             reset: result.reset,

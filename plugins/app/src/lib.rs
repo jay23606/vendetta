@@ -168,6 +168,8 @@ fn progress(
     progress.tool_calls = true;
     progress.separate_responses = true;
     progress.reasoning = true;
+    // The apps draw code changes live, each device by its own setting.
+    progress.edits = true;
     progress
 }
 
@@ -315,6 +317,7 @@ mod tests {
             reasoning: false,
             tool_calls: false,
             separate_responses: false,
+            edits: false,
         };
         let progress = progress(hidden);
         assert!(progress.reasoning && progress.separate_responses && progress.commentary);

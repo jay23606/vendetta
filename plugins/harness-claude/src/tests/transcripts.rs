@@ -1091,6 +1091,7 @@ both! {
                     reasoning,
                     tool_calls: false,
                     separate_responses: false,
+                    edits: false,
                 };
                 let base = read_progress(
                     "claude",

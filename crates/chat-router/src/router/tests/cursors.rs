@@ -228,6 +228,7 @@ fn a_running_turn_s_progress_edits_leave_the_state_file() {
         reasoning: false,
         tool_calls: false,
         separate_responses: false,
+        edits: false,
     });
     router.tick().unwrap();
     harness.lock().agents[0]["state"] = json!("running");
