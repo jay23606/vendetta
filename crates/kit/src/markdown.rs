@@ -344,6 +344,45 @@ pub fn blocks(text: &str) -> Vec<Block> {
     out.blocks
 }
 
+/// A text cut at its tool-call lines: each stretch of other lines (blank lines at its edges
+/// dropped) as `Err(text)`, each tool line as `Ok(line)`. Lines in a code fence are text.
+pub fn split_tool_lines(text: &str) -> Vec<Result<String, String>> {
+    let mut out: Vec<Result<String, String>> = Vec::new();
+    let mut run: Vec<&str> = Vec::new();
+    let mut fence: Option<&str> = None;
+    let flush = |run: &mut Vec<&str>, out: &mut Vec<Result<String, String>>| {
+        let joined = run.join("\n");
+        run.clear();
+        let joined = joined.trim_matches(['\n', '\r', ' ', '\t']);
+        if !joined.is_empty() {
+            out.push(Err(joined.to_owned()));
+        }
+    };
+    for line in text.split('\n') {
+        let trimmed = trim_spaces(line.trim_end_matches('\r'));
+        if let Some(open) = fence {
+            if trimmed.starts_with(open) {
+                fence = None;
+            }
+            run.push(line);
+            continue;
+        }
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fence = Some(&trimmed[..3]);
+            run.push(line);
+            continue;
+        }
+        if tool(trimmed).is_some() {
+            flush(&mut run, &mut out);
+            out.push(Ok(trimmed.to_owned()));
+            continue;
+        }
+        run.push(line);
+    }
+    flush(&mut run, &mut out);
+    out
+}
+
 /// The blocks as JSON, as the web client reads them.
 /// The text without its tool-call lines (`⏺ Bash(cargo test)`), as a device
 /// that hides tool calls shows it: blank lines they leave collapse, code is

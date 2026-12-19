@@ -84,6 +84,9 @@ pub struct MessageLook {
     /// here now (`question::shows_buttons`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub buttons: Option<String>,
+    /// An answered question's one line: "You answered *Per key or per IP?* · Per key".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub receipt: Option<crate::question::Receipt>,
     /// Each of its files' sizes, by blob id, as its row shows them beside
     /// their names (`words::file_size`).
     #[serde(skip_serializing_if = "HashMap::is_empty")]
@@ -235,6 +238,7 @@ pub fn look(message: &Message, target: Option<&Message>, first: bool, last: bool
         kind,
         approval: message.approval.as_ref().map(crate::approval::card),
         latest: None,
+        receipt: message.answered.as_ref().map(crate::question::receipt),
         asked: resolved.map(crate::asked::title),
         asked_note: asked_note(message),
         buttons: buttons(message),

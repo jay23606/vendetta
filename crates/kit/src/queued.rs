@@ -1,0 +1,179 @@
+//! The messages an owner sent while the agent works, as the cards above the
+//! composer: what waits for the turn's end (the chat's queue) and what the agent
+//! has not read yet, each with the actions the worker and harness take.
+use crate::models::{Message, Sender};
+use serde::Serialize;
+use vendetta_app_wire as wire;
+
+/// `press` data that sends a waiting message now (stops the turn).
+pub const SEND_NOW: &str = "n:now";
+/// `press` data that takes a waiting message back.
+pub const CANCEL: &str = "n:cancel";
+
+/// Where a card's message waits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Waits {
+    /// In the chat's queue (`queue` requests): it goes after the turn, and is the owner's to edit or remove.
+    Queue,
+    /// With the agent's harness, which has it already (`press` on the message): Send now and Cancel where its harness allows.
+    Harness,
+}
+
+/// What a card's button does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    /// Stop the turn so it goes next: `press` with [`SEND_NOW`] on a `Harness` card.
+    SendNow,
+    /// Change its text: `queue {action: "edit", id, text}` on a `Queue` card.
+    Edit,
+    /// Take it back, never sent: `queue {action: "remove", id}` on a `Queue` card, `press` with [`CANCEL`] on a `Harness` card.
+    Remove,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Card {
+    /// The queue item's ID, or the waiting message's.
+    pub id: String,
+    /// As the owner typed it, without the references block.
+    pub text: String,
+    pub waits: Waits,
+    /// A queue item handed to the agent, whose turn is still going.
+    pub sending: bool,
+    pub actions: Vec<Action>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Queued {
+    pub cards: Vec<Card>,
+    /// A refused message stopped the queue: Resume (`queue {action: "resume"}`) goes on.
+    pub paused: bool,
+}
+
+/// The cards of a chat: its waiting messages, oldest first, then its queue in order.
+/// `running`: its agent is mid-turn; `delivers_now`: its harness takes Send now.
+pub fn cards(
+    queue: Option<&wire::Queue>,
+    messages: &[Message],
+    running: bool,
+    delivers_now: bool,
+) -> Queued {
+    let mut cards: Vec<Card> = messages
+        .iter()
+        .filter(|m| m.from == Sender::Owner && m.receipt == Some(wire::Receipt::Waiting))
+        .map(|m| {
+            let mut actions = Vec::new();
+            if running && delivers_now {
+                actions.push(Action::SendNow);
+            }
+            if m.cancellable {
+                actions.push(Action::Remove);
+            }
+            Card {
+                id: m.id.clone(),
+                text: shown_text(&m.text),
+                waits: Waits::Harness,
+                sending: false,
+                actions,
+            }
+        })
+        .collect();
+    let mut paused = false;
+    if let Some(queue) = queue {
+        paused = queue.paused;
+        cards.extend(queue.items.iter().map(|item| {
+            let sending = queue.sending.as_deref() == Some(item.id.as_str());
+            Card {
+                id: item.id.clone(),
+                text: shown_text(&item.text),
+                waits: Waits::Queue,
+                sending,
+                // The agent has the one it is sending.
+                actions: if sending {
+                    Vec::new()
+                } else {
+                    vec![Action::Edit, Action::Remove]
+                },
+            }
+        }));
+    }
+    Queued { cards, paused }
+}
+
+fn shown_text(text: &str) -> String {
+    crate::mentions::shown(text).map_or_else(|| text.to_owned(), |(shown, _)| shown)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn waiting(id: &str, cancellable: bool) -> Message {
+        Message::from_json(json!({
+            "id": id, "from": "owner", "ts": 1, "kind": "text", "format": "plain", "text": format!("text {id}"),
+            "receipt": "waiting", "cancellable": cancellable, "rev": 1,
+        }))
+        .unwrap()
+    }
+
+    fn queue() -> wire::Queue {
+        wire::Queue {
+            topic: "t".into(),
+            items: vec![
+                wire::QueueItem {
+                    id: "q1".into(),
+                    text: "one".into(),
+                },
+                wire::QueueItem {
+                    id: "q2".into(),
+                    text: "two".into(),
+                },
+            ],
+            sending: Some("q1".into()),
+            paused: true,
+        }
+    }
+
+    #[test]
+    fn a_waiting_message_offers_what_its_harness_takes() {
+        let messages = [waiting("1", true), waiting("2", false)];
+        let queued = cards(None, &messages, true, true);
+        assert_eq!(
+            queued.cards[0].actions,
+            vec![Action::SendNow, Action::Remove]
+        );
+        assert_eq!(queued.cards[1].actions, vec![Action::SendNow]);
+        // An idle agent, or a harness taking it at its next step: no Send now.
+        assert_eq!(
+            cards(None, &messages, false, true).cards[0].actions,
+            vec![Action::Remove]
+        );
+        assert_eq!(cards(None, &messages, true, false).cards[1].actions, vec![]);
+    }
+
+    #[test]
+    fn the_queue_follows_with_edit_and_remove_but_for_the_one_sending() {
+        let messages = [waiting("1", false)];
+        let queued = cards(Some(&queue()), &messages, true, false);
+        let ids: Vec<_> = queued
+            .cards
+            .iter()
+            .map(|c| (c.id.as_str(), c.waits))
+            .collect();
+        assert_eq!(
+            ids,
+            vec![
+                ("1", Waits::Harness),
+                ("q1", Waits::Queue),
+                ("q2", Waits::Queue)
+            ]
+        );
+        assert!(queued.cards[1].sending && queued.cards[1].actions.is_empty());
+        assert_eq!(queued.cards[2].actions, vec![Action::Edit, Action::Remove]);
+        assert!(queued.paused);
+    }
+}
