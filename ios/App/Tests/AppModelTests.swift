@@ -3836,3 +3836,34 @@ extension Tree {
         return sections.flatMap { ["# \($0.title)"] + lines($0.rows, 0) }
     }
 }
+
+extension AppModelTests {
+    /// The By State sections and each row's second line come from the model, never from drawing: a question and an
+    /// approval wait in Needs you, with the question or the command as their line.
+    func testTheHomeListGroupsByStateAndSaysWhatEachChatWaitsOn() async throws {
+        let model = model()
+        model.start()
+        let ready = await wait { model.feed("t-question").lines.subtitle.contains("Which storage backend") }
+        XCTAssertTrue(ready)
+        XCTAssertTrue(model.feed("t-approval").lines.subtitle.hasPrefix("git push origin main"))
+        let grouped = await wait { model.stateGroups.first?.id == "needs" }
+        XCTAssertTrue(grouped)
+        let needs = try XCTUnwrap(model.stateGroups.first)
+        XCTAssertTrue(needs.topics.contains("t-question") && needs.topics.contains("t-approval"))
+        XCTAssertFalse(model.stateGroups.flatMap(\.topics).contains { model.listing.topics[$0]?.master == true })
+    }
+
+    func testMoreKeepsItsOwnScreensAndSelectingClearsInboxsStack() {
+        let model = model()
+        model.tab = .more
+        model.push(.schedules)
+        XCTAssertEqual(model.morePath, [.schedules])
+        XCTAssertEqual(model.tab, .more)
+        XCTAssertTrue(model.path.isEmpty)
+        model.tab = .inbox
+        model.path = [.history]
+        model.perform(.select)
+        XCTAssertTrue(model.path.isEmpty)
+        XCTAssertEqual(model.tab, .inbox)
+    }
+}
