@@ -172,7 +172,7 @@ fn unread_block(
     })
 }
 
-fn kinds<'a>(chats: &'a [StateChat], now_ms: i64) -> HashMap<&'a str, Kind> {
+fn kinds(chats: &[StateChat], now_ms: i64) -> HashMap<&str, Kind> {
     chats
         .iter()
         .map(|c| (c.topic.as_str(), own(c, now_ms)))
@@ -194,7 +194,9 @@ pub fn by_state(list: &ChatList, chats: &[StateChat], now_ms: i64) -> StateList 
     // Each section's rows flattened in list order, a chat once: the first
     // top-level row of it wins, and a nested row of a chat shown earlier goes.
     let mut seen: HashSet<&str> = HashSet::new();
-    let mut buckets: HashMap<Kind, Vec<(i64, bool, usize, Vec<Row>)>> = HashMap::new();
+    // Each placed block: its wait, whether it holds unread, its place in the list, its rows.
+    type Placed = (i64, bool, usize, Vec<Row>);
+    let mut buckets: HashMap<Kind, Vec<Placed>> = HashMap::new();
     let mut order = 0usize;
     for section in &list.sections {
         let project = (!section.id.starts_with("project:")).then(|| section.id.clone());
