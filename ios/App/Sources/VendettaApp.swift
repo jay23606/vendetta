@@ -26,7 +26,12 @@ struct VendettaApp: App {
         }
         _model = State(initialValue: model)
         AppDelegate.model = model
-        if !Self.testing, !Self.hostsUnitTests { model.installLiveAnswers() }
+        if !Self.testing, !Self.hostsUnitTests {
+            // Before the answer handler can connect: a launch with no active window is away,
+            // until the scene's first active phase says otherwise.
+            if UIApplication.shared.applicationState != .active { model.launchedInBackground() }
+            model.installLiveAnswers()
+        }
     }
 
     /// The in-process mock server's model under `-UITestScenario`; debug builds only.
@@ -85,6 +90,9 @@ struct VendettaApp: App {
         }
         .onChange(of: phase, initial: true) { _, phase in
             model.setForeground(Self.isForeground(phase))
+            if Self.isForeground(phase), !Self.testing, !Self.hostsUnitTests {
+                Task { await AppDelegate.requestNotificationsOnce() }
+            }
         }
     }
 
@@ -111,14 +119,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         ])
         // Hosting the unit tests, it never asks: the prompt outlives them and comes up over
         // the UI tests' first launch, whose background assertion then times out.
-        if !VendettaApp.testing, !VendettaApp.hostsUnitTests {
-            Task { @MainActor in await Self.requestNotifications() }
-        }
-        // Started for a lock screen answer or a push, with no window: away until a scene says otherwise.
-        if application.applicationState == .background {
-            Task { @MainActor in Self.model?.launchedInBackground() }
+        // Nor on a launch with no window, a lock screen answer's: the scene asks once it is active.
+        if !VendettaApp.testing, !VendettaApp.hostsUnitTests, application.applicationState != .background {
+            Task { @MainActor in await Self.requestNotificationsOnce() }
         }
         return true
+    }
+
+    @MainActor private static var requested = false
+
+    /// Once per run: asked at launch with a window, or at the first active one after a launch for a lock screen answer.
+    @MainActor
+    static func requestNotificationsOnce() async {
+        guard !requested else { return }
+        requested = true
+        await requestNotifications()
     }
 
     @MainActor

@@ -851,7 +851,7 @@ final class AppModel {
     /// How often the link came online, so a send can wait for a replaced one.
     @ObservationIgnored private var onlineCount = 0
     /// Messages whose buttons the server cleared: an answer it took, whether or not the chat is held here.
-    @ObservationIgnored private var cleared: Set<String> = []
+    @ObservationIgnored private var cleared = AnsweredMessages()
     @ObservationIgnored private var presenceRenewal: Task<Void, Never>?
     @ObservationIgnored var presenceRenewalInterval: Duration = .seconds(60)
     /// When the app last left the foreground.
@@ -1244,6 +1244,8 @@ final class AppModel {
     /// iOS started the app with no window: it is away, not on screen, until a scene says otherwise.
     func launchedInBackground() {
         foreground = false
+        presenceRenewal?.cancel()
+        presenceRenewal = nil
         backgrounded = backgrounded ?? Date()
     }
 
@@ -1739,12 +1741,7 @@ final class AppModel {
                 working: counts["working"].int ?? 0)
         }
         // Read here or anywhere, or answered: those notifications are done.
-        for event in events where event["type"].string == "buttons_cleared" {
-            if let id = event["id"].string {
-                cleared.insert(id)
-                if cleared.count > 200 { cleared.removeFirst() }
-            }
-        }
+        cleared.note(events)
         let clears = events.compactMap { event -> DeliveredNotices.Clear? in
             switch event["type"].string {
             case "read": DeliveredNotices.Clear(topic: event["topic"].string, upto: event["upto"].string)
@@ -2682,7 +2679,7 @@ final class AppModel {
             if replace ? onlineCount > before : isOnline { return true }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
-        return isOnline
+        return replace ? onlineCount > before : isOnline
     }
 
     // MARK: Collapsed messages
