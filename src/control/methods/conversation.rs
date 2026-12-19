@@ -574,9 +574,19 @@ fn probe_linked_file(
 }
 
 /// One tool call of a conversation in full: its input and, once written, its
-/// result, read from the transcript. The conversation's live agent, else a
-/// history entry this connection lists; none otherwise.
-fn read_agent_tool(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
+/// result, read from the transcript. Output can hold anything the agent read,
+/// so it is the owner's, as files are: a person across a share reaches it
+/// through the sharer's worker, which checks the share. The conversation is
+/// found as `agent_info` finds it, live or recorded; none known gives no detail.
+fn read_agent_tool(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    if control.is_coordinator_link() {
+        ensure!(
+            control.is_linked_owner(),
+            "owner_only: {name} is only for the owner's workers"
+        );
+    } else {
+        control.require_owner(name)?;
+    }
     let args: ReadAgentTool = serde_json::from_value(arguments)?;
     ensure!(
         !args.conversation_key.is_empty()
@@ -586,33 +596,15 @@ fn read_agent_tool(control: &mut Control, _name: &str, arguments: Value) -> Resu
             && args.key.bytes().all(|byte| byte.is_ascii_alphanumeric()),
         "Invalid conversation or tool key"
     );
-    let id = control.live_handle(&args.conversation_key).or_else(|| {
-        control
-            .archives
-            .iter()
-            .find(|(_, entry)| {
-                conversation_key(
-                    &entry.boot,
-                    &entry.provider,
-                    entry.pid,
-                    &entry.process_start,
-                    &entry.session_id,
-                ) == args.conversation_key
-            })
-            .map(|(id, _)| id.clone())
-    });
-    let detail = match id {
-        Some(id) => {
-            let (provider, session_id, conversation, hint) = control.message_target(&id)?;
-            transcripts::read_tool_detail(
-                &provider,
-                &session_id,
-                &conversation,
-                hint.as_deref(),
-                &args.key,
-            )?
-        }
-        None => None,
+    let detail = match control.conversation(&args.conversation_key) {
+        Ok((provider, session_id, hint)) => transcripts::read_tool_detail(
+            &provider,
+            &session_id,
+            &args.conversation_key,
+            hint.as_deref(),
+            &args.key,
+        )?,
+        Err(_) => None,
     };
     Ok(serde_json::to_value(AgentTool { detail })?)
 }

@@ -135,6 +135,11 @@ pub fn route(control: &mut dyn Handle, name: &str, args: &Value) -> Result<Optio
             else {
                 return Ok(None);
             };
+            // A call's output is the owner's to read, as a file is; only this
+            // worker's owner reaches a share's through it.
+            if name == "read_agent_tool" {
+                control.require_owner(name)?;
+            }
             check_shared(&peers, person, &[inner], name)?;
             let link = link_of(&peers, person)?;
             let mut forwarded = json!({"conversation_key": inner});

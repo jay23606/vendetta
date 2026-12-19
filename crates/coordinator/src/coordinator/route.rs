@@ -402,6 +402,7 @@ fn call_policy(method: &str) -> CallerPolicy {
     match method {
         "read_agent_file"
         | "read_agent_file_image"
+        | "read_agent_tool"
         | "stage_agent_file"
         | "answer_agent_approval"
         | "answer_agent_dialog"
@@ -508,6 +509,17 @@ mod tests {
             format!("{service_error:#}").starts_with("owner_only:"),
             "{service_error:#}"
         );
+        // A call's output is the owner's to read, as a file is.
+        let tool = router
+            .handle(
+                "provisioned-vm",
+                false,
+                "fleet_call",
+                json!({"key": key, "method": "read_agent_tool",
+                    "params": {"conversation_key": inner, "key": "kaaaaaaaaaaaa"}}),
+            )
+            .unwrap_err();
+        assert!(format!("{tool:#}").starts_with("owner_only"), "{tool:#}");
         // Non-owner worker still fails at lookup rather than policy for AnyWorker methods.
         let unlinked = router
             .handle(

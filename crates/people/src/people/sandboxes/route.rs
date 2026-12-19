@@ -173,6 +173,17 @@ pub fn route(control: &mut dyn Handle, name: &str, args: &Value) -> Result<Optio
             }
         }
         "delete_history" => return delete_history(control, &links, args),
+        // A call's output is the owner's to read, as a file is.
+        "read_agent_tool" => {
+            if args["conversation_key"]
+                .as_str()
+                .and_then(sandbox_identity)
+                .is_some()
+            {
+                control.require_owner(name)?;
+            }
+            return by_id(control, &links, name, args);
+        }
         "answer_agent_approval" | "answer_agent_dialog" => {
             if needs_sandbox(control, args) {
                 control.require_owner(name)?;
@@ -184,7 +195,6 @@ pub fn route(control: &mut dyn Handle, name: &str, args: &Value) -> Result<Optio
         | "read_agent_messages"
         | "prepare_agent_messages"
         | "read_agent_progress"
-        | "read_agent_tool"
         | "read_agent_todos"
         | "read_agent_question"
         | "answer_agent_question"

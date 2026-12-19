@@ -53,4 +53,15 @@ fn another_workers_tool_call_is_read_by_its_conversation() {
     );
     assert!(local["detail"].is_null(), "{local}");
     assert_eq!(heard.lock().unwrap().len(), before);
+
+    // An agent of this worker's is refused: the output is the owner's.
+    let caller = a.0.start_agent(&a.0.dir, "a-caller");
+    let refused =
+        a.0.as_agent(
+            &caller,
+            "read_agent_tool",
+            json!({"conversation_key": wrapped, "key": "kabc123"}),
+        )
+        .unwrap_err();
+    assert!(refused.to_string().contains("owner_only"), "{refused:#}");
 }
