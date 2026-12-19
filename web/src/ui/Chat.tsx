@@ -23,6 +23,7 @@ import { chatMedia } from "../model/viewer";
 import { MessageRow } from "./MessageRow";
 import { GROWING_TEXT, OPENING_TEXT, filling } from "./opening";
 import { PageViewer } from "./Pages";
+import { LiveEdits } from "./LiveEdits";
 import { PinnedStrip } from "./Pins";
 import { SubagentStrip } from "./Subagents";
 import { chatTarget, deleteConfirmation, renameConfirmation, restartAgent, stopConfirmation, stopItem, useStopControl, useUpdateLabel } from "./chatActions";
@@ -201,6 +202,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   }, [topic, info, state]);
   const showThinking = useApp((s) => s.showThinking);
   const showToolCalls = useApp((s) => s.showToolCalls);
+  const showLiveDiffs = useApp((s) => s.showLiveDiffs);
   const progress = useApp((s) => (topic ? s.state.progress[topic] : undefined));
   const progressReply = useApp((s) => (topic && s.progressReply?.topic === topic ? s.progressReply : undefined));
   const nameRow = useRef<HTMLDivElement>(null);
@@ -290,15 +292,15 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   // Days follow the reader's calendar: a new zone works them out again.
   const zone = chat.readerZone();
   const drawn = useMemo(
-    () => chat.rows(store.state, topic, { rows: shown, showThinking, showToolCalls, foldResponses: folding, running }),
+    () => chat.rows(store.state, topic, { rows: shown, showThinking, showToolCalls, showLiveDiffs, foldResponses: folding, running }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, topic, shown, showThinking, showToolCalls, folding, running, zone],
+    [list, topic, shown, showThinking, showToolCalls, showLiveDiffs, folding, running, zone],
   );
   const { start, rows, working } = drawn;
   const messages = drawn.shown;
   /** How the window counts rows, for a jump to an older reply. */
-  const counting = useRef({ showThinking, showToolCalls, foldResponses: folding });
-  counting.current = { showThinking, showToolCalls, foldResponses: folding };
+  const counting = useRef({ showThinking, showToolCalls, showLiveDiffs, foldResponses: folding });
+  counting.current = { showThinking, showToolCalls, showLiveDiffs, foldResponses: folding };
   // When this device first saw the turn run, for the working line's elapsed time.
   const [seen, setSeen] = useState(() => Date.now());
   useEffect(() => {
@@ -825,7 +827,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         data-growing={shown < PAGE && start > 0 ? "" : undefined}
         ref={scroller}
         onClickCapture={(e) => {
-          if ((e.target as Element).closest(".thinking.is-toggle, .more-button, .folded, .asked__line")) held.current = Date.now() + 1000;
+          if ((e.target as Element).closest(".thinking.is-toggle, .more-button, .folded, .asked__line, .live-edit__toggle")) held.current = Date.now() + 1000;
         }}
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -909,6 +911,11 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                 ) : (
                   <>
                     <FoldedResponses run={row.responses} active={index === working} open={unfolded.has(row.id)} onToggle={toggle} />
+                    {!unfolded.has(row.id) && index === working && (() => {
+                      const edits = row.responses.flatMap((r) => r.edits ?? []);
+                      const link = [...row.responses].reverse().find((r) => r.editsLink)?.editsLink;
+                      return edits.length ? <LiveEdits edits={edits} link={link} className="folded__edits" /> : null;
+                    })()}
                     {unfolded.has(row.id) &&
                       row.responses.map(render)}
                   </>

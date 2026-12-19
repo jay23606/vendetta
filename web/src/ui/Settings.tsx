@@ -1,5 +1,5 @@
 // Settings and pairing.
-import { Bell, BellOff, BellRing, Brain, Check, Layers, Link2, ListTree, Palette, Monitor, Moon, Paintbrush, RotateCw, Server, Sun, UnfoldVertical, Unlink, Volume2 } from "lucide-react";
+import { Bell, BellOff, BellRing, Brain, Check, FileDiff, Layers, Link2, ListTree, Palette, Monitor, Moon, Paintbrush, RotateCw, Server, Sun, UnfoldVertical, Unlink, Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ALERT_SOUNDS, alertLabel } from "../kit/alerts";
 import { type PairingLink, enteredPairing, parsePairingLink, sameOriginServer } from "../kit/support";
@@ -159,6 +159,7 @@ export function Settings({ section }: { section?: "shortcuts" }) {
   const foldResponses = useApp((s) => s.foldResponses);
   const showThinking = useApp((s) => s.showThinking);
   const showToolCalls = useApp((s) => s.showToolCalls);
+  const showLiveDiffs = useApp((s) => s.showLiveDiffs);
   const projectLimit = useApp((s) => s.projectLimit);
   const notifications = useApp((s) => s.notificationsEnabled);
   const push = useApp((s) => s.pushEnabled);
@@ -271,6 +272,14 @@ export function Settings({ section }: { section?: "shortcuts" }) {
                   <span className="small muted">Each tool call the agent made, one line each between its replies. Only this browser; the other apps choose for themselves.</span>
                 </div>
                 <Switch checked={showToolCalls} label="Show tool calls" onChange={(on) => store.setShowToolCalls(on)} />
+              </div>
+              <div className="setting">
+                <FileDiff size={18} aria-hidden />
+                <div className="setting__text">
+                  <strong>Show live diffs</strong>
+                  <span className="small muted">Code changes an agent makes while working, collapsible inline in the chat. Off, nothing is sent for them. Only this browser; the other apps choose for themselves.</span>
+                </div>
+                <Switch checked={showLiveDiffs} label="Show live diffs" onChange={(on) => store.setShowLiveDiffs(on)} />
               </div>
             </section>
           <section className="panel">

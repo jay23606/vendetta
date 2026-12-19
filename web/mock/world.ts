@@ -215,7 +215,9 @@ export function derive(message: J): J {
     delete out.blob;
   }
   // Responses split at paragraph separators; `thinking` names those that are the agent's thinking.
-  if (out.format === "progress" && (out.text.includes("\u2029") || out.thinking?.length)) {
+  if (out.format === "progress" && Array.isArray(out.responses) && out.responses.length) {
+    out.text = "";
+  } else if (out.format === "progress" && (out.text.includes("\u2029") || out.thinking?.length)) {
     out.responses = out.text.split("\u2029").map((t: string) => t.trim()).filter(Boolean);
     out.text = "";
   } else delete out.responses;
