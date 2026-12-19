@@ -28,15 +28,15 @@ open() { until_says Master; to "openurl $1"; until_has "$2"; }
 
 menu_main() {
   until_says Master
-  to "tapid menu"
-  until_has dock-settings
+  to "tapid tab-more"
+  until_has more-dock-settings
   look menu-main; to "shot $out/menu-main.png"
 }
 menu() {
   until_says Master
-  to "tapid menu"
-  until_has apps
-  look menu; to "shot $out/menu.png; tapid apps"
+  to "tapid tab-more"
+  until_has more-apps
+  look menu; to "shot $out/menu.png; tapid more-apps"
   until_has plugin-page-apps-apps
   look menu-apps
 }

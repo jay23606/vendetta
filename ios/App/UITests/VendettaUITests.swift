@@ -11,6 +11,8 @@ final class VendettaUITests: XCTestCase {
     func launch(_ scenario: String = "paired", _ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestScenario", scenario] + extra
+        // The project tree, which most tests walk; the By State list is `-homeGrouping state`.
+        app.launchEnvironment["MUX_GROUPING"] = "projects"
         app.launch()
         launched = app
         return app
@@ -44,6 +46,11 @@ final class VendettaUITests: XCTestCase {
 
     /// Opens the screen's floating menu and taps one of its options.
     func choose(_ app: XCUIApplication, _ option: String) {
+        // The home screen's new agent is a button in its header.
+        if option == "new-agent", app.buttons["home-search"].waitForExistence(timeout: 5) {
+            app.buttons[option].tap()
+            return
+        }
         let menu = app.buttons["menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         menu.tap()
@@ -389,22 +396,28 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["New agent"].waitForExistence(timeout: 10))
     }
 
-    /// Each screen's options come out of one button, named, and go back on a tap outside.
-    func testTheFloatingMenuOpensWithNamedOptions() {
-        let app = launch()
-        let menu = app.buttons["menu"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["new-agent"].exists)
-        menu.tap()
-        for option in ["new-agent", "menu-chats", "overview", "tasks", "menu-schedules", "dock-settings"] {
+    /// The home screen's places are a bar at the bottom: Inbox, Tasks, Voice, More; More lists the rest.
+    func testTheTabBarNamesTheHomePlaces() {
+        let app = launch("paired", ["-homeGrouping", "state"])
+        let more = app.buttons["tab-more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tab-inbox"].exists)
+        XCTAssertTrue(app.buttons["new-agent"].exists)
+        more.tap()
+        for option in ["more-overview", "more-schedules", "more-history", "more-dock-settings"] {
             XCTAssertTrue(app.buttons[option].waitForExistence(timeout: 5), option)
         }
-        XCTAssertEqual(app.buttons["dock-settings"].label, "Settings")
-        screenshot(app, "menu-open")
-        app.buttons["Close the menu"].firstMatch.tap()
-        XCTAssertTrue(NSPredicate(format: "exists == false").evaluate(with: app.buttons["new-agent"]))
+        screenshot(app, "more-open")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(NSPredicate(format: "exists == false").evaluate(with: app.buttons["more-history"]))
 
-        // A project's screen: its new agent, tasks, and schedules, the same way.
+    }
+
+    /// A project's screen: its new agent, tasks, and schedules, in a menu of its own.
+    func testAProjectScreenHasItsOwnMenu() {
+        let app = launch()
+        let menu = app.buttons["tab-more"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
         // The header opens its project, a screen or more down the list.
         // Its name, clear of the menu button, tapped where it shows: on the hosted simulator the
         // header's button reads unhittable even mid-screen.
@@ -581,7 +594,7 @@ final class VendettaUITests: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
                 .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
         }
-        XCTAssertTrue(app.buttons["home-more"].waitForExistence(timeout: 5), "back on the home list")
+        XCTAssertTrue(app.buttons["tab-more"].waitForExistence(timeout: 5), "back on the home list")
         // The home list keeps where it was scrolled to: back to its top, where the Master is.
         toTop(app, app.collectionViews.firstMatch)
     }

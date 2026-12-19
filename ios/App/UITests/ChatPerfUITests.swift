@@ -39,7 +39,7 @@ final class ChatPerfUITests: XCTestCase {
     func back() {
         let button = app.navigationBars.buttons.firstMatch
         if button.exists && button.isHittable { button.tap() }
-        XCTAssertTrue(app.buttons["home-more"].waitForExistence(timeout: 10), "back on the home list")
+        XCTAssertTrue(app.buttons["tab-more"].waitForExistence(timeout: 10), "back on the home list")
     }
 
     /// The probe's line, printed and attached under `step`.
