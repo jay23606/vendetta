@@ -75,7 +75,7 @@ fn two_topics_of_one_conversation_become_the_older_one() {
 /// it wrapped, read exited beside it.
 #[test]
 fn two_topics_of_one_conversation_become_the_older_one_when_it_holds_the_listed_key() {
-    let (_directory, harness, mut router) = fixture("idle");
+    let (directory, harness, mut router) = fixture("idle");
     listed_as(&harness, &inner());
     router.tick().unwrap();
     listed_as(&harness, &on_b());
@@ -92,7 +92,8 @@ fn two_topics_of_one_conversation_become_the_older_one_when_it_holds_the_listed_
     assert_eq!(topics[0].conversation_key, inner());
     assert_eq!(harness.lock().deleted_topics, std::slice::from_ref(&newer));
     // Relayed through another worker again, the older topic takes the wrapped
-    // form back: the retired one is never revived, and no third is made.
+    // form back: the retired one, which held that form, goes, so no two
+    // topics share a key, and no third is made.
     harness.lock().fleet_id = Some(A.into());
     listed_as(&harness, &on_b());
     router.tick().unwrap();
@@ -101,8 +102,42 @@ fn two_topics_of_one_conversation_become_the_older_one_when_it_holds_the_listed_
     assert_eq!(topics.len(), 1, "one topic for the conversation");
     assert_eq!(topics[0].destination, older);
     assert_eq!(topics[0].conversation_key, on_b());
-    assert_eq!(router.state.topics.len(), 2);
+    assert_eq!(router.state.topics.len(), 1);
+    assert_eq!(harness.lock().deleted_topics, std::slice::from_ref(&newer));
+    // The state saved then loads (the coordinator's app's did not, 2026-12-19).
+    router.persist().unwrap();
+    drop(router);
+    let router = reopen(&directory, &harness);
+    assert_eq!(router.state.topics.len(), 1);
+    assert_eq!(router.state.topics[0].destination, older);
     assert_eq!(harness.lock().deleted_topics, [newer]);
+}
+
+/// A state saved holding retired twins, each sharing its key with the live
+/// topic of its conversation, as the coordinator's app's held six: the twins
+/// go as it loads, and the rest loads.
+#[test]
+fn retired_twins_sharing_a_live_topics_key_go_as_the_state_loads() {
+    let (directory, harness, mut router) = fixture("idle");
+    harness.lock().fleet_id = Some(A.into());
+    listed_as(&harness, &on_b());
+    router.tick().unwrap();
+    let live_destination = router.state.topics[0].destination.clone();
+    let saved = serde_json::to_value(&router.state.topics[0]).unwrap();
+    for thread in ["retired-a", "retired-b"] {
+        let mut twin: Topic = serde_json::from_value(saved.clone()).unwrap();
+        twin.destination.as_mut().unwrap().thread = Some(thread.into());
+        twin.deleted = true;
+        twin.superseded = true;
+        twin.closed = true;
+        router.state.topics.push(twin);
+    }
+    router.persist().unwrap();
+    drop(router);
+    let router = reopen(&directory, &harness);
+    assert_eq!(router.state.topics.len(), 1);
+    assert_eq!(router.state.topics[0].destination, live_destination);
+    assert_eq!(router.state.topics[0].conversation_key, on_b());
 }
 
 /// B's final as the coordinator's app records it: read through worker B.

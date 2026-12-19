@@ -1059,6 +1059,12 @@ impl State {
             eprintln!("{platform} messaging: conversation {hash}'s delivered final {what}");
             topic.final_reference = moved;
         }
+        for key in self.drop_retired_twins() {
+            let hash = vendetta_protocol::reference::conversation_hash(&key);
+            eprintln!(
+                "{platform} messaging: dropped conversation {hash}'s retired second topic, which shared its key"
+            );
+        }
         self.drop_orphan_idle_records();
         let Err(error) = self.validate(transport) else {
             return Ok(self);
@@ -1084,6 +1090,41 @@ impl State {
             }
         }
         Err(error)
+    }
+
+    /// A retired second topic of a conversation (deleted, superseded, settled)
+    /// whose key another topic now holds goes, as the conversation's topic
+    /// takes back the form of its key the retired one kept: no two topics
+    /// share a key. Returns the keys of the topics dropped.
+    pub(crate) fn drop_retired_twins(&mut self) -> Vec<String> {
+        let retired = |topic: &Topic| topic.deleted && topic.superseded && topic.pending.is_none();
+        // Each key's holder: a topic not retired before a retired one, else the first.
+        let mut holders: HashMap<&str, usize> = HashMap::new();
+        for (index, topic) in self.topics.iter().enumerate() {
+            let held = holders.entry(&topic.conversation_key).or_insert(index);
+            if retired(&self.topics[*held]) && !retired(topic) {
+                *held = index;
+            }
+        }
+        let keep: Vec<bool> = self
+            .topics
+            .iter()
+            .enumerate()
+            .map(|(index, topic)| {
+                !retired(topic) || holders[topic.conversation_key.as_str()] == index
+            })
+            .collect();
+        let mut dropped = Vec::new();
+        let mut index = 0;
+        self.topics.retain(|topic| {
+            let kept = keep[index];
+            index += 1;
+            if !kept {
+                dropped.push(topic.conversation_key.clone());
+            }
+            kept
+        });
+        dropped
     }
 
     pub(crate) fn validate(&self, transport: &dyn Transport) -> Result<()> {

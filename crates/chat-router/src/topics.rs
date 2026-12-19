@@ -360,6 +360,7 @@ impl Router {
                 self.retire_duplicate(newer, older_key)?;
             }
             self.rekey(other, &agent.conversation_key);
+            self.state.drop_retired_twins();
             self.save()?;
             return self.adopt(agent, master);
         }
@@ -755,7 +756,9 @@ impl Router {
 
     /// Topic `newer`, a second one of a conversation an older topic holds: its
     /// chat is deleted, and it keeps `keep`, a form of the key no listing names
-    /// now, so it is never revived for the conversation.
+    /// now, so it is never revived for the conversation. Once the
+    /// conversation's topic takes that form back, it goes
+    /// ([`State::drop_retired_twins`]).
     fn retire_duplicate(&mut self, newer: usize, keep: String) -> Result<()> {
         if let Some(destination) = self.state.topics[newer].destination.clone() {
             self.active()?;
