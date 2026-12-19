@@ -176,6 +176,7 @@
 		EE1664A1084B0E5E9DAD862A /* CueMarkTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B2D843F4642E012416ECC5 /* CueMarkTextTests.swift */; };
 		F3884B5E1BDD8A47F57C0C1C /* MarkCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA98B220F11894A44BD7F192 /* MarkCanvas.swift */; };
 		F3AC2286919812DB21DC02A1 /* CommandMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4B7D9AC4D619F738D0CB34F /* CommandMode.swift */; };
+		F3C7F794C1FC19F7685F1E3F /* CommandIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9B6236B11B83A9810752534 /* CommandIntent.swift */; };
 		F4347B8D442ACBF325310722 /* ntsc.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 0080F62ABADA345B3893AA3C /* ntsc.mp4 */; };
 		F56C949C4A228D0B2245D48D /* media-voice.json in Resources */ = {isa = PBXBuildFile; fileRef = F6C01443103A76A0C90E3CCF /* media-voice.json */; };
 		F6E92E04CE2ABA43AD975D14 /* Uploads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A3F095CD8C5CE68DE51EE /* Uploads.swift */; };
@@ -976,6 +977,7 @@
 				A1070154AB66AF495E0ABCEA /* ChatList.swift in Sources */,
 				B80AD2FE733797977BE7B86B /* ChatView.swift in Sources */,
 				8D93C06520286DFFD835B80B /* CommandControl.swift in Sources */,
+				F3C7F794C1FC19F7685F1E3F /* CommandIntent.swift in Sources */,
 				F3AC2286919812DB21DC02A1 /* CommandMode.swift in Sources */,
 				B3C5EF4B21CAFC0CF3EE52D4 /* CommandScreen.swift in Sources */,
 				9E5758A0A8EF9A7EBB2D8780 /* CommandShortcut.swift in Sources */,
