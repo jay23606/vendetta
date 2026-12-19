@@ -1,12 +1,9 @@
 // The home list: Master, projects and their agents, history, and search. Its rows
 // and dialogs are TopicRow, HistoryRow, NewAgentDialog, AddToManagerDialog, and PinsDialog.
-import { navIcon, runContribution, useSlot } from "./plugin/slots";
-import { ArrowLeft, ChevronRight, MailOpen, CalendarClock, Layers, ChevronDown, Clock, Folder, ListChecks, MessagesSquare, MoreHorizontal, Pin, PinOff, Plus, Search, Settings, SquarePen, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from "lucide-react";
+import { ArrowLeft, AudioLines, ChevronRight, History, Inbox, MailOpen, CalendarClock, Layers, ChevronDown, Folder, ListChecks, MoreHorizontal, Pin, PinOff, Plus, Search, Settings, SquareCheck, SquarePen, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { type AgentState, needsAttention } from "../kit/models";
-import type { BindingId } from "../kit/keymap";
-import type { UiStatus } from "../kit/ui";
 import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable } from "../kit/search";
 import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
 import { type FileNeed, type ProjectSummary, COUNTED_STATES, fileNeedSpoken, fileNeedTag, homeTree, projectSummaries } from "../kit/projects";
@@ -14,7 +11,6 @@ import { type Band, BAND_TITLES, FOLDED_BANDS, bands } from "../kit/listBands";
 import { countIn } from "../kit/tasks";
 import { between, foldTeams, inTeams } from "../kit/teams";
 import { relative } from "../kit/time";
-import { writeLocal } from "../model/storage";
 import { routePath, store, useApp, useVersion, voiceModeOn } from "../model/store";
 import { ConnectionBanner } from "./Bars";
 import { Button, type Confirmation, ConfirmDialog, Empty, Menu, SandboxMark, Segmented, TeamTags, SkeletonRows, cx, useMenu, StateGlyph, ProjectBar, projectColorItem, useBoardColors, useColorTarget, useDark, useProjectColor } from "./common";
@@ -31,7 +27,7 @@ import { PinsDialog } from "./PinsDialog";
 import { highlight, siblingsOf, teamProps, TopicRow } from "./TopicRow";
 import { chatTarget, deleteConfirmation, removeFromManager, resumeConfirmation } from "./chatActions";
 import { HintChip, revealList, useActionKey, useShortcut } from "./shortcuts";
-import { NavStatus, ScreenKeys, useScreens } from "./screens";
+import { type Screen, ScreenKeys, useScreens } from "./screens";
 import { SidebarFoot } from "./SidebarFoot";
 
 type Tab = "chats" | "history";
@@ -460,63 +456,51 @@ function SelectionBar({ chosen, onNewManager, onAddTo, onConfirm }: { chosen: re
   );
 }
 
-/**
- * The plugins' screens a phone's dock has no room for, at 44 px a button beside New
- * agent: the last in order of those but the home page, as many as must go; the list's
- * ⋯ menu holds them, and the app's own screens keep their places.
- */
-function useDockExtra(personalHub: boolean) {
-  const nav = useSlot("nav");
-  const width = useApp(() => window.innerWidth);
-  const count = 1 + nav.length + (personalHub ? 1 : 0) + 2;
-  const room = Math.max(3, Math.floor((width - 2 * 16 - 56 - 8 - 8 + 2) / 46));
-  if (count <= room) return [];
-  // The app's own screens and the home page keep their places; the plugins' others fill what is left, in order.
-  const others = nav.filter((c) => !c.home);
-  return others.slice(Math.max(0, others.length - (count - room)));
-}
-
-/** The chat list's floating dock on a phone, as on iOS: the other screens, and a new agent in its own circle. */
-function Dock({ personalHub, openTasks, onNewAgent }: { personalHub: boolean; openTasks: number; onNewAgent: () => void }) {
-  const nav = useSlot("nav").map((c) => ({ label: c.label, icon: navIcon(c, 20), count: c.status ? undefined : c.badge, status: c.status, onClick: () => runContribution(c) }));
-  const extra = useDockExtra(personalHub);
-  const chats = { label: "Chats", icon: <MessagesSquare size={20} />, current: true, onClick: () => document.querySelector(".sidebar__list")?.scrollTo({ top: 0, behavior: "smooth" }) };
-  const settings = { label: "Settings", icon: <Settings size={20} />, action: "settings" as const, onClick: () => store.show({ kind: "settings" }) };
-  const items: { label: string; icon: React.ReactNode; current?: boolean; count?: number; status?: UiStatus; onClick: () => void; action?: BindingId }[] = [
-    chats,
-    ...nav,
-    ...(personalHub
-      ? [
-          {
-            label: "Tasks",
-            icon: <ListChecks size={20} />,
-            action: "tasks" as const,
-            count: openTasks,
-            onClick: () => {
-              writeLocal("tasksCalendar", false);
-              store.show({ kind: "tasks" });
-            },
-          },
-        ]
-      : []),
-    { label: "Schedules", icon: <Clock size={20} />, action: "schedules" as const, onClick: () => store.show({ kind: "schedules" }) },
-    settings,
-  ];
-  const crowded = extra.length > 0;
-  const shown = crowded ? items.filter((item) => !extra.some((c) => c.label === item.label)) : items;
+/** The phone's tab bar, as iOS has it: Inbox with what needs the owner, Tasks, Voice, and More for the rest. */
+function TabBar({ screens, onNewAgent, onSelect, onHistory }: { screens: Screen[]; onNewAgent: () => void; onSelect: () => void; onHistory: () => void }) {
+  const route = useApp((s) => s.route);
+  const needs = useApp((s) => Object.values(s.view.topics).filter((t) => !t.master && needsAttention(t.state)).length);
+  const talk = useApp(voiceModeOn);
+  const voiceHere = useApp((s) => !!s.voiceMode);
+  const more = useMenu();
+  const tasks = screens.find((x) => x.id === "tasks");
+  const others = screens.filter((x) => x.id !== "tasks" && !x.home);
+  const tab = (label: string, icon: React.ReactNode, props: { current?: boolean; badge?: number; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; pressed?: boolean }) => (
+    <button key={label} type="button" className="tabbar__item" aria-current={props.current ? "page" : undefined} aria-label={props.badge ? `${label}, ${props.badge}` : label} aria-haspopup={props.pressed ? "menu" : undefined} onClick={props.onClick}>
+      {icon}
+      <span className="tabbar__label">{label}</span>
+      {!!props.badge && (
+        <span className="tabbar__badge num" aria-hidden>
+          {props.badge}
+        </span>
+      )}
+    </button>
+  );
   return (
-    <div className="dock">
-      <nav className={cx("dock__bar", crowded && "is-crowded")} aria-label="Screens">
-        {shown.map((item) => (
-          <button key={item.label} type="button" className="dock__item" data-action={item.action} aria-label={item.status ? `${item.label}, ${item.status.text}` : item.label} aria-current={item.current ? "page" : undefined} onClick={item.onClick}>
-            {item.icon}
-            {item.status ? <NavStatus status={item.status} className="dock__status" /> : !!item.count && <span className="dock__count num" aria-hidden>{item.count}</span>}
-          </button>
-        ))}
+    <div className="tabbar">
+      <nav className="tabbar__bar" aria-label="Screens">
+        {tab("Inbox", <Inbox size={20} />, { current: route.kind === "home", badge: needs, onClick: () => document.querySelector(".sidebar__list")?.scrollTo({ top: 0, behavior: "smooth" }) })}
+        {tasks && tab("Tasks", <ListChecks size={20} />, { current: route.kind === "tasks" && !route.project, badge: tasks.count, onClick: tasks.run })}
+        {talk && tab("Voice", <AudioLines size={20} />, { current: voiceHere, onClick: () => store.startVoiceMode(store.masterTopic) })}
+        {tab("More", <MoreHorizontal size={20} />, { pressed: true, onClick: more.fromButton })}
       </nav>
-      <button type="button" className="dock__action" aria-label="New agent" onClick={onNewAgent}>
+      <button type="button" className="tabbar__compose" aria-label="New agent" onClick={onNewAgent}>
         <SquarePen size={20} />
       </button>
+      {more.at && (
+        <Menu
+          at={more.at}
+          onClose={more.close}
+          items={[
+            ...others.map((x) => ({ label: x.label, icon: x.icon(15), onSelect: x.run })),
+            { label: "History", icon: <History size={15} />, onSelect: onHistory },
+            { label: "Select agents", icon: <SquareCheck size={15} />, onSelect: onSelect },
+            { label: "Edit pins", icon: <Pin size={15} />, onSelect: () => store.editPins(true) },
+            { label: "", separator: true },
+            { label: "Settings", icon: <Settings size={15} />, onSelect: () => store.show({ kind: "settings" }) },
+          ]}
+        />
+      )}
     </div>
   );
 }
@@ -536,7 +520,6 @@ export function Sidebar() {
   const personalHub = useApp((s) => s.state.personalHub);
   const link = useApp((s) => s.link);
   const route = useApp((s) => s.route);
-  const openTasks = useApp((s) => s.tasks?.tasks.filter((t) => t.status !== "done" && t.status !== "canceled").length ?? 0);
   const phone = usePhone();
   const voiceOn = useApp((s) => s.state.transcription);
   const talkOn = useApp(voiceModeOn);
@@ -696,6 +679,7 @@ export function Sidebar() {
   const onResume = (entry: HistoryEntry) => setConfirm(resumeConfirmation(entry));
   return (
     <nav className="sidebar" aria-label="Chats">
+      {phone && tab === "chats" && <h1 className="phone-title">{by === "state" ? "Inbox" : "Projects"}</h1>}
       <div className="sidebar__search">
         <span className="search">
           <Search size={15} aria-hidden />
@@ -768,7 +752,17 @@ export function Sidebar() {
       </div>
       <ScreenKeys screens={screens} />
       {!phone && <SidebarFoot screens={screens} />}
-      {phone && !selecting && <Dock personalHub={!!personalHub} openTasks={openTasks} onNewAgent={() => setNewAgent({})} />}
+      {phone && !selecting && (
+        <TabBar
+          screens={screens}
+          onNewAgent={() => setNewAgent({})}
+          onHistory={() => setTab("history")}
+          onSelect={() => {
+            setTab("chats");
+            store.startSelecting();
+          }}
+        />
+      )}
       {selecting && <SelectionBar chosen={selection} onNewManager={(members) => setNewAgent({ members, manager: true })} onAddTo={setAddingTo} onConfirm={setConfirm} />}
       {/* A manager of chosen chats keeps its dialog, with its team; every other new chat is the new chat screen. */}
       {newAgent &&

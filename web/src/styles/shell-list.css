@@ -421,3 +421,85 @@
   color: var(--q-faint);
   font-weight: 400;
 }
+
+/* Phone: a large title and a tab bar. */
+.tabbar,
+.phone-title {
+  display: none;
+}
+@media (max-width: 640px) {
+  .phone-title {
+    display: block;
+    margin: 0;
+    padding: var(--space-md) var(--space-md) 0;
+    font: 600 28px / 1.2 var(--font-body);
+    color: var(--q-ink);
+  }
+  .sidebar__list {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  .tabbar {
+    position: fixed;
+    z-index: var(--z-sticky, 20);
+    inset-inline: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    padding: var(--space-2xs) var(--space-sm) calc(var(--space-2xs) + env(safe-area-inset-bottom));
+    background: color-mix(in oklab, var(--q-paper) 92%, transparent);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+  }
+  html.has-keyboard .tabbar {
+    display: none;
+  }
+  .tabbar__bar {
+    flex: 1;
+    display: flex;
+    justify-content: space-around;
+  }
+  .tabbar__item {
+    position: relative;
+    appearance: none;
+    border: 0;
+    background: none;
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    min-width: 64px;
+    min-height: 48px;
+    padding: 4px 8px;
+    color: var(--q-faint);
+    font: inherit;
+    cursor: pointer;
+  }
+  .tabbar__item[aria-current="page"] {
+    color: var(--q-ink);
+  }
+  .tabbar__label {
+    font-size: 11px;
+  }
+  .tabbar__badge {
+    position: absolute;
+    top: 2px;
+    left: calc(50% + 6px);
+    min-width: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--tone-alarm);
+    color: var(--q-paper);
+    font: 600 10px / 16px var(--font-mono);
+    text-align: center;
+  }
+  .tabbar__compose {
+    appearance: none;
+    border: 0;
+    background: var(--q-paper-2);
+    color: var(--q-ink-2);
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    display: grid;
+    place-items: center;
+  }
+}
