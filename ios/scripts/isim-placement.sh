@@ -61,7 +61,7 @@ place() {
   look codex; to "shot $out/place-host-codex.png"
 }
 manager() {
-  until_has tab-more; to "tapid tab-more"
+  until_has tab-More; to "tapid tab-More"
   until_has more-select-agents; to "tapid more-select-agents"
   until_has topic-t-store; to "tapid topic-t-store"
   until_has selection-new-manager; to "tapid selection-new-manager"

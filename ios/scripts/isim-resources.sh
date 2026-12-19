@@ -63,7 +63,7 @@ measuring() {
 }
 menu() {
   until_says Master
-  to "tapid tab-more"
+  to "tapid tab-More"
   until_has more-resources
   look menu; to "shot $out/menu.png; tapid more-resources"
   until_has ui-section-studio

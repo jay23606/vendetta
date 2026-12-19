@@ -396,27 +396,57 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["New agent"].waitForExistence(timeout: 10))
     }
 
-    /// The home screen's places are a bar at the bottom: Inbox, Tasks, Voice, More; More lists the rest.
-    func testTheTabBarNamesTheHomePlaces() {
+    /// The phone's places are tabs that stay on screen: Inbox, Tasks, Voice, More; More lists the rest and History opens from it.
+    func testTheTabBarStaysAndMoreListsTheRest() {
         let app = launch("paired", ["-homeGrouping", "state"])
-        let more = app.buttons["tab-more"]
+        let more = app.tabBars.buttons["More"]
         XCTAssertTrue(more.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["tab-inbox"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Inbox"].exists)
         XCTAssertTrue(app.buttons["new-agent"].exists)
         more.tap()
         for option in ["more-overview", "more-schedules", "more-history", "more-dock-settings"] {
             XCTAssertTrue(app.buttons[option].waitForExistence(timeout: 5), option)
         }
+        XCTAssertFalse(app.buttons["more-changes"].exists, "Review in the list replaces Changes")
         screenshot(app, "more-open")
-        app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(NSPredicate(format: "exists == false").evaluate(with: app.buttons["more-history"]))
+        app.buttons["more-history"].tap()
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["More"].exists, "the bar stays over History")
+        app.tabBars.buttons["Inbox"].tap()
+        XCTAssertTrue(app.buttons["home-grouping"].waitForExistence(timeout: 5))
+    }
 
+    /// Tasks is a tab with its own screen; Voice talks to Master and leaves the tab where it was.
+    func testTasksIsATabAndVoiceStartsVoiceMode() {
+        let app = launch("paired", ["-homeGrouping", "state"])
+        let tasks = app.tabBars.buttons["Tasks"]
+        XCTAssertTrue(tasks.waitForExistence(timeout: 5))
+        tasks.tap()
+        XCTAssertTrue(app.navigationBars["Tasks"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Voice"].exists)
+        app.tabBars.buttons["Inbox"].tap()
+        app.tabBars.buttons["Voice"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Inbox"].isSelected, "Voice is an action: the tab stays")
+    }
+
+    /// The header's switch groups the list by state or by project, and the choice stays.
+    func testTheGroupingSwitchChangesTheList() {
+        let app = launch("paired", ["-homeGrouping", "state"])
+        let grouping = app.buttons["home-grouping"]
+        XCTAssertTrue(grouping.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["state-needs"].exists || app.otherElements["state-needs"].exists)
+        XCTAssertFalse(app.staticTexts["project-peak-coach"].exists)
+        grouping.tap()
+        app.buttons["By Project"].tap()
+        XCTAssertTrue(app.staticTexts["project-peak-coach"].waitForExistence(timeout: 5)
+            || app.buttons["project-peak-coach"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.otherElements["state-needs"].exists)
     }
 
     /// A project's screen: its new agent, tasks, and schedules, in a menu of its own.
     func testAProjectScreenHasItsOwnMenu() {
         let app = launch()
-        let menu = app.buttons["tab-more"]
+        let menu = app.tabBars.buttons["More"]
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         // The header opens its project, a screen or more down the list.
         // Its name, clear of the menu button, tapped where it shows: on the hosted simulator the
@@ -594,7 +624,7 @@ final class VendettaUITests: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
                 .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
         }
-        XCTAssertTrue(app.buttons["tab-more"].waitForExistence(timeout: 5), "back on the home list")
+        XCTAssertTrue(app.tabBars.buttons["More"].waitForExistence(timeout: 5), "back on the home list")
         // The home list keeps where it was scrolled to: back to its top, where the Master is.
         toTop(app, app.collectionViews.firstMatch)
     }

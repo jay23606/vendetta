@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import VendettaKit
 
 /// What a chat's row says on its second line and in its right column, worked out when its newest message,
