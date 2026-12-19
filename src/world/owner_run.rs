@@ -156,3 +156,180 @@ fn approvals_are_never_asked_and_only_agents_ask() {
     assert!(none["requests"].as_array().unwrap().is_empty(), "{none}");
     refused(world.secret(None, "secret_run", json!({"method": "workflows"})));
 }
+
+fn fleet(
+    id: u64,
+    commit: &str,
+    confirmed: bool,
+) -> vendetta_protocol::rpc::coordinator::FleetInstall {
+    use vendetta_protocol::rpc::coordinator::{FleetInstall, FleetInstallWorker, InstallState};
+    FleetInstall {
+        id,
+        plugin: "notes".into(),
+        source: "me/notes".into(),
+        commit: commit.into(),
+        asks: vec!["Runs `./notes` as you".into()],
+        confirmed,
+        retry: 0,
+        workers: vec![FleetInstallWorker {
+            id: "a".into(),
+            name: "arch".into(),
+            state: InstallState::NeedsConfirm,
+        }],
+    }
+}
+
+fn cards(world: &World) -> Vec<Value> {
+    world.secret(None, "secret_requests", json!({})).unwrap()["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|card| card["confirm"]["subject"] == "command")
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn an_agents_fleet_confirm_raises_a_card_with_what_installs_and_reports_how_the_run_ended() {
+    let world = World::new();
+    let agent = world.spawn(&world.project("fleet-project"), "fleet-agent");
+    let ask = |request: Option<&Value>| {
+        let mut args = json!({
+            "method": "plugin_install_confirm", "params": {"id": 4}, "wait_ms": 0,
+        });
+        if let Some(request) = request {
+            args["request"] = request.clone();
+        }
+        world.secret(Some(&agent), "secret_run", args)
+    };
+    // An entry with no commit read, one confirmed already, or none: no card.
+    for entries in [
+        vec![fleet(4, "", false)],
+        vec![fleet(4, "0123456789abcdef", true)],
+        vec![],
+    ] {
+        world.installs.borrow_mut().entries = entries;
+        assert!(ask(None).is_err());
+        assert!(cards(&world).is_empty());
+    }
+    world.installs.borrow_mut().entries = vec![fleet(4, "0123456789abcdef", false)];
+    let asked = ask(None).unwrap();
+    assert_eq!(asked["state"], "pending", "{asked}");
+    let requests = cards(&world);
+    assert_eq!(requests.len(), 1);
+    let titles: Vec<&str> = requests[0]["confirm"]["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|change| change["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["Plugin", "From", "Commit", "It asks for", "arch"]);
+    assert_eq!(
+        requests[0]["confirm"]["title"],
+        "installing notes on every worker that turns it on"
+    );
+
+    // A worker's state moving does not end the card; the owner allows it, and the
+    // run (which has no coordinator here) fails for the agent, who is told in its chat.
+    world.installs.borrow_mut().entries[0].workers[0].state =
+        vendetta_protocol::rpc::coordinator::InstallState::Installing;
+    world
+        .secret(
+            None,
+            "secret_decide",
+            json!({"request": asked["request"], "allow": true}),
+        )
+        .unwrap();
+    let error = ask(Some(&asked["request"])).unwrap_err();
+    assert!(format!("{error:#}").contains("coordinator"), "{error:#}");
+    let notes = serde_json::to_value(vendetta_agents::agents::annotations::notes()).unwrap();
+    assert!(
+        notes["notes"].as_array().unwrap().iter().any(|note| {
+            note["conversation_key"] == agent.key().as_str()
+                && note["text"].as_str().is_some_and(|text| {
+                    text.contains("plugin_install_confirm failed") && !text.contains("Ran ")
+                })
+        }),
+        "{notes}"
+    );
+    let error = ask(Some(&asked["request"])).unwrap_err();
+    assert!(format!("{error:#}").contains("used already"), "{error:#}");
+}
+
+#[test]
+fn what_cannot_run_is_refused_before_any_card_and_another_agent_cannot_pick_one_up() {
+    let world = World::new();
+    let agent = world.spawn(&world.project("first-project"), "first-agent");
+    let second = world.spawn(&world.project("second-project"), "second-agent");
+    for method in [
+        "service_call",
+        "plugin_call",
+        "send_image",
+        "read_agent",
+        "send_message",
+        "credential_sync",
+        "sharing_set",
+        "sharing_search",
+    ] {
+        let error = world
+            .secret(
+                Some(&agent),
+                "secret_run",
+                json!({"method": method, "params": {}, "wait_ms": 0}),
+            )
+            .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("method an agent can ask")
+                || format!("{error:#}").contains("handle")
+                || format!("{error:#}").contains("never run"),
+            "{method}: {error:#}"
+        );
+    }
+    let error = world
+        .secret(
+            Some(&agent),
+            "secret_run",
+            json!({"method": "workflow_install", "params": {"nope": 1}, "wait_ms": 0}),
+        )
+        .unwrap_err();
+    assert!(
+        format!("{error:#}").contains("does not take these arguments"),
+        "{error:#}"
+    );
+    assert!(cards(&world).is_empty());
+
+    let asked = world
+        .secret(
+            Some(&agent),
+            "secret_run",
+            json!({"method": "workflows", "wait_ms": 0}),
+        )
+        .unwrap();
+    let request = asked["request"].clone();
+    world
+        .secret(
+            None,
+            "secret_decide",
+            json!({"request": request, "allow": true}),
+        )
+        .unwrap();
+    let error = world
+        .secret(
+            Some(&second),
+            "secret_run",
+            json!({"method": "workflows", "wait_ms": 0, "request": request}),
+        )
+        .unwrap_err();
+    assert!(
+        format!("{error:#}").contains("no such request"),
+        "{error:#}"
+    );
+    let own = world
+        .secret(
+            Some(&agent),
+            "secret_run",
+            json!({"method": "workflows", "wait_ms": 0, "request": request}),
+        )
+        .unwrap();
+    assert_eq!(own["state"], "granted", "{own}");
+}

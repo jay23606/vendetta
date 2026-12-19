@@ -196,6 +196,8 @@ pub(crate) struct World {
     pub(crate) dir: tempfile::TempDir,
     owner: std::cell::RefCell<Option<Control>>,
     agents: std::cell::RefCell<std::collections::HashMap<u32, Control>>,
+    /// The coordinator's fleet installs an agent's `secret_run` card reads.
+    installs: std::cell::RefCell<vendetta_protocol::rpc::coordinator::FleetInstalls>,
     terminals: Arc<vendetta_agents::terminals::terminal::Terminals>,
     /// The owned tmux server's socket, or a path no server listens on.
     pub(crate) socket: PathBuf,
@@ -240,6 +242,7 @@ impl World {
             dir,
             owner: Default::default(),
             agents: Default::default(),
+            installs: Default::default(),
             terminals,
             tmux: tmux.then(|| vendetta_layers_testing::reaper::OnExit::tmux(&socket).unwrap()),
             socket,
@@ -480,7 +483,15 @@ impl World {
             ) => {
                 let mut agents = self.agents.borrow_mut();
                 let control = agents.get_mut(&agent.pid).expect("listed above");
-                crate::control::owner_run::serve(control, secrets, by, arguments, &stop)
+                let installs = self.installs.borrow().clone();
+                crate::control::owner_run::serve_with(
+                    control,
+                    secrets,
+                    by,
+                    arguments,
+                    &stop,
+                    &|_| Ok(installs.clone()),
+                )
             }
             (vendetta_protocol::secrets::SECRET_RUN, ..) => {
                 Err(anyhow::anyhow!("owner_only: secret_run is for agents"))

@@ -189,16 +189,29 @@ fn valid(method: &str, params: &Value) -> Result<()> {
         .map_err(|error| anyhow::anyhow!("{method} does not take these arguments: {error}"))
 }
 
+/// Where the card reads the coordinator's fleet installs from.
+pub(crate) type Installs<'a> = &'a dyn Fn(&mut Control) -> Result<FleetInstalls>;
+
+fn coordinator_installs(owner: &mut Control) -> Result<FleetInstalls> {
+    Ok(serde_json::from_value(
+        owner.call("plugin_installs", json!({}))?,
+    )?)
+}
+
 /// The card for `method` with `params`, its hash covering everything the
 /// owner's yes depends on.
-fn command(owner: &mut Control, method: &str, params: &Value) -> Result<Command> {
+fn command(
+    owner: &mut Control,
+    installs: Installs,
+    method: &str,
+    params: &Value,
+) -> Result<Command> {
     let (title, hashed, shown) = if method == "plugin_install_confirm" {
         let id = params["id"].as_u64();
         let Some(id) = id else {
             bail!("plugin_install_confirm takes {{id}}");
         };
-        let installs: FleetInstalls =
-            serde_json::from_value(owner.call("plugin_installs", json!({}))?)?;
+        let installs = installs(owner)?;
         let Some(entry) = installs.entries.iter().find(|entry| entry.id == id) else {
             bail!("No fleet install {id}: `vendetta plugin fleet list` shows them");
         };
@@ -247,6 +260,18 @@ pub(crate) fn serve(
     params: Value,
     stop: &AtomicBool,
 ) -> Result<Value> {
+    serve_with(control, secrets, agent, params, stop, &coordinator_installs)
+}
+
+/// [`serve`], reading fleet installs from `installs`.
+pub(crate) fn serve_with(
+    control: &mut Control,
+    secrets: &Secrets,
+    agent: &AgentRef,
+    params: Value,
+    stop: &AtomicBool,
+    installs: Installs,
+) -> Result<Value> {
     let args: SecretRunArgs =
         serde_json::from_value(if params.is_null() { json!({}) } else { params })
             .map_err(|error| anyhow::anyhow!("Invalid arguments: {error}"))?;
@@ -272,7 +297,7 @@ pub(crate) fn serve(
     };
     valid(method, &arguments)?;
     let mut owner = control.as_owner();
-    let card = command(&mut owner, method, &arguments)?;
+    let card = command(&mut owner, installs, method, &arguments)?;
     let asked =
         secrets.command_request(agent, &card, args.wait_ms, args.request.as_deref(), stop)?;
     let answer = |state, result| SecretRunAnswer {
@@ -284,7 +309,7 @@ pub(crate) fn serve(
         RequestState::Granted => {
             // What the owner allowed is what runs: a card that no longer shows
             // the command as it is now ends here.
-            let now = command(&mut owner, method, &arguments)?;
+            let now = command(&mut owner, installs, method, &arguments)?;
             ensure!(
                 now.hash == card.hash,
                 "secrets_expired: {method} changed since the owner saw it; ask again"
