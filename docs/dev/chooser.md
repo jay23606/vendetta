@@ -27,7 +27,8 @@ The owner's rules: change only when asked; add new ones here.
 
 ### By state, peek, approve
 
-- `U` shows every live agent by group (`ui/states.rs`: Needs you longest wait first, Review, Working, Ready; the Master first), drawn in place of the lists with the tree untouched; it never makes a group a project row. Wording and order live in `states::Group`, for the kit's grouping to replace.
+- `U` shows every live agent by group (`ui/states.rs`; the Master first, then the kit's sections from `list_state::by_state`: Needs you, Review, Working, Snoozed and Settled folded), drawn in place of the lists with the tree untouched; it never makes a group a project row. Snoozed, settled and git come from the Chats model by conversation key; with Chats not connected every agent lists as awake. The right column is `chat_row::right`.
+- Snooze and Settle live in the Chats Alt+. menu (`chat/chat_actions.rs`, `chat/snooze.rs`): the kit's `snooze::choices` and a typed time; the worker's app plugin keeps them.
 - A peek reads the open question or approval and answers only a single pick or an allow or deny; an approval is allowed together with others only after a list the owner confirms. Never persist what a peek reads.
 
 ### Hints and keys

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use session::{Credentials, Incoming, Settings};
 use std::path::Path;
 
-fn fixture(name: &str) -> Vec<Value> {
+pub(crate) fn fixture(name: &str) -> Vec<Value> {
     let path = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
         .join("../../fixtures/app")
         .join(name);
@@ -14,7 +14,7 @@ fn fixture(name: &str) -> Vec<Value> {
     raw["frames"].as_array().unwrap().clone()
 }
 
-fn view(frames: &[Value]) -> ChatView {
+pub(crate) fn view(frames: &[Value]) -> ChatView {
     let mut model = Model::new(None);
     model.apply(Incoming::Link(Link::Online));
     for frame in frames {

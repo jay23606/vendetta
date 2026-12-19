@@ -542,6 +542,90 @@ fn by_state_lists_what_needs_you_first_and_back_returns_to_the_lists() {
     assert!(app.by_state.is_none());
 }
 
+/// The Chats model holding what the owner did with `waiting_app`'s agents:
+/// the approval has a pull request, the question is settled with `+14 −2`,
+/// the working one is snoozed.
+fn lifecycle_chats(app: &App) -> crate::chat::ChatView {
+    let mut frame = crate::chat::tests::fixture("sync.json")[0].clone();
+    let key = |i: usize| {
+        let agent = &app.panes[i].agents[0];
+        app.teams
+            .key(agent)
+            .map(str::to_owned)
+            .unwrap_or_else(|| live_key(agent.provider.as_str(), agent.pid, &agent.session_id))
+    };
+    let topic = |id: &str, i: usize, extra: Value| {
+        let mut topic = json!({"created_ms": 1, "ephemeral": false, "group": "g1", "id": id,
+            "kept": false, "manager": false, "master": false, "muted": false, "read": "0",
+            "reload_pending": false, "state": "idle", "title": id, "conversation": key(i)});
+        for (name, value) in extra.as_object().unwrap() {
+            topic[name] = value.clone();
+        }
+        topic
+    };
+    let far = chrono::Utc::now().timestamp_millis() + 86_400_000;
+    let master = frame["topics"][0].clone();
+    frame["topics"] = json!([
+        master,
+        topic(
+            "c0",
+            0,
+            json!({"git": {"added": 3, "removed": 1, "pr": {"number": 412, "state": "open"}}})
+        ),
+        topic(
+            "c1",
+            1,
+            json!({"settled": {"at_ms": 5, "why": "manual"}, "git": {"added": 14, "removed": 2}})
+        ),
+        topic("c2", 2, json!({"snoozed_until_ms": far})),
+    ]);
+    frame["list"]["sections"][0]["rows"] = json!([
+        {"band": "live", "depth": 0, "topic": "c0"},
+        {"band": "live", "depth": 0, "topic": "c1"},
+        {"band": "live", "depth": 0, "topic": "c2"},
+    ]);
+    crate::chat::tests::view(&[frame])
+}
+
+#[test]
+fn by_state_folds_snoozed_and_settled_and_shows_git_on_the_right() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    for i in 0..3 {
+        app.panes[i].agents[0].session_id = format!("session-{i}");
+    }
+    app.chats = Some(lifecycle_chats(&app));
+    flow.key_with(&mut app, KeyCode::Char('U'), KeyModifiers::SHIFT);
+    let screen = rendered(&mut app, 100, 24);
+    // The approval stays under Needs you with its pull request.
+    assert!(screen.contains("NEEDS YOU 1"), "{screen}");
+    assert!(screen.contains("#412"), "{screen}");
+    // Snoozed and Settled are one row each, their agents hidden.
+    assert!(
+        screen.contains("SNOOZED 1") && screen.contains("SETTLED 1"),
+        "{screen}"
+    );
+    assert!(
+        !screen.contains("Agent 1") && !screen.contains("Agent 2"),
+        "{screen}"
+    );
+    assert!(!screen.contains("WORKING"), "{screen}");
+    // Down to the Settled row and Enter opens it, showing the lines changed.
+    flow.key(&mut app, KeyCode::Char('j'));
+    flow.key(&mut app, KeyCode::Char('j'));
+    flow.key(&mut app, KeyCode::Enter);
+    let screen = rendered(&mut app, 100, 24);
+    assert!(
+        screen.contains("Agent 1") && screen.contains("+14 \u{2212}2"),
+        "{screen}"
+    );
+    assert!(!screen.contains("Agent 2"), "{screen}");
+    // Enter on the row again folds it; nothing was opened or sent.
+    flow.key(&mut app, KeyCode::Enter);
+    assert!(!rendered(&mut app, 100, 24).contains("Agent 1"));
+    assert!(app.by_state.is_some());
+}
+
 #[test]
 fn space_peeks_at_a_question_and_a_number_answers_it() {
     let flow = Flow::new();

@@ -100,6 +100,14 @@ enum Dialog {
     },
 }
 
+/// A chat's lifecycle and git, as the By state view groups and shows it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Lifecycle {
+    pub snoozed_until_ms: Option<i64>,
+    pub settled: bool,
+    pub git: Option<vendetta_app_wire::TopicGit>,
+}
+
 /// What the chooser does for a key the view handed back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Outcome {
@@ -682,6 +690,25 @@ impl ChatView {
                 .flatten()
             {
                 out.insert(hash.clone(), unread);
+            }
+        }
+        out
+    }
+
+    /// What the owner did with each chat, and its git, by conversation.
+    pub(crate) fn lifecycle_by_conversation(&self) -> std::collections::HashMap<String, Lifecycle> {
+        let mut out = std::collections::HashMap::new();
+        for topic in self.model.chat.state.topics.values() {
+            let lifecycle = Lifecycle {
+                snoozed_until_ms: topic.snoozed_until_ms,
+                settled: topic.settled.is_some(),
+                git: topic.git,
+            };
+            for hash in [&topic.conversation, &topic.fleet_key]
+                .into_iter()
+                .flatten()
+            {
+                out.insert(hash.clone(), lifecycle);
             }
         }
         out
