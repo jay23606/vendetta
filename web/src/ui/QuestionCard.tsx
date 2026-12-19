@@ -5,6 +5,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { answerableNote } from "../kit/approval";
 import type { Answered, Choice, Message } from "../kit/models";
+import type { AnswerReceipt, MessageLook } from "../kit/chatState";
 import { type AskedPage as AskedPageData, type QuestionCard as Card, askedOf } from "../kit/question";
 import { store } from "../model/store";
 import { AnswerableNote } from "./ApprovalCard";
@@ -17,7 +18,11 @@ import { isTextField } from "./viewport";
  * `onReply` puts the composer in reply to the card: Other / custom and the note are typed there.
  * Without `buttons` (`showsButtons`) its options show but take no answer from here.
  */
-export function QuestionCard({ card, message, buttons = true, onReply, latest = false }: { card: Card; message: Message; buttons?: boolean; onReply?: (m: Message) => void; latest?: boolean }) {
+export function QuestionCard({ card: shown, message, buttons = true, onReply, latest = false, look }: { card: Card; message: Message; buttons?: boolean; onReply?: (m: Message) => void; latest?: boolean; look?: MessageLook }) {
+  // The kit numbers the options and says which digit key picks each, and whether a pick answers at once.
+  const card: Card = look?.options
+    ? { ...shown, submitsOnPick: look.submitsOnPick ?? shown.submitsOnPick, options: look.options.map((o) => ({ number: o.number, key: o.key, label: o.label, detail: o.detail, recommended: o.recommended, selected: o.selected, button: { text: String(o.number), data: o.data } })) }
+    : shown;
   const [pending, setPending] = useState<string | null>(null);
   const note = buttons ? undefined : answerableNote(message.question?.answerable);
   // Multi-select ticks the router acknowledges only with a toast; keep the card live.
@@ -57,7 +62,7 @@ export function QuestionCard({ card, message, buttons = true, onReply, latest = 
   useEffect(() => {
     if (!keys) return;
     return takeDigits((number) => {
-      const option = live.current.card.options.find((o) => o.number === number);
+      const option = live.current.card.options.find((o) => o.number === number && o.key !== undefined);
       if (!option) return false;
       live.current.pick(option);
       return true;
@@ -241,13 +246,18 @@ export function ResolvedQuestion({ message, highlighted }: { message: Message; h
  * typed; or, cancelled, what it asked on one line. Standing for the menus it
  * answered, it opens to each question as it was asked, with its options.
  */
-export function AnsweredCard({ answered, pages, highlighted }: { answered: Answered; pages?: AskedPageData[]; highlighted?: boolean }) {
+export function AnsweredCard({ answered, pages, highlighted, receipt }: { answered: Answered; pages?: AskedPageData[]; highlighted?: boolean; receipt?: AnswerReceipt }) {
   const [open, setOpen] = useState(false);
   const { cancelled, items } = answered;
   const asked = pages?.map(({ page }) => page) ?? [];
   const [askedOpen, setAskedOpen] = useState(false);
+  // The kit words the line; without one the card words it from the answer.
   const first = items[0];
-  const firstAnswer = first ? [...(first.choices ?? []), ...(first.custom ? [first.custom] : [])].join(", ") || "Nothing picked" : "";
+  const line = receipt?.items[0];
+  const lead = receipt?.lead ?? "You answered";
+  const asking = line ? line.question : first?.question;
+  const firstAnswer = line ? line.answer ?? "Nothing picked" : first ? [...(first.choices ?? []), ...(first.custom ? [first.custom] : [])].join(", ") || "Nothing picked" : "";
+  const count = receipt ? receipt.items.length : items.length;
   return (
     <section className={cx("answered", cancelled && "is-cancelled", !cancelled && "is-receipt", open && "is-open", highlighted && "is-found")} aria-label={cancelled ? "Question cancelled" : "Answered"}>
       {cancelled ? (
@@ -260,11 +270,11 @@ export function AnsweredCard({ answered, pages, highlighted }: { answered: Answe
           {/* One quiet line: what was asked and what was picked; opened, every question with its answer. */}
           <button type="button" className="answered__line" aria-expanded={open} onClick={() => setOpen(!open)}>
             <Check size={14} className="answered__tick" aria-hidden />
-            <span className="answered__lead">You answered</span>
-            {first && <span className="answered__what">{first.question}</span>}
-            {first && <span className="answered__sep">·</span>}
+            <span className="answered__lead">{lead}</span>
+            {asking && <span className="answered__what">{asking}</span>}
+            {asking && <span className="answered__sep">·</span>}
             <span className="answered__pick">{firstAnswer}</span>
-            {items.length > 1 && <span className="answered__more num">+{items.length - 1}</span>}
+            {count > 1 && <span className="answered__more num">+{count - 1}</span>}
             <ChevronDown size={14} className={cx("asked__chevron", open && "is-open")} aria-hidden />
           </button>
           {open && (

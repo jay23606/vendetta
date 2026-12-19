@@ -16,7 +16,7 @@ test("the strip sums up the plan, whatever the agent's state, and goes when it i
   expect(strip()).toBeNull();
   await step("t4", 0);
   // Not working: the word Progress, no dot, the count, and the item in progress.
-  await waitFor(() => expect(part(".working__label")).toHaveTextContent(/^Progress$/));
+  await waitFor(() => expect(part(".working__label")).toHaveTextContent(/^Plan$/));
   expect(part(".dots")).toBeNull();
   expect(part(".working__count")).toHaveTextContent(/^0\/5$/);
   expect(part(".working__step")).toHaveTextContent(/^Fix login token refresh$/);

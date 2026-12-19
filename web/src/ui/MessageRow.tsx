@@ -1,11 +1,11 @@
 // One message in a chat: its bubble, media, question card, and actions.
-import { AlertCircle, AppWindow, Highlighter, BellRing, Bot, Brain, CalendarClock, Clock, Mic, UsersRound, Link, Loader2, Check, CheckCheck, CircleCheck, CircleX, Copy, CornerUpLeft, History, MoreHorizontal, RotateCw, ScrollText, Share, Trash2, User, Volume2, Puzzle, Terminal } from "lucide-react";
+import { AlertCircle, ChevronDown, AppWindow, Highlighter, BellRing, Bot, Brain, CalendarClock, Clock, Mic, UsersRound, Link, Loader2, Check, CheckCheck, CircleCheck, CircleX, Copy, CornerUpLeft, History, MoreHorizontal, RotateCw, ScrollText, Share, Trash2, User, Volume2, Puzzle, Terminal } from "lucide-react";
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { type AlertSound, alertLabel } from "../kit/alerts";
 import { type Blob, type Message, type Origin, isFinal, originLabel, originTitle, sourceLabel, takesInput, unreachableWorker } from "../kit/models";
 import { isVideo, isVisual } from "../kit/media";
 import { noteForMe, noteHeading, photoLink } from "../kit/mentions";
-import type { Note, Part, SharedFrom } from "../kit/wire";
+import type { Note, Part, SharedFrom, ToolRun } from "../kit/wire";
 import { type ViewerItem, openMedia } from "../model/viewer";
 import { pageLinkTarget, pageName } from "../kit/pages";
 import { isReference, linkedReference } from "../kit/references";
@@ -54,8 +54,6 @@ function ReceiptMark({ message }: { message: Message }) {
           <span className="receipt" title="Vendetta has it; the agent has not read it yet">
             <Clock size={12} aria-hidden /> Waiting
           </span>
-          <SendNow message={message} />
-          {message.cancellable && <CancelWaiting message={message} />}
         </>
       );
     case "read":
@@ -97,59 +95,8 @@ function ReceiptMark({ message }: { message: Message }) {
 /** The press that stops the running turn so the waiting prompt goes next. */
 export const SEND_NOW = "n:now";
 
-/**
- * Send now, beside a waiting prompt while its agent runs a turn: the turn
- * stops and what waits goes next. Only for a harness whose interrupt sends
- * them (`delivers_now`); the others take it at their next step.
- */
-function SendNow({ message }: { message: Message }) {
-  const shown = useApp((s) => {
-    const topic = message.topic;
-    if (!topic || s.state.topics[topic]?.state !== "running" || s.link.kind !== "online") return false;
-    const provider = s.history?.find((e) => e.topic === topic)?.provider;
-    return !!provider && !!s.harnesses.find((h) => h.id === provider)?.capabilities.includes("delivers_now");
-  });
-  const [pressed, setPressed] = useState(false);
-  if (!shown) return null;
-  return (
-    <button
-      type="button"
-      className="receipt__resend"
-      disabled={pressed}
-      title="Stop the agent's turn so this message goes now"
-      onClick={() => {
-        setPressed(true);
-        if (!store.press({ text: "Send now", data: SEND_NOW }, message)) setPressed(false);
-      }}
-    >
-      Send now
-    </button>
-  );
-}
-
 /** The press that takes a waiting prompt back before the agent has it. */
 export const CANCEL_WAITING = "n:cancel";
-
-/** Cancel, beside a waiting prompt Vendetta can still keep from the agent: it is never sent. */
-function CancelWaiting({ message }: { message: Message }) {
-  const [pressed, setPressed] = useState(false);
-  return (
-    <button
-      type="button"
-      className="receipt__resend"
-      disabled={pressed}
-      title="Takes it back; it is never sent"
-      aria-label="Cancel this message"
-      data-testid="cancel-waiting"
-      onClick={() => {
-        setPressed(true);
-        if (!store.press({ text: "Cancel", data: CANCEL_WAITING }, message)) setPressed(false);
-      }}
-    >
-      Cancel
-    </button>
-  );
-}
 
 /** Whether the chat takes a prompt now, as Resend needs: it takes input, on a live link. */
 function takesPrompt(s: typeof store, topic?: string): boolean {
@@ -326,6 +273,20 @@ export function ReplyQuote({ text, from, onClick }: { text: string; from?: strin
   );
 }
 
+/** Tool calls between two pieces of agent text as one line ("Worked 9m · 17 tools · +14 −2"); opened, each call as its own line. */
+function RunLine({ run, topic }: { run: ToolRun; topic?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={cx("tool-run", open && "is-open", run.working && "is-working")}>
+      <button type="button" className="tool-run__line" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="tool-run__label">{run.label}</span>
+        <ChevronDown size={14} className={cx("tool-run__chevron", open && "is-open")} aria-hidden />
+      </button>
+      {open && run.parts.map((part, i) => <ToolCallPart key={`${part.key ?? ""}-${i}`} text={part.text} toolKey={part.key} topic={topic} />)}
+    </div>
+  );
+}
+
 /** A shown response's ordered pieces: markdown text, expandable tool lines, and in-place live-diff cards. */
 function MessageParts({
   parts,
@@ -368,6 +329,8 @@ function MessageParts({
             return showToolCalls ? (
               <ToolCallPart key={`tool-${part.key ?? ""}-${i}`} text={part.text} toolKey={part.key} topic={topic} />
             ) : null;
+          case "run":
+            return part.run ? <RunLine key={`run-${i}`} run={part.run} topic={topic} /> : null;
           case "edit":
             return part.edit ? <LiveEdits key={`edit-${part.key ?? ""}-${i}`} edits={[part.edit]} /> : null;
         }
@@ -772,7 +735,7 @@ export const MessageRow = memo(function MessageRow({
       break;
     // The answer the agent took is a card; a question that takes no more answers a quiet line, never its text.
     case "answered":
-      if (message.answered) bubble = <AnsweredCard answered={message.answered} pages={preview ? undefined : message.questionAsked} highlighted={highlighted} />;
+      if (message.answered) bubble = <AnsweredCard answered={message.answered} pages={preview ? undefined : message.questionAsked} highlighted={highlighted} receipt={look.receipt ?? message.questionReceipt} />;
       break;
     case "resolved":
       bubble = <ResolvedQuestion message={message} highlighted={highlighted} />;
@@ -822,7 +785,7 @@ export const MessageRow = memo(function MessageRow({
           </span>
         )}
         {bubble}
-        {message.buttons.length > 0 && !approval && !message.secret && (card ? <QuestionCard card={card} message={message} buttons={buttons} onReply={onReply} latest={waiting} /> : !readOnly && <ChoiceButtons message={message} />)}
+        {message.buttons.length > 0 && !approval && !message.secret && (card ? <QuestionCard card={card} message={message} buttons={buttons} onReply={onReply} latest={waiting} look={look} /> : !readOnly && <ChoiceButtons message={message} />)}
         {message.replyPrompt && onReply && (
           <button type="button" className="btn btn--secondary btn--sm reply-prompt" onClick={() => onReply(message)}>
             <CornerUpLeft size={14} aria-hidden /> Reply

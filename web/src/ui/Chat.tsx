@@ -301,15 +301,15 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   // Days follow the reader's calendar: a new zone works them out again.
   const zone = chat.readerZone();
   const drawn = useMemo(
-    () => chat.rows(store.state, topic, { rows: shown, showThinking, showToolCalls, showLiveDiffs, foldResponses: folding, running }),
+    () => chat.rows(store.state, topic, { rows: shown, showThinking, showToolCalls, showLiveDiffs, foldResponses: folding, running, mode: chatMode }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, topic, shown, showThinking, showToolCalls, showLiveDiffs, folding, running, zone],
+    [list, topic, shown, showThinking, showToolCalls, showLiveDiffs, folding, running, zone, chatMode],
   );
   const { start, rows, working } = drawn;
   const messages = drawn.shown;
   /** How the window counts rows, for a jump to an older reply. */
-  const counting = useRef({ showThinking, showToolCalls, showLiveDiffs, foldResponses: folding });
-  counting.current = { showThinking, showToolCalls, showLiveDiffs, foldResponses: folding };
+  const counting = useRef({ showThinking, showToolCalls, showLiveDiffs, foldResponses: folding, mode: chatMode });
+  counting.current = { showThinking, showToolCalls, showLiveDiffs, foldResponses: folding, mode: chatMode };
   // When this device first saw the turn run, for the working line's elapsed time.
   const [seen, setSeen] = useState(() => Date.now());
   useEffect(() => {
@@ -989,7 +989,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         {topic && info?.start && <StartCard topic={topic} start={info.start} />}
         {topic && hasQueue && !running && !away && <QueueBar topic={topic} />}
         {(running || !!progress) && <WorkingBar working={running} since={running ? since : undefined} progress={progress} topic={topic} queued={topic && hasQueue && running && !queuedItems ? topic : undefined} background={background} accessory={!voiceHere && !blocked && !away ? <ComposerModes topic={topic} compact /> : undefined} />}
-        {topic && hasQueue && running && !away && <QueuedCards topic={topic} />}
+        {topic && !away && (running || !hasQueue) && <QueuedCards topic={topic} running={running} />}
         {topic && info?.subagents?.length ? <SubagentStrip subagents={info.subagents} /> : null}
         {topic && info?.ended && info.state === "exited" ? (
           <div className="shared-line ended-line" role="status">

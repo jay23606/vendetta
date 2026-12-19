@@ -999,3 +999,22 @@ button.thinking__label {
   background: none;
   color: var(--q-ink);
 }
+
+/* A run of tool calls as one quiet line. */
+.tool-run__line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 2px 0;
+  color: var(--q-muted);
+  font-size: var(--text-sm);
+}
+.tool-run__line:hover {
+  color: var(--q-ink);
+}
+.tool-run__chevron {
+  transition: transform 120ms;
+}
+.tool-run__chevron.is-open {
+  transform: rotate(180deg);
+}
