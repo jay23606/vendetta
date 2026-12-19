@@ -310,6 +310,7 @@ struct ChatView: View {
         .onDisappear(perform: closed)
         .environment(\.hidesToolCalls, !showToolCalls)
         .sensoryFeedback(.impact(weight: .light), trigger: messages.last?.id)
+        .tint(Quiet.ink)
     }
 
     @ToolbarContentBuilder
@@ -950,7 +951,7 @@ struct ChatMenu: View {
         } label: {
             let updateBadge = info.map { restartable($0) && model.updateLine($0) != nil } ?? false
             ZStack(alignment: .topTrailing) {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis.circle").foregroundStyle(Quiet.ink)
                 if updateBadge {
                     Text("1")
                         .font(.system(size: 9, weight: .bold))
@@ -963,6 +964,7 @@ struct ChatMenu: View {
                 }
             }
         }
+        .tint(Quiet.ink)
         .accessibilityIdentifier("chat-actions")
     }
 }
@@ -1015,9 +1017,8 @@ struct ChatTitle: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 if let info {
-                    AgentMark(
-                        topic: info, state: avatarState(info), symbol: masterSymbol, size: 26, bare: false,
-                        badges: AvatarBadges(provider: provider(info), muted: info.muted))
+                    // No state ring: the line below says the state.
+                    AgentMark(topic: info, state: avatarState(info), symbol: masterSymbol, size: 26, dimmed: info.muted)
                 }
                 Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                 if let info {

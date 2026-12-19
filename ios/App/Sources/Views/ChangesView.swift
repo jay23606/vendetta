@@ -8,10 +8,16 @@ import VendettaKit
 
 /// Where a chat's changes are read from.
 enum ChangesSource: String, CaseIterable, Identifiable {
-    case uncommitted, branch
+    case turn, uncommitted, branch
 
     var id: String { rawValue }
-    var label: String { self == .branch ? "Branch" : "Uncommitted" }
+    var label: String {
+        switch self {
+        case .turn: "This turn"
+        case .uncommitted: "Uncommitted"
+        case .branch: "Branch"
+        }
+    }
 }
 
 struct ChangesScreen: View {
@@ -42,12 +48,23 @@ struct ChangesScreen: View {
                     }
                 } else if let page = pages[source] ?? pages[.branch] {
                     if pages.count > 1 {
-                        Picker("Source", selection: $source) {
-                            ForEach(ChangesSource.allCases.filter { pages[$0] != nil }) { Text($0.label).tag($0) }
+                        // Plain text: the one shown is in ink, the others faint.
+                        HStack(spacing: 20) {
+                            ForEach(ChangesSource.allCases.filter { pages[$0] != nil }) { choice in
+                                Button { source = choice } label: {
+                                    Text(choice.label)
+                                        .font(.subheadline.weight(source == choice ? .semibold : .regular))
+                                        .foregroundStyle(source == choice ? Quiet.ink : Quiet.faint)
+                                        .frame(minHeight: 36)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(source == choice ? .isSelected : [])
+                                .accessibilityIdentifier("changes-source-\(choice.rawValue)")
+                            }
+                            Spacer(minLength: 0)
                         }
-                        .pickerStyle(.segmented)
                         .padding(.horizontal, Quiet.Metrics.gutter)
-                        .padding(.vertical, 8)
                         .accessibilityIdentifier("changes-source")
                     }
                     ChangesPager(topic: topic, pageID: page, change: Array(pages.values), dismiss: { dismiss() })
@@ -144,6 +161,14 @@ struct ChangesScreen: View {
             if let work {
                 pages[.uncommitted] = work
                 if await read(work) != nil { held.append(work) }
+            }
+            // The plugin's fourth view, where it offers one.
+            let turn = page.nodes.values.lazy
+                .flatMap { ($0["options"].array ?? []).compactMap { $0["on"]["page"].string } }
+                .first { $0.hasPrefix("turn-") }
+            if let turn {
+                pages[.turn] = turn
+                if await read(turn) != nil { held.append(turn) }
             }
             pages[.branch] = change
         } else {

@@ -275,9 +275,6 @@ struct Composer: View {
                     .foregroundStyle(Quiet.ink)
                     .frame(width: 44, height: 44)
                     .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius)
-                            .strokeBorder(Quiet.rule2, lineWidth: Quiet.Metrics.hairline))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -296,9 +293,6 @@ struct Composer: View {
                     .foregroundStyle(Quiet.ink)
                     .frame(width: 44, height: 44)
                     .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius)
-                            .strokeBorder(Quiet.rule2, lineWidth: Quiet.Metrics.hairline))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

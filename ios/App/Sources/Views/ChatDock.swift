@@ -17,7 +17,10 @@ struct PlanBarLine: View {
                 Text("\(bar.done)/\(bar.total)").font(Quiet.Fonts.time).foregroundStyle(Quiet.muted)
                 if let step = bar.step {
                     Text("·").foregroundStyle(Quiet.faint)
-                    Text(step).foregroundStyle(bar.blocked ? Quiet.alarm : Quiet.muted).lineLimit(1)
+                    // The status is the small mark's tone; the step stays in secondary ink.
+                    Image(systemName: bar.blocked ? "exclamationmark.circle.fill" : "circle.fill")
+                        .font(.system(size: bar.blocked ? 10 : 6)).foregroundStyle(bar.blocked ? Quiet.alarm : Quiet.live)
+                    Text(step).foregroundStyle(Quiet.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up").font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.faint)

@@ -922,16 +922,16 @@ struct ThinkingNote: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            // Thinking keeps its purple, as before the quiet look: its label, icon, and rule.
-            Label("Thinking", systemImage: "brain")
+            // A faint label, then muted italic text: no colour, no rule of its own.
+            Text("Thinking")
                 .font(Quiet.Fonts.kicker)
-                .foregroundStyle(Quiet.thinking)
+                .foregroundStyle(Quiet.faint)
             Text(RenderedMarkdown.inline(text))
-                .font(.callout)
+                .font(.callout.italic())
                 .foregroundStyle(Quiet.muted)
                 .lineLimit(open ? nil : 3)
         }
-        .turnRule(Quiet.thinking, width: 2)
+        .turnRule()
         .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 2)
         // A tap anywhere on it opens or closes it.
@@ -951,7 +951,6 @@ struct ThinkingNote: View {
 extension View {
     /// A turn's working lines: thinking, tool calls, and what it said on the
     /// way, under a one-point rule at the leading edge, in a quieter ink.
-    /// Thinking draws its own rule, in its purple.
     func turnRule(_ rule: Color = Quiet.rule2, width: CGFloat = 1) -> some View {
         padding(.leading, 12)
             .padding(.vertical, 2)
