@@ -24,6 +24,7 @@ check has on live-edit-card-lease.rs
 check says on "src/scheduler/attempt.rs"
 check says on "src/scheduler/lease.rs"
 check says on "Uncommitted changes"
+check says on "Pending"
 check not says on "Edit(src/scheduler/attempt.rs)"
 check says open "fn retry"
 check says open "let result = attempt"

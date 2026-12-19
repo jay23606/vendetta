@@ -65,7 +65,13 @@ struct LiveEditCard: View {
                         .truncationMode(.head)
                     Spacer(minLength: 4)
                     switch status {
-                    case .pending: Text("…").font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                    case .pending:
+                        HStack(spacing: 4) {
+                            Circle().fill(Quiet.live).frame(width: 5, height: 5)
+                            Text("Pending")
+                        }
+                        .font(Quiet.Fonts.meta)
+                        .foregroundStyle(Quiet.muted)
                     case .failed: Text("failed").font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarm)
                     case .applied: EmptyView()
                     }
