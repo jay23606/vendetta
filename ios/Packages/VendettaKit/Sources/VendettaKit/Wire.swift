@@ -811,7 +811,7 @@ public enum WireTextFormat: String, Codable, Equatable, Sendable {
 
 /// Whether a tool call's edit went through.
 public enum WireEditStatus: String, Codable, Equatable, Sendable {
-	/// The call was made; its result has not arrived (or the harness never says).
+	/// The call was made; its result has not arrived (agy, which never says, shows `Applied`).
 	case pending
 	case applied
 	/// The tool refused or failed: nothing changed.
