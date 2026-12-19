@@ -132,6 +132,10 @@ pub(crate) struct TopicMeta {
     /// idle time counts from then, also after a restart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub woke_at_ms: Option<i64>,
+    /// When the sweep last saw it do something, to within `ACTIVE_GRAIN_MS`,
+    /// so a restart, which forgets its messages, still knows how long it sat idle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_active_ms: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

@@ -144,6 +144,7 @@ impl App {
             settled: None,
             pr_settled: None,
             woke_at_ms: None,
+            last_active_ms: None,
         };
         state.persisted.topics.insert(id.clone(), topic.clone());
         state.save()?;

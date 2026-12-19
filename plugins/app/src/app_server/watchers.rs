@@ -662,9 +662,13 @@ pub(super) fn watch_git(shared: Arc<Shared>) -> Result<()> {
                     json!({"service": "diff", "method": "chats_git"}),
                     Duration::from_secs(8),
                 );
-                let git = answer.map(|value| git_of(&value)).unwrap_or_default();
-                shared.hub.lock().set_git(git);
-                shared.hub.changed.notify_all();
+                // A failed or unreadable answer keeps what is shown; only a list, even an empty one, replaces it.
+                let Some(answer) = answer.ok().filter(|value| value["chats"].is_array()) else {
+                    continue;
+                };
+                if shared.hub.lock().set_git(git_of(&answer)) {
+                    shared.hub.changed.notify_all();
+                }
             }
         })?;
     Ok(())

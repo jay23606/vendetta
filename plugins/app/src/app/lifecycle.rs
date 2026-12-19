@@ -8,6 +8,8 @@ use std::thread;
 
 /// The longest a chat may be snoozed.
 const MAX_SNOOZE_MS: i64 = 366 * 24 * 60 * 60 * 1000;
+/// How coarsely a chat's last activity is saved, so a busy chat does not write every second.
+const ACTIVE_GRAIN_MS: i64 = 10 * 60 * 1000;
 /// How often the sweep looks at every chat.
 #[cfg(not(test))]
 const SWEEP_EVERY: Duration = Duration::from_secs(1);
@@ -149,13 +151,13 @@ impl State {
 
     /// The change totals and pull requests the `diff` plugin reports, by
     /// conversation key; each chat whose own changed gets its `topic` event.
-    pub(crate) fn set_git(&mut self, by_key: HashMap<String, wire::TopicGit>) {
+    pub(crate) fn set_git(&mut self, by_key: HashMap<String, wire::TopicGit>) -> bool {
         let now: HashMap<String, wire::TopicGit> = self
             .conversation_keys
             .iter()
             .filter_map(|(topic, key)| Some((topic.clone(), *by_key.get(key)?)))
             .collect();
-        let changed: Vec<String> = self
+        let changed: std::collections::BTreeSet<String> = self
             .git
             .keys()
             .chain(now.keys())
@@ -163,11 +165,12 @@ impl State {
             .cloned()
             .collect();
         self.git = now;
-        for topic in changed {
-            if let Some(meta) = self.topic(&topic).cloned() {
+        for topic in &changed {
+            if let Some(meta) = self.topic(topic).cloned() {
                 self.emit_topic(&meta);
             }
         }
+        !changed.is_empty()
     }
 
     /// Brings a settled chat back; its idle time counts from `now_ms`.
@@ -178,6 +181,23 @@ impl State {
         })?;
         self.observe_lifecycle(topic, now_ms);
         Ok(())
+    }
+
+    /// Saves that a chat did something, to within `ACTIVE_GRAIN_MS`.
+    fn touch_active(&mut self, topic: &str, now_ms: i64) {
+        let Some(meta) = self.persisted.topics.get_mut(topic) else {
+            return;
+        };
+        if meta
+            .last_active_ms
+            .is_some_and(|at| now_ms.saturating_sub(at) < ACTIVE_GRAIN_MS)
+        {
+            return;
+        }
+        meta.last_active_ms = Some(now_ms);
+        if let Err(error) = self.save() {
+            eprintln!("app: chat activity not saved: {error:#}");
+        }
     }
 
     /// Notes what a chat shows now, so only what comes after counts as new.
@@ -192,7 +212,10 @@ impl State {
         let state = self.topic_state(meta);
         let (mut event, mut reply) = (None, None);
         // Without a look before, the idle time starts at the last thing saved.
-        let mut baseline = meta.created_ms.max(meta.woke_at_ms.unwrap_or(0));
+        let mut baseline = meta
+            .created_ms
+            .max(meta.woke_at_ms.unwrap_or(0))
+            .max(meta.last_active_ms.unwrap_or(0));
         if let Some(messages) = self.messages.get(&Some(topic.to_owned())) {
             if let Some(last) = messages.iter().map(|message| message.ts).max() {
                 baseline = baseline.max(last);
@@ -258,6 +281,7 @@ impl State {
                     || before.event != seen.event
                     || before.reply != seen.reply
             }) {
+                self.touch_active(&topic, now_ms);
                 // The checkout may have changed: read it again.
                 self.clean.remove(&topic);
                 self.clean_pending.remove(&topic);
@@ -373,14 +397,17 @@ impl State {
         wanted
     }
 
-    /// What reading a chat's folder found; none leaves it unsettled by reading.
+    /// What reading a chat's folder found. No answer (no repository, git too
+    /// slow) counts as not clean, kept like any other until the chat changes,
+    /// so the folder is read once and the chat is not settled by reading.
     pub(crate) fn set_clean(&mut self, topic: &str, clean: Option<bool>) {
         // A look that a new event overtook is dropped.
         if !self.clean_pending.remove(topic) {
             return;
         }
-        if let Some(clean) = clean {
-            self.clean.insert(topic.to_owned(), clean);
+        self.clean.insert(topic.to_owned(), clean.unwrap_or(false));
+        if clean != Some(true) {
+            self.read_pending.remove(topic);
         }
     }
 }

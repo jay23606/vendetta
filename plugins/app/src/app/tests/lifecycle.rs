@@ -390,6 +390,98 @@ fn a_final_reply_read_before_the_folder_check_ends_still_settles() {
     assert_eq!(hub.lock().clean.get(&id), Some(&true));
 }
 
+#[test]
+fn an_active_chat_is_not_settled_by_a_restart() {
+    let (_directory, hub, mut app) = hub();
+    let destination = app.create("▶ vendetta / a", None).unwrap();
+    let id = destination.thread.clone().unwrap();
+    hub.lock().set_settle_after(Some(24 * HOUR));
+    hub.lock().persisted.topics.get_mut(&id).unwrap().created_ms = NOW - 30 * 24 * HOUR;
+    // It worked this hour: the sweep saved when it last did something.
+    sweep(&hub, NOW);
+    app.rename(&destination, "✓ vendetta / a").unwrap();
+    sweep(&hub, NOW + 1);
+    assert_eq!(hub.lock().topic(&id).unwrap().last_active_ms, Some(NOW + 1));
+    // The plugin restarts: no messages, nothing seen. Its recent activity stands.
+    {
+        let mut state = hub.lock();
+        state.life.clear();
+        state.messages.clear();
+        state.life_swept = None;
+    }
+    sweep(&hub, NOW + 2000);
+    sweep(&hub, NOW + 4000);
+    assert!(shown(&hub, &id).1.is_none());
+    // A day on, it has sat idle long enough.
+    sweep(&hub, NOW + 25 * HOUR);
+    assert_eq!(
+        shown(&hub, &id).1.map(|s| s.why),
+        Some(wire::SettledWhy::Idle)
+    );
+}
+
+#[test]
+fn a_folder_git_cannot_read_is_checked_once_for_each_state() {
+    let (_directory, hub, mut app) = hub();
+    let destination = app.create("▶ vendetta / task", None).unwrap();
+    let id = destination.thread.clone().unwrap();
+    app.send_tracked(
+        &destination,
+        &rendered(json!({"text":"Done.","format":"markdown"})),
+    )
+    .unwrap();
+    app.rename(&destination, "■ vendetta / task").unwrap();
+    {
+        let mut state = hub.lock();
+        state.checkouts.insert(
+            id.clone(),
+            wire::TopicCheckout {
+                place: "host".into(),
+                path: "/nonexistent".into(),
+                name: "x".into(),
+                branch: None,
+                cwd: None,
+            },
+        );
+        state.read_pending.insert(id.clone());
+    }
+    let asked = hub.lock().clean_checks();
+    assert_eq!(asked.len(), 1);
+    // No answer: noted, never asked again, and reading no longer settles it.
+    hub.lock().set_clean(&id, None);
+    assert!(hub.lock().clean_checks().is_empty());
+    assert!(!hub.lock().read_pending.contains(&id));
+}
+
+#[test]
+fn git_changes_reach_each_chat_once_and_only_when_they_change() {
+    let (_directory, hub, mut app) = hub();
+    let id = app.create("▶ vendetta / a", None).unwrap().thread.unwrap();
+    hub.lock()
+        .conversation_keys
+        .insert(id.clone(), "key-a".into());
+    let events = |hub: &Hub| {
+        hub.lock()
+            .recorded()
+            .iter()
+            .filter(|(_, event)| event.contains("\"type\":\"topic\"") && event.contains("\"git\""))
+            .count()
+    };
+    let totals = |added| {
+        let mut git = pull(7, wire::PullState::Open);
+        git.added = added;
+        [("key-a".to_owned(), git)].into()
+    };
+    assert!(hub.lock().set_git(totals(3)));
+    assert_eq!(events(&hub), 1);
+    // The totals change: one more event, not two.
+    assert!(hub.lock().set_git(totals(4)));
+    assert_eq!(events(&hub), 2);
+    // The same again: nothing.
+    assert!(!hub.lock().set_git(totals(4)));
+    assert_eq!(events(&hub), 2);
+}
+
 fn pull(number: u32, state: wire::PullState) -> wire::TopicGit {
     wire::TopicGit {
         added: 3,
