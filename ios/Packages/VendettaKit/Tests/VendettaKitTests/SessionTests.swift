@@ -113,6 +113,16 @@ func eventually(_ timeout: Double = 5, _ check: @escaping () async -> Bool) asyn
 final class SessionTests: XCTestCase {
     let url = URL(string: "wss://example.invalid/v1")!
 
+    func testAHelloSaysLiveDiffsAreOffOnlyWhenTheyAre() throws {
+        let hello = #"{"type":"hello","token":"t","epoch":"","cursor":"0"}"#
+        XCTAssertEqual(Session.helloWith(liveDiffs: true, hello), hello)
+        let off = try JSON.parse(Session.helloWith(liveDiffs: false, hello))
+        XCTAssertEqual(off["live_diffs"], false)
+        XCTAssertEqual(off["token"], "t")
+        let pair = #"{"type":"pair","code":"C","device_name":"P"}"#
+        XCTAssertEqual(Session.helloWith(liveDiffs: false, pair), pair)
+    }
+
     func testPairingThenResumeWithTheIssuedToken() async throws {
         let factory = ScriptedFactory([
             [#"{"type":"paired","device":"d1","token":"secret"}"#, #"{"type":"snapshot","epoch":"e","seq":3,"groups":[],"topics":[],"messages":[]}"#],

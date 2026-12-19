@@ -38,7 +38,7 @@ enum ChatBubble {
             guard message.kind == .text, message.blobs.isEmpty, message.marks?.isEmpty ?? true,
                 message.pageMarks?.isEmpty ?? true, message.note == nil,
                 message.timer == nil, message.alert == nil, message.answered == nil, message.question == nil,
-                message.approval == nil, message.secret == nil, message.refusal == nil, message.buttons.isEmpty,
+                message.approval == nil, message.secret == nil, message.edits?.isEmpty ?? true, message.refusal == nil, message.buttons.isEmpty,
                 !message.replyPrompt, message.page == nil, message.progressItem == nil,
                 !message.isResolvedQuestion
             else { return nil }
