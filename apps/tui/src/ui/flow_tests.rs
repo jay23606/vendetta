@@ -591,8 +591,8 @@ fn lifecycle_chats(app: &App) -> crate::chat::ChatView {
 fn by_state_folds_snoozed_and_settled_and_shows_git_on_the_right() {
     let flow = Flow::new();
     let mut app = waiting_app(&flow);
-    for i in 0..3 {
-        app.panes[i].agents[0].session_id = format!("session-{i}");
+    for (i, pane) in app.panes.iter_mut().take(3).enumerate() {
+        pane.agents[0].session_id = format!("session-{i}");
     }
     app.chats = Some(lifecycle_chats(&app));
     flow.key_with(&mut app, KeyCode::Char('U'), KeyModifiers::SHIFT);
