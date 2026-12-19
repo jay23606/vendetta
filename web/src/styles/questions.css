@@ -426,3 +426,65 @@
 .question__keys .mono {
   color: var(--q-ink-2);
 }
+
+/* An answered question is one quiet line, its answer after it; opened, the band shows each question. */
+.answered.is-receipt {
+  gap: 0;
+  padding: 0;
+  background: transparent;
+  max-width: none;
+}
+.answered.is-receipt.is-open {
+  padding-bottom: var(--space-xs);
+}
+.answered__line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--q-muted);
+  font: 400 var(--q-meta) / 1.4 var(--font-body);
+  text-align: left;
+  cursor: pointer;
+}
+.answered__line:hover {
+  color: var(--q-ink-2);
+}
+.answered__tick {
+  flex: none;
+}
+.answered__lead {
+  flex: none;
+}
+.answered__what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--q-ink-2);
+  font-weight: 500;
+}
+.answered__sep {
+  flex: none;
+}
+.answered__pick {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--q-ink-2);
+}
+.answered__more {
+  flex: none;
+  font-family: var(--font-mono);
+}
+.answered.is-receipt.is-open .answered__items {
+  padding: var(--space-xs) var(--space-md);
+  border-radius: var(--radius-card);
+  background: var(--color-owner);
+}

@@ -18,6 +18,7 @@ test("a confirmation dialog shows its options without Cancel, and a pick answers
   await expect(page.locator(".toast")).toHaveText("Answer submitted.");
   await expect(card).toHaveCount(0);
   const answered = page.getByRole("region", { name: "Answered", exact: true });
+  await answered.getByRole("button", { name: /^You answered/ }).click();
   await expect(answered.locator(".answered__header")).toHaveText("Mods");
   await expect(answered.locator(".answered__choice")).toHaveText("Not now");
   await expect(page.locator(".message--agent", { hasText: "Carrying on." })).toBeVisible();
@@ -37,6 +38,7 @@ test("a reply to a confirmation dialog picks the option it names", async ({ page
   await page.keyboard.type("Turn them on");
   await page.keyboard.press("Enter");
   const answered = page.getByRole("region", { name: "Answered", exact: true });
+  await answered.getByRole("button", { name: /^You answered/ }).click();
   await expect(answered.locator(".answered__choice")).toHaveText("Turn them on");
   await expect(page.locator(".question")).toHaveCount(0);
   expect(sends).toHaveLength(1);
@@ -59,6 +61,7 @@ test("a reply to a one-field form dialog from the composer is its answer, bound 
   await page.keyboard.type("Platform");
   await page.keyboard.press("Enter");
   const answered = page.getByRole("region", { name: "Answered", exact: true });
+  await answered.getByRole("button", { name: /^You answered/ }).click();
   await expect(answered.getByLabel("Custom answer")).toHaveText("Platform");
   await expect(card).toHaveCount(0);
   expect(presses).toHaveLength(1);

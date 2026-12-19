@@ -1,7 +1,7 @@
 // Native cards for the router's question menus, the answers the agent took,
 // and plain button rows. Every click sends exactly the router's own button;
 // nothing is answered automatically.
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { answerableNote } from "../kit/approval";
 import type { Answered, Choice, Message } from "../kit/models";
@@ -231,46 +231,65 @@ export function AnsweredCard({ answered, pages, highlighted }: { answered: Answe
   const [open, setOpen] = useState(false);
   const { cancelled, items } = answered;
   const asked = pages?.map(({ page }) => page) ?? [];
+  const [askedOpen, setAskedOpen] = useState(false);
+  const first = items[0];
+  const firstAnswer = first ? [...(first.choices ?? []), ...(first.custom ? [first.custom] : [])].join(", ") || "Nothing picked" : "";
   return (
-    <section className={cx("answered", cancelled && "is-cancelled", highlighted && "is-found")} aria-label={cancelled ? "Question cancelled" : "Answered"}>
-      <span className="answered__label">{cancelled ? "Question cancelled" : "Answered"}</span>
+    <section className={cx("answered", cancelled && "is-cancelled", !cancelled && "is-receipt", open && "is-open", highlighted && "is-found")} aria-label={cancelled ? "Question cancelled" : "Answered"}>
       {cancelled ? (
-        items.length > 0 && <p className="answered__asked">{items.map((item) => item.header ?? item.question).join(" · ")}</p>
-      ) : (
-        <ol className="answered__items">
-          {items.map((item, index) => (
-            <li className="answered__item" key={index}>
-              {item.header && <span className="answered__header">{item.header}</span>}
-              <p className="answered__question">{item.question}</p>
-              <div className="answered__answer">
-                {item.choices?.map((choice) => (
-                  <p key={choice} className="answered__choice">
-                    {choice}
-                  </p>
-                ))}
-                {item.custom && (
-                  <blockquote className="answered__custom" aria-label="Custom answer">
-                    <q>{item.custom}</q>
-                  </blockquote>
-                )}
-                {!item.choices?.length && !item.custom && <p className="answered__none">Nothing picked</p>}
-                {item.note && (
-                  <p className="answered__note">
-                    <span className="answered__note-label">Note</span> {item.note}
-                  </p>
-                )}
-              </div>
-            </li>
-          ))}
-        </ol>
-      )}
-      {asked.length > 0 && (
         <>
-          <button type="button" className="answered__toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? "Hide what was asked" : "Show what was asked"}
+          <span className="answered__label">Question cancelled</span>
+          {items.length > 0 && <p className="answered__asked">{items.map((item) => item.header ?? item.question).join(" · ")}</p>}
+        </>
+      ) : (
+        <>
+          {/* One quiet line: what was asked and what was picked; opened, every question with its answer. */}
+          <button type="button" className="answered__line" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <Check size={14} className="answered__tick" aria-hidden />
+            <span className="answered__lead">You answered</span>
+            {first && <span className="answered__what">{first.question}</span>}
+            {first && <span className="answered__sep">·</span>}
+            <span className="answered__pick">{firstAnswer}</span>
+            {items.length > 1 && <span className="answered__more num">+{items.length - 1}</span>}
             <ChevronDown size={14} className={cx("asked__chevron", open && "is-open")} aria-hidden />
           </button>
           {open && (
+            <ol className="answered__items">
+              {items.map((item, index) => (
+                <li className="answered__item" key={index}>
+                  {item.header && <span className="answered__header">{item.header}</span>}
+                  <p className="answered__question">{item.question}</p>
+                  <div className="answered__answer">
+                    {item.choices?.map((choice) => (
+                      <p key={choice} className="answered__choice">
+                        {choice}
+                      </p>
+                    ))}
+                    {item.custom && (
+                      <blockquote className="answered__custom" aria-label="Custom answer">
+                        <q>{item.custom}</q>
+                      </blockquote>
+                    )}
+                    {!item.choices?.length && !item.custom && <p className="answered__none">Nothing picked</p>}
+                    {item.note && (
+                      <p className="answered__note">
+                        <span className="answered__note-label">Note</span> {item.note}
+                      </p>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </>
+      )}
+      {(open || cancelled) && asked.length > 0 && (
+        <>
+          <button type="button" className="answered__toggle" aria-expanded={askedOpen} onClick={() => setAskedOpen(!askedOpen)}>
+            {askedOpen ? "Hide what was asked" : "Show what was asked"}
+            <ChevronDown size={14} className={cx("asked__chevron", askedOpen && "is-open")} aria-hidden />
+          </button>
+          {askedOpen && (
             <div className="answered__asked-pages">
               {asked.map((page, index) => (
                 <AskedPage key={index} page={page} />
