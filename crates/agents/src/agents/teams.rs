@@ -479,7 +479,8 @@ update\" prompts.";
 
 /// What a top manager's brief says of its replies.
 const OWNER: &str = " Your reply to one alerts nobody unless you run `vendetta agent notify` in \
-that turn: do so when the owner must know, grouping several members' news into one reply led \
+that turn, or the owner turned on Manager updates for you (each update says which): do so when \
+the owner must know, grouping several members' news into one reply led \
 by what needs them, with each agent's and reply's link. Replies to the owner's prompts always \
 reach them.";
 

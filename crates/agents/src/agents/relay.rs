@@ -545,8 +545,7 @@ fn deliver(
             });
     }
     // A muted sub-manager's flagged reply reaches the managers above it.
-    let above = !teams.managers_of(&batch.manager).is_empty()
-        && crate::agents::mutes::current().contains(&batch.manager);
+    let above = reach(&teams, &batch.manager);
     let shown: Vec<Event<()>> = events
         .iter()
         .map(|told| with_change(told.event.copy()))
@@ -607,8 +606,7 @@ fn remind(
                 )
             });
     }
-    let above =
-        !teams.managers_of(manager).is_empty() && crate::agents::mutes::current().contains(manager);
+    let above = reach(&teams, manager);
     let refused = match control.as_deref_mut() {
         Some(control) => control.tell_team_update(
             manager,
@@ -660,8 +658,7 @@ fn tell_idle(
         if idle.is_empty() {
             continue;
         }
-        let above = !teams.managers_of(&manager).is_empty()
-            && crate::agents::mutes::current().contains(&manager);
+        let above = reach(&teams, &manager);
         if let Some(reason) = control.tell_team_update(&manager, &idle_notice(&idle, above, now_ms))
         {
             eprintln!("Manager relay: idle members not told: {reason}");
@@ -672,7 +669,7 @@ fn tell_idle(
 /// A team update listing members idle with nothing to do.
 pub(super) fn idle_notice(
     idle: &[crate::agents::idle_members::Stretch],
-    above: bool,
+    above: impl Into<Reach>,
     now_ms: i64,
 ) -> String {
     let mut text = String::from(NOTICE_HEADER);
@@ -700,7 +697,7 @@ pub(super) fn idle_notice(
             idle.len() - WAITING_LISTED
         ));
     }
-    text.push_str(footer(above));
+    text.push_str(footer(above.into()));
     text
 }
 
@@ -717,7 +714,7 @@ const REMINDER_LINE: &str = "Reminder: you have not acted on these members since
      Act on each now: answer it, send it its next task, or release or delete it.\n";
 
 /// A team update reminding a manager of members' events it has not acted on.
-pub(super) fn reminder<T>(events: &[Event<T>], above: bool, now_ms: i64) -> String {
+pub(super) fn reminder<T>(events: &[Event<T>], above: impl Into<Reach>, now_ms: i64) -> String {
     notice(events, &[], above, now_ms).replacen(
         NOTICE_HEADER,
         &format!("{NOTICE_HEADER}{REMINDER_LINE}"),
@@ -839,9 +836,10 @@ const WAITING_LINE: &str = "Still waiting on you, idle since you were told:";
 pub(super) fn notice<T>(
     events: &[Event<T>],
     waiting: &[Event<()>],
-    above: bool,
+    above: impl Into<Reach>,
     now_ms: i64,
 ) -> String {
+    let above = above.into();
     // Less room for replies, then fewer events listed, until it fits what
     // `send_message` takes.
     let mut room = REPLIES_BYTES;
@@ -871,7 +869,7 @@ pub fn limited(text: &mut String, detail: &str) {
 fn notice_with<T>(
     events: &[Event<T>],
     waiting: &[Event<()>],
-    above: bool,
+    above: Reach,
     now_ms: i64,
     mut room: usize,
     listed: usize,
@@ -942,15 +940,49 @@ fn notice_with<T>(
     text
 }
 
-/// What a team update ends with: who its reply reaches.
-fn footer(above: bool) -> &'static str {
-    if above {
-        "\n\nYour reply to this update reaches nobody unless you run `vendetta agent notify` \
-         in this turn, which sends it to your managers; do when they must know, grouped and \
-         summarized with these links."
+/// Where a manager's reply to a team update goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Reach {
+    /// Nobody, unless the manager flags it for the owner.
+    Owner,
+    /// Nobody, unless flagged: then the managers above the muted manager.
+    Managers,
+    /// The owner, as any reply does.
+    Alerts,
+}
+
+impl From<bool> for Reach {
+    /// `true`: the manager is a muted member itself.
+    fn from(above: bool) -> Self {
+        if above { Self::Managers } else { Self::Owner }
+    }
+}
+
+/// Where `manager`'s reply to the update about to be sent goes.
+fn reach(teams: &crate::agents::teams::Teams, manager: &str) -> Reach {
+    if update_alerts(manager, "") {
+        Reach::Alerts
     } else {
-        "\n\nYour reply to this update alerts nobody unless you run `vendetta agent notify` \
-         in this turn; do when the owner must know, grouped and summarized with these links."
+        // A muted sub-manager's flagged reply reaches the managers above it.
+        (!teams.managers_of(manager).is_empty()
+            && crate::agents::mutes::current().contains(manager))
+        .into()
+    }
+}
+
+/// What a team update ends with: who its reply reaches.
+fn footer(reach: Reach) -> &'static str {
+    match reach {
+        Reach::Alerts => "\n\nYour reply to this update alerts the owner as any reply does.",
+        Reach::Managers => {
+            "\n\nYour reply to this update reaches nobody unless you run `vendetta agent notify` \
+             in this turn, which sends it to your managers; do when they must know, grouped and \
+             summarized with these links."
+        }
+        Reach::Owner => {
+            "\n\nYour reply to this update alerts nobody unless you run `vendetta agent notify` \
+             in this turn; do when the owner must know, grouped and summarized with these links."
+        }
     }
 }
 
@@ -1515,6 +1547,17 @@ mod tests {
         let sub = notice(&many, &[], true, 0);
         assert!(
             sub.contains("which sends it to your managers") && !sub.contains("owner must know")
+        );
+        // A manager whose updates alert is told its reply alerts, with no notify to run.
+        let loud = notice(&many, &[], Reach::Alerts, 0);
+        assert!(
+            loud.ends_with("Your reply to this update alerts the owner as any reply does.")
+                && !loud.contains("vendetta agent notify"),
+            "{loud}"
+        );
+        assert!(
+            notice(&many, &[], false, 0)
+                .contains("alerts nobody unless you run `vendetta agent notify`")
         );
     }
 
