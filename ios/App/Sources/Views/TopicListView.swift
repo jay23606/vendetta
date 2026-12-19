@@ -2091,6 +2091,8 @@ struct HostIcon: View {
             .font(.system(size: 13))
             .foregroundStyle(Quiet.faint)
             .opacity(mark.dim ? 0.45 : 1)
+            .frame(width: 16, height: 16)
+            .clipped()
             .fixedSize()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(mark.label)
