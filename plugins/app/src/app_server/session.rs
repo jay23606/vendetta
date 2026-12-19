@@ -176,7 +176,12 @@ pub(super) fn session(
                 .into_iter()
                 .flat_map(|payload| {
                     if payload["type"] == super::handle::HELD_EDITS {
-                        state.held_edit_frames()
+                        // Only while the connection still has them on.
+                        if state.live_diffs(connection) {
+                            state.held_edit_frames()
+                        } else {
+                            Vec::new()
+                        }
                     } else {
                         vec![payload]
                     }

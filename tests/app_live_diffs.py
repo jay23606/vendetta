@@ -46,11 +46,14 @@ class Watcher:
     def run(self):
         while True:
             try:
-                frame = self.client.receive()
+                frame = self.client.frame()
             except (OSError, EOFError, ValueError):
                 return
             with self.lock:
+                # A batch is kept whole, and each event in it too.
                 self.frames.append(frame)
+                if frame.get('type') == 'events':
+                    self.frames.extend(frame['events'])
 
     def all(self):
         with self.lock:
@@ -195,6 +198,23 @@ def main():
             applied = wait(lambda: next((e for e in latest(watch_on).values() if e['status'] == 'applied'), None),
                            lambda: f'No applied edit on the wire: {json.dumps(watch_on.all())[-3000:]}', timeout=30)
 
+            wait(lambda: any(f.get('type') in ('message', 'progress', 'edit') for f in watch_off.all()),
+                 'the off connection saw nothing of the turn', timeout=30)
+            assert not watch_off.edits(), watch_off.edits()
+            assert MARK not in json.dumps(watch_off.all(), ensure_ascii=False), 'a live-edit mark reached a connection with live diffs off'
+            print('PASS a connection with live diffs off gets no edits')
+
+            # Turned on, the running turn's held edits arrive at once; turned off, no more do.
+            off.send({'type': 'live_diffs', 'on': True})
+            wait(lambda: any(e['status'] == 'applied' and e.get('files') for e in watch_off.edits()),
+                 lambda: f'No held edits after turning them on: {json.dumps(watch_off.all())[-2000:]}', timeout=20)
+            off.send({'type': 'live_diffs', 'on': False})
+            off.send({'type': 'ping'})
+            wait(lambda: any(f.get('type') == 'pong' for f in watch_off.all()), 'no pong', timeout=20)
+            assert not any(f.get('type') == 'error' for f in watch_off.all()), watch_off.all()[-3:]
+            after = len(watch_off.all())
+            print('PASS turning live diffs on sends the held edits, and off again stops them')
+
             # A reply in the same burst as the preference follows it: no edits in `message_copy`.
             message_id = next(f['message']['id'] for f in watch_on.all()
                               if f.get('type') in ('message', 'edit') and f['message'].get('edits'))
@@ -210,6 +230,9 @@ def main():
             wait(lambda: (lambda a: a and a['state'] == 'idle')(claude()),
                  lambda: f'The turn did not end:\n{screen()}', timeout=60)
 
+            ended = watch_off.all()[after:]
+            assert not any('edits' in json.dumps(f) or MARK in json.dumps(f, ensure_ascii=False) for f in ended), \
+                'edits reached a connection that turned them off again'
             shown = [edit for edit in watch_on.edits() if edit['key'] == applied['key'] and edit.get('files')]
             assert shown, watch_on.edits()
             lines = [line for file in shown[-1]['files'] for line in file['lines']]
@@ -218,25 +241,13 @@ def main():
             assert (shown[-1]['files'][0]['added'], shown[-1]['files'][0]['removed']) == (1, 1), shown[-1]
             print('PASS an Edit shows its diff on the running message and settles to applied')
 
-            wait(lambda: any(f.get('type') in ('message', 'progress', 'edit') for f in watch_off.all()),
-                 'the off connection saw nothing of the turn', timeout=30)
-            assert not watch_off.edits(), watch_off.edits()
-            assert MARK not in json.dumps(watch_off.all(), ensure_ascii=False), 'a live-edit mark reached a connection with live diffs off'
-            print('PASS a connection with live diffs off gets no edits')
-
-            off.send({'type': 'live_diffs', 'on': False})
-            off.send({'type': 'ping'})
-            wait(lambda: any(f.get('type') == 'pong' for f in watch_off.all()), 'no pong', timeout=20)
-            assert not any(f.get('type') == 'error' for f in watch_off.all()), watch_off.all()[-3:]
-            assert not watch_off.edits(), watch_off.edits()
-            print('PASS the live_diffs request is accepted and still sends no edits')
-
             for path in state.rglob('*'):
                 if path.is_file():
                     assert NEW.encode() not in path.read_bytes() or path.name.endswith('.log'), \
                         f'edited text persisted in {path}'
             print('PASS no state file holds the edited text')
     finally:
+        release.set()
         for client in clients:
             client.close()
         if control:

@@ -760,8 +760,8 @@ struct ChatView: View {
                     ForEach(Array(run.enumerated()), id: \.element.id) { offset, message in
                         messageRow(message, look, first: false)
                     }
-                } else {
-                    // The changes stay in view under a folded run, as on web.
+                } else if look.active {
+                    // The changes stay in view under the working run, as on web.
                     let edits = run.flatMap { $0.edits ?? [] }
                     if !edits.isEmpty {
                         LiveEditCards(edits: edits, link: run.last(where: { $0.editsLink != nil })?.editsLink)

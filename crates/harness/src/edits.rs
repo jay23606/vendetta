@@ -352,27 +352,6 @@ fn replaces(path: &str, part: &Value, into: &mut Vec<FileChange>) {
     }
 }
 
-/// An Antigravity call's arguments as its transcript may hold them: each value
-/// JSON text (`"\"a.rs\""`, `"[{...}]"`), read back to what it encodes.
-fn unquoted(input: Value) -> Value {
-    let Value::Object(map) = input else {
-        return input;
-    };
-    Value::Object(
-        map.into_iter()
-            .map(|(key, value)| {
-                let decoded = match &value {
-                    Value::String(raw) if raw.starts_with(['"', '[']) => {
-                        serde_json::from_str(raw).unwrap_or(value)
-                    }
-                    _ => value,
-                };
-                (key, decoded)
-            })
-            .collect(),
-    )
-}
-
 const EDIT_TOOLS: [&str; 15] = [
     "apply_patch",
     "shell",
@@ -418,7 +397,6 @@ pub fn from_input(name: &str, input: &Value) -> Vec<FileChange> {
         | "multi_replace_file_content"
         | "edit_file"
         | "str_replace" => {
-            let input = unquoted(input);
             let Some(path) = text(&input, &PATHS) else {
                 return changes;
             };
@@ -430,7 +408,6 @@ pub fn from_input(name: &str, input: &Value) -> Vec<FileChange> {
             }
         }
         "write" | "write_to_file" | "create_file" | "write_file" => {
-            let input = unquoted(input);
             if let (Some(path), Some(content)) = (text(&input, &PATHS), text(&input, &CONTENT)) {
                 changes.push(FileChange::Write {
                     path: path.into(),
@@ -557,14 +534,13 @@ mod tests {
                 {"Target": "1", "Replacement": "2"}, {"Target": "3", "Replacement": "4"}]}),
         );
         assert_eq!(many.len(), 2);
-        let encoded = from_input(
+        // Values are the call's own: text that looks like JSON stays text.
+        let literal = from_input(
             "edit_file",
-            &json!({"Path": "\"a.rs\"", "Target": "\"x\"", "Replacement": "\"y\"",
-                "Edits": "[{\"Target\": \"1\", \"Replacement\": \"2\"}]"}),
+            &json!({"Path": "a.rs", "Target": "\"foo\"", "Replacement": "[1, 3]"}),
         );
-        assert_eq!(encoded.len(), 2);
         assert!(
-            matches!(&encoded[0], FileChange::Replace { path, old, .. } if path == "a.rs" && old == "x")
+            matches!(&literal[..], [FileChange::Replace { old, new, .. }] if old == "\"foo\"" && new == "[1, 3]")
         );
         let written = from_input(
             "write_file",
@@ -603,6 +579,30 @@ mod tests {
         .unwrap();
         assert_eq!(many.files.len(), MAX_FILES);
         assert!(many.files.last().unwrap().truncated);
+    }
+
+    #[test]
+    fn text_that_looks_like_json_is_not_decoded_for_any_harness() {
+        use serde_json::json;
+        let quoted = from_input(
+            "Edit",
+            &json!({"file_path": "a", "old_string": "\"foo\"", "new_string": "\"bar\""}),
+        );
+        assert!(
+            matches!(&quoted[..], [FileChange::Replace { old, new, .. }] if old == "\"foo\"" && new == "\"bar\"")
+        );
+        let array = from_input(
+            "Edit",
+            &json!({"file_path": "a", "old_string": "[1, 2]", "new_string": "[1, 3]"}),
+        );
+        assert!(
+            matches!(&array[..], [FileChange::Replace { old, new, .. }] if old == "[1, 2]" && new == "[1, 3]")
+        );
+        let write = from_input(
+            "Write",
+            &json!({"file_path": "a.json", "content": "[1, 2]"}),
+        );
+        assert!(matches!(&write[..], [FileChange::Write { content, .. }] if content == "[1, 2]"));
     }
 
     #[test]

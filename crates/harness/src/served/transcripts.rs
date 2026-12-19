@@ -1350,6 +1350,9 @@ fn append_tool_calls(
 /// Settles the edits a record's results answer: one made in this poll takes
 /// its status, an earlier one's comes as an update with no files.
 fn settle_edits(provider: &Kit, value: &Value, edits: &mut Vec<LiveEdit>, keys: &mut Vec<String>) {
+    if edits.is_empty() && keys.is_empty() {
+        return;
+    }
     let answered = provider.answered(value);
     if answered.is_empty() {
         return;

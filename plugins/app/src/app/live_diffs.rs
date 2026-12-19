@@ -65,16 +65,14 @@ pub(crate) fn strip(value: &mut Value) -> bool {
         Value::Array(items) => items
             .iter_mut()
             .fold(false, |changed, item| strip(item) | changed),
-        // A tool line's key marks go with the edits they tie it to.
+        // A tool line's key marks go with the edits they tie it to: each line's
+        // mark and key, as the kit reads them, never beyond its line.
         Value::String(text) if text.contains(wire::EDIT_MARK) => {
-            let mut clean = String::with_capacity(text.len());
-            let mut parts = text.split(wire::EDIT_MARK);
-            clean.push_str(parts.next().unwrap_or_default());
-            // Marks come in pairs around a key: what lies between is dropped.
-            while let (Some(_key), rest) = (parts.next(), parts.next()) {
-                clean.push_str(rest.unwrap_or_default());
-            }
-            *text = clean;
+            *text = text
+                .split('\n')
+                .map(|line| line.split(wire::EDIT_MARK).next().unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join("\n");
             true
         }
         _ => false,
@@ -119,6 +117,22 @@ mod tests {
             "{stripped}"
         );
         assert!(stripped.contains("⏺ Edit(a.rs)") && stripped.contains("after"));
+    }
+
+    #[test]
+    fn a_cut_off_mark_takes_only_its_own_line() {
+        let text = json!({"type": "message_copy", "message": {"responses":
+            ["real text\u{FDD1}kon\nnext line stays", "\u{FDD1}\nkeep me"]}})
+        .to_string();
+        let stripped = without_edits(&text).unwrap();
+        assert!(
+            stripped.contains("next line stays") && stripped.contains("keep me"),
+            "{stripped}"
+        );
+        assert!(
+            !stripped.contains('\u{FDD1}') && !stripped.contains("kon"),
+            "{stripped}"
+        );
     }
 
     #[test]
