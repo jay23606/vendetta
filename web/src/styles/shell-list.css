@@ -220,3 +220,33 @@
 .row--master .row__top .row__time {
   margin-left: auto;
 }
+
+/* The palette */
+.switcher__glyph {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  color: var(--q-faint);
+}
+.switcher__option.is-action .switcher__title {
+  color: var(--q-ink-2);
+}
+.switcher__line {
+  color: var(--q-faint);
+}
+.switcher__keys {
+  flex: none;
+  font: 400 var(--text-2xs) / 1 var(--font-mono);
+  color: var(--q-faint);
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.switcher__label {
+  padding: var(--space-sm) var(--space-xs) var(--space-2xs);
+}
+.switcher .dialog__head {
+  display: none;
+}

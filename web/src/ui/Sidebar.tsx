@@ -559,7 +559,7 @@ export function Sidebar() {
   const screens = useScreens();
   const [newAgent, setNewAgent] = useState<{ project?: string; members?: string[]; manager?: boolean } | null>(null);
   const [addingTo, setAddingTo] = useState<string[] | null>(null);
-  const [pins, setPins] = useState(false);
+  const pins = useApp((s) => s.pinsOpen);
   const selection = useApp((s) => s.selection);
   const [confirm, setConfirm] = useState<Confirmation>();
   const search = useRef<HTMLInputElement>(null);
@@ -778,7 +778,7 @@ export function Sidebar() {
           <NewChat project={newAgent.project} onClose={() => setNewAgent(null)} />
         ))}
       {addingTo && <AddToManagerDialog members={addingTo} onClose={() => setAddingTo(null)} />}
-      {pins && <PinsDialog onClose={() => setPins(false)} />}
+      {pins && <PinsDialog onClose={() => store.editPins(false)} />}
       {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}
     </nav>
   );

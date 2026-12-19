@@ -1998,6 +1998,13 @@ export class AppStore {
     this.changed();
   }
 
+  /** The pins dialog is open: from the palette, as from the chat list's menu once. */
+  pinsOpen = false;
+  editPins(open: boolean) {
+    this.pinsOpen = open;
+    this.changed();
+  }
+
   /** How this device groups the chat list: by what needs the owner, or by project. */
   listBy: "state" | "project" = readLocal<string>("listBy", "state") === "project" ? "project" : "state";
   setListBy(value: "state" | "project") {

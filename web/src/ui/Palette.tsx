@@ -1,0 +1,392 @@
+// The palette (Ctrl+K): one box for jumping and doing. Empty, it lists what needs the owner, then
+// recent chats, then a few actions; typing searches chats, projects and messages; ">" lists the
+// actions only. Ctrl+1…9 opens the numbered chats.
+import { CheckCheck, Clock, Home, Keyboard, MessageSquareText, Pin, Play, Plus, Search, Settings, SquareCheck, AudioLines, Headset, History, ListTree, Layers } from "lucide-react";
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import * as chat from "../kit/chatState";
+import type { SearchHit } from "../kit/chatState";
+import { type BindingId, MAC, hint } from "../kit/keymap";
+import { bandOf } from "../kit/listBands";
+import { stateLabel, topicPlace, unreachableWorker, type Topic } from "../kit/models";
+import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchable } from "../kit/search";
+import { groupTitle } from "../kit/sharing";
+import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
+import { type SwitcherEntry, chatVisit, projectVisit, rankSwitcher } from "../kit/switcher";
+import { ago } from "../kit/words";
+import { relative } from "../kit/time";
+import { store, useApp, voiceModeOn } from "../model/store";
+import { resumeConfirmation } from "./chatActions";
+import { Dialog, type Confirmation, ProjectTile, RowHost, Segmented, StateGlyph, TeamTags, cx } from "./common";
+import { useScreens } from "./screens";
+import { currentKeys, focusComposerSoon, runAction } from "./shortcuts";
+import { highlight } from "./TopicRow";
+
+/** A chat or a project the palette lists. */
+type Choice = ({ kind: "chat"; topic: Topic } | { kind: "project"; agents: number }) & { key: string; title: string; project?: string; activity: number; exited: boolean };
+
+/** Something to do: it closes the palette, then runs. */
+interface PaletteAction {
+  key: string;
+  label: string;
+  icon: ReactNode;
+  /** Its keys, as the keyboard names them. */
+  keys?: string;
+  run: () => void;
+}
+
+type Section = "Needs you" | "Recent" | "Actions" | "Messages" | "Exited";
+
+/** What the palette offers: a chat or project by name, a message found, an ended conversation to resume, or an action. */
+type Option = { section?: Section } & (
+  | { kind: "choice"; key: string; choice: Choice }
+  | { kind: "hit"; key: string; hit: SearchHit }
+  | { kind: "resume"; key: string; entry: HistoryEntry }
+  | { kind: "action"; key: string; action: PaletteAction }
+);
+
+/** How many recent chats and actions the empty palette shows after what needs the owner. */
+const RECENT = 6;
+const FEATURED = 4;
+
+/** Every action the old icon strip and screen list reached, and the rest of what the app does on a key. */
+function useActions(): PaletteAction[] {
+  const screens = useScreens();
+  const talk = useApp(voiceModeOn);
+  const voice = useApp((s) => !!s.state.transcription);
+  const unread = useApp((s) => s.unreadChats());
+  const by = useApp((s) => s.listBy);
+  const keyOf = (id: BindingId) => {
+    const first = currentKeys().get(id)?.[0];
+    return first ? hint(first, MAC) : undefined;
+  };
+  const act = (id: BindingId) => () => void runAction(id);
+  const at = (id: BindingId, key: string, label: string, icon: ReactNode, run?: () => void): PaletteAction => ({ key, label, icon, keys: keyOf(id), run: run ?? act(id) });
+  return [
+    at("newAgent", "new-agent", "New agent", <Plus size={15} />),
+    ...(unread > 0 ? [at("markAllRead", "mark-all-read", "Mark all as read", <CheckCheck size={15} />, () => void store.markAllRead())] : []),
+    at("selectAgents", "select", "Select agents", <SquareCheck size={15} />),
+    ...(talk ? [at("talkToMaster", "talk", "Talk to Master", <AudioLines size={15} />, () => store.startVoiceMode(store.masterTopic))] : []),
+    ...(voice ? [at("command", "command", "Command mode", <Headset size={15} />, () => store.enterCommand())] : []),
+    at("master", "master", "Open the Master", <MessageSquareText size={15} />),
+    at("history", "history", "History", <History size={15} />),
+    ...screens.map((screen) => at(screen.id, `screen:${screen.id}`, screen.home ? "Home" : screen.label, screen.id === "schedules" ? <Clock size={15} /> : screen.home ? <Home size={15} /> : screen.icon(15), screen.run)),
+    by === "state" ? at("chats", "by-project", "Group by project", <ListTree size={15} />, () => store.setListBy("project")) : at("chats", "by-state", "Group by state", <Layers size={15} />, () => store.setListBy("state")),
+    { key: "pins", label: "Edit pins", icon: <Pin size={15} />, run: () => store.editPins(true) },
+    at("settings", "settings", "Settings", <Settings size={15} />, () => store.show({ kind: "settings" })),
+    at("cheatSheet", "keys", "Keyboard shortcuts", <Keyboard size={15} />, () => store.openKeyboard("cheatSheet")),
+  ];
+}
+
+/** The numbered chat options: Ctrl+1…9 open the first nine. */
+const NUMBERED = 9;
+
+export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: Confirmation) => void }) {
+  const state = useApp((s) => s.state);
+  const starting = useApp((s) => s.resuming);
+  const history = useApp((s) => s.history);
+  const endpoints = useApp((s) => s.endpoints);
+  const visits = useApp((s) => s.visits);
+  const route = useApp((s) => s.route);
+  const online = useApp((s) => s.isOnline);
+  const historyError = useApp((s) => s.historyError);
+  const actions = useActions();
+  const [query, setQueryText] = useState(() => {
+    const typed = store.switcherQuery;
+    store.switcherQuery = "";
+    return typed;
+  });
+  // Each search starts on titles; clearing it forgets a picked scope.
+  const [scope, setScope] = useState<SearchScope>(INITIAL_SCOPE);
+  const setQuery = (value: string) => {
+    setQueryText(value);
+    if (!value) setScope(INITIAL_SCOPE);
+  };
+  const [active, setActive] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  // After the dialog opened, which puts the focus on its first button; the caret after the text carried over.
+  useEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  }, []);
+  useEffect(() => {
+    // Which provider each chat runs comes from the history, as do ended conversations.
+    if (!store.history && !store.historyLoading) void store.refreshHistory();
+  }, []);
+  const doing = query.startsWith(">");
+  const empty = !query.trim();
+  const typed = doing ? query.slice(1).trim().toLowerCase() : query;
+  const all = useMemo(() => {
+    void starting;
+    const view = store.view;
+    const tree = chat.tree(view, "", true);
+    const seen = new Set<string>();
+    const out: Choice[] = [];
+    for (const topic of [...(tree.master ? [tree.master] : []), ...tree.sections.flatMap((s) => s.rows.map((r) => r.topic))]) {
+      if (seen.has(topic.id)) continue;
+      seen.add(topic.id);
+      const group = topic.group ? state.groups[topic.group] : undefined;
+      out.push({ kind: "chat", key: `chat:${topic.id}`, topic, title: chat.displayName(state, topic.id), project: group ? groupTitle(group) : undefined, activity: chat.activity(state, topic), exited: topic.state === "exited" });
+    }
+    const projects = new Set<string>();
+    for (const section of tree.sections) {
+      if (projects.has(section.title)) continue;
+      projects.add(section.title);
+      const ids = new Set(section.topics.map((t) => t.id));
+      const activity = Math.max(0, ...section.topics.map((t) => chat.activity(state, t)));
+      out.push({ kind: "project", key: `project:${section.id}`, title: section.title, agents: ids.size, activity, exited: false });
+    }
+    return out;
+  }, [state, starting]);
+  const searching = searchable(query) && !doing;
+  const titles = !searching || findsTitles(scope);
+  const ranked = useMemo(() => {
+    if (!titles || doing) return [];
+    const shownTopic = route.kind === "topic" ? route.topic : undefined;
+    const shownProject = route.kind === "project" ? route.project : undefined;
+    const entries: SwitcherEntry[] = all.map((c) => {
+      const visit = c.kind === "chat" ? chatVisit(c.topic.id) : projectVisit(c.title);
+      const current = c.kind === "chat" ? !!shownTopic && c.topic.id === shownTopic : c.title === shownProject;
+      const muted = c.kind === "chat" && !!c.topic.muted;
+      // A chat is found by where it runs too (#381).
+      const place = c.kind === "chat" ? topicPlace(c.topic)?.full : undefined;
+      return { title: c.title, project: c.project, place, activity: c.activity, exited: c.exited, muted, isProject: c.kind === "project", visited: visits[visit], current };
+    });
+    return rankSwitcher(entries, empty ? "" : query, 60).map((i) => all[i]);
+  }, [all, query, visits, route, titles, doing, empty]);
+  // Messages wait for a pause in typing, and a newer query cancels them.
+  const [found, setFound] = useState<MessageResults>(NO_MESSAGES);
+  useEffect(() => searchMessages(() => store.view, doing ? "" : query, scope, setFound), [query, scope, doing]);
+  const scanning = searching && findsMessages(scope);
+  const hits = scanning ? found.hits : [];
+  // Ended conversations without a chat, ready to resume; one whose chat is listed is found as its chat.
+  const exited = useMemo(
+    () =>
+      searching && titles
+        ? unmutedFirst((history ?? []).filter((e) => e.exited && historyMatches(e, query) && !(e.topic && state.topics[e.topic])))
+            .slice(0, 20)
+            .map((e) => shownEntry(e, starting, state.topics))
+        : [],
+    [searching, titles, history, query, state, starting],
+  );
+  const loadingHistory = searching && titles && !history && !historyError && online;
+  const options: Option[] = useMemo(() => {
+    const choice = (c: Choice, section?: Section): Option => ({ kind: "choice", key: c.key, choice: c, section });
+    const action = (a: PaletteAction, section?: Section): Option => ({ kind: "action", key: `action:${a.key}`, action: a, section });
+    if (doing) return actions.filter((a) => !typed || a.label.toLowerCase().includes(typed)).map((a) => action(a));
+    if (empty) {
+      // What waits longest first, then where the owner was; the rest of the actions are a `>` away.
+      const needs = all
+        .filter((c): c is Choice & { kind: "chat" } => c.kind === "chat" && !c.topic.master && bandOf(c.topic) === "needs")
+        .sort((a, b) => a.activity - b.activity);
+      const taken = new Set(needs.map((c) => c.key));
+      const recent = ranked.filter((c) => c.kind === "chat" && !taken.has(c.key)).slice(0, RECENT);
+      return [...needs.map((c, i) => choice(c, i === 0 ? "Needs you" : undefined)), ...recent.map((c, i) => choice(c, i === 0 ? "Recent" : undefined)), ...actions.slice(0, FEATURED).map((a, i) => action(a, i === 0 ? "Actions" : undefined))];
+    }
+    return [
+      ...ranked.map((c) => choice(c)),
+      ...hits.map((hit, i): Option => ({ kind: "hit", key: `hit:${hit.topic ?? ""}:${hit.message.id}`, hit, section: i === 0 ? "Messages" : undefined })),
+      ...exited.map((entry, i): Option => ({ kind: "resume", key: `resume:${entry.id}`, entry, section: i === 0 ? "Exited" : undefined })),
+    ];
+  }, [doing, empty, typed, actions, all, ranked, hits, exited]);
+  // The first nine chats listed, numbered for Ctrl+1…9.
+  const numbered = useMemo(() => {
+    const out = new Map<number, number>();
+    options.forEach((o, i) => {
+      if (o.kind === "choice" && o.choice.kind === "chat" && out.size < NUMBERED) out.set(i, out.size + 1);
+    });
+    return out;
+  }, [options]);
+  useEffect(() => setActive(0), [query, scope]);
+  useEffect(() => {
+    list.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+  const open = (pick: Option) => {
+    onClose();
+    if (pick.kind === "action") {
+      // After the palette has gone: what the action opens takes the focus.
+      requestAnimationFrame(() => pick.action.run());
+      return;
+    }
+    if (pick.kind === "resume") return onConfirm(resumeConfirmation(pick.entry));
+    if (pick.kind === "hit") {
+      if (pick.hit.topic) store.openFromSwitcher(pick.hit.topic);
+      else store.show({ kind: "topic", topic: pick.hit.topic });
+      return focusComposerSoon(true);
+    }
+    const choice = pick.choice;
+    if (choice.kind === "project") return store.show({ kind: "project", project: choice.title });
+    store.openFromSwitcher(choice.topic.id);
+    focusComposerSoon(true);
+  };
+  const optionId = (i: number) => `switcher-option-${i}`;
+  const busy = (scanning && found.query !== query) || loadingHistory;
+  return (
+    <Dialog title="Search" onClose={onClose} className="switcher">
+      <span className="search">
+        <Search size={15} aria-hidden />
+        <input
+          ref={input}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={doing ? "Actions" : "Jump to a chat, or > for actions"}
+          aria-label={doing ? "Action" : scope === "messages" ? "Search messages" : "Chat, project, or message"}
+          role="combobox"
+          aria-expanded
+          aria-controls="switcher-list"
+          aria-activedescendant={options.length ? optionId(active) : undefined}
+          spellCheck={false}
+          onKeyDown={(e) => {
+            const count = options.length;
+            if ((e.ctrlKey || e.metaKey) && /^[0-9]$/.test(e.key)) {
+              // Ctrl+1…9 the numbered chats; Ctrl+0 the Master.
+              e.preventDefault();
+              const n = Number(e.key);
+              const at = n === 0 ? options.findIndex((o) => o.kind === "choice" && o.choice.kind === "chat" && o.choice.topic.master) : [...numbered].find(([, number]) => number === n)?.[0] ?? -1;
+              const pick = options[at];
+              if (pick) open(pick);
+              else if (n === 0 && store.masterTopic) {
+                onClose();
+                store.openFromSwitcher(store.masterTopic);
+              }
+            } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              if (count) setActive((active + (e.key === "ArrowDown" ? 1 : count - 1)) % count);
+            } else if (e.key === "PageDown" || e.key === "PageUp") {
+              e.preventDefault();
+              if (count) setActive(Math.max(0, Math.min(count - 1, active + (e.key === "PageDown" ? 8 : -8))));
+            } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              const pick = options[active];
+              if (pick) open(pick);
+            }
+          }}
+        />
+      </span>
+      {searching && (
+        <Segmented
+          size="sm"
+          label="Search in"
+          value={scope}
+          onChange={(value) => {
+            setScope(value);
+            // The arrows and Enter go on choosing from the field.
+            input.current?.focus();
+          }}
+          options={SCOPES}
+        />
+      )}
+      <div className="switcher__list" role="listbox" id="switcher-list" aria-label="Chats, projects, and messages" aria-busy={busy} ref={list}>
+        {!options.length && !busy && <p className="muted switcher__none">{doing ? "No such action." : all.length || query ? "Nothing matches." : "No chats yet."}</p>}
+        {options.map((o, i) => {
+          const number = numbered.get(i);
+          const common = {
+            id: optionId(i),
+            "data-index": i,
+            role: "option",
+            "aria-selected": i === active,
+            onMouseMove: () => i !== active && setActive(i),
+            onClick: () => open(o),
+          } as const;
+          const keys = o.kind === "action" ? o.action.keys : number ? `${MAC ? "⌘" : "Ctrl"} ${number}` : undefined;
+          const row = (() => {
+            if (o.kind === "action") {
+              return (
+                <div key={o.key} {...common} className={cx("switcher__option", "is-action", i === active && "is-active")}>
+                  <span className="switcher__glyph">{o.action.icon}</span>
+                  <span className="switcher__text">
+                    <span className="switcher__title">{o.action.label}</span>
+                  </span>
+                  {keys && <kbd className="switcher__keys">{keys}</kbd>}
+                </div>
+              );
+            }
+            if (o.kind === "hit") {
+              const hit = o.hit;
+              return (
+                <div key={o.key} {...common} className={cx("switcher__option", "is-hit", i === active && "is-active")}>
+                  <MessageSquareText size={15} aria-hidden className="switcher__glyph" />
+                  <span className="switcher__text">
+                    <span className="switcher__title">{hit.topic && state.topics[hit.topic]?.master ? "Master" : chat.displayName(state, hit.topic)}</span>
+                    <span className="switcher__where small muted">
+                      <TeamTags topic={hit.topic} className="line-tag" />
+                      {highlight(hit.snippet, found.query)}
+                    </span>
+                  </span>
+                  <span className="switcher__state small num">{relative(hit.message.ts)}</span>
+                </div>
+              );
+            }
+            if (o.kind === "resume") {
+              const entry = o.entry;
+              return (
+                <div key={o.key} {...common} className={cx("switcher__option", "is-exited", "is-resume", entry.muted && "is-muted", i === active && "is-active")}>
+                  <span className="switcher__glyph">
+                    <StateGlyph state="exited" size={10} />
+                  </span>
+                  <span className="switcher__text">
+                    <span className="switcher__title">{entry.title}</span>
+                    <span className="switcher__where small muted">{entry.project}</span>
+                  </span>
+                  <span className="switcher__state small">
+                    <Play size={12} aria-hidden /> Resume
+                  </span>
+                </div>
+              );
+            }
+            const c = o.choice;
+            if (c.kind === "project") {
+              return (
+                <div key={o.key} {...common} className={cx("switcher__option", "is-project", i === active && "is-active")}>
+                  <ProjectTile project={c.title} />
+                  <span className="switcher__text">
+                    <span className="switcher__title">{c.title}</span>
+                    <span className="switcher__where small muted">Project</span>
+                  </span>
+                  <span className="switcher__state small">{c.agents === 1 ? "1 agent" : `${c.agents} agents`}</span>
+                </div>
+              );
+            }
+            const topicState = c.topic.state;
+            const awayOn = unreachableWorker(c.topic, endpoints);
+            const place = awayOn ? undefined : topicPlace(c.topic);
+            const line = o.section === "Needs you" || (empty && topicState !== "exited") ? chat.rowPreview(state, c.topic.id, topicState) : undefined;
+            return (
+              <div key={o.key} {...common} className={cx("switcher__option", i === active && "is-active", c.topic.muted && "is-muted", topicState === "exited" && "is-exited")}>
+                <span className="switcher__glyph" title={stateLabel[topicState]}>
+                  <StateGlyph state={topicState} size={10} />
+                </span>
+                <span className="switcher__text">
+                  <span className="switcher__title">{c.title}</span>
+                  <span className="switcher__where small muted">
+                    {c.topic.master ? "Master" : c.project ?? "Other"}
+                    {line && <span className="switcher__line"> · {line}</span>}
+                    <TeamTags topic={c.topic.id} className="line-tag" />
+                  </span>
+                </span>
+                <span className="switcher__state small">
+                  {c.activity > 0 && <span className="num">{ago(c.activity)}</span>}
+                  <RowHost place={place} away={awayOn} sandbox={c.topic.sandbox} />
+                </span>
+                {keys && <kbd className="switcher__keys">{keys}</kbd>}
+              </div>
+            );
+          })();
+          return o.section ? (
+            <Fragment key={o.key}>
+              <div className="switcher__label small muted" role="presentation">
+                {o.section}
+              </div>
+              {row}
+            </Fragment>
+          ) : (
+            row
+          );
+        })}
+        {busy && !options.length && <p className="muted switcher__none">Searching…</p>}
+      </div>
+    </Dialog>
+  );
+}
