@@ -229,10 +229,6 @@ struct RouteDestination: View {
     let route: Route
 
     var body: some View {
-        destination.clearsHomeIndicator()
-    }
-
-    @ViewBuilder private var destination: some View {
         switch route {
         case .topic(let topic): ChatView(topic: topic).id(topic).toolbar(.hidden, for: .tabBar)
         case .project(let project): ProjectView(project: project)
@@ -247,26 +243,6 @@ struct RouteDestination: View {
         case .plugin(let plugin, let page): PluginPageScreen(plugin: plugin, page: page)
         }
     }
-}
-
-/// A pushed screen with the tab bar hidden reaches the screen's bottom but is told no bottom safe area;
-/// this gives it the window's, so its last row and bars sit clear of the home indicator.
-private struct ClearsHomeIndicator: ViewModifier {
-    @State private var inset = ClearsHomeIndicator.window
-
-    func body(content: Content) -> some View {
-        content
-            .safeAreaPadding(.bottom, max(0, Self.window - inset))
-            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { inset = $0 }
-    }
-
-    private static var window: CGFloat {
-        UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.bottom ?? 0
-    }
-}
-
-extension View {
-    func clearsHomeIndicator() -> some View { modifier(ClearsHomeIndicator()) }
 }
 
 extension RootView {
