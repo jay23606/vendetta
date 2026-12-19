@@ -6,7 +6,7 @@
 use crate::models::AgentState;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use vendetta_app_wire::{ChatList, ListRow};
+use vendetta_app_wire::{ChatList, ListRow, ListSection};
 
 fn order_other() -> &'static str {
     vendetta_list_order::OTHER
@@ -60,18 +60,46 @@ pub struct StateChat {
 }
 
 /// One row: the list's, and the project it belongs to.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
-    #[serde(flatten)]
     pub row: ListRow,
-    /// Its project's group (a section's `id`); none in By project, where the
-    /// section is the project.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Its project's group; none for a chat in no project, and for a row in
+    /// By project's tree, where its section is the project.
     pub project: Option<String>,
     /// Its project's name, which By state writes in faint text at the start of
-    /// the row's second line; none in By project and for a chat in no project.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// the row's second line; none for a chat in no project.
     pub project_name: Option<String>,
+}
+
+impl Serialize for Row {
+    /// camelCase, like everything the kit sends out.
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Out<'a> {
+            topic: &'a str,
+            depth: u32,
+            band: vendetta_app_wire::ListBand,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            managed_by: Option<&'a str>,
+            #[serde(skip_serializing_if = "std::ops::Not::not")]
+            elsewhere: bool,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            project: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            project_name: Option<&'a str>,
+        }
+        Out {
+            topic: &self.row.topic,
+            depth: self.row.depth,
+            band: self.row.band,
+            managed_by: self.row.managed_by.as_deref(),
+            elsewhere: self.row.elsewhere,
+            project: self.project.as_deref(),
+            project_name: self.project_name.as_deref(),
+        }
+        .serialize(serializer)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -83,7 +111,7 @@ pub struct Section {
     pub title: String,
     /// Shown folded, with `count`, until opened: Snoozed and Settled.
     pub folded: bool,
-    /// The chats it holds, each once, those beneath managers too.
+    /// The chats it holds, each once, those beneath managers too; `rows.len()`.
     pub count: usize,
     /// By project: its most urgent state, what a collapsed project's header draws.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -136,40 +164,55 @@ fn blocks(rows: &[ListRow]) -> Vec<Block> {
 
 /// A block's place: its most urgent chat's. A settled manager with a working
 /// member shows under Working, with the team beneath.
-fn block_kind(rows: &[ListRow], block: &Block, kinds: &HashMap<&str, Kind>) -> Option<Kind> {
-    block
-        .rows
-        .iter()
-        .filter_map(|&at| kinds.get(rows[at].topic.as_str()).copied())
-        .min()
+fn block_kind(topics: &[&str], kinds: &HashMap<&str, Kind>) -> Option<Kind> {
+    topics.iter().filter_map(|t| kinds.get(t).copied()).min()
 }
 
 /// The longest wait among a block's chats that need the owner.
 fn block_since(
-    rows: &[ListRow],
-    block: &Block,
+    topics: &[&str],
     chats: &HashMap<&str, &StateChat>,
     kinds: &HashMap<&str, Kind>,
 ) -> i64 {
-    block
-        .rows
+    topics
         .iter()
-        .filter(|&&at| kinds.get(rows[at].topic.as_str()) == Some(&Kind::NeedsYou))
-        .filter_map(|&at| chats.get(rows[at].topic.as_str())?.since_ms)
+        .filter(|t| kinds.get(*t) == Some(&Kind::NeedsYou))
+        .filter_map(|t| chats.get(t)?.since_ms)
         .min()
         .unwrap_or(i64::MAX)
 }
 
 fn unread_block(
-    rows: &[ListRow],
-    block: &Block,
+    topics: &[&str],
     chats: &HashMap<&str, &StateChat>,
     kinds: &HashMap<&str, Kind>,
 ) -> bool {
-    block.rows.iter().any(|&at| {
-        let topic = rows[at].topic.as_str();
-        kinds.get(topic) == Some(&Kind::Review) && chats.get(topic).is_some_and(|c| c.unread)
-    })
+    topics
+        .iter()
+        .any(|t| kinds.get(t) == Some(&Kind::Review) && chats.get(t).is_some_and(|c| c.unread))
+}
+
+/// A chat's project: its own group, else its section's. The name is the
+/// list's title for it; a chat in no project, or the catch-all, has none.
+fn project_of(
+    chat: Option<&StateChat>,
+    section: &ListSection,
+    titles: &HashMap<&str, &String>,
+) -> (Option<String>, Option<String>) {
+    let real = |id: &&str| !id.is_empty() && *id != vendetta_list_order::UNGROUPED;
+    let own = chat.and_then(|c| c.group.as_deref()).filter(real);
+    let group = own.or_else(|| {
+        Some(section.id.as_str())
+            .filter(real)
+            .filter(|id| !id.starts_with("project:"))
+    });
+    let title = group
+        .and_then(|id| titles.get(id).map(|t| t.as_str()))
+        .or_else(|| {
+            (own.is_none() && section.id.starts_with("project:")).then_some(section.title.as_str())
+        })
+        .filter(|t| !t.is_empty() && *t != order_other());
+    (group.map(str::to_owned), title.map(str::to_owned))
 }
 
 fn kinds(chats: &[StateChat], now_ms: i64) -> HashMap<&str, Kind> {
@@ -199,7 +242,6 @@ pub fn by_state(list: &ChatList, chats: &[StateChat], now_ms: i64) -> StateList 
     let mut buckets: HashMap<Kind, Vec<Placed>> = HashMap::new();
     let mut order = 0usize;
     for section in &list.sections {
-        let project = (!section.id.starts_with("project:")).then(|| section.id.clone());
         for block in blocks(&section.rows) {
             let head = section.rows[block.rows[0]].topic.as_str();
             if !by_topic.contains_key(head) || !seen.insert(head) {
@@ -215,26 +257,25 @@ pub fn by_state(list: &ChatList, chats: &[StateChat], now_ms: i64) -> StateList 
                             && seen.insert(section.rows[i].topic.as_str()))
                 })
                 .map(|(_, &i)| {
-                    let project = by_topic
-                        .get(section.rows[i].topic.as_str())
-                        .and_then(|c| c.group.clone())
-                        .or_else(|| project.clone());
+                    let (project, project_name) = project_of(
+                        by_topic.get(section.rows[i].topic.as_str()).copied(),
+                        section,
+                        &titles,
+                    );
                     Row {
                         row: section.rows[i].clone(),
-                        project_name: project
-                            .as_ref()
-                            .and_then(|id| titles.get(id.as_str()))
-                            .filter(|t| !t.is_empty() && t.as_str() != order_other())
-                            .map(|t| (*t).clone()),
                         project,
+                        project_name,
                     }
                 })
                 .collect();
-            let Some(placed) = block_kind(&section.rows, &block, &kind) else {
+            // Placed by the rows kept, not by a member shown earlier.
+            let kept: Vec<&str> = rows.iter().map(|r| r.row.topic.as_str()).collect();
+            let Some(placed) = block_kind(&kept, &kind) else {
                 continue;
             };
-            let since = block_since(&section.rows, &block, &by_topic, &kind);
-            let unread = unread_block(&section.rows, &block, &by_topic, &kind);
+            let since = block_since(&kept, &by_topic, &kind);
+            let unread = unread_block(&kept, &by_topic, &kind);
             buckets
                 .entry(placed)
                 .or_default()
@@ -297,15 +338,24 @@ fn urgency(state: AgentState) -> usize {
 pub fn by_project(list: &ChatList, chats: &[StateChat], now_ms: i64) -> StateList {
     let by_topic: HashMap<&str, &StateChat> = chats.iter().map(|c| (c.topic.as_str(), c)).collect();
     let kind = kinds(chats, now_ms);
+    let titles: HashMap<&str, &String> = list
+        .sections
+        .iter()
+        .map(|s| (s.id.as_str(), &s.title))
+        .collect();
     let mut sections = Vec::new();
     let mut away: HashMap<Kind, Vec<Row>> = HashMap::new();
     let mut away_seen: HashSet<&str> = HashSet::new();
     for section in &list.sections {
         let mut shown: Vec<(bool, usize, Vec<Row>)> = Vec::new();
         let mut mark: Option<AgentState> = None;
-        let mut count = 0usize;
         for (order, block) in blocks(&section.rows).into_iter().enumerate() {
-            let placed = block_kind(&section.rows, &block, &kind);
+            let topics: Vec<&str> = block
+                .rows
+                .iter()
+                .map(|&at| section.rows[at].topic.as_str())
+                .collect();
+            let placed = block_kind(&topics, &kind);
             let awake = matches!(placed, Some(Kind::NeedsYou | Kind::Review | Kind::Working));
             if !awake {
                 // Held back, whole: its chats are listed once among Snoozed or Settled.
@@ -314,6 +364,8 @@ pub fn by_project(list: &ChatList, chats: &[StateChat], now_ms: i64) -> StateLis
                     if let Some(k @ (Kind::Snoozed | Kind::Settled)) = kind.get(row.topic.as_str())
                         && away_seen.insert(row.topic.as_str())
                     {
+                        let (project, project_name) =
+                            project_of(by_topic.get(row.topic.as_str()).copied(), section, &titles);
                         away.entry(*k).or_default().push(Row {
                             row: ListRow {
                                 depth: 0,
@@ -321,9 +373,8 @@ pub fn by_project(list: &ChatList, chats: &[StateChat], now_ms: i64) -> StateLis
                                 elsewhere: false,
                                 ..row.clone()
                             },
-                            project: Some(section.id.clone())
-                                .filter(|id| !id.starts_with("project:")),
-                            project_name: Some(section.title.clone()),
+                            project,
+                            project_name,
                         });
                     }
                 }
@@ -337,7 +388,6 @@ pub fn by_project(list: &ChatList, chats: &[StateChat], now_ms: i64) -> StateLis
                         Some(Kind::NeedsYou | Kind::Review | Kind::Working)
                     )
                 {
-                    count += 1;
                     let state = chat.state.unwrap_or_default();
                     if mark.is_none_or(|m| urgency(state) < urgency(m)) {
                         mark = Some(state);
@@ -362,7 +412,7 @@ pub fn by_project(list: &ChatList, chats: &[StateChat], now_ms: i64) -> StateLis
             kind: Kind::Project,
             title: section.title.clone(),
             folded: false,
-            count,
+            count: shown.iter().map(|(_, _, rows)| rows.len()).sum(),
             mark,
             rows: shown.into_iter().flat_map(|(_, _, rows)| rows).collect(),
         });
@@ -457,5 +507,129 @@ mod tests {
                 assert_eq!(rows, want.rows, "{name}: {:?} rows", want.kind);
             }
         }
+    }
+
+    fn row(topic: &str, depth: u32) -> ListRow {
+        ListRow {
+            topic: topic.into(),
+            depth,
+            band: vendetta_app_wire::ListBand::Live,
+            managed_by: None,
+            elsewhere: false,
+        }
+    }
+
+    fn section(id: &str, title: &str, rows: Vec<ListRow>) -> vendetta_app_wire::ListSection {
+        vendetta_app_wire::ListSection {
+            id: id.into(),
+            title: title.into(),
+            rows,
+        }
+    }
+
+    fn chat(topic: &str, state: AgentState, group: Option<&str>) -> StateChat {
+        StateChat {
+            topic: topic.into(),
+            state: Some(state),
+            group: group.map(str::to_owned),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_block_is_placed_by_the_rows_it_keeps() {
+        // `b` was shown above, so the team under `m` keeps only `c`: a block
+        // placed by `b`'s question would be Needs you for a row it does not hold.
+        let list = ChatList {
+            master: None,
+            sections: vec![
+                section("g1", "web", vec![row("b", 0)]),
+                section("g2", "api", vec![row("m", 0), row("b", 1), row("c", 1)]),
+            ],
+        };
+        let chats = vec![
+            chat("b", AgentState::Question, Some("g1")),
+            chat("m", AgentState::Running, Some("g2")),
+            chat("c", AgentState::Running, Some("g2")),
+        ];
+        let got = by_state(&list, &chats, 0);
+        let kinds: Vec<_> = got
+            .sections
+            .iter()
+            .map(|s| (s.kind, s.rows.len()))
+            .collect();
+        assert_eq!(kinds, vec![(Kind::NeedsYou, 1), (Kind::Working, 2)]);
+    }
+
+    #[test]
+    fn a_rows_project_is_its_own_group_named_by_the_list() {
+        let list = ChatList {
+            master: None,
+            sections: vec![
+                section("ungrouped", "Chats", vec![row("free", 0)]),
+                section("project:site", "site", vec![row("named", 0)]),
+                section("g1", "web", vec![row("mgr", 0), row("far", 1)]),
+                section("g2", "api", vec![row("snoozed", 0)]),
+            ],
+        };
+        let mut sleeping = chat("snoozed", AgentState::Idle, Some("g2"));
+        sleeping.snoozed_until_ms = Some(10);
+        let chats = vec![
+            chat("free", AgentState::Running, None),
+            chat("named", AgentState::Running, None),
+            chat("mgr", AgentState::Running, Some("g1")),
+            // Listed beneath a manager of another project, it keeps its own.
+            chat("far", AgentState::Running, Some("g2")),
+            sleeping,
+        ];
+        let project = |got: &StateList, topic: &str| {
+            let row = got
+                .sections
+                .iter()
+                .flat_map(|s| &s.rows)
+                .find(|r| r.row.topic == topic)
+                .unwrap();
+            (row.project.clone(), row.project_name.clone())
+        };
+        for got in [by_state(&list, &chats, 5), by_project(&list, &chats, 5)] {
+            let by_state = got.sections.iter().any(|s| s.kind == Kind::Working);
+            if by_state {
+                assert_eq!(project(&got, "free"), (None, None));
+                assert_eq!(project(&got, "named"), (None, Some("site".into())));
+                assert_eq!(
+                    project(&got, "far"),
+                    (Some("g2".into()), Some("api".into()))
+                );
+            }
+            assert_eq!(
+                project(&got, "snoozed"),
+                (Some("g2".into()), Some("api".into()))
+            );
+        }
+    }
+
+    #[test]
+    fn a_projects_count_is_its_rows() {
+        // A team with a snoozed member stays whole in its project.
+        let list = ChatList {
+            master: None,
+            sections: vec![section(
+                "g1",
+                "web",
+                vec![row("m", 0), row("a", 1), row("z", 1)],
+            )],
+        };
+        let mut asleep = chat("z", AgentState::Idle, Some("g1"));
+        asleep.snoozed_until_ms = Some(10);
+        let chats = vec![
+            chat("m", AgentState::Running, Some("g1")),
+            chat("a", AgentState::Running, Some("g1")),
+            asleep,
+        ];
+        let got = by_project(&list, &chats, 5);
+        for section in &got.sections {
+            assert_eq!(section.count, section.rows.len());
+        }
+        assert_eq!(got.sections[0].count, 3);
     }
 }

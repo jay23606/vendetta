@@ -26988,11 +26988,13 @@ public func listReadCovers(list: KitChatList, chats: [String], projects: [String
 })
 }
 /**
- * The list in sections (`list_state`): `{view: "state"|"project", list,
- * chats: [{topic, state, unread, sinceMs?, snoozedUntilMs?, settled, group?}],
- * nowMs}` in, `{master?, sections: [{id, kind, title, folded, count, mark?,
- * rows: [{topic, depth, band, managed_by?, elsewhere?, project?}]}]}` out;
- * empty on input it cannot read. Give it the list after `listView`.
+ * The list in sections (`list_state`), camelCase both ways except `list`,
+ * the server's chat list as it was sent (`listView`'s own input and output):
+ * `{view: "state"|"project", list, chats: [{topic, state?, unread?, sinceMs?,
+ * snoozedUntilMs?, settled?, group?}], nowMs}` in, `{master?, sections: [{id,
+ * kind, title, folded, count, mark?, rows: [{topic, depth, band, managedBy?,
+ * elsewhere?, project?, projectName?}]}]}` out; empty on input it cannot
+ * read. Give it the list after `listView`.
  */
 public func listSections(json: String) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
@@ -29351,7 +29353,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_list_read_covers() != 4141) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_list_sections() != 61683) {
+    if (uniffi_vendetta_kit_checksum_func_list_sections() != 14250) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_list_siblings() != 44457) {

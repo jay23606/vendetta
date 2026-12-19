@@ -1912,7 +1912,7 @@ pub enum PullState {
 #[typeshare]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TopicPull {
-    pub number: u64,
+    pub number: u32,
     pub state: PullState,
 }
 

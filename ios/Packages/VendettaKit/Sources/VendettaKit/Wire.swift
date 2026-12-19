@@ -1797,6 +1797,25 @@ public struct WireSettled: Codable, Equatable, Sendable {
 	}
 }
 
+/// Where a pull request stands.
+public enum WirePullState: String, Codable, Equatable, Sendable {
+	case open
+	case merged
+	/// Closed without merging.
+	case closed
+}
+
+/// A chat's pull request.
+public struct WireTopicPull: Codable, Equatable, Sendable {
+	public let number: UInt32
+	public let state: WirePullState
+
+	public init(number: UInt32, state: WirePullState) {
+		self.number = number
+		self.state = state
+	}
+}
+
 /// What a row shows of its agent's work in git: the lines its open change
 /// adds and removes (else its newest change's), and its pull request.
 public struct WireTopicGit: Codable, Equatable, Sendable {
@@ -3168,12 +3187,4 @@ public enum WireRefusal: String, Codable, Equatable, Sendable {
 	case workerUnreachable = "worker_unreachable"
 	/// What only the coordinator does, while this worker's link is down.
 	case coordinatorUnreachable = "coordinator_unreachable"
-}
-
-/// Where a pull request stands.
-public enum WirePullState: String, Codable, Equatable, Sendable {
-	case open
-	case merged
-	/// Closed without merging.
-	case closed
 }

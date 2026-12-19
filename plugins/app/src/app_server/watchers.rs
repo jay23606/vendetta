@@ -684,6 +684,7 @@ pub(super) fn git_of(answer: &Value) -> std::collections::HashMap<String, wire::
         .filter_map(|chat| {
             let pr = chat["pr"]["number"]
                 .as_u64()
+                .and_then(|number| u32::try_from(number).ok())
                 .zip(chat["pr"]["state"].as_str().and_then(state));
             let git = wire::TopicGit {
                 added: u32::try_from(chat["added"].as_u64()?).ok()?,

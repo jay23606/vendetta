@@ -1089,6 +1089,15 @@ export interface Settled {
 	why: SettledWhy;
 }
 
+/** Where a pull request stands. */
+export type PullState = "open" | "merged" | "closed";
+
+/** A chat's pull request. */
+export interface TopicPull {
+	number: number;
+	state: PullState;
+}
+
 /**
  * What a row shows of its agent's work in git: the lines its open change
  * adds and removes (else its newest change's), and its pull request.
@@ -2042,7 +2051,4 @@ export type SettingSource = "default" | "coordinator" | "here";
  * beside a `message` for people.
  */
 export type Refusal = "sandbox_stopped" | "sandbox_unreachable" | "sandbox_unavailable" | "sandbox_unsupported" | "sandbox_busy" | "sandbox_updating" | "share_none" | "sharer_only" | "share_revoked" | "peer_unreachable" | "peer_unsupported" | "not_sandbox" | "not_git" | "admin_only" | "starting" | "owner_only" | "sharing_not_here" | "sharing_chats" | "sharing_unknown" | "sharing_busy" | "host_busy" | "host_needs_coordinator" | "worker_unreachable" | "coordinator_unreachable";
-
-/** Where a pull request stands. */
-export type PullState = "open" | "merged" | "closed";
 

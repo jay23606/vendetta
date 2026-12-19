@@ -390,7 +390,7 @@ fn a_final_reply_read_before_the_folder_check_ends_still_settles() {
     assert_eq!(hub.lock().clean.get(&id), Some(&true));
 }
 
-fn pull(number: u64, state: wire::PullState) -> wire::TopicGit {
+fn pull(number: u32, state: wire::PullState) -> wire::TopicGit {
     wire::TopicGit {
         added: 3,
         removed: 1,

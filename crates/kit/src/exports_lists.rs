@@ -46,11 +46,13 @@ pub fn counted_states() -> Vec<String> {
         .collect()
 }
 
-/// The list in sections (`list_state`): `{view: "state"|"project", list,
-/// chats: [{topic, state, unread, sinceMs?, snoozedUntilMs?, settled, group?}],
-/// nowMs}` in, `{master?, sections: [{id, kind, title, folded, count, mark?,
-/// rows: [{topic, depth, band, managed_by?, elsewhere?, project?}]}]}` out;
-/// empty on input it cannot read. Give it the list after `listView`.
+/// The list in sections (`list_state`), camelCase both ways except `list`,
+/// the server's chat list as it was sent (`listView`'s own input and output):
+/// `{view: "state"|"project", list, chats: [{topic, state?, unread?, sinceMs?,
+/// snoozedUntilMs?, settled?, group?}], nowMs}` in, `{master?, sections: [{id,
+/// kind, title, folded, count, mark?, rows: [{topic, depth, band, managedBy?,
+/// elsewhere?, project?, projectName?}]}]}` out; empty on input it cannot
+/// read. Give it the list after `listView`.
 #[cfg_attr(feature = "wasm", wasm_bindgen(js_name = listSections))]
 #[cfg_attr(feature = "ffi", uniffi::export)]
 pub fn list_sections(json: String) -> String {
