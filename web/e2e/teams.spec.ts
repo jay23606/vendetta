@@ -22,6 +22,8 @@ test("a manager's name keeps its row's first line at 1280 wide, its state mark b
   await expect(manager.locator(".team-tag--manager")).toHaveCount(0);
   await expect(manager.locator(".row__fold")).toHaveCount(0);
   await expect(manager.locator(".row__subtitle")).toContainText(/^Manages \d+/);
+  // No right-side collapse button; a thin strip directly below the title area.
+  await expect(manager.locator(".team-strip")).toBeVisible();
   const title = await manager.locator(".row__title").evaluate((el) => ({ height: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight), overflow: getComputedStyle(el).textOverflow }));
   expect(title.height).toBeLessThan(title.line * 1.5);
   expect(title.overflow).toBe("ellipsis");

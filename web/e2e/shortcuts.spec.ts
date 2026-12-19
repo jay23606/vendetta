@@ -58,6 +58,7 @@ test.describe("on a computer", () => {
     const first = switcher.getByRole("option").first();
     await expect(first).toContainText("Checkout copy");
     await expect(first).toContainText("acme-art.shop");
+    await expect(first.locator(".state-dot")).toHaveAccessibleName("Ready");
     await expect(first).toHaveAttribute("aria-selected", "true");
     // A project's name finds its chats too; the arrows choose and Enter opens.
     await input.fill("acme");
@@ -77,7 +78,7 @@ test.describe("on a computer", () => {
     await expect(page.getByRole("dialog", { name: "Search" })).toHaveCount(0);
   });
 
-  test("opening a chat from Cmd+K unfolds its project and team and shows its row in the list", async ({ page }) => {
+  test("opening a chat from Cmd+K unfolds its project and team and scrolls the project header to the top", async ({ page }) => {
     // Use a height where the tree overflows so scrolling docs-site to the top is measurable.
     await page.setViewportSize({ width: 1280, height: 680 });
     await open(page, "#/topic/t4");
@@ -100,7 +101,7 @@ test.describe("on a computer", () => {
     const targetRow = row(page, "Endpoint examples");
     await expect(targetRow).toBeVisible();
     const rowBox = (await targetRow.boundingBox())!;
-    expect(headerBox.y).toBeGreaterThanOrEqual(listBox.y - 1);
+    expect(Math.abs(headerBox.y - listBox.y)).toBeLessThan(3);
     expect(rowBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height - 1);
     expect(rowBox.y + rowBox.height).toBeLessThanOrEqual(listBox.y + listBox.height + 2);
   });

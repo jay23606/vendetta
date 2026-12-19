@@ -523,3 +523,15 @@
 .switcher__detail.is-alarm {
   color: var(--tone-alarm);
 }
+
+/* By project: the header's name is muted and its counts faint; team rails are a faint rule. */
+.project__name {
+  color: var(--q-muted);
+}
+.state-counts {
+  color: var(--q-faint);
+}
+.team-rail,
+.team-rail.has-pc {
+  background: var(--q-rule-2);
+}

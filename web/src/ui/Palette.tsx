@@ -33,6 +33,8 @@ interface PaletteAction {
   keys?: string;
   /** A screen's figure beside its name: a plugin's status, or a count. */
   detail?: { text: string; tone?: string };
+  /** Asks first: the row turns into this question, kept a moment, and a second choice runs it. */
+  confirm?: string;
   run: () => void;
 }
 
@@ -62,10 +64,10 @@ function useActions(): PaletteAction[] {
     return first ? hint(first, MAC) : undefined;
   };
   const act = (id: BindingId) => () => void runAction(id);
-  const at = (id: BindingId, key: string, label: string, icon: ReactNode, run?: () => void): PaletteAction => ({ key, label, icon, keys: keyOf(id), run: run ?? act(id) });
+  const at = (id: BindingId, key: string, label: string, icon: ReactNode, run?: () => void, confirm?: string): PaletteAction => ({ key, label, icon, keys: keyOf(id), run: run ?? act(id), confirm });
   return [
     at("newAgent", "new-agent", "New agent", <Plus size={15} />),
-    ...(unread > 0 ? [at("markAllRead", "mark-all-read", "Mark all as read", <CheckCheck size={15} />, () => void store.markAllRead())] : []),
+    ...(unread > 0 ? [at("markAllRead", "mark-all-read", "Mark all as read", <CheckCheck size={15} />, () => void store.markAllRead(), unread === 1 ? "Mark 1 chat as read" : `Mark ${unread} chats as read`)] : []),
     at("selectAgents", "select", "Select agents", <SquareCheck size={15} />),
     ...(talk ? [at("talkToMaster", "talk", "Talk to Master", <AudioLines size={15} />, () => store.startVoiceMode(store.masterTopic))] : []),
     ...(voice ? [at("command", "command", "Command mode", <Headset size={15} />, () => store.enterCommand())] : []),
@@ -85,6 +87,9 @@ function useActions(): PaletteAction[] {
 
 /** The numbered chat options: Ctrl+1…9 open the first nine. */
 const NUMBERED = 9;
+
+/** How long a question in the palette waits for its second choice. */
+const ARMED_MS = 4000;
 
 export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: Confirmation) => void }) {
   const state = useApp((s) => s.state);
@@ -209,7 +214,19 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
   useEffect(() => {
     list.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
+  // An action that asks waits for a second choice, a few seconds at most.
+  const [armed, setArmed] = useState<string | undefined>(() => {
+    const key = store.paletteArmed;
+    store.paletteArmed = undefined;
+    return key;
+  });
+  useEffect(() => {
+    if (!armed) return;
+    const timer = setTimeout(() => setArmed(undefined), ARMED_MS);
+    return () => clearTimeout(timer);
+  }, [armed]);
   const open = (pick: Option) => {
+    if (pick.kind === "action" && pick.action.confirm && armed !== pick.action.key) return setArmed(pick.action.key);
     onClose();
     if (pick.kind === "action") {
       // After the palette has gone: what the action opens takes the focus.
@@ -303,7 +320,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
                 <div key={o.key} {...common} className={cx("switcher__option", "is-action", i === active && "is-active")}>
                   <span className="switcher__glyph">{o.action.icon}</span>
                   <span className="switcher__text">
-                    <span className="switcher__title">{o.action.label}</span>
+                    <span className="switcher__title">{o.action.confirm && armed === o.action.key ? o.action.confirm : o.action.label}</span>
                   </span>
                   {o.action.detail && <span className={cx("switcher__detail num", o.action.detail.tone && `is-${o.action.detail.tone}`)}>{o.action.detail.text}</span>}
                   {keys && <kbd className="switcher__keys">{keys}</kbd>}

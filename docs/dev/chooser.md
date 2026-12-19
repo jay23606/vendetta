@@ -25,6 +25,11 @@ The owner's rules: change only when asked; add new ones here.
 - Session rows: one status icon per agent in tab/pane order, no provider labels or counts. Titles carry provider badges and state icons, no redundant text.
 - Navigate with exact tmux IDs and the originating client, linked windows included. Pass popup commands and ordinary tmux arguments as argv, never through a shell.
 
+### By state, peek, approve
+
+- `U` shows every live agent by group (`ui/states.rs`: Needs you longest wait first, Review, Working, Ready; the Master first), drawn in place of the lists with the tree untouched; it never makes a group a project row. Wording and order live in `states::Group`, for the kit's grouping to replace.
+- A peek reads the open question or approval and answers only a single pick or an allow or deny; an approval is allowed together with others only after a list the owner confirms. Never persist what a peek reads.
+
 ### Hints and keys
 
 - Every shown hint works. Command keys (all bound characters) are excluded from hint prefixes; later hint letters never trigger commands. Hints select, Enter opens; `confirm_jumps = false` opens at once.

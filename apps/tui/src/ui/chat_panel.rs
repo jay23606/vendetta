@@ -229,13 +229,7 @@ impl App {
             )
         };
         let hints = (idle, format!("{} return", self.preview_return_keys()));
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(if self.chat_typing {
-                GREEN
-            } else {
-                Color::Rgb(69, 71, 90)
-            }));
+        let block = Block::default();
         let mut inner = block.inner(rect);
         frame.render_widget(block, rect);
         self.preview_area = inner;

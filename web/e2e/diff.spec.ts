@@ -219,6 +219,17 @@ test("a vendetta:// link quoted as code still opens, drawn as code", async ({ pa
   await expect(page).toHaveURL(/#\/p\/diff\/change-c91be$/);
 });
 
+test("the Changes screen's letter, shown by the palette, opens it", async ({ page }) => {
+  await open(page, "#/topic/t4");
+  await page.locator(".chat .composer__field").blur();
+  const entry = await actionOption(page, "Changes");
+  const letter = (await entry.locator(".switcher__keys").textContent())!.trim();
+  expect(letter).toMatch(/^[A-Z]$/);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press(letter.toLowerCase());
+  await expect(changeRows(page)).toHaveCount(5);
+});
+
 test("the segmented control switches between a change's views, and back", async ({ page }) => {
   await open(page, "#/p/diff/change-c7f3a");
   await expect(option(page, "Branch vs main")).toHaveAttribute("aria-current", "page");

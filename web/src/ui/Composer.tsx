@@ -19,6 +19,8 @@ import { ReplyQuote } from "./MessageRow";
 import { ProgressItemQuote } from "./Progress";
 import { PhotoEditor } from "./PhotoEditor";
 import { FormatBar, RichField, type RichFieldHandle } from "./RichField";
+import { useAgentFacts } from "./agentFacts";
+import { contextLine, percentOf } from "../kit/usage";
 import { HintChip, focusComposerSoon, useHint, useHintsAllowed, useShortcut } from "./shortcuts";
 
 const MAX_PHOTO = 8 * 1024 * 1024;
@@ -117,6 +119,29 @@ export function AttachmentTray({ attachments, onRemove, onEdit }: { attachments:
           </button>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** The agent's model and effort as plain text, and how full its context is as a percent: each opens Usage in the details. */
+function ComposerChips({ topic, running, onUsage }: { topic: string; running: boolean; onUsage: () => void }) {
+  const facts = useAgentFacts(topic, running);
+  // Its line holds its place while the facts come, so the box does not move when they do.
+  if (!facts?.supported || (!facts.model && !facts.context)) return <div className="composer__chips" aria-hidden />;
+  const percent = facts.context?.window ? percentOf(facts.context.used, facts.context.window) : undefined;
+  const setting = [facts.model && (facts.model.name || facts.model.id), facts.model?.effort].filter(Boolean).join(" · ");
+  return (
+    <div className="composer__chips">
+      {setting && (
+        <button type="button" className="composer__setting" onClick={onUsage} title="Model and effort: change them in Usage">
+          {setting}
+        </button>
+      )}
+      {percent !== undefined && (
+        <button type="button" className="composer__setting composer__context num" onClick={onUsage} title={contextLine(facts.context)} aria-label={`Context ${percent}% used`}>
+          {percent}%
+        </button>
+      )}
     </div>
   );
 }
@@ -451,6 +476,7 @@ export function Composer({
   queuing = false,
   pending,
   clearPending,
+  onUsage,
 }: {
   topic?: string;
   replyTo?: Message;
@@ -463,6 +489,8 @@ export function Composer({
   queuing?: boolean;
   pending: Outgoing[];
   clearPending: () => void;
+  /** Its chips and context ring open Usage, where the model and effort change. */
+  onUsage?: () => void;
 }) {
   const [text, setText] = useState(() => store.draft(topic));
   const [attachments, setAttachments] = useState<Outgoing[]>([]);
@@ -850,6 +878,8 @@ export function Composer({
                     return;
                   }
                 }
+                // Ctrl+Enter with nothing to send answers a waiting question: the shortcut takes it.
+                if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !text.trim() && !attachments.length) return;
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   if ((event.ctrlKey || event.metaKey) && topic && !noting) enqueue();
@@ -940,6 +970,7 @@ export function Composer({
           </button>
         )}
       </div>
+      {topic && onUsage && !expanded && !noting && <ComposerChips topic={topic} running={running} onUsage={onUsage} />}
       <input
         ref={photos}
         type="file"

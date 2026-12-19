@@ -6,7 +6,7 @@ import { type AgentState, type Topic, sandboxDown, topicPlace, unreachableWorker
 import { rowLook, teamWords } from "../kit/rowLook";
 import type { TeamFold } from "../kit/teams";
 import { store, useApp } from "../model/store";
-import { type Confirmation, GlyphCounts, RowHost, Spinner, UnreadBadge, cx, ChatMark, StateGlyph, colored, colorStyle, useManagerColor } from "./common";
+import { type Confirmation, GlyphCounts, RowHost, Spinner, UnreadBadge, cx, ChatMark, StateGlyph } from "./common";
 import { ago } from "../kit/words";
 import { groupTitle } from "../kit/sharing";
 import { useSwipeActions } from "./touch";
@@ -68,8 +68,7 @@ function TeamRails({ topic, chain, open, depth }: { topic: string; chain: string
 }
 
 function TeamRail({ manager, level = 0, start = false }: { manager: string; level?: number; start?: boolean }) {
-  const color = useManagerColor(manager);
-  return <span className={cx("team-rail", start && "is-start", ...colored(color))} style={{ ...colorStyle(color), "--level": level } as React.CSSProperties} aria-hidden />;
+  return <span className={cx("team-rail", start && "is-start")} data-manager={manager} style={{ "--level": level } as React.CSSProperties} aria-hidden />;
 }
 
 /**

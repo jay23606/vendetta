@@ -4,7 +4,7 @@ import { AlertCircle, Check, ChevronDown, ChevronRight, Loader2 } from "lucide-r
 import { useEffect, useRef, useState } from "react";
 import { parseToolLine } from "../kit/models";
 import type * as Wire from "../kit/wire";
-import { store } from "../model/store";
+import { store, useApp } from "../model/store";
 import { cx } from "./common";
 import { ToolLine } from "./Markdown";
 
@@ -31,6 +31,25 @@ export function ToolCallPart({ text, toolKey, topic }: { text: string; toolKey?:
     seq.current += 1;
   }, []);
 
+  // In All every tool call shows its input and output.
+  const everything = useApp((s) => s.chatMode === "all");
+  // Opened by All, it closes again with it; one the owner opened or closed stays as they left it.
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    if (!toolKey) return;
+    if (everything) {
+      autoOpened.current = true;
+      void expandRef.current();
+    } else if (autoOpened.current) {
+      autoOpened.current = false;
+      seq.current += 1;
+      setOpen(false);
+      setLoading(false);
+    }
+  }, [everything, toolKey, topic]);
+
+  const expandRef = useRef<() => Promise<void>>(async () => {});
+
   if (!toolKey) {
     return (
       <div className="tool-call is-static">
@@ -39,13 +58,7 @@ export function ToolCallPart({ text, toolKey, topic }: { text: string; toolKey?:
     );
   }
 
-  const toggle = async () => {
-    if (open) {
-      seq.current += 1;
-      setOpen(false);
-      setLoading(false);
-      return;
-    }
+  const expand = async () => {
     setOpen(true);
     const cached = store.cachedToolDetail(topic, toolKey);
     // Keep cached ok/failed/unavailable replies for the open chat; re-fetch running calls on re-expand.
@@ -62,6 +75,17 @@ export function ToolCallPart({ text, toolKey, topic }: { text: string; toolKey?:
     if (seq.current !== req) return;
     setLoading(false);
     setDetail(fetched);
+  };
+  expandRef.current = expand;
+  const toggle = async () => {
+    autoOpened.current = false;
+    if (open) {
+      seq.current += 1;
+      setOpen(false);
+      setLoading(false);
+      return;
+    }
+    await expand();
   };
 
   const status = detail?.status;

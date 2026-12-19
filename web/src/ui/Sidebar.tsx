@@ -13,7 +13,7 @@ import { between, foldTeams, inTeams } from "../kit/teams";
 import { relative } from "../kit/time";
 import { routePath, store, useApp, useVersion, voiceModeOn } from "../model/store";
 import { ConnectionBanner } from "./Bars";
-import { Button, type Confirmation, ConfirmDialog, Empty, Menu, SandboxMark, Segmented, TeamTags, SkeletonRows, cx, useMenu, StateGlyph, ProjectBar, projectColorItem, useBoardColors, useColorTarget, useDark, useProjectColor } from "./common";
+import { Button, type Confirmation, ConfirmDialog, Empty, Menu, SandboxMark, Segmented, TeamTags, SkeletonRows, cx, useMenu, StateGlyph, projectColorItem, useBoardColors, useColorTarget, useDark, useProjectColor } from "./common";
 import { usePhone } from "./viewport";
 import { usePullToRefresh } from "./touch";
 import { ProjectName, useSharedStart } from "./Sharing";
@@ -188,7 +188,6 @@ function ProjectHeader({ section, summary, collapsed, pinned, onNewAgent }: { se
           store.show({ kind: "project", project: section.title });
         }}
       >
-        <ProjectBar project={section.title} />
         <ProjectName title={section.title} group={section.group} className="project__name" />
         {pinned && <Pin size={11} className="project__pin" aria-label="Pinned" />}
         {summary?.fileNeed && <FileNeedTag need={summary.fileNeed} />}
@@ -669,7 +668,8 @@ export function Sidebar() {
   );
   useShortcut("markAllRead", () => {
     if (!store.unreadChats()) return false;
-    store.markAllRead();
+    store.paletteArmed = "mark-all-read";
+    store.openSearch(">mark all");
   });
   useShortcut("talkToMaster", () => store.startVoiceMode(store.masterTopic), talkOn);
   useShortcut("command", () => store.enterCommand(), !!voiceOn);

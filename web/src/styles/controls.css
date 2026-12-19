@@ -248,8 +248,8 @@ input[type="range"] {
   color: var(--color-muted);
 }
 .search:focus-within {
-  outline: 2px solid var(--color-focus);
-  outline-offset: -1px;
+  background: var(--color-paper-3);
+  color: var(--color-ink-2);
 }
 .search input {
   border: 0 !important;

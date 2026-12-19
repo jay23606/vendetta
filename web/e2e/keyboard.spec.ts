@@ -3,7 +3,7 @@
 // B1–B9, … Their badges share one right-aligned column. Settings rebinds them, refusing a key
 // another action has. KEYS_SHOTS names a folder for pictures.
 import { type Page, expect } from "@playwright/test";
-import { open, row, settled, test, online } from "./helpers";
+import { actionOption, open, row, settled, test, online } from "./helpers";
 
 const SHOTS = process.env.KEYS_SHOTS;
 const field = (page: Page) => page.locator(".chat .composer__field");
@@ -51,6 +51,13 @@ test.describe("on a computer", () => {
     await page.keyboard.press("Escape");
     await expect(search).toHaveCount(0);
     await expect(page.locator(".sidebar__search input")).not.toBeFocused();
+    // A plugin's screen takes the letter the palette shows beside it.
+    const changes = await actionOption(page, "Changes");
+    const letter = (await changes.locator(".switcher__keys").textContent())!.trim();
+    expect(letter).toMatch(/^[A-Z]$/);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press(letter.toLowerCase());
+    await expect(page).toHaveURL(/#\/p\/diff\/changes$/);
   });
 
   test("Enter puts the caret in the message box; a chat opened from the keyboard leaves it out", async ({ page }) => {

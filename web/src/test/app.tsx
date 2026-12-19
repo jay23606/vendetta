@@ -248,3 +248,15 @@ export async function newAgent(user: Opened["user"]) {
   if (compose) await user.click(compose);
   else await doAction(user, "New agent");
 }
+
+/** Normal folds tool calls into run lines: open them until `find` shows what a test wants (the lines come and go as the chat loads). */
+export async function openRuns(user: { click: (el: Element) => Promise<void> }, find: () => Element | null) {
+  await waitFor(
+    async () => {
+      if (find()) return;
+      for (const line of document.querySelectorAll<HTMLElement>('.tool-run__line[aria-expanded="false"]')) await user.click(line);
+      expect(find()).not.toBeNull();
+    },
+    { timeout: 8000 },
+  );
+}
