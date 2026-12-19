@@ -64,7 +64,6 @@ test("with reduced motion a chat that moves still glides, as the owner asked", a
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);
   const photos = row(page, "Product photos");
-  const above = (await row(page, "Checkout copy").boundingBox())!.y;
   await trace(page, "Product photos", 1000);
   await fetch(`${MOCK}/pinned`, { method: "POST", body: JSON.stringify({ agents: ["t5"] }) });
   await expect.poll(async () => (await row(page, "Checkout copy").boundingBox())!.y - (await photos.boundingBox())!.y, { timeout: 5000 }).toBeGreaterThan(0);
