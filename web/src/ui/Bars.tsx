@@ -245,6 +245,9 @@ export function WorkingBar({ working, progress, topic, accessory, since, label =
                   </span>
                 </span>
               )}
+              <span className="working__track" aria-hidden>
+                <i style={{ width: `${progress.summary.total ? Math.round((100 * progress.summary.done) / progress.summary.total) : 0}%` }} />
+              </span>
               {focus && <FocusItem item={focus} />}
             </>
           )}
@@ -310,6 +313,52 @@ export function QueueBar({ topic }: { topic: string }) {
         {queue?.items[0] && <span className="queue-bar__next">{queuedShown(queue.items[0].text)}</span>}
         <ChevronUp size={14} aria-hidden />
       </button>
+      {open && <QueueDialog topic={topic} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** Messages sent while the agent works, one card each above the composer: Edit opens the queue, ✕ takes one back. */
+export function QueuedCards({ topic }: { topic: string }) {
+  const queue = useApp((s) => s.state.queues[topic]);
+  const [open, setOpen] = useState(false);
+  const [removing, setRemoving] = useState<string>();
+  const items = queue?.items ?? [];
+  if (!items.length) return null;
+  return (
+    <>
+      <ul className="queued" aria-label="Queued messages">
+        {items.slice(0, 3).map((item) => (
+          <li key={item.id} className="queued__card">
+            <span className="queued__label">Queued</span>
+            <span className="queued__text">{queuedShown(item.text)}</span>
+            <span className="queued__actions">
+              <button type="button" onClick={() => setOpen(true)}>
+                Edit
+              </button>
+              <button
+                type="button"
+                aria-label="Remove queued message"
+                disabled={removing === item.id}
+                onClick={async () => {
+                  setRemoving(item.id);
+                  await store.queue("remove", topic, { id: item.id });
+                  setRemoving(undefined);
+                }}
+              >
+                <X size={13} aria-hidden />
+              </button>
+            </span>
+          </li>
+        ))}
+        {items.length > 3 && (
+          <li className="queued__more">
+            <button type="button" onClick={() => setOpen(true)}>
+              {items.length - 3} more queued
+            </button>
+          </li>
+        )}
+      </ul>
       {open && <QueueDialog topic={topic} onClose={() => setOpen(false)} />}
     </>
   );
