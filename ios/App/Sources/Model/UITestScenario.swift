@@ -1607,9 +1607,13 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
                 // As the server: the chat's topic event follows the answer.
                 let topic = frame["args"]["topic"].string ?? ""
                 switch frame["action"].string ?? "" {
-                case "snooze": Self.snoozed[topic] = frame["args"]["until_ms"].number ?? 0
+                case "snooze":
+                    Self.snoozed[topic] = frame["args"]["until_ms"].number ?? 0
+                    Self.settledChats.remove(topic)
                 case "unsnooze": Self.snoozed[topic] = nil
-                case "settle": Self.settledChats.insert(topic)
+                case "settle":
+                    Self.settledChats.insert(topic)
+                    Self.snoozed[topic] = nil
                 default: Self.settledChats.remove(topic)
                 }
                 value = [:]

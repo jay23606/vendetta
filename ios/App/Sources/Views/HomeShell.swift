@@ -318,14 +318,13 @@ struct CompactTabs: View {
     var body: some View {
         @Bindable var model = model
         let listing = model.homeListing
-        let counts = HomeStatus.counts(model)
         TabView(selection: Binding(get: { model.tab }, set: { choose($0) })) {
             NavigationStack(path: $model.path) {
                 TopicListView()
                     .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
             }
             .tabItem { Label("Inbox", systemImage: "tray") }
-            .badge(counts.asking + counts.approvals)
+            .badge(model.stateGroups.first { $0.id == "needs_you" }?.topics.count ?? 0)
             .tag(HomeTabID.inbox)
             if listing.personalHub {
                 NavigationStack {
@@ -366,9 +365,8 @@ struct HomeTabBar: View {
 
     var body: some View {
         let listing = model.homeListing
-        let counts = HomeStatus.counts(model)
         HStack(spacing: 0) {
-            tab("Inbox", symbol: "tray", id: "inbox", selected: true, badge: counts.asking + counts.approvals) {}
+            tab("Inbox", symbol: "tray", id: "inbox", selected: true, badge: model.stateGroups.first { $0.id == "needs_you" }?.topics.count ?? 0) {}
             if listing.personalHub {
                 tab("Tasks", symbol: "checkmark.circle", id: "tasks") {
                     // Tasks opens in its list, not its calendar.
@@ -458,8 +456,11 @@ struct SnoozeSheet: View {
     var pick: SnoozePick
     @State private var custom = Date().addingTimeInterval(3600)
     @State private var choosing = false
+    @State private var detent: PresentationDetent?
 
     var body: some View {
+        let small = PresentationDetent.height(Self.header + CGFloat(pick.choices.count) * Self.row + 20)
+        let tall = PresentationDetent.height(Self.header + CGFloat(pick.choices.count + 2) * Self.row + 20)
         VStack(spacing: 0) {
             ZStack {
                 Text("Snooze until").font(.headline).foregroundStyle(Quiet.ink)
@@ -478,7 +479,7 @@ struct SnoozeSheet: View {
                         if let ms = choice.untilMs {
                             snooze(Date(timeIntervalSince1970: Double(ms) / 1000))
                         } else {
-                            withAnimation(.quietMotion) { choosing = true }
+                            withAnimation(.quietMotion) { choosing = true; detent = tall }
                         }
                     } label: {
                         HStack {
@@ -514,7 +515,7 @@ struct SnoozeSheet: View {
             Spacer(minLength: 0)
         }
         .background(Quiet.paper)
-        .presentationDetents([.height(Self.header + CGFloat(pick.choices.count + (choosing ? 2 : 0)) * Self.row + 20)])
+        .presentationDetents([small, tall], selection: Binding(get: { detent ?? small }, set: { detent = $0 }))
         .presentationDragIndicator(.hidden)
         .tint(Quiet.ink)
     }

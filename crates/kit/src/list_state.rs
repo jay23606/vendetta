@@ -218,8 +218,14 @@ pub fn by_state(list: &ChatList, chats: &[StateChat], now_ms: i64) -> StateList 
     let mut buckets: HashMap<Kind, Vec<Placed>> = HashMap::new();
     let mut order = 0usize;
     for section in &list.sections {
+        // The topic last seen at each depth: a nested row's manager is the one above it.
+        let mut above: Vec<&str> = Vec::new();
         for row in &section.rows {
             let topic = row.topic.as_str();
+            let depth = row.depth as usize;
+            above.truncate(depth);
+            let manager = (depth > 0).then(|| above.get(depth - 1).copied()).flatten();
+            above.push(topic);
             let (Some(chat), Some(&placed)) = (by_topic.get(topic), kind.get(topic)) else {
                 continue;
             };
@@ -237,6 +243,10 @@ pub fn by_state(list: &ChatList, chats: &[StateChat], now_ms: i64) -> StateList 
                 row: ListRow {
                     depth: 0,
                     elsewhere: false,
+                    managed_by: row
+                        .managed_by
+                        .clone()
+                        .or_else(|| manager.map(str::to_owned)),
                     ..row.clone()
                 },
                 project,

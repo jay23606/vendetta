@@ -79,6 +79,7 @@ struct TopicListView: View {
         .onAppear {
             model.homeCovered = false
             model.minute.tick = { [weak model] in model?.refreshRights() }
+            model.refreshRights()
             model.minute.run(true)
         }
         .onDisappear {
