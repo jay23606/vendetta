@@ -19,6 +19,8 @@ import { ReplyQuote } from "./MessageRow";
 import { ProgressItemQuote } from "./Progress";
 import { PhotoEditor } from "./PhotoEditor";
 import { FormatBar, RichField, type RichFieldHandle } from "./RichField";
+import { useAgentFacts } from "./agentFacts";
+import { contextLine, percentOf } from "../kit/usage";
 import { HintChip, focusComposerSoon, useHint, useHintsShown, useShortcut } from "./shortcuts";
 
 const MAX_PHOTO = 8 * 1024 * 1024;
@@ -117,6 +119,37 @@ export function AttachmentTray({ attachments, onRemove, onEdit }: { attachments:
           </button>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** The agent's model and effort as small chips, and how full its context is as a ring: each opens Usage in the details. */
+function ComposerChips({ topic, running, onUsage }: { topic: string; running: boolean; onUsage: () => void }) {
+  const facts = useAgentFacts(topic, running);
+  if (!facts?.supported || (!facts.model && !facts.context)) return null;
+  const percent = facts.context?.window ? percentOf(facts.context.used, facts.context.window) : undefined;
+  const open = onUsage;
+  return (
+    <div className="composer__chips">
+      {facts.model && (
+        <button type="button" className="composer__chip" onClick={open} title="Model: change it in Usage">
+          {facts.model.name || facts.model.id}
+        </button>
+      )}
+      {facts.model?.effort && (
+        <button type="button" className="composer__chip" onClick={open} title="Effort: change it in Usage">
+          {facts.model.effort}
+        </button>
+      )}
+      {percent !== undefined && (
+        <button type="button" className="composer__ring" onClick={open} title={contextLine(facts.context)} aria-label={`Context ${percent}% used`}>
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden>
+            <circle cx="10" cy="10" r="7" fill="none" strokeWidth="2.5" className="composer__ring-track" />
+            <circle cx="10" cy="10" r="7" fill="none" strokeWidth="2.5" className="composer__ring-fill" strokeDasharray={`${(Math.min(100, percent) / 100) * 43.98} 43.98`} transform="rotate(-90 10 10)" />
+          </svg>
+          <span className="num">{percent}%</span>
+        </button>
+      )}
     </div>
   );
 }
@@ -451,6 +484,7 @@ export function Composer({
   queuing = false,
   pending,
   clearPending,
+  onUsage,
 }: {
   topic?: string;
   replyTo?: Message;
@@ -463,6 +497,8 @@ export function Composer({
   queuing?: boolean;
   pending: Outgoing[];
   clearPending: () => void;
+  /** Its chips and context ring open Usage, where the model and effort change. */
+  onUsage?: () => void;
 }) {
   const [text, setText] = useState(() => store.draft(topic));
   const [attachments, setAttachments] = useState<Outgoing[]>([]);
@@ -850,6 +886,8 @@ export function Composer({
                     return;
                   }
                 }
+                // Ctrl+Enter with nothing to send answers a waiting question: the shortcut takes it.
+                if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !text.trim() && !attachments.length) return;
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   if ((event.ctrlKey || event.metaKey) && topic && !noting) enqueue();
@@ -940,6 +978,7 @@ export function Composer({
           </button>
         )}
       </div>
+      {topic && onUsage && !expanded && !noting && <ComposerChips topic={topic} running={running} onUsage={onUsage} />}
       <input
         ref={photos}
         type="file"

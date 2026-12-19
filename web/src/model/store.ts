@@ -225,8 +225,9 @@ function readChatMode(value: unknown): ChatMode {
   return value === "reply" || value === "all" ? value : "normal";
 }
 
-/** What the inspector shows beside a chat, besides its usage: its terminal or team. */
-export type InspectorView = "terminal" | "team";
+/** The tab the inspector beside a chat shows. */
+export type InspectorView = "changes" | "plan" | "terminal" | "team" | "usage";
+export const INSPECTOR_VIEWS: readonly InspectorView[] = ["changes", "plan", "terminal", "team", "usage"];
 
 export type RequestOutcome = { kind: "done"; value: unknown } | { kind: "failed"; message: string; reason?: Wire.Refusal; busy?: boolean } | { kind: "uncertain"; message: string };
 
@@ -424,7 +425,7 @@ export class AppStore {
   /** Settings is recording a shortcut: no shortcut runs meanwhile. */
   recordingShortcut = false;
   /** The inspector's view beside a chat, kept across chats and reloads. */
-  inspectorView: InspectorView | undefined = (["terminal", "team"] as const).find((v) => v === readLocal<unknown>("inspectorView", null));
+  inspectorView: InspectorView | undefined = INSPECTOR_VIEWS.find((v) => v === readLocal<unknown>("inspectorView", null));
   /** The chat whose managers are being changed: its dialog outlives the row it opened from, which moves as they change. */
   editingManagers?: string;
   voiceMode?: VoiceMode;
@@ -1969,7 +1970,7 @@ export class AppStore {
 
   closeInspection() {
     this.inspection = undefined;
-    if (this.inspectorView !== "team") this.inspectorView = undefined;
+    if (this.inspectorView === "terminal") this.inspectorView = undefined;
     writeLocal("inspectorView", this.inspectorView ?? null);
     this.changed();
   }

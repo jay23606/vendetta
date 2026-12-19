@@ -1000,6 +1000,12 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
             queuing={!!startView?.queues}
             pending={pending}
             clearPending={clearPending}
+            onUsage={() => {
+              if (inspectorRoom) {
+                store.showInspectorView("usage", topic);
+                store.toggleInspector(true);
+              } else setUsage(true);
+            }}
           />
         )}
       </div>

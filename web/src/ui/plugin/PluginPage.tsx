@@ -101,7 +101,7 @@ function shownChildren(c: PageContext, node: UiNode, field: "children" | "footer
 // MARK: The screen
 
 /** A plugin page as a screen; `label` names it until it arrives (its contribution's). */
-export function PluginScreen({ plugin, page: pageId, narrow, label }: { plugin: string; page: string; narrow: boolean; label: string }) {
+export function PluginScreen({ plugin, page: pageId, narrow, label, embedded }: { plugin: string; page: string; narrow: boolean; label: string; embedded?: boolean }) {
   useEffect(() => {
     store.openUiPage(plugin, pageId);
     return () => store.closeUiPage(plugin, pageId);
@@ -130,6 +130,8 @@ export function PluginScreen({ plugin, page: pageId, narrow, label }: { plugin: 
   const [answered, setAnswered] = useState<ReadonlyMap<string, number>>(new Map());
   const search = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLElement>(null);
+  // Beside a chat it is a section of the panel; as a screen, the page's main.
+  const Frame = embedded ? "section" : "main";
   const layer = useRef<HTMLDivElement>(null);
 
   // Side by side when the content is wide enough, whatever the window.
@@ -319,7 +321,7 @@ export function PluginScreen({ plugin, page: pageId, narrow, label }: { plugin: 
     );
   }
   return (
-    <main ref={root} className={cx("screen dash", narrow && "is-phone")} aria-label={page?.title || label}>
+    <Frame ref={root} className={cx("screen dash", narrow && "is-phone", embedded && "is-embedded")} aria-label={page?.title || label}>
       {body}
       <div ref={layer} className="dash-ghosts" aria-hidden />
       <div className="dash-ghosts is-under" aria-hidden />
@@ -330,7 +332,7 @@ export function PluginScreen({ plugin, page: pageId, narrow, label }: { plugin: 
       )}
       <AppDialogs dialog={dialog} onClose={() => setDialog(undefined)} />
       {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}
-    </main>
+    </Frame>
   );
 }
 

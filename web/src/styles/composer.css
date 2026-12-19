@@ -587,3 +587,40 @@ button.photo-ref:hover {
 .composer__row:not(:focus-within) .composer__hints--queue {
   display: none;
 }
+
+/* Model and effort as small chips, the context's fill as a ring with its percent. */
+.composer__chips {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 0 var(--space-2xs);
+  color: var(--q-muted);
+  font: 400 var(--q-meta) / 1.4 var(--font-body);
+}
+.composer__chip,
+.composer__ring {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 6px;
+  border: var(--rule-hair) solid var(--q-rule);
+  border-radius: var(--radius-tag);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.composer__ring {
+  margin-left: auto;
+  border-color: transparent;
+}
+.composer__chip:hover,
+.composer__ring:hover {
+  color: var(--q-ink);
+}
+.composer__ring-track {
+  stroke: var(--q-rule-2);
+}
+.composer__ring-fill {
+  stroke: var(--q-ink-2);
+}

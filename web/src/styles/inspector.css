@@ -296,3 +296,50 @@
   margin-left: auto;
   color: var(--q-muted);
 }
+
+/* Tabs on top: Changes, Plan, Terminal, Team, Usage; the chat's own facts sit beneath the pane. */
+.inspector__tabs {
+  display: flex;
+  gap: var(--space-sm);
+  margin: calc(-1 * var(--space-xs)) 0 0;
+  border-bottom: var(--rule-hair) solid var(--q-rule);
+  overflow-x: auto;
+}
+.inspector__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 0 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--q-muted);
+  font: 500 var(--text-sm) / 1.2 var(--font-body);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.inspector__tab:hover {
+  color: var(--q-ink);
+}
+.inspector__tab.is-on {
+  color: var(--q-ink);
+  border-bottom-color: var(--q-ink);
+}
+.inspector__tab-count {
+  color: var(--q-muted);
+  font: 400 var(--q-meta) / 1 var(--font-mono);
+}
+.inspector__pane {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-xs);
+  align-content: start;
+}
+.inspector__pane-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.inspector__about {
+  padding-top: var(--space-sm);
+  border-top: var(--rule-hair) solid var(--q-rule);
+}
