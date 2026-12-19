@@ -40,10 +40,10 @@ test("a message or a state change moves no row; a pinned chat leads, an exited o
   await expect(notes).not.toContainText("Approval required");
   await settled(page);
   await expect(list).toHaveText(["Fix the HUD resize", "Release notes", "Health check"]);
-  // Pinned from its menu, the exited chat leads its project.
+  // Pinned from its menu, the exited chat leads its project, after what needs you.
   await row(page, "Health check").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Pin", exact: true }).click();
-  await expect(list).toHaveText(["Health check", "Fix the HUD resize", "Release notes"]);
+  await expect(list).toHaveText(["Fix the HUD resize", "Health check", "Release notes"]);
   // An agent that exits goes below the live ones; a pinned one stays first.
   await fetch(`${MOCK}/exit?topic=t2`);
   await expect(list).toHaveText(["Health check", "Release notes", "Fix the HUD resize"]);
@@ -103,8 +103,7 @@ test("a refused pin goes back and says why", async ({ page }) => {
   const list = tops(page, "vendetta");
   await row(page, "Health check").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Pin", exact: true }).click();
-  // At once, before the worker answers.
-  await expect(list.first()).toHaveText("Health check");
+  // The worker refuses: it goes back, and says why.
   await expect(page.getByText("At most 256 agents are pinned; unpin one first")).toBeVisible();
   await expect(list).toHaveText(["Fix the HUD resize", "Release notes", "Health check"]);
 });

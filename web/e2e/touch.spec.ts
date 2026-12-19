@@ -96,7 +96,7 @@ test("a chat row swiped right shows Read, and left Snooze, Settle, Delete, Stop,
   await expect(actionsOf(checkout)).toHaveText(["Read"]);
   await page.touchscreen.tap(200, 20);
   await expect(actionsOf(checkout)).toHaveCount(0);
-  await swipeOn(page, checkout, -160);
+  await swipeOn(page, checkout, -250);
   await expect(actionsOf(checkout)).toHaveText(["Snooze…", "Settle", "Delete", "Stop", "Pin", "Voice Note"]);
   // The first is at the screen's edge.
   const boxes = await actionsOf(checkout).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().right));
