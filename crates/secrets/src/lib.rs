@@ -140,6 +140,7 @@ pub trait Providers: Send + Sync {
     }
 }
 
+pub use asks::Command;
 pub(crate) use sight::Sight;
 pub use sight::{Asker, Context, Given, target_of};
 
@@ -1974,8 +1975,13 @@ impl Secrets {
             let what = match confirm.subject {
                 ConfirmSubject::Secrets => "config's secrets",
                 ConfirmSubject::OwnerAgents => "[owner] agents_may",
+                ConfirmSubject::Command => confirm.title.as_str(),
             };
-            let text = if allowed {
+            let text = if allowed && confirm.subject == ConfirmSubject::Command {
+                format!(
+                    "Vendetta: the owner allowed {what} (request {id}); run the command again with --request {id}."
+                )
+            } else if allowed {
                 format!("Vendetta: the owner confirmed {what} (request {id}).")
             } else {
                 format!("Vendetta: the owner did not confirm {what} (request {id}).")

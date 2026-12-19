@@ -1109,6 +1109,16 @@ impl Control {
         self
     }
 
+    /// A control that acts as the owner, for what the owner approved an
+    /// agent's asking to run (`owner_run.rs`).
+    pub(crate) fn as_owner(&self) -> Self {
+        let owner = Self::new(self.terminals.clone()).owner(Owner::Always);
+        match &self.prompts {
+            Some(prompts) => owner.prompts(prompts.clone()),
+            None => owner,
+        }
+    }
+
     /// The worker's manager relay: its prompts leave a quiet turn quiet.
     pub(crate) fn for_relay(mut self) -> Self {
         self.relay = true;

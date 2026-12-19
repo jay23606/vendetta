@@ -20,11 +20,19 @@ pub enum Command {
     },
     /// Install fleet install ID on every worker that turns it on, now and
     /// later: the coordinator pins its source and commit for every worker.
+    /// From an agent, asks the owner on a card in its chat; exits 75 with the
+    /// request while they have not answered.
     Confirm {
         id: u64,
         /// Confirm without asking, after reviewing `vendetta plugin fleet list`.
         #[arg(long)]
         yes: bool,
+        /// An agent's: seconds to wait for the owner (90 by default, at most 600).
+        #[arg(long, value_name = "SECONDS")]
+        wait: Option<u64>,
+        /// An agent's: pick up the answer to a request an earlier run printed.
+        #[arg(long, value_name = "ID")]
+        request: Option<String>,
     },
     /// Have each worker that failed fleet install ID fetch and read it again.
     Retry { id: u64 },
@@ -110,7 +118,29 @@ pub fn run(command: Command) -> Result<()> {
                 }
             }
         }
-        Command::Confirm { id, yes } => {
+        Command::Confirm {
+            id,
+            yes,
+            wait,
+            request,
+        } => {
+            // An agent: the owner confirms on a card in its chat showing what installs.
+            let again = format!("vendetta plugin fleet confirm {id}");
+            if let Some(confirmed) = vendetta_secrets::cli::run_as_agent(
+                "plugin_install_confirm",
+                serde_json::json!({"id": id}),
+                wait,
+                request.clone(),
+                &again,
+            )? {
+                let confirmed: FleetInstall = serde_json::from_value(confirmed)?;
+                println!(
+                    "Confirmed {} at {} for every worker",
+                    confirmed.plugin,
+                    short(&confirmed.commit)
+                );
+                return Ok(());
+            }
             let entry = client
                 .request(&PluginInstalls {})?
                 .entries

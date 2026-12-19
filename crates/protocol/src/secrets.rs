@@ -45,6 +45,9 @@ pub const SECRET_ASK: &str = "secret_ask";
 /// `secret_confirm {...}`: an agent asks the owner to confirm config's
 /// secrets on its card.
 pub const SECRET_CONFIRM: &str = "secret_confirm";
+/// `secret_run {method, params?, ...}`: an agent asks the owner to run an
+/// owner-only method on its card, and gets the result once they approve.
+pub const SECRET_RUN: &str = "secret_run";
 /// The event (topic `secrets`).
 pub const EVENT: &str = "secrets";
 
@@ -599,6 +602,36 @@ pub struct SecretConfirmArgs {
     pub request: Option<String>,
 }
 
+/// `secret_run {method, params?, wait_ms?, request?}`: an agent asks the
+/// owner to run an owner-only method with these arguments. Its card shows
+/// both; the method runs, once, only when the owner allows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecretRunArgs {
+    pub method: String,
+    /// The method's arguments, an object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<u64>,
+    /// An earlier run's request, with the same `method` and `params`, to pick up its answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+}
+
+/// `secret_run`'s answer: the card's state, and the method's result once it ran.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecretRunAnswer {
+    pub state: RequestState,
+    /// The open request's id, while `pending`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+    /// What the method answered, `granted` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<serde_json::Value>,
+}
+
 /// `secret_save {scheme, vault, title, fields, ...}`: a new item. The values
 /// stay in the worker's memory while the owner decides, never on disk.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -708,6 +741,9 @@ pub enum ConfirmSubject {
     Secrets,
     /// `[owner] agents_may`: what agents may do in the owner's place.
     OwnerAgents,
+    /// One owner-only method an agent asked to run (`secret_run`), with the
+    /// arguments it asked for.
+    Command,
 }
 
 impl ConfirmSubject {
@@ -720,6 +756,7 @@ impl ConfirmSubject {
         match self {
             Self::Secrets => "config's secrets",
             Self::OwnerAgents => "what agents may do in your place",
+            Self::Command => "a command only you may run",
         }
     }
 }

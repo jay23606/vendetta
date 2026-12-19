@@ -11,7 +11,7 @@ use std::{
 };
 use vendetta_protocol::secrets::{
     self as wire, ConfirmSubject, MAX_LABEL, RequestState, SecretAskAnswer, SecretAskArgs,
-    SecretConfirmArgs, SecretRequestAnswer,
+    SecretConfirmArgs, SecretRequestAnswer, SecretRunAnswer, SecretRunArgs,
 };
 use vendetta_secret_exec::{
     Error as RunError, Exec, Secret, exit_with, read_hidden, read_secret, valid_name,
@@ -156,6 +156,7 @@ pub(crate) fn confirm_as_agent(
     let (what, again) = match subject {
         ConfirmSubject::Secrets => ("config's secrets", "vendetta secret confirm"),
         ConfirmSubject::OwnerAgents => ("[owner] agents_may", "vendetta owner confirm"),
+        ConfirmSubject::Command => bail!("A command is asked for with `vendetta owner run`"),
     };
     match (asked.state, &asked.request) {
         (RequestState::Granted, None) => {
@@ -179,6 +180,47 @@ pub(crate) fn confirm_as_agent(
         }
         (RequestState::Denied, _) => bail!("The owner did not confirm {what}"),
         _ => bail!("The request ended unanswered, or config changed since; run `{again}` again"),
+    }
+}
+
+/// An agent's ask to have the owner run `method`: a card in its chat showing it and its
+/// arguments. Returns what the method answered once the owner allowed it, `None` when
+/// the caller is no agent (the owner runs it directly); exits 75 with the request while
+/// the owner has not answered, 1 when they did not allow it. `again` names the command
+/// that picks up the answer.
+pub fn run_as_agent(
+    method: &str,
+    params: serde_json::Value,
+    wait: Option<u64>,
+    request: Option<String>,
+    again: &str,
+) -> Result<Option<serde_json::Value>> {
+    let client = worker()?;
+    let wait = wait_ms(wait);
+    let args = serde_json::to_value(SecretRunArgs {
+        method: method.to_owned(),
+        params: Some(params),
+        wait_ms: wait,
+        request,
+    })?;
+    let answer = match call(&client, wire::SECRET_RUN, args, wait) {
+        Ok(answer) => answer,
+        Err(error) if format!("{error:#}").contains("owner_only: secret_run") => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let asked: SecretRunAnswer =
+        serde_json::from_value(answer).context("The worker's answer is not secret_run's")?;
+    match (asked.state, asked.request) {
+        (RequestState::Granted, _) => Ok(Some(asked.result.unwrap_or_default())),
+        (RequestState::Pending, Some(id)) => {
+            eprintln!(
+                "Waiting for the owner to allow {method} on the card in your chat (request {id}). \
+                 Run `{again} --request {id}` to pick up the answer."
+            );
+            std::process::exit(PENDING_EXIT);
+        }
+        (RequestState::Denied, _) => bail!("The owner did not allow {method}; it did not run"),
+        _ => bail!("The request ended unanswered; it did not run. Ask again with `{again}`"),
     }
 }
 

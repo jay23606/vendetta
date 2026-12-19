@@ -222,6 +222,7 @@ fn ask(request: &SecretRequest, picked: Option<&String>) -> Ask {
                     Some(ConfirmSubject::OwnerAgents) => {
                         "config.toml · [owner] agents_may: what agents do in your place"
                     }
+                    Some(ConfirmSubject::Command) => "owner-only command · runs once, as you",
                     _ => "config.toml · what it lets agents and plugins read",
                 }
                 .to_owned(),
