@@ -193,11 +193,7 @@ struct RootView: View {
         } else if sizeClass == .regular {
             SplitLayout()
         } else {
-            @Bindable var model = model
-            NavigationStack(path: $model.path) {
-                TopicListView()
-                    .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
-            }
+            CompactTabs()
         }
     }
 }
@@ -233,7 +229,7 @@ struct RouteDestination: View {
 
     var body: some View {
         switch route {
-        case .topic(let topic): ChatView(topic: topic).id(topic)
+        case .topic(let topic): ChatView(topic: topic).id(topic).toolbar(.hidden, for: .tabBar)
         case .project(let project): ProjectView(project: project)
         case .tasks: TasksView()
         case .task(let id): TasksView(open: id)

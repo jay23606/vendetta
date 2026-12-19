@@ -52,6 +52,12 @@ enum Quiet {
     /// At its provider's usage limit: a calm orange, apart from approval's red and a question's amber.
     static let limit = dynamic(0xb4531b, 0xf59a62)
 
+    /// A diff's added and removed lines: the running and approval tones at 8%.
+    static let diffAdd = live.opacity(0.08)
+    static let diffRemove = alarm.opacity(0.08)
+    static let diffAddUI = liveUI.withAlphaComponent(0.08)
+    static let diffRemoveUI = alarmUI.withAlphaComponent(0.08)
+
     /// Thinking's purple: the board's violet (colour 8), as thinking was purple before the quiet look.
     static let thinkingUI = projectUI(8)
     static let thinking = Color(uiColor: thinkingUI)
@@ -72,7 +78,7 @@ enum Quiet {
     enum Fonts {
         static let title = Font.title.weight(.medium)
         static let heading = Font.headline
-        static let section = Font.subheadline.weight(.semibold)
+        static let section = Font.footnote.weight(.medium)
         static let rowTitle = Font.body
         static let rowTitleUnread = Font.body.weight(.medium)
         static let rowSecondary = Font.subheadline

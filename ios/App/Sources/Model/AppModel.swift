@@ -105,7 +105,7 @@ final class ChatFeed {
     private(set) var look: RowLook
     /// Its row's second line and right column, worked out when its newest message or state changes.
     private(set) var lines = RowLines()
-    @ObservationIgnored private var linesFrom: (Message?, AgentState)?
+    @ObservationIgnored private var linesFrom: (Message?, AgentState, CurrentTool?)?
     private(set) var queue: MessageQueue?
     private(set) var dropped: [MessageQueue.Item]?
     /// The agent's Progress, while it has one, as the strip shows it.
@@ -175,8 +175,8 @@ final class ChatFeed {
         homeUnread = summary.unread
         homeMarkable = marks
         look = RowLook(state: summary.topic?.state ?? .unknown)
-        linesFrom = (summary.latest, topic?.state ?? .unknown)
-        lines = RowLines(latest: summary.latest, state: topic?.state ?? .unknown)
+        linesFrom = (summary.latest, topic?.state ?? .unknown, summary.topic?.currentTool)
+        lines = RowLines(latest: summary.latest, state: topic?.state ?? .unknown, tool: summary.topic?.currentTool)
         queue = summary.queue
         dropped = summary.dropped
         progress = id.flatMap { state.progress[$0] }
@@ -202,10 +202,10 @@ final class ChatFeed {
         if tools != calls { tools = calls }
         if subagents != working { subagents = working }
         if latest != summary.latest { latest = summary.latest }
-        let from = (summary.latest, chat?.state ?? .unknown)
-        if linesFrom?.0 != from.0 || linesFrom?.1 != from.1 {
+        let from = (summary.latest, chat?.state ?? .unknown, summary.topic?.currentTool)
+        if linesFrom?.0 != from.0 || linesFrom?.1 != from.1 || linesFrom?.2 != from.2 {
             linesFrom = from
-            let next = RowLines(latest: from.0, state: from.1)
+            let next = RowLines(latest: from.0, state: from.1, tool: from.2)
             if lines != next { lines = next }
         }
         if unread != summary.unread { unread = summary.unread }
@@ -420,8 +420,21 @@ final class AppModel {
     /// chat traffic never invalidates the hidden home rows, while `listing` stays live
     /// for pushed screens (`ProjectView`, `ChatTitle`).
     private(set) var homeListing = Listing() {
-        didSet { summarize() }
+        didSet {
+            summarize()
+            regroup()
+        }
     }
+    /// The By State list's sections, worked out when the home list's chats, their states, unread or newest
+    /// messages change, never while drawing.
+    private(set) var stateGroups: [StateGroup] = []
+    func setStateGroups(_ groups: [StateGroup]) { stateGroups = groups }
+    /// One tick each minute for the rows' times, while the home list shows.
+    let minute = MinuteClock()
+    /// The tab the phone shows.
+    var tab: HomeTabID = .inbox
+    /// What the More tab asks of the home list once it shows.
+    var homeAction: HomeAction?
     /// A listing that differs from the one shown only in when chats were last active,
     /// as with every new message: shown at most once a second, and not while a chat
     /// covers the home list (`homeCovered`), which alone orders chats by it.
@@ -1050,6 +1063,7 @@ final class AppModel {
         // One crossing for the rows and headers whose facts changed.
         let looks = RowLook.looks(changed.map(\.1) + headers.map(\.1))
         for ((feed, _), look) in zip(changed, looks) { feed.show(look) }
+        defer { regroup() }
         for ((feed, _), look) in zip(headers, looks.dropFirst(changed.count)) {
             if case .busy(let label)? = look.mark { feed.showBusy(label) } else { feed.showBusy(nil) }
         }
@@ -3234,14 +3248,20 @@ final class AppModel {
     /// Opens a route in whichever layout is active; unknown topics are ignored.
     func show(_ route: Route) {
         if case .topic(let id?) = route, state.topics[id] == nil { return }
-        if wide { selection = route } else { path = [route] }
+        if wide { selection = route } else {
+            tab = .inbox
+            path = [route]
+        }
     }
 
     /// Opens a route over the screen shown, so going back returns to it; wide
     /// layouts show it beside the list.
     func push(_ route: Route) {
         if case .topic(let id?) = route, state.topics[id] == nil { return }
-        if wide { selection = route } else { path.append(route) }
+        if wide { selection = route } else {
+            tab = .inbox
+            path.append(route)
+        }
     }
 }
 

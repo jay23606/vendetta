@@ -20,6 +20,8 @@ struct TopicListView: View {
     /// Chats to take out of their teams, waiting for the owner to confirm ending a team.
     @State private var releasing: [String]?
     @State private var more = false
+    /// What the More sheet picked, run once it has closed.
+    @State private var afterMore: (() -> Void)?
     static let projectLimitKey = "projectLimit"
     static let projectLimits = [1, 2, 3, 5, 8, 10, 15, 20, 0]
 
@@ -61,7 +63,8 @@ struct TopicListView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !selecting {
+            // The phone's tabs are its root (`CompactTabs`); beside a chat the list carries its own bar.
+            if !selecting && model.wide {
                 HomeTabBar(more: { more = true })
             }
         }
@@ -73,8 +76,14 @@ struct TopicListView: View {
     var body: some View {
         framed
         // Covered by a chat, as on a phone, it waits for when chats were last active.
-        .onAppear { model.homeCovered = false }
-        .onDisappear { model.homeCovered = true }
+        .onAppear {
+            model.homeCovered = false
+            model.minute.run(true)
+        }
+        .onDisappear {
+            model.homeCovered = true
+            model.minute.run(false)
+        }
         .task {
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
@@ -83,12 +92,20 @@ struct TopicListView: View {
         .onChange(of: selecting) { _, on in
             if !on { selected = [] }
         }
-        .sheet(isPresented: $more) {
-            MoreSheet(
-                select: { withAnimation(.quietMotion) { selecting = true } },
-                editPins: { editingPins = true },
-                newAgent: { newAgent = .init() })
-                .environment(model)
+        .sheet(isPresented: $more, onDismiss: {
+            afterMore?()
+            afterMore = nil
+        }) {
+            MoreSheet(after: $afterMore).environment(model)
+        }
+        // More asks the list to choose agents or edit pins, once it shows.
+        .onChange(of: model.homeAction, initial: true) { _, action in
+            guard let action else { return }
+            model.homeAction = nil
+            switch action {
+            case .select: withAnimation(.quietMotion) { selecting = true }
+            case .editPins: editingPins = true
+            }
         }
         // A manager for the chats chosen keeps its sheet, with its team; every other new chat is the full screen.
         .sheet(item: Binding(get: { newAgent.flatMap { $0.forTeam ? $0 : nil } }, set: { newAgent = $0 })) { target in
@@ -268,11 +285,8 @@ private struct ChatsTabView: View, Equatable {
     private var rows: some View {
         // The listing, not the state: the list redraws only when it would look different.
         let listing = model.homeListing
-        // Each chat once: a member beneath a manager elsewhere leaves its own project's top level.
-        let unfiltered = listing.tree(exited: true, starting: model.resumingTopics, once: true)
-        // All agents (live and exited) in the server's order; status dot distinguishes them.
-        let tree = unfiltered.withStatuses(groups: listing.groups)
-        if let master = tree.master {
+        let master = listing.topics.values.first { $0.master }
+        if let master {
             RouteLink(route: .topic(master.id), highlight: false, button: true) {
                 TopicRow(topic: master, title: "Master", icon: "crown.fill").equatable()
             }
@@ -285,9 +299,12 @@ private struct ChatsTabView: View, Equatable {
         }
         switch grouping {
         case .state: stateRows(listing)
-        case .projects: projectRows(tree)
+        case .projects:
+            // Each chat once: a member beneath a manager elsewhere leaves its own project's top level.
+            let tree = listing.tree(exited: true, starting: model.resumingTopics, once: true).withStatuses(groups: listing.groups)
+            projectRows(tree)
         }
-        if tree.master == nil && tree.listsNothing {
+        if master == nil && listing.topics.isEmpty {
             if !model.synced && model.link != .online {
                 // Before the first sync: placeholders, not a claim that nothing exists.
                 Section { ForEach(0..<4, id: \.self) { _ in SkeletonRow() } }
@@ -307,12 +324,12 @@ private struct ChatsTabView: View, Equatable {
     /// Every chat once, in its state's section across all projects.
     @ViewBuilder
     private func stateRows(_ listing: Listing) -> some View {
-        ForEach(HomeGroups.byState(listing, model: model)) { group in
+        ForEach(model.stateGroups) { group in
             let open = !group.folds || opened.contains(group.id)
             Section {
                 if open {
-                    ForEach(group.topics) { topic in
-                        chatRow(topic, projectName: listing.projectName(topic))
+                    ForEach(group.topics, id: \.self) { id in
+                        if let topic = listing.topics[id] { chatRow(topic, projectName: listing.projectName(topic)) }
                     }
                 }
             } header: {
@@ -1801,25 +1818,20 @@ struct ProjectHeader: View {
             if let need { FileNeedTag(need: need) }
             if let status = section.status { ProjectStatusTag(status: status) }
             GroupMark(group: section.id)
-            if let summary, let fit {
-                switch fit.counts {
-                case .full: ProjectCounts(summary: summary)
-                case .live: ProjectCounts(summary: summary, exited: false)
-                case .waiting: ProjectCounts(summary: summary.waiting, exited: false)
+            // How many agents, faint, and only the most urgent state among them.
+            if section.status == nil || !section.topics.isEmpty {
+                HStack(spacing: 6) {
+                    Text("\(section.topics.count)")
+                        .font(Quiet.Fonts.count)
+                        .monospacedDigit()
+                        .foregroundStyle(Quiet.faint)
+                    if let state = summary?.counts.first?.state {
+                        StateGlyph(state: state, size: 9)
+                    }
                 }
-            } else if let summary {
-                // Narrow, the states that need the owner stay; the others go first.
-                ViewThatFits(in: .horizontal) {
-                    ProjectCounts(summary: summary)
-                    ProjectCounts(summary: summary, exited: false)
-                    ProjectCounts(summary: summary.waiting, exited: false)
-                }
-            } else if section.status == nil || !section.topics.isEmpty {
-                // A sandbox project with no agents yet shows its sandbox instead of a count of none.
-                Text("\(section.topics.count)")
-                    .font(Quiet.Fonts.count)
-                    .monospacedDigit()
-                    .foregroundStyle(Quiet.muted)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(summary?.spoken ?? "\(section.topics.count) agents")
+                .accessibilityIdentifier("project-counts-\(section.title)")
             }
             Spacer()
         }
@@ -1850,10 +1862,8 @@ struct ProjectHeader: View {
 /// cut, and never below about 14 characters. Measured rather than left to
 /// layout priorities, which simulators and phones weigh differently.
 struct ProjectLabelFit: Equatable {
-    enum Counts { case full, live, waiting }
     /// The task and schedule counts show.
     var extras = true
-    var counts = Counts.full
     /// The name's width when cut; nil when it shows whole.
     var titleWidth: CGFloat?
 
@@ -1874,32 +1884,16 @@ struct ProjectLabelFit: Equatable {
         var fixed: CGFloat = 22 + 2 + (plus ? 32 + 2 : 0) + 44 + 2 + 4 + 3 + 6
         if pinned { fixed += 10 * scale + gap }
         if let need { fixed += gap + width(need.tag, chip) }
-        // Each count's glyph: a dot, or the team's wider three figures.
-        func glyph(_ state: AgentState) -> CGFloat { (state == .teamWorking ? 16.5 : 8) * scale }
-        func itemsWidth(_ items: [(Int, AgentState)]) -> CGFloat {
-            let shown = items.filter { $0.0 > 0 }
-            guard !shown.isEmpty else { return 0 }
-            return gap + shown.map { width("\($0.0)", figure) + 3 + glyph($0.1) }.reduce(0, +) + CGFloat(shown.count - 1) * 8
-        }
-        func countsWidth(_ level: Counts) -> CGFloat {
-            guard let summary else { return gap + width("99", figure) }
-            switch level {
-            case .full: return itemsWidth(summary.counts.map { ($0.count, $0.state) } + [(summary.exited, .exited)])
-            case .live: return itemsWidth(summary.counts.map { ($0.count, $0.state) })
-            case .waiting: return itemsWidth(summary.waiting.counts.map { ($0.count, $0.state) })
-            }
-        }
+        // The agent count and the most urgent state's mark.
+        let counted = gap + width("99", figure) + gap + 9 * scale
         func extra(_ count: Int) -> CGFloat { count > 0 ? 2 + max(30, 12 * scale + 3 + width("\(count)", figure)) : 0 }
         let extrasWidth = extra(tasks) + extra(schedules)
         let whole = width(title, section)
-        let levels: [(Bool, Counts)] = [(true, .full), (false, .full), (false, .live), (false, .waiting)]
-        if let level = levels.first(where: { fixed + ($0.0 ? extrasWidth : 0) + countsWidth($0.1) + whole <= room }) {
-            (extras, counts) = level
-            return
-        }
-        (extras, counts) = (false, .waiting)
+        if fixed + extrasWidth + counted + whole <= room { return }
+        extras = false
+        if fixed + counted + whole <= room { return }
         let least = title.count > 14 ? width(String(title.prefix(14)) + "…", section) : whole
-        titleWidth = min(whole, max(least, room - fixed - countsWidth(.waiting)))
+        titleWidth = min(whole, max(least, room - fixed - counted))
     }
 }
 
@@ -1952,7 +1946,7 @@ struct TopicRow: View, Equatable {
     /// The avatar's size, room for its corner badges: smaller beneath a manager, and smaller
     /// still, with no badges, while a row is dragged.
     static func mark(nested: Bool, shrunk: Bool) -> CGFloat {
-        shrunk ? (nested ? 18 : 22) : (nested ? 32 : 36)
+        shrunk ? (nested ? 18 : 22) : (nested ? 24 : 28)
     }
 
     /// The room above and below its line.
@@ -1966,12 +1960,14 @@ struct TopicRow: View, Equatable {
         let lines = feed.lines
         let shrunk = model.rowDrag?.shown == true
         HStack(alignment: shrunk ? .center : .top, spacing: shrunk ? 8 : 12) {
+            // An ordinary agent is its small state mark; the Master, a manager and an agent with its own
+            // picture keep an avatar, small, with the state at its corner.
             AgentMark(
                 topic: topic, state: shrunk ? nil : look.state, symbol: icon.map { $0.replacingOccurrences(of: ".fill", with: "") },
                 size: Self.mark(nested: nested, shrunk: shrunk),
-                dimmed: look.dimmed,
-                bare: false,
-                badges: shrunk ? nil : AvatarBadges(provider: provider, muted: topic.muted))
+                dimmed: look.dimmed || topic.muted,
+                bare: true,
+                badges: nil)
             if shrunk {
                 Text(title)
                     .font(Quiet.Fonts.rowSecondary)
@@ -2001,7 +1997,10 @@ struct TopicRow: View, Equatable {
                 Spacer(minLength: 4)
                 VStack(alignment: .trailing, spacing: 2) {
                     if let since = lines.sinceMs { RowAgo(since: since) }
-                    UnreadCount(count: look.count, muted: topic.muted)
+                    // The unread count, faint, under the time.
+                    if let count = look.count {
+                        Text(count).font(Quiet.Fonts.time).foregroundStyle(Quiet.faint)
+                    }
                 }
             }
         }
@@ -2043,15 +2042,14 @@ struct TopicRow: View, Equatable {
 /// out of reach, its worker, dimmed; a sandbox that is down, dimmed. The name is VoiceOver's.
 /// How long ago a chat's newest message came, in the row's right column, ticking each minute.
 struct RowAgo: View {
+    @Environment(AppModel.self) private var model
     var since: Int64
 
     var body: some View {
-        TimelineView(.everyMinute) { context in
-            Text(RowLines.ago(since, now: context.date))
-                .font(Quiet.Fonts.time)
-                .foregroundStyle(Quiet.muted)
-                .lineLimit(1)
-        }
+        Text(RowLines.ago(since, now: model.minute.now))
+            .font(Quiet.Fonts.time)
+            .foregroundStyle(Quiet.muted)
+            .lineLimit(1)
     }
 }
 
@@ -2059,34 +2057,45 @@ struct HostIcon: View {
     @Environment(AppModel.self) private var model
     var topic: Topic
 
-    var body: some View {
-        let away = model.unreachableWorker(topic)
-        return Group {
-            if let away {
-                Group {
-                    if let icon = model.listedWorkerIcon(away.id) { WorkerGlyph(icon: icon, size: 13) } else { Image(systemName: "server.rack") }
-                }
-                .opacity(0.45)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("On \(away.name), unreachable")
-                .accessibilityIdentifier("worker-mark-\(away.name)-unreachable")
-            } else if let sandbox = topic.sandbox, sandbox.dimmed {
-                Image(systemName: "shippingbox")
-                    .opacity(0.45)
-                    .accessibilityLabel(sandbox.accessibilityLabel)
-                    .accessibilityIdentifier("sandbox-mark")
-            } else if let place = model.place(of: topic) {
-                Group {
-                    if !place.sandbox, let icon = place.icon { WorkerGlyph(icon: icon, size: 13) } else { Image(systemName: place.symbol) }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("On \(place.full)")
-                .accessibilityIdentifier("place-\(place.short)")
-            }
+    /// What the row's host mark draws: an icon (a symbol or an emoji), how dim, and what VoiceOver reads.
+    private struct Mark {
+        var icon: String?
+        var symbol: String
+        var dim: Bool
+        var label: String
+        var id: String
+    }
+
+    private var mark: Mark? {
+        if let away = model.unreachableWorker(topic) {
+            return Mark(
+                icon: model.listedWorkerIcon(away.id), symbol: "server.rack", dim: true,
+                label: "On \(away.name), unreachable", id: "worker-mark-\(away.name)-unreachable")
         }
-        .font(.system(size: 13))
-        .foregroundStyle(Quiet.faint)
-        .fixedSize()
+        if let sandbox = topic.sandbox, sandbox.dimmed {
+            return Mark(icon: nil, symbol: "shippingbox", dim: true, label: sandbox.accessibilityLabel, id: "sandbox-mark")
+        }
+        if let place = model.place(of: topic) {
+            return Mark(
+                icon: place.sandbox ? nil : place.icon, symbol: place.symbol, dim: false,
+                label: "On \(place.full)", id: "place-\(place.short)")
+        }
+        return nil
+    }
+
+    var body: some View {
+        if let mark {
+            Group {
+                if let icon = mark.icon { WorkerGlyph(icon: icon, size: 13) } else { Image(systemName: mark.symbol) }
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(Quiet.faint)
+            .opacity(mark.dim ? 0.45 : 1)
+            .fixedSize()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(mark.label)
+            .accessibilityIdentifier(mark.id)
+        }
     }
 }
 
@@ -2676,42 +2685,6 @@ struct SearchHitRow: View {
             value[start..<end].font = .subheadline.bold()
         }
         return value
-    }
-}
-
-/// A project's agents counted by state, each count before its state's icon,
-/// only the states it has, then its exited conversations.
-struct ProjectCounts: View {
-    var summary: ProjectSummary
-    /// Whether the exited conversations' count shows.
-    var exited = true
-
-    var body: some View {
-        // Mono numbers by their glyphs, both in the state's tone; exited ones grey.
-        HStack(spacing: 8) {
-            ForEach(summary.counts, id: \.state) { count in
-                HStack(spacing: 3) {
-                    // Whole beside a wide glyph, the team's three figures.
-                    Text("\(count.count)").contentTransition(.numericText()).fixedSize()
-                    StateGlyph(state: count.state, size: 9)
-                }
-                .foregroundStyle(count.state.tone)
-            }
-            if exited && summary.exited > 0 {
-                HStack(spacing: 3) {
-                    Text("\(summary.exited)")
-                    StateGlyph(state: .exited, size: 9, tinted: false)
-                }
-                .foregroundStyle(Quiet.faint)
-            }
-        }
-        .font(Quiet.Fonts.count)
-        .monospacedDigit()
-        .lineLimit(1)
-        .fixedSize()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(summary.spoken)
-        .accessibilityIdentifier("project-counts-\(summary.name)")
     }
 }
 
