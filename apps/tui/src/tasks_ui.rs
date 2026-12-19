@@ -11,7 +11,7 @@ use chrono_tz::Tz;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     prelude::*,
-    widgets::{Block, BorderType, Borders, Paragraph, Wrap},
+    widgets::{Block, Borders, Paragraph, Wrap},
 };
 use serde_json::{Map, Value, json};
 use std::sync::mpsc;
@@ -972,7 +972,7 @@ impl Screen {
         if wide && let Some((task, _)) = self.current(list) {
             let block = Block::default()
                 .borders(Borders::LEFT)
-                .border_style(Style::default().fg(SURFACE));
+                .border_set(crate::dialog::BLANK);
             let inner = block.inner(panes[1]);
             frame.render_widget(block, panes[1]);
             let inner = Rect::new(
@@ -1401,10 +1401,8 @@ impl Screen {
             areas[0],
         );
         if notes_height > 0 {
-            let block = Block::bordered()
-                .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(SURFACE))
-                .title(Line::styled(" Notes ", Style::default().fg(MUTED)));
+            let block =
+                crate::dialog::plain_box(Line::styled(" Notes ", Style::default().fg(MUTED)));
             let inner = block.inner(areas[1]);
             frame.render_widget(block, areas[1]);
             let total = notes.line_count(inner.width) as u16;

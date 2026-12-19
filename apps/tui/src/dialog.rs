@@ -71,6 +71,15 @@ pub fn quiet_panel<'a>(active: bool, compact: bool) -> Block<'a> {
     quiet(active).padding(ratatui::widgets::Padding::horizontal(u16::from(!compact)))
 }
 
+/// A box with no outline: a faint fill and a muted title, the geometry a
+/// bordered one had.
+pub fn plain_box<'a>(title: Line<'a>) -> Block<'a> {
+    Block::bordered()
+        .border_set(BLANK)
+        .style(Style::default().bg(RAISED))
+        .title(title)
+}
+
 /// Draws a modal of at most `width` × `height` centered in the screen
 /// and returns its padded inner area. Small terminals get the whole screen.
 pub fn modal(frame: &mut Frame, title: &str, width: u16, height: u16) -> Rect {

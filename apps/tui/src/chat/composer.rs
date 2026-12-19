@@ -68,6 +68,8 @@ pub(crate) struct Composer {
     /// The text's width when last drawn, which Up and Down move by; none
     /// before the first draw, when they move by lines.
     drawn_width: Cell<Option<usize>>,
+    /// The box has the keys, as the caller says before drawing it.
+    pub(crate) focused: Cell<bool>,
     /// The sent message recalled, newest first, and its text as recalled.
     recalled: Option<(usize, String)>,
     /// The text and cursor before each change, for Ctrl+Z; typing groups by word.
@@ -778,6 +780,7 @@ impl Composer {
         mentionable: &[Mention],
         images: &Images,
     ) -> Option<Position> {
+        let focused = self.focused.get();
         if area.width < 4 || area.height == 0 {
             return None;
         }
@@ -838,6 +841,19 @@ impl Composer {
         let room = usize::from(area.height).saturating_sub(lines.len()).max(1);
         let first = (cursor_row + 1).saturating_sub(room);
         let head = lines.len();
+        // While the box has the keys: its fill a step lighter, its marker in the running tone.
+        let marker = Style::default().fg(if focused {
+            crate::dialog::GREEN
+        } else {
+            crate::dialog::FAINT
+        });
+        if focused {
+            frame.render_widget(
+                ratatui::widgets::Block::default()
+                    .style(Style::default().bg(crate::dialog::SURFACE)),
+                area,
+            );
+        }
         if self.text.is_empty() {
             let hint = if self.answering && self.reply_to.is_some() {
                 "Your answer"
@@ -847,14 +863,14 @@ impl Composer {
                 "Add a message, or Enter to send"
             };
             lines.push(Line::from(vec![
-                Span::styled("› ", Style::default().fg(BLUE)),
+                Span::styled("› ", marker),
                 Span::styled(hint, dim()),
             ]));
         } else {
             for (at, row) in rows.iter().enumerate().skip(first).take(room) {
                 let lead = if at == 0 { "› " } else { "  " };
                 lines.push(Line::from(vec![
-                    Span::styled(lead, Style::default().fg(BLUE)),
+                    Span::styled(lead, marker),
                     Span::styled(self.text[row.clone()].to_owned(), Style::default().fg(FG)),
                 ]));
             }

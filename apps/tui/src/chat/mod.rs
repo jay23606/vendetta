@@ -2677,6 +2677,7 @@ impl ChatView {
                 let commands = self.model.commands.get(&topic.id).unwrap_or(&empty);
                 let loading = self.model.commands_loading(&topic.id);
                 let mentionable = self.mentionable();
+                self.composer.focused.set(self.focus == Focus::Composer);
                 let cursor =
                     self.composer
                         .draw(frame, area, commands, loading, &mentionable, &self.images);

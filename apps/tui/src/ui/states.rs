@@ -478,13 +478,16 @@ impl App {
                 Span::raw(" ".repeat(gap + 3)),
                 Span::styled(right, muted),
             ]);
-            // The project in faint ink leads the second line.
-            let project = format!("    {}", entry.project);
-            let rest = format!(" · {}", entry.detail);
-            let rest = crate::dialog::head(
-                &rest,
-                width.saturating_sub(crate::dialog::width(&project) + 2),
-            );
+            // The project in faint ink leads the second line, a separator only between two words.
+            let project = crate::dialog::head(&entry.project, width.saturating_sub(6));
+            let project = format!("    {project}");
+            let rest = match (entry.project.is_empty(), entry.detail.is_empty()) {
+                (false, false) => format!(" · {}", entry.detail),
+                (true, false) => entry.detail.clone(),
+                _ => String::new(),
+            };
+            let rest =
+                crate::dialog::head(&rest, width.saturating_sub(crate::dialog::width(&project)));
             let pad =
                 width.saturating_sub(crate::dialog::width(&project) + crate::dialog::width(&rest));
             let second = Line::from(vec![

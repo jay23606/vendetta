@@ -2969,3 +2969,28 @@ fn a_tool_detail_refused_busy_is_asked_again_and_any_other_refusal_leaves_it_una
         "{refused:#?}"
     );
 }
+
+#[test]
+fn the_message_box_shows_it_has_the_keys_by_a_lighter_fill_and_a_running_marker() {
+    let mut view = view(&fixture("sync.json")[..1]);
+    view.open_chat("t1");
+    let icons = IconSet::detect(vendetta_protocol::Icons::Text);
+    let marker = |view: &mut ChatView| {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 24)).unwrap();
+        terminal
+            .draw(|frame| view.draw(frame, frame.area(), &icons, false, None))
+            .unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        (0..24)
+            .flat_map(|y| (0..100).map(move |x| (x, y)))
+            .map(|(x, y)| buffer[(x, y)].clone())
+            .find(|cell| cell.symbol() == "›")
+    };
+    // Idle, the box shows only how to write.
+    assert!(marker(&mut view).is_none_or(|cell| cell.fg != crate::dialog::GREEN));
+    view.focus = Focus::Composer;
+    let typing = marker(&mut view).expect("the box's marker");
+    assert_eq!(typing.fg, crate::dialog::GREEN);
+    assert_eq!(typing.bg, crate::dialog::SURFACE);
+}

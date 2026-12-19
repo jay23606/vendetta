@@ -696,3 +696,20 @@ fn a_modified_digit_answers_nothing_in_a_peek() {
     assert!(matches!(app.mode, Mode::Peek(_)));
     assert!(flow.worker.calls_of("answer_agent_question").is_empty());
 }
+
+#[test]
+fn a_by_state_row_with_no_detail_has_no_dangling_separator() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    app.panes[2].agents[0].detail.clear();
+    flow.key(&mut app, KeyCode::Char('U'));
+    let screen = rendered(&mut app, 60, 20);
+    assert!(
+        !screen.contains("· \n") && !screen.lines().any(|l| l.trim_end().ends_with('·')),
+        "{screen}"
+    );
+    // A long project name is cut to the row.
+    app.panes[2].session_name = "x".repeat(80);
+    let screen = rendered(&mut app, 40, 20);
+    assert!(screen.lines().all(|l| l.chars().count() <= 40), "{screen}");
+}
