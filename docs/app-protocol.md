@@ -822,7 +822,9 @@ its own words, never the reason or command. `secret`:
   confirms after "asks you to confirm" ("config's secrets", "what agents may do in your
   place"), and `changes` everything confirming applies, in the server's words: config's
   secrets as `vendetta secret requests` lists them; `[owner] agents_may` a
-  line per name saying what it lets agents do, new ones marked, and what agents never do.
+  line per name saying what it lets agents do, new ones marked, and what agents never do;
+  an owner-only command an agent asked to run, a line for the method and one per argument
+  ("running workflow_install"), run once as the owner when they allow it.
 - `reason` and `command`: the agent's words and the command it will run, cut to 200
   characters, only while the card is open. Clients show them as plain text, marked as
   the agent's.

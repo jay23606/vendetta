@@ -506,7 +506,8 @@ vendetta plugin fleet retry 5       # have each worker that failed entry 5 try a
 
 `list` shows each entry's plugin, source, commit, what it asks for, and what each worker
 will do or why it can't ("mac: failed: no macOS build"); `--json` prints the entries.
-`confirm` shows the same and asks at the terminal (`--yes` answers for you). It installs the
+`confirm` shows the same and asks at the terminal (`--yes` answers for you); run by an agent, it
+puts the same lines on a card in its chat and installs only if you allow it there. It installs the
 plugin on each of those workers, and on any worker that joins or turns it on later, without
 asking again: the coordinator pins its `source` and `commit` in the untargeted `[[shared]]`,
 so every worker installs that commit. A new commit, another source, or new asks get a new

@@ -22,6 +22,8 @@ docs/plugins.md, "Installing one" and "Publishing a plugin".
   commit, and asks; a confirmation for the fleet is recorded only by the coordinator, from
   `plugin_install_confirm`, which the worker takes from the owner's terminal alone
   (`require_terminal_owner`: no agent, no plugin). Vendetta's own are confirmed by plugin alone.
+  An agent's `vendetta plugin fleet confirm` raises a card (`secret_run`) showing the entry; the owner's
+  allow runs `plugin_install_confirm` as the owner, once.
 - A failed one is read again only when its table changes or a fleet entry of its plugin and
   source carries a `retry` above the one it was last read under.
 - `source` and `commit` are the install's, never written to a table. An update keeps every key but the manifest's, and points `command` at the new commit's folder, so the worker restarts it.

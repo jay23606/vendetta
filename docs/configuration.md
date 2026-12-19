@@ -123,6 +123,13 @@ vendetta owner confirm   # review agents_may as it stands, and confirm it
 An agent that changed it at your request runs `vendetta owner confirm` too: that puts the
 card in its chat, with a line per name saying what it lets agents do, the new ones marked.
 
+Calls `agents_may` does not name are still the owner's, but an agent can ask for one:
+`vendetta owner run METHOD '{"arg": 1}'` puts a card in its chat with the method and every
+argument. It runs once, as you, only when you allow it there, and what it answers goes back
+to the agent; if you decline, it does not run. Approvals (permission prompts, secrets) never
+run this way. A fleet plugin install waiting for you raises the same card when an agent runs
+`vendetta plugin fleet confirm ID`.
+
 Each call an agent makes this way is a line in the worker's log and a note in that agent's
 chat. The config file is yours: agents run as you and can write it, which is why nothing in
 `[owner]` applies before you confirm it.
