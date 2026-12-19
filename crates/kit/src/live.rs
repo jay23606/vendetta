@@ -8,8 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 pub use vendetta_app_wire::live::{
-    Ask, AskKind, AskOption, Content, Counter, Progress, Status, Summary, Timer, Tone, Update,
-    Usage,
+    Ask, AskKind, AskOption, Content, Counter, Progress, ProjectCount, Status, Summary, Timer,
+    Tone, Update, Usage,
 };
 
 pub const MAX_TITLE: usize = 40;
@@ -23,6 +23,9 @@ pub const MAX_PROGRESS: u32 = 10_000;
 pub const MAX_ICON: usize = 64;
 /// The encoded content's limit, leaving room for the rest of a 4 KB push.
 pub const MAX_BYTES: usize = 2048;
+/// Projects the status activity lists; the rest are `more`.
+pub const MAX_PROJECTS: usize = 4;
+pub const MAX_PROJECT_NAME: usize = 32;
 /// Questions and approvals the status activity carries.
 pub const MAX_ASKS: usize = 2;
 /// Answers an ask carries.
@@ -214,6 +217,14 @@ pub fn validate(content: &Content, now_ms: i64) -> Result<(), String> {
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'.'))
     {
         return Err("A live activity's icon is an SF Symbol name, like figure.run".into());
+    }
+    if content.projects.len() > MAX_PROJECTS {
+        return Err(format!(
+            "A live activity lists at most {MAX_PROJECTS} projects"
+        ));
+    }
+    for row in &content.projects {
+        text("project name", &row.name, MAX_PROJECT_NAME, false)?;
     }
     if content.asks.len() > MAX_ASKS {
         return Err(format!(

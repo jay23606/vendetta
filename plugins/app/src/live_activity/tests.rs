@@ -442,6 +442,13 @@ fn a_full_status_with_usage_fits_apples_limit() {
         ready: 99,
         machines: 99,
     });
+    content.projects = (0..kit::MAX_PROJECTS)
+        .map(|n| kit::ProjectCount {
+            name: format!("{n}{}", "p".repeat(kit::MAX_PROJECT_NAME - 1)),
+            count: 99,
+        })
+        .collect();
+    content.more = Some(99);
     content.failure = Some("f".repeat(kit::MAX_FAILURE));
     content.asks = [kit::AskKind::Question, kit::AskKind::Approval]
         .into_iter()

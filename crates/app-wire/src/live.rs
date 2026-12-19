@@ -44,6 +44,13 @@ pub struct Content {
     /// first: the longest-waiting question, and the longest-waiting approval.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asks: Vec<Ask>,
+    /// The status activity's projects with agents that need the owner or
+    /// work, those needing the owner first, then the busiest: plain text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<ProjectCount>,
+    /// How many more such projects there are than `projects` lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more: Option<u32>,
     /// A failure to answer from the lock screen, set by the phone's own
     /// update, never by the server: shown on the activity until the next push.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -168,6 +175,14 @@ pub struct Ask {
 pub struct AskOption {
     pub label: String,
     pub data: String,
+}
+
+/// A project with agents that need the owner or work, and how many.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectCount {
+    pub name: String,
+    pub count: u32,
 }
 
 /// The fields an update may change, and those it clears.

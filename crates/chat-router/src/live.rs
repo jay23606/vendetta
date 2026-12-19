@@ -51,6 +51,9 @@ pub struct StatusAgent {
     pub approval: bool,
 }
 
+/// One project with agents that need the owner or work.
+pub type ProjectCount = vendetta_kit::live::ProjectCount;
+
 /// The Overview's live lanes, as the dashboard draws them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StatusSource {
@@ -58,6 +61,8 @@ pub struct StatusSource {
     pub needs: Vec<StatusAgent>,
     /// The most recently active first.
     pub working: Vec<StatusAgent>,
+    /// Those needing the owner first, then the busiest, then by name.
+    pub projects: Vec<ProjectCount>,
     /// Agents with a reply to read or changes to review.
     pub ready: u32,
     /// Machines the lanes' agents run on.
@@ -286,6 +291,45 @@ pub(crate) fn usage_targets(
     targets
 }
 
+/// Each project with agents in Needs you or Working, in the order the
+/// status shows them: those needing the owner first, then the busiest.
+pub(crate) fn project_counts(lanes: &vendetta_protocol::overview::Lanes) -> Vec<ProjectCount> {
+    let mut counts: Vec<(String, u32, u32)> = Vec::new();
+    for (lane, needs) in [(&lanes.needs, true), (&lanes.working, false)] {
+        for agent in lane {
+            let project = agent["project"].as_str().unwrap_or_default().to_owned();
+            let at = match counts.iter().position(|(name, ..)| *name == project) {
+                Some(at) => at,
+                None => {
+                    counts.push((project, 0, 0));
+                    counts.len() - 1
+                }
+            };
+            if needs {
+                counts[at].1 += 1;
+            } else {
+                counts[at].2 += 1;
+            }
+        }
+    }
+    counts.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then((b.1 + b.2).cmp(&(a.1 + a.2)))
+            .then(a.0.cmp(&b.0))
+    });
+    counts
+        .into_iter()
+        .map(|(project, needs, working)| ProjectCount {
+            name: if project.is_empty() {
+                "No project".into()
+            } else {
+                crate::project_label(&project).into_owned()
+            },
+            count: needs + working,
+        })
+        .collect()
+}
+
 /// The machines the lanes' agents run on: this one, each other worker, each
 /// linked machine, counted once.
 pub(crate) fn machines(lanes: &vendetta_protocol::overview::Lanes) -> u32 {
@@ -413,6 +457,7 @@ impl Router {
         let mut source = StatusSource {
             needs: lanes.needs.iter().map(agent).collect(),
             working: lanes.working.iter().map(agent).collect(),
+            projects: project_counts(&lanes),
             ready: lanes.ready.len() as u32,
             machines: machines(&lanes),
             usage: Vec::new(),
@@ -537,6 +582,37 @@ fn overview_title(agent: &serde_json::Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projects_count_the_lanes_needing_the_owner_first_then_the_busiest() {
+        let overview = json!({
+            "attention": [{"id": "q", "conversation_key": "q", "project": "fit"}],
+            "running": [
+                {"id": "a", "conversation_key": "a", "project": "vendetta"},
+                {"id": "b", "conversation_key": "b", "project": "vendetta"},
+                {"id": "c", "conversation_key": "c", "project": "dot"},
+                {"id": "q2", "conversation_key": "q", "project": "fit"},
+                {"id": "d", "conversation_key": "d", "project": "fit"},
+                {"id": "e", "conversation_key": "e", "project": ""},
+            ],
+            "ready": [{"id": "r", "conversation_key": "r", "project": "idle-only"}],
+            "ended": [],
+        });
+        let lanes = vendetta_protocol::overview::lanes(&overview);
+        let rows: Vec<_> = project_counts(&lanes)
+            .into_iter()
+            .map(|row| (row.name, row.count))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("fit".to_owned(), 2),
+                ("vendetta".to_owned(), 2),
+                ("No project".to_owned(), 1),
+                ("dot".to_owned(), 1),
+            ]
+        );
+    }
 
     #[test]
     fn machines_count_each_worker_the_lanes_agents_run_on_once() {

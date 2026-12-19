@@ -36,6 +36,7 @@ pub(crate) struct LaneAgent {
 pub(crate) struct Lanes {
     pub needs: Vec<LaneAgent>,
     pub working: Vec<LaneAgent>,
+    pub projects: Vec<vendetta_kit::live::ProjectCount>,
     pub ready: u32,
     pub machines: u32,
     pub usage: Vec<vendetta_kit::live::Usage>,
@@ -208,6 +209,17 @@ impl State {
         }
         // The longest wait first.
         asks.sort_by_key(|ask| ask.since.unwrap_or(i64::MAX));
+        let projects: Vec<_> = lanes
+            .projects
+            .iter()
+            .take(vendetta_kit::live::MAX_PROJECTS)
+            .map(|row| vendetta_kit::live::ProjectCount {
+                name: line(&row.name, vendetta_kit::live::MAX_PROJECT_NAME),
+                count: row.count,
+            })
+            .collect();
+        let more = (lanes.projects.len() > projects.len())
+            .then(|| (lanes.projects.len() - projects.len()) as u32);
         let first = lanes.needs.first();
         let (icon, tone) = if first.is_some_and(|first| first.approval) {
             ("hand.raised", Tone::Ask)
@@ -235,6 +247,8 @@ impl State {
             tone: Some(tone),
             summary: Some(summary),
             asks,
+            projects,
+            more,
             usage: lanes.usage.clone(),
             topic: first
                 .or(lanes.working.first())
@@ -262,6 +276,7 @@ impl App {
         let lanes = Lanes {
             needs: source.needs.iter().map(|a| agent(a, &state)).collect(),
             working: source.working.iter().map(|a| agent(a, &state)).collect(),
+            projects: source.projects.clone(),
             ready: source.ready,
             machines: source.machines,
             usage: source.usage.clone(),
@@ -438,6 +453,10 @@ mod tests {
                 agent("member a", None, false),
                 agent("member b", None, false),
             ],
+            projects: vec![vendetta_kit::live::ProjectCount {
+                name: "vendetta".into(),
+                count: 3,
+            }],
             ready: 2,
             machines: 2,
             usage: Vec::new(),
@@ -454,6 +473,7 @@ mod tests {
             })
         );
         assert_eq!(content.title, "2 need you");
+        assert_eq!(content.projects.len(), 1);
         assert_eq!(content.asks.len(), 2);
         let question = &content.asks[0];
         assert_eq!(
@@ -505,6 +525,7 @@ mod tests {
                 agent("Deploy the docs", None, false),
                 agent("member b", None, false),
             ],
+            projects: Vec::new(),
             ready: 1,
             machines: 1,
             usage: Vec::new(),
@@ -538,6 +559,7 @@ mod tests {
         let source = StatusSource {
             needs: vec![agent("a", None, false), agent("b", None, true)],
             working: vec![agent("muted member", None, false)],
+            projects: Vec::new(),
             ready: 0,
             machines: 0,
             usage: Vec::new(),
