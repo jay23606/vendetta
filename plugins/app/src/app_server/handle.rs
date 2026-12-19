@@ -1128,9 +1128,9 @@ fn command_request(
                     args["until_ms"].as_i64().context("Missing until_ms")?,
                     now,
                 )?,
-                "unsnooze" => state.unsnooze(topic)?,
+                "unsnooze" => state.unsnooze(topic, now)?,
                 "settle" => state.settle(topic, wire::SettledWhy::Manual, now)?,
-                _ => state.unsettle(topic)?,
+                _ => state.unsettle(topic, now)?,
             }
         }
         shared.hub.changed.notify_all();

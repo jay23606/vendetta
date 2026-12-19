@@ -143,6 +143,7 @@ impl App {
             snoozed_until_ms: None,
             settled: None,
             pr_settled: None,
+            woke_at_ms: None,
         };
         state.persisted.topics.insert(id.clone(), topic.clone());
         state.save()?;

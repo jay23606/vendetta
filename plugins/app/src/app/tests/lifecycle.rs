@@ -52,7 +52,7 @@ fn a_snooze_is_saved_shown_and_bounded() {
     assert!(hub.lock().snooze(&id, NOW, NOW).is_err());
     assert!(hub.lock().snooze(&id, NOW + 400 * 24 * HOUR, NOW).is_err());
     assert!(hub.lock().snooze("t-none", NOW + HOUR, NOW).is_err());
-    hub.lock().unsnooze(&id).unwrap();
+    hub.lock().unsnooze(&id, NOW).unwrap();
     assert!(last_topic(&hub).get("snoozed_until_ms").is_none());
 }
 
@@ -291,6 +291,103 @@ fn a_folder_has_something_uncommitted_when_git_says_so() {
     git(&["add", "a"]);
     git(&["commit", "-q", "-m", "a"]);
     assert_eq!(has_uncommitted(dir.path()), Some(false));
+}
+
+#[test]
+fn a_long_dirty_listing_is_read_without_waiting_for_git_to_exit() {
+    use crate::app::lifecycle::has_uncommitted;
+    let dir = tempfile::tempdir().unwrap();
+    let ok = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir.path())
+        .args(["init", "-q"])
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok);
+    for n in 0..3000 {
+        fs::write(
+            dir.path().join(format!("{n:0>40}-a-rather-long-file-name")),
+            "x",
+        )
+        .unwrap();
+    }
+    let started = Instant::now();
+    assert_eq!(has_uncommitted(dir.path()), Some(true));
+    assert!(started.elapsed() < Duration::from_secs(4));
+}
+
+#[test]
+fn a_manually_woken_idle_chat_stays_awake() {
+    let (_directory, hub, mut app) = hub();
+    let id = app.create("✓ vendetta / a", None).unwrap().thread.unwrap();
+    hub.lock().set_settle_after(Some(24 * HOUR));
+    sweep(&hub, NOW);
+    // Idle for two days: it settles on its own; the owner brings it back.
+    sweep(&hub, NOW + 48 * HOUR);
+    assert_eq!(
+        shown(&hub, &id).1.map(|s| s.why),
+        Some(wire::SettledWhy::Idle)
+    );
+    hub.lock().unsettle(&id, NOW + 48 * HOUR).unwrap();
+    sweep(&hub, NOW + 48 * HOUR + 1000);
+    assert!(shown(&hub, &id).1.is_none());
+    // Snoozed for longer than settle_after: it wakes without settling.
+    hub.lock()
+        .snooze(&id, NOW + 100 * HOUR, NOW + 48 * HOUR)
+        .unwrap();
+    sweep(&hub, NOW + 101 * HOUR);
+    let wake = shown(&hub, &id);
+    assert_eq!((wake.0, wake.1), (None, None));
+    sweep(&hub, NOW + 101 * HOUR + 1000);
+    assert!(shown(&hub, &id).1.is_none());
+    // A day after waking, it settles again.
+    sweep(&hub, NOW + 126 * HOUR);
+    assert!(shown(&hub, &id).1.is_some());
+}
+
+#[test]
+fn idle_time_survives_a_restart() {
+    let (_directory, hub, mut app) = hub();
+    let id = app.create("✓ vendetta / a", None).unwrap().thread.unwrap();
+    hub.lock().set_settle_after(Some(24 * HOUR));
+    // Nothing is known of the chat, as just after a restart: its age counts.
+    hub.lock().persisted.topics.get_mut(&id).unwrap().created_ms = NOW - 30 * HOUR;
+    hub.lock().life.clear();
+    sweep(&hub, NOW);
+    sweep(&hub, NOW + 1);
+    assert!(shown(&hub, &id).1.is_some());
+}
+
+#[test]
+fn a_final_reply_read_before_the_folder_check_ends_still_settles() {
+    let (_directory, hub, mut app) = hub();
+    let destination = app.create("▶ vendetta / task", None).unwrap();
+    let id = destination.thread.clone().unwrap();
+    let reply = app
+        .send_tracked(
+            &destination,
+            &rendered(json!({"text":"Done.","format":"markdown"})),
+        )
+        .unwrap();
+    app.rename(&destination, "■ vendetta / task").unwrap();
+    sweep(&hub, NOW);
+    hub.lock()
+        .mark_reads(&[(Some(id.clone()), reply.parse().unwrap())])
+        .unwrap();
+    sweep(&hub, NOW + 1);
+    assert!(shown(&hub, &id).1.is_none());
+    // The check was started, reads nothing yet, then comes back clean.
+    hub.lock().clean_pending.insert(id.clone());
+    hub.lock().set_clean(&id, Some(true));
+    sweep(&hub, NOW + 2);
+    assert_eq!(
+        shown(&hub, &id).1.map(|s| s.why),
+        Some(wire::SettledWhy::Read)
+    );
+    // A look overtaken by a new event is dropped.
+    hub.lock().set_clean(&id, Some(false));
+    assert_eq!(hub.lock().clean.get(&id), Some(&true));
 }
 
 fn pull(number: u64, state: wire::PullState) -> wire::TopicGit {

@@ -24,8 +24,9 @@ pub(super) struct Seen {
     reply: Option<String>,
     /// Unread messages, counted from the saved list.
     unread: bool,
-    /// Since when nothing of the above changed.
-    since: Instant,
+    /// Since when (wall clock) nothing of the above changed; after a restart,
+    /// from the newest message or the last manual wake.
+    since_ms: i64,
 }
 
 /// The states that ask for the owner, or report an error.
@@ -61,15 +62,31 @@ impl State {
     /// save fails.
     fn lifecycle_change(&mut self, topic: &str, change: impl FnOnce(&mut TopicMeta)) -> Result<()> {
         let meta = self.lifecycle_meta(topic)?;
-        let before = (meta.snoozed_until_ms, meta.settled, meta.pr_settled.clone());
+        let before = (
+            meta.snoozed_until_ms,
+            meta.settled,
+            meta.pr_settled.clone(),
+            meta.woke_at_ms,
+        );
         change(meta);
-        if (meta.snoozed_until_ms, meta.settled, meta.pr_settled.clone()) == before {
+        if (
+            meta.snoozed_until_ms,
+            meta.settled,
+            meta.pr_settled.clone(),
+            meta.woke_at_ms,
+        ) == before
+        {
             return Ok(());
         }
         let shown = meta.clone();
         if let Err(error) = self.save() {
             let meta = self.persisted.topics.get_mut(topic).expect("checked");
-            (meta.snoozed_until_ms, meta.settled, meta.pr_settled) = before;
+            (
+                meta.snoozed_until_ms,
+                meta.settled,
+                meta.pr_settled,
+                meta.woke_at_ms,
+            ) = before;
             return Err(error);
         }
         self.emit_topic(&shown);
@@ -88,12 +105,18 @@ impl State {
             meta.snoozed_until_ms = Some(until_ms);
             meta.settled = None;
         })?;
-        self.observe_lifecycle(topic);
+        self.observe_lifecycle(topic, now_ms);
         Ok(())
     }
 
-    pub(crate) fn unsnooze(&mut self, topic: &str) -> Result<()> {
-        self.lifecycle_change(topic, |meta| meta.snoozed_until_ms = None)
+    /// Wakes a chat; its idle time counts from `now_ms`.
+    pub(crate) fn unsnooze(&mut self, topic: &str, now_ms: i64) -> Result<()> {
+        self.lifecycle_change(topic, |meta| {
+            meta.snoozed_until_ms = None;
+            meta.woke_at_ms = Some(now_ms);
+        })?;
+        self.observe_lifecycle(topic, now_ms);
+        Ok(())
     }
 
     /// Settles a chat: done with it. It is no longer snoozed.
@@ -102,7 +125,7 @@ impl State {
             meta.settled = Some(wire::Settled { at_ms: now_ms, why });
             meta.snoozed_until_ms = None;
         })?;
-        self.observe_lifecycle(topic);
+        self.observe_lifecycle(topic, now_ms);
         Ok(())
     }
 
@@ -120,7 +143,7 @@ impl State {
             meta.snoozed_until_ms = None;
             meta.pr_settled = Some(key);
         })?;
-        self.observe_lifecycle(topic);
+        self.observe_lifecycle(topic, now_ms);
         Ok(())
     }
 
@@ -147,22 +170,33 @@ impl State {
         }
     }
 
-    pub(crate) fn unsettle(&mut self, topic: &str) -> Result<()> {
-        self.lifecycle_change(topic, |meta| meta.settled = None)
+    /// Brings a settled chat back; its idle time counts from `now_ms`.
+    pub(crate) fn unsettle(&mut self, topic: &str, now_ms: i64) -> Result<()> {
+        self.lifecycle_change(topic, |meta| {
+            meta.settled = None;
+            meta.woke_at_ms = Some(now_ms);
+        })?;
+        self.observe_lifecycle(topic, now_ms);
+        Ok(())
     }
 
     /// Notes what a chat shows now, so only what comes after counts as new.
-    fn observe_lifecycle(&mut self, topic: &str) {
-        if let Some(seen) = self.seen_now(topic, None) {
+    fn observe_lifecycle(&mut self, topic: &str, now_ms: i64) {
+        if let Some(seen) = self.seen_now(topic, None, now_ms) {
             self.life.insert(topic.to_owned(), seen);
         }
     }
 
-    fn seen_now(&self, topic: &str, before: Option<&Seen>) -> Option<Seen> {
+    fn seen_now(&self, topic: &str, before: Option<&Seen>, now_ms: i64) -> Option<Seen> {
         let meta = self.topic(topic)?;
         let state = self.topic_state(meta);
         let (mut event, mut reply) = (None, None);
+        // Without a look before, the idle time starts at the last thing saved.
+        let mut baseline = meta.created_ms.max(meta.woke_at_ms.unwrap_or(0));
         if let Some(messages) = self.messages.get(&Some(topic.to_owned())) {
+            if let Some(last) = messages.iter().map(|message| message.ts).max() {
+                baseline = baseline.max(last);
+            }
             for message in messages.iter().rev() {
                 let is_reply = reads::counts_unread(message);
                 if reply.is_none() && is_reply {
@@ -185,10 +219,10 @@ impl State {
             event,
             reply,
             unread,
-            since: if same {
-                before.map_or_else(Instant::now, |b| b.since)
-            } else {
-                Instant::now()
+            since_ms: match before {
+                Some(b) if same => b.since_ms,
+                Some(_) => now_ms,
+                None => baseline.min(now_ms),
             },
         })
     }
@@ -215,10 +249,20 @@ impl State {
             };
             let (snoozed, settled) = (meta.snoozed_until_ms, meta.settled.is_some());
             let previous = self.life.get(&topic).cloned();
-            let Some(seen) = self.seen_now(&topic, previous.as_ref()) else {
+            let Some(seen) = self.seen_now(&topic, previous.as_ref(), now_ms) else {
                 continue;
             };
             let master = self.has_master && self.masters.contains(&topic);
+            if previous.as_ref().is_some_and(|before| {
+                before.state != seen.state
+                    || before.event != seen.event
+                    || before.reply != seen.reply
+            }) {
+                // The checkout may have changed: read it again.
+                self.clean.remove(&topic);
+                self.clean_pending.remove(&topic);
+                self.read_pending.remove(&topic);
+            }
             let mut act = None;
             if let (Some(until), false) = (snoozed, master) {
                 let woken = match &previous {
@@ -257,20 +301,33 @@ impl State {
                 if idle
                     && self
                         .settle_after_ms
-                        .is_some_and(|after| seen.since.elapsed().as_millis() as i64 >= after)
+                        .is_some_and(|after| now_ms.saturating_sub(seen.since_ms) >= after)
                 {
                     act = Some(Act::Settle(wire::SettledWhy::Idle));
-                } else if seen.state == TopicState::Exited
-                    && before.unread
-                    && !seen.unread
-                    && self.clean.get(&topic) == Some(&true)
-                {
-                    act = Some(Act::Settle(wire::SettledWhy::Read));
+                } else if seen.state == TopicState::Exited && before.unread && !seen.unread {
+                    // The owner read the last reply: settle once the folder is known clean.
+                    self.read_pending.insert(topic.clone());
+                }
+            }
+            if act.is_none() && !master && self.read_pending.contains(&topic) {
+                if seen.state != TopicState::Exited || seen.unread {
+                    self.read_pending.remove(&topic);
+                } else {
+                    match self.clean.get(&topic) {
+                        Some(true) => {
+                            self.read_pending.remove(&topic);
+                            act = Some(Act::Settle(wire::SettledWhy::Read));
+                        }
+                        Some(false) => {
+                            self.read_pending.remove(&topic);
+                        }
+                        None => {}
+                    }
                 }
             }
             let outcome = match act {
-                Some(Act::Unsnooze) => self.unsnooze(&topic),
-                Some(Act::Unsettle) => self.unsettle(&topic),
+                Some(Act::Unsnooze) => self.unsnooze(&topic, now_ms),
+                Some(Act::Unsettle) => self.unsettle(&topic, now_ms),
                 Some(Act::Settle(why)) => self.settle(&topic, why, now_ms),
                 Some(Act::Pull(pull)) => self.settle_for_pull(&topic, pull, now_ms),
                 None => Ok(()),
@@ -295,7 +352,12 @@ impl State {
             .persisted
             .topics
             .values()
-            .filter(|meta| !meta.deleted && !meta.unread.is_empty() && meta.settled.is_none())
+            .filter(|meta| {
+                !meta.deleted
+                    && meta.settled.is_none()
+                    && (meta.unread.iter().any(|id| *id > meta.read)
+                        || self.read_pending.contains(&meta.id))
+            })
             .filter(|meta| {
                 !self.clean.contains_key(&meta.id) && !self.clean_pending.contains(&meta.id)
             })
@@ -313,7 +375,10 @@ impl State {
 
     /// What reading a chat's folder found; none leaves it unsettled by reading.
     pub(crate) fn set_clean(&mut self, topic: &str, clean: Option<bool>) {
-        self.clean_pending.remove(topic);
+        // A look that a new event overtook is dropped.
+        if !self.clean_pending.remove(topic) {
+            return;
+        }
         if let Some(clean) = clean {
             self.clean.insert(topic.to_owned(), clean);
         }
@@ -334,23 +399,30 @@ pub(crate) fn has_uncommitted(folder: &Path) -> Option<bool> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    // One byte of output says dirty; reading it never waits on git to exit,
+    // so a long listing cannot fill the pipe and stall.
+    let mut out = child.stdout.take()?;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let mut byte = [0u8; 1];
+        let _ = sender.send(out.read(&mut byte).ok());
+    });
     let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        match child.try_wait().ok()? {
-            Some(status) if status.success() => {
-                let mut out = String::new();
-                child.stdout.take()?.take(1).read_to_string(&mut out).ok()?;
-                return Some(!out.is_empty());
+    let first = receiver.recv_timeout(deadline.saturating_duration_since(Instant::now()));
+    let answer = match first {
+        Ok(Some(0)) => loop {
+            match child.try_wait().ok()? {
+                Some(status) => break status.success().then_some(false),
+                None if Instant::now() >= deadline => break None,
+                None => thread::sleep(Duration::from_millis(20)),
             }
-            Some(_) => return None,
-            None if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-            None => thread::sleep(Duration::from_millis(20)),
-        }
-    }
+        },
+        Ok(Some(_)) => Some(true),
+        _ => None,
+    };
+    let _ = child.kill();
+    let _ = child.wait();
+    answer
 }
 
 enum Act {
@@ -383,7 +455,11 @@ pub(crate) fn parse_settle_after(text: &str) -> Result<Option<i64>> {
             !number.is_empty() && number.len() <= 6,
             "plugins.app.settle_after: use a form like 7d, 72h, 90m, 1d12h, or off"
         );
-        total += number.parse::<i64>()? * unit * 60_000;
+        total = number
+            .parse::<i64>()?
+            .checked_mul(unit * 60_000)
+            .and_then(|part| total.checked_add(part))
+            .context("plugins.app.settle_after is too long")?;
         number.clear();
     }
     ensure!(
