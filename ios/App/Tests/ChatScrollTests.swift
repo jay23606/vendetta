@@ -1010,14 +1010,13 @@ final class ChatScrollTests: XCTestCase {
             id: "r-reply", topic: "t-lead", from: .owner, ts: 700, kind: .text,
             text: "Checking table & collapsed group alignment.", format: .plain, replyTo: "r-table")
 
-        var unfolded = false
         var expanded = false
         let looks = kitLooks([mOrigin] + mFolded + [mTable, mLong, mProgressCard, mProgressUpdate, mReply])
 
         func makeItems() -> [ChatItem] {
             let rows: [(ChatRow, Bool, Bool)] = [
                 (.message(mOrigin), expanded, false),
-                (.responses(mFolded), false, unfolded),
+                (.responses(mFolded), false, false),
                 (.message(mTable), false, false),
                 (.message(mLong), expanded, false),
                 (.message(mProgressCard), false, false),
@@ -1052,12 +1051,8 @@ final class ChatScrollTests: XCTestCase {
             case .responses(let run):
                 return AnyView(
                     VStack(alignment: .leading, spacing: 6) {
-                        FoldedResponses(run: run, latest: run.last.flatMap { look.looks[$0.id]?.latest }, active: false, open: look.open) {}
-                            .padding(.top, 8)
-                        if look.open {
-                            ForEach(run) { m in
-                                MessageRow(message: m, look: look.looks[m.id]!, latest: false, running: false, reply: { _ in }, open: { _ in })
-                            }
+                        ForEach(run) { m in
+                            MessageRow(message: m, look: look.looks[m.id]!, latest: false, running: false, reply: { _ in }, open: { _ in })
                         }
                     }
                     .padding(.horizontal, 12)
@@ -1077,29 +1072,25 @@ final class ChatScrollTests: XCTestCase {
         }
         XCTAssertEqual(scroll.staleShown, 0)
 
-        let collapsedFoldedHeight = scroll.layout.frame(of: "responses-r-step-0")?.height ?? 0
         let collapsedLongHeight = scroll.layout.frame(of: "r-long")?.height ?? 0
-        // Unfold on screen and collapse Show more on screen: both re-measure without stale frames.
+        // Expand Show more on screen: it re-measures without stale frames.
         scroll.scroll(to: "responses-r-step-0", center: true, animated: false)
         for _ in 0..<3 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
-        unfolded = true
         expanded = true
         scroll.update(items: makeItems(), insets: insets, environment: EnvironmentValues(), render: render)
         for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
-        let unfoldedHeight = scroll.layout.frame(of: "responses-r-step-0")?.height ?? 0
-        XCTAssertGreaterThan(unfoldedHeight, collapsedFoldedHeight + 100, "unfolding folded responses grows row")
         XCTAssertGreaterThan(abs((scroll.layout.frame(of: "r-long")?.height ?? 0) - collapsedLongHeight), 1, "toggling Show more changes row height")
         XCTAssertEqual(scroll.staleShown, 0)
 
         // Collapse off screen above viewport while scrolled to bottom: premeasuring updates height with 0 stale frames.
         scroll.follow()
         for _ in 0..<3 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
-        unfolded = false
+        expanded = false
         scroll.update(items: makeItems(), insets: insets, environment: EnvironmentValues(), render: render)
         RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + ChatScroll.appearRest + 0.03))
         while scroll.premeasure() {}
         for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
-        XCTAssertEqual(scroll.layout.frame(of: "responses-r-step-0")?.height ?? 0, collapsedFoldedHeight, accuracy: 0.5)
+        XCTAssertEqual(scroll.layout.frame(of: "r-long")?.height ?? 0, collapsedLongHeight, accuracy: 0.5)
         XCTAssertEqual(scroll.staleShown, 0)
     }
 
@@ -1216,9 +1207,13 @@ final class ChatScrollTests: XCTestCase {
                     .environment(model))
             case .responses(let run):
                 return AnyView(
-                    FoldedResponses(run: run, latest: run.last.flatMap { look.looks[$0.id]?.latest }, active: look.active, open: false) {}
-                        .padding(.horizontal, 12)
-                        .environment(model))
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(run) { m in
+                            MessageRow(message: m, look: look.looks[m.id]!, latest: false, running: false, reply: { _ in }, open: { _ in })
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .environment(model))
             default:
                 return AnyView(EmptyView())
             }

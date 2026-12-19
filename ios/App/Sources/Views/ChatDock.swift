@@ -57,7 +57,7 @@ struct QueuedCardsView: View {
     @State private var text = ""
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 0) {
             ForEach(queued.cards) { card in
                 HStack(spacing: 10) {
                     Text(card.sending ? "Sending" : "Queued").font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint)
