@@ -917,16 +917,18 @@ final class ChatScroll: NSObject {
 
     /// A card the reader opened makes row `id` reach below the screen's bottom: the list scrolls up by what
     /// shows short, keeping the row's top in view. The row's new height is known once it measures, so this
-    /// waits for that, up to 30 seconds.
+    /// waits for that, up to 10 seconds: the reveal ends once it has scrolled, when the reader takes hold of
+    /// the list, and when the time is up, so a row growing later never moves a list read elsewhere.
     func reveal(row id: String) {
-        revealing = (id, .now.addingTimeInterval(30))
+        revealing = (id, .now.addingTimeInterval(Self.revealWait))
         revealed()
         for delay in [0.2, 1, 3, 6] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.revealed() }
         }
     }
 
-    @ObservationIgnored private var revealing: (id: String, until: Date)?
+    @ObservationIgnored private(set) var revealing: (id: String, until: Date)?
+    static let revealWait: TimeInterval = 10
 
     /// Scrolls to what `reveal` waits for, when the row's height now reaches below the screen.
     private func revealed() {
@@ -937,6 +939,7 @@ final class ChatScroll: NSObject {
         let short = frame.maxY + 8 - (view.contentOffset.y + view.bounds.height - inset.bottom)
         guard short > 1 else { return }
         let most = max(frame.minY - view.contentOffset.y - 24, 0)
+        revealing = nil
         scrollAnimating = true
         view.animate(to: view.contentOffset.y + min(short, most))
         metrics()
@@ -1122,6 +1125,7 @@ extension ChatScroll: UICollectionViewDelegate, UICollectionViewDataSourcePrefet
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        revealing = nil
         lastMoved = CACurrentMediaTime()
         animatingToEnd = false
         scrollAnimating = false
