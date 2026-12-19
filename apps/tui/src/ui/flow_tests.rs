@@ -8,6 +8,7 @@ use crate::terminal::tests::panes;
 use crossterm::event::KeyModifiers;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use vendetta_app_wire::TopicGit;
 
 pub(super) struct Flow {
     _folder: tempfile::TempDir,
@@ -840,4 +841,61 @@ fn a_by_state_row_with_no_detail_has_no_dangling_separator() {
     app.panes[2].session_name = "x".repeat(80);
     let screen = rendered(&mut app, 40, 20);
     assert!(screen.lines().all(|l| l.chars().count() <= 40), "{screen}");
+}
+
+#[test]
+fn a_row_with_no_known_time_waits_for_nothing_and_lists_after_the_others() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    // The approval, listed first by its wait, has none known.
+    app.panes[0].agents[0].updated_ms = 0;
+    let now = chrono::Utc::now().timestamp_millis();
+    app.panes[1].agents[0].updated_ms = now - 60_000;
+    app.panes[2].agents[0].updated_ms = now - 120_000;
+    flow.key_with(&mut app, KeyCode::Char('U'), KeyModifiers::SHIFT);
+    let screen = rendered(&mut app, 100, 24);
+    assert!(!screen.contains("20806d"), "{screen}");
+    assert!(
+        screen.find("Agent 1").unwrap() < screen.find("Agent 0").unwrap(),
+        "{screen}"
+    );
+}
+
+#[test]
+fn the_right_column_never_ends_in_spaces() {
+    let git = TopicGit {
+        added: 3,
+        removed: 1,
+        pr: None,
+    };
+    // Git alone: no wait to separate it from.
+    assert_eq!(
+        super::states::right_column(0, Some(&git), 1_000_000),
+        ("+3 \u{2212}1".into(), String::new())
+    );
+    let (git_text, waited) = super::states::right_column(1_000, Some(&git), 301_000);
+    assert_eq!(
+        (git_text.as_str(), waited.as_str()),
+        ("+3 \u{2212}1  ", "5m")
+    );
+    assert_eq!(
+        super::states::right_column(0, None, 5),
+        (String::new(), String::new())
+    );
+}
+
+#[test]
+fn a_two_line_row_selected_in_a_list_of_no_or_one_line_does_not_panic() {
+    for height in [3, 4, 5] {
+        let flow = Flow::new();
+        let mut app = waiting_app(&flow);
+        flow.key_with(&mut app, KeyCode::Char('U'), KeyModifiers::SHIFT);
+        for _ in 0..3 {
+            let screen = rendered(&mut app, 100, height);
+            assert!(screen.contains("By state"), "{screen}");
+            flow.key(&mut app, KeyCode::Char('j'));
+        }
+        flow.key_with(&mut app, KeyCode::Char('.'), KeyModifiers::ALT);
+        rendered(&mut app, 100, height);
+    }
 }

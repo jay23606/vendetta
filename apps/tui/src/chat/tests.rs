@@ -3041,3 +3041,28 @@ fn the_message_box_shows_it_has_the_keys_by_a_lighter_fill_and_a_running_marker(
     assert_eq!(typing.fg, crate::dialog::GREEN);
     assert_eq!(typing.bg, crate::dialog::SURFACE);
 }
+
+#[test]
+fn a_menu_opened_without_the_chat_starts_on_what_it_can_do_and_disables_what_it_cannot() {
+    let mut view = view(&[teams()]);
+    // The Lead is a manager: its team's choices need the open chat too.
+    assert!(view.open_menu_for("t1"));
+    let menu = view.chat_menu.as_ref().unwrap();
+    let state = |act: Act| {
+        menu.entries
+            .iter()
+            .find(|e| e.act == act)
+            .map(|e| e.enabled)
+    };
+    use chat_actions::Act;
+    assert_eq!(state(Act::Find), Some(false));
+    assert_eq!(state(Act::Terminal), Some(false));
+    assert_eq!(state(Act::TeamChoices), Some(false));
+    assert!(menu.entries[menu.at].enabled, "{:?}", menu.entries[menu.at]);
+    assert_ne!(menu.at, 0);
+    // The open chat's own menu still starts at its first entry.
+    view.chat_menu = None;
+    open_row(&mut view, "t1");
+    view.key(KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT));
+    assert_eq!(view.chat_menu.as_ref().unwrap().at, 0);
+}

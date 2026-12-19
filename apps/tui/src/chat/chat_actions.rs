@@ -190,7 +190,7 @@ impl ChatView {
 
     /// The actions of the chat `topic` names without opening it, as the By
     /// state view offers them: what needs the open chat (search, rename, its
-    /// terminal) stays listed, dimmed, so no digit moves.
+    /// terminal, its team's choices) stays listed, dimmed, so no digit moves.
     pub(crate) fn open_menu_for(&mut self, topic: &str) -> bool {
         let Some(topic) = self.model.topic(topic).cloned() else {
             return false;
@@ -211,15 +211,20 @@ impl ChatView {
         });
         if unopened {
             for entry in &mut entries {
-                if matches!(entry.act, Act::Find | Act::Rename | Act::Terminal) {
+                if matches!(
+                    entry.act,
+                    Act::Find | Act::Rename | Act::Terminal | Act::TeamChoices
+                ) {
                     entry.enabled = false;
                 }
             }
         }
+        // The cursor starts on what can be picked.
+        let at = entries.iter().position(|e| e.enabled).unwrap_or(0);
         self.chat_menu = Some(Menu {
             entries,
             topic: topic.id,
-            at: 0,
+            at,
         });
     }
 

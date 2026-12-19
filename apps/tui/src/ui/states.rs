@@ -132,6 +132,19 @@ fn command_of(approval: &vendetta_protocol::relayed::Approval) -> String {
         .to_owned()
 }
 
+/// A row's right column: `+A −D` or `#PR` (with two spaces after it only while
+/// a wait follows), then the wait. No known time is no wait, never one since the epoch.
+pub(super) fn right_column(since_ms: i64, git: Option<&TopicGit>, now: i64) -> (String, String) {
+    let column = vendetta_kit::chat_row::right((since_ms > 0).then_some(since_ms), now, git);
+    let waited = column.waited.unwrap_or_default();
+    let git = match column.git {
+        Some(git) if !waited.is_empty() => format!("{git}  "),
+        Some(git) => git,
+        None => String::new(),
+    };
+    (git, waited)
+}
+
 /// `line` padded with spaces to `width`, so a fill spans the row.
 fn pad_line(mut line: Line<'static>, width: usize) -> Line<'static> {
     let used: usize = line
@@ -178,7 +191,7 @@ impl App {
                 topic: id.clone(),
                 state: Some(state),
                 unread: unread > 0,
-                since_ms: Some(agent.updated_ms),
+                since_ms: (agent.updated_ms > 0).then_some(agent.updated_ms),
                 snoozed_until_ms: kept.as_ref().and_then(|k| k.snoozed_until_ms),
                 // The Master takes neither.
                 settled: !master && kept.as_ref().is_some_and(|k| k.settled),
@@ -616,11 +629,7 @@ impl App {
                 if tagged { "+" } else { " " },
                 entry.shown.icon(&self.icons)
             );
-            let column =
-                vendetta_kit::chat_row::right(Some(entry.since_ms), now, entry.git.as_ref());
-            let waited = column.waited.unwrap_or_default();
-            // `+A −D` or `#PR` in faint ink, then the wait.
-            let git = column.git.map(|git| format!("{git}  ")).unwrap_or_default();
+            let (git, waited) = right_column(entry.since_ms, entry.git.as_ref(), now);
             let right = format!("{git}{waited}");
             let room = width
                 .saturating_sub(crate::dialog::width(&mark) + crate::dialog::width(&right) + 3);
@@ -679,11 +688,12 @@ impl App {
             if lead < view.scroll {
                 view.scroll = lead;
             } else if span.1 >= view.scroll + height {
-                view.scroll = span.1 + 1 - height;
+                // The row's first line stays in view, even where it has no room for the second.
+                view.scroll = (span.1 + 1).saturating_sub(height).min(span.0);
             }
             selected_rows = Some((
-                list.y + (span.0 - view.scroll) as u16,
-                list.y + (span.1 - view.scroll) as u16,
+                list.y + span.0.saturating_sub(view.scroll) as u16,
+                list.y + span.1.saturating_sub(view.scroll) as u16,
             ));
             lines = lines.split_off(view.scroll.min(lines.len()));
         }
