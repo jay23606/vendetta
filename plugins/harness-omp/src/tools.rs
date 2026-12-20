@@ -146,7 +146,12 @@ pub(crate) fn register(agent: &Path, request: &RegisterRequest) -> Result<Regist
         &request.dir,
         request.gone,
     )? {
-        config_edit::write_if_changed(&config, text.as_deref(), &next)?;
+        config_edit::write_if_changed(
+            &config,
+            text.as_deref(),
+            &next,
+            vendetta_harness::config_edit::Whose::Owner,
+        )?;
     }
     let file = agent.join("mcp.json");
     let held = read(&file)?;
@@ -196,7 +201,12 @@ pub(crate) fn register(agent: &Path, request: &RegisterRequest) -> Result<Regist
         None
     };
     if let Some(edited) = edited {
-        config_edit::write_if_changed(&file, held.as_deref(), &edited)?;
+        config_edit::write_if_changed(
+            &file,
+            held.as_deref(),
+            &edited,
+            vendetta_harness::config_edit::Whose::Owner,
+        )?;
     }
     Ok(Registered {
         registered: !request.gone,
@@ -259,6 +269,7 @@ pub(crate) fn import(agent: &Path, request: &ImportRequest) -> Result<Imported> 
                     &file,
                     text.as_deref(),
                     edited.as_deref().unwrap_or_default(),
+                    vendetta_harness::config_edit::Whose::Owner,
                 )?;
             }
             Ok(Imported::Done(done))

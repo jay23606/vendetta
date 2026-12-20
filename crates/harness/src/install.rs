@@ -1,7 +1,10 @@
 //! Installing a harness's integration: its observer hooks merged into its
 //! own settings, and the extension files it runs inside the harness.
 
-use crate::HookSettings;
+use crate::{
+    HookSettings,
+    config_edit::{self, Whose},
+};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::{
@@ -188,13 +191,15 @@ pub fn install(
     Ok(())
 }
 
-/// Writes `source` at `path` unless it is there already, keeping a changed
-/// file's last contents beside it, and gives it `mode` when one is given (a
-/// file without one keeps its own, a new one the default). Whether it
+/// Writes Vendetta's own file `source` at `path` unless it is there already,
+/// keeping no backup (and removing the timestamped ones earlier installs kept,
+/// [`config_edit::remove_old_backups`]), and gives it `mode` when one is given
+/// (a file without one keeps its own, a new one the default). Whether it
 /// changed anything.
 pub fn install_extension_file(path: &Path, source: &str, mode: Option<u32>) -> Result<bool> {
     let directory = path.parent().context("Extension path has no parent")?;
     fs::create_dir_all(directory)?;
+    config_edit::remove_old_backups(path)?;
     let moded = |changed: bool| -> Result<bool> {
         let Some(mode) = mode else {
             return Ok(changed);
@@ -205,24 +210,22 @@ pub fn install_extension_file(path: &Path, source: &str, mode: Option<u32>) -> R
         fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
         Ok(true)
     };
-    if path.exists() {
-        if fs::read_to_string(path)? == source {
-            return moded(false);
-        }
-        let name = path
-            .file_name()
-            .context("Extension path has no filename")?
-            .to_string_lossy();
-        fs::copy(
-            path,
-            directory.join(format!(
-                "{name}.{}.bak",
-                chrono::Utc::now().timestamp_millis()
-            )),
-        )?;
+    if path.exists() && fs::read_to_string(path)? == source {
+        return moded(false);
     }
     fs::write(path, source)?;
     moded(true)
+}
+
+/// Removes Vendetta's own file `path`, and the timestamped backups earlier
+/// installs kept beside it. Whether the file was there.
+pub fn remove_extension_file(path: &Path) -> Result<bool> {
+    config_edit::remove_old_backups(path)?;
+    match fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error).with_context(|| format!("Remove {}", path.display())),
+    }
 }
 
 /// Adds the hook `executable` runs to each of `settings`' events in `value`,
@@ -303,36 +306,15 @@ fn vendetta_hook(command: &str) -> bool {
     name.starts_with("vendetta") && (rest.is_empty() || rest.starts_with(' '))
 }
 
-/// Writes `value` over the settings file `path` in `dir`, keeping what it held
-/// (`previous`) beside it as a backup.
-fn replace_settings(
-    dir: &Path,
-    filename: &str,
-    path: &Path,
-    previous: Option<Vec<u8>>,
-    value: &Value,
-) -> Result<()> {
-    if let Some(raw) = previous {
-        let backup = dir.join(format!(
-            "{filename}.vendetta-{}.bak",
-            chrono::Utc::now().timestamp_millis()
-        ));
-        fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&backup)?
-            .write_all(&raw)?;
-        println!("Backup: {}", backup.display());
+/// Writes `value` over the owner's settings file `path`, keeping what it held
+/// (`previous`) as its one backup.
+fn replace_settings(path: &Path, previous: Option<&[u8]>, value: &Value) -> Result<()> {
+    let text = format!("{}\n", serde_json::to_string_pretty(value)?);
+    let old = previous.map(String::from_utf8_lossy);
+    config_edit::write_if_changed(path, old.as_deref(), &text, Whose::Owner)?;
+    if previous.is_some() {
+        println!("Backup: {}", config_edit::backup_path(path).display());
     }
-    let tmp = dir.join(format!(".hooks.vendetta-{}.tmp", std::process::id()));
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    writeln!(file, "{}", serde_json::to_string_pretty(value)?)?;
-    fs::rename(tmp, path)?;
     Ok(())
 }
 
@@ -357,7 +339,7 @@ pub fn uninstall(
 ) -> Result<()> {
     let mut removed = false;
     if let Some(settings) = settings {
-        let (dir, path) = settings_path(&settings)?;
+        let (_, path) = settings_path(&settings)?;
         if path.exists() {
             let raw = fs::read(&path)?;
             let mut value: Value = serde_json::from_slice(&raw).with_context(|| {
@@ -367,7 +349,7 @@ pub fn uninstall(
                 )
             })?;
             if unmerge(&mut value) {
-                replace_settings(&dir, settings.file, &path, Some(raw), &value)?;
+                replace_settings(&path, Some(&raw), &value)?;
                 println!("Removed Vendetta's hooks from {}.", path.display());
                 removed = true;
             }
@@ -377,9 +359,7 @@ pub fn uninstall(
         .map(|extension| extension.files)
         .unwrap_or_default()
     {
-        if file.path.exists() {
-            fs::remove_file(&file.path)
-                .with_context(|| format!("Remove {}", file.path.display()))?;
+        if remove_extension_file(&file.path)? {
             println!("Removed {}.", file.path.display());
             removed = true;
         }
@@ -406,19 +386,17 @@ pub fn unmerge(value: &mut Value) -> bool {
     changed
 }
 
-/// Merges the observer hooks into their settings file, keeping a backup of
-/// the file it replaces.
+/// Merges the observer hooks into their settings file, keeping one backup
+/// of the file it replaces.
 fn install_hooks(settings: &HookSettings, executable: &Path) -> Result<()> {
-    let filename = settings.file;
-    let dir = match settings.variable.and_then(std::env::var_os) {
-        Some(path) => PathBuf::from(path),
-        None => PathBuf::from(vendetta_protocol::dirs::var_os("HOME").context("HOME is not set")?)
-            .join(settings.folder),
-    };
-    let path = dir.join(filename);
-    fs::create_dir_all(&dir)?;
+    let (dir, path) = settings_path(settings)?;
+    fs::create_dir_all(dir)?;
+    install_hooks_in(&path, settings, executable)
+}
+
+fn install_hooks_in(path: &Path, settings: &HookSettings, executable: &Path) -> Result<()> {
     let previous = if path.exists() {
-        Some(fs::read(&path)?)
+        Some(fs::read(path)?)
     } else {
         None
     };
@@ -437,7 +415,7 @@ fn install_hooks(settings: &HookSettings, executable: &Path) -> Result<()> {
         println!("Vendetta hooks are already installed.");
         return Ok(());
     }
-    replace_settings(&dir, filename, &path, previous, &value)?;
+    replace_settings(path, previous.as_deref(), &value)?;
     println!("Installed observer hooks in {}.", path.display());
     println!("{}", settings.next);
     Ok(())
@@ -558,6 +536,69 @@ mod tests {
         assert!(install_extension_file(&path, "#!/bin/sh\nexit\n", None).unwrap());
         assert_eq!(mode(&path), 0o600);
         assert_eq!(fs::read_to_string(&path).unwrap(), "#!/bin/sh\nexit\n");
+    }
+
+    fn names(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(folder)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn vendettas_own_files_keep_no_backup_and_lose_the_old_pile() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join(".claude/skills/vendetta/hooks");
+        let path = folder.join("bridge.js");
+        assert!(install_extension_file(&path, "one", None).unwrap());
+        assert!(install_extension_file(&path, "two", None).unwrap());
+        assert_eq!(names(&folder), ["bridge.js"]);
+        // What earlier installs left, and what is not theirs.
+        for name in [
+            "bridge.js.1795392568961.bak",
+            "bridge.js.1796812452120.bak",
+            "notes.md",
+        ] {
+            fs::write(folder.join(name), "").unwrap();
+        }
+        // Unchanged, the pile still goes on the next install.
+        assert!(!install_extension_file(&path, "two", None).unwrap());
+        assert_eq!(names(&folder), ["bridge.js", "notes.md"]);
+        fs::write(folder.join("bridge.js.1795392568961.bak"), "").unwrap();
+        assert!(remove_extension_file(&path).unwrap());
+        assert!(!remove_extension_file(&path).unwrap());
+        assert_eq!(names(&folder), ["notes.md"]);
+    }
+
+    #[test]
+    fn hooks_keep_one_backup_of_the_owners_settings() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("hooks.json");
+        let theirs = home.path().join("hooks.json.vendetta-1795392568961.bak");
+        fs::write(&path, "{\"description\": \"mine\"}\n").unwrap();
+        fs::write(&theirs, "theirs").unwrap();
+        for executable in ["/a/vendetta", "/b/vendetta", "/c/vendetta"] {
+            let before = fs::read_to_string(&path).unwrap();
+            install_hooks_in(&path, &SETTINGS, Path::new(executable)).unwrap();
+            assert_eq!(
+                fs::read_to_string(config_edit::backup_path(&path)).unwrap(),
+                before
+            );
+        }
+        assert_eq!(
+            names(home.path()),
+            [
+                "hooks.json",
+                "hooks.json.vendetta-1795392568961.bak",
+                "hooks.json.vendetta.bak"
+            ]
+        );
+        assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");
+        let value: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(value["description"], "mine");
     }
 
     #[test]

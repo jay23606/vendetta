@@ -1,7 +1,8 @@
 //! Edits to a harness's JSON config that keep every other entry and the
 //! file's formatting (indent, comments, order, line endings): what
 //! `tools_register` and `tools_import` write. A path names nested objects
-//! (`["env", "NAME"]`); a missing one is created.
+//! (`["env", "NAME"]`); a missing one is created. The backups of every file
+//! a harness writes follow [`Whose`].
 
 use anyhow::{Context, Result, bail};
 use jsonc_parser::{
@@ -9,7 +10,7 @@ use jsonc_parser::{
     cst::{CstInputValue, CstObject, CstRootNode},
 };
 use serde_json::Value;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The value of `text`, comments allowed; `{}` for a file with nothing in it.
 pub fn parse(text: &str) -> Result<Value> {
@@ -90,26 +91,93 @@ pub fn remove(text: &str, path: &[&str]) -> Result<String> {
     Ok(root.to_string())
 }
 
-/// Writes `text` over `path` through a temporary file beside it that is then
-/// renamed, when it differs from what is there: never a half-written config,
-/// and no copy of the old one (a config may hold keys). The file keeps its
-/// mode; a new one is private to its owner.
-pub fn write_if_changed(path: &Path, old: Option<&str>, text: &str) -> Result<bool> {
+/// Whose a file Vendetta writes is, which decides its backups: of the owner's
+/// (settings.json, config.toml, config.yml, mcp.json, ...) one, replaced on
+/// each change; of Vendetta's own (its Mods, extensions, links, lists) none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whose {
+    Owner,
+    Vendetta,
+}
+
+/// The one backup of the owner's file `path`: `NAME.vendetta.bak` beside it.
+pub fn backup_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(".vendetta.bak");
+    path.with_file_name(name)
+}
+
+/// Removes the timestamped copies (`NAME.<millis>.bak`) earlier installs kept
+/// beside Vendetta's own file `path`; the file itself and anything else stay.
+pub fn remove_old_backups(path: &Path) -> Result<()> {
+    let (Some(directory), Some(name)) = (path.parent(), path.file_name()) else {
+        return Ok(());
+    };
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return Ok(());
+    };
+    let prefix = format!("{}.", name.to_string_lossy());
+    for entry in entries.flatten() {
+        let file = entry.file_name();
+        let Some(stamp) = file
+            .to_str()
+            .and_then(|file| file.strip_prefix(&prefix))
+            .and_then(|rest| rest.strip_suffix(".bak"))
+        else {
+            continue;
+        };
+        if stamp.is_empty() || !stamp.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        match std::fs::remove_file(entry.path()) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(error).with_context(|| format!("remove {}", entry.path().display()));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Writes `text` over `path` when it differs from `old`, what the caller
+/// read. The owner's file keeps what it held as its one backup
+/// ([`backup_path`], private to its owner), replacing the last; Vendetta's
+/// own keeps none. Both go through a temporary file beside them that is then
+/// renamed: never a half-written file. The file keeps its mode; a new one is
+/// private to its owner.
+pub fn write_if_changed(path: &Path, old: Option<&str>, text: &str, whose: Whose) -> Result<bool> {
+    use std::os::unix::fs::PermissionsExt;
+    if old == Some(text) {
+        return Ok(false);
+    }
+    let held = match std::fs::read(path) {
+        Ok(held) => Some(held),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error).with_context(|| format!("read {}", path.display())),
+    };
+    if let Some(held) = &held
+        && whose == Whose::Owner
+    {
+        replace(&backup_path(path), held, 0o600)?;
+    }
+    let mode = std::fs::metadata(path)
+        .map(|held| held.permissions().mode() & 0o7777)
+        .unwrap_or(0o600);
+    replace(path, text.as_bytes(), mode)?;
+    Ok(true)
+}
+
+/// `bytes` as `path` with `mode`, through a temporary file beside it.
+fn replace(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     use std::{
         io::Write,
         os::unix::fs::{OpenOptionsExt, PermissionsExt},
     };
-    if old == Some(text) {
-        return Ok(false);
-    }
-    let directory = path.parent().context("The config has no parent folder")?;
+    let directory = path.parent().context("The file has no parent folder")?;
     std::fs::create_dir_all(directory)?;
-    let mode = std::fs::metadata(path)
-        .map(|held| held.permissions().mode() & 0o7777)
-        .unwrap_or(0o600);
     let name = path
         .file_name()
-        .context("The config has no name")?
+        .context("The file has no name")?
         .to_string_lossy();
     // Its own name per call (process, counter, clock): another writer's file, or one a
     // dead process left, is never ours to open or remove.
@@ -131,7 +199,7 @@ pub fn write_if_changed(path: &Path, old: Option<&str>, text: &str) -> Result<bo
             .mode(0o600)
             .open(&partial)?;
         created = true;
-        file.write_all(text.as_bytes())?;
+        file.write_all(bytes)?;
         file.set_permissions(std::fs::Permissions::from_mode(mode))?;
         file.sync_all()?;
         std::fs::rename(&partial, path)?;
@@ -140,8 +208,7 @@ pub fn write_if_changed(path: &Path, old: Option<&str>, text: &str) -> Result<bo
     if written.is_err() && created {
         let _ = std::fs::remove_file(&partial);
     }
-    written.with_context(|| format!("write {}", path.display()))?;
-    Ok(true)
+    written.with_context(|| format!("write {}", path.display()))
 }
 
 #[cfg(test)]
@@ -165,8 +232,13 @@ mod tests {
                 let path = path.clone();
                 scope.spawn(move || {
                     for round in 0..20 {
-                        write_if_changed(&path, None, &format!("{{\"n\": {}}}\n", n * 100 + round))
-                            .unwrap();
+                        write_if_changed(
+                            &path,
+                            None,
+                            &format!("{{\"n\": {}}}\n", n * 100 + round),
+                            Whose::Owner,
+                        )
+                        .unwrap();
                     }
                 });
             }
@@ -177,38 +249,92 @@ mod tests {
             .unwrap()
             .flatten()
             .collect();
-        assert_eq!(left.len(), 2, "{left:?}");
+        // The file, its one backup, and the stale partial.
+        assert_eq!(left.len(), 3, "{left:?}");
+    }
+
+    fn names(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(folder)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn mode(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
     }
 
     #[test]
-    fn a_write_is_atomic_keeps_the_mode_and_leaves_no_copy() {
+    fn the_owners_file_keeps_one_private_backup_replaced_on_each_change() {
         use std::os::unix::fs::PermissionsExt;
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("mcp.json");
-        // New: private to its owner.
-        assert!(write_if_changed(&path, None, "{}\n").unwrap());
-        assert_eq!(
-            std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777,
-            0o600
-        );
-        // Changed: the file keeps its mode, and nothing but it is left beside it.
+        // New: private to its owner, nothing to back up.
+        assert!(write_if_changed(&path, None, "{}\n", Whose::Owner).unwrap());
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(names(folder.path()), ["mcp.json"]);
+        // The owner's own earlier backups stay.
+        let theirs = folder.path().join("mcp.json.vendetta-1795392568961.bak");
+        std::fs::write(&theirs, "theirs").unwrap();
+        // Changed: the file keeps its mode, and its last contents are the one backup.
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
-        assert!(write_if_changed(&path, Some("{}\n"), "{\"a\": 1}\n").unwrap());
-        assert!(!write_if_changed(&path, Some("{\"a\": 1}\n"), "{\"a\": 1}\n").unwrap());
-        assert_eq!(
-            std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777,
-            0o640
+        assert!(write_if_changed(&path, Some("{}\n"), "{\"a\": 1}\n", Whose::Owner).unwrap());
+        assert!(
+            !write_if_changed(&path, Some("{\"a\": 1}\n"), "{\"a\": 1}\n", Whose::Owner).unwrap()
         );
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\": 1}\n");
-        let beside: Vec<_> = std::fs::read_dir(folder.path())
-            .unwrap()
-            .flatten()
-            .map(|e| e.file_name())
-            .collect();
+        assert_eq!(mode(&path), 0o640);
+        let backup = backup_path(&path);
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), "{}\n");
+        assert_eq!(mode(&backup), 0o600);
+        for round in 2..6 {
+            let old = std::fs::read_to_string(&path).unwrap();
+            let text = format!("{{\"a\": {round}}}\n");
+            assert!(write_if_changed(&path, Some(&old), &text, Whose::Owner).unwrap());
+            assert_eq!(std::fs::read_to_string(&backup).unwrap(), old);
+        }
         assert_eq!(
-            beside,
-            vec![std::ffi::OsString::from("mcp.json")],
-            "{beside:?}"
+            names(folder.path()),
+            [
+                "mcp.json",
+                "mcp.json.vendetta-1795392568961.bak",
+                "mcp.json.vendetta.bak"
+            ]
+        );
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "theirs");
+    }
+
+    #[test]
+    fn vendettas_own_file_keeps_no_backup_and_its_old_pile_goes() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("tools.json");
+        for round in 0..4 {
+            let old = std::fs::read_to_string(&path).ok();
+            let text = format!("{{\"n\": {round}}}\n");
+            assert!(write_if_changed(&path, old.as_deref(), &text, Whose::Vendetta).unwrap());
+        }
+        assert_eq!(names(folder.path()), ["tools.json"]);
+        for name in [
+            "tools.json.1795392568961.bak",
+            "tools.json.1796812452120.bak",
+            "tools.json.vendetta.bak",
+            "tools.json.old.bak",
+            "other.json.1795392568961.bak",
+        ] {
+            std::fs::write(folder.path().join(name), "").unwrap();
+        }
+        remove_old_backups(&path).unwrap();
+        assert_eq!(
+            names(folder.path()),
+            [
+                "other.json.1795392568961.bak",
+                "tools.json",
+                "tools.json.old.bak",
+                "tools.json.vendetta.bak"
+            ]
         );
     }
 

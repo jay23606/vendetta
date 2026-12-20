@@ -146,6 +146,10 @@ unknown and it takes no remote input. Codex falls back to its rollout files.
 | OpenCode | `vendetta install opencode` | Restart OpenCode. |
 | Antigravity CLI | `vendetta install agy` | Restart agy. |
 
+When Vendetta changes a file of yours (`settings.json`, `config.toml`, `config.yml`, `mcp.json`, …), it
+keeps what the file held as `NAME.vendetta.bak` beside it, replacing the last one. Files only
+Vendetta writes, such as the Claude Mod and the extensions, get no backup.
+
 - **Claude Code** gets a Mod in `$CLAUDE_CONFIG_DIR/skills/vendetta` (default
   `~/.claude/skills/vendetta`). It keeps Claude's own UI; what it adds is in
   [Claude Code](/using/agents/#claude-code). Installing it changes no login, permission,

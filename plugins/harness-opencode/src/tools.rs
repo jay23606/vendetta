@@ -170,7 +170,12 @@ pub(crate) fn register(config: &Path, request: &RegisterRequest) -> Result<Regis
     if dirs.is_empty() && held.is_none() {
         // Nothing registered, nothing written.
     } else if held.as_deref() != Some(&text) {
-        vendetta_harness::config_edit::write_if_changed(&file, held.as_deref(), &text)?;
+        vendetta_harness::config_edit::write_if_changed(
+            &file,
+            held.as_deref(),
+            &text,
+            vendetta_harness::config_edit::Whose::Vendetta,
+        )?;
     }
     Ok(Registered {
         registered: !request.gone,
@@ -286,6 +291,7 @@ pub(crate) fn import(config: &Path, request: &ImportRequest) -> Result<Imported>
                     &file,
                     text.as_deref(),
                     edited.as_deref().unwrap_or_default(),
+                    vendetta_harness::config_edit::Whose::Owner,
                 )?;
             }
             Ok(Imported::Done(done))

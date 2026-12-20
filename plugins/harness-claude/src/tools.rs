@@ -111,7 +111,12 @@ pub(crate) fn register(paths: &Paths, request: &RegisterRequest) -> Result<Regis
         )?
     };
     if text.is_some() || !edited.trim().is_empty() && edited.trim() != "{}" {
-        config_edit::write_if_changed(&file, text.as_deref(), &edited)?;
+        config_edit::write_if_changed(
+            &file,
+            text.as_deref(),
+            &edited,
+            vendetta_harness::config_edit::Whose::Owner,
+        )?;
     }
     Ok(Registered {
         registered: !request.gone,
