@@ -85,6 +85,12 @@ pub fn sandbox_key(name: &str, inner: &str) -> Option<String> {
         .then(|| serialized_key("machine", &[name, inner]))
 }
 
+/// The tools and proxy target of the admin's sandbox `name`: the target its
+/// sockets serve, and the one its agents' [`sandbox_key`]s are confirmed for.
+pub fn sandbox_target(name: &str) -> String {
+    format!("sandbox:{name}")
+}
+
 /// The sandbox and its own key, for a [`sandbox_key`].
 pub fn sandbox_identity(key: &str) -> Option<(&str, &str)> {
     let [name, inner] = serialized_parts::<2>(key, "machine")?;

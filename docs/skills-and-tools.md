@@ -142,3 +142,4 @@ vendetta mcp remove NAME
   sandbox project's session must first name a live agent of that sandbox with the agent's caller
   token; the worker ends anything else before any MCP, and a host agent's token is refused on a
   sandbox's socket. A person's container's sessions go on unnamed, and no caller is forwarded for them.
+  A bridge no agent runs (a `docker exec` in the sandbox) lists no tools and refuses calls at once.

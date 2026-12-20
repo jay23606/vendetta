@@ -80,21 +80,24 @@ fn caller_line(token: &str) -> Vec<u8> {
     line
 }
 
-/// Asks this process's worker for its agent's caller token and tells the
-/// gateway; none for a process no agent runs.
-fn name_caller(shared: &Shared) {
-    let token = (|| -> Result<String> {
-        let client =
-            vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "mcp-bridge")?;
-        let answer = client.call_timeout(
-            vendetta_protocol::secrets::SECRET_CALLER,
-            json!({}),
-            CALLER_WAIT,
-        )?;
-        let token = answer["token"].as_str().unwrap_or_default();
-        anyhow::ensure!(token.starts_with("vc1."), "No caller token");
-        Ok(token.to_owned())
-    })();
+/// This process's agent's caller token, from its worker: an error for a
+/// process no agent runs.
+fn ask_worker() -> Result<String> {
+    let client =
+        vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "mcp-bridge")?;
+    let answer = client.call_timeout(
+        vendetta_protocol::secrets::SECRET_CALLER,
+        json!({}),
+        CALLER_WAIT,
+    )?;
+    let token = answer["token"].as_str().unwrap_or_default();
+    anyhow::ensure!(token.starts_with("vc1."), "No caller token");
+    Ok(token.to_owned())
+}
+
+/// Keeps the caller token `ask` gives, and tells whoever waits for it.
+fn name_caller(shared: &Shared, ask: impl FnOnce() -> Result<String>) {
+    let token = ask();
     let mut state = shared.state.lock().unwrap();
     if let Ok(token) = token {
         state.caller = Some(token);
@@ -107,7 +110,7 @@ fn name_caller(shared: &Shared) {
 struct Shared {
     state: Mutex<State>,
     changed: Condvar,
-    out: Mutex<std::io::Stdout>,
+    out: Mutex<Box<dyn Write + Send>>,
 }
 
 impl Shared {
@@ -338,10 +341,25 @@ fn unheard(quiet: Duration) -> Duration {
 
 /// Relays Claude's stdio to the shared server at `socket`.
 pub fn run(socket: &Path) -> Result<()> {
+    serve(
+        socket,
+        BufReader::new(std::io::stdin()),
+        Box::new(std::io::stdout()),
+        ask_worker,
+    )
+}
+
+/// [`run`] on `input` and `out`, the caller token from `ask`.
+fn serve(
+    socket: &Path,
+    mut input: impl BufRead,
+    out: Box<dyn Write + Send>,
+    ask: impl FnOnce() -> Result<String> + Send + 'static,
+) -> Result<()> {
     let shared = Arc::new(Shared {
         state: Mutex::new(State::default()),
         changed: Condvar::new(),
-        out: Mutex::new(std::io::stdout()),
+        out: Mutex::new(out),
     });
     {
         let (shared, socket) = (shared.clone(), socket.to_path_buf());
@@ -353,11 +371,10 @@ pub fn run(socket: &Path) -> Result<()> {
         let shared = shared.clone();
         thread::Builder::new()
             .name("mcp-bridge caller".into())
-            .spawn(move || name_caller(&shared))?;
+            .spawn(move || name_caller(&shared, ask))?;
     }
-    let mut stdin = BufReader::new(std::io::stdin());
     let mut line = Vec::new();
-    while read_line(&mut stdin, &mut line)? {
+    while read_line(&mut input, &mut line)? {
         let Ok(message) = serde_json::from_slice::<Value>(&line) else {
             continue;
         };
@@ -422,7 +439,7 @@ mod tests {
         let shared = Shared {
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
-            out: Mutex::new(std::io::stdout()),
+            out: Mutex::new(Box::new(std::io::stdout())),
         };
         answer_alone(
             &shared,
@@ -455,7 +472,7 @@ mod tests {
                 ..State::default()
             }),
             changed: Condvar::new(),
-            out: Mutex::new(std::io::stdout()),
+            out: Mutex::new(Box::new(std::io::stdout())),
         });
         let started = Instant::now();
         thread::spawn(move || connector(shared, path));
@@ -471,5 +488,66 @@ mod tests {
             "{} connections in {elapsed:?}",
             count()
         );
+    }
+
+    /// Lines a test reads back from what the bridge wrote.
+    #[derive(Clone, Default)]
+    struct Written(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Written {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Run by no agent (a `docker exec` in a sandbox): its worker gives no
+    /// token, so it never connects, and answers each request at once.
+    #[test]
+    fn a_bridge_no_agent_runs_answers_at_once_and_refuses_calls() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gateway.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let probe = [
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2025-06-18", "capabilities": {}}}),
+            json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+            json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                "params": {"name": "navigate", "arguments": {}}}),
+        ]
+        .iter()
+        .map(|message| format!("{message}\n"))
+        .collect::<String>();
+        let written = Written::default();
+        let started = Instant::now();
+        serve(
+            &path,
+            std::io::Cursor::new(probe.into_bytes()),
+            Box::new(written.clone()),
+            || anyhow::bail!("secrets_denied: inside a sandbox, only its agents ask for secrets"),
+        )
+        .unwrap();
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
+        let text = String::from_utf8(written.0.lock().unwrap().clone()).unwrap();
+        let answers: Vec<Value> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(answers.len(), 3, "{text}");
+        assert_eq!(
+            answers[0]["result"]["serverInfo"]["name"],
+            "vendetta-bridge"
+        );
+        assert_eq!(answers[1]["result"]["tools"], json!([]));
+        assert_eq!(answers[2]["error"]["message"], UNNAMED);
+        // Nothing reached the gateway's socket.
+        assert!(listener.accept().is_err());
     }
 }

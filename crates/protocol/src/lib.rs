@@ -77,8 +77,8 @@ pub use harness::{
 };
 pub use keys::{
     conversation_identity, conversation_key, key_provider, peer_identity, peer_key,
-    process_identity, process_key, sandbox_identity, sandbox_key, sandbox_name, serialized_key,
-    valid_person_name, valid_sandbox_name, worker_identity, worker_key,
+    process_identity, process_key, sandbox_identity, sandbox_key, sandbox_name, sandbox_target,
+    serialized_key, valid_person_name, valid_sandbox_name, worker_identity, worker_key,
 };
 pub use master::{Deletion, DeletionState, Destination, Master, MasterStart, TopicRef};
 pub use messages::{

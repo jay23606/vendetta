@@ -59,7 +59,7 @@ impl Proxy {
         reported: &Reported,
     ) -> Vec<SandboxTarget> {
         let admin = sandboxes.iter().map(|(name, directory)| SandboxTarget {
-            id: format!("sandbox:{name}"),
+            id: vendetta_protocol::sandbox_target(name),
             instance: None,
             sandbox: name.clone(),
             dir: self.sandbox_dir(directory),
