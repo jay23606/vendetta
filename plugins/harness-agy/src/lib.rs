@@ -17,11 +17,16 @@ fn registered(
     request: &vendetta_harness::wire::RegisterRequest,
     plugin: std::path::PathBuf,
 ) -> vendetta_harness::wire::Registered {
+    let clashes = if request.gone {
+        Vec::new()
+    } else {
+        install::clashes(&plugin)
+    };
     vendetta_harness::wire::Registered {
         registered: !request.gone,
         removed: request.gone,
         how: "links in ~/.gemini/config/plugins/vendetta".into(),
-        clashes: Vec::new(),
+        clashes,
         paths: vec![plugin],
     }
 }
@@ -216,8 +221,9 @@ impl Plugin for Agy {
         &self,
         request: &vendetta_harness::wire::RegisterRequest,
     ) -> Result<vendetta_harness::wire::Registered> {
-        install::register(&request.dir, request.gone)?;
-        Ok(registered(request, install::tools_plugin_dir()?))
+        let plugin = install::tools_plugin_dir()?;
+        install::register_in(&plugin, &request.dir, request.gone)?;
+        Ok(registered(request, plugin))
     }
 
     fn tools_import(

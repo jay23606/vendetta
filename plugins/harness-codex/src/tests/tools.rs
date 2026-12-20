@@ -152,7 +152,12 @@ fn a_skill_the_folder_lost_loses_its_link_and_an_owners_own_vendetta_server_stay
     )
     .unwrap();
     let dir = target(root.path());
-    register(&home, &request(&dir, false)).unwrap();
+    let done = register(&home, &request(&dir, false)).unwrap();
+    assert!(
+        done.clashes.iter().any(|clash| clash.name == "vendetta"),
+        "{:?}",
+        done.clashes
+    );
     fs::remove_dir_all(dir.join("skills/beta")).unwrap();
     register(&home, &request(&dir, false)).unwrap();
     assert!(
