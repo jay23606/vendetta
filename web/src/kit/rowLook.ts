@@ -13,7 +13,7 @@ export interface RowFacts {
   unread?: number;
   starting?: boolean;
   failed?: string;
-  busy?: { deleting?: boolean; stopping?: boolean; force_stopping?: boolean; restarting?: boolean; interrupting?: boolean; renaming?: boolean; muting?: boolean; keeping?: boolean };
+  busy?: { deleting?: boolean; stopping?: boolean; force_stopping?: boolean; restarting?: boolean; interrupting?: boolean; renaming?: boolean; muting?: boolean; keeping?: boolean; team_updating?: boolean };
   /** Drawn in a chat's header: a force stop and an interrupt show; a row reads a force stop as stopping. */
   header?: boolean;
 }

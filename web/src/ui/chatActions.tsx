@@ -1,5 +1,5 @@
 // What an agent's chat offers wherever it shows (row, chat, overview, canvas): its menu's actions and the confirmations they ask.
-import { AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, Hand, ImageIcon, Gauge, MailOpen, MessageSquareText, Mic, MoreHorizontal, OctagonX, Pencil, Pin, PinOff, Play, RefreshCw, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserRoundMinus, UsersRound } from "lucide-react";
+import { AudioLines, Bell, BellMinus, BellOff, BellRing, Bookmark, BookmarkOff, Flame, Infinity as Lasting, Hand, ImageIcon, Gauge, MailOpen, MessageSquareText, Mic, MoreHorizontal, OctagonX, Pencil, Pin, PinOff, Play, RefreshCw, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserRoundMinus, UsersRound } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type ChatAction, type ChatMenuItem, chatLeaving, chatMenu } from "../kit/chatMenu";
 import { useChatMenuItems, withPluginItems } from "./plugin/slots";
@@ -229,6 +229,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
   const control = useStopControl(topic.stoppingMs);
   const interrupting = useApp((s) => s.interrupting.has(topic.id));
   const muting = useApp((s) => s.muting.has(topic.id));
+  const teamUpdating = useApp((s) => s.teamUpdating.has(topic.id));
   const pinned = useApp((s) => s.state.pinned.agents.includes(topic.id));
   const deleting = useApp((s) => s.deleting.has(topic.id));
   const keeping = useApp((s) => s.keeping.has(topic.id));
@@ -265,6 +266,8 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     unpin: <PinOff size={15} />,
     mute: <BellOff size={15} />,
     unmute: <Bell size={15} />,
+    teamUpdatesOn: <BellRing size={15} />,
+    teamUpdatesOff: <BellMinus size={15} />,
     keep: <Bookmark size={15} />,
     unkeep: <BookmarkOff size={15} />,
     ephemeral: <Flame size={15} />,
@@ -299,6 +302,9 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
       case "mute":
       case "unmute":
         return void store.muteAgent(topic.id, action === "mute");
+      case "teamUpdatesOn":
+      case "teamUpdatesOff":
+        return void store.setTeamUpdates(topic.id, action === "teamUpdatesOn");
       case "keep":
       case "unkeep":
         return void store.keepAgent({ topic: topic.id }, action === "keep");
@@ -359,6 +365,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
   const pending: ChatAction[] = [
     ...(interrupting ? (["interrupt"] as const) : []),
     ...(muting ? (["mute"] as const) : []),
+    ...(teamUpdating ? (["teamUpdates"] as const) : []),
     ...(keeping ? (["keep"] as const) : []),
     ...(ephemeraling ? (["ephemeral"] as const) : []),
     ...(starting ? (["start"] as const) : []),

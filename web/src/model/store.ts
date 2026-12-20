@@ -408,6 +408,10 @@ export class AppStore {
   interrupted: ReadonlyMap<string, string> = new Map();
   /** Chats whose agents are being muted or unmuted, until Vendetta answers. */
   muting: ReadonlySet<string> = new Set();
+  /** Managers whose team-update alerts are being set, until Vendetta answers. */
+  teamUpdating: ReadonlySet<string> = new Set();
+  /** The global Manager updates setting; unset until read. */
+  managerUpdates?: boolean;
   /** Chats, or history entries without one by conversation key, being kept or no longer, until Vendetta answers. */
   keeping: ReadonlySet<string> = new Set();
   /** Chats and history entries being deleted, by chat or, without one, by conversation key. */

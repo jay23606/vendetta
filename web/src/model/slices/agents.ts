@@ -458,6 +458,44 @@ export class AgentsSlice {
     return outcome;
   }
 
+  /** Sets whether a manager's replies to team updates alert you, for every app; its topic event brings the change. Never resent. */
+  async setTeamUpdates(this: AppStore, topic: string, on: boolean): Promise<RequestOutcome> {
+    this.teamUpdating = new Set(this.teamUpdating).add(topic);
+    this.changed();
+    const outcome = await this.call("agents", "set_team_updates", { topic, on }, 20);
+    const updating = new Set(this.teamUpdating);
+    updating.delete(topic);
+    this.teamUpdating = updating;
+    this.sayAgent("set_team_updates", outcome, { name: displayName(this.state, topic), on });
+    this.changed();
+    return outcome;
+  }
+
+  /** Reads the global Manager updates setting. */
+  async loadManagerUpdates(this: AppStore): Promise<void> {
+    const outcome = await this.call("agents", "team_updates", {}, 20);
+    const on = outcome.kind === "done" ? (outcome.value as { on?: unknown }).on : undefined;
+    if (typeof on === "boolean" && on !== this.managerUpdates) {
+      this.managerUpdates = on;
+      this.changed();
+    }
+  }
+
+  /** Sets the global Manager updates setting; reverts to what Vendetta holds when it fails. */
+  async setManagerUpdates(this: AppStore, on: boolean): Promise<void> {
+    this.managerUpdates = on;
+    this.changed();
+    const outcome = await this.call("agents", "set_team_updates", { on }, 20);
+    if (outcome.kind === "done") {
+      const held = (outcome.value as { on?: unknown }).on;
+      if (typeof held === "boolean") this.managerUpdates = held;
+    } else {
+      this.showToast(outcome.message, true);
+      await this.loadManagerUpdates();
+    }
+    this.changed();
+  }
+
   /** Hides a chat from the list until `untilMs` (`agents snooze`); its topic event brings the change. Never resent. */
   async snoozeAgent(this: AppStore, topic: string, untilMs: number): Promise<RequestOutcome> {
     const outcome = await this.call("agents", "snooze", { topic, until_ms: untilMs }, 20);

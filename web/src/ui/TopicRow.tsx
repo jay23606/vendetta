@@ -168,6 +168,7 @@ export const TopicRow = memo(function TopicRow({
   const renaming = useApp((s) => s.renaming.has(topic.id));
   const muting = useApp((s) => s.muting.has(topic.id));
   const keeping = useApp((s) => s.keeping.has(topic.id));
+  const team_updating = useApp((s) => s.teamUpdating.has(topic.id));
   const look = rowLook({
     state: topic.state,
     away,
@@ -178,7 +179,7 @@ export const TopicRow = memo(function TopicRow({
     unread: unreadCount,
     starting: !!topic.start,
     ...(topic.declared?.failed ? { failed: topic.declared.failed } : {}),
-    busy: { deleting, stopping, force_stopping, restarting, interrupting, renaming, muting, keeping },
+    busy: { deleting, stopping, force_stopping, restarting, interrupting, renaming, muting, keeping, team_updating },
   });
   const selecting = useApp((s) => !!s.selection) && !!onPick && !topic.master;
   const checked = useApp((s) => !!s.selection?.includes(topic.id));

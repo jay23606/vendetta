@@ -287,6 +287,19 @@ function RunLine({ run, topic }: { run: ToolRun; topic?: string }) {
   );
 }
 
+/** A manager's routine team updates as one quiet line ("3 routine team updates"); opened, each message as usual. Its open state is the chat view's, by run id. */
+export function RoutineRunRow({ run, open, onToggle, children }: { run: { title: string }; open: boolean; onToggle: () => void; children: React.ReactNode }) {
+  return (
+    <div className={cx("tool-run", "routine-run", open && "is-open")}>
+      <button type="button" className="tool-run__line" aria-expanded={open} onClick={onToggle}>
+        <span className="tool-run__label">{run.title}</span>
+        <ChevronDown size={14} className={cx("tool-run__chevron", open && "is-open")} aria-hidden />
+      </button>
+      {open && children}
+    </div>
+  );
+}
+
 /** A shown response's ordered pieces: markdown text, expandable tool lines, and in-place live-diff cards. */
 function MessageParts({
   parts,

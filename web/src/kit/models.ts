@@ -93,6 +93,8 @@ export interface Topic {
   pins?: Pin[];
   /** Nothing about it notifies the owner or counts unread, but for its alerts and approvals. */
   muted: boolean;
+  /** On a manager's chat: its replies to team updates alert the owner as any reply does; absent on any other chat. */
+  teamUpdates?: boolean;
   /** The owner keeps the conversation: auto-delete never removes it. */
   kept: boolean;
   /** It goes once idle for the server's `ephemeral_after_ms`. */
