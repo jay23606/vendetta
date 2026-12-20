@@ -100,7 +100,9 @@ def main():
         assert duplicate.returncode != 0 and 'already' in duplicate.stderr, duplicate.stderr
 
         # The host target gets the gateway entry, in Claude's plugin layout.
-        wait_for(lambda: (shared / '.mcp.json').is_file(), 'the host folder offers the gateway')
+        wait_for(lambda: (shared / '.mcp.json').is_file()
+                 and 'vendetta' in json.loads((shared / '.mcp.json').read_text())['mcpServers'],
+                 'the host folder offers the gateway')
         entry = json.loads((shared / '.mcp.json').read_text())['mcpServers']['vendetta']
         assert entry['type'] == 'stdio' and entry['args'][0] == 'mcp-bridge', entry
         gateway = Path(entry['args'][1])
