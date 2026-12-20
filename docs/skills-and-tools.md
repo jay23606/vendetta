@@ -44,3 +44,32 @@ Every agent of yours gets the whole library, later entries too. Each target has 
 `tools/TARGET/shared/`, in Claude's plugin layout: `.claude-plugin/plugin.json`,
 `skills/NAME` (links to read-only copies in `store/`), and `.mcp.json`. A worker keeps the last
 library it was told while the coordinator is away.
+
+## MCP servers
+
+```sh
+vendetta mcp add NAME URL                          # an https URL; http only on this machine
+vendetta mcp add NAME URL --header X-Api-Key=local://MCP/NAME/key
+vendetta mcp login NAME                            # sign in, when the server asks for it
+vendetta mcp list [--json]
+vendetta mcp remove NAME
+```
+
+- A server is a URL. Vendetta runs no server process and reads no harness config for one.
+- A header's value is a [secret reference](secrets.md), never the secret: `SCHEME://VAULT/ITEM/FIELD`.
+  A literal is accepted only for a plain header (`Accept`, `Content-Type`, `User-Agent`, …). A
+  URL with a login in it is refused. `mcp add` with a reference ends by asking you to confirm
+  the references at the terminal (`vendetta secret confirm`); until you do, the server is
+  listed as waiting for you and nothing is sent to it.
+- The coordinator is the one gateway. Every agent sees one MCP server, `vendetta`, listing the
+  tools of your servers under their own names (a clash is prefixed `SERVER__TOOL`) and
+  calling each on its server. A worker relays its agents' sessions to the gateway, so a
+  server's URL, headers and token stay on the coordinator.
+- `mcp login` opens the server's own sign-in page in your browser and keeps the token in the
+  vault named by `[plugins.tools] tokens` (default `local://MCP`, which the coordinator keeps;
+  only `local://` can hold it for now). It is renewed when due; if it cannot be, `mcp list`
+  says `vendetta mcp login NAME` is needed.
+- A server on this machine may be given the calling agent's identity (`X-Vendetta-Caller`), which
+  a filler such as brave-mcp uses to type a secret for that agent alone; no other server is.
+- Agents on the owner's hosts can reach the gateway's socket and name any target. They are
+  your agents; sandboxes see only the folder mounted into them.
