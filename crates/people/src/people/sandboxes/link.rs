@@ -367,12 +367,10 @@ pub struct Link {
     snapshot: Mutex<Snapshot>,
     /// What changed since the last refresh, and the signal to refresh.
     dirty: (Mutex<Dirty>, Condvar),
-    /// When the host last pushed its global Manager updates setting here,
-    /// while that has not taken.
-    team_updates_tried: Mutex<Option<Instant>>,
-    /// Counts the host's changes of that setting, so a push that failed
-    /// meanwhile is not held back by them.
-    team_updates_moved: AtomicU64,
+    /// How many times the host's global Manager updates setting changed, and
+    /// when a push of it last failed, while that has not taken: one lock, so a
+    /// failure is stamped only if no change came meanwhile.
+    team_updates_sync: Mutex<(u64, Option<Instant>)>,
     /// A host's sandbox: the fingerprint of the folders last copied in on
     /// this link, copied again when they change or it relinks.
     copied: Mutex<Option<String>>,
@@ -440,8 +438,7 @@ impl Link {
             retry: Mutex::default(),
             snapshot: Mutex::default(),
             dirty: (Mutex::new(Dirty::all()), Condvar::new()),
-            team_updates_tried: Mutex::new(None),
-            team_updates_moved: AtomicU64::new(0),
+            team_updates_sync: Mutex::new((0, None)),
             activity_seq: Mutex::new(None),
             copied: Mutex::new(None),
             platform: Mutex::new((None, None)),
@@ -503,8 +500,10 @@ impl Link {
     /// The host's global Manager updates setting changed: its sandbox reads
     /// its own again and follows it, within its own bounded call.
     pub(crate) fn mark_teams(&self) {
-        self.team_updates_moved.fetch_add(1, Ordering::AcqRel);
-        *self.team_updates_tried.lock().unwrap() = None;
+        {
+            let mut sync = self.team_updates_sync.lock().unwrap();
+            *sync = (sync.0 + 1, None);
+        }
         self.dirty.0.lock().unwrap().teams = true;
         self.dirty.1.notify_one();
     }
@@ -518,6 +517,7 @@ impl Link {
         if self.sandbox.attached {
             return;
         }
+        let generation = self.team_updates_sync.lock().unwrap().0;
         let host = vendetta_agents::agents::teams::current().team_updates;
         if self
             .snapshot
@@ -529,18 +529,18 @@ impl Link {
             return;
         }
         if self
-            .team_updates_tried
+            .team_updates_sync
             .lock()
             .unwrap()
+            .1
             .is_some_and(|at| at.elapsed() < vendetta_protocol::scaled(SYNC_RETRY))
         {
             return;
         }
-        let moved = self.team_updates_moved.load(Ordering::Acquire);
         match self.call("set_team_updates", json!({"on": host}), REFRESH_CALL) {
             Ok(_) => {
                 self.snapshot.lock().unwrap().team_updates = Some(host);
-                *self.team_updates_tried.lock().unwrap() = None;
+                self.team_updates_sync.lock().unwrap().1 = None;
                 // Its own managers' settings read again.
                 self.dirty.0.lock().unwrap().teams = true;
                 self.dirty.1.notify_one();
@@ -548,8 +548,9 @@ impl Link {
             Err(error) => {
                 // Stamped once the call has returned, so its own time counts
                 // for nothing; not over a host change that came meanwhile.
-                if self.team_updates_moved.load(Ordering::Acquire) == moved {
-                    *self.team_updates_tried.lock().unwrap() = Some(Instant::now());
+                let mut sync = self.team_updates_sync.lock().unwrap();
+                if sync.0 == generation {
+                    sync.1 = Some(Instant::now());
                 }
                 eprintln!("Sandbox {}: Manager updates: {error:#}", self.sandbox.name);
             }
@@ -633,8 +634,8 @@ impl Link {
                         events.push(Event::Teams);
                     }
                 }
-                // Read again, whatever else is happening meanwhile.
-                Err(_) => self.dirty.0.lock().unwrap().teams = true,
+                // Read again with the next full refresh, which events never starve.
+                Err(_) => {}
             }
         }
         if dirty.prompts

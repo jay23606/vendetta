@@ -401,19 +401,23 @@ fn a_failed_push_of_the_global_setting_waits_before_trying_again_unless_the_host
 
 #[test]
 fn a_teams_read_that_failed_is_made_again_while_other_events_come() {
+    // SAFETY: nextest runs each test in a process of its own; nothing else reads the environment here.
+    unsafe { std::env::set_var("VENDETTA_TEST_LINK_REFRESH_MS", "400") };
     let linked = linked(&[("teams", Err("busy".into()))]);
     running(&linked);
     wait("the first teams read", || {
         !linked.sandbox.asked("teams").is_empty()
     });
     let first = linked.sandbox.asked("teams").len();
-    // Agents events keep coming; the failed read is tried again regardless.
-    for _ in 0..3 {
+    // Agents events keep coming, each read before the next; the full refresh
+    // that is due reads teams again regardless.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while linked.sandbox.asked("teams").len() <= first {
+        assert!(Instant::now() < deadline, "the read was not tried again");
+        let before = linked.sandbox.asked("list_agents").len();
         linked.sandbox.event(Event::Agents);
-        // sleep-ok: the events must arrive spaced while the failed read waits to be retried
-        thread::sleep(Duration::from_millis(50));
+        wait("the agents read", || {
+            linked.sandbox.asked("list_agents").len() > before
+        });
     }
-    wait("the read tried again", || {
-        linked.sandbox.asked("teams").len() > first
-    });
 }
