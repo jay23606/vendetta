@@ -2,8 +2,9 @@
 //!
 //! `provide.sock` is the coordinator's: the workers' plugins reach it
 //! through the coordinator, which writes `{"from": WORKER}` first. It serves
-//! the manifest (a line on every change), a skill's files by hash, and a live
-//! skill's new files from the worker that holds the folder. Anything else
+//! the manifest (a line on every change), a skill's files by hash, a live
+//! skill's new files from the worker that holds the folder, and the gateway's
+//! relays (`gateway::relay`). Anything else
 //! is refused: any process of this account may reach it from a worker.
 //!
 //! `library.sock` is the owner's: only the process that supervises this
@@ -53,7 +54,13 @@ pub fn supervisor() -> Admit {
     Arc::new(move |pid| pid == parent)
 }
 
-pub fn start(service: &Arc<Service>, dir: &Path, provide: bool, admit: Admit) -> Result<Served> {
+pub fn start(
+    service: &Arc<Service>,
+    gateway: &Arc<crate::gateway::Gateway>,
+    dir: &Path,
+    provide: bool,
+    admit: Admit,
+) -> Result<Served> {
     let spot = Spot {
         id: "library".into(),
         dir: dir.to_path_buf(),
@@ -65,9 +72,9 @@ pub fn start(service: &Arc<Service>, dir: &Path, provide: bool, admit: Admit) ->
     let slots = Slots::new(LIMITS);
     let provided = provide
         .then(|| {
-            let service = service.clone();
+            let (service, gateway) = (service.clone(), gateway.clone());
             let handler: Handler = Arc::new(move |stream| {
-                if let Err(error) = provided(&service, stream) {
+                if let Err(error) = provided(&service, &gateway, stream) {
                     quiet_error("library", &error);
                 }
             });
@@ -127,8 +134,16 @@ fn reply(stream: &mut UnixStream, header: &Value, files: &[vendetta_library::Fil
     write_frame(stream, header, files)
 }
 
-fn provided(service: &Arc<Service>, mut stream: UnixStream) -> Result<()> {
-    let (_, from, request, files) = open(&stream)?;
+fn provided(
+    service: &Arc<Service>,
+    gateway: &Arc<crate::gateway::Gateway>,
+    mut stream: UnixStream,
+) -> Result<()> {
+    let (reader, from, request, files) = open(&stream)?;
+    if request["relay"].is_object() {
+        let relay = request["relay"].clone();
+        return crate::gateway::relay::serve(gateway, &from, &relay, stream, reader);
+    }
     if request["manifest"] == true {
         stream.set_read_timeout(None)?;
         return manifests(service, &mut stream);
@@ -232,6 +247,15 @@ mod tests {
     use crate::library::Put;
     use vendetta_library::{File, files, wire};
 
+    fn gateway(dir: &Path) -> Arc<crate::gateway::Gateway> {
+        let vault = Arc::new(crate::gateway::vault::fake::Fake::default());
+        let tokens = Arc::new(crate::gateway::oauth::Tokens::new(
+            vault.clone(),
+            "local://MCP",
+        ));
+        crate::gateway::Gateway::new(vault, tokens, dir)
+    }
+
     fn skill(text: &str) -> Vec<File> {
         vec![File {
             path: "SKILL.md".into(),
@@ -250,7 +274,14 @@ mod tests {
     fn the_owner_keeps_a_skill_and_a_worker_fetches_it_by_hash() {
         let dir = tempfile::tempdir().unwrap();
         let service = Service::open(dir.path()).unwrap();
-        let served = start(&service, dir.path(), true, Arc::new(|_| true)).unwrap();
+        let served = start(
+            &service,
+            &gateway(dir.path()),
+            dir.path(),
+            true,
+            Arc::new(|_| true),
+        )
+        .unwrap();
         let library = dir.path().join(LIBRARY);
         let provide = dir.path().join(PROVIDE);
         let put = PutSkill {
@@ -324,7 +355,14 @@ mod tests {
     fn only_the_supervisor_uses_the_owner_socket() {
         let dir = tempfile::tempdir().unwrap();
         let service = Service::open(dir.path()).unwrap();
-        let served = start(&service, dir.path(), false, Arc::new(|_| false)).unwrap();
+        let served = start(
+            &service,
+            &gateway(dir.path()),
+            dir.path(),
+            false,
+            Arc::new(|_| false),
+        )
+        .unwrap();
         assert!(!dir.path().join(PROVIDE).exists());
         let result = ask(&dir.path().join(LIBRARY), "w", &json!({"op": "list"}), &[]);
         assert!(result.is_err());

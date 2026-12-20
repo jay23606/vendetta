@@ -1,0 +1,445 @@
+//! The owner's sign-in to an HTTP MCP server (`vendetta mcp login`): found
+//! from the server's own metadata (RFC 9728, RFC 8414), registered as a client
+//! (RFC 7591), signed in with PKCE, and kept as an item of the `[plugins.tools]
+//! tokens` vault, `VAULT/NAME`, through the host's plugin-secret methods
+//! ([`Vault`]). A token is renewed here when due. Tokens stay in this
+//! process: never sent to a target, logged, or put in an error.
+
+use super::vault::{Vault, VaultError};
+use anyhow::{Context, Result, ensure};
+use oauth2::{
+    AuthType, AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, PkceCodeChallenge,
+    PkceCodeVerifier, RedirectUrl, RefreshToken, TokenResponse, TokenUrl, basic::BasicClient,
+};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use vendetta_protocol::now_ms;
+
+/// A token this close to its expiry is renewed first.
+const EARLY_MS: u64 = 300_000;
+/// Each request of discovery, registration and exchange.
+const REQUEST: Duration = Duration::from_secs(15);
+const MAX_BODY: u64 = 256 * 1024;
+/// A renewal that failed is not tried again with the same refresh token for
+/// this long, so sessions trying every half minute never hammer the token
+/// endpoint; a new sign-in is tried at once.
+const FAILED_FOR: Duration = Duration::from_secs(600);
+/// A sign-in the owner started waits this long for the browser's answer.
+pub const LOGIN_WAIT: Duration = Duration::from_secs(5 * 60);
+
+/// Why the owner's sign-in can't be used now.
+#[derive(Debug)]
+pub struct SignIn;
+
+/// The item fields a sign-in is kept in.
+const ACCESS: &str = "access_token";
+const REFRESH: &str = "refresh_token";
+const EXPIRES: &str = "expires_at";
+const CLIENT: &str = "client_id";
+const SECRET: &str = "client_secret";
+const ENDPOINT: &str = "token_endpoint";
+const RESOURCE: &str = "resource";
+
+/// A request that did not get an answer.
+#[derive(Debug)]
+pub struct SendError(String);
+
+impl std::fmt::Display for SendError {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for SendError {}
+
+/// One HTTP exchange for the `oauth2` crate: no redirects, a bounded body.
+fn send(request: oauth2::HttpRequest) -> std::result::Result<oauth2::HttpResponse, SendError> {
+    let agent: ureq::Agent = vendetta_http::strict(REQUEST).build().into();
+    let response = agent
+        .run(request)
+        .map_err(|error| SendError(error.to_string()))?;
+    let (parts, body) = response.into_parts();
+    let bytes = body
+        .into_with_config()
+        .limit(MAX_BODY)
+        .read_to_vec()
+        .map_err(|error| SendError(error.to_string()))?;
+    Ok(oauth2::HttpResponse::from_parts(parts, bytes))
+}
+
+fn get_json(url: &str) -> Result<Value> {
+    let agent: ureq::Agent = vendetta_http::strict(REQUEST).build().into();
+    let mut response = agent
+        .get(url)
+        .header("accept", "application/json")
+        .call()
+        .with_context(|| format!("{url} did not answer"))?;
+    ensure!(
+        response.status().is_success(),
+        "{url} answered {}",
+        response.status()
+    );
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(MAX_BODY)
+        .read_to_vec()?;
+    serde_json::from_slice(&bytes).with_context(|| format!("{url} is not JSON"))
+}
+
+fn origin(url: &str) -> Result<(String, String)> {
+    let (scheme, rest) = url.split_once("://").context("The server's URL")?;
+    let (authority, path) = match rest.find('/') {
+        Some(at) => (&rest[..at], &rest[at..]),
+        None => (rest, ""),
+    };
+    Ok((format!("{scheme}://{authority}"), path.to_owned()))
+}
+
+/// What a server's authorization server says of itself.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Discovered {
+    pub authorize: String,
+    pub token: String,
+    pub register: Option<String>,
+}
+
+/// The authorization server of the MCP server at `url`: its protected
+/// resource metadata names one (RFC 9728), else it is the server itself; its
+/// metadata (RFC 8414, else OpenID's) gives the endpoints.
+pub fn discover(url: &str) -> Result<Discovered> {
+    let (origin, path) = origin(url)?;
+    let path = path
+        .split('?')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches('/');
+    let resource = [
+        format!("{origin}/.well-known/oauth-protected-resource{path}"),
+        format!("{origin}/.well-known/oauth-protected-resource"),
+    ]
+    .iter()
+    .find_map(|url| get_json(url).ok());
+    let server = resource
+        .as_ref()
+        .and_then(|meta| meta["authorization_servers"][0].as_str())
+        .unwrap_or(&origin)
+        .trim_end_matches('/')
+        .to_owned();
+    let (issuer, issuer_path) = origin_of(&server)?;
+    let found = [
+        format!("{issuer}/.well-known/oauth-authorization-server{issuer_path}"),
+        format!("{issuer}/.well-known/openid-configuration{issuer_path}"),
+        format!("{server}/.well-known/openid-configuration"),
+    ]
+    .iter()
+    .find_map(|url| get_json(url).ok())
+    .with_context(|| format!("{server} publishes no authorization server metadata"))?;
+    let endpoint = |field: &str| found[field].as_str().map(str::to_owned);
+    Ok(Discovered {
+        authorize: endpoint("authorization_endpoint")
+            .context("It names no authorization endpoint")?,
+        token: endpoint("token_endpoint").context("It names no token endpoint")?,
+        register: endpoint("registration_endpoint"),
+    })
+}
+
+fn origin_of(url: &str) -> Result<(String, String)> {
+    let (origin, path) = origin(url)?;
+    Ok((origin, path.trim_end_matches('/').to_owned()))
+}
+
+/// A client registered with the authorization server.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Client {
+    pub id: String,
+    pub secret: Option<String>,
+}
+
+/// Registers Vendetta as a public client (RFC 7591) that redirects to `redirect`.
+pub fn register(found: &Discovered, redirect: &str) -> Result<Client> {
+    let endpoint = found
+        .register
+        .as_deref()
+        .context("The server takes no client registration: it needs a client id, which `mcp login` cannot ask for yet")?;
+    let body = json!({
+        "client_name": "Vendetta",
+        "redirect_uris": [redirect],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+    });
+    let agent: ureq::Agent = vendetta_http::strict(REQUEST).build().into();
+    let mut response = agent
+        .post(endpoint)
+        .header("accept", "application/json")
+        .send_json(&body)
+        .context("Client registration did not answer")?;
+    ensure!(
+        response.status().is_success(),
+        "Client registration answered {}",
+        response.status()
+    );
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(MAX_BODY)
+        .read_to_vec()?;
+    let answer: Value =
+        serde_json::from_slice(&bytes).context("Client registration answered no JSON")?;
+    Ok(Client {
+        id: answer["client_id"]
+            .as_str()
+            .context("Client registration gave no client_id")?
+            .to_owned(),
+        secret: answer["client_secret"].as_str().map(str::to_owned),
+    })
+}
+
+fn client(
+    id: &str,
+    secret: Option<&str>,
+    token_url: &str,
+) -> Result<
+    oauth2::basic::BasicClient<
+        oauth2::EndpointNotSet,
+        oauth2::EndpointNotSet,
+        oauth2::EndpointNotSet,
+        oauth2::EndpointNotSet,
+        oauth2::EndpointSet,
+    >,
+> {
+    let mut client = BasicClient::new(ClientId::new(id.to_owned()))
+        .set_token_uri(TokenUrl::new(token_url.to_owned()).context("The token endpoint")?)
+        .set_auth_type(AuthType::RequestBody);
+    if let Some(secret) = secret {
+        client = client.set_client_secret(ClientSecret::new(secret.to_owned()));
+    }
+    Ok(client)
+}
+
+/// A sign-in begun and waiting for the browser's code.
+pub struct Pending {
+    pub name: String,
+    pub url: String,
+    found: Discovered,
+    client: Client,
+    redirect: String,
+    verifier: PkceCodeVerifier,
+    pub state: String,
+    began: Instant,
+}
+
+/// Begins a sign-in to `url` that redirects to `redirect`: the address the
+/// owner opens, and what finishes it.
+pub fn begin(name: &str, url: &str, redirect: &str) -> Result<(String, Pending)> {
+    let found = discover(url)?;
+    let client = register(&found, redirect)?;
+    let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+    let oauth = BasicClient::new(ClientId::new(client.id.clone()))
+        .set_auth_uri(AuthUrl::new(found.authorize.clone()).context("The authorization endpoint")?)
+        .set_redirect_uri(RedirectUrl::new(redirect.to_owned()).context("The redirect address")?);
+    let (address, state) = oauth
+        .authorize_url(CsrfToken::new_random)
+        .set_pkce_challenge(challenge)
+        .add_extra_param("resource", url.to_owned())
+        .url();
+    Ok((
+        address.to_string(),
+        Pending {
+            name: name.to_owned(),
+            url: url.to_owned(),
+            found,
+            client,
+            redirect: redirect.to_owned(),
+            verifier,
+            state: state.secret().to_owned(),
+            began: Instant::now(),
+        },
+    ))
+}
+
+impl Pending {
+    /// Exchanges the browser's `code` and keeps the sign-in in `vault` as
+    /// `NAME` of `tokens` (`SCHEME://VAULT`).
+    pub fn finish(self, code: &str, state: &str, tokens: &Tokens) -> Result<()> {
+        ensure!(
+            self.began.elapsed() < LOGIN_WAIT,
+            "The sign-in took too long: begin again"
+        );
+        ensure!(
+            state == self.state,
+            "The sign-in's state does not match: begin again"
+        );
+        let oauth = client(
+            &self.client.id,
+            self.client.secret.as_deref(),
+            &self.found.token,
+        )?
+        .set_redirect_uri(RedirectUrl::new(self.redirect.clone())?);
+        let response = oauth
+            .exchange_code(AuthorizationCode::new(code.to_owned()))
+            .set_pkce_verifier(self.verifier)
+            .add_extra_param("resource", self.url.clone())
+            .request(&send)
+            .map_err(|error| {
+                anyhow::anyhow!("The server refused the sign-in: {}", brief(&error))
+            })?;
+        let mut fields = BTreeMap::new();
+        fields.insert(ACCESS.to_owned(), response.access_token().secret().clone());
+        if let Some(refresh) = response.refresh_token() {
+            fields.insert(REFRESH.to_owned(), refresh.secret().clone());
+        }
+        fields.insert(
+            EXPIRES.to_owned(),
+            expires(response.expires_in()).to_string(),
+        );
+        fields.insert(CLIENT.to_owned(), self.client.id.clone());
+        if let Some(secret) = &self.client.secret {
+            fields.insert(SECRET.to_owned(), secret.clone());
+        }
+        fields.insert(ENDPOINT.to_owned(), self.found.token.clone());
+        fields.insert(RESOURCE.to_owned(), self.url.clone());
+        tokens.keep(&self.name, &fields)
+    }
+}
+
+/// An error as text without the server's own words, which may quote a token.
+fn brief(error: &oauth2::basic::BasicRequestTokenError<SendError>) -> &'static str {
+    match error {
+        oauth2::RequestTokenError::ServerResponse(_) => "it answered with an error",
+        oauth2::RequestTokenError::Request(_) => "it could not be reached",
+        _ => "its answer was not understood",
+    }
+}
+
+/// When a token of `expires_in` seconds ends, in epoch milliseconds; an hour when not said.
+fn expires(expires_in: Option<Duration>) -> u64 {
+    now_ms() + expires_in.unwrap_or(Duration::from_secs(3600)).as_millis() as u64
+}
+
+/// The owner's sign-ins, by server name.
+pub struct Tokens {
+    vault: Arc<dyn Vault>,
+    /// `SCHEME://VAULT`, the `tokens` setting.
+    root: String,
+    /// A renewal runs one at a time; a failed one waits.
+    renewing: Mutex<HashMap<String, (String, Instant)>>,
+}
+
+impl Tokens {
+    pub fn new(vault: Arc<dyn Vault>, root: &str) -> Self {
+        Self {
+            vault,
+            root: root.trim_end_matches('/').to_owned(),
+            renewing: Mutex::default(),
+        }
+    }
+
+    /// The vault must be one that can keep an owner's items: `local://`.
+    pub fn check_root(root: &str) -> Result<()> {
+        let scheme = root.split_once("://").map(|(scheme, _)| scheme);
+        ensure!(
+            scheme == Some("local"),
+            "tokens = {root}: only a local:// vault keeps sign-ins this round (Proton Pass cannot be updated yet)"
+        );
+        Ok(())
+    }
+
+    fn reference(&self, name: &str, field: &str) -> String {
+        format!("{}/{name}/{field}", self.root)
+    }
+
+    fn read(&self, name: &str, field: &str) -> Result<String, VaultError> {
+        self.vault.resolve(&self.reference(name, field))
+    }
+
+    /// Keeps `fields` as the item `NAME`: a new one, or the old one updated.
+    pub fn keep(&self, name: &str, fields: &BTreeMap<String, String>) -> Result<()> {
+        let reason = format!("The sign-in to the MCP server {name}");
+        match self.vault.save(&self.root, name, fields, &reason) {
+            Ok(_) => Ok(()),
+            Err(VaultError::Exists) => self
+                .vault
+                .update(&format!("{}/{name}", self.root), fields, &reason)
+                .map_err(Into::into),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// A token good for a while: the kept one, or one renewed now. `refused`
+    /// is the token a server just turned down, which is not returned again.
+    pub fn token(&self, name: &str, url: &str, refused: Option<&str>) -> Result<String, SignIn> {
+        let access = self.read(name, ACCESS).map_err(|_| SignIn)?;
+        let expiry = self
+            .read(name, EXPIRES)
+            .ok()
+            .and_then(|text| text.parse::<u64>().ok());
+        let due = expiry.is_some_and(|at| at <= now_ms() + EARLY_MS);
+        if !due && Some(access.as_str()) != refused {
+            return Ok(access);
+        }
+        let mut renewing = self.renewing.lock().unwrap();
+        // Another session may have renewed while this one waited.
+        if let Ok(now) = self.read(name, ACCESS)
+            && now != access
+        {
+            return Ok(now);
+        }
+        let refresh = self.read(name, REFRESH).map_err(|_| SignIn)?;
+        if let Some((tried, until)) = renewing.get(name)
+            && *tried == refresh
+            && Instant::now() < *until
+        {
+            return Err(SignIn);
+        }
+        match self.renew(name, url, &refresh) {
+            Ok(token) => {
+                renewing.remove(name);
+                Ok(token)
+            }
+            Err(error) => {
+                eprintln!("vendetta-tools: {name}'s sign-in could not be renewed: {error:#}");
+                renewing.insert(name.to_owned(), (refresh, Instant::now() + FAILED_FOR));
+                Err(SignIn)
+            }
+        }
+    }
+
+    fn renew(&self, name: &str, url: &str, refresh: &str) -> Result<String> {
+        let endpoint = self.read(name, ENDPOINT)?;
+        let id = self.read(name, CLIENT)?;
+        let secret = self.read(name, SECRET).ok();
+        let resource = self.read(name, RESOURCE).unwrap_or_else(|_| url.to_owned());
+        let response = client(&id, secret.as_deref(), &endpoint)?
+            .exchange_refresh_token(&RefreshToken::new(refresh.to_owned()))
+            .add_extra_param("resource", resource)
+            .request(&send)
+            .map_err(|error| anyhow::anyhow!("{}", brief(&error)))?;
+        let token = response.access_token().secret().clone();
+        let mut fields = BTreeMap::new();
+        fields.insert(ACCESS.to_owned(), token.clone());
+        fields.insert(
+            EXPIRES.to_owned(),
+            expires(response.expires_in()).to_string(),
+        );
+        if let Some(next) = response.refresh_token() {
+            fields.insert(REFRESH.to_owned(), next.secret().clone());
+        }
+        self.vault.update(
+            &format!("{}/{name}", self.root),
+            &fields,
+            &format!("The sign-in to the MCP server {name}, renewed"),
+        )?;
+        Ok(token)
+    }
+
+    /// Whether a sign-in is kept for `name`.
+    pub fn signed_in(&self, name: &str) -> bool {
+        self.read(name, ACCESS).is_ok()
+    }
+}

@@ -1,24 +1,18 @@
 //! The plugin's `[plugins.tools]` table.
 use serde::Deserialize;
-use std::{collections::BTreeMap, path::PathBuf};
 
-/// Shares the skills and MCP tools you pick with your sandboxes, people, and other workers, through one MCP gateway each.
+/// The skills and MCP servers `vendetta skill` and `vendetta mcp` keep for every agent of yours, and the sign-ins to those servers.
 #[derive(Default, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     #[serde(rename = "enabled")]
     #[schemars(skip)]
     _enabled: Option<bool>,
-    /// Your Claude's credentials file, which holds your sign-ins to HTTP servers.
-    #[schemars(extend("default" = "~/.claude/.credentials.json"))]
-    pub credentials: Option<PathBuf>,
-    /// MCP servers added by hand, each under its name
-    /// (`[plugins.tools.upstreams.NAME]`), such as another MCP gateway.
-    pub upstreams: BTreeMap<String, crate::share::added::Added>,
-    /// Whether your own servers and skills are offered to your other workers'
-    /// gateways; nothing reaches their agents until picked there.
-    #[schemars(extend("default" = true))]
-    pub offer: Option<bool>,
+    /// Where the sign-ins `vendetta mcp login` makes are kept: a vault of a
+    /// provider that runs on the gateway's host and can update an item.
+    /// Only `local://` does this release.
+    #[schemars(extend("default" = "local://MCP"))]
+    pub tokens: Option<String>,
 }
 
 #[cfg(test)]

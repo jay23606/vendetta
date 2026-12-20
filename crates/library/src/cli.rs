@@ -388,7 +388,7 @@ pub fn run(command: Command) -> Result<()> {
 #[derive(Subcommand)]
 pub enum McpCommand {
     /// Add an MCP server (a URL) for every agent of yours. A header's value is
-    /// a secret reference such as `local://MCP/brave#key`, never the secret.
+    /// a secret reference such as `local://MCP/brave/key`, never the secret.
     Add {
         name: String,
         url: String,

@@ -15,16 +15,9 @@ pub const PLAIN_HEADERS: &[&str] = &[
     "user-agent",
 ];
 
-/// Whether `value` names a secret rather than being one: `scheme://...`.
+/// Whether `value` names a secret rather than being one: `SCHEME://VAULT/ITEM[/FIELD]`.
 pub fn is_reference(value: &str) -> bool {
-    let Some((scheme, rest)) = value.split_once("://") else {
-        return false;
-    };
-    !rest.is_empty()
-        && scheme.starts_with(|c: char| c.is_ascii_lowercase())
-        && scheme
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '+' | '.' | '-'))
+    vendetta_credentials::SecretRef::parse(value).is_ok()
 }
 
 fn loopback(host: &str) -> bool {
@@ -102,7 +95,7 @@ mod tests {
             "brave",
             "https://mcp.example.com/mcp",
             headers(&[
-                ("Authorization", "local://MCP/brave#token"),
+                ("Authorization", "local://MCP/brave/token"),
                 ("Accept", "text/event-stream"),
             ]),
         );

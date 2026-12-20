@@ -1,9 +1,11 @@
-//! The MCP gateway: each target reaches the admin's MCP servers (its
-//! upstreams) as one server, `vendetta`, which lists only the tools allowed
-//! for it and calls each on its upstream, run as the admin on this side.
+//! The MCP gateway, on the coordinator (or the one worker with none): each
+//! relay a worker opens for a target (`relay`) reaches the owner's MCP
+//! servers as one server, `vendetta`, which lists only the tools allowed for
+//! it and calls each on its upstream. A server is a URL of the library;
+//! header values are read through the vault when a session starts.
 //!
 //! An upstream's tools are listed by one session the gateway keeps while any
-//! target allows it, again when it says its list changed and every
+//! relay allows it, again when it says its list changed and every
 //! [`RELIST`]; the last listing is kept (`tools/catalog/`), so a server that
 //! cannot be reached now keeps its tools listed, its calls refused. Names
 //! are each target's (`names`), kept in `tools/names/`. A change in what a
@@ -11,22 +13,21 @@
 //! A session's listing waits, up to [`FIRST_LIST`], for each upstream its
 //! target allows to be listed once, so an agent started just after a pick
 //! sees its tools.
-pub mod fleet;
+pub mod http;
 pub mod names;
+pub mod oauth;
+pub mod relay;
 pub mod session;
 pub mod upstream;
+pub mod vault;
 
-use crate::share::{
-    bridge::Outcome,
-    inventory::{Inventory, Server, Skill, State, hex},
-    oauth::Store,
-};
+use http::Outcome;
 use names::{Names, Wanted};
+use oauth::Tokens;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, RwLock, Weak,
@@ -35,7 +36,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use upstream::Upstream;
+use upstream::{Server, Upstream};
+use vault::Vault;
 
 /// The one server a target's Claude sees.
 pub const SERVER: &str = "vendetta";
@@ -72,8 +74,6 @@ struct Catalog {
     busy: bool,
     /// It said its tools changed.
     dirty: Arc<AtomicBool>,
-    /// Another gateway's: the servers and skills last asked of it.
-    asked: (BTreeSet<String>, BTreeSet<String>),
 }
 
 /// What a target's sessions list: each tool as the target names it.
@@ -111,6 +111,8 @@ pub struct Gate {
     pub id: String,
     view: RwLock<Arc<View>>,
     sessions: Mutex<Vec<Weak<session::Session>>>,
+    /// A gate is kept this long before its first session registers.
+    born: Instant,
 }
 
 impl Gate {
@@ -119,6 +121,7 @@ impl Gate {
             id: id.to_owned(),
             view: RwLock::default(),
             sessions: Mutex::default(),
+            born: Instant::now(),
         })
     }
 
@@ -145,7 +148,7 @@ impl Gate {
         true
     }
 
-    fn register(&self, session: &Arc<session::Session>) {
+    pub(crate) fn register(&self, session: &Arc<session::Session>) {
         let mut sessions = self.sessions.lock().unwrap();
         sessions.retain(|kept| kept.strong_count() > 0);
         sessions.push(Arc::downgrade(session));
@@ -171,6 +174,11 @@ impl Gate {
         counts
     }
 
+    /// Whether any session is open on it, or it is new.
+    pub fn in_use_by_any(&self) -> bool {
+        self.born.elapsed() < Duration::from_secs(10) || !self.live_sessions().is_empty()
+    }
+
     /// The target is gone: its sessions end.
     pub fn stop(&self) {
         for session in self.live_sessions() {
@@ -179,70 +187,107 @@ impl Gate {
     }
 }
 
-/// Whether a caller token names a live agent of a target (the worker's
-/// `tools_caller`): target, then token.
-pub type Callers = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+/// What a relay allows its target: every server and tool but `skip`, or the
+/// ones named. Names are `mcp:NAME` and `tool:SERVER/TOOL`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Allow {
+    pub all: bool,
+    pub names: Vec<String>,
+    pub skip: Vec<String>,
+}
+
+impl Allow {
+    /// From a relay's first line: `allow` is `"all"` or a list.
+    pub fn of(line: &Value) -> Self {
+        let strings = |value: &Value| -> Vec<String> {
+            value
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|name| name.as_str().map(str::to_owned))
+                .take(4096)
+                .collect()
+        };
+        Self {
+            all: line["allow"] == "all",
+            names: strings(&line["allow"]),
+            skip: strings(&line["skip"]),
+        }
+    }
+
+    fn servers(&self) -> Vec<String> {
+        self.names
+            .iter()
+            .filter_map(|name| name.strip_prefix("mcp:").map(str::to_owned))
+            .collect()
+    }
+
+    fn tools(&self) -> Vec<String> {
+        self.names
+            .iter()
+            .filter_map(|name| name.strip_prefix("tool:").map(str::to_owned))
+            .collect()
+    }
+
+    fn skips(&self, server: &str, tool: Option<&str>) -> bool {
+        self.skip.iter().any(|skip| {
+            skip.strip_prefix("mcp:") == Some(server)
+                || tool.is_some_and(|tool| {
+                    skip.strip_prefix("tool:") == Some(&format!("{server}/{tool}"))
+                })
+        })
+    }
+}
 
 pub struct Gateway {
-    pub inventory: Arc<RwLock<Inventory>>,
-    pub store: Arc<Store>,
+    pub vault: Arc<dyn Vault>,
+    pub tokens: Arc<Tokens>,
+    servers: RwLock<BTreeMap<String, Server>>,
     pub failed: Failed,
-    /// Where stdio upstreams run.
-    pub cwd: PathBuf,
     cache: PathBuf,
     names_dir: PathBuf,
     catalogs: Mutex<BTreeMap<String, Catalog>>,
     names: Mutex<BTreeMap<String, Names>>,
     /// Raised whenever a listing changed.
     version: AtomicU64,
-    /// The admin as people know them: what a target is told of a server
+    /// What the relays that are open allow, by their id.
+    relays: Mutex<BTreeMap<String, (Arc<Gate>, Allow)>>,
+    /// The owner as people know them: what a target is told of a server
     /// that would not start.
     pub admin: RwLock<String>,
-    /// This plugin's state folder: the fleet socket beside it, its skills' copies.
-    state: PathBuf,
-    /// The servers each fleet connection wants kept listed.
-    peer_wanted: Mutex<BTreeMap<u64, BTreeSet<String>>>,
-    next_peer: AtomicU64,
-    /// Skills from other gateways, by `NAME@PROVIDER`: the last copy kept.
-    remote_skills: Mutex<BTreeMap<String, Skill>>,
-    /// Checks a session's caller token; none set, every token is refused.
-    pub callers: RwLock<Option<Callers>>,
 }
 
 impl Gateway {
-    pub fn new(
-        inventory: Arc<RwLock<Inventory>>,
-        store: Arc<Store>,
-        failed: Failed,
-        state: &Path,
-    ) -> Arc<Self> {
+    pub fn new(vault: Arc<dyn Vault>, tokens: Arc<Tokens>, state: &Path) -> Arc<Self> {
         let root = state.join("tools");
         let gateway = Self {
-            inventory,
-            store,
-            failed,
-            cwd: root.join("mcp"),
+            vault,
+            tokens,
+            servers: RwLock::default(),
+            failed: Arc::default(),
             cache: root.join("catalog"),
             names_dir: root.join("names"),
             catalogs: Mutex::default(),
             names: Mutex::default(),
             version: AtomicU64::new(0),
-            admin: RwLock::new("the admin".into()),
-            state: state.to_path_buf(),
-            peer_wanted: Mutex::default(),
-            next_peer: AtomicU64::new(1),
-            remote_skills: Mutex::default(),
-            callers: RwLock::default(),
+            relays: Mutex::default(),
+            admin: RwLock::new("the owner".into()),
         };
         gateway.load_cache();
-        gateway.load_remote_skills();
         Arc::new(gateway)
     }
 
-    /// Whether `token` names a live agent of target `target`.
-    pub fn caller_of(&self, target: &str, token: &str) -> bool {
-        let check = self.callers.read().unwrap().clone();
-        check.is_some_and(|check| check(target, token))
+    /// The library's servers, as now.
+    pub fn set_servers(&self, entries: &[vendetta_library::entries::McpEntry]) {
+        let servers: BTreeMap<String, Server> = entries
+            .iter()
+            .map(|entry| (entry.name.clone(), Server::of(entry)))
+            .collect();
+        self.failed
+            .lock()
+            .unwrap()
+            .retain(|name, (hash, _)| servers.get(name).is_some_and(|server| &server.hash == hash));
+        *self.servers.write().unwrap() = servers;
     }
 
     pub fn version(&self) -> u64 {
@@ -287,7 +332,7 @@ impl Gateway {
         }
     }
 
-    /// The `started` a session to `server` reports through, for the picker.
+    /// The `started` a session to `server` reports through, for `mcp list`.
     pub fn started_for(&self, server: &Server) -> upstream::Started {
         let failed = self.failed.clone();
         let (name, hash) = (server.name.clone(), server.hash.clone());
@@ -301,43 +346,82 @@ impl Gateway {
         })
     }
 
-    /// The server as it is now, if it can be shared.
+    /// The server as it is now.
     pub fn server(&self, name: &str) -> Option<Server> {
-        self.inventory
-            .read()
-            .unwrap()
-            .servers
-            .get(name)
-            .filter(|server| server.state == State::Ok)
-            .cloned()
+        self.servers.read().unwrap().get(name).cloned()
     }
 
-    /// Keeps each upstream in `wanted` listed (this gateway's servers, and
-    /// `SERVER@PROVIDER` of another's), with the skills of others in
-    /// `skills` (`NAME@PROVIDER`), and lets the rest go. What the fleet's
-    /// connections want of this gateway's servers is kept listed too.
-    pub fn upkeep(self: &Arc<Self>, wanted: &BTreeSet<String>, skills: &BTreeSet<String>) {
-        let mut local: BTreeSet<String> = wanted
-            .iter()
-            .filter(|key| fleet::remote(key).is_none())
-            .cloned()
-            .collect();
-        for servers in self.peer_wanted.lock().unwrap().values() {
-            local.extend(servers.iter().cloned());
+    pub fn server_names(&self) -> Vec<String> {
+        self.servers.read().unwrap().keys().cloned().collect()
+    }
+
+    /// The gate of the relay `id`, made when none is open, with what it
+    /// allows now. Every session of that target shares it.
+    pub fn relay_gate(&self, id: &str, allow: Allow) -> Arc<Gate> {
+        let mut relays = self.relays.lock().unwrap();
+        let (gate, kept) = relays
+            .entry(id.to_owned())
+            .or_insert_with(|| (Gate::new(id), allow.clone()));
+        *kept = allow;
+        gate.clone()
+    }
+
+    /// Recomputes each open relay's view, forgets the ones nobody uses, and
+    /// keeps every server any of them allows listed.
+    pub fn tick(self: &Arc<Self>) {
+        let relays: Vec<(Arc<Gate>, Allow)> = {
+            let mut relays = self.relays.lock().unwrap();
+            relays.retain(|_, (gate, _)| gate.in_use_by_any());
+            relays.values().cloned().collect()
+        };
+        let mut wanted = BTreeSet::new();
+        for (gate, allow) in &relays {
+            wanted.extend(self.allowed_servers(allow));
+            gate.set_view(self.view(&gate.id, allow));
         }
-        let remote = fleet::by_provider(wanted, skills);
+        self.upkeep(&wanted);
+    }
+
+    fn allowed_servers(&self, allow: &Allow) -> BTreeSet<String> {
+        let mut servers: BTreeSet<String> = if allow.all {
+            self.server_names().into_iter().collect()
+        } else {
+            let mut picked: BTreeSet<String> = allow.servers().into_iter().collect();
+            picked.extend(
+                allow
+                    .tools()
+                    .iter()
+                    .filter_map(|pick| pick.split_once('/').map(|(server, _)| server.to_owned())),
+            );
+            picked
+        };
+        servers.retain(|name| !allow.skips(name, None) || !allow.all);
+        servers
+    }
+
+    /// The open relays' sessions using each upstream now; counts only.
+    pub fn in_use(&self) -> BTreeMap<String, usize> {
+        let mut counts = BTreeMap::new();
+        for (gate, _) in self.relays.lock().unwrap().values() {
+            for (name, count) in gate.in_use() {
+                *counts.entry(name).or_default() += count;
+            }
+        }
+        counts
+    }
+
+    /// Keeps each upstream in `wanted` listed and lets the rest go.
+    pub fn upkeep(self: &Arc<Self>, wanted: &BTreeSet<String>) {
         let mut catalogs = self.catalogs.lock().unwrap();
         for (name, catalog) in catalogs.iter_mut() {
-            let kept = match name.strip_prefix('@') {
-                Some(provider) => remote.contains_key(provider),
-                None => local.contains(name),
-            };
-            if !kept && let Some(live) = catalog.live.take() {
+            if !wanted.contains(name)
+                && let Some(live) = catalog.live.take()
+            {
                 live.close();
             }
         }
         let now = Instant::now();
-        for name in &local {
+        for name in wanted {
             let Some(server) = self.server(name) else {
                 continue;
             };
@@ -370,248 +454,11 @@ impl Gateway {
                 catalog.busy = false;
             }
         }
-        for (provider, asked) in remote {
-            let catalog = catalogs.entry(format!("@{provider}")).or_default();
-            if catalog.busy || catalog.retry_at.as_ref().is_some_and(|(at, _)| *at > now) {
-                continue;
-            }
-            let due = catalog.asked != asked
-                || catalog.listed_at.is_none_or(|at| at.elapsed() >= RELIST)
-                || catalog.dirty.swap(false, Ordering::AcqRel)
-                || catalog.live.as_ref().is_none_or(|live| live.closed());
-            if !due {
-                continue;
-            }
-            catalog.busy = true;
-            let live = catalog.live.take().filter(|live| !live.closed());
-            let dirty = catalog.dirty.clone();
-            let gateway = self.clone();
-            let spawned = thread::Builder::new()
-                .name("gateway fleet".into())
-                .spawn(move || gateway.list_remote(&provider, asked, live, dirty));
-            if spawned.is_err() {
-                catalog.busy = false;
-            }
-        }
     }
 
-    /// Lists another gateway's tools, tells it what to keep listed, and
-    /// copies the skills wanted of it that changed.
-    fn list_remote(
-        &self,
-        provider: &str,
-        asked: (BTreeSet<String>, BTreeSet<String>),
-        live: Option<Arc<Upstream>>,
-        dirty: Arc<AtomicBool>,
-    ) {
-        let key = format!("@{provider}");
-        let listed = (|| -> anyhow::Result<(Arc<Upstream>, Vec<Value>)> {
-            let live = match live {
-                Some(live) => live,
-                None => {
-                    let dirty = dirty.clone();
-                    let notify: upstream::Notify = Arc::new(move |method: &str| {
-                        if method == "notifications/tools/list_changed" {
-                            dirty.store(true, Ordering::Release);
-                        }
-                    });
-                    fleet::connect(&self.state, provider, notify)?
-                }
-            };
-            live.notification("notifications/vendetta/wanted", json!({"servers": asked.0}))?;
-            let tools = live.tools()?;
-            if !asked.1.is_empty() {
-                self.copy_skills(provider, &live, &asked.1)?;
-            }
-            Ok((live, tools))
-        })();
-        let mut catalogs = self.catalogs.lock().unwrap();
-        let catalog = catalogs.entry(key.clone()).or_default();
-        catalog.busy = false;
-        match listed {
-            Ok((live, tools)) => {
-                let changed = catalog.tools != tools;
-                catalog.tools = tools;
-                catalog.listed_at = Some(Instant::now());
-                catalog.retry_at = None;
-                catalog.error = None;
-                catalog.live = Some(live);
-                catalog.asked = asked;
-                if changed {
-                    self.keep(&key, "", &catalog.tools);
-                }
-                self.version.fetch_add(1, Ordering::AcqRel);
-            }
-            Err(error) => {
-                eprintln!("vendetta-tools: {provider}'s gateway: {error:#}");
-                catalog.error = Some(format!("{provider} is offline"));
-                catalog.retry_at = Some((Instant::now() + retry(), String::new()));
-                self.version.fetch_add(1, Ordering::AcqRel);
-            }
-        }
-    }
-
-    fn fleet_skills_dir(&self, provider: &str) -> PathBuf {
-        self.state.join("tools/fleet").join(provider)
-    }
-
-    /// Copies each skill in `names` whose hash at `provider` changed.
-    fn copy_skills(
-        &self,
-        provider: &str,
-        live: &Upstream,
-        names: &BTreeSet<String>,
-    ) -> anyhow::Result<()> {
-        let offered = live.request("vendetta/skills", json!({}), fleet::CONNECT)?;
-        let root = self.fleet_skills_dir(provider);
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&root)?;
-        let mut index: BTreeMap<String, String> = std::fs::read(root.join("index.json"))
-            .ok()
-            .and_then(|raw| serde_json::from_slice(&raw).ok())
-            .unwrap_or_default();
-        for entry in offered["skills"].as_array().into_iter().flatten() {
-            let (Some(name), Some(hash)) = (entry["name"].as_str(), entry["hash"].as_str()) else {
-                continue;
-            };
-            if !names.contains(name)
-                || !crate::share::inventory::valid_name(name)
-                || index.get(name).map(String::as_str) == Some(hash)
-            {
-                continue;
-            }
-            match fleet::fetch_skill(live, name, &root) {
-                Ok((hash, folder)) => {
-                    let skill = crate::share::inventory::read_skill(name, provider, &folder, &[]);
-                    index.insert(name.to_owned(), hash);
-                    self.remote_skills
-                        .lock()
-                        .unwrap()
-                        .insert(format!("{name}@{provider}"), skill);
-                }
-                Err(error) => eprintln!("vendetta-tools: {provider}'s skill {name}: {error:#}"),
-            }
-        }
-        vendetta_protocol::write_private(
-            &root.join("index.json"),
-            &serde_json::to_vec(&index).unwrap_or_default(),
-        )?;
-        Ok(())
-    }
-
-    /// The skills copied from other gateways before, kept across restarts.
-    fn load_remote_skills(&self) {
-        let root = self.state.join("tools/fleet");
-        let mut kept = self.remote_skills.lock().unwrap();
-        for entry in std::fs::read_dir(&root).into_iter().flatten().flatten() {
-            let provider = entry.file_name().to_string_lossy().into_owned();
-            let index: BTreeMap<String, String> = std::fs::read(entry.path().join("index.json"))
-                .ok()
-                .and_then(|raw| serde_json::from_slice(&raw).ok())
-                .unwrap_or_default();
-            for (name, hash) in index {
-                let folder = entry.path().join(format!("{name}-{hash}"));
-                if folder.is_dir() {
-                    let skill = crate::share::inventory::read_skill(&name, &provider, &folder, &[]);
-                    kept.insert(format!("{name}@{provider}"), skill);
-                }
-            }
-        }
-    }
-
-    /// Another gateway's skill as last copied, `NAME@PROVIDER`.
-    pub fn remote_skill(&self, key: &str) -> Option<Skill> {
-        self.remote_skills
-            .lock()
-            .unwrap()
-            .get(key)
-            .filter(|skill| skill.state == State::Ok)
-            .cloned()
-    }
-
-    /// A fleet connection's servers to keep listed; `None` when it ends.
-    pub fn peer_wants(&self, peer: u64, servers: Option<BTreeSet<String>>) {
-        let mut wanted = self.peer_wanted.lock().unwrap();
-        match servers {
-            Some(servers) => {
-                wanted.insert(peer, servers);
-            }
-            None => {
-                wanted.remove(&peer);
-            }
-        }
-    }
-
-    pub fn next_peer(&self) -> u64 {
-        self.next_peer.fetch_add(1, Ordering::Relaxed)
-    }
-
-    /// What the fleet sees of this gateway: every tool of its own servers
-    /// as listed, named `SERVER/TOOL`; never another gateway's.
-    pub fn peer_view(&self) -> View {
-        let catalogs = self.catalogs.lock().unwrap();
-        let mut tools = Vec::new();
-        for (server, catalog) in catalogs.iter() {
-            if server.starts_with('@') || self.server(server).is_none() {
-                continue;
-            }
-            for tool in &catalog.tools {
-                let Some(name) = tool["name"].as_str() else {
-                    continue;
-                };
-                let exposed = format!("{server}/{name}");
-                let mut definition = tool.clone();
-                definition["name"] = json!(exposed);
-                tools.push(Exposed {
-                    name: exposed,
-                    upstream: server.clone(),
-                    tool: name.to_owned(),
-                    definition,
-                });
-            }
-        }
-        View {
-            tools,
-            pending: false,
-        }
-    }
-
-    /// Whether each of this gateway's servers a fleet connection wants was
-    /// listed once, or failed to be: what its `tools/list` waits for.
-    pub fn peer_listed(&self, peer: u64) -> bool {
-        let wanted = self
-            .peer_wanted
-            .lock()
-            .unwrap()
-            .get(&peer)
-            .cloned()
-            .unwrap_or_default();
-        let catalogs = self.catalogs.lock().unwrap();
-        wanted
-            .iter()
-            .all(|name| fleet::remote(name).is_some() || self.listed_once(&catalogs, name))
-    }
-
-    /// Whether upstream `key` (a server here, or `SERVER@PROVIDER`) was
-    /// listed once at its definition, or its listing failed: a cached
-    /// listing counts.
+    /// Whether upstream `key` was listed once at its definition, or its
+    /// listing failed: a cached listing counts.
     fn listed_once(&self, catalogs: &BTreeMap<String, Catalog>, key: &str) -> bool {
-        if let Some((server, provider)) = fleet::remote(key) {
-            let prefix = format!("{server}/");
-            return catalogs
-                .get(&format!("@{provider}"))
-                .is_some_and(|catalog| {
-                    catalog.error.is_some()
-                        || (catalog.listed_at.is_some() && catalog.asked.0.contains(server))
-                        || catalog.tools.iter().any(|tool| {
-                            tool["name"]
-                                .as_str()
-                                .is_some_and(|name| name.starts_with(&prefix))
-                        })
-                });
-        }
         let Some(server) = self.server(key) else {
             return true;
         };
@@ -623,10 +470,6 @@ impl Gateway {
                 || (catalog.hash == server.hash
                     && (catalog.listed_at.is_some() || !catalog.tools.is_empty()))
         })
-    }
-
-    pub fn state(&self) -> &Path {
-        &self.state
     }
 
     /// Lists `server`'s tools; `keep` holds the session open for its
@@ -651,8 +494,8 @@ impl Gateway {
                 };
                 Upstream::connect(
                     &server,
-                    &self.cwd,
-                    &self.store,
+                    &self.vault,
+                    &self.tokens,
                     self.started_for(&server),
                     notify,
                 )
@@ -713,10 +556,19 @@ impl Gateway {
             .collect()
     }
 
-    /// What target `id` sees for its picks: every tool of each server picked
-    /// whole, and each tool picked on its own, as listed.
-    pub fn view(&self, id: &str, servers: &[String], tools: &[String]) -> View {
+    /// What target `id` sees for what its relay allows: every tool of each
+    /// server allowed whole, and each tool allowed on its own, as listed.
+    pub fn view(&self, id: &str, allow: &Allow) -> View {
         let catalogs = self.catalogs.lock().unwrap();
+        let servers: Vec<String> = if allow.all {
+            self.server_names()
+                .into_iter()
+                .filter(|name| !allow.skips(name, None))
+                .collect()
+        } else {
+            allow.servers()
+        };
+        let tools = if allow.all { Vec::new() } else { allow.tools() };
         let pending = servers
             .iter()
             .map(String::as_str)
@@ -732,44 +584,18 @@ impl Gateway {
             let Some(name) = tool["name"].as_str() else {
                 return;
             };
-            // On a clash: `SERVER__TOOL`, another gateway's `PROVIDER__SERVER__TOOL`.
-            let prefix = match fleet::remote(upstream) {
-                Some((server, provider)) => format!("{provider}__{server}"),
-                None => upstream.to_owned(),
-            };
+            if allow.skips(upstream, Some(name)) {
+                return;
+            }
+            // On a clash: `SERVER__TOOL`.
             wanted.push(Wanted {
                 upstream: upstream.to_owned(),
                 tool: name.to_owned(),
-                prefix,
+                prefix: upstream.to_owned(),
             });
             definitions.insert((upstream.to_owned(), name.to_owned()), tool.clone());
         };
-        // Another gateway's tools: `SERVER/TOOL` there, `TOOL` here.
-        let theirs = |key: &str| -> Vec<Value> {
-            let Some((server, provider)) = fleet::remote(key) else {
-                return Vec::new();
-            };
-            let prefix = format!("{server}/");
-            catalogs
-                .get(&format!("@{provider}"))
-                .map(|catalog| catalog.tools.as_slice())
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|tool| {
-                    let name = tool["name"].as_str()?.strip_prefix(&prefix)?;
-                    let mut tool = tool.clone();
-                    tool["name"] = json!(name);
-                    Some(tool)
-                })
-                .collect()
-        };
-        for server in servers {
-            if fleet::remote(server).is_some() {
-                for tool in theirs(server) {
-                    add(server, &tool);
-                }
-                continue;
-            }
+        for server in &servers {
             if self.server(server).is_none() {
                 continue;
             }
@@ -781,16 +607,10 @@ impl Gateway {
                 add(server, tool);
             }
         }
-        for pick in tools {
+        for pick in &tools {
             let Some((server, name)) = pick.split_once('/') else {
                 continue;
             };
-            if fleet::remote(server).is_some() {
-                if let Some(tool) = theirs(server).into_iter().find(|tool| tool["name"] == name) {
-                    add(server, &tool);
-                }
-                continue;
-            }
             if self.server(server).is_none() {
                 continue;
             }
@@ -857,7 +677,14 @@ impl Gateway {
                 live.close();
             }
         }
+        for (gate, _) in self.relays.lock().unwrap().values() {
+            gate.stop();
+        }
     }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]

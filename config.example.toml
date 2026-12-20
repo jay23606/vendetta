@@ -502,8 +502,7 @@ include_reply = false # Opt in to the start of each final reply in desktop and n
 # (docs/skills-and-tools.md). With a coordinator, it keeps the library, so turn this on
 # in its coordinator.toml too. These are the defaults.
 # [plugins.tools]
-# credentials = "~/.claude/.credentials.json" # Your Claude's sign-ins to HTTP servers.
-# offer = true # Offer your servers and skills to your other workers, through the coordinator.
+# tokens = "local://MCP" # Where `vendetta mcp login` keeps sign-ins; a vault that can update an item (local:// only).
 
 # Your git login for a git host, for sandboxes and people's, never copied: one
 # socket each (docs/plugins.md#git-proxy). `vendetta git-proxy status` shows it.

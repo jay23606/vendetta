@@ -9,12 +9,18 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
 use vendetta_protocol::{Client, Event, Heartbeat, Topic};
 use vendetta_tools::{
+    gateway::{
+        Gateway,
+        oauth::Tokens,
+        relay::Target as Relay,
+        vault::{Hosted, Vault},
+    },
     library::{self, Service, consume::Consumer, serve},
     listen::{Spot, raise_open_files},
     settings::Settings,
@@ -93,11 +99,59 @@ struct Live {
     share: share::Served,
 }
 
-fn expand(path: &Path, home: &Path) -> PathBuf {
-    match path.strip_prefix("~") {
-        Ok(rest) => home.join(rest),
-        Err(_) => path.to_path_buf(),
-    }
+/// The library's servers a target may use: the owner's own agents get all
+/// but what they skip, the others what was picked for them.
+fn relay_of(target: &Target, manifest: &vendetta_library::entries::Manifest) -> (Relay, bool) {
+    let host = target.kind == "host";
+    let mut allow: Vec<String> = target
+        .shared
+        .mcp
+        .iter()
+        .map(|name| format!("mcp:{name}"))
+        .collect();
+    allow.extend(
+        target
+            .shared
+            .tools
+            .iter()
+            .map(|pick| format!("tool:{pick}")),
+    );
+    let has = if host {
+        manifest
+            .mcp
+            .iter()
+            .any(|name| !manifest.skip.contains(&format!("mcp:{name}")))
+    } else {
+        target
+            .shared
+            .servers()
+            .iter()
+            .any(|name| manifest.mcp.contains(name))
+    };
+    (
+        Relay {
+            id: target.id.clone(),
+            allow,
+            all: host,
+            skip: manifest.skip.clone(),
+        },
+        has,
+    )
+}
+
+/// The references the library's servers read, which the owner confirms.
+fn references(library: &vendetta_library::entries::Library) -> Vec<(String, String)> {
+    library
+        .mcp
+        .iter()
+        .flat_map(|server| {
+            server
+                .headers
+                .values()
+                .filter(|value| vendetta_library::mcp::is_reference(value))
+                .map(|value| (value.clone(), format!("mcp:{}", server.name)))
+        })
+        .collect()
 }
 
 /// The skills a target gets: for the owner's own agents on this host, the
@@ -161,7 +215,6 @@ fn run() -> Result<()> {
     let config = plugin_table::<Settings>(cli.config.as_deref(), "tools")?;
     let person = config.person;
     let settings = config.settings.unwrap_or_default();
-    let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
     let client = Arc::new(Client::from_env("tools")?);
     let heartbeat = Heartbeat::new("Tools", Duration::from_secs(120));
     let on_coordinator = vendetta_tools::on_coordinator();
@@ -173,42 +226,16 @@ fn run() -> Result<()> {
             "vendetta-tools: people use the admin's tools; idle",
         );
     }
-    let credentials = expand(
-        settings
-            .credentials
-            .as_deref()
-            .unwrap_or(Path::new("~/.claude/.credentials.json")),
-        &home,
-    );
-    let mut sharing = Sharing::new(&vendetta_protocol::state_directory(), &credentials);
-    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    sharing.add(settings.upstreams, stop.clone());
-    {
-        let client = client.clone();
-        *sharing.gateway.callers.write().unwrap() =
-            Some(Arc::new(move |target: &str, token: &str| {
-                client
-                    .call_timeout(
-                        "tools_caller",
-                        json!({"target": target, "token": token}),
-                        CALLER_CHECK,
-                    )
-                    .is_ok()
-            }));
-    }
-    if let Some(name) = admin_name(&client) {
-        *sharing.gateway.admin.write().unwrap() = name;
-    }
-    if settings.offer != Some(false)
-        && let Err(error) = sharing.provide(&vendetta_protocol::state_directory())
-    {
-        eprintln!("vendetta-tools: offering to the fleet: {error:#}");
-    }
     let state = vendetta_protocol::state_directory();
     let dir = library::dir();
-    // The library is this plugin's on the coordinator and on a worker with
-    // none; a joined worker takes the coordinator's.
-    let (consumer, served) = if joined && !on_coordinator {
+    let tokens_root = settings.tokens.unwrap_or_else(|| "local://MCP".into());
+    Tokens::check_root(&tokens_root)?;
+    let vault: Arc<dyn Vault> = Arc::new(Hosted::from_env()?);
+    let tokens = Arc::new(Tokens::new(vault.clone(), &tokens_root));
+    // The library and the gateway are this plugin's on the coordinator and on
+    // a worker with none; a joined worker takes the coordinator's.
+    #[allow(clippy::type_complexity)]
+    let (consumer, served, gateway, service) = if joined && !on_coordinator {
         let store = Arc::new(vendetta_library::store::Store::new(dir.join("store")));
         std::fs::create_dir_all(&dir)?;
         (
@@ -218,12 +245,49 @@ fn run() -> Result<()> {
                 dir.join("manifest.json"),
             ),
             None,
+            None,
+            None,
         )
     } else {
         let service = Service::open(&dir)?;
-        let served = serve::start(&service, &dir, on_coordinator, serve::supervisor())?;
-        (Consumer::local(service), Some(served))
+        let gateway = Gateway::new(vault.clone(), tokens, &state);
+        if let Some(name) = admin_name(&client) {
+            *gateway.admin.write().unwrap() = name;
+        }
+        let served = serve::start(&service, &gateway, &dir, true, serve::supervisor())?;
+        (
+            Consumer::local(service.clone()),
+            Some(served),
+            Some(gateway),
+            Some(service),
+        )
     };
+    let connect: share::Connect = if joined {
+        let socket = library::consume::socket(&state);
+        Arc::new(move || library::consume::connect(&socket))
+    } else {
+        let socket = dir.join(serve::PROVIDE);
+        Arc::new(move || {
+            let mut stream = std::os::unix::net::UnixStream::connect(&socket)
+                .context("The library is not reachable")?;
+            vendetta_library::wire::write_frame(&mut stream, &json!({"from": "local"}), &[])?;
+            Ok(stream)
+        })
+    };
+    let callers: share::Callers = {
+        let client = client.clone();
+        Arc::new(move |target: &str, token: &str| {
+            client
+                .call_timeout(
+                    "tools_caller",
+                    json!({"target": target, "token": token}),
+                    CALLER_CHECK,
+                )
+                .is_ok()
+        })
+    };
+    let mut sharing = Sharing::new(connect, callers);
+    let mut served_library = (0u64, None::<String>);
     client.subscribe(&[Topic::Proxy, Topic::Sandboxes, Topic::People])?;
     client.call("report_health", json!({"state": "running"}))?;
     let reloads = share::reload::Reloads::start(client.clone())?;
@@ -301,11 +365,27 @@ fn run() -> Result<()> {
             .as_ref()
             .map(|manifest| manifest.skills.clone())
             .unwrap_or_default();
-        if let Some(items) = sharing.refresh(&skills) {
+        let servers = held
+            .manifest
+            .as_ref()
+            .map(|manifest| manifest.mcp.clone())
+            .unwrap_or_default();
+        if let (Some(gateway), Some(service)) = (&gateway, &service) {
+            let library = service.view();
+            if library.revision != served_library.0 || served_library.1.is_none() {
+                gateway.set_servers(&library.mcp);
+                // The references the servers read wait for the owner's word.
+                let declared = references(&library);
+                served_library = (library.revision, Some(format!("{declared:?}")));
+                if let Err(error) = vault.declare(&declared) {
+                    eprintln!("vendetta-tools: declaring the servers' references: {error}");
+                }
+            }
+            gateway.tick();
+        }
+        if let Some(items) = sharing.refresh(&skills, &servers, gateway.as_deref()) {
             client.call("share_items_report", items)?;
         }
-        let picks: Vec<&Picked> = targets.values().map(|live| &live.target.shared).collect();
-        sharing.upkeep(&picks);
         let mut reload = BTreeSet::new();
         for live in targets.values_mut() {
             let before = (live.share.error.clone(), live.share.revision);
@@ -314,10 +394,12 @@ fn run() -> Result<()> {
                 continue;
             };
             let given = given(&live.target, manifest);
+            let (relay, has_servers) = relay_of(&live.target, manifest);
             if sharing.sync(
                 &mut live.share,
                 &live.target.spot(),
-                &live.target.shared,
+                &relay,
+                has_servers,
                 &given,
                 &consumer.store,
                 &live.target.bridge,
@@ -343,12 +425,12 @@ fn run() -> Result<()> {
     for (_, live) in std::mem::take(&mut targets) {
         Sharing::stop(live.share);
     }
-    sharing.stop_providing();
     consumer.stop();
     if let Some(served) = served {
         served.stop();
     }
-    stop.store(true, std::sync::atomic::Ordering::Release);
-    sharing.gateway.stop();
+    if let Some(gateway) = &gateway {
+        gateway.stop();
+    }
     Ok(())
 }

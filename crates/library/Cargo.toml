@@ -13,6 +13,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 vendetta-base = { path = "../base" }
+vendetta-credentials = { path = "../credentials" }
 vendetta-protocol = { path = "../protocol" }
 
 [dev-dependencies]

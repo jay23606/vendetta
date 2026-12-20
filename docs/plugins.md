@@ -180,7 +180,7 @@ agent of yours. What it takes, and how: [Skills and MCP servers](skills-and-tool
 
 ```toml
 [plugins.tools]                        # optional: these are the defaults
-# credentials = "~/.claude/.credentials.json"
+# tokens = "local://MCP"                # where `vendetta mcp login` keeps sign-ins; local:// only
 ```
 
 ### Tailscale

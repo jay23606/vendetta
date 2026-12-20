@@ -32,7 +32,9 @@ vendetta-git-proxy = { path = "../../crates/git-proxy" }
 vendetta-library = { path = "../../crates/library" }
 vendetta-http = { path = "../../crates/http" }
 vendetta-protocol = { path = "../../crates/protocol" }
-vendetta-ui-common = { path = "../../crates/ui-common" }
+vendetta-secrets = { path = "../../crates/secrets" }
+oauth2 = { version = "5", default-features = false }
+http = "1"
 
 [dev-dependencies]
 tempfile.workspace = true
