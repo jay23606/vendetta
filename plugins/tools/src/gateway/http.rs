@@ -135,6 +135,15 @@ impl Session {
         }
     }
 
+    /// The server refused the headers it was given: the target hears that it
+    /// would not start, and the connection ends, as [`Self::sign_in_failed`]
+    /// does, with nothing to sign in to.
+    fn refused(&self) {
+        let client = self.client.lock().unwrap();
+        start_failed(&client, &self.name);
+        let _ = client.shutdown(std::net::Shutdown::Both);
+    }
+
     /// The owner's token at the start, when they signed in: a stale one
     /// renewed now. Err when that sign-in can't be used.
     fn sign_in(&self) -> Result<(), SignIn> {
@@ -172,7 +181,13 @@ impl Session {
                 return Ok(status);
             }
         }
-        self.sign_in_failed();
+        // Only a sign-in can be out of date; a server of fixed headers that
+        // refuses them ends the session the same way, but as a failed start.
+        if self.oauth {
+            self.sign_in_failed();
+        } else {
+            self.refused();
+        }
         Ok(401)
     }
 
@@ -705,6 +720,59 @@ mod failure_tests {
             !line.contains("127.0.0.1") && !line.contains(&port.to_string()),
             "{line}"
         );
+        assert_eq!(*outcomes.lock().unwrap(), vec![Outcome::Failed]);
+    }
+
+    /// A 401 from a server the owner never signed in to is a failed start,
+    /// not a sign-in to renew.
+    #[test]
+    fn a_refusal_from_a_server_with_fixed_headers_is_a_failed_start() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                let mut length = 0;
+                while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length: ")
+                    {
+                        length = value.trim().parse().unwrap_or(0);
+                    }
+                    line.clear();
+                }
+                let mut body = vec![0u8; length];
+                let _ = std::io::Read::read_exact(&mut reader, &mut body);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                );
+            }
+        });
+        let server = Server {
+            name: "fixed".into(),
+            url: format!("http://127.0.0.1:{port}/mcp"),
+            headers: Vec::new(),
+            oauth: false,
+            caller: false,
+            hash: String::new(),
+        };
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let outcomes: Arc<Mutex<Vec<Outcome>>> = Arc::default();
+        let heard = outcomes.clone();
+        let vault: Arc<Fake> = Arc::default();
+        let tokens = Arc::new(Tokens::new(vault.clone(), "local://MCP"));
+        let serving = std::thread::spawn(move || {
+            serve(theirs, &server, &*vault, &tokens, &|outcome| {
+                heard.lock().unwrap().push(outcome)
+            })
+        });
+        (&ours)
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n")
+            .unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(&ours).read_line(&mut line).unwrap();
+        ours.shutdown(std::net::Shutdown::Both).unwrap();
+        let _ = serving.join();
         assert_eq!(*outcomes.lock().unwrap(), vec![Outcome::Failed]);
     }
 }
