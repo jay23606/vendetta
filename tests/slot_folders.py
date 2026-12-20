@@ -133,6 +133,19 @@ def checks():
         assert sorted(os.listdir(real / 'vendetta/control')) == ['owner.sock'], os.listdir(real / 'vendetta/control')
         print('PASS a check gets its own folders, the desktop linked, nothing left in the real runtime folder')
 
+        # A Python check named for an end-to-end run is still an integration test with its
+        # own folders, never a web check's lock without them.
+        env = {**os.environ, 'XDG_RUNTIME_DIR': str(real), 'XDG_STATE_HOME': str(state),
+               'VENDETTA_SLOT_LOCKS': str(locks), 'VENDETTA_SLICE': '0', 'VENDETTA_MAX_CPU_PRESSURE': '101',
+               'VENDETTA_TEST_OWN_FOLDERS_MS': '50', **EXTRA}
+        env.pop('VENDETTA_SLOT', None)
+        named = subprocess.run([str(ROOT / 'tests/slot'), '--integration', sys.executable, '-c',
+                                'import os; print(os.environ["XDG_RUNTIME_DIR"])', 'x_e2e.py'],
+                               env=env, capture_output=True, text=True, timeout=120)
+        assert named.returncode == 0, (named.stdout, named.stderr)
+        assert named.stdout.strip() not in ('', str(real)), (named.stdout, named.stderr)
+        print('PASS a Python check named e2e gets its own folders')
+
         done = slot(real, locks, state, '--real-dirs')
         seen = json.loads(done.stdout.splitlines()[-1])
         assert seen['XDG_RUNTIME_DIR'] == str(real) and seen['XDG_STATE_HOME'] == str(state), seen
