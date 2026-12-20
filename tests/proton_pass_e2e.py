@@ -402,7 +402,7 @@ def main():
                                'hooks': sorted(path.name for path in hooks.glob('*.json'))}))
             seen = agent.call('secret_status')
             assert seen.get('error') is None, seen
-            [provider] = seen['result']['providers']
+            [provider] = [p for p in seen['result']['providers'] if p['scheme'] == 'pass']
             assert [v['id'] for v in provider['status']['vaults']] == ['s-agents'], provider
             assert provider['status'].get('account') is None, provider
             found = agent.call('secret_search', {'query': 'token'})
