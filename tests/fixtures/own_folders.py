@@ -307,6 +307,13 @@ def main(argv):
                   f'bytes native bridges\' sockets allow:\n  {shown}', file=sys.stderr)
             return code or 1
         return code
+    except BaseException:
+        # An exception or an interrupt ends the check without the report above: name the change anyway.
+        touched = real_harness.changed(harness_before)
+        if touched:
+            print(f'FAIL {" ".join(command)[:200]} was cut short and changed {", ".join(touched)}, '
+                  'which no test may touch (tests/fixtures/real_harness.py)', file=sys.stderr)
+        raise
     finally:
         clean()
 
