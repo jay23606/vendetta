@@ -535,6 +535,7 @@ mod tests {
             "stop_scheduler",
             "team",
             "teams",
+            "tools_harness_import",
             "trust_project",
             "update_schedule",
             "window_viewports",

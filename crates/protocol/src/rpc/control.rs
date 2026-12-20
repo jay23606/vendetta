@@ -21,6 +21,7 @@ pub(crate) fn schemas() -> Vec<Typed> {
         typed::<ConfirmMasterStart>(),
         typed::<FleetResources>(),
         typed::<HarnessCall>(),
+        typed::<ToolsHarnessImport>(),
         typed::<MasterFeed>(),
         typed::<NotifyReply>(),
         typed::<ProjectFiles>(),
@@ -271,6 +272,34 @@ request!(HarnessCall = "harness_call" => HarnessAnswer);
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(transparent)]
 pub struct HarnessAnswer(pub Value);
+
+/// What each harness on this host holds of the owner's skills and MCP servers
+/// (`op: list`), or the removal of those the owner confirmed (`op: remove`):
+/// the harness plugins' `tools_import`. The owner's, or a supervised plugin's
+/// for them (the tools plugin's `import`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolsHarnessImport {
+    /// `list` or `remove`.
+    pub op: String,
+    /// One harness; without, every harness that is running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+    /// For `remove`: the skills to take out of the harness's folders.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
+    /// For `remove`: the servers to take out of the harness's config.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub servers: Vec<String>,
+}
+
+request!(ToolsHarnessImport = "tools_harness_import" => ToolsHarnessImported);
+
+/// Each harness's `tools_import` answer, or `{"error": "…"}`, by harness id.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ToolsHarnessImported {
+    pub results: Map<String, Value>,
+}
 
 // Resources.
 

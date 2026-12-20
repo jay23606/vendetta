@@ -521,6 +521,33 @@ worker takes a logo only as a square, static SVG of at most 32 KiB: no script,
 `foreignObject`, image, animation, event handler, or reference outside itself (`href` and
 `url()` name only `#id`s). A logo it refuses leaves the harness without one.
 
+### Harness tools
+
+A target's folder of skills and gateway entry (`tools/TARGET/shared/`: `.claude-plugin/plugin.json`,
+`skills/NAME`, `.mcp.json`) reaches every harness through two calls on the harness socket
+(`crates/harness`, contract 6), so the tools plugin and the harness plugins never meet.
+Both are idempotent, and both keep every other entry of the harness's config and its formatting.
+
+`tools_register {target, dir, gone?}` (`target`: `host`, `sandbox:NAME` or `person:NAME`; `dir` absolute)
+registers the folder where the harness loads skills and MCP servers, in its user config or its
+Vendetta extension, so sessions the owner starts by hand get it too; with `gone: true`, or once
+`dir` no longer exists, it removes that target's registration. It answers
+`{registered: true | removed: true, how, clashes?: [{name, why}]}`: `how` says how the harness
+loads the folder (`vendetta tools status` shows it), and `clashes` names skills left unlinked
+because the owner has one of that name. The worker calls it on each running harness after
+the tools plugin's `tools_report`, and again when a harness plugin starts. It never writes a skill into a
+folder another harness also scans, but for Codex's links, which the link itself marks.
+
+`tools_import {op: "list"}` answers `{harness, skills, servers}`: each skill `{name, description,
+path, files, bytes}`, each server `{name, state, url?, headers?, hint?}`. `state` is `importable`
+(an HTTP server, its `headers` free of secrets), `blocked` (a literal secret or `${VAR}` in a header;
+`hint` says to save it with `vendetta secret save` and add the server with the reference; no header
+is returned), or `not_importable` (a stdio server). A stdio `mcp-remote URL --header …` wrapper is an HTTP
+server at that URL. `tools_import {op: "remove", skills, servers}` removes exactly those names, by
+marker-free edits that touch nothing else, and answers `{removed: {skills, servers}, skipped?: [{name,
+why}]}`; a name the harness does not hold is skipped. Only the owner removes, after the library
+holds a verified copy.
+
 ## Teams
 
 A manager is an agent with a team: other agents it leads, usually in one project.
@@ -556,6 +583,7 @@ beneath every one of its `managers`, marking there the others it has.
 | `create_agent {…, check_only: true}` | Checks everything a launch would, a sandbox's refusals too, and starts nothing: `{checked: true}`, with `sandbox` when it would start in a sandbox. |
 | `deliver_first {agent, server_key?, pane?, prompt?, images?, wait_ms}` | One wait of at most `wait_ms` (1 to 15000) for an agent `defer_prompt` started (`agent` its process or conversation key; `server_key` and `pane` find it while discovery names another process there) to take input, then `prompt` and `images` sent once as `create_agent` sends them. Replies `{outcome, reason?, conversation_key?}`: `sent`, `ready` (it takes input and there was nothing to send), `waiting`, `needs_you` (a provider dialog or question in its terminal waits for the owner), `gone` (its process exited), or `refused` (it takes input but refused the message); only `sent` sent anything. A sandbox's agent is asked in its sandbox. One started in a project shared with this worker is delivered by its sharer, as `send_message` across a share is. |
 | `harness_call {harness, request}` | Not an agent: one call of a harness a plugin serves, for a process of yours that is not the worker (the scheduler's dispatch, `vendetta schedule run-now`, supervised plugins): `request` is the call as the harness socket takes it (`{"method", "params"}`, [plugins](plugin-authoring.md#writing-a-harness)), the reply its answer. A launch's call waits for a starting plugin as the worker's do. |
+| `tools_harness_import {op, harness?, skills?, servers?}` | The owner's, or a supervised plugin's for them: each running harness's `tools_import` ([harness tools](#harness-tools)): `op: "list"` or `"remove"` (with `skills` and `servers` names); `harness` limits it to one. Answers `{results: {HARNESS: reply \| {error}}}`, so one harness's broken config hides no other. |
 | `create_agent {…, manager: true, members?, task?, team?}` | Starts a manager in its project's Agents window, never `placement: "terminal"`, with `members` (conversation keys) as its team, then waits up to 30 s for it to take input and sends its brief once: its project, its team, and `task`, the owner's request; how a manager works is the `default` workflow's ([Workflows](workflows.md)). The brief never names the manager: `task` does, else the first prompt anyone else sends it, unless the owner named it. One still starting then has its brief held, as a first message is, and written as its team stands when it goes (`brief_held`). The receipt adds `manager: true`, `conversation_key`, `briefed`, `brief_held`, and `brief_error` when the brief was not sent; the team stands either way. Members are refused before anything starts. `team` (`{PROVIDER: {model?, effort?}}`) sets its team's `choices`. An agent another agent (not the Master) creates joins the caller's team, muted, the caller becoming a manager if it was not one; every tmux receipt carries `muted`. A manager that an agent creates is a sub-manager: it joins the caller's team, muted, runs on the caller's team `choices` as any member does, starts with no `choices` of its own, and its brief names the caller and says its replies reach it, not the owner. |
 | `assign_agents {manager?, members}` | Adds the manager to each member's `managers`, making it a manager; a member keeps the managers it had. Without `manager`, the calling agent adopts them. A manager that did not ask is told by prompt, through `send_message`'s guards: the brief when it just became one, else who joined. Each joining member that manages a team and took its brief, but the caller, is told once in the same way that it joined, naming its new manager and where its replies now go (its managers when muted, else the owner as well); its mute is left as it was. `{manager, members: [joined], notified, notice_error?, members_notified: [key], member_notice_error?}`. A manager may join a team and a member may manage one; a member that becomes a manager is briefed naming its managers, and, when muted, that its replies reach them, not the owner. Refuses, changing nothing, unknown keys, the Master, an agent managing itself, and a member that manages the manager at any depth (a cycle). |
 | `delete_agent {agent}` | Deletes an agent: the owner (the chooser, supervised plugins such as the apps' Delete) any but the Master, a manager a member of its own team it no longer needs. Stops it, if live, with one SIGTERM once it is idle with no question open (listed idle or Unknown with no question open, though the guarded stop refuses it: regardless), waits for its confirmed exit, then deletes the exited conversation with its chats and topics as the owner's deletion does; its files stay. A conversation no listing or history entry knows any more, whose chats remain, is deleted the same way, its chats by the processes they are bound to. Another worker's agent (a `worker:` key) is deleted by that worker, through the coordinator, once this one checked a manager's team; its chats on this worker's plugins are deleted after. `{agent: conversation_key, deleted: true, topics}`. Refuses, changing nothing, with `rejected: true` and `reason`, a kept conversation, an agent working, asking, or waiting on an approval, and a manager whose team still has members; for the owner, the Master; for a manager, an agent not in its team, a member with another manager (the caller releases it instead), and a declared one; and any other caller. |

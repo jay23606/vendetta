@@ -3,6 +3,7 @@
 use super::*;
 use vendetta_protocol::rpc::control::{
     ConfirmMasterStart, Confirmed, HarnessAnswer, HarnessCall, MasterFeed, Told,
+    ToolsHarnessImport, ToolsHarnessImported,
 };
 use vendetta_protocol::rpc::launch::{
     Checked, CreateAgent, Created, DeliverFirst, InTerminal, Launched, Managed, Placement,
@@ -18,6 +19,7 @@ pub(super) const METHODS: &[Method] = &[
     ("resume_agent", resume_agent),
     ("deliver_first", deliver_first),
     ("harness_call", harness_call),
+    ("tools_harness_import", tools_harness_import),
 ];
 
 /// One call of a harness a plugin serves, for a process of yours that is not
@@ -45,6 +47,28 @@ fn harness_call(control: &mut Control, name: &str, arguments: Value) -> Result<V
     let link = vendetta_agents::agents::harness_link::held(harness)?;
     let answer = HarnessAnswer(vendetta_harness::rpc::answer(link.get(), request)?);
     Ok(serde_json::to_value(answer)?)
+}
+
+/// What the harnesses on this host hold of the owner's skills and servers, or
+/// the removal of what the owner confirmed (`vendetta skill import`, `mcp
+/// import`). The owner's, or a plugin of this worker's on their behalf.
+fn tools_harness_import(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    use vendetta_harness::wire::ImportRequest;
+    control.require_owner(name)?;
+    let call: ToolsHarnessImport = serde_json::from_value(arguments)?;
+    let request = match call.op.as_str() {
+        "list" => ImportRequest::List,
+        "remove" => ImportRequest::Remove {
+            skills: call.skills,
+            servers: call.servers,
+        },
+        other => {
+            anyhow::bail!("invalid: tools_harness_import takes op list or remove, not {other}")
+        }
+    };
+    let results =
+        vendetta_agents::agents::harness_tools::import(call.harness.as_deref(), &request)?;
+    Ok(serde_json::to_value(ToolsHarnessImported { results })?)
 }
 
 fn start_master(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
