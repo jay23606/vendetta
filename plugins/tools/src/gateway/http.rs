@@ -8,7 +8,7 @@ use super::{
     upstream::Server,
     vault::{Vault, VaultError},
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -17,13 +17,14 @@ use std::{
     thread,
 };
 use vendetta_git_proxy::http::{Upstream, read_response_head};
+use vendetta_library::mcp::{ServerUrl, header_safe, server_url};
 
 /// The largest message either way.
 pub const MAX_LINE: usize = 4 * 1024 * 1024;
 /// The header naming the agent a call is for (docs/dev/plans/secrets.md,
 /// "Filling a page"): only the gateway's verified caller sets it, never the
 /// admin's headers.
-pub const CALLER_HEADER: &str = "X-Vendetta-Caller";
+pub const CALLER_HEADER: &str = vendetta_library::mcp::CALLER_HEADER;
 /// The member of a line from the gateway that carries a call's caller token;
 /// taken off before the message goes on.
 pub const CALLER_FIELD: &str = "vendetta/caller";
@@ -52,13 +53,6 @@ fn start_failed(stream: &UnixStream, name: &str) {
     let _ = stream.write_all(line.as_bytes());
 }
 
-/// An HTTP server's address, split for a request.
-struct Address {
-    origin: String,
-    path: String,
-    authority: String,
-}
-
 /// A caller token as a header value: plain token characters, bounded.
 fn caller_value(value: &Value) -> Option<String> {
     value
@@ -73,24 +67,6 @@ fn caller_value(value: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn address(url: &str) -> Result<Address> {
-    let (scheme, rest) = url.split_once("://").context("The server's URL")?;
-    ensure!(
-        scheme == "https" || scheme == "http",
-        "The server's URL is http or https"
-    );
-    let (authority, path) = match rest.find('/') {
-        Some(at) => (&rest[..at], &rest[at..]),
-        None => (rest, "/"),
-    };
-    ensure!(!authority.contains('@'), "The server's URL has a user part");
-    Ok(Address {
-        origin: format!("{scheme}://{authority}"),
-        path: path.to_owned(),
-        authority: authority.to_owned(),
-    })
-}
-
 /// Whether a server is sent the caller header: the owner marked it, and it
 /// is on this host or the tailnet (the add refused any other).
 pub fn takes_caller(server: &Server) -> bool {
@@ -100,7 +76,7 @@ pub fn takes_caller(server: &Server) -> bool {
 struct Session {
     name: String,
     url: String,
-    address: Address,
+    address: ServerUrl,
     upstream: Upstream,
     headers: Vec<(String, String)>,
     tokens: Arc<Tokens>,
@@ -203,6 +179,12 @@ impl Session {
             head.push_str(&format!("{name}: {value}\r\n"));
         }
         if let Some(token) = self.bearer.lock().unwrap().as_ref() {
+            // A token is sent only as one header line; the words name no value.
+            ensure!(
+                header_safe(token),
+                "{}'s access token holds a line break or a control character",
+                self.name
+            );
             head.push_str(&format!("authorization: Bearer {token}\r\n"));
         }
         if let Some(caller) = caller {
@@ -318,9 +300,26 @@ fn headers(server: &Server, vault: &dyn Vault) -> Result<Vec<(String, String)>, 
                 }
                 None => value.clone(),
             };
+            // A value is sent only as one header line; the words name no value.
+            let name_ok = !name.is_empty()
+                && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+                && !name.eq_ignore_ascii_case(CALLER_HEADER);
+            if !header_safe(&value) || !name_ok {
+                return Err(VaultError::Failed(format!(
+                    "the {name} header's value holds a line break or a control character, or the header is Vendetta's own"
+                )));
+            }
             Ok((name.clone(), value))
         })
         .collect()
+}
+
+/// Where a server's requests go, by the one parser `mcp add` used: plain
+/// http only to this machine or the tailnet.
+fn upstream(url: &str) -> Result<(ServerUrl, Upstream)> {
+    let address = server_url(url)?;
+    let upstream = Upstream::new(address.host.clone(), address.port, address.tls);
+    Ok((address, upstream))
 }
 
 /// Serves one upstream connection until it ends. `started` hears how the
@@ -332,8 +331,7 @@ pub fn serve(
     tokens: &Arc<Tokens>,
     started: &dyn Fn(Outcome),
 ) -> Result<()> {
-    let address = address(&server.url)?;
-    let upstream = Upstream::parse(&address.origin)?;
+    let (address, upstream) = upstream(&server.url)?;
     let headers = match headers(server, vault) {
         Ok(headers) => headers,
         Err(error) => {
@@ -559,5 +557,61 @@ mod caller_tests {
             server("http://127.0.0.1:1/mcp", true).hash,
             "the flag changes the definition"
         );
+    }
+}
+
+#[cfg(test)]
+mod send_tests {
+    use super::*;
+    use crate::gateway::vault::fake::Fake;
+
+    /// The gateway reaches exactly the servers `mcp add` takes.
+    #[test]
+    fn the_gateway_takes_what_mcp_add_takes() {
+        for url in [
+            "http://100.64.0.1:47865/mcp",
+            "http://[fd7a:115c:a1e0::1]:47865/mcp",
+            "http://arch.tail1234.ts.net/mcp",
+            "http://127.0.0.1:1/mcp",
+            "https://mcp.example.com/mcp",
+            "http://mcp.example.com/mcp",
+            "http://127.evil.com/mcp",
+            "http://[::1].evil.com/mcp",
+        ] {
+            let added = vendetta_library::mcp::entry("a", url, Default::default()).is_ok();
+            assert_eq!(upstream(url).is_ok(), added, "{url}");
+        }
+        let (address, upstream) = upstream("http://100.64.0.1:47865/mcp?x=1").unwrap();
+        assert_eq!(
+            (upstream.host.as_str(), upstream.port),
+            ("100.64.0.1", 47865)
+        );
+        assert!(upstream.tls.is_none());
+        assert_eq!(address.path, "/mcp?x=1");
+    }
+
+    /// A resolved value that would end its header line is never sent.
+    #[test]
+    fn a_resolved_value_with_a_line_break_is_refused() {
+        let vault = Fake::default();
+        vault.put("local://MCP/a/key", "good");
+        vault.put("local://MCP/a/bad", "x\r\nX-Evil: 1");
+        let server = |value: &str| Server {
+            name: "a".into(),
+            url: "https://mcp.example.com/mcp".into(),
+            headers: vec![("Authorization".into(), value.into())],
+            oauth: false,
+            caller: false,
+            hash: String::new(),
+        };
+        assert_eq!(
+            headers(&server("Bearer {local://MCP/a/key}"), &vault).unwrap(),
+            [("Authorization".to_owned(), "Bearer good".to_owned())]
+        );
+        assert!(headers(&server("Bearer {local://MCP/a/bad}"), &vault).is_err());
+        assert!(headers(&server("local://MCP/a/bad"), &vault).is_err());
+        let mut caller = server("local://MCP/a/key");
+        caller.headers[0].0 = "x-vendetta-caller".into();
+        assert!(headers(&caller, &vault).is_err());
     }
 }

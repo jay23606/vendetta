@@ -72,6 +72,12 @@ impl Upstream {
                 "The upstream may use http:// only to a loopback address"
             );
         }
+        Ok(Self::new(host, port, tls))
+    }
+
+    /// An upstream at `host:port`, over TLS when `tls`; the caller decided
+    /// plain HTTP may go there.
+    pub fn new(host: String, port: u16, tls: bool) -> Self {
         let tls = tls.then(|| {
             let mut roots = rustls::RootCertStore::empty();
             roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
@@ -84,7 +90,7 @@ impl Upstream {
             .with_no_client_auth();
             Arc::new(config)
         });
-        Ok(Self { host, port, tls })
+        Self { host, port, tls }
     }
 
     /// The `Host` header's value.
