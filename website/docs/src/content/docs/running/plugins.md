@@ -1,7 +1,7 @@
 ---
 title: "Plugins"
 description: "A plugin is a separate program that the worker starts, keeps running, and stops with itself."
-lastUpdated: 2026-12-18
+lastUpdated: 2026-12-20
 lead: false
 ---
 
@@ -35,7 +35,7 @@ plugin can ask but never decide.
 | `scopes` | Linux: each agent in its own systemd user scope with CPU, IO, task, and memory limits, stopped with whatever the agent left running once it exits | `[plugins.scopes]` | [Agent scopes](#agent-scopes) |
 | `webhooks` | URLs that run a schedule when a service calls them | `[plugins.webhooks]` and its `hooks` | [Webhooks](/using/webhooks/) |
 | `claude-proxy` | Your Claude login for sandbox projects, yours and people's, through Unix sockets of their own, never a copy | `[plugins.claude-proxy]` | [Claude proxy](#claude-proxy), [sandboxes](/running/sandboxes/#your-claude-login) |
-| `tools` | The skills and MCP tools you share, with sandbox projects, yours and people's: each gets one MCP server, its gateway, listing the tools you picked for it | `[plugins.tools]` | [Skills and MCP tools you share](#skills-and-mcp-tools-you-share) |
+| `tools` | Your library of skills and MCP servers, given to your agents on every host and shared with people and sandbox projects | `[plugins.tools]` | [Skills and MCP servers](#skills-and-mcp-servers) |
 | `git-proxy` | Your git login for the hosts you list, for sandbox projects, yours and people's, through a socket of their own, never a copy | `[plugins.git-proxy]` and its `hosts` | [Git proxy](#git-proxy), [sandboxes](/running/sandboxes/#your-git-login) |
 | `github` | Your own GitHub account, connected from Settings → Connections (or `vendetta providers connect github`): your repositories for new projects, and github.com git for you and your sandboxes from your token | `[plugins.github] client_id` | [GitHub](#github), [providers](/building/plugin-reference/#providers) |
 | `personal-hub` | Your [Personal Hub](/using/tasks/) tasks for the chooser, apps, and HUD as the [`tasks` service](/building/protocol/#tasks), and its reminders and captures as the Master's schedules | `[plugins.personal-hub]` with your `vault` | [Tasks](/using/tasks/), [protocol](/building/protocol/#personal-hub) |
@@ -179,91 +179,15 @@ and size, never a header or body. `vendetta git-proxy status` shows the hosts an
 target's requests. It runs without the Claude proxy, and the Claude proxy without it.
 See [sandboxes](/running/sandboxes/#your-git-login) and [people](/running/people/#git).
 
-### Skills and MCP tools you share
+### Skills and MCP servers
 
-The tools plugin reads your Claude Code skills (`~/.claude/skills`, `~/.agents/skills`,
-and enabled plugins') and MCP servers (`~/.claude.json`'s user scope and enabled plugins')
-and shares the ones you pick, one by one, on [Sharing](/running/people/#sharing) lists: Everyone, a
-person, or a project, in the apps or with `vendetta share TARGET --skill NAME` (`--mcp NAME`
-for every tool of a server, `--tool SERVER/TOOL` for one). Nothing is shared until you pick
-it. It runs on each worker, and keeps running when a [coordinator](/running/coordinator/) runs your
-Claude login. `vendetta share host …` picks for the agents your worker starts on its own
-host, which take them at their next start.
+The tools plugin keeps your skills and MCP servers in one library and gives them to every
+agent of yours. What it takes, and how: Skills and MCP servers (`docs/skills-and-tools.md`).
 
 ```toml
 [plugins.tools]                        # optional: these are the defaults
-# credentials = "~/.claude/.credentials.json"  # your sign-ins to HTTP servers, from your Claude
-# claude_dir = "~/.claude"
-# agents_dir = "~/.agents"
-# claude_json = "~/.claude.json"
-# reviewed = ["glab/references/troubleshooting.md:SHA256"]  # a flagged file you checked
-# offer = true                         # offer your servers and skills to your other workers
-[plugins.tools.upstreams.homelab]      # a server added by hand, such as another MCP gateway
-url = "https://gateway.example/mcp"
-token = { secret = "pass://Homelab/Gateway" }  # read from your password manager once you confirm it
+# credentials = "~/.claude/.credentials.json"
 ```
-
-**Settings → MCP gateway** lists your servers with their state and what to do (sign in,
-confirm a token), adds one by its URL and the token's item in your password manager (and
-removes those added there), shows your other workers' gateways, and who gets what. Each
-person's and project's **MCP tools** row on its Sharing list opens its picker: every tool of
-every server, grouped by worker and server, with search, an All switch per server (new tools
-it adds come too), and a switch per tool.
-
-**Across workers.** Joined to a [coordinator](/running/coordinator/), each worker's tools reach the
-others: `--mcp SERVER@WORKER`, `--tool SERVER@WORKER/TOOL`, and `--skill NAME@WORKER` pick
-another worker's (`@coordinator` for the coordinator's own, with `[plugins.tools]` in its
-`coordinator.toml`), so one project can take tools from several workers. Its servers run on
-that worker, as you, with its sign-ins; yours sees only the tools and their results. While
-it is away its tools stay listed and a call says it is offline; a skill keeps its last copy.
-On a clash another worker's tool is named `WORKER__SERVER__TOOL`. `offer = false` keeps a
-worker's own from the others.
-
-
-- **Skills** are copied into each target's `shared/plugin`, a Claude plugin its Claude
-  loads (`CLAUDE_CODE_PLUGIN_DIRS`), and omp too (`--plugin-dir`, from its next start),
-  listed as `shared:NAME`. On a host, Antigravity's Vendetta plugin links the worker's
-  own agents' skills and `vendetta` server too. A skill with a file named like
-  a credential (`.env`, `*.pem`, `*credentials*`, …), something shaped like a token or a
-  private key, a link outside it, or more than 32 MiB or 4,000 files is never shared; the
-  picker says which file. A flagged file you checked is cleared by its path and its
-  content's SHA-256 in `reviewed`; any change flags it again.
-- **MCP tools** reach each target through one MCP server, `vendetta`, its gateway, which
-  lists only the tools picked for it: every tool of a server picked whole, those it adds
-  later too, and each tool picked alone. A tool keeps its name; where two picked tools share
-  one, the newer is prefixed with its server (`SERVER__TOOL`), and a name once given stays
-  while the tool does, so nothing is renamed under a running conversation. Servers run on
-  your side, as you: a stdio server is started for each conversation's first call to it
-  with its command and environment, an HTTP one reached with its `headers` (or what its
-  `headersHelper` prints within 30 seconds: run once for all connections starting meanwhile,
-  and after a failure not again for 15 seconds, doubling with each failure up to 5 minutes). A server that won't start shows as unavailable ("Couldn't start") in
-  your picker, why in the tools plugin's log only; its tools stay listed as last listed, a
-  call is told "NAME couldn't start on YOUR side", and it starts for them once it can. The
-  target's Claude runs `vendetta mcp-bridge SOCKET`, its tools named
-  `mcp__plugin_shared_vendetta__TOOL`. The definition never leaves the plugin. Resources and
-  prompts are not shared, only tools. A server
-  you signed in to in your Claude (`/mcp`) is reached with your sign-in: the plugin sends your
-  token, renews it when it expires, and saves the new one where your Claude keeps it, so your
-  own Claude stays signed in; it never leaves the plugin. Until you sign in, or when renewing
-  fails, your picker says "Needs sign-in on your side" and their Claude is told it couldn't
-  start on YOUR side; sign in again in your Claude and it starts for them. The old SSE
-  transport can't be shared. **A shared
-  server acts as you**: whoever you share it with can do with it what you can.
-- Your changes reach everyone at once, with no restart: a new skill or server shows in the
-  picker; an edited skill is copied again and each idle session reloads its plugins, and the
-  model of a running session is told of skills that came or went before its next prompt; a
-  tool that comes, changes, or goes reaches running conversations at once, the gateway
-  telling Claude to list its tools again; a changed server is started again at the next
-  call; a removed one goes, and once it has been gone a minute it is unpicked everywhere,
-  so adding it back shares it with no one until you pick it again. A running conversation
-  gets its first shared tool, or loses its last, once reloaded,
-  which happens on its own: `/reload-plugins --force` runs in each session that predates it, once idle, never one
-  working, asking, or awaiting approval, and their chat quietly says "Reloaded to pick up new tools
-  from YOU". Their next message in it is not cached. A session it cannot reach (no Mod
-  connection, or the reload is refused or never confirmed) gets "Restart this conversation
-  to use the new tools from YOU" in its chat instead, once.
-- A project's own skill or server of the same name wins, a person's and yours: the shared
-  one is left out there, and the picker says where.
 
 ### Tailscale
 

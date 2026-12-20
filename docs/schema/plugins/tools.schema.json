@@ -2,30 +2,6 @@
   "additionalProperties": false,
   "description": "Shares the skills and MCP tools you pick with your sandboxes, people, and other workers, through one MCP gateway each.",
   "properties": {
-    "agents_dir": {
-      "default": "~/.agents",
-      "description": "The folder whose `skills` are read besides Claude's.",
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "claude_dir": {
-      "default": "~/.claude",
-      "description": "Your Claude's folder, whose skills, plugins, and settings are read.",
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "claude_json": {
-      "default": "~/.claude.json",
-      "description": "Your Claude's user config, whose MCP servers are read.",
-      "type": [
-        "string",
-        "null"
-      ]
-    },
     "credentials": {
       "default": "~/.claude/.credentials.json",
       "description": "Your Claude's credentials file, which holds your sign-ins to HTTP servers.",
@@ -41,14 +17,6 @@
         "boolean",
         "null"
       ]
-    },
-    "reviewed": {
-      "default": [],
-      "description": "Files the secret scan flagged that you checked, each `SKILL/PATH:SHA256`;\nany change to a file flags it again.",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
     },
     "upstreams": {
       "additionalProperties": {

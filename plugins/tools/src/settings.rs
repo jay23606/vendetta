@@ -12,18 +12,6 @@ pub struct Settings {
     /// Your Claude's credentials file, which holds your sign-ins to HTTP servers.
     #[schemars(extend("default" = "~/.claude/.credentials.json"))]
     pub credentials: Option<PathBuf>,
-    /// Your Claude's folder, whose skills, plugins, and settings are read.
-    #[schemars(extend("default" = "~/.claude"))]
-    pub claude_dir: Option<PathBuf>,
-    /// The folder whose `skills` are read besides Claude's.
-    #[schemars(extend("default" = "~/.agents"))]
-    pub agents_dir: Option<PathBuf>,
-    /// Your Claude's user config, whose MCP servers are read.
-    #[schemars(extend("default" = "~/.claude.json"))]
-    pub claude_json: Option<PathBuf>,
-    /// Files the secret scan flagged that you checked, each `SKILL/PATH:SHA256`;
-    /// any change to a file flags it again.
-    pub reviewed: Vec<String>,
     /// MCP servers added by hand, each under its name
     /// (`[plugins.tools.upstreams.NAME]`), such as another MCP gateway.
     pub upstreams: BTreeMap<String, crate::share::added::Added>,

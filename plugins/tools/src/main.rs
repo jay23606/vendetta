@@ -15,6 +15,7 @@ use std::{
 };
 use vendetta_protocol::{Client, Event, Heartbeat, Topic};
 use vendetta_tools::{
+    library::{self, Service, consume::Consumer, serve},
     listen::{Spot, raise_open_files},
     settings::Settings,
     share::{self, Picked, Sharing},
@@ -99,8 +100,27 @@ fn expand(path: &Path, home: &Path) -> PathBuf {
     }
 }
 
-fn report(targets: &BTreeMap<String, Live>) -> Value {
+/// The skills a target gets: for the owner's own agents on this host, the
+/// whole library but what they skip; for others, what was picked for them.
+fn given(target: &Target, manifest: &vendetta_library::entries::Manifest) -> Vec<(String, String)> {
+    manifest
+        .skills
+        .iter()
+        .filter(|skill| {
+            if target.kind == "host" {
+                !manifest.skip.contains(&format!("skill:{}", skill.name))
+            } else {
+                target.shared.skills.contains(&skill.name)
+            }
+        })
+        .map(|skill| (skill.name.clone(), skill.hash.clone()))
+        .collect()
+}
+
+fn report(targets: &BTreeMap<String, Live>, held: &library::consume::Held) -> Value {
+    let revision = held.manifest.as_ref().map(|manifest| manifest.revision);
     json!({
+        "library": {"revision": revision, "connected": held.connected},
         "targets": targets.values().map(|live| json!({
             "id": live.target.id,
             "kind": live.target.kind,
@@ -108,6 +128,9 @@ fn report(targets: &BTreeMap<String, Live>) -> Value {
             "sandbox": live.target.sandbox,
             "state": if live.share.error.is_some() { "error" } else { "ready" },
             "error": live.share.error,
+            "dir": live.target.dir.join(share::deliver::DIR),
+            "inside": live.target.inside.join(share::deliver::DIR),
+            "revision": live.share.revision,
             // Each upstream's sessions using it now; counts only.
             "mcp_in_use": live.share.in_use(),
             // Synced each turn: what `vendetta share` waits for.
@@ -141,6 +164,8 @@ fn run() -> Result<()> {
     let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
     let client = Arc::new(Client::from_env("tools")?);
     let heartbeat = Heartbeat::new("Tools", Duration::from_secs(120));
+    let on_coordinator = vendetta_tools::on_coordinator();
+    let joined = vendetta_base::enrollment::enrolled();
     if person {
         return vendetta_protocol::idle(
             &client,
@@ -155,18 +180,7 @@ fn run() -> Result<()> {
             .unwrap_or(Path::new("~/.claude/.credentials.json")),
         &home,
     );
-    let paths = share::Settings {
-        claude_dir: settings.claude_dir,
-        agents_dir: settings.agents_dir,
-        claude_json: settings.claude_json,
-        reviewed: settings.reviewed,
-    };
-    let mut sharing = Sharing::new(
-        &paths,
-        &home,
-        &vendetta_protocol::state_directory(),
-        &credentials,
-    );
+    let mut sharing = Sharing::new(&vendetta_protocol::state_directory(), &credentials);
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     sharing.add(settings.upstreams, stop.clone());
     {
@@ -190,11 +204,30 @@ fn run() -> Result<()> {
     {
         eprintln!("vendetta-tools: offering to the fleet: {error:#}");
     }
+    let state = vendetta_protocol::state_directory();
+    let dir = library::dir();
+    // The library is this plugin's on the coordinator and on a worker with
+    // none; a joined worker takes the coordinator's.
+    let (consumer, served) = if joined && !on_coordinator {
+        let store = Arc::new(vendetta_library::store::Store::new(dir.join("store")));
+        std::fs::create_dir_all(&dir)?;
+        (
+            Consumer::remote(
+                library::consume::socket(&state),
+                store,
+                dir.join("manifest.json"),
+            ),
+            None,
+        )
+    } else {
+        let service = Service::open(&dir)?;
+        let served = serve::start(&service, &dir, on_coordinator, serve::supervisor())?;
+        (Consumer::local(service), Some(served))
+    };
     client.subscribe(&[Topic::Proxy, Topic::Sandboxes, Topic::People])?;
     client.call("report_health", json!({"state": "running"}))?;
     let reloads = share::reload::Reloads::start(client.clone())?;
     let mut targets: BTreeMap<String, Live> = BTreeMap::new();
-    let offered = settings.offer != Some(false);
     let mut synced = Instant::now() - RESYNC;
     let mut reported = String::new();
     let report_every = vendetta_tools::timer("TOOLS_REPORT", REPORT);
@@ -206,6 +239,11 @@ fn run() -> Result<()> {
         }
         if event.is_some() || synced.elapsed() >= RESYNC {
             synced = Instant::now();
+            // Joining or leaving a coordinator changes whose library this is.
+            anyhow::ensure!(
+                on_coordinator || vendetta_base::enrollment::enrolled() == joined,
+                "enrollment changed: the library moves, so the plugin starts again"
+            );
             let answer = client.call("tools_targets", json!({}))?;
             let wanted: Vec<Target> = serde_json::from_value(answer["targets"].clone())
                 .context("The worker's targets")?;
@@ -247,31 +285,44 @@ fn run() -> Result<()> {
                     });
             }
         }
-        if let Some(items) = sharing.refresh() {
+        let held = consumer.snapshot();
+        let skills = held
+            .manifest
+            .as_ref()
+            .map(|manifest| manifest.skills.clone())
+            .unwrap_or_default();
+        if let Some(items) = sharing.refresh(&skills) {
             client.call("share_items_report", items)?;
         }
         let picks: Vec<&Picked> = targets.values().map(|live| &live.target.shared).collect();
         sharing.upkeep(&picks);
         let mut reload = BTreeSet::new();
         for live in targets.values_mut() {
-            let before = live.share.error.clone();
+            let before = (live.share.error.clone(), live.share.revision);
+            // Before any manifest was heard, what is delivered stays.
+            let Some(manifest) = &held.manifest else {
+                continue;
+            };
+            let given = given(&live.target, manifest);
             if sharing.sync(
                 &mut live.share,
                 &live.target.spot(),
                 &live.target.shared,
+                &given,
+                &consumer.store,
                 &live.target.bridge,
             ) {
                 reload.insert(live.target.instance.clone());
             }
-            if live.share.error != before {
+            live.share.revision = live.share.error.is_none().then_some(manifest.revision);
+            if (live.share.error.clone(), live.share.revision) != before {
                 report_at = Instant::now() - report_every;
             }
         }
         reloads.ask(reload);
         if report_at.elapsed() >= report_every {
             report_at = Instant::now();
-            let mut value = report(&targets);
-            value["offered"] = json!(offered);
+            let value = report(&targets, &held);
             let text = value.to_string();
             if text != reported {
                 client.call("tools_report", value)?;
@@ -283,6 +334,10 @@ fn run() -> Result<()> {
         Sharing::stop(live.share);
     }
     sharing.stop_providing();
+    consumer.stop();
+    if let Some(served) = served {
+        served.stop();
+    }
     stop.store(true, std::sync::atomic::Ordering::Release);
     sharing.gateway.stop();
     Ok(())

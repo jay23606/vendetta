@@ -74,6 +74,8 @@ pub struct ManifestSkill {
     pub name: String,
     pub hash: String,
     pub bytes: u64,
+    #[serde(default)]
+    pub description: String,
 }
 
 impl Library {
@@ -149,6 +151,7 @@ impl Library {
                     name: skill.name.clone(),
                     hash: skill.hash.clone(),
                     bytes: skill.bytes,
+                    description: skill.description.clone(),
                 })
                 .collect(),
             mcp: self.mcp.iter().map(|server| server.name.clone()).collect(),

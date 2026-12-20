@@ -5054,7 +5054,6 @@ name = "vendetta-library"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64 0.23.1",
  "regex",
  "serde",
  "serde_json",
@@ -5618,9 +5617,11 @@ dependencies = [
  "tempfile",
  "toml 0.9.12+spec-1.1.0",
  "ureq",
+ "vendetta-base",
  "vendetta-credentials",
  "vendetta-git-proxy",
  "vendetta-http",
+ "vendetta-library",
  "vendetta-protocol",
  "vendetta-ui-common",
 ]

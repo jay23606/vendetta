@@ -4,6 +4,7 @@
 //! run by `vendetta mcp-bridge`), and its config (`settings`). Its sockets
 //! are `vendetta-git-proxy`'s.
 pub mod gateway;
+pub mod library;
 pub mod mcp_bridge;
 pub mod settings;
 pub mod share;

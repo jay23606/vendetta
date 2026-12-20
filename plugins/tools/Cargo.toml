@@ -26,8 +26,10 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 ureq.workspace = true
+vendetta-base = { path = "../../crates/base" }
 vendetta-credentials = { path = "../../crates/credentials" }
 vendetta-git-proxy = { path = "../../crates/git-proxy" }
+vendetta-library = { path = "../../crates/library" }
 vendetta-http = { path = "../../crates/http" }
 vendetta-protocol = { path = "../../crates/protocol" }
 vendetta-ui-common = { path = "../../crates/ui-common" }

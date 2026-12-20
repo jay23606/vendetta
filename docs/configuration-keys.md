@@ -441,14 +441,10 @@ Every key the worker's `~/.config/vendetta/config.toml` takes. Shared says wheth
 | `[plugins.terminal-tmux.keys] overview` | string | `""` | yes | The overview. |
 | `[plugins.terminal-tmux.keys] previous` | string | `""` | yes | Open the previously focused agent. |
 | `[plugins.tools]` | table |  | some | Shares the skills and MCP tools you pick with your sandboxes, people, and other workers, through one MCP gateway each. |
-| `[plugins.tools] agents_dir` | string | `"~/.agents"` |  | The folder whose `skills` are read besides Claude's. |
-| `[plugins.tools] claude_dir` | string | `"~/.claude"` |  | Your Claude's folder, whose skills, plugins, and settings are read. |
-| `[plugins.tools] claude_json` | string | `"~/.claude.json"` |  | Your Claude's user config, whose MCP servers are read. |
 | `[plugins.tools] command` | list of string |  |  | The argv that starts the plugin; Vendetta's own plugins default to their program beside `vendetta`. |
 | `[plugins.tools] credentials` | string | `"~/.claude/.credentials.json"` |  | Your Claude's credentials file, which holds your sign-ins to HTTP servers. |
 | `[plugins.tools] enabled` | boolean | `true` | yes | Run the plugin. |
 | `[plugins.tools] offer` | boolean | `true` |  | Whether your own servers and skills are offered to your other workers' gateways; nothing reaches their agents until picked there. |
-| `[plugins.tools] reviewed` | list of string | `[]` |  | Files the secret scan flagged that you checked, each `SKILL/PATH:SHA256`; any change to a file flags it again. |
 | `[plugins.tools] source` | string |  | yes | Where it is installed from where it is enabled and missing: `"shipped"` (built with Vendetta, the default for Vendetta's own), `"index"` (the plugin index's entry of its name, the default for any other), or a repository as `vendetta plugin install` takes it. |
 | `[plugins.tools.upstreams.NAME]` | table |  |  | MCP servers added by hand, each under its name (`[plugins.tools.upstreams.NAME]`), such as another MCP gateway. |
 | `[plugins.tools.upstreams.NAME] command` | list of string |  |  | A stdio server's command and arguments. |
