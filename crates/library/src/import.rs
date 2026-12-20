@@ -118,6 +118,14 @@ pub fn plan(
     from: Option<&str>,
 ) -> std::result::Result<Plan, String> {
     let name = &skill.name;
+    if let Some(harness) = from
+        && !SOURCES.contains(&harness)
+    {
+        return Err(format!(
+            "{harness} is no source: `--from` takes {}",
+            SOURCES.join(", ")
+        ));
+    }
     if let Some(held) = library {
         if from.is_some() {
             return Err(format!(
@@ -160,7 +168,12 @@ pub fn plan(
             })?,
         }
     } else {
-        from.and_then(held_by).unwrap_or(0)
+        match from {
+            None => 0,
+            Some(harness) => held_by(harness).ok_or_else(|| {
+                format!("{harness} holds no copy of {name}: `--from` names one that does")
+            })?,
+        }
     };
     Ok(Plan {
         chosen: Some(chosen),
@@ -172,6 +185,9 @@ pub fn plan(
             .collect(),
     })
 }
+
+/// What `--from` names: the harnesses, and `~/.agents/skills`.
+pub const SOURCES: [&str; 6] = ["claude", "codex", "omp", "opencode", "agy", "agents"];
 
 /// A server some harness holds that can be taken.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -538,6 +554,21 @@ mod tests {
         let one_import = plan(&found[0], &same, None, None).unwrap();
         assert_eq!(one_import.chosen, Some(0));
         assert_eq!(one_import.others, [(1, true)]);
+        // `--from` for a harness that holds none, or one that does not exist, is refused.
+        assert!(
+            plan(&found[0], &same, None, Some("omp"))
+                .unwrap_err()
+                .contains("holds no copy")
+        );
+        assert!(
+            plan(&found[0], &same, None, Some("claud"))
+                .unwrap_err()
+                .contains("no source")
+        );
+        assert_eq!(
+            plan(&found[0], &same, None, Some("codex")).unwrap().chosen,
+            Some(1)
+        );
     }
 
     #[test]

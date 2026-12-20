@@ -68,9 +68,9 @@ pub enum Command {
         /// Confirm a flagged file, `PATH:SHA256`.
         #[arg(long = "confirm")]
         confirm: Vec<String>,
-        /// When harnesses hold different folders of one name, take this one's:
-        /// `claude`, `codex`, `omp`, `opencode`, `agy` or `agents` (`~/.agents/skills`).
-        /// The first found when not given.
+        /// Take the copy this one holds: `claude`, `codex`, `omp`, `opencode`,
+        /// `agy` or `agents` (`~/.agents/skills`). Needed when harnesses hold
+        /// different folders of one name; refused for a name it does not hold.
         #[arg(long, value_name = "SOURCE")]
         from: Option<String>,
         #[arg(long)]
