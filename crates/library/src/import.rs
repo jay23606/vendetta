@@ -252,6 +252,16 @@ pub fn removable(folder: &Path, roots: &[PathBuf]) -> Result<PathBuf> {
     )
 }
 
+/// Whether `line` holds `path` as a whole path: not the front of a longer name (`git` in `github`).
+fn names(line: &str, path: &str) -> bool {
+    let name = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.');
+    line.match_indices(path).any(|(at, _)| {
+        let before = line[..at].chars().next_back();
+        let after = line[at + path.len()..].chars().next();
+        !before.is_some_and(name) && !after.is_some_and(name)
+    })
+}
+
 /// The lines of `text` that name one of `paths` (as written, or with `~` for `home`):
 /// `(line number, line, the path it names)`.
 pub fn lines_naming(text: &str, paths: &[String], home: &Path) -> Vec<(usize, String, String)> {
@@ -259,10 +269,11 @@ pub fn lines_naming(text: &str, paths: &[String], home: &Path) -> Vec<(usize, St
     let mut found = Vec::new();
     for (index, line) in text.lines().enumerate() {
         let named = paths.iter().find(|path| {
-            line.contains(path.as_str())
+            names(line, path.trim_end_matches('/'))
                 || path
+                    .trim_end_matches('/')
                     .strip_prefix(&home)
-                    .is_some_and(|rest| line.contains(&format!("~{rest}")))
+                    .is_some_and(|rest| names(line, &format!("~{rest}")))
         });
         if let Some(path) = named {
             found.push((index + 1, line.trim().to_owned(), path.clone()));
@@ -357,6 +368,14 @@ mod tests {
         let lines = lines_naming(text, &moved, Path::new("/home/a"));
         assert_eq!(lines.iter().map(|line| line.0).collect::<Vec<_>>(), [1, 3]);
         assert!(lines_naming(text, &[], Path::new("/home/a")).is_empty());
+    }
+
+    #[test]
+    fn a_path_is_named_whole_not_as_the_front_of_a_longer_one() {
+        let text = "~/.agents/skills/github is here\n~/.agents/skills/git, and ~/.agents/skills/git/SKILL.md";
+        let moved = vec!["/home/a/.agents/skills/git/".to_owned()];
+        let lines = lines_naming(text, &moved, Path::new("/home/a"));
+        assert_eq!(lines.iter().map(|line| line.0).collect::<Vec<_>>(), [2]);
     }
 
     #[test]
