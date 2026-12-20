@@ -17,6 +17,7 @@ import re
 import select
 import socket as sockets
 import subprocess
+import shutil
 import time
 import tomllib
 
@@ -286,10 +287,33 @@ def own_harness_home(env):
         env['VENDETTA_TEST_HARNESS_HOME'] = home
 
 
+def own_systemd_creds(env, config):
+    """No owned worker reaches the real `systemd-creds` (a polkit password dialog on the owner's
+    desktop): a guard first on `env`'s PATH unless one already is (tests/fixtures/own_folders.py), and
+    local-secrets keeps its key in a file. Returns the guard folder this made, or None."""
+    import sys
+    folder = str(Path(__file__).resolve().parent / 'fixtures')
+    if folder not in sys.path:
+        sys.path.append(folder)
+    from fixtures import own_folders
+    found = shutil.which('systemd-creds', path=env.get('PATH'))
+    made = None
+    if not (found and Path(found).parent.name.startswith('vt-g-')):
+        made = own_folders.guard(env)
+    text = Path(config).read_text()
+    table = tomllib.loads(text).get('plugins', {}).get('local-secrets')
+    if table is None:
+        Path(config).write_text(text + '\n[plugins.local-secrets]\nkey = "file"\n')
+    elif 'key' not in table:
+        Path(config).write_text(text.replace('[plugins.local-secrets]', '[plugins.local-secrets]\nkey = "file"', 1))
+    return made
+
+
 @contextlib.contextmanager
 def worker(binary, socket, config, env, log):
     own_data(env)
     own_harness_home(env)
+    guard_folder = own_systemd_creds(env, config)
     if os.environ.get('VENDETTA_TEST_SCOPES') == '1' and not serves(config, 'scopes'):
         # Every owned worker with the scopes plugin on: the tests that launch agents
         # must pass with each agent moved into a scope as well as without.
@@ -334,6 +358,8 @@ def worker(binary, socket, config, env, log):
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
+        if guard_folder is not None:
+            shutil.rmtree(guard_folder, ignore_errors=True)
 
 
 
