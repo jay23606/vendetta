@@ -6,6 +6,7 @@ mod blocker;
 mod commands;
 mod composer;
 mod models;
+pub mod reload;
 mod tools;
 mod usage;
 
@@ -95,6 +96,13 @@ impl Plugin for Claude {
         request: &vendetta_harness::wire::RegisterRequest,
     ) -> Result<vendetta_harness::wire::Registered> {
         tools::register(&tools::Paths::current()?, request)
+    }
+
+    fn tools_reload(
+        &self,
+        request: &vendetta_harness::wire::ReloadRequest,
+    ) -> Result<vendetta_harness::wire::Reloaded> {
+        reload::reload(&request.dir)
     }
 
     fn tools_import(

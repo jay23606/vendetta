@@ -155,7 +155,7 @@ def main():
         env.pop(variable, None)
     runtime_dir = people_fixture.short_runtime('mxps-')
     env.update(VENDETTA_TEST_LINK_SILENCE_MS='12000', VENDETTA_TEST_PROJECT_READ_MS='2000',
-               VENDETTA_TEST_SHARED_STATUS_MS='2000', VENDETTA_TEST_PEER_RELOAD_MS='250',
+               VENDETTA_TEST_PEER_RELOAD_MS='250',
                VENDETTA_TEST_SKIP_IMAGE_CHECKS='1')
     # The person's state is under the admin's, and their native bridges' sockets under it: short.
     home = scratch

@@ -3,7 +3,6 @@
 //! (`deliver`), and its servers reached through the target's gateway socket,
 //! which relays to the gateway on the coordinator (`crate::gateway::relay`).
 pub mod deliver;
-pub mod reload;
 
 use crate::gateway::{
     Gateway,

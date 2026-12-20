@@ -2197,7 +2197,7 @@ impl Session {
                 let changed = crate::tools::report(&args)?;
                 *tools_reported = true;
                 // The plugin's folders are in place: the harnesses register them.
-                crate::tools::register_host();
+                crate::tools::register_reported();
                 if changed && crate::tools::in_use_all() != in_use {
                     hub.lock().unwrap().publish(&Event::Sharing);
                 }

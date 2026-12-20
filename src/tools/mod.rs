@@ -82,21 +82,38 @@ pub fn report(report: &ToolsReport) -> Result<bool> {
     Ok(REPORT.keep(report))
 }
 
-/// The host target's folder (`dir` in the report, the same path as the
-/// target's own processes see it) in every running harness: registered
-/// while it exists, removed once it is gone. The other targets' folders
-/// are in sandboxes and containers, where their own harnesses register them.
-pub fn register_host() {
+/// The folders this worker's own harnesses register, from the last report:
+/// the host's (`kind` `host`, `dir` as its processes see it), or in a
+/// sandbox's own worker the one target the host reports into it
+/// (`sandbox` or `person`, `dir` as seen inside). A target left out is
+/// removed; one whose folder is not there yet is registered as far as its
+/// harness can. A moved revision reloads the harnesses' sessions. Other
+/// targets' folders are in sandboxes and containers, where their own
+/// worker's harnesses register them.
+pub fn register_reported() {
     let report = REPORT
         .get()
         .and_then(|report| serde_json::from_value::<ToolsReport>(report).ok());
-    let hosts = report
+    let inside = vendetta_base::settings::sandboxes::inside();
+    let mine = report
         .iter()
         .flat_map(|report| &report.targets)
-        .filter(|target| target.kind == "host")
-        .filter_map(|target| Some((target.id.clone(), target.dir.clone()?.into())))
+        .filter(|target| {
+            if inside {
+                matches!(target.kind.as_str(), "sandbox" | "person")
+            } else {
+                target.kind == "host"
+            }
+        })
+        .filter_map(|target| {
+            Some((
+                target.id.clone(),
+                target.dir.clone()?.into(),
+                target.revision,
+            ))
+        })
         .collect();
-    vendetta_agents::agents::harness_tools::desired(hosts);
+    vendetta_agents::agents::harness_tools::desired(mine);
 }
 
 /// The plugin ended: its report goes with it.
@@ -132,6 +149,7 @@ fn registrations() -> Vec<ToolsRegistration> {
             harness: outcome.harness,
             state: outcome.state.to_owned(),
             how: outcome.how,
+            paths: outcome.paths,
             clashes: outcome.clashes.into_iter().map(|skip| skip.name).collect(),
             error: Some(outcome.error).filter(|error| !error.is_empty()),
         })

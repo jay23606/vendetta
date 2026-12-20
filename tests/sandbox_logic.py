@@ -177,7 +177,6 @@ def main():
     env['VENDETTA_TEST_SANDBOX_POLL_MS'] = '500'
     env['VENDETTA_TEST_LINK_REFRESH_MS'] = '1000'
     # The admin reads sandboxes' and people's own names, which win over its shared ones, every 15 s.
-    env['VENDETTA_TEST_SHARED_STATUS_MS'] = '2000'
     # create_agent waits 30 s for a new agent to take input before it holds its first
     # message or brief; inside the sandbox too, whose worker the fake provisioner gives these.
     env['VENDETTA_TEST_FIRST_PROMPT_MS'] = '5000'

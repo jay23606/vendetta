@@ -1,6 +1,6 @@
 //! A sandbox's Claude sessions kept in step with what the admin shares: the
-//! shared plugin folder the admin's proxy keeps at [`MOUNT`], which Claude
-//! loads (`CLAUDE_CODE_PLUGIN_DIRS`).
+//! registered folder of a target, which Claude loads
+//! (`CLAUDE_CODE_PLUGIN_DIRS`).
 //!
 //! Claude reads a plugin's skills and MCP servers when a session starts or
 //! its plugins reload. A change to the shared skills reloads each idle
@@ -25,12 +25,10 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     io::Write,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
-    path::{Path, PathBuf},
+    path::Path,
     time::{Duration, Instant},
 };
 
-/// Where a sandbox sees its Claude proxy target; `shared/` is the plugin.
-pub const MOUNT: &str = "/run/vendetta-claude";
 /// How long a dispatched reload has to show the Mod registering again.
 pub const CONFIRM: Duration = Duration::from_secs(30);
 /// An idle session is reloaded once it has stayed idle this long;
@@ -44,11 +42,6 @@ pub const REFUSALS: u8 = 5;
 /// How long an admin's request that found nothing waits for the server
 /// change it was made for.
 const ARM: Duration = Duration::from_secs(30);
-
-/// The shared folder this sandbox's Claude loads.
-pub fn local_dir() -> PathBuf {
-    Path::new(MOUNT).join("shared")
-}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Digests {
@@ -337,24 +330,6 @@ impl Reloader {
             .retain(|key, _| alive.contains(key.as_str()));
         self.kept.told.retain(|key| alive.contains(key.as_str()));
     }
-
-    /// `{stale, pending}`: sessions that predate the shared servers, and
-    /// reloads waiting for idle.
-    pub fn counts(&self) -> (u64, u64) {
-        (
-            self.stale as u64,
-            self.pending.values().filter(|p| p.force).count() as u64,
-        )
-    }
-
-    /// The notes after `after`, as `status` says them.
-    pub fn notes_after(&self, after: u64) -> Vec<Value> {
-        self.notes
-            .iter()
-            .filter(|(id, _, _)| *id > after)
-            .map(|(id, key, text)| json!({"id": id, "conversation_key": key, "text": text}))
-            .collect()
-    }
 }
 
 /// The kept part, read at start; nothing when it is missing or unreadable.
@@ -562,8 +537,6 @@ mod tests {
         let mut second = Reloader::default();
         second.note("c", "two");
         assert!(second.notes[0].0 >= id);
-        assert_eq!(first.notes_after(id), Vec::<Value>::new());
-        assert_eq!(first.notes_after(id - 1).len(), 1);
     }
 
     #[test]

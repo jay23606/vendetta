@@ -77,6 +77,13 @@ impl Plugin for OpenCode {
         tools::register(&tools::config_folder()?, request)
     }
 
+    fn tools_reload(
+        &self,
+        _request: &vendetta_harness::wire::ReloadRequest,
+    ) -> Result<vendetta_harness::wire::Reloaded> {
+        tools::reload()
+    }
+
     fn tools_import(
         &self,
         request: &vendetta_harness::wire::ImportRequest,

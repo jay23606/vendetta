@@ -44,6 +44,35 @@ fn read(path: &Path) -> Result<Option<String>> {
     }
 }
 
+/// OpenCode reads its config once at a session's start, so every running
+/// session predates a change to the folder: each is named `restart`; the
+/// worker tells it once per session.
+pub(crate) fn reload() -> Result<vendetta_harness::wire::Reloaded> {
+    let client = vendetta_protocol::Client::from_env("harness-opencode-reload")?;
+    let listed =
+        client.call_timeout("list_agents", json!({}), std::time::Duration::from_secs(10))?;
+    Ok(restarting(&listed))
+}
+
+/// The sessions of OpenCode in a `list_agents` listing, as `restart`.
+pub(crate) fn restarting(listed: &Value) -> vendetta_harness::wire::Reloaded {
+    let sessions: Vec<_> = listed["agents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|agent| agent["provider"] == "opencode" && agent.get("shared").is_none())
+        .filter_map(|agent| agent["conversation_key"].as_str())
+        .map(|key| vendetta_harness::wire::ReloadSession {
+            conversation_key: key.to_owned(),
+            state: "restart".into(),
+        })
+        .collect();
+    vendetta_harness::wire::Reloaded {
+        needed: !sessions.is_empty(),
+        sessions,
+    }
+}
+
 pub(crate) fn register(config: &Path, request: &RegisterRequest) -> Result<Registered> {
     let file = config.join("plugins/.vendetta/tools.json");
     let held = read(&file)?;

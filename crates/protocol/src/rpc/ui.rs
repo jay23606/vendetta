@@ -915,11 +915,14 @@ pub struct ToolsState {
 pub struct ToolsRegistration {
     pub target: String,
     pub harness: String,
-    /// `registered`, `removed`, `unsupported` or `error`.
+    /// `registered`, `unsupported` or `error`.
     pub state: String,
     /// How the harness loads the folder.
     #[serde(default)]
     pub how: String,
+    /// The harness files the registration touches.
+    #[serde(default)]
+    pub paths: Vec<String>,
     /// The owner's own skills it left alone.
     #[serde(default)]
     pub clashes: Vec<String>,

@@ -9,11 +9,21 @@ use super::{harness_link, harness_plugins};
 use anyhow::{Result, ensure};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
-use vendetta_harness::wire::{ImportRequest, Imported, RegisterRequest, Registered, Skipped};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    sync::Mutex,
+};
+use vendetta_harness::wire::{
+    ImportRequest, Imported, RegisterRequest, Registered, ReloadRequest, Skipped,
+};
 
-/// The folder of each target now (`host`, `sandbox:NAME`, `person:NAME`).
-static DESIRED: Mutex<BTreeMap<String, PathBuf>> = Mutex::new(BTreeMap::new());
+/// The folder of each target now, and the revision it reflects.
+static DESIRED: Mutex<BTreeMap<String, (PathBuf, Option<u64>)>> = Mutex::new(BTreeMap::new());
+/// The sessions told to restart, once each, never once per revision.
+static TOLD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+/// The most sessions remembered as told.
+const MOST_TOLD: usize = 4096;
 /// What each harness did with each target, as `vendetta tools status` shows.
 static DONE: Mutex<BTreeMap<(String, String), Outcome>> = Mutex::new(BTreeMap::new());
 
@@ -22,11 +32,14 @@ pub struct Outcome {
     pub harness: String,
     pub target: String,
     pub dir: PathBuf,
-    /// `registered`, `removed` (its folder is gone), `unsupported`, or `error`.
+    /// `registered`, `unsupported`, or `error`.
     pub state: &'static str,
     /// How the harness loads the folder.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub how: String,
+    /// The harness files the registration touches.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
     /// The error, when `state` is `error`.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub error: String,
@@ -51,17 +64,76 @@ fn harnesses() -> Vec<String> {
 /// The tools plugin reported these targets and folders: every running
 /// harness registers them, and removes the ones that are gone. Returns at
 /// once; the calls run as jobs, each bounded by its own deadline.
-pub fn desired(targets: Vec<(String, PathBuf)>) {
+pub fn desired(targets: Vec<(String, PathBuf, Option<u64>)>) {
+    let moved: Vec<(String, PathBuf, u64)>;
     {
         let mut held = DESIRED.lock().unwrap();
-        let next: BTreeMap<String, PathBuf> = targets.into_iter().collect();
+        let next: BTreeMap<String, (PathBuf, Option<u64>)> = targets
+            .into_iter()
+            .map(|(id, dir, revision)| (id, (dir, revision)))
+            .collect();
         if *held == next {
             return;
         }
+        // A target already held whose revision moved: its sessions reload.
+        moved = next
+            .iter()
+            .filter_map(|(id, (dir, revision))| {
+                let was = held.get(id)?.1?;
+                let now = (*revision).filter(|now| *now != was)?;
+                Some((id.clone(), dir.clone(), now))
+            })
+            .collect();
         *held = next;
     }
     for harness in harnesses() {
-        apply_later(harness);
+        let moved = moved.clone();
+        apply_later_then(harness, moved);
+    }
+}
+
+/// Tells each registered harness's running sessions that `target`'s folder
+/// changed (`tools_reload`), and notes once per session those that must be
+/// restarted.
+fn reload(id: &str, moved: &[(String, PathBuf, u64)]) {
+    for (target, dir, revision) in moved {
+        let registered = DONE
+            .lock()
+            .unwrap()
+            .get(&(id.to_owned(), target.clone()))
+            .is_some_and(|outcome| outcome.state == "registered");
+        if !registered {
+            continue;
+        }
+        let request = ReloadRequest {
+            target: target.clone(),
+            dir: dir.clone(),
+            revision: *revision,
+        };
+        let answer = harness_link::link(id).and_then(|link| link.get().tools_reload(&request));
+        match answer {
+            Ok(done) => restart_notes(done.sessions.iter().filter_map(|session| {
+                (session.state == "restart").then_some(session.conversation_key.as_str())
+            })),
+            Err(error) if format!("{error:#}").starts_with("unsupported") => {}
+            Err(error) => eprintln!("tools: {id} could not reload {target}: {error:#}"),
+        }
+    }
+}
+
+/// Each conversation of `keys` is told, once, to restart.
+fn restart_notes<'a>(keys: impl Iterator<Item = &'a str>) {
+    for key in keys {
+        let first = {
+            let mut told = TOLD.lock().unwrap();
+            if told.len() >= MOST_TOLD {
+                told.clear();
+            }
+            told.insert(key.to_owned())
+        };
+        if first {
+            super::annotations::worker_note(key, "Restart this conversation to pick up new tools");
+        }
     }
 }
 
@@ -72,8 +144,16 @@ pub fn started(id: &str) {
 }
 
 fn apply_later(harness: String) {
+    apply_later_then(harness, Vec::new());
+}
+
+/// Registers, then reloads what `moved` names.
+fn apply_later_then(harness: String, moved: Vec<(String, PathBuf, u64)>) {
     let name = harness.clone();
-    if !harness_link::later(move || apply(&harness)) {
+    if !harness_link::later(move || {
+        apply(&harness);
+        reload(&harness, &moved);
+    }) {
         eprintln!("tools: {name}'s registration waits: the harness calls are busy");
     }
 }
@@ -84,7 +164,12 @@ fn apply(id: &str) {
     if !serving(id) {
         return;
     }
-    let desired = DESIRED.lock().unwrap().clone();
+    let desired: BTreeMap<String, PathBuf> = DESIRED
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(id, (dir, _))| (id.clone(), dir.clone()))
+        .collect();
     let held: Vec<(String, Outcome)> = DONE
         .lock()
         .unwrap()
@@ -97,7 +182,8 @@ fn apply(id: &str) {
         calls.push(RegisterRequest {
             target: target.clone(),
             dir: dir.clone(),
-            gone: !dir.exists(),
+            // A listed target whose folder is missing is not there yet.
+            gone: false,
         });
     }
     for (target, outcome) in &held {
@@ -113,9 +199,8 @@ fn apply(id: &str) {
         let outcome = register(id, &request);
         let key = (id.to_owned(), request.target.clone());
         let mut done = DONE.lock().unwrap();
-        // A target not wanted any more shows nowhere; one whose folder is gone
-        // shows as removed.
-        if request.gone && outcome.state != "error" && !desired.contains_key(&request.target) {
+        // A target that left the report shows nowhere.
+        if request.gone && outcome.state != "error" {
             done.remove(&key);
         } else {
             done.insert(key, outcome);
@@ -130,6 +215,7 @@ fn register(id: &str, request: &RegisterRequest) -> Outcome {
         dir: request.dir.clone(),
         state: "registered",
         how: String::new(),
+        paths: Vec::new(),
         error: String::new(),
         clashes: Vec::new(),
     };
@@ -138,6 +224,11 @@ fn register(id: &str, request: &RegisterRequest) -> Outcome {
     match answer {
         Ok(done) => {
             outcome.how = done.how;
+            outcome.paths = done
+                .paths
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect();
             outcome.clashes = done.clashes;
             if request.gone {
                 outcome.state = "removed";
@@ -189,4 +280,27 @@ pub fn import(harness: Option<&str>, request: &ImportRequest) -> Result<Map<Stri
         );
     }
     Ok(results)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_session_told_to_restart_is_told_once_and_not_again_for_a_later_revision() {
+        let key = "ht-restart-once-conversation";
+        let texts = || {
+            super::super::annotations::notes()
+                .notes
+                .iter()
+                .filter(|note| note.conversation_key == key)
+                .count()
+        };
+        restart_notes([key].into_iter());
+        assert_eq!(texts(), 1);
+        restart_notes([key, key].into_iter());
+        assert_eq!(texts(), 1, "told again for a later revision");
+        restart_notes(["ht-restart-another"].into_iter());
+        assert_eq!(texts(), 1);
+    }
 }

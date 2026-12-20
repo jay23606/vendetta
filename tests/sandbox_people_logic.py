@@ -54,7 +54,6 @@ def main():
     # A file written inside a sandbox wakes no host watch: it is read every 30 s, here 2 s.
     env['VENDETTA_TEST_PROJECT_READ_MS'] = '2000'
     # The admin reads sandboxes' and people's own names, which win over its shared ones, every 15 s.
-    env['VENDETTA_TEST_SHARED_STATUS_MS'] = '2000'
     # The admin's worker reads its people every 5 s: a person just added links to it after that.
     env['VENDETTA_TEST_PEER_RELOAD_MS'] = '250'
     # The official apps as install.sh puts them, and one app of the admin's own, in the
