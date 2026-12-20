@@ -174,6 +174,8 @@ pub fn description(text: &str) -> String {
 pub enum Removal {
     Removed,
     Missing,
+    /// The entry is none of the copies the owner confirmed.
+    NotListed,
     /// The entry sits inside a git work tree (its path): the owner's to move.
     Kept(PathBuf),
 }
@@ -186,6 +188,10 @@ impl Removal {
             Self::Missing => done.skipped.push(Skipped {
                 name: name.to_owned(),
                 why: "not found".into(),
+            }),
+            Self::NotListed => done.skipped.push(Skipped {
+                name: name.to_owned(),
+                why: "kept: not one of the copies listed".into(),
             }),
             Self::Kept(checkout) => done.skipped.push(Skipped {
                 name: name.to_owned(),
@@ -202,6 +208,18 @@ fn work_tree(folder: &Path) -> Option<PathBuf> {
         .ancestors()
         .find(|ancestor| ancestor.join(".git").exists())
         .map(Path::to_path_buf)
+}
+
+/// [`remove_skill`], only when `folder/name` is one of `paths`, the entries the
+/// owner confirmed: a copy of the same name that was not listed stays.
+pub fn remove_listed(folder: &Path, name: &str, paths: &[PathBuf]) -> Result<Removal> {
+    if fs::symlink_metadata(folder.join(name)).is_err() {
+        return Ok(Removal::Missing);
+    }
+    if !paths.iter().any(|path| *path == folder.join(name)) {
+        return Ok(Removal::NotListed);
+    }
+    remove_skill(folder, name)
 }
 
 /// Takes skill `name` out of `folder`: its folder, or the link to it, and
@@ -377,6 +395,35 @@ pub fn json_servers(config: &serde_json::Value, key: &str) -> Vec<ImportServer> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_skill_goes_only_from_an_entry_the_owner_listed() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("claude/skills");
+        fs::create_dir_all(folder.join("same")).unwrap();
+        fs::write(folder.join("same/SKILL.md"), "x").unwrap();
+        // The name alone, or another folder's entry, removes nothing.
+        assert_eq!(
+            remove_listed(&folder, "same", &[]).unwrap(),
+            Removal::NotListed
+        );
+        let elsewhere = root.path().join("codex/skills/same");
+        assert_eq!(
+            remove_listed(&root.path().join("none"), "same", &[]).unwrap(),
+            Removal::Missing
+        );
+        assert_eq!(
+            remove_listed(&folder, "same", &[elsewhere]).unwrap(),
+            Removal::NotListed
+        );
+        assert!(folder.join("same").exists());
+        let listed = [folder.join("same")];
+        assert_eq!(
+            remove_listed(&folder, "same", &listed).unwrap(),
+            Removal::Removed
+        );
+        assert!(!folder.join("same").exists());
+    }
 
     #[test]
     fn a_linked_skill_lists_its_real_path_and_removing_it_leaves_the_target() {

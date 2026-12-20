@@ -204,6 +204,7 @@ fn an_import_keeps_the_other_servers_and_formatting() {
         &ImportRequest::Remove {
             skills: vec!["proton-pass".into()],
             servers: vec!["brave".into()],
+            paths: vec![agent.join("skills/proton-pass")],
         },
     )
     .unwrap();

@@ -230,6 +230,7 @@ fn an_import_lists_variables_as_blocked_and_removes_only_what_was_confirmed() {
         &ImportRequest::Remove {
             skills: vec!["proton-pass".into()],
             servers: vec!["brave".into(), "refero".into()],
+            paths: vec![home.join("skills/proton-pass")],
         },
     )
     .unwrap();

@@ -84,6 +84,7 @@ fn tools_harness_import(control: &mut Control, name: &str, arguments: Value) -> 
         "remove" => ImportRequest::Remove {
             skills: call.skills,
             servers: call.servers,
+            paths: call.paths.into_iter().map(Into::into).collect(),
         },
         other => {
             anyhow::bail!("invalid: tools_harness_import takes op list or remove, not {other}")
@@ -885,6 +886,7 @@ mod tests {
             Request::ToolsImport(ImportRequest::Remove {
                 skills: vec!["x".into()],
                 servers: vec![],
+                paths: vec![],
             }),
             Request::ToolsImport(ImportRequest::List),
             Request::ToolsRegister(RegisterRequest {

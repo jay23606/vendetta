@@ -288,6 +288,10 @@ pub struct ToolsHarnessImport {
     /// For `remove`: the skills to take out of the harness's folders.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
+    /// For `remove`: the exact entries of those skills, as `list` gave their
+    /// `path`: a skill goes only from an entry named here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
     /// For `remove`: the servers to take out of the harness's config.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub servers: Vec<String>,

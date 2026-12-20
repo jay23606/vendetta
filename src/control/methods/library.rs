@@ -247,7 +247,6 @@ fn skill_install(control: &mut Control, name: &str, arguments: Value) -> Result<
         fetched.at(commit)?;
     }
     let picks = fetched.pick(&args.names)?;
-    unique(picks.iter().map(|skill| skill.name.as_str()))?;
     let confirmed = confirms(&args.confirm);
     let library = library()?;
     // All or none: a refusal on the last skill leaves the first uninstalled.
@@ -417,10 +416,41 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
     let roots = vendetta_library::import::scanned(&home, &config);
     let library = library()?;
     // All or none before anything is written.
-    unique(args.skills.iter().map(|wanted| wanted.name.as_str()))?;
     let mut picks = Vec::new();
     source::unique(args.skills.iter().map(|wanted| wanted.name.as_str()))?;
+    // The entries the owner confirmed, each a path of the skill's name.
+    let mut listed: Vec<(String, std::path::PathBuf)> = Vec::new();
     for wanted in &args.skills {
+        for path in &wanted.remove {
+            let path = std::path::PathBuf::from(path);
+            ensure!(
+                path.is_absolute(),
+                "{} is not an absolute path",
+                path.display()
+            );
+            ensure!(
+                path.file_name()
+                    .is_some_and(|last| last == wanted.name.as_str()),
+                "{} is not an entry of {}",
+                path.display(),
+                wanted.name
+            );
+            listed.push((wanted.name.clone(), path));
+        }
+        if wanted.held {
+            ensure!(
+                library.skill(&wanted.name).is_some(),
+                "{} is not in the library: there is nothing held to remove copies for",
+                wanted.name
+            );
+            ensure!(
+                wanted.folder.is_empty() && !wanted.remove_real,
+                "{} is held by the library: no folder is copied or removed",
+                wanted.name
+            );
+            picks.push((wanted, None));
+            continue;
+        }
         let folder = std::path::Path::new(&wanted.folder);
         ensure!(
             folder.is_absolute(),
@@ -443,20 +473,14 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
         if wanted.remove_real {
             vendetta_library::import::removable(folder, &roots)?;
         }
-        picks.push((wanted, skill));
+        picks.push((wanted, Some(skill)));
     }
     let mut installed = Vec::new();
     let mut removed = Vec::new();
-    // What lies in a git work tree is the owner's to move: no harness entry for it goes.
-    let mut left_to_harnesses = Vec::new();
-    let mut in_git = Vec::new();
-    for (wanted, _) in &picks {
-        match vendetta_library::import::git_checkout(std::path::Path::new(&wanted.folder)) {
-            Some(checkout) => in_git.push((wanted.name.clone(), checkout)),
-            None => left_to_harnesses.push(wanted.name.clone()),
-        }
-    }
     for (wanted, skill) in picks {
+        let Some(skill) = skill else {
+            continue;
+        };
         let request = json!({
             "name": skill.name, "mode": "install", "description": skill.description,
             "source": null, "ref": null, "commit": null, "live_path": null, "hash": skill.hash,
@@ -479,10 +503,34 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
         }
         installed.push(row(&entry));
     }
-    // The library holds verified copies: only now the harnesses give theirs up.
+    // The library holds verified copies: only now the harnesses give up the
+    // entries the owner confirmed, and exactly those. What lies in a git work
+    // tree is the owner's to move: none of its entries goes.
+    let mut in_git = Vec::new();
+    let mut names = Vec::new();
+    let mut paths = Vec::new();
+    let agents = home.join(".agents/skills");
+    for (name, path) in listed {
+        if let Some(checkout) = vendetta_library::import::git_checkout(&path) {
+            in_git.push((name, checkout));
+        } else if path.parent() == Some(agents.as_path()) {
+            // A folder no harness plugin reads: removed here, as listed.
+            if vendetta_harness::tools_import::remove_listed(
+                &agents,
+                &name,
+                std::slice::from_ref(&path),
+            )? == vendetta_harness::tools_import::Removal::Removed
+            {
+                removed.push(path.display().to_string());
+            }
+        } else {
+            names.push(name);
+            paths.push(path.display().to_string());
+        }
+    }
     let mut harnesses = harness_remove(
         control,
-        json!({"op": "remove", "skills": left_to_harnesses}),
+        json!({"op": "remove", "skills": names, "paths": paths}),
     );
     keep_in_git(control, &mut harnesses, &in_git);
     Ok(serde_json::to_value(SkillImported {
@@ -560,14 +608,6 @@ fn keep_in_git(
 
 /// Refuses a call naming one skill twice, before anything is written: the
 /// second would fail after the first was installed.
-fn unique<'a>(names: impl Iterator<Item = &'a str>) -> Result<()> {
-    let mut seen = std::collections::BTreeSet::new();
-    for name in names {
-        ensure!(seen.insert(name), "{name} is named twice");
-    }
-    Ok(())
-}
-
 fn harness_remove(control: &mut Control, request: Value) -> Value {
     match control.call_handler("tools_harness_import", request) {
         Ok(answer) => answer["results"].clone(),

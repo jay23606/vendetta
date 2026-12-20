@@ -75,7 +75,10 @@ pub(super) fn reload(kit: &Kit, request: &ReloadRequest) -> Result<Reloaded> {
 }
 
 pub(super) fn import(kit: &Kit, request: &ImportRequest) -> Result<Imported> {
-    if let ImportRequest::Remove { skills, servers } = request {
+    if let ImportRequest::Remove {
+        skills, servers, ..
+    } = request
+    {
         ensure!(
             skills.len() <= MOST_NAMES && servers.len() <= MOST_NAMES,
             "invalid: more than {MOST_NAMES} names"

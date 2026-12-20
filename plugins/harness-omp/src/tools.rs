@@ -225,6 +225,7 @@ pub(crate) fn import(agent: &Path, request: &ImportRequest) -> Result<Imported> 
         ImportRequest::Remove {
             skills: names,
             servers,
+            paths: listed,
         } => {
             let mut done = ImportDone {
                 removed: ImportRemoved::default(),
@@ -235,7 +236,7 @@ pub(crate) fn import(agent: &Path, request: &ImportRequest) -> Result<Imported> 
                 why: why.into(),
             };
             for name in names {
-                tools_import::remove_skill(&skills, name)?.record(name, &mut done);
+                tools_import::remove_listed(&skills, name, listed)?.record(name, &mut done);
             }
             let mut edited = text.clone();
             for name in servers {

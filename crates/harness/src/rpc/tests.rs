@@ -241,7 +241,9 @@ impl Harness for Echo {
                     hint: String::new(),
                 }],
             }),
-            ImportRequest::Remove { skills, servers } => Imported::Done(ImportDone {
+            ImportRequest::Remove {
+                skills, servers, ..
+            } => Imported::Done(ImportDone {
                 removed: ImportRemoved {
                     skills: skills.clone(),
                     servers: servers.clone(),
@@ -494,6 +496,7 @@ fn every_call_answers_over_the_socket_as_in_process() {
         let remove = ImportRequest::Remove {
             skills: vec!["s".into()],
             servers: vec!["brave".into()],
+            paths: Vec::new(),
         };
         assert_eq!(
             harness.tools_import(&remove).unwrap(),
@@ -895,6 +898,7 @@ fn the_wire_names_methods_and_omits_what_is_absent() {
         serde_json::to_string(&Request::ToolsImport(ImportRequest::Remove {
             skills: vec!["a".into()],
             servers: Vec::new(),
+            paths: Vec::new(),
         }))
         .unwrap(),
         r#"{"method":"tools_import","params":{"op":"remove","skills":["a"],"servers":[]}}"#

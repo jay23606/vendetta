@@ -256,11 +256,8 @@ fn import_skills(
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| home.join(".config"));
     let listed = harness_import(&client, serde_json::json!({"op": "list"}))?;
-    let (mut found, clashes) = crate::import::found(
-        &listed["results"],
-        &home.join(".agents/skills"),
-        from.as_deref(),
-    );
+    let (mut found, clashes) =
+        crate::import::found(&listed["results"], &home.join(".agents/skills"));
     found.retain(|skill| names.is_empty() || names.contains(&skill.name));
     for clash in &clashes {
         eprintln!("Skipped: {clash}");
@@ -270,65 +267,143 @@ fn import_skills(
         return Ok(());
     }
     let roots = crate::import::scanned(&home, &config);
-    let mut reviewed = Vec::new();
-    for skill in &found {
-        let review = client.request_timeout(
-            &SkillReview {
-                source: skill.real.display().to_string(),
-                git_ref: None,
-                live: true,
-            },
-            FETCH_TIME,
-        )?;
-        let Some(one) = review.skills.into_iter().find(|one| one.name == skill.name) else {
-            eprintln!(
-                "Skipped {}: {} holds no skill of that name",
-                skill.name,
-                skill.real.display()
-            );
-            continue;
+    // Each name: what the library takes (a copy, or none when it holds the name) and every
+    // other copy listed with whether it is the same, so the owner confirms exactly those paths.
+    struct Pick<'a> {
+        skill: &'a crate::import::Found,
+        chosen: Option<usize>,
+        review: Option<ReviewedSkill>,
+        remove: Vec<String>,
+    }
+    let mut reviewed: Vec<Pick> = Vec::new();
+    'names: for skill in &found {
+        let mut reviews = Vec::new();
+        for place in &skill.copies {
+            let review = client.request_timeout(
+                &SkillReview {
+                    source: place.real.display().to_string(),
+                    git_ref: None,
+                    live: true,
+                },
+                FETCH_TIME,
+            )?;
+            let Some(one) = review.skills.into_iter().find(|one| one.name == skill.name) else {
+                eprintln!(
+                    "Skipped {}: {} holds no skill of that name",
+                    skill.name,
+                    place.real.display()
+                );
+                continue 'names;
+            };
+            reviews.push(one);
+        }
+        let hashes: Vec<String> = reviews.iter().map(|one| one.hash.clone()).collect();
+        let library = reviews
+            .first()
+            .and_then(|one| one.installed.as_ref())
+            .map(|row| row.hash.clone());
+        let plan = match crate::import::plan(skill, &hashes, library.as_deref(), from.as_deref()) {
+            Ok(plan) => plan,
+            Err(why) => {
+                eprintln!("Skipped: {why}");
+                continue;
+            }
         };
         println!();
-        print_skill(&one);
-        println!(
-            "In: {}",
-            skill
+        let places = |at: usize| {
+            skill.copies[at]
                 .entries
                 .iter()
                 .map(|(harness, path)| format!("{harness} ({})", path.display()))
                 .collect::<Vec<_>>()
                 .join(", ")
-        );
-        reviewed.push((skill, one));
+        };
+        let mut remove: Vec<String> = Vec::new();
+        match plan.chosen {
+            Some(at) => {
+                print_skill(&reviews[at]);
+                println!("In: {}", places(at));
+                remove.extend(
+                    skill.copies[at]
+                        .entries
+                        .iter()
+                        .map(|(_, path)| path.display().to_string()),
+                );
+            }
+            None => println!("{}: already in the library; nothing is copied", skill.name),
+        }
+        for (at, same) in &plan.others {
+            println!(
+                "{} {}: {}, will be removed",
+                if plan.chosen.is_some() {
+                    "Also"
+                } else {
+                    "Held in"
+                },
+                places(*at),
+                match (same, plan.chosen) {
+                    (true, Some(_)) => "same",
+                    (false, Some(_)) => "differs",
+                    (true, None) => "same as the library's",
+                    (false, None) => "differs from the library's",
+                }
+            );
+            remove.extend(
+                skill.copies[*at]
+                    .entries
+                    .iter()
+                    .map(|(_, path)| path.display().to_string()),
+            );
+        }
+        reviewed.push(Pick {
+            skill,
+            chosen: plan.chosen,
+            review: plan.chosen.map(|at| reviews[at].clone()),
+            remove,
+        });
     }
     println!();
     anyhow::ensure!(!reviewed.is_empty(), "Nothing to import");
-    let picked: Vec<&ReviewedSkill> = reviewed.iter().map(|(_, one)| one).collect();
-    if !confirm(
-        &format!(
-            "Copy {} into the library and remove them from your harnesses?",
-            picked
-                .iter()
-                .map(|s| s.name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        yes,
-    )? {
+    let picked: Vec<&ReviewedSkill> = reviewed
+        .iter()
+        .filter_map(|pick| pick.review.as_ref())
+        .collect();
+    let copied: Vec<&str> = picked.iter().map(|s| s.name.as_str()).collect();
+    let question = if copied.is_empty() {
+        "Remove the copies listed above from your harnesses?".to_owned()
+    } else {
+        format!(
+            "Copy {} into the library and remove the copies listed above from your harnesses?",
+            copied.join(", ")
+        )
+    };
+    if !confirm(&question, yes)? {
         bail!("Not imported");
     }
     let confirmed = flagged(&picked, confirmed(&given)?, yes)?;
     let skills = reviewed
         .iter()
-        .map(|(skill, one)| ImportedSkill {
-            name: skill.name.clone(),
-            folder: skill.real.display().to_string(),
-            remove_real: crate::import::removable(&skill.real, &roots).is_ok(),
-            confirm: confirmed
-                .iter()
-                .filter(|file| one.files.iter().any(|f| f.path == file.path))
-                .cloned()
-                .collect(),
+        .map(|pick| {
+            let real = pick.chosen.map(|at| &pick.skill.copies[at].real);
+            ImportedSkill {
+                name: pick.skill.name.clone(),
+                folder: real
+                    .map(|real| real.display().to_string())
+                    .unwrap_or_default(),
+                remove_real: real
+                    .is_some_and(|real| crate::import::removable(real, &roots).is_ok()),
+                held: pick.chosen.is_none(),
+                remove: pick.remove.clone(),
+                confirm: confirmed
+                    .iter()
+                    .filter(|file| {
+                        pick.review
+                            .as_ref()
+                            .is_some_and(|one| one.files.iter().any(|f| f.path == file.path))
+                    })
+                    .cloned()
+                    .collect(),
+            }
         })
         .collect();
     let done = client.request_timeout(&SkillImport { skills }, FETCH_TIME)?;
@@ -341,12 +416,16 @@ fn import_skills(
     // The worker removed the harnesses' entries after it verified the copies.
     print_harnesses(&done.harnesses);
     // Lines of `~/AGENTS.md` that name where an imported skill used to be.
-    let old: Vec<String> = found
+    let old: Vec<String> = reviewed
         .iter()
-        .filter(|skill| done.installed.iter().any(|row| row.name == skill.name))
-        .flat_map(|skill| {
-            std::iter::once(skill.real.clone())
-                .chain(skill.entries.iter().map(|(_, path)| path.clone()))
+        .filter(|pick| {
+            done.installed.iter().any(|row| row.name == pick.skill.name) || pick.chosen.is_none()
+        })
+        .flat_map(|pick| {
+            pick.skill.copies.iter().flat_map(|place| {
+                std::iter::once(place.real.clone())
+                    .chain(place.entries.iter().map(|(_, path)| path.clone()))
+            })
         })
         .map(|path| path.display().to_string())
         .collect();
