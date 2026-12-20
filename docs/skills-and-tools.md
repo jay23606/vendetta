@@ -19,8 +19,9 @@ never copied: it says to save the secret and add the server with `vendetta mcp a
 commands, listing included, need you at a terminal: an agent can't run them for you.
 
 The [coordinator](coordinator.md) holds the library. On a single host with no coordinator, the
-worker holds it. The `tools` and `local-secrets` plugins run with no table, on a coordinator and
-on a worker; `enabled = false` in their table turns one off. The coordinator runs
+worker holds it. The `tools` plugin runs with no table, on a coordinator and on a worker;
+`local-secrets` runs with no table on a coordinator and on a worker with none, and on a worker that
+joined one only with its own table; `enabled = false` in a plugin's table turns it off. The coordinator runs
 `local-secrets` only as shipped: a changed command or `systemd_creds` is not trusted there.
 
 ## Who gets what
@@ -126,7 +127,8 @@ vendetta mcp remove NAME
   only `local://` can hold it for now). It is renewed when due; if it cannot be, `mcp list`
   says `vendetta mcp login NAME` is needed. A server that takes no client registration needs
   `--oauth --client-id ID` at `mcp add`, with `--client-secret REFERENCE` if the client has a secret
-  (a reference, confirmed like a header's). It refuses a sign-in endpoint it discovered that is
+  (a reference, confirmed like a header's). The sign-in record stores `reach`, the ceiling class of
+  address its endpoints may resolve to. It refuses a sign-in endpoint it discovered that is
   more private than the server itself, checked on the resolved address and on every redirect.
 - `--caller` (off by default) sends a server the calling agent's token in `X-Vendetta-Caller`, which
   a filler such as brave-mcp checks with the worker it runs beside to type a secret for that agent

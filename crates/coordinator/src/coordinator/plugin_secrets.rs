@@ -317,7 +317,8 @@ fn read_known(
     if reference.scheme() == LOCAL {
         await_served(&|| serves(LOCAL), local_wait(), stop)?;
     }
-    if !serves(reference.scheme()) {
+    // A provider that went since the wait is an error, never a read at the Master's worker.
+    if reference.scheme() != LOCAL && !serves(reference.scheme()) {
         let answer = plugins::secret_config(
             coordinator,
             plugin,

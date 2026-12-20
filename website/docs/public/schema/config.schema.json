@@ -2914,7 +2914,7 @@
             },
             "pass_cli": {
               "default": null,
-              "description": "The `pass-cli` program: an absolute path, `~/` for your home, or a name on\n`PATH`. Unset, `pass-cli` on `PATH`, else `~/.local/bin/pass-cli`.",
+              "description": "The `pass-cli` program: an absolute path, `~/` for your home, or a name on\n`PATH`. Unset, `pass-cli` on `PATH`, else `~/.local/bin/pass-cli`: those\nare trusted as shipped, and any other program waits for `vendetta secret confirm`.",
               "type": [
                 "string",
                 "null"

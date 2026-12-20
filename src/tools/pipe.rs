@@ -56,7 +56,7 @@ pub fn library() -> Result<UnixStream> {
         return Ok(near);
     }
     let mut stream = UnixStream::connect(library_socket())
-        .context("The tools plugin is not running: add [plugins.tools] and restart the worker")?;
+        .context("The tools plugin is not running: it is on without a table, so check `vendetta tools status` and that no [plugins.tools] says enabled = false")?;
     stream.write_all(b"{\"from\":\"local\"}\n")?;
     Ok(stream)
 }
