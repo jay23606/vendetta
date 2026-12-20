@@ -100,7 +100,7 @@ pub fn sessions(listed: &Value, provider: &str) -> Vec<Session> {
         .filter(|agent| agent["provider"] == provider && agent.get("shared").is_none())
         .filter_map(|agent| {
             let process_key = agent["process_key"].as_str()?.to_owned();
-            if vendetta_protocol::sandbox_identity(&process_key).is_some() {
+            if !vendetta_harness::native::local_key(&process_key) {
                 return None;
             }
             let pid = u32::try_from(agent["pid"].as_u64()?).ok()?;
@@ -142,11 +142,21 @@ pub fn helper(records: &Path, provider: &str, pid: u32, start: &str) -> Option<S
 }
 
 impl Reloader {
-    /// `session` waits for a reload once idle.
+    /// `session` waits for a reload once idle, for the newest `applied`: a
+    /// reload not yet sent takes it over, one already sent is replaced by a
+    /// fresh one, so the content that landed meanwhile is loaded.
     fn queue(&mut self, session: &Session, applied: &Applied) {
-        self.pending
-            .entry(session.process_key.clone())
-            .or_insert(Pending {
+        if let Some(waiting) = self
+            .pending
+            .get_mut(&session.process_key)
+            .filter(|waiting| waiting.dispatched.is_none())
+        {
+            waiting.applied = applied.clone();
+            return;
+        }
+        self.pending.insert(
+            session.process_key.clone(),
+            Pending {
                 applied: applied.clone(),
                 id: session.id.clone(),
                 conversation_key: session.conversation_key.clone(),
@@ -156,7 +166,8 @@ impl Reloader {
                 dispatched: None,
                 idle_since: None,
                 refusals: 0,
-            });
+            },
+        );
     }
 
     /// The conversations waiting for a reload: `reload_pending`.
@@ -355,6 +366,19 @@ mod tests {
                 .len(),
             2
         );
+    }
+
+    #[test]
+    fn newer_content_replaces_one_waiting_or_sent() {
+        let mut state = Reloader::default();
+        let live = session("a", true);
+        state.queue(&live, &content("sha256:1", true));
+        state.queue(&live, &content("sha256:2", true));
+        assert_eq!(state.pending["a"].applied, content("sha256:2", true));
+        state.pending.get_mut("a").unwrap().dispatched = Some((Instant::now(), None));
+        state.queue(&live, &content("sha256:3", true));
+        assert_eq!(state.pending["a"].applied, content("sha256:3", true));
+        assert!(state.pending["a"].dispatched.is_none());
     }
 
     #[test]

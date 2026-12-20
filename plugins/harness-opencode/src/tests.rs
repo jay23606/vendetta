@@ -126,6 +126,38 @@ mod tools {
         assert!(!crate::tools::restarting(&serde_json::json!({"agents": []})).needed);
     }
 
+    #[test]
+    fn a_revision_that_changed_neither_skills_nor_gateway_names_nobody() {
+        use vendetta_harness::wire::ReloadRequest;
+        let folder = tempfile::tempdir().unwrap();
+        let kept = folder.path().join("harness-opencode/applied.json");
+        let request = |skills: &str, gateway| ReloadRequest {
+            target: "host".into(),
+            dir: "/x".into(),
+            revision: 1,
+            skills: skills.into(),
+            gateway,
+        };
+        let first = crate::tools::changed(&kept, &request("sha256:1", true)).unwrap();
+        crate::tools::remember(&kept, &first).unwrap();
+        assert!(crate::tools::changed(&kept, &request("sha256:1", true)).is_none());
+        assert!(crate::tools::changed(&kept, &request("sha256:2", true)).is_some());
+        assert!(crate::tools::changed(&kept, &request("sha256:1", false)).is_some());
+    }
+
+    #[test]
+    fn sessions_of_a_sandbox_or_another_worker_are_left_alone() {
+        use vendetta_protocol::{process_key, sandbox_key, worker_key};
+        let own = process_key("boot", "opencode", 7, "1");
+        let listed = serde_json::json!({"agents": [
+            {"provider": "opencode", "conversation_key": "a", "process_key": own},
+            {"provider": "opencode", "conversation_key": "b", "process_key": sandbox_key("box", &own).unwrap()},
+            {"provider": "opencode", "conversation_key": "c", "process_key": worker_key("0123456789abcdef", &own).unwrap()}]});
+        let said = crate::tools::restarting(&listed);
+        assert_eq!(said.sessions.len(), 1);
+        assert_eq!(said.sessions[0].conversation_key, "a");
+    }
+
     /// OpenCode, its tools calls answered in a temporary config folder.
     struct InTemp(PathBuf);
 

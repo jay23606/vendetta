@@ -83,9 +83,9 @@ impl Plugin for OpenCode {
 
     fn tools_reload(
         &self,
-        _request: &vendetta_harness::wire::ReloadRequest,
+        request: &vendetta_harness::wire::ReloadRequest,
     ) -> Result<vendetta_harness::wire::Reloaded> {
-        tools::reload()
+        tools::reload(request)
     }
 
     fn tools_import(
