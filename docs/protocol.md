@@ -523,7 +523,7 @@ worker takes a logo only as a square, static SVG of at most 32 KiB: no script,
 
 ### Harness tools
 
-A target's folder of skills and gateway entry (`tools/TARGET/shared/`: `.claude-plugin/plugin.json`,
+A target's folder of skills and gateway entry (`tools/TARGET/vendetta-tools/shared/`: `.claude-plugin/plugin.json`,
 `skills/NAME`, `.mcp.json`) reaches every harness through two calls on the harness socket
 (`crates/harness`, contract 6), so the tools plugin and the harness plugins never meet.
 Both are idempotent, and both keep every other entry of the harness's config and its formatting; removal
