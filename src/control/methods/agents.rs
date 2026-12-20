@@ -752,6 +752,8 @@ fn wait_for_agent(control: &mut Control, _name: &str, arguments: Value) -> Resul
     let (_, initial) = control.resolve(&args.id)?;
     let deadline = Instant::now() + Duration::from_secs(seconds);
     loop {
+        // A stopping worker answers no wait: it would hold the stop.
+        crate::control::server::ensure_serving()?;
         let (pane, agent) = match control.resolve(&args.id) {
             Ok(value) => value,
             Err(error) => {

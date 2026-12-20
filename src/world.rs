@@ -504,6 +504,14 @@ impl World {
         result
     }
 
+    /// Stops its socket's server as the worker's stop does, once started:
+    /// how long that took.
+    pub(crate) fn stop_server(&mut self) -> std::time::Duration {
+        let started = std::time::Instant::now();
+        drop(self.server.take());
+        started.elapsed()
+    }
+
     /// Starts the worker's project-file reconciler, as its start does.
     pub(crate) fn reconcile(&self) {
         drop(self.events(&[]));
