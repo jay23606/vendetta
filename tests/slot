@@ -161,6 +161,9 @@ if [ "${1:-}" = "--integration" ]; then
   done
   case "$*" in
     *isim*|*swift*|*xcodebuild*) lock=ios ;;
+    # A Python check is an integration test with folders of its own, whatever its name
+    # (tests/proton_pass_e2e.py is no web check).
+    python3\ *|*/python3\ *) lock=integration ;;
     *e2e*|*playwright*|*"bun run"*) lock=web ;;
     *) lock=integration ;;
   esac
