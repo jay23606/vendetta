@@ -1350,6 +1350,7 @@ mod tests {
             "rename_agent",
             "keep_agents",
             "mute_agents",
+            "set_team_updates",
             "assign_agents",
             "release_agents",
             "set_managers",

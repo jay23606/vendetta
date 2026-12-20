@@ -70,7 +70,8 @@ always gets quiet updates: its replies never reach you or its managers unflagged
 applies from the next update sent, not the turn under way. While a manager's updates are
 quiet, its routine replies fold into one "N routine team updates" row in its chat, which
 opens to the cards and replies, and they never count as unread, show in the chat list's
-preview, or move its place in the list.
+preview, or move its place in the list. Managers in a sandbox follow the same global
+setting and take their own override the same way.
 
 ## Quiet notes
 

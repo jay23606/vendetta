@@ -1,7 +1,7 @@
 ---
 title: "People"
 description: "A person is a Vendetta of their own on this host: their own worker, Master, schedules, address, and paired devices, running under your account."
-lastUpdated: 2026-12-18
+lastUpdated: 2026-12-20
 lead: false
 ---
 
@@ -110,7 +110,8 @@ One list, set in three places. Each adds to the others; nothing takes away.
 A sandbox project's list is Everyone's, then its owner's (when the owner is a person),
 then its own. Your sandbox projects get Everyone's and what you share on each. A
 project shared with someone keeps its own list: Ana working in your `vendetta` gets what
-`vendetta` has, not what Ana has.
+`vendetta` has, not what Ana has. For a manager in a chat shared with you, the sharer's
+[Manager updates](/using/notifications/#manager-updates) setting governs; you cannot change it.
 
 | Item | On | Gives |
 |---|---|---|

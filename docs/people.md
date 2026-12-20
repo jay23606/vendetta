@@ -101,7 +101,8 @@ One list, set in three places. Each adds to the others; nothing takes away.
 A sandbox project's list is Everyone's, then its owner's (when the owner is a person),
 then its own. Your sandbox projects get Everyone's and what you share on each. A
 project shared with someone keeps its own list: Ana working in your `vendetta` gets what
-`vendetta` has, not what Ana has.
+`vendetta` has, not what Ana has. For a manager in a chat shared with you, the sharer's
+[Manager updates](notifications.md#manager-updates) setting governs; you cannot change it.
 
 | Item | On | Gives |
 |---|---|---|

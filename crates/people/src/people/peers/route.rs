@@ -159,7 +159,8 @@ pub fn route(control: &mut dyn Handle, name: &str, args: &Value) -> Result<Optio
         }
         "mute_agents" if names_peer(args, &["agents"]) => mute(control, args).map(Some),
         "team" | "assign_agents" | "release_agents" | "set_managers" | "delete_agent"
-        | "set_team_choice" | "keep_agents" | "rename_agent" | "set_agent_choice"
+        | "set_team_updates" | "set_team_choice" | "keep_agents" | "rename_agent"
+        | "set_agent_choice"
             if names_peer(
                 args,
                 &[

@@ -212,6 +212,9 @@ pub fn route(control: &mut dyn Handle, name: &str, args: &Value) -> Result<Optio
         | "rename_agent" => return by_id(control, &links, name, args),
         "deliver_first" => return keys_call(control, &links, name, args, &["agent"]),
         "mute_agents" => return keys_call(control, &links, name, args, &["agents"]),
+        // A sandbox manager's own setting is the sandbox's; the global one is
+        // the host's, which every running sandbox follows.
+        "set_team_updates" => return set_team_updates(control, &links, args),
         "release_agents" => return keys_call(control, &links, name, args, &["agents", "manager"]),
         "set_managers" => return keys_call(control, &links, name, args, &["agent", "managers"]),
         "assign_agents" => return keys_call(control, &links, name, args, &["members", "manager"]),
@@ -662,7 +665,12 @@ fn forward_keys(
     );
     if matches!(
         method,
-        "mute_agents" | "assign_agents" | "release_agents" | "delete_agent" | "set_managers"
+        "mute_agents"
+            | "assign_agents"
+            | "release_agents"
+            | "delete_agent"
+            | "set_managers"
+            | "set_team_updates"
     ) && !led
     {
         if control.agent_caller() {
@@ -731,6 +739,36 @@ fn host_team_call_in(
         }
         _ => false,
     }
+}
+
+/// `set_team_updates`: naming a sandbox manager it is forwarded; naming none,
+/// the host sets its own and every running sandbox is told the same, which
+/// `Link::refresh` repeats for one that missed it.
+fn set_team_updates(
+    control: &mut dyn Handle,
+    links: &Arc<Links>,
+    args: &Value,
+) -> Result<Option<Value>> {
+    if args["agent"].is_string() {
+        let mut result = keys_call(control, links, "set_team_updates", args, &["agent"])?;
+        // The answer names the manager the caller named.
+        if let Some(result) = result.as_mut() {
+            result["agent"] = args["agent"].clone();
+        }
+        return Ok(result);
+    }
+    if control.agent_caller() {
+        bail!("owner_only: only the owner sets Manager updates; an agent may not");
+    }
+    control.require_owner_or_worker("set_team_updates")?;
+    if let Some(on) = args["on"].as_bool() {
+        for link in links.all() {
+            if link.known().state == Some(SandboxState::Running) {
+                link.set_team_updates(on);
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// `delete_agent` of a sandbox agent: a host manager may delete its own

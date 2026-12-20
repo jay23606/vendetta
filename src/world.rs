@@ -38,6 +38,7 @@ mod sandbox_project_file;
 mod sandbox_recreate;
 mod sandbox_schedules;
 mod sandbox_stopped;
+mod sandbox_team_updates;
 mod secrets;
 mod secrets_people;
 mod sharing_store;

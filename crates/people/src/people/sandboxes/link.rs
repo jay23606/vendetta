@@ -487,6 +487,14 @@ impl Link {
         self.dirty.1.notify_one();
     }
 
+    /// Tells the sandbox the host's global Manager updates setting, which its
+    /// own managers' replies follow unless one overrides it. Not retried.
+    pub(crate) fn set_team_updates(&self, on: bool) {
+        if let Err(error) = self.call("set_team_updates", json!({"on": on}), REFRESH_CALL) {
+            eprintln!("Sandbox {}: Manager updates: {error:#}", self.sandbox.name);
+        }
+    }
+
     /// Rereads agents and history right now, and publishes what differs.
     pub(crate) fn refresh_now(&self, links: &Links) {
         let dirty = Dirty {
@@ -553,8 +561,15 @@ impl Link {
             self.snapshot.lock().unwrap().overview = Some(overview);
         }
         if dirty.teams
-            && let Some(teams) = read("teams", json!({}), "teams", MAX_AGENTS)
+            && let Ok(listing) = self.call("teams", json!({}), REFRESH_CALL)
         {
+            // The global Manager updates setting is the host's.
+            let host = vendetta_agents::agents::teams::current().team_updates;
+            if listing["team_updates"].as_bool().unwrap_or(false) != host {
+                self.set_team_updates(host);
+            }
+            let mut teams = listing["teams"].as_array().cloned().unwrap_or_default();
+            teams.truncate(MAX_AGENTS);
             let mut snapshot = self.snapshot.lock().unwrap();
             if snapshot.teams != teams {
                 snapshot.teams = teams;
