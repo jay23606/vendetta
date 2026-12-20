@@ -18,6 +18,7 @@ Run: python3 tests/slot_folders.py
 
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -139,12 +140,38 @@ def checks():
                'VENDETTA_SLOT_LOCKS': str(locks), 'VENDETTA_SLICE': '0', 'VENDETTA_MAX_CPU_PRESSURE': '101',
                'VENDETTA_TEST_OWN_FOLDERS_MS': '50', **EXTRA}
         env.pop('VENDETTA_SLOT', None)
-        named = subprocess.run([str(ROOT / 'tests/slot'), '--integration', sys.executable, '-c',
-                                'import os; print(os.environ["XDG_RUNTIME_DIR"])', 'x_e2e.py'],
-                               env=env, capture_output=True, text=True, timeout=120)
-        assert named.returncode == 0, (named.stdout, named.stderr)
-        assert named.stdout.strip() not in ('', str(real)), (named.stdout, named.stderr)
-        print('PASS a Python check named e2e gets its own folders')
+        tmp = Path(directory) / 'work'
+        tmp.mkdir()
+        script = tmp / 'x_e2e.py'
+        script.write_text(f'#!{sys.executable}\nimport os; print(os.environ["XDG_RUNTIME_DIR"])\n')
+        script.chmod(0o755)
+        pytest_bin = tmp / 'bin/pytest'
+        pytest_bin.parent.mkdir(exist_ok=True)
+        pytest_bin.write_text('#!/bin/sh\necho "$XDG_RUNTIME_DIR"\n')
+        pytest_bin.chmod(0o755)
+        stamp = 'python3 -c "import time; print(time.time())" > /dev/null'
+        for argv in ([sys.executable, str(script)], [str(script)], ['python', str(script)],
+                     [str(pytest_bin), 'tests/x_e2e_test.py'],
+                     ['bash', '-c', f'date +%s.%N > /dev/null; {sys.executable} {script}'],
+                     ['bash', '-c', f'{stamp}; {sys.executable} {script}']):
+            if argv[0] == 'python' and not shutil.which('python'):
+                argv = ['/usr/bin/env', sys.executable, *argv[1:]]
+            named = subprocess.run([str(ROOT / 'tests/slot'), '--integration', *argv],
+                                   env=env, capture_output=True, text=True, timeout=120)
+            assert named.returncode == 0, (argv, named.stdout, named.stderr)
+            assert named.stdout.strip() not in ('', str(real)), (argv, named.stdout, named.stderr)
+        print('PASS a Python check named e2e gets its own folders, however it is run, behind run.py\'s stamp too')
+
+        # A web check stays a web check behind macOS's stamp, which runs python3: its lock gives
+        # it its own ports.
+        web = {**env}
+        for port in ('E2E_MOCK_PORT', 'E2E_WEB_PORT', 'E2E_WEBKIT_PORT'):
+            web.pop(port, None)
+        ported = subprocess.run([str(ROOT / 'tests/slot'), '--integration', 'bash', '-c',
+                                 f'{stamp}; echo "$E2E_WEB_PORT" # bun run e2e'],
+                                env=web, cwd=tmp, capture_output=True, text=True, timeout=120)
+        assert ported.returncode == 0 and ported.stdout.strip().isdigit(), (ported.stdout, ported.stderr)
+        print("PASS a web e2e check behind run.py's macOS stamp takes the web lock and its ports")
 
         done = slot(real, locks, state, '--real-dirs')
         seen = json.loads(done.stdout.splitlines()[-1])
