@@ -1099,3 +1099,141 @@ fn a_chats_git_is_its_open_change_else_its_newest() {
             {"owner": "c", "added": 0, "removed": 1, "state": "open"}]})
     );
 }
+
+/// A repo whose branch `work` is 100+ commits past `main`: steps, a binary file, a
+/// multi-file commit, a rename, an empty commit, a path with a newline and a merge.
+fn counted_range(temp: &Path) -> (PathBuf, git::Mirror, String, String) {
+    let repo = temp.join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "core.quotePath", "false"]);
+    commit(&repo, "a.rs", "base\n", "Base");
+    git(&repo, &["checkout", "-q", "-b", "side"]);
+    commit(&repo, "side.rs", "one\ntwo\n", "Side");
+    git(&repo, &["checkout", "-q", "main"]);
+    git(&repo, &["checkout", "-q", "-b", "work"]);
+    for i in 0..100 {
+        commit(
+            &repo,
+            "a.rs",
+            &format!("base\n{i}\nmore\n"),
+            &format!("Step {i}"),
+        );
+    }
+    std::fs::write(repo.join("blob.bin"), [0u8, 159, 146, 150, 0, 1, 2]).unwrap();
+    git(&repo, &["add", "blob.bin"]);
+    git(&repo, &["commit", "-q", "-m", "Binary"]);
+    std::fs::write(repo.join("b.rs"), "b1\nb2\nb3\n").unwrap();
+    std::fs::write(repo.join("c.rs"), "c1\n").unwrap();
+    std::fs::write(repo.join("a.rs"), "changed\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "Three files"]);
+    git(&repo, &["mv", "b.rs", "renamed.rs"]);
+    git(&repo, &["commit", "-q", "-m", "Rename"]);
+    commit(&repo, "odd\nname.rs", "x\ny\n", "Newline in a path");
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "Nothing"]);
+    git(&repo, &["merge", "-q", "--no-ff", "-m", "Merge", "side"]);
+    let common = repo.join(".git");
+    let mirror = git::Mirror::open(&temp.join("mirrors"), &common).unwrap();
+    mirror.fetch(&common).unwrap();
+    let base = git(&repo, &["rev-parse", "main"]);
+    let tip = git(&repo, &["rev-parse", "work"]);
+    (repo, mirror, base, tip)
+}
+
+/// What `git log --numstat` reports for the range, by commit: the counts to match.
+fn logged_counts(repo: &Path, range: &str) -> std::collections::HashMap<String, (u32, u32)> {
+    let out = git(
+        repo,
+        &[
+            "log",
+            "--format=%x01%H",
+            "--numstat",
+            "--no-renames",
+            "-z",
+            range,
+        ],
+    );
+    let mut counts = std::collections::HashMap::new();
+    for chunk in out.split('\u{1}').filter(|c| !c.is_empty()) {
+        let mut records = chunk.split('\0');
+        let sha = records.next().unwrap().trim().to_owned();
+        let total = records.filter(|r| r.contains('\t')).fold((0, 0), |t, r| {
+            let mut parts = r.split('\t');
+            let mut n = || {
+                parts
+                    .next()
+                    .and_then(|n| n.trim().parse::<u32>().ok())
+                    .unwrap_or(0)
+            };
+            (t.0 + n(), t.1 + n())
+        });
+        counts.insert(sha, total);
+    }
+    counts
+}
+
+#[test]
+fn a_range_s_commit_counts_match_git_log_and_a_second_load_reads_only_new_commits() {
+    let temp = tempfile::tempdir().unwrap();
+    let (repo, mirror, base, tip) = counted_range(temp.path());
+    let range = format!("{base}..{tip}");
+    let oracle = logged_counts(&repo, &range);
+    let mut cache = cache::Cache::default();
+    let first = cache.commits(&mirror, &base, &tip).unwrap();
+    assert!(first.len() > 100, "four jobs run past 100 commits");
+    assert_eq!(cache.numstat_reads, first.len());
+    for commit in first.iter() {
+        let expected = oracle.get(&commit.sha).copied().unwrap_or((0, 0));
+        assert_eq!((commit.add, commit.del), expected, "{}", commit.subject);
+    }
+    let by = |subject: &str| first.iter().find(|c| c.subject == subject).unwrap();
+    assert_eq!((by("Three files").add, by("Three files").del), (5, 3));
+    assert_eq!(
+        (by("Rename").add, by("Rename").del),
+        (3, 3),
+        "a rename is a delete and an add"
+    );
+    assert_eq!((by("Binary").add, by("Binary").del), (0, 0));
+    assert_eq!(
+        (by("Newline in a path").add, by("Newline in a path").del),
+        (2, 0)
+    );
+    assert_eq!((by("Nothing").add, by("Nothing").del), (0, 0));
+
+    // A new commit moves the tip: only it is read.
+    git(&repo, &["checkout", "-q", "work"]);
+    commit(&repo, "a.rs", "new\n", "Newest");
+    mirror.fetch(&repo.join(".git")).unwrap();
+    let tip = git(&repo, &["rev-parse", "work"]);
+    let second = cache.commits(&mirror, &base, &tip).unwrap();
+    assert_eq!(second.len(), first.len() + 1);
+    assert_eq!(cache.numstat_reads, first.len() + 1);
+    assert_eq!(second[1..], first[..]);
+}
+
+#[test]
+fn the_commit_counts_cache_keeps_its_bound_and_the_hits_of_a_range_bigger_than_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let (repo, mirror, base, tip) = counted_range(temp.path());
+    let range = format!("{base}..{tip}");
+    let oracle = logged_counts(&repo, &range);
+    let mut cache = cache::Cache::default();
+    cache.numstat_cap = 40;
+    let all = cache.commits(&mirror, &base, &tip).unwrap();
+    assert!(all.len() > 100);
+    for commit in all.iter() {
+        assert_eq!(
+            (commit.add, commit.del),
+            oracle.get(&commit.sha).copied().unwrap_or((0, 0))
+        );
+    }
+    assert_eq!(cache.numstat_len(), 40, "never past its bound");
+    // The 40 kept are hits on a reload; the rest are read again.
+    let before = cache.numstat_reads;
+    cache.forget_ranges();
+    let again = cache.commits(&mirror, &base, &tip).unwrap();
+    assert_eq!(again[..], all[..]);
+    assert_eq!(cache.numstat_reads - before, all.len() - 40);
+    assert_eq!(cache.numstat_len(), 40);
+}

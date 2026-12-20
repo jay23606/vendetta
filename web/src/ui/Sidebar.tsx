@@ -547,6 +547,7 @@ export function Sidebar() {
   };
   const [tab, setTabState] = useState<Tab>("chats");
   const by = useApp((s) => s.listBy);
+  const rowSize = useApp((s) => s.rowSize);
   const setBy = (value: ListBy) => store.setListBy(value);
   const screens = useScreens();
   const [newAgent, setNewAgent] = useState<{ project?: string; members?: string[]; manager?: boolean } | null>(null);
@@ -688,7 +689,7 @@ export function Sidebar() {
   const pull = usePullToRefresh(() => (tab === "history" ? store.refreshHistory() : store.reconnectNow()), { scroller: list });
   const onResume = (entry: HistoryEntry) => setConfirm(resumeConfirmation(entry));
   return (
-    <nav className="sidebar" aria-label="Chats">
+    <nav className={cx("sidebar", rowSize !== "regular" && `sidebar--rows-${rowSize}`)} aria-label="Chats">
       {phone && tab === "chats" && <h1 className="phone-title">{by === "state" ? "Inbox" : "Projects"}</h1>}
       <div className="sidebar__search">
         <span className="search">

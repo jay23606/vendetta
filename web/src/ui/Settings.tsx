@@ -1,5 +1,5 @@
 // Settings and pairing.
-import { Bell, BellOff, BellRing, Brain, Check, FileDiff, Layers, Link2, ListTree, Palette, Monitor, Moon, Paintbrush, RotateCw, Server, Sun, Unlink, Users, Volume2 } from "lucide-react";
+import { Bell, BellOff, BellRing, Brain, Check, FileDiff, Layers, Link2, ListTree, Palette, Monitor, Moon, Paintbrush, RotateCw, Rows3, Server, Sun, Unlink, Users, Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ALERT_SOUNDS, alertLabel } from "../kit/alerts";
 import { type PairingLink, enteredPairing, parsePairingLink, sameOriginServer } from "../kit/support";
@@ -156,6 +156,7 @@ export function Settings({ section }: { section?: "shortcuts" }) {
   const direct = useApp((s) => s.direct);
   const device = useApp((s) => s.state.device);
   const appearance = useApp((s) => s.appearance);
+  const rowSize = useApp((s) => s.rowSize);
   const showThinking = useApp((s) => s.showThinking);
   const showToolCalls = useApp((s) => s.showToolCalls);
   const showLiveDiffs = useApp((s) => s.showLiveDiffs);
@@ -220,6 +221,23 @@ export function Settings({ section }: { section?: "shortcuts" }) {
                   { value: "system", label: <><Monitor size={14} aria-hidden /> System</> },
                   { value: "light", label: <><Sun size={14} aria-hidden /> Light</> },
                   { value: "dark", label: <><Moon size={14} aria-hidden /> Dark</> },
+                ]}
+              />
+            </div>
+            <div className="setting">
+              <Rows3 size={18} aria-hidden />
+              <div className="setting__text">
+                <strong>Row size</strong>
+                <span className="small muted">How tall the chat list’s rows are. Only this browser.</span>
+              </div>
+              <Segmented
+                label="Row size"
+                value={rowSize}
+                onChange={(v) => store.setRowSize(v)}
+                options={[
+                  { value: "compact", label: "Compact" },
+                  { value: "regular", label: "Regular" },
+                  { value: "large", label: "Large" },
                 ]}
               />
             </div>

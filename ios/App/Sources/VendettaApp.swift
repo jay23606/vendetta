@@ -10,6 +10,7 @@ struct VendettaApp: App {
     @State private var model: AppModel
     @State private var playback = AudioPlayback()
     @AppStorage(Appearance.key) private var appearance = Appearance.system
+    @AppStorage(RowSize.key) private var rowSize = RowSize.regular
 
     init() {
         Quiet.flattenBars()
@@ -81,6 +82,7 @@ struct VendettaApp: App {
                 .environment(model)
                 .environment(playback)
                 .preferredColorScheme(appearance.scheme)
+                .environment(\.rowSize, rowSize)
                 .onAppear { model.start() }
                 .onOpenURL { url in
                     // A pairing link always pairs, as when the server refused this device's token.

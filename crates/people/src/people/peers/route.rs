@@ -100,6 +100,27 @@ pub fn route(control: &mut dyn Handle, name: &str, args: &Value) -> Result<Optio
         "chat_people" | "person_notes" | "add_person_note" => {
             return person_notes(control, name, args).map(Some);
         }
+        // Refused by the key alone, so also before people start or with none.
+        "team" | "assign_agents" | "release_agents" | "set_managers" | "delete_agent"
+        | "set_team_updates" | "quiet_schedule" | "set_team_choice" | "keep_agents"
+        | "rename_agent" | "set_agent_choice"
+            if names_peer(
+                args,
+                &[
+                    "manager",
+                    "managers",
+                    "members",
+                    "agents",
+                    "agent",
+                    "conversation_key",
+                ],
+            ) =>
+        {
+            bail!("peer_unsupported: {name} is for your own agents, not ones shared with you")
+        }
+        "create_schedule" | "update_schedule" if names_peer(args, &["reuse_from"]) => {
+            bail!("peer_unsupported: schedules stay with their owner's agents")
+        }
         _ => {}
     }
     let Some(peers) = super::peers() else {
@@ -158,26 +179,6 @@ pub fn route(control: &mut dyn Handle, name: &str, args: &Value) -> Result<Optio
             Ok(Some(result))
         }
         "mute_agents" if names_peer(args, &["agents"]) => mute(control, args).map(Some),
-        "team" | "assign_agents" | "release_agents" | "set_managers" | "delete_agent"
-        | "set_team_updates" | "quiet_schedule" | "set_team_choice" | "keep_agents"
-        | "rename_agent" | "set_agent_choice"
-            if names_peer(
-                args,
-                &[
-                    "manager",
-                    "managers",
-                    "members",
-                    "agents",
-                    "agent",
-                    "conversation_key",
-                ],
-            ) =>
-        {
-            bail!("peer_unsupported: {name} is for your own agents, not ones shared with you")
-        }
-        "create_schedule" | "update_schedule" if names_peer(args, &["reuse_from"]) => {
-            bail!("peer_unsupported: schedules stay with their owner's agents")
-        }
         _ => {
             let Some(target) = args["id"]
                 .as_str()

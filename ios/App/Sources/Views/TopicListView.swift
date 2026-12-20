@@ -221,6 +221,7 @@ struct TopicListView: View {
 /// never re-evaluates `rows` or rebuilds chat rows.
 private struct ChatsTabView: View, Equatable {
     @Environment(AppModel.self) private var model
+    @Environment(\.rowSize) private var rowSize
     var grouping: HomeGrouping
     var selecting: Bool
     var selected: [String]
@@ -383,7 +384,7 @@ private struct ChatsTabView: View, Equatable {
                                 .font(Quiet.Fonts.rowSecondary.weight(.medium))
                                 .foregroundStyle(Quiet.muted)
                                 .frame(minHeight: 36)
-                                .padding(.leading, TopicRow.mark(nested: false, shrunk: false) + 12)
+                                .padding(.leading, rowSize.mark(nested: false) + rowSize.gap)
                         }
                         .listRowInsets(TopicRow.insets)
                         .accessibilityIdentifier("project-all-\(section.title)")
@@ -448,7 +449,7 @@ private struct ChatsTabView: View, Equatable {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .modifier(FirstSectionRoom(measure: section.id == tree.sections.first?.id, room: $labelRoom))
                 }
-                .padding(.top, Quiet.Metrics.sectionAbove - 8)
+                .padding(.top, rowSize.headerAbove)
                 .padding(.bottom, 2)
                 .quietHeaderSurface(EdgeInsets(top: 0, leading: Quiet.Metrics.gutter - 4, bottom: 0, trailing: Quiet.Metrics.gutter - 8))
                 .contextMenu { projectMenu(section.title, group: section.id) }
@@ -660,6 +661,7 @@ struct ChatListRow: View {
     }
 
     @Environment(AppModel.self) private var model
+    @Environment(\.rowSize) private var size
     var topic: Topic
     var title: String
     /// How deep beneath a top-level chat it is drawn.
@@ -699,8 +701,8 @@ struct ChatListRow: View {
                 // Across the title, under the row; while a row is dragged, it hides.
                 if model.rowDrag?.shown != true {
                     TeamStrip(team: team)
-                        .padding(.leading, TopicRow.mark(nested: depth > 0, shrunk: false) + 12)
-                        .padding(.top, -6)
+                        .padding(.leading, size.mark(nested: depth > 0) + size.gap)
+                        .padding(.top, 2 - size.pad())
                 }
             }
             .modifier(RowReorder(topic: topic.id, siblings: siblings))
@@ -753,6 +755,7 @@ struct ChatListRow: View {
 /// per-row insets so the rails are drawn from a known origin.
 struct TeamIndent: ViewModifier {
     @Environment(AppModel.self) private var model
+    @Environment(\.rowSize) private var size
     var topic: Topic
     var depth: Int
     /// The chats it is drawn beneath, the top first.
@@ -766,7 +769,7 @@ struct TeamIndent: ViewModifier {
         } else {
             content
                 .padding(.leading, TopicRow.insets(depth: depth).leading - base.leading)
-                .background { TeamRails(rails: rails, leading: base.leading, shrunk: model.rowDrag?.shown == true) }
+                .background { TeamRails(rails: rails, leading: base.leading, shrunk: model.rowDrag?.shown == true, size: size) }
                 .listRowInsets(base)
         }
     }
@@ -804,18 +807,19 @@ struct TeamRails: View {
     var leading: CGFloat
     /// While a row is dragged, the marks are smaller.
     var shrunk = false
+    var size = RowSize.regular
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(rails, id: \.self) { rail in
-                let mark = TopicRow.mark(nested: rail.level > 0, shrunk: shrunk) * min(scale, 1.6)
+                let mark = size.mark(nested: rail.level > 0, shrunk: shrunk) * min(scale, 1.6)
                 let x = TopicRow.insets(depth: rail.level).leading + mark / 2 - 1
                 Rectangle()
                     .fill(Quiet.rule2)
                     .frame(width: 2)
-                    .padding(.top, rail.fromMark ? TopicRow.pad(shrunk: shrunk) + mark + 6 : 0)
+                    .padding(.top, rail.fromMark ? size.pad(shrunk: shrunk) + mark + 6 : 0)
                     .offset(x: x - leading)
             }
         }
@@ -1951,6 +1955,7 @@ struct TopicRow: View, Equatable {
             && lhs.projectName == rhs.projectName
     }
     @Environment(AppModel.self) private var model
+    @Environment(\.rowSize) private var size
     var topic: Topic
     var title: String
     var icon: String?
@@ -1960,7 +1965,7 @@ struct TopicRow: View, Equatable {
     /// manager, with a smaller mark, and a sub-manager's members further.
     var depth = 0
     private var nested: Bool { depth > 0 }
-    /// The rows pad themselves (`TopicRow.pad`); the list adds the gutter.
+    /// The rows pad themselves (`RowSize.pad`); the list adds the gutter.
     static let insets = EdgeInsets(top: 0, leading: Quiet.Metrics.gutter, bottom: 0, trailing: Quiet.Metrics.gutter)
 
     static func insets(depth: Int) -> EdgeInsets {
@@ -1970,15 +1975,6 @@ struct TopicRow: View, Equatable {
         return insets
     }
 
-    /// The avatar's size, room for its corner badges: smaller beneath a manager, and smaller
-    /// still, with no badges, while a row is dragged.
-    static func mark(nested: Bool, shrunk: Bool) -> CGFloat {
-        shrunk ? (nested ? 18 : 22) : (nested ? 24 : 28)
-    }
-
-    /// The room above and below its line.
-    static func pad(shrunk: Bool) -> CGFloat { shrunk ? 3 : 8 }
-
     var body: some View {
         // Its chat's feed holds what it shows, worked out when it changed: the row
         // redraws when its own look changes, not when any chat's does.
@@ -1986,12 +1982,12 @@ struct TopicRow: View, Equatable {
         let look = feed.look
         let lines = feed.lines
         let shrunk = model.rowDrag?.shown == true
-        HStack(alignment: shrunk ? .center : .top, spacing: shrunk ? 8 : 12) {
+        HStack(alignment: shrunk ? .center : .top, spacing: shrunk ? 8 : size.gap) {
             // An ordinary agent is its small state mark; the Master, a manager and an agent with its own
             // picture keep an avatar, small, with the state at its corner.
             AgentMark(
                 topic: topic, state: shrunk ? nil : look.state, symbol: icon.map { $0.replacingOccurrences(of: ".fill", with: "") },
-                size: Self.mark(nested: nested, shrunk: shrunk),
+                size: size.mark(nested: nested, shrunk: shrunk),
                 dimmed: look.dimmed || topic.muted,
                 bare: true,
                 badges: nil)
@@ -2002,7 +1998,7 @@ struct TopicRow: View, Equatable {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             } else {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: size.lineGap) {
                     HStack(spacing: 6) {
                         // Bold only while unread.
                         Text(title)
@@ -2026,7 +2022,7 @@ struct TopicRow: View, Equatable {
                     }
                 }
                 Spacer(minLength: 4)
-                VStack(alignment: .trailing, spacing: 2) {
+                VStack(alignment: .trailing, spacing: size.lineGap) {
                     let right = feed.right
                     if let waited = right.waited {
                         Text(waited).font(Quiet.Fonts.time).foregroundStyle(Quiet.muted).lineLimit(1)
@@ -2042,8 +2038,8 @@ struct TopicRow: View, Equatable {
                 }
             }
         }
-        .padding(.vertical, Self.pad(shrunk: shrunk))
-        .frame(minHeight: shrunk ? 0 : 52)
+        .padding(.vertical, size.pad(shrunk: shrunk))
+        .frame(minHeight: shrunk ? 0 : size.minHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityValue(look.spoken)

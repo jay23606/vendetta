@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var notifications: UNAuthorizationStatus = .notDetermined
     @State private var liveSystem = LiveActivities.system
     @AppStorage(Appearance.key) private var appearance = Appearance.system
+    @AppStorage(RowSize.key) private var rowSize = RowSize.regular
     @AppStorage(ChatView.thinkingKey) private var showThinking = true
     @AppStorage(ChatView.toolCallsKey) private var showToolCalls = true
     @AppStorage(ChatView.liveDiffsKey) private var showLiveDiffs = true
@@ -50,6 +51,13 @@ struct SettingsView: View {
                 SettingsLabel("Appearance", symbol: "circle.lefthalf.filled", color: .indigo)
             }
             .accessibilityIdentifier("appearance")
+            .quietSettingsRow()
+            Picker(selection: $rowSize) {
+                ForEach(RowSize.allCases) { Text($0.title).tag($0) }
+            } label: {
+                SettingsLabel("Row Size", symbol: "list.bullet", color: .gray)
+            }
+            .accessibilityIdentifier("row-size")
             .quietSettingsRow()
             AccentPicker().quietSettingsRow()
             Toggle(isOn: Binding(get: { AccentStore.shared.matchProjects }, set: { AccentStore.shared.matchProjects = $0 })) {
@@ -313,5 +321,89 @@ enum Appearance: String, CaseIterable, Identifiable {
         case .light: return .light
         case .dark: return .dark
         }
+    }
+}
+
+/// How tall the home list's rows are, per device: Compact tightens them, Large loosens them.
+/// Regular is the list as it always looked. Only the list's rows, never a chat's messages.
+enum RowSize: String, CaseIterable, Identifiable {
+    case compact, regular, large
+
+    static let key = "rowSize"
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .compact: return "Compact"
+        case .regular: return "Regular"
+        case .large: return "Large"
+        }
+    }
+
+    /// A row's avatar: smaller beneath a manager, and smaller still, with no badges, while a row is dragged.
+    func mark(nested: Bool, shrunk: Bool = false) -> CGFloat {
+        if shrunk { return nested ? 18 : 22 }
+        switch self {
+        case .compact: return nested ? 20 : 22
+        case .regular: return nested ? 24 : 28
+        case .large: return nested ? 28 : 34
+        }
+    }
+
+    /// The room above and below a row's line.
+    func pad(shrunk: Bool = false) -> CGFloat {
+        if shrunk { return 3 }
+        switch self {
+        case .compact: return 3
+        case .regular: return 8
+        case .large: return 11
+        }
+    }
+
+    /// Between a row's avatar and its title.
+    var gap: CGFloat {
+        switch self {
+        case .compact: return 9
+        case .regular: return 12
+        case .large: return 14
+        }
+    }
+
+    /// Between a row's title and its second line.
+    var lineGap: CGFloat {
+        switch self {
+        case .compact: return 0
+        case .regular: return 2
+        case .large: return 3
+        }
+    }
+
+    /// A row's least height; Compact keeps the 44 pt tap target.
+    var minHeight: CGFloat {
+        switch self {
+        case .compact: return 44
+        case .regular: return 52
+        case .large: return 60
+        }
+    }
+
+    /// Above a project's header, past its section's own room.
+    var headerAbove: CGFloat {
+        switch self {
+        case .compact: return Quiet.Metrics.sectionAbove - 14
+        case .regular: return Quiet.Metrics.sectionAbove - 8
+        case .large: return Quiet.Metrics.sectionAbove - 4
+        }
+    }
+}
+
+private struct RowSizeKey: EnvironmentKey {
+    static let defaultValue = RowSize.regular
+}
+
+extension EnvironmentValues {
+    var rowSize: RowSize {
+        get { self[RowSizeKey.self] }
+        set { self[RowSizeKey.self] = newValue }
     }
 }
