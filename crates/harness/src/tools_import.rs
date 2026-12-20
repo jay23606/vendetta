@@ -45,6 +45,7 @@ pub fn skills_in(folder: &Path, skip: impl Fn(&str, &Path) -> bool) -> Vec<Impor
             Some(ImportSkill {
                 description: description(&fs::read_to_string(&skill).ok()?),
                 name,
+                real_path: fs::canonicalize(&path).ok()?,
                 path,
                 files,
                 bytes,
@@ -108,8 +109,10 @@ pub fn description(text: &str) -> String {
     String::new()
 }
 
-/// Takes skill `name` out of `folder`: its folder, or the link to it. Not
-/// found is `false`, and a name that is a path is refused.
+/// Takes skill `name` out of `folder`: its folder, or the link to it, and
+/// never what a link points at, which may be another harness's skill or the
+/// shared `~/.agents/skills`. Not found is `false`, and a name that is a path
+/// is refused.
 pub fn remove_skill(folder: &Path, name: &str) -> Result<bool> {
     anyhow::ensure!(
         !name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != "..",
@@ -276,6 +279,43 @@ pub fn json_servers(config: &serde_json::Value, key: &str) -> Vec<ImportServer> 
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn a_linked_skill_lists_its_real_path_and_removing_it_leaves_the_target() {
+        let root = tempfile::tempdir().unwrap();
+        let shared = root.path().join("agents/skills/proton-pass");
+        fs::create_dir_all(&shared).unwrap();
+        fs::write(
+            shared.join("SKILL.md"),
+            "---\nname: proton-pass\ndescription: Passwords\n---\n",
+        )
+        .unwrap();
+        let folder = root.path().join("claude/skills");
+        fs::create_dir_all(folder.join("plain")).unwrap();
+        fs::write(
+            folder.join("plain/SKILL.md"),
+            "---\nname: plain\ndescription: Own\n---\n",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(&shared, folder.join("proton-pass")).unwrap();
+        let listed = skills_in(&folder, |_, _| false);
+        let linked = listed.iter().find(|s| s.name == "proton-pass").unwrap();
+        assert_eq!(linked.path, folder.join("proton-pass"));
+        assert_eq!(linked.real_path, fs::canonicalize(&shared).unwrap());
+        let plain = listed.iter().find(|s| s.name == "plain").unwrap();
+        assert_eq!(
+            plain.real_path,
+            fs::canonicalize(folder.join("plain")).unwrap()
+        );
+        // The link goes, the shared folder and its files stay; a plain folder goes whole.
+        assert!(remove_skill(&folder, "proton-pass").unwrap());
+        assert!(!folder.join("proton-pass").exists() && shared.join("SKILL.md").is_file());
+        assert!(remove_skill(&folder, "plain").unwrap());
+        assert!(!folder.join("plain").exists());
+        assert!(!remove_skill(&folder, "plain").unwrap());
+    }
+
     use super::*;
 
     fn strings(words: &[&str]) -> Vec<String> {

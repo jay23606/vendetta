@@ -382,6 +382,40 @@ fn plugin_control(supervised: bool) -> (tempfile::TempDir, Control) {
 }
 
 #[test]
+fn a_removal_from_a_harness_is_the_owners_decision_and_a_supervised_plugin_cannot_make_it() {
+    vendetta_layers_testing::serve();
+    let (_dir, mut plugin) = plugin_control(true);
+    let refused = plugin
+        .call(
+            "tools_harness_import",
+            json!({"op": "remove", "harness": "claude", "skills": ["x"]}),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(refused.starts_with("owner_only:"), "{refused}");
+    // A list is not a decision: a supervised plugin gets past the owner check.
+    let listed = plugin
+        .call(
+            "tools_harness_import",
+            json!({"op": "list", "harness": "none"}),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(!listed.starts_with("owner_only:"), "{listed}");
+    // One that relays the owner's decisions removes.
+    let (_dir, control) = plugin_control(true);
+    let mut relay = control.relays_owner(|| true);
+    let past = relay
+        .call(
+            "tools_harness_import",
+            json!({"op": "remove", "harness": "none", "skills": ["x"]}),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(!past.starts_with("owner_only:"), "{past}");
+}
+
+#[test]
 fn the_coordinators_link_is_no_sandboxes_link() {
     vendetta_layers_testing::serve();
     let dir = vendetta_layers_testing::tempdir().unwrap();

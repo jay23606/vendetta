@@ -539,7 +539,7 @@ the tools plugin's `tools_report`, and again when a harness plugin starts. It ne
 folder another harness also scans, but for Codex's links, which the link itself marks.
 
 `tools_import {op: "list"}` answers `{harness, skills, servers}`: each skill `{name, description,
-path, files, bytes}`, each server `{name, state, url?, headers?, hint?}`. `state` is `importable`
+path, real_path, files, bytes}` (`path` is the entry in the harness's folder, often a link; `real_path` is where it resolves, the same for every harness linking one skill), each server `{name, state, url?, headers?, hint?}`. `state` is `importable`
 (an HTTP server, its `headers` free of secrets), `blocked` (a literal secret or `${VAR}` in a header;
 `hint` says to save it with `vendetta secret save` and add the server with the reference; no header
 is returned), or `not_importable` (a stdio server). A stdio `mcp-remote URL --header …` wrapper is an HTTP

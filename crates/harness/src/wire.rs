@@ -515,8 +515,11 @@ pub struct ImportSkill {
     /// From the `SKILL.md` frontmatter.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
-    /// The skill's folder, which the library copies from.
+    /// The skill's folder in the harness's own folders, which may be a link.
     pub path: PathBuf,
+    /// Where `path` resolves: the library copies from it, and a skill that
+    /// several harnesses link to one folder has one `real_path`.
+    pub real_path: PathBuf,
     pub files: u64,
     pub bytes: u64,
 }

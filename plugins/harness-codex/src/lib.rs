@@ -7,6 +7,7 @@ mod hooks;
 mod models;
 mod status;
 mod subagents;
+mod tools;
 mod usage;
 
 use anyhow::Result;
@@ -28,6 +29,20 @@ use vendetta_protocol::{
 pub struct Codex;
 
 impl Plugin for Codex {
+    fn tools_register(
+        &self,
+        request: &vendetta_harness::wire::RegisterRequest,
+    ) -> Result<vendetta_harness::wire::Registered> {
+        tools::register(&tools::home()?, request)
+    }
+
+    fn tools_import(
+        &self,
+        request: &vendetta_harness::wire::ImportRequest,
+    ) -> Result<vendetta_harness::wire::Imported> {
+        tools::import(&tools::home()?, request)
+    }
+
     fn id(&self) -> &'static str {
         "codex"
     }

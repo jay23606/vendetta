@@ -17,6 +17,7 @@ libc.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+yaml-edit.workspace = true
 sha2.workspace = true
 vendetta-protocol = { path = "../../crates/protocol" }
 vendetta-harness = { path = "../../crates/harness" }

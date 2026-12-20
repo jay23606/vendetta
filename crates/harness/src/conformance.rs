@@ -341,6 +341,7 @@ mod tests {
                             name: name.clone(),
                             description: String::new(),
                             path: format!("/s/{name}").into(),
+                            real_path: format!("/s/{name}").into(),
                             files: 1,
                             bytes: 1,
                         })
