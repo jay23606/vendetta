@@ -359,9 +359,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("control.sock");
         let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let (done, finished) = std::sync::mpsc::channel::<()>();
         let held = std::thread::spawn(move || {
             let kept: Vec<_> = listener.incoming().take(1).flatten().collect();
-            std::thread::sleep(Duration::from_secs(1));
+            let _ = finished.recv();
             drop(kept);
         });
         let client = Client::new(&path, "tools");
@@ -376,6 +377,7 @@ mod tests {
         );
         let passed = client.exchange_by("plugin_secret_read", json!({}), std::time::Instant::now());
         assert!(passed.is_err());
+        done.send(()).unwrap();
         held.join().unwrap();
     }
 }
