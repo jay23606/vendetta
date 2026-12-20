@@ -18,6 +18,8 @@ pub(crate) fn schemas() -> Vec<Typed> {
         typed::<McpAdd>(),
         typed::<McpRemove>(),
         typed::<McpList>(),
+        typed::<McpLoginBegin>(),
+        typed::<McpLoginFinish>(),
     ]
 }
 
@@ -208,3 +210,31 @@ pub struct McpRow {
     /// Signed in with `vendetta mcp login`.
     pub oauth: bool,
 }
+
+/// Begins signing in to an MCP server: the address to open in a browser,
+/// which sends the answer to `redirect`, a loopback address the caller listens on.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct McpLoginBegin {
+    pub name: String,
+    pub redirect: String,
+}
+
+request!(McpLoginBegin = "mcp_login_begin" => McpLoginStarted);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct McpLoginStarted {
+    pub session: String,
+    pub url: String,
+}
+
+/// Finishes a sign-in with what the browser sent back.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct McpLoginFinish {
+    pub session: String,
+    pub code: String,
+    pub state: String,
+}
+
+request!(McpLoginFinish = "mcp_login_finish" => McpRow);

@@ -14,9 +14,9 @@ use vendetta_library::{
     wire,
 };
 use vendetta_protocol::rpc::library::{
-    Confirmed, McpAdd, McpList, McpListing, McpRemove, McpRow, ReviewedFile, ReviewedSkill,
-    SkillInstall, SkillList, SkillListing, SkillRemove, SkillReview, SkillReviewed, SkillRow,
-    SkillUpdate, SkillsInstalled,
+    Confirmed, McpAdd, McpList, McpListing, McpLoginBegin, McpLoginFinish, McpLoginStarted,
+    McpRemove, McpRow, ReviewedFile, ReviewedSkill, SkillInstall, SkillList, SkillListing,
+    SkillRemove, SkillReview, SkillReviewed, SkillRow, SkillUpdate, SkillsInstalled,
 };
 use vendetta_protocol::rpc::plugins::Done;
 
@@ -29,6 +29,8 @@ pub(super) const METHODS: &[Method] = &[
     ("mcp_add", mcp_add),
     ("mcp_remove", mcp_remove),
     ("mcp_list", mcp_list),
+    ("mcp_login_begin", mcp_login_begin),
+    ("mcp_login_finish", mcp_login_finish),
 ];
 
 /// How long one call to the library may take: a skill's files cross it.
@@ -284,6 +286,31 @@ fn mcp_list(_control: &mut Control, _name: &str, arguments: Value) -> Result<Val
         revision: library.revision,
         servers: library.mcp.iter().map(mcp_row).collect(),
     })?)
+}
+
+fn mcp_login_begin(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    control.require_owner_decision(name)?;
+    let args: McpLoginBegin = serde_json::from_value(arguments)?;
+    let (reply, _) = call(
+        json!({"op": "login_begin", "name": args.name, "redirect": args.redirect}),
+        &[],
+    )?;
+    Ok(serde_json::to_value(McpLoginStarted {
+        session: reply["session"].as_str().unwrap_or_default().to_owned(),
+        url: reply["url"].as_str().unwrap_or_default().to_owned(),
+    })?)
+}
+
+fn mcp_login_finish(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    control.require_owner_decision(name)?;
+    let args: McpLoginFinish = serde_json::from_value(arguments)?;
+    let (reply, _) = call(
+        json!({"op": "login_finish", "session": args.session, "code": args.code, "state": args.state}),
+        &[],
+    )?;
+    let entry: McpEntry =
+        serde_json::from_value(reply["entry"].clone()).context("The library's entry")?;
+    Ok(serde_json::to_value(mcp_row(&entry))?)
 }
 
 /// The folders this worker reads live, which its tools plugin watches

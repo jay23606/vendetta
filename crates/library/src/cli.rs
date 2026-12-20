@@ -6,8 +6,8 @@ use clap::Subcommand;
 use std::time::Duration;
 use vendetta_protocol::Client;
 use vendetta_protocol::rpc::library::{
-    Confirmed, McpAdd, McpList, McpRemove, McpRow, ReviewedSkill, SkillInstall, SkillList,
-    SkillRemove, SkillReview, SkillReviewed, SkillRow, SkillUpdate,
+    Confirmed, McpAdd, McpList, McpLoginBegin, McpLoginFinish, McpRemove, McpRow, ReviewedSkill,
+    SkillInstall, SkillList, SkillRemove, SkillReview, SkillReviewed, SkillRow, SkillUpdate,
 };
 
 /// How long a fetch may take through the worker.
@@ -399,6 +399,9 @@ pub enum McpCommand {
     /// Remove a server from the library, for every agent.
     #[command(visible_alias = "uninstall")]
     Remove { name: String },
+    /// Sign in to a server that asks for it: your browser opens its page, and
+    /// the token is kept in the `[plugins.tools] tokens` vault.
+    Login { name: String },
     /// The library's servers.
     List {
         #[arg(long)]
@@ -445,6 +448,78 @@ pub fn run_mcp(command: McpCommand) -> Result<()> {
             worker()?.request(&McpRemove { name: name.clone() })?;
             println!("Removed {name}");
         }
+        McpCommand::Login { name } => {
+            use std::io::{BufRead, BufReader, Write};
+            let client = worker()?;
+            let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+            let redirect = format!(
+                "http://127.0.0.1:{}/callback",
+                listener.local_addr()?.port()
+            );
+            let started = client.request_timeout(
+                &McpLoginBegin {
+                    name: name.clone(),
+                    redirect,
+                },
+                FETCH_TIME,
+            )?;
+            println!("Open this address to sign in to {name}:\n{}", started.url);
+            let _ = std::process::Command::new("xdg-open")
+                .arg(&started.url)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+            let deadline = std::time::Instant::now() + Duration::from_secs(5 * 60);
+            let (code, state) = loop {
+                anyhow::ensure!(
+                    std::time::Instant::now() < deadline,
+                    "The sign-in timed out"
+                );
+                listener.set_nonblocking(true)?;
+                let Ok((stream, _)) = listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(100));
+                    continue;
+                };
+                stream.set_nonblocking(false)?;
+                stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line)?;
+                let target = line
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or_default()
+                    .to_owned();
+                let query = target.split_once('?').map_or("", |(_, query)| query);
+                let get = |key: &str| {
+                    query
+                        .split('&')
+                        .filter_map(|pair| pair.split_once('='))
+                        .find(|(name, _)| *name == key)
+                        .map(|(_, value)| decode(value))
+                };
+                let mut stream = stream;
+                let (Some(code), Some(state)) = (get("code"), get("state")) else {
+                    let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+                    continue;
+                };
+                let page = "Signed in. You can close this tab.";
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{page}",
+                    page.len()
+                );
+                break (code, state);
+            };
+            let done = client.request_timeout(
+                &McpLoginFinish {
+                    session: started.session,
+                    code,
+                    state,
+                },
+                FETCH_TIME,
+            )?;
+            println!("Signed in to {}", done.name);
+        }
         McpCommand::List { json } => {
             let listing = worker()?.request(&McpList {})?;
             if json {
@@ -459,4 +534,34 @@ pub fn run_mcp(command: McpCommand) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// A query value with its percent escapes decoded.
+fn decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'%' if at + 2 < bytes.len() => match u8::from_str_radix(&text[at + 1..at + 3], 16) {
+                Ok(byte) => {
+                    out.push(byte);
+                    at += 3;
+                }
+                Err(_) => {
+                    out.push(b'%');
+                    at += 1;
+                }
+            },
+            b'+' => {
+                out.push(b' ');
+                at += 1;
+            }
+            byte => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }

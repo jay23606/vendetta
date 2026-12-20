@@ -255,6 +255,8 @@ pub struct Gateway {
     /// The owner as people know them: what a target is told of a server
     /// that would not start.
     pub admin: RwLock<String>,
+    /// Sign-ins begun and waiting for the browser, by session.
+    pub logins: Mutex<BTreeMap<String, oauth::Pending>>,
 }
 
 impl Gateway {
@@ -272,6 +274,7 @@ impl Gateway {
             version: AtomicU64::new(0),
             relays: Mutex::default(),
             admin: RwLock::new("the owner".into()),
+            logins: Mutex::default(),
         };
         gateway.load_cache();
         Arc::new(gateway)

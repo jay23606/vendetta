@@ -241,6 +241,23 @@ impl Service {
         Ok(entry)
     }
 
+    /// Marks `name` signed in (or not).
+    pub fn set_oauth(&self, name: &str, signed_in: bool) -> Result<McpEntry> {
+        let mut library = self.library.lock().unwrap();
+        let entry = library
+            .mcp
+            .iter_mut()
+            .find(|server| server.name == name)
+            .with_context(|| format!("No server {name}"))?;
+        entry.oauth = signed_in;
+        let entry = entry.clone();
+        library.revision += 1;
+        library.save(&self.path())?;
+        drop(library);
+        self.touch();
+        Ok(entry)
+    }
+
     pub fn remove_mcp(&self, name: &str) -> Result<()> {
         let mut library = self.library.lock().unwrap();
         library.remove_mcp(name)?;

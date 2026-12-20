@@ -82,13 +82,13 @@ pub fn start(
         })
         .transpose()?;
     let handler: Handler = {
-        let service = service.clone();
+        let (service, gateway) = (service.clone(), gateway.clone());
         Arc::new(move |stream| {
             let allowed = crate::listen::peer_uid(&stream).is_some_and(|(_, pid)| admit(pid));
             if !allowed {
                 return;
             }
-            if let Err(error) = owned(&service, stream) {
+            if let Err(error) = owned(&service, &gateway, stream) {
                 quiet_error("library owner", &error);
             }
         })
@@ -188,7 +188,11 @@ fn manifests(service: &Arc<Service>, stream: &mut UnixStream) -> Result<()> {
     }
 }
 
-fn owned(service: &Arc<Service>, mut stream: UnixStream) -> Result<()> {
+fn owned(
+    service: &Arc<Service>,
+    gateway: &Arc<crate::gateway::Gateway>,
+    mut stream: UnixStream,
+) -> Result<()> {
     let (_, from, request, files) = open(&stream)?;
     let outcome = (|| -> Result<(Value, Vec<vendetta_library::File>)> {
         match request["op"].as_str().unwrap_or_default() {
@@ -231,6 +235,52 @@ fn owned(service: &Arc<Service>, mut stream: UnixStream) -> Result<()> {
                     .context("remove_mcp names the server")?;
                 service.remove_mcp(name)?;
                 Ok((json!({"ok": true}), Vec::new()))
+            }
+            "login_begin" => {
+                let name = request["name"]
+                    .as_str()
+                    .context("login_begin names the server")?;
+                let redirect = request["redirect"]
+                    .as_str()
+                    .context("login_begin names the redirect")?;
+                ensure!(
+                    redirect.starts_with("http://127.0.0.1:")
+                        || redirect.starts_with("http://localhost:"),
+                    "A sign-in returns to a loopback address"
+                );
+                let entry = service
+                    .view()
+                    .mcp
+                    .into_iter()
+                    .find(|server| server.name == name)
+                    .with_context(|| format!("No server {name}"))?;
+                let (url, pending) = crate::gateway::oauth::begin(name, &entry.url, redirect)?;
+                let session = pending.state.clone();
+                let mut logins = gateway.logins.lock().unwrap();
+                logins.retain(|_, kept| !kept.expired());
+                logins.insert(session.clone(), pending);
+                Ok((json!({"session": session, "url": url}), Vec::new()))
+            }
+            "login_finish" => {
+                let session = request["session"]
+                    .as_str()
+                    .context("login_finish names the session")?;
+                let pending = gateway
+                    .logins
+                    .lock()
+                    .unwrap()
+                    .remove(session)
+                    .context("No such sign-in: begin again")?;
+                let name = pending.name.clone();
+                pending.finish(
+                    request["code"].as_str().unwrap_or_default(),
+                    request["state"].as_str().unwrap_or_default(),
+                    &gateway.tokens,
+                )?;
+                Ok((
+                    json!({"entry": service.set_oauth(&name, true)?}),
+                    Vec::new(),
+                ))
             }
             other => bail!("{other}: not a library operation"),
         }

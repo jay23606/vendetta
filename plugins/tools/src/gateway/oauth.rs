@@ -264,6 +264,11 @@ pub fn begin(name: &str, url: &str, redirect: &str) -> Result<(String, Pending)>
 }
 
 impl Pending {
+    /// Whether it waited longer than the owner has.
+    pub fn expired(&self) -> bool {
+        self.began.elapsed() >= LOGIN_WAIT
+    }
+
     /// Exchanges the browser's `code` and keeps the sign-in in `vault` as
     /// `NAME` of `tokens` (`SCHEME://VAULT`).
     pub fn finish(self, code: &str, state: &str, tokens: &Tokens) -> Result<()> {
@@ -441,5 +446,139 @@ impl Tokens {
     /// Whether a sign-in is kept for `name`.
     pub fn signed_in(&self, name: &str) -> bool {
         self.read(name, ACCESS).is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gateway::vault::fake::Fake;
+    use std::io::{BufRead, BufReader, Read, Write};
+
+    /// An authorization server on a loopback port: metadata, registration,
+    /// and a token endpoint that grants `access-N` for a code or a refresh.
+    fn server() -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let bodies: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (seen, root) = (bodies.clone(), base.clone());
+        std::thread::spawn(move || {
+            let mut grants = 0;
+            for stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let path = line.split_whitespace().nth(1).unwrap().to_owned();
+                let mut length = 0;
+                loop {
+                    line.clear();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length: ")
+                    {
+                        length = value.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0u8; length];
+                reader.read_exact(&mut body).unwrap();
+                seen.lock()
+                    .unwrap()
+                    .push(format!("{path} {}", String::from_utf8_lossy(&body)));
+                let (status, answer) = match path.as_str() {
+                    "/.well-known/oauth-authorization-server" => (
+                        200,
+                        json!({"authorization_endpoint": format!("{root}/authorize"),
+                               "token_endpoint": format!("{root}/token"),
+                               "registration_endpoint": format!("{root}/register")}),
+                    ),
+                    "/register" => (201, json!({"client_id": "vendetta-client"})),
+                    "/token" => {
+                        grants += 1;
+                        (
+                            200,
+                            json!({"access_token": format!("access-{grants}"),
+                                   "refresh_token": format!("refresh-{grants}"),
+                                   "token_type": "Bearer", "expires_in": 3600}),
+                        )
+                    }
+                    _ => (404, json!({})),
+                };
+                let text = answer.to_string();
+                let mut out = stream;
+                let _ = write!(
+                    out,
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
+                    text.len()
+                );
+            }
+        });
+        (base, bodies)
+    }
+
+    #[test]
+    fn a_sign_in_is_kept_in_the_vault_and_renewed_when_due() {
+        let (base, seen) = server();
+        let vault = Arc::new(Fake::default());
+        let tokens = Tokens::new(vault.clone(), "local://MCP");
+        let (address, pending) = begin(
+            "shop",
+            &format!("{base}/mcp"),
+            "http://127.0.0.1:1/callback",
+        )
+        .unwrap();
+        assert!(address.contains("code_challenge=") && address.contains("state="));
+        assert!(address.contains("resource="));
+        let state = pending.state.clone();
+        // A wrong state is refused and nothing is kept.
+        let wrong = begin(
+            "shop",
+            &format!("{base}/mcp"),
+            "http://127.0.0.1:1/callback",
+        )
+        .unwrap()
+        .1;
+        assert!(wrong.finish("code", "other", &tokens).is_err());
+        assert!(!tokens.signed_in("shop"));
+        pending.finish("the-code", &state, &tokens).unwrap();
+        assert!(tokens.signed_in("shop"));
+        assert_eq!(tokens.token("shop", &base, None).unwrap(), "access-1");
+        assert!(
+            seen.lock()
+                .unwrap()
+                .iter()
+                .any(|body| body.starts_with("/token") && body.contains("code_verifier="))
+        );
+        // A token the server refused is renewed from the refresh token, and
+        // the item is updated, not saved again.
+        let renewed = tokens.token("shop", &base, Some("access-1")).unwrap();
+        assert_eq!(renewed, "access-2");
+        assert_eq!(
+            vault.resolve("local://MCP/shop/refresh_token").unwrap(),
+            "refresh-2"
+        );
+        // One that is about to end is renewed first.
+        vault.put("local://MCP/shop/expires_at", "1");
+        assert_eq!(tokens.token("shop", &base, None).unwrap(), "access-3");
+        // Signing in again updates the item.
+        let (_, again) = begin(
+            "shop",
+            &format!("{base}/mcp"),
+            "http://127.0.0.1:1/callback",
+        )
+        .unwrap();
+        let state = again.state.clone();
+        again.finish("c", &state, &tokens).unwrap();
+        assert_eq!(tokens.token("shop", &base, None).unwrap(), "access-4");
+    }
+
+    #[test]
+    fn only_a_local_vault_keeps_sign_ins() {
+        assert!(Tokens::check_root("local://MCP").is_ok());
+        let refused = Tokens::check_root("pass://Vendetta")
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains("local://"), "{refused}");
     }
 }
