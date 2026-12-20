@@ -171,9 +171,20 @@ pub fn scanned(home: &Path, config: &Path) -> Vec<PathBuf> {
     ]
 }
 
-/// Whether removing `folder` is allowed: it lies inside one of `roots` (a
-/// folder in one of them, not one of them), however it was named. Never a
-/// link's target outside them, such as a repository checkout: only the link goes.
+/// The work tree `path` lies in (a folder with a `.git` at or above it), by
+/// its real place.
+pub fn git_checkout(path: &Path) -> Option<PathBuf> {
+    let real = path.canonicalize().ok()?;
+    real.ancestors()
+        .find(|folder| folder.join(".git").exists())
+        .map(Path::to_path_buf)
+}
+
+/// Whether removing `folder` is allowed: it lies inside one of `roots`,
+/// compared by real paths (a root may be a link into a dotfiles checkout),
+/// a folder in one of them, not one of them, and in no git work tree. Never
+/// a link's target outside them, such as a repository checkout: only the
+/// link goes.
 pub fn removable(folder: &Path, roots: &[PathBuf]) -> Result<PathBuf> {
     let real = folder.canonicalize()?;
     for root in roots {
@@ -181,6 +192,13 @@ pub fn removable(folder: &Path, roots: &[PathBuf]) -> Result<PathBuf> {
             continue;
         };
         if real.starts_with(&root) && real != root {
+            if let Some(checkout) = git_checkout(&real) {
+                bail!(
+                    "{} is in a git checkout ({}): move or remove it there yourself",
+                    real.display(),
+                    checkout.display()
+                );
+            }
             return Ok(real);
         }
     }
@@ -246,6 +264,27 @@ mod tests {
         who.sort();
         assert_eq!(who, ["agents", "claude", "codex"]);
         assert_eq!(pass.real, real.canonicalize().unwrap_or(real.clone()));
+    }
+
+    #[test]
+    fn nothing_in_a_git_checkout_is_removed_even_through_a_linked_skills_folder() {
+        let home = tempfile::tempdir().unwrap();
+        // ~/.agents is a link into a dotfiles checkout.
+        let dotfiles = home.path().join("dotfiles");
+        std::fs::create_dir_all(dotfiles.join(".git")).unwrap();
+        let real = skill(&dotfiles.join(".agents/skills"), "pass");
+        std::os::unix::fs::symlink(dotfiles.join(".agents"), home.path().join(".agents")).unwrap();
+        let roots = scanned(home.path(), &home.path().join(".config"));
+        let refused = removable(&home.path().join(".agents/skills/pass"), &roots).unwrap_err();
+        let text = format!("{refused:#}");
+        assert!(
+            text.contains("in a git checkout") && text.contains("move or remove it there yourself"),
+            "{text}"
+        );
+        assert!(real.join("SKILL.md").is_file());
+        // The same folder in no checkout is removable.
+        let plain = skill(&home.path().join(".claude/skills"), "mine");
+        assert!(removable(&plain, &roots).is_ok());
     }
 
     #[test]

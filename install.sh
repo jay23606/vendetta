@@ -183,19 +183,37 @@ PLIST
     printf 'Started %s on the installed binary.\n' "$label"
 )
 
-# Vendetta's own skills come from its library now: take out the copies and the links to
-# them that earlier installs made, and nothing else in those folders.
+# Whether `folder`, by its real place, is in a git work tree.
+in_git_tree() {
+    local folder
+    folder="$(cd -P -- "$1" 2>/dev/null && pwd -P)" || return 1
+    while [[ "$folder" != / ]]; do
+        [[ -e "$folder/.git" ]] && return 0
+        folder="$(dirname -- "$folder")"
+    done
+    return 1
+}
+
+# Vendetta's own skills come from its library now. Only what is unmistakably Vendetta's
+# goes: the links in ~/.claude/skills and ~/.codex/skills named for its skills that point
+# at the same names under ~/.agents/skills, and the Mod's ~/.claude/skills/vendetta folder.
+# Nothing under ~/.agents, and nothing in a git work tree.
 remove_old_skills() (
     set -euo pipefail
-    local skill link
+    local skill link folder
     for skill in vendetta vendetta-teams vendetta-pages vendetta-alerts; do
         for link in "$HOME/.claude/skills/$skill" "$HOME/.codex/skills/$skill"; do
-            if [[ -L "$link" && "$(readlink -- "$link")" == "$HOME/.agents/skills/$skill" ]]; then
+            if [[ -L "$link" && "$(readlink -- "$link")" == "$HOME/.agents/skills/$skill" ]] \
+                && ! in_git_tree "$(dirname -- "$link")"; then
                 rm -f -- "$link"
             fi
         done
-        rm -rf -- "${HOME:?}/.agents/skills/$skill"
     done
+    folder="$HOME/.claude/skills/vendetta"
+    if [[ -d "$folder" && ! -L "$folder" ]] && grep -qx 'name: vendetta' "$folder/SKILL.md" 2>/dev/null \
+        && ! in_git_tree "$folder"; then
+        rm -rf -- "${folder:?}"
+    fi
 )
 
 # A clicked vendetta:// link opens its agent, unless another handler has the scheme.

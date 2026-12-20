@@ -67,7 +67,7 @@ def main():
         config = Path(env['XDG_CONFIG_HOME']) / 'vendetta/config.toml'
         config.parent.mkdir()
         config.write_text('[plugins.tools]\n')
-        shared = Path(env['XDG_STATE_HOME']) / 'vendetta/tools/host/shared'
+        shared = Path(env['XDG_STATE_HOME']) / 'vendetta/tools/host/vendetta-tools/shared'
 
         repo = root / 'repo'
         skill(repo / 'skills', 'pass', 'v1')

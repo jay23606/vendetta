@@ -425,6 +425,14 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
     }
     let mut installed = Vec::new();
     let mut removed = Vec::new();
+    // What lies in a git work tree is the owner's to move: no harness entry for it goes.
+    let left_to_harnesses: Vec<String> = picks
+        .iter()
+        .filter(|(wanted, _)| {
+            vendetta_library::import::git_checkout(std::path::Path::new(&wanted.folder)).is_none()
+        })
+        .map(|(wanted, _)| wanted.name.clone())
+        .collect();
     for (wanted, skill) in picks {
         let request = json!({
             "name": skill.name, "mode": "install", "description": skill.description,
@@ -451,7 +459,7 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
     // The library holds verified copies: only now the harnesses give theirs up.
     let harnesses = harness_remove(
         control,
-        json!({"op": "remove", "skills": installed.iter().map(|skill| &skill.name).collect::<Vec<_>>()}),
+        json!({"op": "remove", "skills": left_to_harnesses}),
     );
     Ok(serde_json::to_value(SkillImported {
         installed,

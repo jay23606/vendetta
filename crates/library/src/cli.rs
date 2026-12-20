@@ -290,6 +290,15 @@ fn import_skills(names: Vec<String>, given: Vec<String>, yes: bool) -> Result<()
     }
     println!();
     anyhow::ensure!(!reviewed.is_empty(), "Nothing to import");
+    for (skill, _) in &reviewed {
+        if let Some(checkout) = crate::import::git_checkout(&skill.real) {
+            println!(
+                "{}: in a git checkout ({}): move or remove it there yourself",
+                skill.name,
+                checkout.display()
+            );
+        }
+    }
     let picked: Vec<&ReviewedSkill> = reviewed.iter().map(|(_, one)| one).collect();
     if !confirm(
         &format!(
