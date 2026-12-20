@@ -153,7 +153,7 @@ pub struct Coordinator {
     /// What its plugins declared they read and the owner confirmed
     /// (`plugin_secrets.rs`).
     pub plugin_secrets: super::plugin_secrets::State,
-    /// The plugins it runs: the password managers at once, the rest once a worker links.
+    /// The plugins it runs: those that need no worker at once, the relayed ones once a worker links.
     pub plugins_supervisor: Mutex<Vec<vendetta_plugins::Supervisor>>,
     pub suspended_pipes: Mutex<HashMap<(String, String), SuspendedPipeEntry>>,
     pub pipe_ready: Condvar,
@@ -309,8 +309,8 @@ pub fn serve() -> Result<()> {
             })?;
     }
     super::plugins::copy_devices(coordinator.clone())?;
-    // Its password managers need no worker: they start now. Its other plugins
-    // relay to one, or ask what it knows: they start once the first links.
+    // Its plugins that need no worker (password managers, proxies) start now;
+    // those relayed to one start once the first links.
     super::plugins::plugins(&config)?;
     match super::plugins::start(
         &config,
@@ -324,7 +324,7 @@ pub fn serve() -> Result<()> {
             .unwrap()
             .push(supervisor),
         Err(error) => {
-            eprintln!("Coordinator: its password managers did not start: {error:#}");
+            eprintln!("Coordinator: its plugins did not start: {error:#}");
             std::process::exit(1);
         }
     }

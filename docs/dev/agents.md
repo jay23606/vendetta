@@ -11,8 +11,6 @@ Rules for discovering, launching, and controlling agents (`agents`, `src/control
 - `agents::harness_plugins`: the worker configures it, never the supervisor, so unit tests keep off real state.
 - `agents::harness_link`: scan and notification loops call no harness; use the `harness-calls` thread (`later`/`within`).
 - `agents::dialogs` rules: `plugins/harness-claude/AGENTS.md`. `agents::pictures` rules: `plugins/pictures/AGENTS.md`.
-- `agents::annotations` and `agents::plans`: memory only.
-- `plugins/webhooks` guide: `docs/webhooks.md`.
 
 ## Behavior to preserve
 

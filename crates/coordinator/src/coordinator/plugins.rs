@@ -71,10 +71,17 @@ pub fn plugins(config: &super::Config) -> Result<vendetta_plugins::Plugins> {
     Ok(plugins)
 }
 
+/// Whether plugin `name` needs no worker: the coordinator answers it itself,
+/// as it does its password managers and proxies. Only a relayed plugin
+/// (`relayed`) waits for one.
+fn standalone(name: &str) -> bool {
+    vendetta_base::link::wire::relayed(name).is_none()
+}
+
 /// Which of the coordinator's plugins start together.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Group {
-    /// The password managers: they need no worker.
+    /// Those that need no worker: its password managers and proxies.
     Standalone,
     /// The others: once a worker links.
     Linked,
@@ -90,7 +97,7 @@ pub fn start(
     let mut plugins = plugins(config)?;
     let off: vendetta_plugins::Plugin = toml::from_str("enabled = false")?;
     for name in plugins.keys().cloned().collect::<Vec<_>>() {
-        if super::plugin_secrets::is_provider(&name) != (group == Group::Standalone) {
+        if standalone(&name) != (group == Group::Standalone) {
             plugins.insert(name, off.clone());
         }
     }

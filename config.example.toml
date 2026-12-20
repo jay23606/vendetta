@@ -138,6 +138,10 @@ include_reply = false # Opt in to the start of each final reply in desktop and n
 # [plugins.proton-pass]
 # pass_cli = "~/.local/bin/pass-cli"   # default: pass-cli on PATH, else this
 # keyring = { application = "vendetta", credential = "proton-pass" }
+# Optional sealed local secrets (local://VAULT/ITEM): the vendetta-local-secrets plugin, items in
+# private encrypted files on this host. See docs/secrets.md.
+# [plugins.local-secrets]
+# key = "auto"   # "file" keeps the key in a private file even where a TPM could seal it
 [plugins.dashboard]
 # The apps' Overview page (lanes of agents, filters, what comes up) and its place in
 # the sidebar. Without it, the apps open on the chat list. See docs/plugins.md.

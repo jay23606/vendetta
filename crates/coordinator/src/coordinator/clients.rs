@@ -189,7 +189,14 @@ impl park::Connection for Client {
                     params,
                 ),
                 Kind::Provider { plugin, connection } => {
-                    if method == "subscribe" {
+                    if method == "hello" {
+                        serde_json::to_value(Welcome {
+                            protocol: vendetta_protocol::PROTOCOL,
+                            tmux_socket: Default::default(),
+                            build: self.coordinator.registry.build().clone(),
+                        })
+                        .map_err(Into::into)
+                    } else if method == "subscribe" {
                         serde_json::from_value::<Subscribe>(params)
                             .map(|subscribe| {
                                 self.subscribers

@@ -1,4 +1,4 @@
-//! Secrets on the coordinator (docs/dev/coordinator-secrets.md): the
+//! Secrets on the coordinator: the
 //! providers it runs from `coordinator.toml` (`local-secrets`), which it
 //! serves as a worker serves its own (`secrets-SCHEME`, in the plugins'
 //! services registry), and the plugin secrets its plugins call
@@ -27,8 +27,7 @@ use vendetta_secrets::{
     plugin_api::{self, Declared, Provide, Provider},
 };
 
-/// The plugins this coordinator runs as password managers: they start with it,
-/// not once a worker links.
+/// The plugins this coordinator runs as password managers.
 pub const PROVIDERS: &[&str] = &["local-secrets"];
 
 pub fn is_provider(plugin: &str) -> bool {
@@ -351,7 +350,6 @@ pub fn provider_answer(
 ) -> Result<Value> {
     use vendetta_protocol::rpc::plugins as rpc;
     match method {
-        "hello" => Ok(json!({"protocol": vendetta_protocol::PROTOCOL, "tmux_socket": {}})),
         "set_services" => {
             let set: rpc::SetServices = serde_json::from_value(params)?;
             // Only the plugin's own scheme: a provider serves nothing else.

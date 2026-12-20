@@ -155,10 +155,8 @@ impl Provider {
         let item = Self::find(&vault, reference.item())
             .filter(|item| visible(item, behalf))
             .ok_or(fault::NOT_FOUND)?;
+        // The field is checked at `reveal`: an item to update needs no `password`.
         let field = reference.field_or_default().to_owned();
-        if !item.fields.contains_key(&field) {
-            return Err(fault::NO_FIELD);
-        }
         Ok(Described {
             item: view(reference.vault(), item),
             field,

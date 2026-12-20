@@ -391,3 +391,27 @@ fn a_store_reports_the_vaults_it_holds() {
 fn settings_schema_is_current() {
     vendetta_protocol::plugin_settings::check_settings_schema::<crate::Settings>("local-secrets");
 }
+
+#[test]
+fn a_field_is_checked_at_reveal_not_at_describe() {
+    let dir = TempDir::new().unwrap();
+    let mut provider = provider(dir.path());
+    let saved = save(&mut provider, "MCP", "brave", None);
+    // An item with no `password` still describes, so a plugin can update it by reference.
+    let described = call(
+        &mut provider,
+        "describe",
+        json!({"reference": "local://MCP/brave"}),
+        &worker(None),
+    )
+    .unwrap();
+    assert_eq!(described["field"], "password");
+    let error = call(
+        &mut provider,
+        "reveal",
+        json!({"vault": saved["item"]["vault"]["id"], "item": saved["item"]["id"], "field": "password", "reason": "t"}),
+        &worker(None),
+    )
+    .unwrap_err();
+    assert_eq!(error, fault::NO_FIELD);
+}

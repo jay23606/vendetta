@@ -88,14 +88,10 @@ and every call in flight turns uncertain. So:
 
 ## Where things live
 
-- `crates/base/src/`: config tables (`settings/`), enrollment, identity, the link, the proxies'
-  word, sealed credentials. It uses no area crate.
-- `coordinator.toml` takes `[coordinator]` and `[plugins.app|ntfy|claude-proxy|git-proxy|tools|webhooks]` only.
+- `coordinator.toml` takes `[coordinator]` and `[plugins.app|ntfy|claude-proxy|git-proxy|tools|local-secrets|webhooks]` only.
 - `coordinator::setup` never writes over a `coordinator.toml` without `--force`.
 - `src/worker/coordinator.rs` rereads the table and enrollment every `COORDINATOR_POLL`, so join
   and leave need no restart. It keeps the Master's worker in `master.json`.
-- `people::identity`: `coordinator/identity.pk8` and `seal.key`, 0600; the one identity join
-  registers and releases are signed with.
 
 ## Validation
 

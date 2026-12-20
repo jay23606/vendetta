@@ -130,11 +130,9 @@ fn a_plugin_keeps_its_own_items_and_nobody_else_touches_them() {
         json!({"reference": "local://MCP/brave", "fields": {"access_token": "x"}}),
     );
     assert_eq!(code(update.unwrap_err()), Some(ErrorCode::Denied));
-    // Agents and the owner's terminal are no plugin: these are not theirs.
-    for who in [Who::Owner] {
-        let refused = read(&who).unwrap_err();
-        assert!(format!("{refused:#}").contains("owner_only"), "{refused:#}");
-    }
+    // The owner's terminal is no plugin: these are not its calls.
+    let refused = read(&Who::Owner).unwrap_err();
+    assert!(format!("{refused:#}").contains("owner_only"), "{refused:#}");
 }
 
 #[test]
