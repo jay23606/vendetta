@@ -830,6 +830,8 @@ pub(crate) fn run(
     // A call as the plugins stop (a client's listing reading titles) must not
     // wait for an on-demand harness that will not start again.
     vendetta_agents::agents::harness_plugins::stopping();
+    // Calls waiting on an agent end now, not as the control server drops.
+    crate::control::server::begin_stop();
     drop(supervisor);
     handover_before_exit();
     drop(control);

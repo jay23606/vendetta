@@ -10,6 +10,8 @@
    (`vendetta notify stop` + `vendetta notify run`) and a coordinator restart
    (graceful `SIGTERM` + fresh coordinator process), with zero dropped bytes
    and new requests continuing to work on the preserved socket.
+3. Steady requests through restarts, including a worker whose stop outlasts the
+   handover grace after it handed over: the holder's grace starts at its exit.
 """
 import base64
 import contextlib
@@ -1288,15 +1290,44 @@ upstream = "http://127.0.0.1:{upstream.server_address[1]}"
         wait_requests(15)
 
         # 3) Restart coordinator AND worker together (round 212/213 scenario).
+        # This worker hands over with a short grace, for 4.
         phase = 'both-restart'
+        short_grace = {**env, 'VENDETTA_TEST_HANDOVER_MS': '1500'}
         stop_coordinator(coord_proc)
         worker_stack.close()
         coord_proc = start_coordinator()
         worker_stack = contextlib.ExitStack()
-        worker_stack.enter_context(owned_worker.worker(BINARY, tmux, config, env, worker_log))
+        worker_proc = worker_stack.enter_context(
+            owned_worker.worker(BINARY, tmux, config, short_grace, worker_log))
         control = owned_worker.Control(env, 'steady-worker')
         waiting.wait(lambda: control.call('coordinator_status')['state'] == 'linked',
                      'worker did not re-link after simultaneous restart', 30)
+        wait_requests(15)
+
+        # 4) The old worker's stop outlasts the handover grace after it handed over
+        # (round 248: a 30 s wait_for_agent held its control server): the holder
+        # keeps the sockets until that worker has exited, then the grace runs.
+        phase = 'slow-stop'
+        holder = temp / 'sw/state/vendetta/h-wk.sock'
+        stopping = subprocess.Popen(
+            [str(BINARY), '--socket', tmux, '--config', str(config), 'notify', 'stop'],
+            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        waiting.wait(holder.exists, 'the stopping worker never handed over', 15)
+        os.kill(worker_proc.pid, signal.SIGSTOP)
+        try:
+            # Twice the grace: a holder counting from the handover has let go by now.
+            # sleep-ok: the holder must not let go within a window past its grace.
+            time.sleep(2 * int(short_grace['VENDETTA_TEST_HANDOVER_MS']) / 1000)
+            assert holder.exists(), 'the holder let go while the worker that handed over still runs'
+        finally:
+            os.kill(worker_proc.pid, signal.SIGCONT)
+        stopping.wait(timeout=45)
+        worker_stack.close()
+        worker_stack = contextlib.ExitStack()
+        worker_stack.enter_context(owned_worker.worker(BINARY, tmux, config, env, worker_log))
+        control = owned_worker.Control(env, 'steady-worker')
+        waiting.wait(lambda: control.call('coordinator_status')['state'] == 'linked',
+                     'worker did not re-link after a slow stop', 30)
         wait_requests(15)
 
         stop_probe.set()
@@ -1310,7 +1341,7 @@ upstream = "http://127.0.0.1:{upstream.server_address[1]}"
             f'steady load had {len(failures)} failures out of {ok_count + len(failures)} requests:\n'
             + '\n'.join(failures[:20])
         )
-        print(f'PASS steady load across worker + coordinator restarts: {ok_count}/{ok_count} OK, 0 failures')
+        print(f'PASS steady load across worker + coordinator restarts and a worker stop slower than the grace: {ok_count}/{ok_count} OK, 0 failures')
     finally:
         if worker_stack is not None:
             worker_stack.close()

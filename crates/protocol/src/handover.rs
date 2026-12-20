@@ -262,8 +262,24 @@ pub fn try_serve_handover(
     timeout: Duration,
     stop: Option<&AtomicBool>,
 ) -> Result<bool> {
+    serve_within(listener, meta, fds, timeout, stop, None)
+}
+
+/// [`try_serve_handover`], with `timeout` counted from `owner`'s exit: while
+/// the process that handed the descriptors over still runs (its stop held up
+/// by a slow call), the grace has not begun, up to [`OWNER_MAX`].
+fn serve_within(
+    listener: &UnixListener,
+    meta: &[u8],
+    fds: &[RawFd],
+    timeout: Duration,
+    stop: Option<&AtomicBool>,
+    owner: Option<&crate::process::Pinned>,
+) -> Result<bool> {
     listener.set_nonblocking(true)?;
-    let deadline = Instant::now() + timeout;
+    let started = Instant::now();
+    let owner_max = crate::deadline("HANDOVER_OWNER", OWNER_MAX);
+    let mut deadline = started + timeout;
     loop {
         if stop.is_some_and(|flag| flag.load(Ordering::Acquire)) {
             return Ok(false);
@@ -275,11 +291,18 @@ pub fn try_serve_handover(
                 }
             }
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                if Instant::now() >= deadline {
+                let now = Instant::now();
+                if now.saturating_duration_since(started) < owner_max
+                    && owner
+                        .is_some_and(|owner| owner.wait(Duration::ZERO).is_ok_and(|ended| !ended))
+                {
+                    deadline = now + timeout;
+                }
+                if now >= deadline {
                     return Ok(false);
                 }
                 let remaining = deadline
-                    .saturating_duration_since(Instant::now())
+                    .saturating_duration_since(now)
                     .min(Duration::from_millis(50));
                 let mut pfd = libc::pollfd {
                     fd: listener.as_raw_fd(),
@@ -295,8 +318,8 @@ pub fn try_serve_handover(
 }
 
 /// Waits up to `timeout` on `listener` for a new instance of the same user,
-/// sends `meta` and `fds`, and removes `path` if it still points to `listener`.
-/// Returns `true` if handed over.
+/// counted from `owner`'s exit when given, sends `meta` and `fds`, and removes
+/// `path` if it still points to `listener`. Returns `true` if handed over.
 pub fn serve_handover(
     listener: UnixListener,
     path: &Path,
@@ -304,9 +327,10 @@ pub fn serve_handover(
     fds: &[RawFd],
     timeout: Duration,
     stop: Option<&AtomicBool>,
+    owner: Option<&crate::process::Pinned>,
 ) -> Result<bool> {
     let bound_inode = inode(path);
-    let handed_over = try_serve_handover(&listener, meta, fds, timeout, stop);
+    let handed_over = serve_within(&listener, meta, fds, timeout, stop, owner);
     let _ = remove_if_same(path, bound_inode);
     handed_over
 }
@@ -474,7 +498,7 @@ extern "C" fn on_holder_stop(_: i32) {
 
 /// Entry point of `vendetta proxy-handover`: receives descriptors from
 /// `transfer_path`, binds `socket_path`, acknowledges to its parent, and serves
-/// them until picked up, signaled, or `timeout` elapses.
+/// them until picked up, signaled, or `timeout` after that parent has exited.
 pub fn run_holder(socket_path: &Path, transfer_path: &Path, timeout: Duration) -> Result<()> {
     // SAFETY: signal handler only stores to an atomic flag.
     unsafe {
@@ -490,8 +514,11 @@ pub fn run_holder(socket_path: &Path, transfer_path: &Path, timeout: Duration) -
     }
     let stream = UnixStream::connect(transfer_path)
         .with_context(|| format!("Connect {}", transfer_path.display()))?;
-    let (_, uid) = crate::process::peer(&stream)?;
+    let (pid, uid) = crate::process::peer(&stream)?;
     ensure!(uid == crate::process::uid(), "Transfer peer uid mismatch");
+    // The process handing over waits on the ACK below, so this pins it: the
+    // grace starts once it has exited, however long its own stop takes.
+    let owner = crate::process::Pinned::pin(pid).ok();
     let (meta, fds) = recv_fds(&stream)?;
     let listener = bind_handover(socket_path)?;
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
@@ -505,10 +532,15 @@ pub fn run_holder(socket_path: &Path, transfer_path: &Path, timeout: Duration) -
         &raw_fds,
         timeout,
         Some(&HOLDER_STOP),
+        owner.as_ref(),
     )?;
     drop(fds);
     Ok(())
 }
+
+/// The longest a holder waits on the process that handed over to exit before
+/// its grace starts anyway.
+pub const OWNER_MAX: Duration = Duration::from_secs(120);
 
 /// How long a handover socket waits for a restarted process by default.
 pub fn grace() -> Duration {
@@ -561,6 +593,7 @@ mod tests {
                 &raw,
                 Duration::from_secs(5),
                 None,
+                None,
             )
             .unwrap()
         });
@@ -597,11 +630,47 @@ mod tests {
             &[],
             Duration::from_millis(50),
             None,
+            None,
         )
         .unwrap();
         assert!(!handed);
         assert!(!handover_sock.exists());
         assert!(connect_handover(&handover_sock).unwrap().is_none());
+    }
+
+    #[test]
+    fn the_grace_starts_once_the_process_that_handed_over_has_exited() {
+        let dir = tempfile::tempdir().unwrap();
+        let grace = Duration::from_millis(100);
+        let mut owner = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pinned = crate::process::Pinned::pin(owner.id()).unwrap();
+        // Its stop held up past the grace: the descriptors are still held.
+        let held = dir.path().join("held.sock");
+        let listener = bind_handover(&held).unwrap();
+        let path = held.clone();
+        let server = std::thread::spawn(move || {
+            serve_handover(listener, &path, b"kept", &[], grace, None, Some(&pinned)).unwrap()
+        });
+        // sleep-ok: the holder must not let go within a window past its grace.
+        std::thread::sleep(grace * 4);
+        let (meta, _) = connect_handover(&held).unwrap().expect("handed over");
+        assert_eq!(meta, b"kept");
+        assert!(server.join().unwrap());
+        // Once it has exited, the grace runs out as without one.
+        let pinned = crate::process::Pinned::pin(owner.id()).unwrap();
+        owner.kill().unwrap();
+        owner.wait().unwrap();
+        let ended = dir.path().join("ended.sock");
+        let listener = bind_handover(&ended).unwrap();
+        let started = Instant::now();
+        let handed =
+            serve_handover(listener, &ended, b"", &[], grace, None, Some(&pinned)).unwrap();
+        assert!(!handed);
+        assert!(started.elapsed() < grace * 10);
+        assert!(!ended.exists());
     }
 
     #[test]

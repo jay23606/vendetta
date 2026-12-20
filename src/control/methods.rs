@@ -2104,7 +2104,8 @@ impl Control {
                     return (key, Ok(id));
                 }
             }
-            if Instant::now() >= deadline {
+            // A stop ends the wait as its deadline does: the held path takes it.
+            if Instant::now() >= deadline || crate::control::server::stopping() {
                 return (key, Err(reason));
             }
             thread::sleep(vendetta_protocol::scaled(Duration::from_millis(200)));
@@ -2549,7 +2550,8 @@ impl Control {
                     }
                 }
             }
-            if Instant::now() >= deadline {
+            // A stop ends the wait as its deadline does.
+            if Instant::now() >= deadline || crate::control::server::stopping() {
                 return done(FirstOutcome::Waiting, Some(reason), conversation);
             }
             thread::sleep(vendetta_protocol::scaled(Duration::from_millis(200)));

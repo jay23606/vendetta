@@ -276,7 +276,7 @@ struct MoreContent: View {
             Section {
                 if listing.personalHub { row("Calendar", "calendar", "calendar", .calendar) }
                 ForEach(items) { item in
-                    row(item.label, item.symbol, item.identifier ?? item.id, .page(item), badge: item.status == nil ? item.badge : 0)
+                    row(item.label, item.symbol, item.identifier ?? item.id, .page(item), badge: item.status == nil ? item.badge : 0, status: item.status)
                 }
                 row("Schedules", "clock", "schedules", .schedules)
                 row("History", "clock.arrow.circlepath", "history", .history)
@@ -292,7 +292,7 @@ struct MoreContent: View {
         .listStyle(.insetGrouped)
     }
 
-    private func row(_ label: String, _ symbol: String, _ id: String, _ action: MoreAction, badge: Int = 0) -> some View {
+    private func row(_ label: String, _ symbol: String, _ id: String, _ action: MoreAction, badge: Int = 0, status: UiStatus? = nil) -> some View {
         Button {
             Haptics.select()
             go(action)
@@ -301,6 +301,7 @@ struct MoreContent: View {
                 Image(systemName: symbol).frame(width: 26).foregroundStyle(Quiet.ink2)
                 Text(label).foregroundStyle(Quiet.ink)
                 Spacer()
+                if let status { DockStatus(status: status) }
                 if badge > 0 {
                     Text("\(badge)").font(Quiet.Fonts.count).monospacedDigit().foregroundStyle(Quiet.faint)
                 }
