@@ -2,12 +2,15 @@ use super::*;
 use std::sync::Mutex;
 use vendetta_protocol::secrets::{Item, PluginReference, VaultName};
 
+/// An item's owner and fields.
+type Entry = (Option<String>, BTreeMap<String, String>);
+
 /// An in-memory provider that keeps owners, as `local-secrets` does.
 #[derive(Default)]
 struct Fake {
     plain: bool,
     /// (vault, title) -> (owner, fields)
-    items: Mutex<BTreeMap<(String, String), (Option<String>, BTreeMap<String, String>)>>,
+    items: Mutex<BTreeMap<(String, String), Entry>>,
 }
 
 impl Provide for Fake {

@@ -1,0 +1,388 @@
+//! The provider on a temp folder: encryption at rest, the key's two homes,
+//! and `update` and `reveal` refused to anyone but the plugin that saved.
+
+use crate::{
+    fault,
+    key::Creds,
+    provider::Provider,
+    vault::{Store, valid_name},
+};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
+};
+use tempfile::TempDir;
+use vendetta_protocol::{
+    Caller, CallerKind,
+    secrets::{ErrorCode, on_behalf_of},
+};
+
+const TOKEN: &str = "pp-fixture-access-token-Vq7Lw3Zd9Ks2";
+
+fn worker(on_behalf: Option<&str>) -> Caller {
+    Caller {
+        kind: CallerKind::Worker,
+        plugin: None,
+        on_behalf: on_behalf.map(str::to_owned),
+    }
+}
+
+fn call(
+    provider: &mut Provider,
+    method: &str,
+    args: Value,
+    caller: &Caller,
+) -> Result<Value, fault::Fault> {
+    provider.handle(method, args, caller, &AtomicBool::new(false))
+}
+
+fn provider(dir: &Path) -> Provider {
+    Provider::new(dir.join("local-secrets"), Creds(None))
+}
+
+fn save(provider: &mut Provider, vault: &str, title: &str, behalf: Option<&str>) -> Value {
+    call(
+        provider,
+        "save",
+        json!({"vault": vault, "title": title, "fields": {"access_token": TOKEN, "refresh_token": "r-1"}, "reason": "test"}),
+        &worker(behalf),
+    )
+    .unwrap()
+}
+
+fn code(error: fault::Fault) -> ErrorCode {
+    error.code
+}
+
+#[test]
+fn a_saved_item_is_encrypted_at_rest_and_the_files_are_private() {
+    let dir = TempDir::new().unwrap();
+    let mut provider = provider(dir.path());
+    save(&mut provider, "MCP", "brave", None);
+    let root = dir.path().join("local-secrets");
+    let vault = root.join("vaults/MCP.vault");
+    let bytes = fs::read(&vault).unwrap();
+    assert_eq!(&bytes[..4], b"VLS1");
+    let hay = String::from_utf8_lossy(&bytes);
+    for needle in [TOKEN, "access_token", "brave", "refresh_token"] {
+        assert!(
+            !hay.contains(needle),
+            "{needle} is readable in the vault file"
+        );
+    }
+    // Nothing else in the folder holds it either.
+    for entry in walk(&root) {
+        let text = String::from_utf8_lossy(&fs::read(&entry).unwrap()).into_owned();
+        assert!(!text.contains(TOKEN), "{} holds the value", entry.display());
+    }
+    assert_eq!(fs::metadata(&vault).unwrap().mode() & 0o777, 0o600);
+    assert_eq!(
+        fs::metadata(root.join("vaults")).unwrap().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        fs::metadata(root.join("key.bin")).unwrap().mode() & 0o777,
+        0o600
+    );
+    // It opens again with the same key, in a new process's provider.
+    let mut again = Provider::new(root, Creds(None));
+    let revealed = call(
+        &mut again,
+        "describe",
+        json!({"reference": "local://MCP/brave/access_token"}),
+        &worker(None),
+    )
+    .unwrap();
+    let item = &revealed["item"];
+    let value = call(
+        &mut again,
+        "reveal",
+        json!({"vault": item["vault"]["id"], "item": item["id"], "field": "access_token", "reason": "t"}),
+        &worker(None),
+    )
+    .unwrap();
+    assert_eq!(value["value"], TOKEN);
+}
+
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(walk(&path));
+        } else {
+            found.push(path);
+        }
+    }
+    found
+}
+
+#[test]
+fn a_tampered_or_renamed_vault_does_not_open() {
+    let dir = TempDir::new().unwrap();
+    let mut provider = provider(dir.path());
+    save(&mut provider, "MCP", "brave", None);
+    let vaults = dir.path().join("local-secrets/vaults");
+    fs::copy(vaults.join("MCP.vault"), vaults.join("Other.vault")).unwrap();
+    let error = call(
+        &mut provider,
+        "describe",
+        json!({"reference": "local://Other/brave"}),
+        &worker(None),
+    )
+    .unwrap_err();
+    assert_eq!(error, fault::CORRUPT, "a file renamed to another vault");
+    let mut bytes = fs::read(vaults.join("MCP.vault")).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    fs::write(vaults.join("MCP.vault"), bytes).unwrap();
+    let error = call(
+        &mut provider,
+        "describe",
+        json!({"reference": "local://MCP/brave"}),
+        &worker(None),
+    )
+    .unwrap_err();
+    assert_eq!(error, fault::CORRUPT);
+}
+
+#[test]
+fn update_is_for_the_plugin_that_saved_the_item_alone() {
+    let dir = TempDir::new().unwrap();
+    let mut provider = provider(dir.path());
+    let saved = save(&mut provider, "MCP", "brave", Some(&on_behalf_of("tools")));
+    let (vault, item) = (
+        saved["item"]["vault"]["id"].clone(),
+        saved["item"]["id"].clone(),
+    );
+    let update =
+        json!({"vault": vault, "item": item, "fields": {"access_token": "new"}, "reason": "renew"});
+
+    // The worker itself, for nobody: refused.
+    let error = call(&mut provider, "update", update.clone(), &worker(None)).unwrap_err();
+    assert_eq!(code(error), ErrorCode::Denied);
+    // Another plugin: refused.
+    let error = call(
+        &mut provider,
+        "update",
+        update.clone(),
+        &worker(Some(&on_behalf_of("webhooks"))),
+    )
+    .unwrap_err();
+    assert_eq!(code(error), ErrorCode::Denied);
+    // A person or host the worker calls for: refused.
+    let error = call(
+        &mut provider,
+        "update",
+        update.clone(),
+        &worker(Some("host")),
+    )
+    .unwrap_err();
+    assert_eq!(code(error), ErrorCode::Denied);
+    // Any caller that is not the worker: refused before anything else.
+    for kind in [
+        CallerKind::Plugin,
+        CallerKind::Owner,
+        CallerKind::Master,
+        CallerKind::Any,
+    ] {
+        let caller = Caller {
+            kind,
+            plugin: Some("tools".into()),
+            on_behalf: Some(on_behalf_of("tools")),
+        };
+        let error = call(&mut provider, "update", update.clone(), &caller).unwrap_err();
+        assert_eq!(error, fault::WORKER_ONLY, "{kind:?}");
+    }
+    // Still the old value.
+    let read = |provider: &mut Provider, behalf: Option<&str>| {
+        call(
+            provider,
+            "reveal",
+            json!({"vault": vault, "item": item, "field": "access_token", "reason": "t"}),
+            &worker(behalf),
+        )
+    };
+    assert_eq!(read(&mut provider, None).unwrap()["value"], TOKEN);
+    // The plugin itself: renewed, other fields kept, a new field added.
+    let own = worker(Some(&on_behalf_of("tools")));
+    call(&mut provider, "update", update, &own).unwrap();
+    call(
+        &mut provider,
+        "update",
+        json!({"vault": vault, "item": item, "fields": {"expires_at": "9"}, "reason": "r"}),
+        &own,
+    )
+    .unwrap();
+    assert_eq!(
+        read(&mut provider, Some(&on_behalf_of("tools"))).unwrap()["value"],
+        "new"
+    );
+    let kept = call(
+        &mut provider,
+        "reveal",
+        json!({"vault": vault, "item": item, "field": "refresh_token", "reason": "t"}),
+        &own,
+    )
+    .unwrap();
+    assert_eq!(kept["value"], "r-1");
+}
+
+#[test]
+fn an_item_the_owner_saved_is_never_updated_and_a_plugin_never_reads_it() {
+    let dir = TempDir::new().unwrap();
+    let mut provider = provider(dir.path());
+    let saved = save(&mut provider, "Agents", "GitHub", None);
+    let (vault, item) = (
+        saved["item"]["vault"]["id"].clone(),
+        saved["item"]["id"].clone(),
+    );
+    let tools = worker(Some(&on_behalf_of("tools")));
+    let error = call(
+        &mut provider,
+        "update",
+        json!({"vault": vault, "item": item, "fields": {"access_token": "x"}, "reason": "r"}),
+        &tools,
+    )
+    .unwrap_err();
+    assert_eq!(code(error), ErrorCode::Denied);
+    let error = call(
+        &mut provider,
+        "reveal",
+        json!({"vault": vault, "item": item, "field": "access_token", "reason": "t"}),
+        &tools,
+    )
+    .unwrap_err();
+    assert_eq!(code(error), ErrorCode::Denied);
+    // And it does not show in what a plugin searches or describes.
+    let found = call(
+        &mut provider,
+        "search",
+        json!({"query": "git", "limit": 10}),
+        &tools,
+    )
+    .unwrap();
+    assert_eq!(found["items"], json!([]));
+    let error = call(
+        &mut provider,
+        "describe",
+        json!({"reference": "local://Agents/GitHub"}),
+        &tools,
+    )
+    .unwrap_err();
+    assert_eq!(code(error), ErrorCode::NotFound);
+}
+
+#[test]
+fn a_title_saves_once_and_vault_names_are_one_file_name() {
+    let dir = TempDir::new().unwrap();
+    let mut provider = provider(dir.path());
+    save(&mut provider, "MCP", "brave", None);
+    let error = call(
+        &mut provider,
+        "save",
+        json!({"vault": "MCP", "title": "brave", "fields": {"t": "1"}, "reason": "r"}),
+        &worker(None),
+    )
+    .unwrap_err();
+    assert_eq!(code(error), ErrorCode::Exists);
+    for bad in ["", ".hidden", "../x", "a/b", &"x".repeat(65)] {
+        assert!(!valid_name(bad), "{bad:?}");
+        let error = call(
+            &mut provider,
+            "save",
+            json!({"vault": bad, "title": "t", "fields": {"t": "1"}, "reason": "r"}),
+            &worker(None),
+        )
+        .unwrap_err();
+        assert_eq!(error, fault::BAD_NAME);
+    }
+}
+
+#[test]
+fn search_and_status_list_metadata_only() {
+    let dir = TempDir::new().unwrap();
+    let mut provider = provider(dir.path());
+    save(&mut provider, "MCP", "brave", None);
+    save(&mut provider, "MCP", "plane", None);
+    let found = call(
+        &mut provider,
+        "search",
+        json!({"query": "BRA", "limit": 10}),
+        &worker(None),
+    )
+    .unwrap();
+    assert_eq!(found["items"].as_array().unwrap().len(), 1);
+    assert!(!found.to_string().contains(TOKEN));
+    let status = call(&mut provider, "status", json!({}), &worker(None)).unwrap();
+    assert_eq!(status["state"], "ready");
+    assert_eq!(status["vaults"][0]["id"], "MCP");
+}
+
+/// A stand-in `systemd-creds`: "seals" by base64, `has-tpm2` per `tpm`.
+fn fake_creds(dir: &Path, tpm: bool) -> PathBuf {
+    let script = dir.join("systemd-creds");
+    let tpm = if tpm { 0 } else { 1 };
+    fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\ncase \"$1\" in\n has-tpm2) exit {tpm};;\n encrypt) shift; for last; do :; done; base64 > \"$last\";;\n decrypt) shift; file=\"$2\"; base64 -d \"$file\";;\n *) exit 2;;\nesac\n"
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    script
+}
+
+#[test]
+fn the_key_is_sealed_by_systemd_creds_where_there_is_a_tpm_else_a_file() {
+    let dir = TempDir::new().unwrap();
+    let tools = TempDir::new().unwrap();
+    let root = dir.path().join("sealed");
+    let mut sealed = Provider::new(root.clone(), Creds(Some(fake_creds(tools.path(), true))));
+    save(&mut sealed, "MCP", "brave", None);
+    assert!(root.join("key.cred").exists());
+    assert!(
+        !root.join("key.bin").exists(),
+        "no plain key beside the sealed one"
+    );
+    let status = call(&mut sealed, "status", json!({}), &worker(None)).unwrap();
+    assert_eq!(status["account"], "systemd-creds");
+    // The next start opens it through the tool again.
+    let mut again = Provider::new(root.clone(), Creds(Some(fake_creds(tools.path(), true))));
+    assert!(
+        call(
+            &mut again,
+            "describe",
+            json!({"reference": "local://MCP/brave/access_token"}),
+            &worker(None)
+        )
+        .is_ok()
+    );
+    // Without the tool the key is locked: no new key, no lost vault.
+    let mut gone = Provider::new(root.clone(), Creds(None));
+    let status = call(&mut gone, "status", json!({}), &worker(None)).unwrap();
+    assert_eq!(status["state"], "locked");
+    assert!(!root.join("key.bin").exists());
+
+    let plain_root = dir.path().join("plain");
+    let mut plain = Provider::new(
+        plain_root.clone(),
+        Creds(Some(fake_creds(tools.path(), false))),
+    );
+    save(&mut plain, "MCP", "brave", None);
+    assert!(plain_root.join("key.bin").exists());
+    assert!(!plain_root.join("key.cred").exists());
+}
+
+#[test]
+fn a_store_reports_the_vaults_it_holds() {
+    let dir = TempDir::new().unwrap();
+    let key = crate::key::open(dir.path(), &Creds(None)).unwrap();
+    let store = Store::new(dir.path().join("v"), key).unwrap();
+    assert!(store.names().is_empty());
+    assert!(store.read("none").unwrap().is_none());
+}
