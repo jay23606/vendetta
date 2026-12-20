@@ -1115,13 +1115,17 @@ pub fn validate(plugins: &Plugins, person: bool) -> Result<()> {
 /// The `[plugins]` tables, by plugin name.
 pub type Plugins = BTreeMap<String, Plugin>;
 
-/// Tells [`demand`] which enabled plugins run on demand.
-fn set_on_demand(plugins: &Plugins) {
-    demand::all_enabled(enabled_plugins(plugins).map(|(name, _)| name.clone()));
-    demand::enabled(
+/// Tells [`demand`] which plugins supervisor `id` enabled, and which run on demand.
+fn set_on_demand(id: u64, plugins: &Plugins) {
+    demand::set(
+        id,
+        enabled_plugins(plugins)
+            .map(|(name, _)| name.clone())
+            .collect(),
         enabled_plugins(plugins)
             .filter(|(name, plugin)| plugin.manifest(name).on_demand)
-            .map(|(name, _)| name.clone()),
+            .map(|(name, _)| name.clone())
+            .collect(),
     );
 }
 
@@ -1159,6 +1163,7 @@ pub struct Changes {
 /// server which live processes it spawned, starts, stops, and restarts each
 /// as a reloaded config says, and ends them with the worker.
 pub struct Supervisor {
+    id: u64,
     stop: Arc<AtomicBool>,
     supervision: Supervision,
     control: PathBuf,
@@ -1203,7 +1208,9 @@ impl Supervisor {
         builtins: Vec<String>,
         env: Vec<(String, String)>,
     ) -> Result<Self> {
+        static IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let mut supervisor = Self {
+            id: IDS.fetch_add(1, Ordering::Relaxed),
             stop: Arc::new(AtomicBool::new(false)),
             supervision: supervision.clone(),
             control: control.to_owned(),
@@ -1213,7 +1220,7 @@ impl Supervisor {
             plugins: Vec::new(),
             retiring: Vec::new(),
         };
-        set_on_demand(plugins);
+        set_on_demand(supervisor.id, plugins);
         for (name, plugin) in enabled_plugins(plugins) {
             supervisor.add(name, plugin, table(raw, name, plugin.manifest(name)))?;
         }
@@ -1288,7 +1295,7 @@ impl Supervisor {
     ) -> (Changes, Vec<String>) {
         let mut changes = Changes::default();
         let mut errors = Vec::new();
-        set_on_demand(plugins);
+        set_on_demand(self.id, plugins);
         self.reap();
         crate::commands::report(plugins, &self.builtins);
         let mut index = 0;
@@ -1386,6 +1393,7 @@ fn table(raw: &toml::Table, name: &str, manifest: Manifest) -> Option<toml::Valu
 
 impl Drop for Supervisor {
     fn drop(&mut self) {
+        demand::forget(self.id);
         self.stop.store(true, Ordering::Release);
         for plugin in &self.plugins {
             plugin.bell.ring();

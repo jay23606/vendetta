@@ -20,33 +20,35 @@ vendetta_instance::instance_local! {
     static ASKED: Mutex<HashMap<String, Instant>> = Mutex::new(HashMap::new());
 }
 vendetta_instance::instance_local! {
-    /// The enabled plugins that run on demand, as the supervisor last set.
-    static ENABLED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    /// What each supervisor in this process last set: its enabled plugins,
+    /// and those that run on demand. The coordinator runs two.
+    static SETS: Mutex<HashMap<u64, (BTreeSet<String>, BTreeSet<String>)>> = Mutex::new(HashMap::new());
 }
 
-vendetta_instance::instance_local! {
-    /// Every enabled plugin, as the supervisor last set.
-    static RUNNING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+/// The supervisor `id`'s: every enabled plugin, and those that run on demand.
+pub(crate) fn set(id: u64, all: BTreeSet<String>, on_demand: BTreeSet<String>) {
+    SETS.lock().unwrap().insert(id, (all, on_demand));
 }
 
-/// The supervisor's: `names` are every enabled plugin.
-pub(crate) fn all_enabled(names: impl IntoIterator<Item = String>) {
-    *RUNNING.lock().unwrap() = names.into_iter().collect();
+/// The supervisor `id` ended.
+pub(crate) fn forget(id: u64) {
+    SETS.lock().unwrap().remove(&id);
 }
 
-/// Whether plugin `name` is enabled, running or still starting.
+/// Whether plugin `name` is enabled, running or still starting, by any supervisor.
 pub fn is_enabled(name: &str) -> bool {
-    RUNNING.lock().unwrap().contains(name)
-}
-
-/// The supervisor's: `names` are the enabled plugins that run on demand.
-pub(crate) fn enabled(names: impl IntoIterator<Item = String>) {
-    *ENABLED.lock().unwrap() = names.into_iter().collect();
+    SETS.lock()
+        .unwrap()
+        .values()
+        .any(|(all, _)| all.contains(name))
 }
 
 /// Whether plugin `name` is enabled and runs on demand.
 pub fn on_demand(name: &str) -> bool {
-    ENABLED.lock().unwrap().contains(name)
+    SETS.lock()
+        .unwrap()
+        .values()
+        .any(|(_, on_demand)| on_demand.contains(name))
 }
 
 /// The schemes whose `secrets-SCHEME` an enabled on-demand plugin serves,
@@ -96,16 +98,37 @@ pub(crate) fn wanted(name: &str) -> bool {
 mod tests {
     use super::*;
 
+    fn names(of: &[&str]) -> BTreeSet<String> {
+        of.iter().map(|name| (*name).to_owned()).collect()
+    }
+
     #[test]
     fn a_password_manager_runs_on_demand_only_while_its_plugin_is_enabled() {
-        enabled([]);
+        set(900, names(&[]), names(&[]));
         assert_eq!(secrets_plugin("pass"), None);
-        enabled(["proton-pass".to_owned()]);
+        set(900, names(&["proton-pass"]), names(&["proton-pass"]));
         assert_eq!(secrets_plugin("pass"), Some("proton-pass"));
         assert_eq!(secrets_plugins(), [("pass", "proton-pass")]);
         assert_eq!(secrets_plugin("bw"), None);
         assert!(!wanted("proton-pass"));
         demand("proton-pass");
         assert!(wanted("proton-pass"));
+        forget(900);
+    }
+
+    #[test]
+    fn a_second_supervisor_does_not_drop_what_the_first_enabled() {
+        set(
+            901,
+            names(&["local-secrets", "tools"]),
+            names(&["proton-pass"]),
+        );
+        set(902, names(&["harness-claude"]), names(&[]));
+        assert!(is_enabled("local-secrets") && is_enabled("harness-claude"));
+        assert!(on_demand("proton-pass"));
+        forget(901);
+        assert!(!is_enabled("local-secrets") && !on_demand("proton-pass"));
+        assert!(is_enabled("harness-claude"));
+        forget(902);
     }
 }
