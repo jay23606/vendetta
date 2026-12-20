@@ -658,3 +658,26 @@ fn a_call_on_behalf_of_anyone_but_a_plugin_is_refused() {
         assert_eq!(code(refused), ErrorCode::Denied, "{who}");
     }
 }
+
+#[test]
+fn a_seal_that_fails_while_another_start_sealed_the_key_uses_that_key_and_leaves_no_file() {
+    let dir = TempDir::new().unwrap();
+    let tools = TempDir::new().unwrap();
+    let root = dir.path().join("race");
+    fs::create_dir_all(&root).unwrap();
+    // This start's seal fails after another start linked its credential in.
+    let script = tools.path().join("systemd-creds");
+    fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nshift 2\ncase \"$1\" in\n has-tpm2) exit 0;;\n encrypt) printf '%s' '{}' | base64 > '{}'; exit 1;;\n decrypt) base64 -d \"$3\";;\n *) exit 1;;\nesac\n",
+            "k".repeat(32),
+            root.join("key.cred").display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let key = crate::key::open(&root, &Creds(Some(script))).unwrap();
+    assert_eq!(key.as_slice(), "k".repeat(32).as_bytes());
+    assert!(!root.join("key.bin").exists());
+}

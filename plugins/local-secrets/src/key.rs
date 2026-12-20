@@ -184,8 +184,14 @@ pub fn open(dir: &Path, creds: &Creds) -> Result<Key, Fault> {
                 let bytes = creds.open(&sealed).ok_or(fault::LOCKED)?;
                 return fixed(&bytes);
             }
-            // One that does not seal or open falls back to a file.
-            _ => {}
+            // One that does not seal or open falls back to a file, unless another's credential
+            // arrived meanwhile: that is the key, and no file beside it.
+            _ => {
+                if sealed.exists() {
+                    let bytes = creds.open(&sealed).ok_or(fault::LOCKED)?;
+                    return fixed(&bytes);
+                }
+            }
         }
     }
     // Written whole beside its place, then linked in: a crash leaves no
