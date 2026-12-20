@@ -15,7 +15,7 @@ These rules are the owner's: change them only when asked, and add new ones here,
 
 ### People
 
-- A person is a Vendetta under the admin's account: user units `vendetta-person-{schedule,notify}@NAME`, folder `people/NAME`. Nothing needs root. `update` rewrites its own config tables and keeps the rest.
+- A person is a Vendetta under the admin's account: user units `vendetta-person-{schedule,notify}@NAME`, folder `people/NAME`. Nothing needs root. `update` rewrites its own config tables and keeps the rest. `vendetta person NAME` sets `VENDETTA_PERSON` (`vendetta_protocol::PERSON_ENV`) for the worker and its plugins: a harness plugin never writes the real harness configs under it.
 - Their agents run only in their sandbox projects, in the admin's rootless Podman as the image's user, named `vendetta.NAME.PROJECT`, labelled theirs, within `[people]` limits. Every host launch, session, host project file, and host plugin of theirs is refused (`contained`).
 - Workers link over one socket per caller, `links/SERVER/CALLER.sock`: the socket names the caller, never a uid or what it claims.
 - A sandbox sees only its own clone, volumes, and target sockets: never a link or control socket, nor another person's.
