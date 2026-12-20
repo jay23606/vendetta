@@ -1,5 +1,5 @@
 //! Controlling agents through the worker (once the worker half of
-//! `tests/tmux_control.py`): waiting on a state, input refused while a
+//! `tests/tmux_control.py`): waiting on a state, a stop ending a wait at once, input refused while a
 //! question is pending, a guarded close refusing a dialog, Stop sending one
 //! SIGTERM, an agent that ignores it reading stopping until Force stop, and a
 //! handle refusing everything once its process is gone.
@@ -70,6 +70,48 @@ fn waits_end_on_a_state_a_change_or_their_timeout() {
         .unwrap();
     assert_eq!(already["timed_out"], false, "{already}");
     assert_eq!(already["agent"]["state"], "input", "{already}");
+}
+
+#[test]
+fn a_stop_ends_a_wait_under_way_at_once() {
+    let mut world = World::new();
+    let agent = world.spawn(&world.project("work"), "stopping");
+    world.status(&agent, json!({"state": "idle"}));
+    id_of(&world, &agent);
+    let client = world.events(&[]);
+    let pid = agent.pid;
+    // A caller's longest wait, through the socket, on an agent that stays idle.
+    let waiting = vendetta_instance::spawn(move || {
+        let listing = client.call("list_agents", json!({}))?;
+        let id = listing["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["pid"] == pid)
+            .unwrap()["id"]
+            .clone();
+        client.call(
+            "wait_for_agent",
+            json!({"id": id, "state": "running", "timeout_seconds": 30}),
+        )
+    });
+    wait("the wait is under way", || {
+        crate::control::server::under_way()
+            .iter()
+            .any(|call| call.starts_with("wait_for_agent"))
+    });
+    // As the worker's loop ends: the wait answers, then the server stops.
+    // Round 248: the wait held the stop for 15 s past the proxies' handover.
+    let began = Instant::now();
+    crate::control::server::begin_stop();
+    let refused = waiting.join().unwrap().unwrap_err();
+    assert!(
+        format!("{refused:#}").contains("worker_stopping"),
+        "{refused:#}"
+    );
+    world.stop_server();
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(2), "the stop took {took:?}");
 }
 
 #[test]

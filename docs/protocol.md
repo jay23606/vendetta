@@ -201,7 +201,8 @@ the schedule tools: `list_schedules`, `create_schedule`,
 `update_schedule`, `delete_schedule`, `enable_schedule`, `disable_schedule`,
 `run_schedule`, `schedule_history`, `scheduler_status`, `start_scheduler`, and
 `stop_scheduler`. Guards against an agent controlling itself check the calling
-process and its ancestors.
+process and its ancestors. A worker that begins to stop ends a `wait_for_agent` under way
+with `worker_stopping`: call it again once the worker is back.
 
 `list_tmux_sessions` answers `{sessions, projects}`: the open terminal sessions, and
 `projects:[{name, cwd}]`, the other projects whose folder the worker knows and that still

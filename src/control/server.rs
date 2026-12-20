@@ -47,6 +47,32 @@ vendetta_instance::instance_local! {
     static UNDER_WAY: Mutex<BTreeMap<u64, UnderWayCall>> =
         Mutex::new(BTreeMap::new());
 }
+vendetta_instance::instance_local! {
+    /// Set as the worker begins to stop: calls that wait on an agent end at
+    /// their next look instead of holding the stop (see [`ensure_serving`]).
+    static STOPPING: AtomicBool = AtomicBool::new(false);
+}
+
+/// The worker begins to stop: calls waiting on an agent end now.
+pub(crate) fn begin_stop() {
+    STOPPING.store(true, Ordering::Release);
+}
+
+/// Whether the worker is stopping.
+pub(crate) fn stopping() -> bool {
+    STOPPING.load(Ordering::Acquire)
+}
+
+/// Fails with `worker_stopping` while the worker stops, so a waiting call
+/// ends at once and its caller calls again once the worker is back.
+pub(crate) fn ensure_serving() -> Result<()> {
+    ensure!(
+        !stopping(),
+        "worker_stopping: the worker is restarting; call again once it is back"
+    );
+    Ok(())
+}
+
 thread_local! {
     /// The connection whose call this thread answers, while it does.
     static ANSWERING: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
@@ -133,7 +159,7 @@ fn reading(thread: thread::ThreadId) -> bool {
 }
 
 /// Each call under way: its method, its caller's pid and program, and for how long.
-fn under_way() -> Vec<String> {
+pub(crate) fn under_way() -> Vec<String> {
     UNDER_WAY
         .lock()
         .unwrap()
@@ -764,6 +790,7 @@ impl Server {
         }
         let listener = UnixListener::bind(&path)?;
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+        STOPPING.store(false, Ordering::Release);
         let stop = Arc::new(AtomicBool::new(false));
         let hub = Arc::new(Mutex::new(Hub::default()));
         let connections = Connections::default();
@@ -837,6 +864,7 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
+        begin_stop();
         // A connection waiting on the host would hold the stop until its call's time.
         vendetta_people::people::sandboxes::host_calls::close();
         // Wake the blocking accept, then every connection's reader.
