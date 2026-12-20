@@ -58,12 +58,12 @@ def main():
                                  'second_save': 'secrets_exists'}, owner
                 print('PASS  a plugin on a worker with no coordinator saved, updated and read its item')
                 peer = result('peer')
-                assert peer['update'] == 'secrets_denied', peer
+                assert peer['update'] == 'secrets_not_found', peer
                 assert peer['read'] == 'secrets_not_found', peer
                 assert peer['save_same_title'] == 'secrets_exists', peer
                 assert peer['own_save'] == 'local://MCP/mine' and peer['own_read'] is True, peer
-                assert peer['peer_reads_owner_after_own'] == 'secrets_denied', peer
-                print('PASS  another plugin is refused the item: no update, no read, no save over it')
+                assert peer['peer_reads_owner_after_own'] == 'secrets_not_found', peer
+                print('PASS  another plugin never sees the item: no update, no read, no save over it')
         except Exception:
             print(log.read_text(errors='replace')[-3000:] if log.exists() else 'no worker log')
             raise
