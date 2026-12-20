@@ -574,7 +574,7 @@
 /* A muted chat's row is dimmed; its text and host stay readable. */
 .row--chat.is-muted .row__glyph,
 .row--chat.is-muted .row__title {
-  opacity: 0.85;
+  opacity: 0.9;
 }
 
 /* Line 2's right column: changes or pull request, fainter than the line. */
@@ -593,5 +593,5 @@
   color: var(--q-faint);
 }
 .row__git.is-quiet {
-  opacity: 0.85;
+  opacity: 0.9;
 }

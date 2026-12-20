@@ -68,11 +68,13 @@ test("a project header shows its chat count and one state mark, open or folded, 
   expect(glance().querySelector(".project__total")).not.toBeNull();
 });
 
-test("the foot holds Tasks, Calendar, Schedules, Settings and the usage meters; Tasks and Calendar switch each other", async () => {
+test("the foot holds every screen with its figure, Settings and the usage meters; Tasks and Calendar switch each other", async () => {
   const { user } = await openApp("#/tasks", { prefs: { tasksCalendar: "false" } });
   const foot = () => within(document.querySelector<HTMLElement>(".sidebar__foot")!);
   const nav = () => within(screen.getByRole("navigation", { name: "Screens" }));
-  for (const name of [/^Tasks/, /^Calendar/, /^Schedules/]) expect(nav().getByRole("button", { name })).toBeInTheDocument();
+  for (const name of [/^Tasks/, /^Calendar/, /^Schedules/, /^Apps/, /^Changes/, /^Issues/]) expect(nav().getByRole("button", { name })).toBeInTheDocument();
+  // A plugin screen carries its badge.
+  expect(nav().getByRole("button", { name: /^Apps, \d/ })).toBeInTheDocument();
   expect(foot().getByRole("button", { name: "Settings" })).toBeInTheDocument();
   await waitFor(() => expect(document.querySelector(".sidebar__foot .foot-usage")).not.toBeNull());
   await waitFor(() => expect(nav().getByRole("button", { name: /^Tasks/ })).toHaveAttribute("aria-current", "page"));
