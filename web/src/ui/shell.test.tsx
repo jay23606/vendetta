@@ -52,6 +52,18 @@ test("the switch groups the list by state or by project, and remembers it", asyn
   await waitFor(() => expect(all(".sidebar .band").length).toBeGreaterThan(0));
 });
 
+test("the list's header has a Mark all as read button that confirms first and is disabled when nothing is unread", async () => {
+  const { user } = await openApp("#/", STATE);
+  const button = () => screen.getByRole("button", { name: "Mark all as read" });
+  await waitFor(() => expect(button()).toBeEnabled());
+  expect(button()).toHaveAttribute("title", "Mark all as read (Shift+R)");
+  await user.click(button());
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent(/Mark \d+ chats? as read/);
+  await user.click(within(dialog).getByRole("button", { name: "Mark as read" }));
+  await waitFor(() => expect(button()).toBeDisabled());
+});
+
 test("Shift+U flips the list between by state and by project, and remembers it", async () => {
   const { user } = await openApp("#/", STATE);
   const group = () => screen.getByRole("radiogroup", { name: "Group chats" });
