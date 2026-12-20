@@ -36,6 +36,28 @@ const CALLS: usize = 32;
 /// agent's `secret_caller` token.
 pub const CALLER: &str = "notifications/vendetta/caller";
 
+/// The caller notification's token if `line` parses as one, else `None`;
+/// `Some(None)` for a caller line naming no usable token. Decided on parsed
+/// JSON alone, so an escaped method name is the same name.
+pub fn caller_line(line: &[u8]) -> Option<Option<String>> {
+    #[derive(serde::Deserialize)]
+    struct Params {
+        token: Option<String>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Message {
+        method: Option<String>,
+        params: Option<Params>,
+    }
+    let message: Message = serde_json::from_slice(line).ok()?;
+    (message.method.as_deref() == Some(CALLER)).then(|| {
+        message
+            .params
+            .and_then(|params| params.token)
+            .filter(|token| !token.is_empty() && token.len() <= 1024)
+    })
+}
+
 type Slot = Arc<Mutex<Option<Arc<Upstream>>>>;
 
 pub struct Session {
@@ -167,6 +189,7 @@ pub fn serve(
     gate.register(&session);
     let mut reader = reader;
     let mut line = Vec::new();
+    let mut first = true;
     loop {
         line.clear();
         match (&mut reader)
@@ -177,6 +200,15 @@ pub fn serve(
             Ok(_) if line.len() > MAX_LINE => break,
             Ok(_) => {}
         }
+        // The worker's relay names the agent on the first line, after
+        // confirming it; a later naming is dropped.
+        if let Some(token) = caller_line(&line) {
+            if std::mem::take(&mut first) {
+                *session.caller.lock().unwrap() = token;
+            }
+            continue;
+        }
+        first = false;
         let Ok(message) = serde_json::from_slice::<Value>(&line) else {
             continue;
         };
@@ -189,13 +221,6 @@ pub fn serve(
             continue;
         }
         let method = message["method"].as_str();
-        // The worker's relay names the agent, after confirming it.
-        if method == Some(CALLER) {
-            let token = message["params"]["token"].as_str().unwrap_or_default();
-            *session.caller.lock().unwrap() =
-                (token.len() <= 1024 && !token.is_empty()).then(|| token.to_owned());
-            continue;
-        }
         let (Some(method), Some(id)) = (method, message.get("id")) else {
             // Notifications, and answers to nothing it asked.
             continue;

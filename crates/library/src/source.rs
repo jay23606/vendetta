@@ -61,7 +61,7 @@ pub fn fetch(text: &str, git_ref: Option<&str>, staging: &Path) -> Result<Fetche
     std::fs::create_dir_all(staging)?;
     let source = Source::parse(text, git_ref)?;
     let staged = fetch::stage(&source, staging, true)?;
-    let found = discover::find(&staged.folder())
+    let found = discover::find(&staged.folder(), &staged.dir)
         .with_context(|| format!("In {} at {}", source.text, staged.short_commit()))?;
     Ok(Fetched {
         text: source.text.clone(),
@@ -84,7 +84,7 @@ pub fn read_live(text: &str) -> Result<Fetched> {
         text: folder.display().to_string(),
         git_ref: None,
         commit: None,
-        skills: candidates(discover::find(&folder)?)?,
+        skills: candidates(discover::find(&folder, &folder)?)?,
         _staged: None,
     })
 }

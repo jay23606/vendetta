@@ -73,6 +73,27 @@ vendetta_instance::instance_local! {
 vendetta_instance::instance_local! {
     static STOP_SERVING: AtomicBool = AtomicBool::new(false);
 }
+vendetta_instance::instance_local! {
+    static SUPERVISION: Mutex<Option<vendetta_plugins::Supervision>> = Mutex::new(None);
+}
+
+/// The worker's supervision, which names the plugin that serves tools: the
+/// only process `coordinator/tools.sock` takes. Until set, it takes none.
+pub fn install(supervision: vendetta_plugins::Supervision) {
+    *SUPERVISION.lock().unwrap() = Some(supervision);
+}
+
+/// Whether process `pid` of user `uid` is this worker's plugin that serves
+/// tools (`shares_tools`), by its pid and start time.
+fn admitted(supervision: Option<&vendetta_plugins::Supervision>, pid: u32, uid: u32) -> bool {
+    // SAFETY: getuid has no failure mode.
+    uid == unsafe { libc::getuid() }
+        && supervision.is_some_and(|supervision| {
+            supervision
+                .supervised(pid)
+                .is_some_and(|(_, manifest)| manifest.shares_tools)
+        })
+}
 
 /// Adopts an existing `coordinator/tools.sock` listener across a worker restart.
 pub fn adopt(listener: UnixListener) {
@@ -187,8 +208,6 @@ fn header(stream: &mut UnixStream) -> Result<serde_json::Value> {
 /// Carries each connection to the provider it names over the link, or
 /// ends it while there is none.
 fn accept(listener: UnixListener, wake: &UnixStream, stop: &AtomicBool) -> Option<UnixListener> {
-    // SAFETY: getuid has no failure mode.
-    let me = unsafe { libc::getuid() };
     let listen_fd = listener.as_raw_fd();
     let wake_fd = wake.as_raw_fd();
     while !stop.load(Ordering::Acquire) {
@@ -219,13 +238,11 @@ fn accept(listener: UnixListener, wake: &UnixStream, stop: &AtomicBool) -> Optio
                 continue;
             }
         };
-        // This worker's tools plugin only, a child of this process: no other
+        // This worker's tools plugin only: no other plugin, and no other
         // process of the account, an agent included, reaches the coordinator's.
-        let ours = vendetta_protocol::process::peer(&stream).is_ok_and(|(pid, uid)| {
-            uid == me
-                && vendetta_protocol::process::info(pid)
-                    .is_some_and(|(parent, _)| parent == std::process::id())
-        });
+        let supervision = SUPERVISION.lock().unwrap().clone();
+        let ours = vendetta_protocol::process::peer(&stream)
+            .is_ok_and(|(pid, uid)| admitted(supervision.as_ref(), pid, uid));
         if !ours {
             continue;
         }
@@ -249,4 +266,36 @@ fn accept(listener: UnixListener, wake: &UnixStream, stop: &AtomicBool) -> Optio
         }
     }
     Some(listener)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only the supervised plugin that serves tools: another plugin the worker
+    /// supervises, or any process before supervision is known, is refused.
+    #[test]
+    fn only_the_tools_plugin_reaches_the_coordinators_tools() {
+        let pid = std::process::id();
+        let start = vendetta_protocol::process::process_start(pid);
+        // SAFETY: getuid has no failure mode.
+        let uid = unsafe { libc::getuid() };
+        assert!(!admitted(None, pid, uid));
+        let supervision = vendetta_plugins::Supervision::default();
+        assert!(!admitted(Some(&supervision), pid, uid));
+        supervision.trust(
+            "other",
+            vendetta_plugins::Manifest::default(),
+            pid,
+            start.clone(),
+        );
+        assert!(!admitted(Some(&supervision), pid, uid));
+        let tools = vendetta_plugins::Manifest {
+            shares_tools: true,
+            ..Default::default()
+        };
+        supervision.trust("tools", tools, pid, start);
+        assert!(admitted(Some(&supervision), pid, uid));
+        assert!(!admitted(Some(&supervision), pid, uid + 1));
+    }
 }

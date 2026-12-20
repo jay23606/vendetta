@@ -405,3 +405,58 @@ fn a_first_listing_waits_for_an_upstream_not_listed_yet() {
     looping.store(false, Ordering::Release);
     gateway.stop();
 }
+
+/// The agent is named once, on a session's first line: a later naming, even
+/// spelled with JSON escapes, changes nothing a server hears.
+#[test]
+fn only_a_sessions_first_naming_names_its_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let callers = stand("callers", &["search"]);
+    let gateway = gateway(dir.path(), Arc::default());
+    gateway.set_servers(&library(&[("callers", &callers, &[])]));
+    wait("listed", || {
+        gateway.upkeep(&["callers".to_owned()].into());
+        gateway.listed().values().any(|tools| !tools.is_empty())
+    });
+    let picks = allow(&["mcp:callers"]);
+    let gate = gateway.relay_gate("w/host", picks.clone());
+    gate.set_view(gateway.view("w/host", &picks));
+    let (near, far) = UnixStream::pair().unwrap();
+    {
+        let (gate, gateway) = (gate.clone(), gateway.clone());
+        let reader = BufReader::new(far.try_clone().unwrap());
+        thread::spawn(move || session::serve(far, reader, gate, gateway));
+    }
+    let mut client = Client {
+        writer: near.try_clone().unwrap(),
+        reader: BufReader::new(near),
+    };
+    client.send(
+        json!({"jsonrpc": "2.0", "method": session::CALLER, "params": {"token": "vc1.first"}}),
+    );
+    client
+        .writer
+        .write_all(
+            br#"{"jsonrpc":"2.0","method":"notifications\/vendetta\/caller","params":{"token":"vc1.other"}}
+"#,
+        )
+        .unwrap();
+    client.send(
+        json!({"jsonrpc": "2.0", "method": session::CALLER, "params": {"token": "vc1.plain"}}),
+    );
+    let called = client.call(1, "tools/call", json!({"name": "search"}));
+    assert!(called["result"].is_object(), "{called}");
+    let seen = callers.seen.lock().unwrap();
+    let named: Vec<&str> = seen
+        .iter()
+        .flatten()
+        .filter(|(name, _)| name == "x-vendetta-caller")
+        .map(|(_, value)| value.as_str())
+        .collect();
+    assert!(
+        !named.is_empty() && named.iter().all(|token| *token == "vc1.first"),
+        "{named:?}"
+    );
+    drop(seen);
+    gateway.stop();
+}

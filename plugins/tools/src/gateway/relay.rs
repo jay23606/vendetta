@@ -9,7 +9,9 @@
 //! The first frame is `{"relay": {"target": ID, "allow": "all" | [NAMES],
 //! "skip": [NAMES]}}`, `NAMES` as `mcp:NAME` and `tool:SERVER/TOOL`.
 
-use super::{Allow, Gateway, session, session::CALLER};
+#[cfg(test)]
+use super::session::CALLER;
+use super::{Allow, Gateway, session};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -74,11 +76,10 @@ const WRITE_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// The caller token of a bridge's first line, if that is what it is.
 fn caller(line: &[u8]) -> Option<String> {
-    let message: Value = serde_json::from_slice(line).ok()?;
-    (message["method"] == CALLER && message.get("relay").is_none())
-        .then(|| message["params"]["token"].as_str().map(str::to_owned))
-        .flatten()
-        .filter(|token| !token.is_empty() && token.len() <= 1024)
+    if is_relay_frame(line) {
+        return None;
+    }
+    session::caller_line(line).flatten()
 }
 
 /// Whether a bridge's line is a relay frame, which only the worker sends:
@@ -187,7 +188,7 @@ pub fn pass(
             ));
         }
         pending = Some(first);
-    } else if caller(&first).is_none() && !is_relay_frame(&first) {
+    } else if session::caller_line(&first).is_none() && !is_relay_frame(&first) {
         pending = Some(first);
     }
     bridge.set_read_timeout(None)?;
@@ -248,7 +249,8 @@ pub fn pass(
                 return Ok(());
             }
             ensure!(line.len() as u64 <= MAX_LINE, "A message over 4 MiB");
-            if caller(&line).is_some() || is_relay_frame(&line) {
+            // Any later naming, however it is spelled, and any relay frame, is dropped.
+            if session::caller_line(&line).is_some() || is_relay_frame(&line) {
                 continue;
             }
             send(&line)?;
@@ -352,6 +354,12 @@ mod tests {
         )
         .unwrap();
         writeln!(writer, "{line}").unwrap();
+        // Spelled with JSON escapes, it is the same naming, and dropped too.
+        writeln!(
+            writer,
+            r#"{{"jsonrpc":"2.0","method":"notifications\/vendetta\/caller","params":{{"token":"vc1.spoof"}}}}"#
+        )
+        .unwrap();
         writer.shutdown(std::net::Shutdown::Write).unwrap();
         let confirm = confirm_for("agents".to_owned());
         pass(
@@ -370,6 +378,7 @@ mod tests {
         );
         // The agent is named once, first: a second naming is dropped.
         assert_eq!(text.matches(CALLER).count(), 1, "{text}");
+        assert!(!text.contains("vc1.spoof"), "{text}");
     }
 
     #[test]

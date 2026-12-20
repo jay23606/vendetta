@@ -2300,8 +2300,17 @@ impl Secrets {
         if let Some(coordinator) = &*self.coordinator.lock().unwrap() {
             current.references.extend(coordinator.iter().cloned());
         }
+        // A plugin's declared references are bound to the command it runs
+        // now, as its config's are: another command waits for the owner again.
         for references in self.declared.lock().unwrap().values() {
-            current.references.extend(references.iter().cloned());
+            let bound: Vec<ConfigReference> = references
+                .iter()
+                .map(|found| ConfigReference {
+                    command: current.command(&found.plugin),
+                    ..found.clone()
+                })
+                .collect();
+            current.references.extend(bound);
         }
         Ok(current)
     }

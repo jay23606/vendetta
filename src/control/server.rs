@@ -1013,7 +1013,8 @@ enum Stage {
         coordinator: bool,
         forget: Option<String>,
     },
-    /// A coordinator's plugin relayed for its `secret_config` calls alone.
+    /// A coordinator's plugin relayed for its `secret_config` and
+    /// `secret_confirmed` calls alone.
     Secrets {
         name: String,
     },
@@ -1277,7 +1278,8 @@ impl park::Connection for Connection {
 }
 
 /// A coordinator's plugin other than its app and ntfy, relayed for its
-/// `secret_config` calls alone, as `coordinator-NAME` with no role.
+/// `secret_config` and `secret_confirmed` calls alone, as `coordinator-NAME`
+/// with no role.
 fn serve_coordinator_secrets(
     writer: &Writer,
     frame: Frame,
@@ -1293,7 +1295,10 @@ fn serve_coordinator_secrets(
             tmux_socket: Default::default(),
             build: vendetta_people::people::sharing::build_info(),
         })?),
-        vendetta_protocol::secrets::SECRET_CONFIG => {
+        // Its config's references, and whether the owner confirmed one it
+        // reads on the coordinator (`local://`).
+        vendetta_protocol::secrets::SECRET_CONFIG
+        | vendetta_protocol::secrets::SECRET_CONFIRMED => {
             let peer = writer.peer()?;
             let who = vendetta_secrets::Who::Plugin {
                 name: name.to_owned(),

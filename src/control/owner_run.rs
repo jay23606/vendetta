@@ -538,7 +538,6 @@ mod tests {
             "stop_scheduler",
             "team",
             "teams",
-            "tools_harness_import",
             "trust_project",
             "update_schedule",
             "window_viewports",
@@ -584,6 +583,9 @@ mod tests {
             "secret_policy_confirm",
             "secret_run",
             "secret_confirm",
+            "skill_import",
+            "mcp_import",
+            "tools_harness_import",
         ] {
             assert!(!askable(never), "{never}");
         }

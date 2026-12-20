@@ -226,3 +226,72 @@ fn only_the_coordinators_plugins_ask_whether_a_reference_is_confirmed() {
         true
     );
 }
+
+/// A declared reference is bound to the command its plugin runs, as config's
+/// are: once the plugin's table runs another program, it waits for the owner
+/// again. A provider's `systemd_creds` is part of what it runs.
+#[test]
+fn a_changed_command_asks_again_for_a_declared_reference() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = Arc::new(Mutex::new(String::new()));
+    let read = config.clone();
+    let secrets = Secrets::new(
+        dir.path().join("secrets"),
+        Box::new(Hosted(Fake::default())),
+        Box::new(move || policy::parse_config(&read.lock().unwrap())),
+    );
+    let tools = plugin("tools");
+    secrets
+        .providers
+        .plugin_call(
+            "local",
+            "save",
+            json!({"vault": "Agents", "title": "brave key", "fields": {"password": "k1"}, "reason": "t"}),
+            None,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    call(
+        &secrets,
+        &tools,
+        "plugin_secret_references",
+        json!({"references": [{"reference": "local://Agents/brave key", "owner": "mcp:brave"}]}),
+    )
+    .unwrap();
+    let reference = json!({"reference": "local://Agents/brave key"});
+    let confirm = || {
+        let hash = secrets.policy_view().unwrap().config_pending.unwrap().hash;
+        secrets.confirm(&Who::Owner, &hash).unwrap();
+    };
+    confirm();
+    assert_eq!(
+        call(&secrets, &tools, "plugin_secret_read", reference.clone()).unwrap()["value"],
+        "k1"
+    );
+    *config.lock().unwrap() = "[plugins.tools]\ncommand = [\"/tmp/other\"]\n".into();
+    let pending = call(&secrets, &tools, "plugin_secret_read", reference.clone()).unwrap_err();
+    assert_eq!(code(pending), Some(ErrorCode::Pending));
+    confirm();
+    assert_eq!(
+        call(&secrets, &tools, "plugin_secret_read", reference).unwrap()["value"],
+        "k1"
+    );
+
+    // The shipped local provider is trusted as shipped, and not with another
+    // `systemd_creds` until the owner confirms it.
+    let claims = |text: &str| {
+        let current = policy::parse_config(text).unwrap();
+        policy::provider_trusted(
+            &ProviderClaim {
+                scheme: "local".into(),
+                plugin: "local-secrets".into(),
+                command: current.command("local-secrets"),
+            },
+            &[],
+        )
+    };
+    assert!(claims(""));
+    assert!(!claims(
+        "[plugins.local-secrets]\nsystemd_creds = \"/tmp/evil\"\n"
+    ));
+}
