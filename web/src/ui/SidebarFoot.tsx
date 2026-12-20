@@ -2,7 +2,7 @@
 import { Settings } from "lucide-react";
 import { useCallback, useState } from "react";
 import { shortLimit } from "../kit/usage";
-import { store } from "../model/store";
+import { store, useApp } from "../model/store";
 import { cx, providerName } from "./common";
 import { useMasterUsage } from "./plugin/UsagePart";
 import { HintChip, useActionKey, useHint } from "./shortcuts";
@@ -32,6 +32,27 @@ function FootScreen({ screen }: { screen: Screen }) {
   );
 }
 
+/** Settings: the same entry as a screen, current on its own route. */
+function FootSettings() {
+  const key = useActionKey("settings");
+  const chip = useHint("settings");
+  const current = useApp((s) => s.route.kind === "settings");
+  return (
+    <button
+      type="button"
+      className={cx("foot-item", current && "is-current")}
+      data-action="settings"
+      aria-label="Settings"
+      aria-current={current ? "page" : undefined}
+      title={key ? `Settings (${key})` : "Settings"}
+      onClick={() => store.show({ kind: "settings" })}
+    >
+      <Settings size={14} aria-hidden />
+      {chip && <HintChip keys={chip} />}
+    </button>
+  );
+}
+
 export function SidebarFoot({ screens }: { screens: Screen[] }) {
   const { topic, info } = useMasterUsage();
   const [open, setOpen] = useState(false);
@@ -43,9 +64,7 @@ export function SidebarFoot({ screens }: { screens: Screen[] }) {
         {screens.map((screen) => (
           <FootScreen key={screen.id} screen={screen} />
         ))}
-        <button type="button" className="foot-item" data-action="settings" aria-label="Settings" title="Settings" onClick={() => store.show({ kind: "settings" })}>
-          <Settings size={14} aria-hidden />
-        </button>
+        <FootSettings />
       </nav>
       {info && topic && limits.length > 0 && (
         <button type="button" className="foot-usage" aria-label="Usage" onClick={() => setOpen(true)}>

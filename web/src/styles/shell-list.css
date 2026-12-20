@@ -163,8 +163,6 @@
 .foot-item__count {
   font: 400 var(--text-2xs) / 1 var(--font-mono);
   color: var(--q-faint);
-}
-.foot-item__count {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -591,7 +589,4 @@
   flex: none;
   font-size: var(--q-count);
   color: var(--q-faint);
-}
-.row__git.is-quiet {
-  opacity: 0.9;
 }

@@ -88,6 +88,25 @@ test("the foot holds every screen with its figure, Settings and the usage meters
   expect(screen.getByRole("radio", { name: "List" })).toHaveAttribute("aria-checked", "true");
 });
 
+test("the foot shows a plugin's status with its figure, marks the current plugin screen and Settings, and names each key in the tooltip", async () => {
+  const { user } = await openApp("#/", { before: () => mock("/resources?on=1&variant=full&move=0") });
+  const nav = () => within(screen.getByRole("navigation", { name: "Screens" }));
+  const resources = await waitFor(() => nav().getByRole("button", { name: /^Resources, \S/ }));
+  const figure = resources.querySelector(".foot-item__count")!;
+  expect(figure.textContent).toMatch(/\S/);
+  expect(resources).toHaveAccessibleName(`Resources, ${figure.textContent}`);
+  expect(resources).not.toHaveAttribute("aria-current");
+  // Every screen's tooltip carries its key, Settings' too.
+  expect(resources.title).toMatch(/^Resources \(.+\)$/);
+  expect(nav().getByRole("button", { name: "Settings" }).title).toMatch(/^Settings \(.+\)$/);
+  await user.click(resources);
+  await waitFor(() => expect(nav().getByRole("button", { name: /^Resources/ })).toHaveAttribute("aria-current", "page"));
+  expect(nav().getByRole("button", { name: "Settings" })).not.toHaveAttribute("aria-current");
+  await user.click(nav().getByRole("button", { name: "Settings" }));
+  await waitFor(() => expect(nav().getByRole("button", { name: "Settings" })).toHaveAttribute("aria-current", "page"));
+  expect(nav().getByRole("button", { name: /^Resources/ })).not.toHaveAttribute("aria-current");
+});
+
 test("the empty palette lists Needs you oldest first, Recent and Actions, and Ctrl+1 opens the first chat", async () => {
   const { user } = await openApp("#/", STATE);
   await waitFor(() => row("Fix the HUD resize"));

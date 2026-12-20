@@ -31,7 +31,7 @@ read it and comment on it without a push or a forge. The `diff` plugin
 the phone, each with its state and line counts. On the web a manager's panel also lists its
 members' changes, member by member.
 
-On the web, **Changes** in the command palette opens the full list, newest activity first, with a
+On the web, **Changes** in the sidebar's footer or the command palette opens the full list, newest activity first, with a
 count of open changes and of those with open comments. Filter it by state (Open, Merged,
 Closed), project, and agent, or search it. It shows the most recent changes; `vendetta diff list`
 has the rest. On the phone, changes waiting for review sit in the chat list's Review section.
