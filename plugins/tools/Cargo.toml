@@ -33,6 +33,7 @@ vendetta-library = { path = "../../crates/library" }
 vendetta-http = { path = "../../crates/http" }
 vendetta-protocol = { path = "../../crates/protocol" }
 vendetta-secrets = { path = "../../crates/secrets" }
+vendetta-ui-common = { path = "../../crates/ui-common" }
 oauth2 = { version = "5", default-features = false }
 http = "1"
 

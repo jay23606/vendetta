@@ -5703,6 +5703,7 @@ dependencies = [
  "vendetta-library",
  "vendetta-protocol",
  "vendetta-secrets",
+ "vendetta-ui-common",
 ]
 
 [[package]]
