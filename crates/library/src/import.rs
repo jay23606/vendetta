@@ -208,6 +208,25 @@ pub fn removable(folder: &Path, roots: &[PathBuf]) -> Result<PathBuf> {
     )
 }
 
+/// The lines of `text` that name one of `paths` (as written, or with `~` for `home`):
+/// `(line number, line, the path it names)`.
+pub fn lines_naming(text: &str, paths: &[String], home: &Path) -> Vec<(usize, String, String)> {
+    let home = home.display().to_string();
+    let mut found = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let named = paths.iter().find(|path| {
+            line.contains(path.as_str())
+                || path
+                    .strip_prefix(&home)
+                    .is_some_and(|rest| line.contains(&format!("~{rest}")))
+        });
+        if let Some(path) = named {
+            found.push((index + 1, line.trim().to_owned(), path.clone()));
+        }
+    }
+    found
+}
+
 /// The folder's own name must be the skill's: a skill is removed by name.
 pub fn check_name(name: &str, folder: &Path) -> Result<()> {
     ensure!(valid_name(name), "{name} is not a skill name");
@@ -285,6 +304,15 @@ mod tests {
         // The same folder in no checkout is removable.
         let plain = skill(&home.path().join(".claude/skills"), "mine");
         assert!(removable(&plain, &roots).is_ok());
+    }
+
+    #[test]
+    fn the_lines_that_name_a_moved_skill_are_found_by_either_spelling() {
+        let text = "Use ~/.agents/skills/pass for secrets\nnothing here\nSee /home/a/.agents/skills/pass/SKILL.md\nunrelated ~/.agents/skills/other";
+        let moved = vec!["/home/a/.agents/skills/pass".to_owned()];
+        let lines = lines_naming(text, &moved, Path::new("/home/a"));
+        assert_eq!(lines.iter().map(|line| line.0).collect::<Vec<_>>(), [1, 3]);
+        assert!(lines_naming(text, &[], Path::new("/home/a")).is_empty());
     }
 
     #[test]

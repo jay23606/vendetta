@@ -25,7 +25,7 @@ User docs: `docs/skills-and-tools.md`. The Claude login is the Claude proxy's.
 - A target is the socket a session arrived on, never a name it sends. The worker takes a session
   only after its first line, a caller token it confirms (`tools_caller`) as a live agent of that
   target; `provide.sock` and `coordinator/tools.sock` are the tools plugin's alone. The gateway
-  sends `X-Vendetta-Caller` to loopback servers alone.
+  sends `X-Vendetta-Caller` only to servers added with `--caller`, which are on the coordinator's loopback or the tailnet.
 - A plugin never reads or writes another plugin's files.
 - Names a target sees stick while the tool stays allowed; changes arrive as
   `notifications/tools/list_changed`.

@@ -971,9 +971,6 @@ pub struct ShareItemsReport {
     pub skills: Vec<SkillItem>,
     /// At most 2000.
     pub mcp: Vec<ServerItem>,
-    /// Other gateways, as the plugin last reached them; at most 64.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fleet: Option<Vec<FleetGateway>>,
 }
 
 request!(ShareItemsReport = "share_items_report" => Done);
@@ -1009,28 +1006,6 @@ pub struct ServerItem {
     pub state: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-}
-
-/// Another gateway: whether it answers, its servers' tools, and its skills.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct FleetGateway {
-    pub provider: String,
-    pub online: bool,
-    pub servers: Vec<FleetServer>,
-    pub skills: Vec<FleetSkill>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct FleetServer {
-    pub name: String,
-    pub tools: Vec<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct FleetSkill {
-    pub name: String,
-    pub description: String,
 }
 
 // Exposure and the tailnet (docs/protocol.md, "Tailscale").

@@ -87,8 +87,8 @@ vendetta mcp import [--from claude|codex|opencode|omp] [NAME…]
 - The gateway keeps what works today: one `vendetta` server per target listing only its
   allowed tools, names kept stable with a prefix only on a clash, `list_changed`, last
   listing kept while a server is unreachable, one upstream session per agent session, and
-  `X-Vendetta-Caller` naming the confirmed calling agent, sent only to servers on the
-  coordinator's loopback, never off-host.
+  `X-Vendetta-Caller` naming the confirmed calling agent, sent only to servers the owner
+  added with `--caller`, on the coordinator's loopback or the tailnet.
 - `mcp login` runs on whichever host the owner types it, with a loopback redirect there;
   the tokens go to the coordinator over an owner-only method and are never printed.
 

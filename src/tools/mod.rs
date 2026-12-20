@@ -79,8 +79,10 @@ pub fn in_use_all() -> Value {
 
 /// The plugin's report, kept until the next. Returns whether it changed.
 pub fn report(report: &ToolsReport) -> Result<bool> {
+    let parsed = report;
     let report = serde_json::to_value(report)?;
     anyhow::ensure!(valid(&report), "tools_report takes {{targets}}");
+    vendetta_people::people::sandboxes::link::heard_tools(&parsed.targets);
     Ok(REPORT.keep(report))
 }
 

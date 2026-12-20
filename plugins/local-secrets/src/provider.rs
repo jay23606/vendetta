@@ -240,9 +240,13 @@ impl Provider {
 }
 
 /// Whether a call (on behalf of a plugin, or not) may see `item`: a plugin
-/// sees its own; the host itself sees all.
+/// sees its own and nothing else; every other call sees only the items no
+/// plugin owns, so a plugin's tokens stay out of reach of the owner's agents.
 fn visible(item: &Item, behalf: Option<&str>) -> bool {
-    behalf.is_none_or(|who| item.owner.as_deref() == Some(who))
+    match behalf {
+        Some(who) => item.owner.as_deref() == Some(who),
+        None => item.owner.is_none(),
+    }
 }
 
 fn view(vault: &str, item: &Item) -> vendetta_protocol::secrets::Item {

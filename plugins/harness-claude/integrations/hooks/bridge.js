@@ -221,10 +221,10 @@ export function skillDescription(text) {
   return clip(line.slice('description:'.length).trim().replace(/^["']|["']$/g, ''), 300);
 }
 
-/** The shared plugin folders among Claude's plugin folders: the admin's
- * proxy keeps each at `.../shared/plugin`. */
+/** The shared plugin folders among Claude's plugin folders: the tools plugin
+ * delivers each as `.../vendetta-tools/shared`. */
 export function sharedPluginDirs(value) {
-  return String(value ?? '').split(':').filter(dir => /\/shared\/plugin\/?$/.test(dir));
+  return String(value ?? '').split(':').filter(dir => /\/vendetta-tools\/shared\/?$/.test(dir));
 }
 
 /** The admin's shared skills as Claude names them, `shared:NAME`, each with

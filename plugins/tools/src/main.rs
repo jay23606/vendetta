@@ -7,6 +7,7 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     collections::BTreeMap,
     path::PathBuf,
@@ -162,8 +163,8 @@ fn references(library: &vendetta_library::entries::Library) -> Vec<(String, Stri
                         .iter()
                         .filter_map(|client| client.secret.as_ref()),
                 )
-                .filter(|value| vendetta_library::mcp::is_reference(value))
-                .map(|value| (value.clone(), format!("mcp:{}", server.name)))
+                .flat_map(|value| vendetta_library::mcp::references_in(value))
+                .map(|reference| (reference.to_owned(), format!("mcp:{}", server.name)))
         })
         .collect()
 }
@@ -307,8 +308,30 @@ fn run() -> Result<()> {
     client.subscribe(&[Topic::Proxy, Topic::Sandboxes, Topic::People])?;
     client.call("report_health", json!({"state": "running"}))?;
     let mut targets: BTreeMap<String, Live> = BTreeMap::new();
-    let mut watch = library::live::Watch::default();
-    let mut watched = Instant::now() - RESYNC;
+    // Live skills are read and sent on their own thread: a send may wait on the
+    // coordinator for a minute, never on the heartbeat's loop.
+    let consumer = Arc::new(consumer);
+    let live_stop = Arc::new(AtomicBool::new(false));
+    {
+        let (consumer, stop, live) = (consumer.clone(), live_stop.clone(), dir.join("live.json"));
+        std::thread::Builder::new()
+            .name("live-skills".into())
+            .spawn(move || {
+                let mut watch = library::live::Watch::default();
+                while !stop.load(Ordering::Acquire) {
+                    for (name, error) in
+                        watch.tick(&live, &|name, files| consumer.put_live(name, files))
+                    {
+                        eprintln!("vendetta-tools: live skill {name}: {error:#}");
+                    }
+                    let until = Instant::now() + vendetta_tools::share::REREAD;
+                    while Instant::now() < until && !stop.load(Ordering::Acquire) {
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                }
+            })
+            .context("Starting the live skills' thread")?;
+    }
     let mut synced = Instant::now() - RESYNC;
     let mut reported = String::new();
     let report_every = vendetta_tools::timer("TOOLS_REPORT", REPORT);
@@ -364,14 +387,6 @@ fn run() -> Result<()> {
                         target,
                         share: share::Served::default(),
                     });
-            }
-        }
-        if watched.elapsed() >= vendetta_tools::share::REREAD {
-            watched = Instant::now();
-            for (name, error) in watch.tick(&dir.join("live.json"), &|name, files| {
-                consumer.put_live(name, files)
-            }) {
-                eprintln!("vendetta-tools: live skill {name}: {error:#}");
             }
         }
         let held = consumer.snapshot();
@@ -437,6 +452,7 @@ fn run() -> Result<()> {
     for (_, live) in std::mem::take(&mut targets) {
         Sharing::stop(live.share);
     }
+    live_stop.store(true, Ordering::Release);
     consumer.stop();
     if let Some(served) = served {
         served.stop();

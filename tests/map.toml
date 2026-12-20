@@ -181,8 +181,8 @@ run = "cargo clippy --workspace --all-targets --locked -- -D warnings"
 paths = ["**/*.rs", "**/Cargo.toml", "Cargo.lock"]
 
 [[test]]
-run = "bun test tests/omp.test.ts tests/opencode.test.ts"
-paths = ["plugins/harness-omp/integrations/**", "plugins/harness-opencode/integrations/**", ".omp/extensions/**", "scripts/dev-hooks/**", "crates/harness/integrations/**", "tests/*.test.ts", "tests/interactive-helper.ts", "bunfig.toml", "package.json", "bun.lock"]
+run = "bun test tests/omp.test.ts tests/opencode.test.ts tests/claude_mod.test.ts"
+paths = ["plugins/harness-claude/integrations/hooks/**", "plugins/harness-omp/integrations/**", "plugins/harness-opencode/integrations/**", ".omp/extensions/**", "scripts/dev-hooks/**", "crates/harness/integrations/**", "tests/*.test.ts", "tests/interactive-helper.ts", "bunfig.toml", "package.json", "bun.lock"]
 before = ["bun"]
 
 [[test]]
@@ -2119,7 +2119,7 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
   "python3 tests/rollout.py",
 ]
 "crates/harness/integrations/interactive.ts" = [
-  "bun test tests/omp.test.ts tests/opencode.test.ts",
+  "bun test tests/omp.test.ts tests/opencode.test.ts tests/claude_mod.test.ts",
   "python3 tests/tmux_providers.py",
   "python3 tests/omp_subagents.py",
   "python3 tests/omp_approval.py",

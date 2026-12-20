@@ -20,6 +20,78 @@ pub fn is_reference(value: &str) -> bool {
     vendetta_credentials::SecretRef::parse(value).is_ok()
 }
 
+/// A piece of a header value: text kept as written, or a reference to read.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Piece<'a> {
+    Text(&'a str),
+    Reference(&'a str),
+}
+
+/// The pieces of a header value: a bare reference, or text with one or more
+/// `{SCHEME://VAULT/ITEM[/FIELD]}` in it (`Bearer {pass://Vault/Item}`).
+/// `None` when braces are left open or hold no reference.
+pub fn pieces(value: &str) -> Option<Vec<Piece<'_>>> {
+    if is_reference(value) {
+        return Some(vec![Piece::Reference(value)]);
+    }
+    let mut pieces = Vec::new();
+    let mut rest = value;
+    let mut found = false;
+    while let Some(open) = rest.find('{') {
+        let close = open + rest[open..].find('}')?;
+        let inside = &rest[open + 1..close];
+        if !is_reference(inside) {
+            return None;
+        }
+        if open > 0 {
+            pieces.push(Piece::Text(&rest[..open]));
+        }
+        pieces.push(Piece::Reference(inside));
+        found = true;
+        rest = &rest[close + 1..];
+    }
+    if !found || rest.contains('}') {
+        return None;
+    }
+    if !rest.is_empty() {
+        pieces.push(Piece::Text(rest));
+    }
+    Some(pieces)
+}
+
+/// The references a header value reads, none for a literal.
+pub fn references_in(value: &str) -> Vec<&str> {
+    pieces(value)
+        .into_iter()
+        .flatten()
+        .filter_map(|piece| match piece {
+            Piece::Reference(reference) => Some(reference),
+            Piece::Text(_) => None,
+        })
+        .collect()
+}
+
+/// Whether a header value reads at least one reference and the rest is plain
+/// text that holds no secret: short, with no long run of token characters.
+pub fn is_header_reference(value: &str) -> bool {
+    let Some(pieces) = pieces(value) else {
+        return false;
+    };
+    let text: String = pieces
+        .iter()
+        .filter_map(|piece| match piece {
+            Piece::Text(text) => Some(*text),
+            Piece::Reference(_) => None,
+        })
+        .collect();
+    let longest = text
+        .split(|c: char| !(c.is_ascii_alphanumeric() || "_-+/=.".contains(c)))
+        .map(str::len)
+        .max()
+        .unwrap_or(0);
+    text.len() <= 32 && longest < 20
+}
+
 fn loopback(host: &str) -> bool {
     host == "localhost" || host == "[::1]" || host.starts_with("127.")
 }
@@ -84,8 +156,9 @@ pub fn entry(name: &str, url: &str, headers: BTreeMap<String, String>) -> Result
             "{header} is not a header name"
         );
         ensure!(
-            is_reference(value) || PLAIN_HEADERS.contains(&header.to_ascii_lowercase().as_str()),
-            "{header} must be a secret reference (`vendetta secret`), not a value"
+            is_header_reference(value)
+                || PLAIN_HEADERS.contains(&header.to_ascii_lowercase().as_str()),
+            "{header} must be a secret reference (`vendetta secret`), alone or in {{braces}} inside short text such as `Bearer {{pass://Vault/Item}}`, not a value"
         );
     }
     Ok(McpEntry {
@@ -163,6 +236,44 @@ mod tests {
             .iter()
             .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
             .collect()
+    }
+
+    #[test]
+    fn a_header_may_hold_references_in_braces_inside_short_text() {
+        let url = "https://mcp.example.com/mcp";
+        for value in [
+            "local://MCP/brave/token",
+            "Bearer {pass://Homelab/Brave Browser MCP bearer token}",
+            "Bearer {local://MCP/a/token}",
+            "{local://MCP/a/user}:{local://MCP/a/pass}",
+        ] {
+            let made = entry("brave", url, headers(&[("Authorization", value)]));
+            assert!(made.is_ok(), "{value}: {made:?}");
+        }
+        for value in [
+            "Bearer abc123",
+            "Bearer {not a reference}",
+            "Bearer {local://MCP/a/token",
+            "Bearer local://MCP/a/token}",
+            "sk-live-0123456789abcdef0123456789 {local://MCP/a/token}",
+            "{}",
+        ] {
+            assert!(
+                entry("brave", url, headers(&[("Authorization", value)])).is_err(),
+                "{value}"
+            );
+        }
+        assert_eq!(
+            references_in("{local://MCP/a/user}:{local://MCP/a/pass}"),
+            ["local://MCP/a/user", "local://MCP/a/pass"]
+        );
+        assert_eq!(
+            pieces("Bearer {local://MCP/a/token}").unwrap(),
+            [
+                Piece::Text("Bearer "),
+                Piece::Reference("local://MCP/a/token")
+            ]
+        );
     }
 
     #[test]
