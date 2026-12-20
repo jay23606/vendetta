@@ -153,35 +153,44 @@ pub fn open(dir: &Path, creds: &Creds) -> Result<Key, Fault> {
         return key;
     }
     let key = random()?;
-    if creds.has_tpm() && {
-        let sealed_ok = creds.seal(&*key, &sealed);
-        if !sealed_ok {
-            // A failed seal leaves no half credential to be trusted later.
-            let _ = fs::remove_file(&sealed);
+    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let unique = || {
+        format!(
+            "{}.{}",
+            std::process::id(),
+            CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        )
+    };
+    if creds.has_tpm() {
+        // Sealed beside its place and opened there, then linked in: a credential that does not open,
+        // or that a crash cut short, is never at `key.cred`, and one made meanwhile is the key.
+        let temporary = dir.join(format!(".{SEALED}.{}.tmp", unique()));
+        let _ = fs::remove_file(&temporary);
+        let sealed_ok = creds.seal(&*key, &temporary) && {
+            // Whatever mode `systemd-creds` wrote it with, it is the owner's alone.
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&temporary, fs::Permissions::from_mode(0o600));
+            // The credential must open before it is trusted with the only copy.
+            creds
+                .open(&temporary)
+                .is_some_and(|opened| opened.as_slice() == *key)
+        };
+        let linked = sealed_ok.then(|| fs::hard_link(&temporary, &sealed));
+        let _ = fs::remove_file(&temporary);
+        match linked {
+            Some(Ok(())) => return Ok(key),
+            // Another started first: its credential is the key.
+            Some(Err(error)) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                let bytes = creds.open(&sealed).ok_or(fault::LOCKED)?;
+                return fixed(&bytes);
+            }
+            // One that does not seal or open falls back to a file.
+            _ => {}
         }
-        sealed_ok
-    } {
-        // Whatever mode `systemd-creds` wrote it with, it is the owner's alone.
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&sealed, fs::Permissions::from_mode(0o600));
-        // The credential must open before it is trusted with the only copy;
-        // one that does not is removed, and the key falls back to a file.
-        if creds
-            .open(&sealed)
-            .is_some_and(|opened| opened.as_slice() == *key)
-        {
-            return Ok(key);
-        }
-        let _ = fs::remove_file(&sealed);
     }
     // Written whole beside its place, then linked in: a crash leaves no
     // half key, and a key made meanwhile is kept.
-    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let partial = dir.join(format!(
-        ".key.{}.{}.tmp",
-        std::process::id(),
-        CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
+    let partial = dir.join(format!(".key.{}.tmp", unique()));
     let _ = fs::remove_file(&partial);
     let mut file = fs::OpenOptions::new()
         .write(true)

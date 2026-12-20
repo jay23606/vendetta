@@ -206,3 +206,50 @@ fn malformed_calls_are_refused() {
         );
     }
 }
+
+/// A provider that declares a moment after the plugin asks.
+struct Late<'a>(&'a Fake, std::sync::atomic::AtomicUsize);
+
+impl Provide for Late<'_> {
+    fn provider(&self, scheme: &str) -> Provider {
+        if self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 3 {
+            Provider::None
+        } else {
+            self.0.provider(scheme)
+        }
+    }
+    fn call(
+        &self,
+        scheme: &str,
+        method: &str,
+        args: Value,
+        on_behalf: Option<&str>,
+        stop: &AtomicBool,
+    ) -> Result<Value> {
+        self.0.call(scheme, method, args, on_behalf, stop)
+    }
+}
+
+#[test]
+fn a_read_waits_for_a_provider_that_declares_a_moment_later() {
+    let (fake, declared) = (Fake::default(), Declares::default());
+    let saved = call(
+        &fake,
+        &declared,
+        "tools",
+        "plugin_secret_save",
+        json!({"vault": "local://MCP", "title": "brave", "fields": {"password": "p-1"}}),
+    )
+    .unwrap();
+    let late = Late(&fake, Default::default());
+    let read = serve(
+        &late,
+        &declared,
+        "tools",
+        "plugin_secret_read",
+        json!({"reference": saved["reference"]}),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(read["value"], "p-1");
+}
