@@ -31,6 +31,7 @@ impl StatusRecords for Transcript {
             detail: "Interrupted".into(),
             updated_ms: self.cancelled?,
             limit_resets_ms: None,
+            turn: None,
         })
     }
 }

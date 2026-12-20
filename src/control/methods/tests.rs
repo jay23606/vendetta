@@ -786,6 +786,7 @@ fn a_held_handle_names_a_live_conversation_only_while_a_scan_shows_it() {
         auth_failed: None,
         background: None,
         turn_started_ms: None,
+        permission_mode: None,
     };
     let pane = |session: &str| Pane {
         pid,
@@ -930,6 +931,7 @@ fn conversation_keys_name_live_agents_before_recorded_conversations() {
         auth_failed: None,
         background: None,
         turn_started_ms: None,
+        permission_mode: None,
     };
     let mut recorded = crate::test_support::exited_entry(dir.path());
     recorded.session_file = "/saved/rollout.jsonl".into();
@@ -994,7 +996,7 @@ fn each_method_has_one_handler() {
     for (name, _) in METHODS.iter().flat_map(|methods| methods.iter()) {
         assert!(seen.insert(*name), "{name} is served twice");
     }
-    assert_eq!(seen.len(), 154);
+    assert_eq!(seen.len(), 156);
 }
 
 #[test]
@@ -1215,6 +1217,181 @@ fn pins_are_the_owners_and_refuse_an_unknown_agent() {
         vendetta_agents::agents::pins::current().projects,
         ["ios", "web"]
     );
+}
+
+#[test]
+fn manager_updates_are_the_owners_global_or_per_manager_and_refuse_a_non_manager() {
+    vendetta_layers_testing::serve();
+    let (_dir, mut control) = plugin_control(true);
+    vendetta_agents::agents::teams::update(|teams| teams.assign("mgr", &["member".to_owned()]))
+        .unwrap();
+    let view = control.call("teams", json!({})).unwrap();
+    assert_eq!(view["team_updates"], json!(false), "{view}");
+    assert_eq!(view["teams"][0]["team_updates"], json!(false), "{view}");
+    let set = control
+        .call("set_team_updates", json!({"agent": "mgr", "on": true}))
+        .unwrap();
+    assert_eq!(set, json!({"agent": "mgr", "on": true}));
+    let view = control.call("teams", json!({})).unwrap();
+    assert_eq!(view["team_updates"], json!(false), "{view}");
+    assert_eq!(view["teams"][0]["team_updates"], json!(true), "{view}");
+    // The global value leaves the override as it is.
+    let set = control
+        .call("set_team_updates", json!({"on": true}))
+        .unwrap();
+    assert_eq!(set, json!({"on": true}));
+    assert_eq!(
+        vendetta_agents::agents::teams::current().managers["mgr"].team_updates,
+        Some(true)
+    );
+    let set = control
+        .call("set_team_updates", json!({"agent": "mgr", "on": false}))
+        .unwrap();
+    assert_eq!(set, json!({"agent": "mgr", "on": false}));
+    for refused in [
+        json!({"agent": "member", "on": true}),
+        json!({"agent": "nowhere", "on": true}),
+    ] {
+        assert!(
+            control.call("set_team_updates", refused.clone()).is_err(),
+            "{refused}"
+        );
+    }
+    // A caller that is not the owner, as an agent is not, is refused.
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let host =
+        vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+    let mut stranger = Control::new(host)
+        .peer(std::process::id())
+        .supervised(|| false);
+    let refused = stranger
+        .call("set_team_updates", json!({"on": false}))
+        .unwrap_err();
+    assert!(refused.to_string().contains("owner_only"), "{refused}");
+    assert!(vendetta_agents::agents::teams::current().team_updates);
+}
+
+#[test]
+fn a_quiet_schedules_turn_is_marked_and_unmarked_by_the_owner_and_no_agent() {
+    vendetta_layers_testing::serve();
+    let (_dir, mut control) = plugin_control(true);
+    let now = chrono::Utc::now().timestamp_millis();
+    let set = control
+        .call(
+            "quiet_schedule",
+            json!({"agent": "sched-conv", "schedule": "nightly", "on": true}),
+        )
+        .unwrap();
+    assert_eq!(set, json!({"agent": "sched-conv", "on": true}));
+    assert!(vendetta_agents::agents::relay::quiet("sched-conv", now));
+    control
+        .call(
+            "quiet_schedule",
+            json!({"agent": "sched-conv", "schedule": "nightly", "on": false}),
+        )
+        .unwrap();
+    assert!(!vendetta_agents::agents::relay::quiet("sched-conv", now));
+    assert!(
+        control
+            .call(
+                "quiet_schedule",
+                json!({"agent": "", "schedule": "nightly", "on": true})
+            )
+            .is_err()
+    );
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let host =
+        vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+    let mut stranger = Control::new(host)
+        .peer(std::process::id() + 1)
+        .supervised(|| false);
+    let refused = stranger
+        .call(
+            "quiet_schedule",
+            json!({"agent": "sched-conv", "schedule": "nightly", "on": true}),
+        )
+        .unwrap_err();
+    assert!(refused.to_string().contains("owner_only"), "{refused}");
+    assert!(!vendetta_agents::agents::relay::quiet("sched-conv", now));
+}
+
+/// What keeps a turn quiet is the scheduler's and the owner's alone: another
+/// worker over the coordinator's link, an agent's claimed origin, and a
+/// process with no terminal are none of them.
+#[test]
+fn nobody_but_the_scheduler_and_the_owner_keeps_a_turn_quiet() {
+    use vendetta_agents::agents::owner::{Gate, Owner};
+    use vendetta_agents::agents::prompts::{Origin, OriginKind};
+    use vendetta_protocol::rpc::conversation::SendMessage;
+    vendetta_layers_testing::serve();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let host =
+        vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+    let marks = json!({"agent": "conv", "schedule": "nightly", "on": true});
+    // Another worker over the coordinator's link has the owner's rights, and
+    // is refused all the same, an owner's worker included; as `set_team_updates` is.
+    for linked_owner in [false, true] {
+        let mut link = Control::new(host.clone())
+            .peer(std::process::id())
+            .supervised(|| false)
+            .owner(Owner::Always)
+            .coordinator_link(true)
+            .linked_owner(linked_owner);
+        let refused = link.call("quiet_schedule", marks.clone()).unwrap_err();
+        assert!(refused.to_string().contains("owner_only"), "{refused}");
+    }
+    let mut link = Control::new(host.clone())
+        .peer(std::process::id())
+        .supervised(|| false)
+        .owner(Owner::Always)
+        .coordinator_link(true);
+    let refused = link
+        .call("set_team_updates", json!({"on": true}))
+        .unwrap_err();
+    assert!(refused.to_string().contains("owner_only"), "{refused}");
+    // A process with no terminal that no scheduler record names is no owner.
+    let mut child = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let mut background = Control::new(host.clone())
+        .peer(child.id())
+        .supervised(|| false)
+        .owner(Owner::Gate(std::sync::Arc::new(Gate::new(child.id()))));
+    let refused = background.call("quiet_schedule", marks).unwrap_err();
+    assert!(refused.to_string().contains("owner_only"), "{refused}");
+    // Only a trusted caller's claimed schedule origin leaves a turn quiet.
+    let sent = SendMessage {
+        id: "a".into(),
+        text: "t".into(),
+        require_idle: false,
+        origin: Some(Origin::of(OriginKind::Schedule, Some("nightly".into()))),
+    };
+    assert_eq!(
+        background.schedule_sent(&sent),
+        None,
+        "a background process's"
+    );
+    let mut linked = Control::new(host.clone())
+        .peer(std::process::id())
+        .owner(Owner::Always)
+        .coordinator_link(true);
+    assert_eq!(linked.schedule_sent(&sent), None, "another worker's");
+    let _ = &mut linked;
+    let worker = Control::new(host.clone()).owner(Owner::Always);
+    assert_eq!(worker.schedule_sent(&sent).as_deref(), Some("nightly"));
+    let unnamed = SendMessage {
+        origin: Some(Origin::of(OriginKind::Schedule, None)),
+        ..sent.clone()
+    };
+    assert_eq!(worker.schedule_sent(&unnamed), None);
+    let dictated = SendMessage {
+        origin: Some(Origin::of(OriginKind::Dictation, Some("x".into()))),
+        ..sent
+    };
+    assert_eq!(worker.schedule_sent(&dictated), None);
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 #[test]

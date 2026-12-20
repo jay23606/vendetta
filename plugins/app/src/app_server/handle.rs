@@ -844,7 +844,19 @@ pub(super) fn handle(
                 }
                 // Mute is the owner's own; whatever else changes another
                 // worker's chat is refused here, before it is recorded.
-                if kind == "agents" && !matches!(action.as_str(), "mute" | "reorder" | "pin") {
+                if kind == "agents"
+                    && !matches!(
+                        action.as_str(),
+                        "mute"
+                            | "reorder"
+                            | "pin"
+                            | "snooze"
+                            | "unsnooze"
+                            | "settle"
+                            | "unsettle"
+                            | "set_team_updates"
+                    )
+                {
                     for topic in named_chats(args) {
                         refuse_elsewhere(shared, topic)?;
                     }
@@ -943,6 +955,7 @@ fn changes(kind: &str, action: &str) -> bool {
                 | "info"
                 | "commands"
                 | "team_choices"
+                | "team_updates"
         ),
         _ => true,
     }
@@ -1112,6 +1125,25 @@ fn command_request(
         )?;
         return Ok(None);
     }
+    if kind == "agents" && matches!(action, "snooze" | "unsnooze" | "settle" | "unsettle") {
+        let topic = args["topic"].as_str().context("Missing chat")?;
+        let now = crate::app_devices::now_ms();
+        {
+            let mut state = shared.hub.lock();
+            match action {
+                "snooze" => state.snooze(
+                    topic,
+                    args["until_ms"].as_i64().context("Missing until_ms")?,
+                    now,
+                )?,
+                "unsnooze" => state.unsnooze(topic, now)?,
+                "settle" => state.settle(topic, wire::SettledWhy::Manual, now)?,
+                _ => state.unsettle(topic, now)?,
+            }
+        }
+        shared.hub.changed.notify_all();
+        return Ok(Some(agents_answer(request, action, json!({}))));
+    }
     if kind == "agents" && action == "avatar" {
         set_avatar(shared, args)?;
         return Ok(Some(agents_answer(request, action, json!({}))));
@@ -1138,6 +1170,10 @@ fn command_request(
         ("team", team_args(shared, args)?)
     } else if kind == "agents" && action == "set_team_choice" {
         ("set_team_choice", set_team_choice_args(shared, args)?)
+    } else if kind == "agents" && action == "team_updates" {
+        ("teams", json!({}))
+    } else if kind == "agents" && action == "set_team_updates" {
+        ("set_team_updates", set_team_updates_args(shared, args)?)
     } else if kind == "agents" {
         agents_call(action, args)?
     } else {
@@ -1393,6 +1429,15 @@ pub(super) fn spawn_call(
                     )
                     .context("Invalid team choices")?
                 );
+            } else if method == "teams" {
+                // `agents team_updates`: the global setting; nothing else reads `teams` here.
+                value = json!(wire::TeamUpdates {
+                    on: value["team_updates"] == true
+                });
+            } else if method == "set_team_updates" {
+                value = json!(wire::TeamUpdates {
+                    on: value["on"] == true
+                });
             } else if method == "project_colors" {
                 value = json!(project_colors(&value));
             }

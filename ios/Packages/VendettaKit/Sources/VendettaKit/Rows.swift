@@ -8,30 +8,30 @@ public struct RowsOptions: Hashable, Sendable {
     public var showToolCalls: Bool
     /// A running turn's code changes draw as diff cards where their tool lines were.
     public var showLiveDiffs: Bool
-    /// Runs of in-between responses fold into one row; off while searching.
-    public var foldResponses: Bool
     /// The chat's agent is running a turn.
     public var running: Bool
+    /// How much of the agent's work shows: Reply, Normal (tool calls fold into runs) or All.
+    public var mode: ViewMode
     /// The reader's time zone, whose calendar days the rows' days follow.
     public var zone: String
 
     public init(
-        rows: Int, showThinking: Bool, showToolCalls: Bool, showLiveDiffs: Bool = true, foldResponses: Bool,
-        running: Bool = false, zone: String = TimeZone.current.identifier
+        rows: Int, showThinking: Bool, showToolCalls: Bool, showLiveDiffs: Bool = true,
+        running: Bool = false, mode: ViewMode = .all, zone: String = TimeZone.current.identifier
     ) {
         self.rows = rows
         self.showThinking = showThinking
         self.showToolCalls = showToolCalls
         self.showLiveDiffs = showLiveDiffs
-        self.foldResponses = foldResponses
         self.running = running
+        self.mode = mode
         self.zone = zone
     }
 
     func kit(dayStarts: [Int64] = []) -> KitRowsOptions {
         KitRowsOptions(
             rows: UInt32(clamping: rows), showThinking: showThinking, showToolCalls: showToolCalls,
-            showLiveDiffs: showLiveDiffs, foldResponses: foldResponses, running: running, dayStarts: dayStarts)
+            showLiveDiffs: showLiveDiffs, running: running, mode: mode, dayStarts: dayStarts)
     }
 
     /// Where `zone`'s days start, in ms, from the day of `messages`' oldest to
@@ -95,6 +95,19 @@ extension Array {
     }
 }
 
+/// A manager's run of routine team updates, folded in one row under its first card.
+public struct RoutineRun: Equatable, Sendable, Identifiable {
+    /// The shown message it stands in for, the run's first card: its expanded state is keyed by it.
+    public var id: String
+    public var updates: Int
+    /// "1 routine team update" or "N routine team updates".
+    public var title: String
+    /// Every message of the run, in order.
+    public var messages: [Message]
+    /// What each message's row shows, by its ID, as the kit decides it.
+    public var looks: [String: MessageLook]
+}
+
 /// What a chat draws of its messages, as the kit works it out (`rows::chat_rows`).
 public struct ChatRows: Equatable, Sendable {
     /// Where the window starts among the chat's messages.
@@ -108,10 +121,15 @@ public struct ChatRows: Equatable, Sendable {
     public var status: Message?
     /// Question threads by the shown message each stands in for.
     public var threads: [String: QuestionThread]
+    /// Routine team update runs by the shown message each stands in for.
+    public var routine: [String: RoutineRun]
     /// The shown messages an "Interrupted" mark goes under.
     public var interrupted: Set<String>
-    /// The running turn's folded run.
-    public var working: Int?
+    /// The run, by its ID, that folds the message, when one does.
+    public func run(holding message: String) -> String? {
+        routine.values.first { run in run.messages.contains { $0.id == message } }?.id
+    }
+
     /// What each shown message's row shows, by its ID, as the kit decides it (`row_look`).
     public var looks: [String: MessageLook]
     /// Each row starts a day, the row before it ending on another.
@@ -125,7 +143,7 @@ public struct ChatRows: Equatable, Sendable {
         looks = Dictionary(zip(shown.map(\.id), kit.looks), uniquingKeysWith: { first, _ in first })
         days = kit.rows.map(\.day)
         rows = kit.rows.map { row in
-            row.folded ? .responses(row.messages.map { shown[Int($0)] }) : .message(shown[Int(row.messages[0])])
+            .message(shown[Int(row.messages[0])])
         }
         status = kit.status.flatMap { Pack.messages($0).first }
         var threads: [String: QuestionThread] = [:]
@@ -141,22 +159,33 @@ public struct ChatRows: Equatable, Sendable {
                 menus: menus, replies: Pack.messages(thread.replies), ending: ending,
                 receipt: thread.receipt.flatMap { Pack.messages($0).first },
                 asked: thread.asked.map { (menu: Int($0.menu), replies: $0.replies) }, titles: thread.titles,
-                note: thread.note)
+                note: thread.note, receiptLine: thread.receiptLine)
         }
         self.threads = threads
+        var routine: [String: RoutineRun] = [:]
+        for run in kit.routine where routine[run.id] == nil {
+            let messages = Pack.messages(run.messages)
+            routine[run.id] = RoutineRun(
+                id: run.id, updates: Int(run.updates), title: run.title, messages: messages,
+                looks: Dictionary(zip(messages.map(\.id), run.looks), uniquingKeysWith: { first, _ in first }))
+        }
+        self.routine = routine
         interrupted = Set(kit.interrupted)
-        working = kit.working.map(Int.init)
     }
 }
 
 extension ChatState {
     /// What a chat draws of its messages: the window of its newest
     /// `options.rows` rows, each running turn's responses on their own,
-    /// albums, question threads, folded runs, the running turn's status and
-    /// working row, and where "Interrupted" marks go.
+    /// albums, question threads, the running turn's status, and where "Interrupted" marks go.
     public func rows(_ topic: String?, _ options: RowsOptions) -> ChatRows {
         let starts = options.dayStarts(messages[Self.key(topic)] ?? [])
         return ChatRows(kit: engine.engine.rows(topic: topic, options: options.kit(dayStarts: starts)))
+    }
+
+    /// The routine run that folds a message when the chat draws `options.rows` rows, for a jump to it to open first.
+    public func run(holding message: String, _ topic: String?, _ options: RowsOptions) -> String? {
+        rows(topic, options).run(holding: message)
     }
 
     /// How many rows a chat's messages from `index` on draw, as the window counts them.

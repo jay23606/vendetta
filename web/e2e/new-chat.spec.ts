@@ -1,4 +1,4 @@
-import { holdToRecord, settled, test, recordId, online } from "./helpers";
+import { holdToRecord, newAgent, settled, test, recordId, online } from "./helpers";
 // The new chat screen where a browser is needed: where its mic, To Master, and chips sit, Ctrl+B
 // bold, a voice note, and a pasted photo. Projects, To Master, and a manager's request:
 // src/ui/new-chat.test.tsx.
@@ -29,9 +29,8 @@ const launches = async () => (await fetch(`${MOCK}/launches`)).json() as Promise
 const sentPhotos = async () => (await fetch(`${MOCK}/photos`)).json() as Promise<{ topic: string; text: string }[]>;
 const screen = (page: Page) => page.getByRole("dialog", { name: "New chat" });
 
-async function newChat(page: Page, phone: boolean) {
-  if (phone) await page.locator(".dock").getByRole("button", { name: "New agent" }).click();
-  else await page.locator(".sidebar__head").getByRole("button", { name: "New agent" }).click();
+async function newChat(page: Page) {
+  await newAgent(page);
   await expect(screen(page)).toBeVisible();
 }
 
@@ -44,7 +43,7 @@ for (const size of [
 
     test(`starts an ephemeral agent in the chosen project with the text as its first message (${size.name})`, async ({ page }) => {
       await open(page);
-      await newChat(page, size.name === "phone");
+      await newChat(page);
       const field = screen(page).getByRole("textbox", { name: "First message" });
       // Focused, ready to type.
       await expect(field).toBeFocused();
@@ -118,14 +117,14 @@ test("a manager takes a voice note as its request, shown in its chat", async ({ 
     expect.objectContaining({ manager: true, attachments: [expect.objectContaining({ kind: "voice" })] }),
   ]);
   expect((await launches())[0]).not.toHaveProperty("task");
-  await page.getByRole("link", { name: /New manager$/ }).first().click();
+  await page.locator(".sidebar .row__link", { hasText: /New manager/ }).first().click();
   await expect(page.locator(".message--owner .audio")).toBeVisible({ timeout: 15_000 });
 });
 
 test("photos and files go with an agent's first message, an admin's project too; a manager's request is text alone", async ({ page }) => {
   // The admin's own projects open their agents in the project's Agents window.
   await open(page, "", ["/features?admin=true"]);
-  await newChat(page, false);
+  await newChat(page);
   const field = screen(page).getByRole("textbox", { name: "First message" });
   await field.fill("Crop these");
   await page.evaluate(async () => {

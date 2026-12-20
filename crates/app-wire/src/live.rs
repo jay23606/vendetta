@@ -40,13 +40,21 @@ pub struct Content {
     /// The status activity's counts; agents never set it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<Summary>,
-    /// The status activity's projects with agents that need the owner or
-    /// work, those needing the owner first, then the busiest.
+    /// The status activity's open questions and approvals, the longest wait
+    /// first: the longest-waiting question, and the longest-waiting approval.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub projects: Vec<ProjectRow>,
+    pub asks: Vec<Ask>,
+    /// The status activity's projects with agents that need the owner or
+    /// work, those needing the owner first, then the busiest: plain text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<ProjectCount>,
     /// How many more such projects there are than `projects` lists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub more: Option<u32>,
+    /// A failure to answer from the lock screen, set by the phone's own
+    /// update, never by the server: shown on the activity until the next push.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
     /// The status activity's usage: one account's weekly and 5-hour
     /// windows, or with several, each one's weekly, the Master's account
     /// first, then in the worker's order.
@@ -107,26 +115,74 @@ pub struct Counter {
     pub value: String,
 }
 
+/// The fleet the status activity counts, as the Overview's lanes do: the
+/// ring has one segment per agent, approvals, then questions, working, ready.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
 )]
 #[serde(deny_unknown_fields)]
 pub struct Summary {
+    /// Agents that need the owner: questions and approvals.
     pub needs: u32,
     pub working: u32,
+    /// Of `needs`, those waiting on an approval.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub approvals: u32,
+    /// Agents with a reply to read or changes to review.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ready: u32,
+    /// Machines the fleet runs on.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub machines: u32,
 }
 
-/// One project of the status activity: its name as the apps show it, its
-/// colour (0 to 11, the apps' project colours), and its agents that need
-/// the owner and work.
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum AskKind {
+    Question,
+    Approval,
+}
+
+/// One question or approval the owner can answer from the lock screen: the
+/// chat and the message holding its buttons, what it asks, and the buttons a
+/// press answers with. `data` is the button's own, pressed as a question
+/// card presses it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ProjectRow {
-    pub name: String,
+pub struct Ask {
+    pub kind: AskKind,
+    pub topic: String,
+    pub message: String,
+    /// The agent, as its chat is titled.
+    pub agent: String,
+    /// The question, or the call an approval is for; absent without a preview.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub color: Option<u32>,
-    pub needs: u32,
-    pub working: u32,
+    pub text: Option<String>,
+    /// When it was asked, milliseconds: its wait counts up from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<i64>,
+    /// At most two answers: a question's options, or an approval's Allow once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<AskOption>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AskOption {
+    pub label: String,
+    pub data: String,
+}
+
+/// A project with agents that need the owner or work, and how many.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectCount {
+    pub name: String,
+    pub count: u32,
 }
 
 /// The fields an update may change, and those it clears.

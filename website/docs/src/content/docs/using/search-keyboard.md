@@ -14,7 +14,6 @@ Pick **Search in chat** from the chat's menu. In the web client in Advanced ther
 - Type at least two characters. Case and accents are ignored.
 - The count reads "2 of 7", and the newest match is selected first.
 - It searches the messages the chat has loaded. In the web client, **Show earlier messages** loads more to search.
-- Folded in-between responses open while you search.
 
 | | Web client | iPhone |
 | --- | --- | --- |

@@ -37,6 +37,7 @@ pub(super) fn team_fixture() -> App {
         auth_failed: None,
         background: None,
         turn_started_ms: None,
+        permission_mode: None,
     };
     let mut fixture = panes();
     let mut other = fixture[2].clone();
@@ -771,7 +772,7 @@ fn muted_agents_show_the_glyph_and_the_mute_key_toggles_them() {
     let mark = |screen: &str, title: &str| {
         screen
             .lines()
-            .map(|line| line.split("││").next().unwrap_or_default())
+            .map(|line| line.chars().take(90).collect::<String>())
             .find(|line| line.contains(title))
             .unwrap_or_else(|| panic!("{title} not drawn:\n{screen}"))
             .contains(glyph)
@@ -814,7 +815,7 @@ fn muted_agents_show_the_glyph_and_the_mute_key_toggles_them() {
     let column = |title: &str| {
         history
             .lines()
-            .filter_map(|line| line.split("││").nth(1))
+            .filter_map(|line| line.char_indices().nth(100).map(|(at, _)| &line[at..]))
             .find_map(|row| row.find(title).map(|at| row[..at].chars().count()))
             .unwrap_or_else(|| panic!("{title} not in history:\n{history}"))
     };
@@ -978,7 +979,7 @@ fn kept_conversations_show_the_pin_and_the_keep_key_toggles_them() {
     let mark = |screen: &str, title: &str| {
         screen
             .lines()
-            .map(|line| line.split("││").next().unwrap_or_default())
+            .map(|line| line.chars().take(90).collect::<String>())
             .find(|line| line.contains(title))
             .unwrap_or_else(|| panic!("{title} not drawn:\n{screen}"))
             .contains(glyph)
@@ -1035,7 +1036,7 @@ fn ephemeral_conversations_show_the_hourglass_live_and_exited() {
     let mark = |screen: &str, title: &str| {
         screen
             .lines()
-            .map(|line| line.split("││").next().unwrap_or_default())
+            .map(|line| line.chars().take(90).collect::<String>())
             .find(|line| line.contains(title))
             .unwrap_or_else(|| panic!("{title} not drawn:\n{screen}"))
             .contains(glyph)
@@ -1250,6 +1251,7 @@ fn renaming_a_row_with_one_agent_names_its_conversation() {
         auth_failed: None,
         background: None,
         turn_started_ms: None,
+        permission_mode: None,
     };
     let mut fixture = panes();
     fixture[0].agents.push(agent(200, "s-0", "Fix it"));
@@ -1652,6 +1654,7 @@ fn agents_are_found_by_the_state_the_legend_names() {
                 auth_failed: None,
                 background: None,
                 turn_started_ms: None,
+                permission_mode: None,
             });
     }
     for (query, found, hidden) in [
@@ -1696,6 +1699,7 @@ fn focus_master_selects_the_master_agent_not_the_selected_terminal() {
                 auth_failed: None,
                 background: None,
                 turn_started_ms: None,
+                permission_mode: None,
             });
         make_master(&mut app, agent);
         app.focus_master();
@@ -1810,6 +1814,7 @@ pub(super) fn tracked_panes() -> Vec<Pane> {
                 auth_failed: None,
                 background: None,
                 turn_started_ms: None,
+                permission_mode: None,
             });
             pane
         })
@@ -2373,7 +2378,7 @@ fn the_default_layout_puts_projects_and_agents_left_and_history_and_preview_righ
     assert_eq!(app.preview_area, Rect::default());
     assert_eq!(
         app.history_area.height,
-        app.projects_area.height + app.tree_area.height + 2
+        app.projects_area.height + app.tree_area.height + 1
     );
     // Over an agent, the preview is beneath it.
     app.branch(true);
@@ -2389,7 +2394,7 @@ fn the_default_layout_puts_projects_and_agents_left_and_history_and_preview_righ
     assert_eq!(app.preview_area, Rect::default());
     assert_eq!(
         app.history_area.height,
-        app.projects_area.height + app.tree_area.height + 2
+        app.projects_area.height + app.tree_area.height + 1
     );
     // Without history, the preview does.
     app.config.history.enabled = false;
@@ -3338,6 +3343,7 @@ fn provider_view_cycle_filters_tree_and_history_consistently() {
             auth_failed: None,
             background: None,
             turn_started_ms: None,
+            permission_mode: None,
         });
         app.panes.push(pane);
     }
@@ -3869,6 +3875,7 @@ fn default_view_shows_agent_tabs_and_allows_expanding_panes() {
         auth_failed: None,
         background: None,
         turn_started_ms: None,
+        permission_mode: None,
     });
     app.rebuild();
     assert_eq!(app.rows.len(), 2);
@@ -3911,6 +3918,7 @@ fn session_shows_each_status_in_tab_pane_and_process_order() {
                 auth_failed: None,
                 background: None,
                 turn_started_ms: None,
+                permission_mode: None,
             });
     }
     app.panes.reverse();
@@ -4223,6 +4231,7 @@ fn agents_outside_tmux_join_their_project_and_never_target_a_pane() {
         auth_failed: None,
         background: None,
         turn_started_ms: None,
+        permission_mode: None,
     };
     app.unplaced = vec![
         agent(901, &cwd, State::Input),
@@ -4935,7 +4944,7 @@ fn an_unlisted_provider_shows_its_id_and_the_generic_icon() {
     let icons = IconSet::detect(vendetta_ui_common::icons::Icons::Nerd);
     assert_eq!(
         icons.badge("newcode"),
-        (icons.get(Icon::Agent).to_owned(), MUTED)
+        (icons.get(Icon::Agent).to_owned(), Color::Rgb(127, 132, 156))
     );
     assert_eq!(crate::harnesses::name("newcode"), "newcode");
     assert_eq!(crate::harnesses::name(""), "Agent");
@@ -5393,6 +5402,7 @@ fn chat_panel_fixture(show: crate::config::PreviewShow) -> App {
         auth_failed: None,
         background: None,
         turn_started_ms: None,
+        permission_mode: None,
     });
     app.panes = fixture;
     app.rebuild();

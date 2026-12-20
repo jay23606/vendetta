@@ -1240,3 +1240,215 @@ fn scanner_tracks_turn_start_across_working_and_completed_hooks() {
         .unwrap();
     assert_eq!(seen, vec![(Activity::Completed, 1012, None)]);
 }
+
+#[test]
+fn a_quiet_reply_a_sandbox_recorded_alerts_the_owner_of_no_one() {
+    vendetta_layers_testing::serve();
+    let settings = Settings::default();
+    let router = Router {
+        settings: &settings,
+        master: None,
+        control: None,
+        relay: None,
+        feed: None,
+    };
+    let route = |quiet: bool| {
+        let mut awaiting = Awaiting::default();
+        router.route(
+            Happened {
+                process: "process".into(),
+                key: "conversation".into(),
+                provider: "fixture",
+                activity: Activity::Completed,
+                title: "Manager",
+                project: "demo",
+                master: false,
+                pane: "",
+                session: "",
+                session_file: None,
+                detail: "",
+                updated_ms: 1,
+                expiry: EXPIRY,
+                turn_started_ms: None,
+                background: 0,
+                muted: false,
+                quiet,
+            },
+            &mut awaiting,
+        );
+        awaiting.held.len()
+    };
+    assert_eq!(route(false), 1, "a reply alerts");
+    assert_eq!(
+        route(true),
+        0,
+        "a quiet one, as its sandbox saw it, does not"
+    );
+}
+
+#[test]
+fn a_quiet_turns_end_is_no_alert_and_the_next_question_or_approval_still_is() {
+    vendetta_layers_testing::serve();
+    let settings = Settings::default();
+    let router = Router {
+        settings: &settings,
+        master: None,
+        control: None,
+        relay: None,
+        feed: None,
+    };
+    let route = |activity: Activity, quiet: bool, awaiting: &mut Awaiting| {
+        router.route(
+            Happened {
+                process: "process".into(),
+                key: "conversation".into(),
+                provider: "fixture",
+                activity,
+                title: "Manager",
+                project: "demo",
+                master: false,
+                pane: "",
+                session: "",
+                session_file: None,
+                detail: "",
+                updated_ms: 1,
+                expiry: EXPIRY,
+                turn_started_ms: None,
+                background: 0,
+                muted: false,
+                quiet,
+            },
+            awaiting,
+        )
+    };
+    let mut awaiting = Awaiting::default();
+    // Its end says it alerted nobody, so the caller keeps no note of it that
+    // would hold back what follows.
+    assert!(!route(Activity::Completed, true, &mut awaiting));
+    assert!(awaiting.held.is_empty());
+    for next in [Activity::Approval, Activity::Input] {
+        assert!(route(next, true, &mut awaiting), "{next:?}");
+    }
+    assert_eq!(awaiting.held.len(), 2, "both alert the owner");
+}
+
+/// A quiet turn's end an event told leaves a listing's showing of the same
+/// end no alert, though its quiet mark is gone by then; a question after it
+/// still alerts.
+#[test]
+fn a_listing_of_a_quiet_turns_end_an_event_told_is_no_alert_and_the_next_question_is() {
+    vendetta_layers_testing::serve();
+    let settings = Settings::default();
+    let router = Router {
+        settings: &settings,
+        master: None,
+        control: None,
+        relay: None,
+        feed: None,
+    };
+    let start = Instant::now();
+    let mut transitions = Transitions::default();
+    let mut awaiting = Awaiting::default();
+    let told = |at_ms: i64| Happened {
+        process: "a".into(),
+        key: "conversation-a".into(),
+        provider: "fixture",
+        activity: Activity::Completed,
+        title: "Manager",
+        project: "demo",
+        master: false,
+        pane: "",
+        session: "",
+        session_file: None,
+        detail: "",
+        updated_ms: at_ms,
+        expiry: EXPIRY,
+        turn_started_ms: None,
+        background: 0,
+        muted: false,
+        quiet: true,
+    };
+    let at = |state: &str, question: bool, at_ms: i64| {
+        let mut agents = listing(&[("a", state, question, "")]);
+        agents[0]["updated_ms"] = at_ms.into();
+        agents
+    };
+    transitions.observe(&at("idle", false, 1_000), start);
+    transitions.observe(&at("running", false, 2_000), start);
+    assert!(!router.route(told(3_000), &mut awaiting));
+    for (chat, at_ms) in awaiting.quiet_ended.drain(..) {
+        transitions.quiet_ended(chat, start, at_ms);
+    }
+    // The listing shows the turn over with no quiet mark: its table was cleared.
+    transitions.observe(&at("idle", false, 3_000), start);
+    assert!(
+        transitions.due(start + HOLD).is_empty(),
+        "the same end is no alert"
+    );
+    transitions.observe(&at("input", true, 4_000), start + HOLD);
+    assert_eq!(
+        kinds(transitions.due(start + HOLD * 2)),
+        [("a".to_owned(), Activity::Input as u8)]
+    );
+}
+
+/// A quiet turn's told end holds back no later turn's: its start clears it,
+/// and a quiet end with background work running records none.
+#[test]
+fn a_turn_after_a_quiet_ones_told_end_alerts_though_it_ends_within_the_repeat_window() {
+    vendetta_layers_testing::serve();
+    let settings = Settings::default();
+    let router = Router {
+        settings: &settings,
+        master: None,
+        control: None,
+        relay: None,
+        feed: None,
+    };
+    let start = Instant::now();
+    let mut transitions = Transitions::default();
+    let mut awaiting = Awaiting::default();
+    let told = |at_ms: i64, background: usize| Happened {
+        process: "a".into(),
+        key: "conversation-a".into(),
+        provider: "fixture",
+        activity: Activity::Completed,
+        title: "Manager",
+        project: "demo",
+        master: false,
+        pane: "",
+        session: "",
+        session_file: None,
+        detail: "",
+        updated_ms: at_ms,
+        expiry: EXPIRY,
+        turn_started_ms: None,
+        background,
+        muted: false,
+        quiet: true,
+    };
+    let at = |state: &str, started: i64, at_ms: i64| {
+        let mut agents = listing(&[("a", state, false, "")]);
+        agents[0]["updated_ms"] = at_ms.into();
+        agents[0]["turn_started_ms"] = started.into();
+        agents
+    };
+    transitions.observe(&at("idle", 0, 1_000), start);
+    transitions.observe(&at("running", 2_000, 2_000), start);
+    assert!(!router.route(told(3_000, 0), &mut awaiting));
+    for (chat, at_ms) in awaiting.quiet_ended.drain(..) {
+        transitions.quiet_ended(chat, start, at_ms);
+    }
+    transitions.observe(&at("idle", 2_000, 3_000), start);
+    // The owner's prompt starts the next turn, which ends five seconds on.
+    transitions.observe(&at("running", 5_000, 5_000), start + HOLD);
+    transitions.observe(&at("idle", 5_000, 8_000), start + HOLD);
+    assert_eq!(
+        kinds(transitions.due(start + HOLD * 3)),
+        [("a".to_owned(), Activity::Completed as u8)],
+        "the owner's turn alerts"
+    );
+    // A quiet end that left background work running notes nothing.
+    assert!(!router.route(told(9_000, 1), &mut awaiting));
+    assert!(awaiting.quiet_ended.is_empty());
+}

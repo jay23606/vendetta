@@ -17,11 +17,11 @@ use std::{
 };
 
 /// The most files one view reads.
-const MAX_FILES: usize = 300;
+pub(crate) const MAX_FILES: usize = 300;
 /// The most of one file read; past it the file is listed, not diffed.
-const MAX_FILE: u64 = 1024 * 1024;
+pub(crate) const MAX_FILE: u64 = 1024 * 1024;
 /// The most read across every file.
-const MAX_TOTAL: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_TOTAL: u64 = 16 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -50,6 +50,8 @@ pub struct WorkFile {
     pub binary: bool,
     /// Too large to read, or past the view's bounds: listed only.
     pub skipped: bool,
+    /// How git lists it: `A`dded, `D`eleted, `M`odified.
+    pub letter: char,
     pub hunks: Option<File>,
 }
 
@@ -65,11 +67,13 @@ pub struct Snapshot {
 
 /// Every filter driver the repo's config names: git may run one wherever it
 /// reads a file's content to compare it, attributes or not.
-fn filters(top: &Path) -> Vec<String> {
-    let Ok((_, out)) = git::run(
+fn filters(top: &Path, limit: std::time::Duration) -> Vec<String> {
+    let Ok((_, out)) = git::run_env(
         Some(top),
         &["config", "--null", "--get-regexp", r"^filter\."],
         None,
+        &[],
+        limit,
     ) else {
         return Vec::new();
     };
@@ -88,8 +92,24 @@ fn filters(top: &Path) -> Vec<String> {
 }
 
 fn git_in(top: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    let (ok, out) = git_in_env(top, args, None, &[], None)?;
+    anyhow::ensure!(ok, "git {} failed in the work tree", args[0]);
+    Ok(out)
+}
+
+/// [`git_in`] feeding `input`, with `env` set, for at most `limit` (the
+/// plugin's default when none): the filters stay blanked, so nothing the
+/// repo's config names runs. Whether git succeeded is its first part.
+pub(crate) fn git_in_env(
+    top: &Path,
+    args: &[&str],
+    input: Option<&[u8]>,
+    env: &[(&str, &std::ffi::OsStr)],
+    limit: Option<std::time::Duration>,
+) -> Result<(bool, Vec<u8>)> {
     // Each configured filter's commands, blank: none runs.
-    let blank: Vec<String> = filters(top)
+    let limit = limit.unwrap_or(git::LIMIT);
+    let blank: Vec<String> = filters(top, limit)
         .iter()
         .flat_map(|name| {
             ["clean=", "smudge=", "process=", "required=false"]
@@ -113,12 +133,11 @@ fn git_in(top: &Path, args: &[&str]) -> Result<Vec<u8>> {
     ];
     all.extend(blank.iter().map(String::as_str));
     all.extend_from_slice(args);
-    let (ok, out) = git::run(Some(top), &all, None)?;
-    anyhow::ensure!(ok, "git {} failed in the work tree", args[0]);
-    Ok(out)
+    let (ok, out) = git::run_env(Some(top), &all, input, env, limit)?;
+    Ok((ok, out))
 }
 
-fn paths(out: &[u8]) -> Vec<String> {
+pub(crate) fn paths(out: &[u8]) -> Vec<String> {
     out.split(|b| *b == 0)
         .filter(|p| !p.is_empty())
         .map(|p| String::from_utf8_lossy(p).into_owned())
@@ -126,7 +145,7 @@ fn paths(out: &[u8]) -> Vec<String> {
 }
 
 /// `--name-status -z` as (letter, path) pairs.
-fn named(out: &[u8]) -> Vec<(char, String)> {
+pub(crate) fn named(out: &[u8]) -> Vec<(char, String)> {
     let fields = paths(out);
     fields
         .chunks(2)
@@ -158,19 +177,45 @@ fn read_file(path: &Path) -> Option<Option<Vec<u8>>> {
     Some(Some(bytes))
 }
 
-fn binary(bytes: &[u8]) -> bool {
+pub(crate) fn binary(bytes: &[u8]) -> bool {
     bytes.iter().take(8000).any(|b| *b == 0)
 }
 
 /// HEAD's copy of each path, raw: no filter runs.
 fn head_blobs(top: &Path, paths: &[String]) -> Result<HashMap<String, Vec<u8>>> {
+    blobs(top, "HEAD", paths, &[], git::LIMIT)
+}
+
+/// `rev`'s copy of each path (a tree or commit), raw: no filter runs. A path
+/// with a line break in it is left out, as `cat-file --batch` cannot name it.
+pub(crate) fn blobs(
+    top: &Path,
+    rev: &str,
+    paths: &[String],
+    env: &[(&str, &std::ffi::OsStr)],
+    limit: std::time::Duration,
+) -> Result<HashMap<String, Vec<u8>>> {
+    let paths: Vec<String> = paths
+        .iter()
+        .filter(|p| !p.contains('\n'))
+        .cloned()
+        .collect();
+    let paths = paths.as_slice();
     let mut input = String::new();
     for path in paths {
-        input.push_str("HEAD:");
+        input.push_str(rev);
+        input.push(':');
         input.push_str(path);
         input.push('\n');
     }
-    let (_, out) = git::run(Some(top), &["cat-file", "--batch"], Some(input.as_bytes()))?;
+    let (ok, out) = git::run_env(
+        Some(top),
+        &["cat-file", "--batch"],
+        Some(input.as_bytes()),
+        env,
+        limit,
+    )?;
+    anyhow::ensure!(ok, "git cat-file failed");
     let mut blobs = HashMap::new();
     let mut rest = out.as_slice();
     for path in paths {
@@ -197,11 +242,16 @@ fn head_blobs(top: &Path, paths: &[String]) -> Result<HashMap<String, Vec<u8>>> 
 }
 
 /// The unified diff of two byte strings, as git makes it outside any repo.
-fn diff_bytes(scratch: &Path, old: &[u8], new: &[u8]) -> Result<Option<File>> {
+pub(crate) fn diff_bytes(
+    scratch: &Path,
+    old: &[u8],
+    new: &[u8],
+    limit: std::time::Duration,
+) -> Result<Option<File>> {
     let (a, b) = (scratch.join("a"), scratch.join("b"));
     std::fs::write(&a, old)?;
     std::fs::write(&b, new)?;
-    let (_, out) = git::run(
+    let (_, out) = git::run_env(
         Some(scratch),
         &[
             "-c",
@@ -216,6 +266,8 @@ fn diff_bytes(scratch: &Path, old: &[u8], new: &[u8]) -> Result<Option<File>> {
             "b",
         ],
         None,
+        &[],
+        limit,
     )?;
     Ok(diff::parse(&String::from_utf8_lossy(&out))
         .into_iter()
@@ -295,41 +347,18 @@ pub fn read(top: &Path, scratch_root: &Path, now_ms: i64) -> Result<Snapshot> {
             read_file(&top.join(&path))
         };
         let Some(new) = new else { continue };
-        let mut file = WorkFile {
-            path: path.clone(),
+        if let Some(file) = render(
+            &path,
             kind,
-            add: 0,
-            del: 0,
-            binary: false,
-            skipped: false,
-            hunks: None,
-        };
-        match new {
-            None => file.skipped = true,
-            Some(new) => {
-                total += (old.len() + new.len()) as u64;
-                if total > MAX_TOTAL || old.len() as u64 > MAX_FILE {
-                    file.skipped = true;
-                } else if binary(&old) || binary(&new) {
-                    file.binary = true;
-                } else if old == new {
-                    // Its stats changed, not its content.
-                    continue;
-                } else if let Some(mut parsed) = diff_bytes(&scratch.0, &old, &new)? {
-                    parsed.path = path.clone();
-                    parsed.old_path = None;
-                    parsed.status = match (letter, kind) {
-                        (_, Kind::Untracked) | ('A', _) => diff::Status::Added,
-                        ('D', _) => diff::Status::Deleted,
-                        _ => diff::Status::Modified,
-                    };
-                    file.add = parsed.add;
-                    file.del = parsed.del;
-                    file.hunks = Some(parsed);
-                }
-            }
+            letter,
+            old,
+            new,
+            &mut total,
+            &scratch.0,
+            git::LIMIT,
+        )? {
+            files.push(file);
         }
-        files.push(file);
     }
     Ok(Snapshot {
         head,
@@ -339,8 +368,64 @@ pub fn read(top: &Path, scratch_root: &Path, now_ms: i64) -> Result<Snapshot> {
     })
 }
 
+/// One changed file as the views list it: its old bytes against its new
+/// (`None` too large to read), read against `total` of the bounds across
+/// the view. `None` for a file whose content did not change.
+#[allow(clippy::too_many_arguments)] // one file's old and new bytes, the shared bounds and the clock
+pub(crate) fn render(
+    path: &str,
+    kind: Kind,
+    letter: char,
+    old: Vec<u8>,
+    new: Option<Vec<u8>>,
+    total: &mut u64,
+    scratch: &Path,
+    limit: std::time::Duration,
+) -> Result<Option<WorkFile>> {
+    let mut file = WorkFile {
+        path: path.to_owned(),
+        kind,
+        add: 0,
+        del: 0,
+        binary: false,
+        skipped: false,
+        letter: if matches!(letter, 'A' | 'D') {
+            letter
+        } else {
+            'M'
+        },
+        hunks: None,
+    };
+    match new {
+        None => file.skipped = true,
+        Some(new) => {
+            *total += (old.len() + new.len()) as u64;
+            if *total > MAX_TOTAL || old.len() as u64 > MAX_FILE {
+                file.skipped = true;
+            } else if binary(&old) || binary(&new) {
+                file.binary = true;
+            } else if old == new {
+                // Its stats changed, not its content.
+                return Ok(None);
+            } else if let Some(mut parsed) = diff_bytes(scratch, &old, &new, limit)? {
+                parsed.path = path.to_owned();
+                parsed.old_path = None;
+                parsed.status = match (letter, kind) {
+                    (_, Kind::Untracked) | ('A', _) => diff::Status::Added,
+                    ('D', _) => diff::Status::Deleted,
+                    _ => diff::Status::Modified,
+                };
+                file.add = parsed.add;
+                file.del = parsed.del;
+                file.hunks = Some(parsed);
+            }
+        }
+    }
+    Ok(Some(file))
+}
+
 /// A scratch folder of the plugin's own, removed when dropped.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
@@ -348,7 +433,7 @@ impl Drop for Scratch {
     }
 }
 
-fn tempdir(root: &Path) -> Result<Scratch> {
+pub(crate) fn tempdir(root: &Path) -> Result<Scratch> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = root.join(format!(

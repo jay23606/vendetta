@@ -19,6 +19,10 @@ pub struct TeamsView {
     /// Each member's managers, oldest first, by its conversation.
     #[serde(default)]
     pub managers: BTreeMap<String, Vec<String>>,
+    /// The global Manager updates setting: a manager's replies to team
+    /// updates alert the owner as any reply does.
+    #[serde(default)]
+    pub team_updates: bool,
 }
 
 /// One manager's team.
@@ -29,6 +33,10 @@ pub struct TeamEntry {
     pub members: Vec<String>,
     #[serde(default)]
     pub choices: Choices,
+    /// Its replies to team updates alert the owner (its own setting, else
+    /// the global one).
+    #[serde(default)]
+    pub team_updates: bool,
 }
 
 /// What the agents a manager creates run with, by provider, unless its
@@ -167,6 +175,61 @@ pub struct MuteAgents {
 }
 
 request!(MuteAgents = "mute_agents" => Muted);
+
+/// Sets whether a manager's replies to team updates alert the owner. The
+/// owner's and supervised plugins' alone.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetTeamUpdates {
+    /// The manager, by conversation or process key; the global setting
+    /// when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    pub on: bool,
+}
+
+request!(SetTeamUpdates = "set_team_updates" => TeamUpdatesSet);
+
+/// The setting now: the manager's conversation, and the value it holds
+/// (the effective one for a manager).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default)]
+pub struct TeamUpdatesSet {
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "super::lenient"
+    )]
+    pub agent: Option<String>,
+    #[serde(deserialize_with = "super::lenient")]
+    pub on: bool,
+}
+
+/// A quiet schedule is about to prompt an agent, or did not: the worker keeps
+/// which turns are quiet, so the scheduler, a process of its own, asks it. The
+/// owner's and supervised plugins' alone.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QuietSchedule {
+    /// The agent's conversation key.
+    pub agent: String,
+    /// The schedule's ID: only its own prompt leaves the turn quiet.
+    pub schedule: String,
+    /// True before the prompt goes out: the turn it starts is quiet, and a
+    /// schedule's. False when it did not go out: the mark is undone.
+    pub on: bool,
+}
+
+request!(QuietSchedule = "quiet_schedule" => QuietScheduled);
+
+/// The agent whose quiet turn was marked, or unmarked.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default)]
+pub struct QuietScheduled {
+    #[serde(deserialize_with = "super::lenient")]
+    pub agent: String,
+    #[serde(deserialize_with = "super::lenient")]
+    pub on: bool,
+}
 
 /// Reads the owner's manual agent order (canonical conversation keys).
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]

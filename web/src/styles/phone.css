@@ -386,3 +386,15 @@
     --toast-top: calc(env(safe-area-inset-top) + 60px);
   }
 }
+
+/* The view switch and the question's key hints need room and a keyboard. */
+@media (max-width: 640px) {
+  .chat__actions .segmented {
+    display: none;
+  }
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .question__keys {
+    display: none;
+  }
+}

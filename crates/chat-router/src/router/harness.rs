@@ -363,6 +363,9 @@ pub struct Harness {
     /// The transport's quiet switch, and its state at each send.
     pub quiet: bool,
     pub sent_quiet: Vec<bool>,
+    /// The transport's routine switch, and its state at each send.
+    pub routine: bool,
+    pub sent_routine: Vec<bool>,
     /// The transport's alerting switch, and its state at each send.
     pub alerting: bool,
     pub sent_alerting: Vec<bool>,
@@ -528,6 +531,9 @@ impl Transport for FakeTransport {
     }
     fn set_quiet(&mut self, quiet: bool) {
         self.0.lock().quiet = quiet;
+    }
+    fn set_routine(&mut self, routine: bool) {
+        self.0.lock().routine = routine;
     }
     fn set_alerting(&mut self, alerting: bool) {
         self.0.lock().alerting = alerting;
@@ -962,6 +968,8 @@ impl Transport for FakeTransport {
         harness.sent.push(message.payload.clone());
         let quiet = harness.quiet;
         harness.sent_quiet.push(quiet);
+        let routine = harness.routine;
+        harness.sent_routine.push(routine);
         let alerting = harness.alerting;
         harness.sent_alerting.push(alerting);
         if let Some(stop) = &harness.stop_after_send {

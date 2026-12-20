@@ -21,12 +21,6 @@ export function ProgressMark({ status }: { status: PlanStatus }) {
   );
 }
 
-/** What the collapsed strip names: the item in progress, else the next one, else the last done. */
-export function progressFocus(progress: ProgressPlan): ProgressItem | undefined {
-  const s = progress.summary;
-  return s.now ?? s.next ?? s.last_done;
-}
-
 /** The chat doing an item, by its name here; a reply in it says so. */
 function linkLabel(state: chat.ChatState, link: Ref): string {
   const name = link.topic && state.topics[link.topic] ? chat.displayName(state, link.topic) : "Agent";

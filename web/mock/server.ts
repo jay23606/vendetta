@@ -4,6 +4,7 @@
 // Pair with code MOCKMOCKMOCKMOCKMOCK, or reuse token "mock-token".
 // MOCK_DEMO=1 replaces the test fixtures with the demo world in the README's
 // screenshots; add MOCK_QUIET=1 so its running agents keep running.
+// MOCK_RUN=1 adds a plan and a run of tool calls to the demo's running chat (t1), and in-between work before a final reply to t4.
 // MOCK_SHARING=1 (or GET /sharing?on) adds people and shares (mock/sharing.ts).
 
 const portArg = process.argv.indexOf("--port");
@@ -23,7 +24,7 @@ import { type J, newId, sockets } from "./base";
 import { emit, epoch, later, log, out, restartLog, seq, setState, setSubagents, setTools, snapshot, windowing } from "./engine";
 import { resetStarts, setScript } from "./start";
 import { fleetChats, fleetWorkers, projectSet, recordNamed, resetProjects, setWorktreeChats } from "./projects";
-import { INITIAL_STARTED_BY, INITIAL_TODOS, demoSubagents, startedBy, todos, add, addLive, audioReply, blobs, connections, delays, deletedHistory, demoWorld, drafts, drops, dropOnce, failures, features, groups, HARNESSES, initial, INITIAL_FEATURES, INITIAL_KEPT, INITIAL_PROJECT_FILES, ephemeral, INITIAL_STOPPED, INITIAL_TEAM_CHOICES, kept, launches, sandboxes, marks, PROJECTS, messages, pageBlob, pageStates, projectFiles, queues, resumed, sentPhotos, setEmpty, setMasterInHistory, setPicturesWithheld, setUnanswerable, setSchedulerRunning, setSchedules, setTasks, sharing, stoppedMs, activeMs, subtitled, tasks, tasksZone, teamChoices, teamChoiceSets, agentChoices, agentChoiceSets, managerSets, hiddenManagers, deleteRequests, topics, videoReply, voices } from "./world";
+import { INITIAL_STARTED_BY, INITIAL_TODOS, demoSubagents, startedBy, todos, add, addLive, audioReply, blobs, connections, delays, deletedHistory, demoWorld, drafts, drops, dropOnce, failures, features, groups, HARNESSES, initial, INITIAL_FEATURES, INITIAL_KEPT, INITIAL_PROJECT_FILES, ephemeral, INITIAL_STOPPED, INITIAL_TEAM_CHOICES, kept, launches, sandboxes, marks, PROJECTS, messages, pageBlob, pageStates, projectFiles, queues, resumed, sentPhotos, setEmpty, setMasterInHistory, setPicturesWithheld, setUnanswerable, setSchedulerRunning, setSchedules, setTasks, sharing, stoppedMs, activeMs, subtitled, tasks, tasksZone, teamChoices, teamChoiceSets, teamUpdates, agentChoices, agentChoiceSets, managerSets, hiddenManagers, deleteRequests, topics, videoReply, voices } from "./world";
 import { ask, askable } from "./questions";
 import { handleSchedule, handleTask } from "./schedules";
 import { handleAgents } from "./agents";
@@ -40,6 +41,7 @@ import { liveEditsRoute, resetLiveEdits } from "./live_edits";
 import { handleToolDetail, resetToolDetails, toolDetailsRoute } from "./tool_details";
 import { elevenLabsClose, elevenLabsMessage, elevenLabsOpen, handleVoice, resetVoice, voiceDropped, voiceRoute, voiceUpgrade } from "./voice";
 import { crowdedRoute } from "./rows";
+import { arrangeChanges, demoChanges } from "./diff";
 import { handleUploadCancel, handleUploadChunk, handleUploadStart, resetUploads, uploadsRoute } from "./uploads";
 function emptyWorld() {
   reset();
@@ -74,6 +76,9 @@ function reset() {
   resetMedia();
   resetUploads();
   teamChoiceSets.length = 0;
+  teamUpdates.global = false;
+  teamUpdates.overrides.clear();
+  for (const t of Object.values(topics)) delete t.team_updates;
   agentChoiceSets.length = 0;
   for (const k of Object.keys(agentChoices)) delete agentChoices[k];
   managerSets.length = 0;
@@ -204,9 +209,28 @@ resetProjects(PROJECTS);
 // The demo's projects are its groups.
 if (process.env.MOCK_DEMO) {
   demoWorld();
+  arrangeChanges(demoChanges());
   // The release lead stays first in atlas-api, whatever its agents do.
   setPins({ agents: ["t8"] });
   resetProjects(groups.filter((g) => g.name !== "Chats").map((g) => ({ name: g.name, cwd: `/home/me/projects/${g.name}` })));
+}
+// MOCK_RUN=1 gives the demo's running chat (t1) a plan and a run of tool calls, for the plan bar, the Plan tab and folded runs.
+if (process.env.MOCK_RUN) {
+  progressRoute(new URL("http://mock/progress?topic=t1&plan=1"));
+  toolDetailsRoute(new URL("http://mock/tool-parts?topic=t1&extra=1"));
+  topics.t1.permission_mode = "acceptEdits";
+  // A finished turn in "Review open PRs" (t4): in-between work before its final reply, for Reply mode.
+  const minute = 60_000;
+  const at = Date.now();
+  const work = [
+    add({ topic: "t4", from: "agent", ts: at - 94 * minute, text: "Listing the open PRs first.\n\n⏺ Bash(gh pr list --state open)", format: "progress" }),
+    add({ topic: "t4", from: "agent", ts: at - 93 * minute, text: "Reading the two that touch auth.\n\n⏺ Read(src/auth/lease.rs)\n⏺ Read(src/auth/session.rs)", format: "progress" }),
+  ];
+  // The final reply comes after the work: it is added again, so its id follows theirs.
+  const at4 = messages.findIndex((m) => m.topic === "t4" && String(m.text).includes("reviewed the four"));
+  const [reply] = messages.splice(at4, 1);
+  const { id: _id, ...rest } = reply;
+  add(rest);
 }
 if (process.env.MOCK_WORLD) {
   const arrange = (await import(resolve(process.env.MOCK_WORLD))).default;

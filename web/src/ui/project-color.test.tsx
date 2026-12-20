@@ -7,12 +7,6 @@ const PHONE = { width: 390, height: 844 };
 type User = Awaited<ReturnType<typeof openApp>>["user"];
 
 const context = () => document.documentElement.dataset.context ?? null;
-/** The project bar's colour, as its classes and style give it. */
-const bar = (project: string) => {
-  const el = all(".project").find((p) => p.dataset.project === project)?.querySelector(".q-pbar");
-  if (!el) throw new Error(`no bar for ${project}`);
-  return `${el.className}|${el.getAttribute("style") ?? ""}`;
-};
 const swatch = (name: string) => screen.getByRole("menuitemradio", { name });
 
 /** A project page's Color: on a phone, in its Project actions menu. */
@@ -28,7 +22,6 @@ async function listColor(user: User, project: string) {
 test("a project takes another colour from its menu, and its page's accent follows", async () => {
   const picks = agentsSent("canvas_color");
   const { user } = await openApp("#/", PHONE);
-  const before = await waitFor(() => bar("billing"));
   await listColor(user, "billing");
   await waitFor(() => expect(screen.getAllByRole("menuitemradio")).toHaveLength(12));
   // Its colour is ticked once the project's colours have arrived, which may be after the swatches.
@@ -37,7 +30,6 @@ test("a project takes another colour from its menu, and its page's accent follow
   await user.click(swatch("Teal"));
   await poll(() => picks.length, (n) => expect(n).toBe(1));
   expect(picks[0]).toEqual({ project: "billing", color: 4 });
-  await waitFor(() => expect(bar("billing")).not.toBe(before));
 
   // Its page wears it, and its Color (in Project actions on a phone) shows it checked; picking another changes the accent at once.
   go("#/project/billing");

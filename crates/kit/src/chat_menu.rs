@@ -33,8 +33,6 @@ pub struct Context {
     pub pending: Vec<String>,
     /// The bar's chat is the root chat, with no agent of its own.
     pub root: bool,
-    /// The chat folds in-between responses away.
-    pub folds: bool,
 }
 
 /// What the menu reads of the chat itself.
@@ -43,11 +41,18 @@ pub struct Context {
 pub struct Chat {
     pub master: bool,
     pub manager: bool,
+    /// A manager's replies to team updates alert the owner (its effective
+    /// Manager updates setting).
+    pub team_updates: bool,
     /// Its managers' chats.
     pub managers: Vec<String>,
     pub muted: bool,
     pub kept: bool,
     pub ephemeral: bool,
+    /// The owner snoozed it.
+    pub snoozed: bool,
+    /// The owner settled it, or it settled on its own.
+    pub settled: bool,
     /// Its project's vendetta.toml declares it.
     pub declared: bool,
     /// A declared agent paused, idle-stopped, or failed, which Start starts again.
@@ -74,10 +79,13 @@ impl Chat {
         Chat {
             master: topic.master,
             manager: topic.manager,
+            team_updates: topic.team_updates.unwrap_or(false),
             managers: topic.managers.clone(),
             muted: topic.muted,
             kept: topic.kept,
             ephemeral: topic.ephemeral,
+            snoozed: topic.snoozed_until_ms.is_some(),
+            settled: topic.settled.is_some(),
             declared: declared.is_some(),
             startable: declared.is_some_and(|d| d.paused || d.idle_stopped || d.failed.is_some()),
             starting: topic.start.is_some(),
@@ -102,7 +110,7 @@ impl Chat {
 #[serde(rename_all = "camelCase")]
 pub struct Item {
     /// What it does: `open`, `voiceNote`, `interrupt`, `read`, `pin`, `unpin`,
-    /// `mute`, `unmute`, `keep`, `unkeep`, `ephemeral`, `notEphemeral`,
+    /// `mute`, `unmute`, `teamUpdatesOn`, `teamUpdatesOff`, `snooze`, `unsnooze`, `settle`, `unsettle`, `keep`, `unkeep`, `ephemeral`, `notEphemeral`,
     /// `usage`, `terminal`, `voiceMode`, `rename`, `picture`,
     /// `removeFromManager`, `managers`, `teamChoices`, `stopManaging`,
     /// `start`, `retry`, `restart`, `pause`, `stop`, `delete`.
@@ -113,7 +121,7 @@ pub struct Item {
     pub enabled: bool,
     /// Counted on the menu's button: a waiting update for Restart.
     pub badge: Option<String>,
-    /// A toggle's state: Show In-Between Responses.
+    /// A toggle's state, for an action that is one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checked: Option<bool>,
 }
@@ -129,14 +137,28 @@ const STARTING_HIDDEN: &[&str] = &[
 ];
 /// What a read-only chat keeps while its worker is out of reach: reading it,
 /// and the owner's own mute and read marker.
-const UNREACHABLE_KEPT: &[&str] = &["open", "read", "mute", "unmute"];
+const UNREACHABLE_KEPT: &[&str] = &[
+    "open",
+    "read",
+    "mute",
+    "unmute",
+    "snooze",
+    "unsnooze",
+    "settle",
+    "unsettle",
+    "teamUpdatesOn",
+    "teamUpdatesOff",
+];
 
 /// The base action a pending entry names for a toggled one.
 fn base(action: &str) -> &str {
     match action {
         "unpin" => "pin",
         "unmute" => "mute",
+        "teamUpdatesOn" | "teamUpdatesOff" => "teamUpdates",
         "unkeep" => "keep",
+        "unsnooze" => "snooze",
+        "unsettle" => "settle",
         "notEphemeral" => "ephemeral",
         "pause" => "stop",
         other => other,
@@ -154,6 +176,12 @@ pub fn title(action: &str) -> &'static str {
         "unpin" => "Unpin",
         "mute" => "Mute",
         "unmute" => "Unmute",
+        "teamUpdatesOn" => "Notify on Team Updates",
+        "teamUpdatesOff" => "Quiet Team Updates",
+        "snooze" => "Snooze…",
+        "unsnooze" => "Unsnooze",
+        "settle" => "Settle",
+        "unsettle" => "Unsettle",
         "keep" => "Keep",
         "unkeep" => "Don’t Keep",
         "ephemeral" => "Make Ephemeral",
@@ -176,7 +204,6 @@ pub fn title(action: &str) -> &'static str {
         "photos" => "Photos and Videos",
         "refresh" => "Refresh",
         "search" => "Search in Chat",
-        "inBetween" => "Show In-Between Responses",
         "agents" => "Agents",
         "newInTeam" => "New Agent in Team…",
         _ => "",
@@ -190,6 +217,27 @@ pub fn leaving<'a>(topic: &'a Chat, under: Option<&str>) -> Option<&'a str> {
         .and_then(|under| topic.managers.iter().find(|m| *m == under))
         .or_else(|| (topic.managers.len() == 1).then(|| &topic.managers[0]))
         .map(String::as_str)
+}
+
+/// Notify on Team Updates, or Quiet Team Updates once they notify: a manager's
+/// own setting, which overrides the global Manager updates one.
+fn team_updates(topic: &Chat) -> &'static str {
+    if topic.team_updates {
+        "teamUpdatesOff"
+    } else {
+        "teamUpdatesOn"
+    }
+}
+
+/// Snooze and Settle, or what undoes them: the owner's own, for any chat but the Master.
+fn lifecycle(topic: &Chat) -> Vec<&'static str> {
+    if topic.master {
+        return vec![];
+    }
+    vec![
+        if topic.snoozed { "unsnooze" } else { "snooze" },
+        if topic.settled { "unsettle" } else { "settle" },
+    ]
 }
 
 /// The actions of a chat's menu in sections: Open Chat and a voice note
@@ -219,6 +267,7 @@ pub fn actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
         if c.voice_mode && drives {
             rest.push("voiceMode");
         }
+        rest.extend(lifecycle(topic));
     } else {
         // Pins are the owner's own agents': never a shared chat's or the Master's.
         if !topic.master {
@@ -245,6 +294,8 @@ pub fn actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
             rest.push("rename");
         }
         rest.push("picture");
+        // After the items that always had a place, so none of them moves.
+        rest.extend(lifecycle(topic));
         if teamed && !topic.managers.is_empty() {
             rest.push("removeFromManager");
         }
@@ -252,6 +303,7 @@ pub fn actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
             rest.push("managers");
         }
         if !topic.master && topic.manager {
+            rest.push(team_updates(topic));
             rest.push("teamChoices");
             if topic.managers.is_empty() && !declared {
                 rest.push("stopManaging");
@@ -319,7 +371,7 @@ fn item(
     title_of: &dyn Fn(&str) -> Option<String>,
     action: &'static str,
 ) -> Item {
-    let pending = c.pending.iter().any(|p| p == base(action));
+    let pending = c.pending.iter().any(|p| base(p) == base(action));
     let enabled = !pending
         && match action {
             // Only a running turn can end.
@@ -351,7 +403,7 @@ fn item(
         destructive: matches!(action, "stop" | "pause" | "delete"),
         enabled,
         badge: update.then(|| "1".to_owned()),
-        checked: (action == "inBetween").then_some(!c.folds),
+        checked: None,
     }
 }
 
@@ -395,7 +447,6 @@ pub fn bar_actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
     if agent {
         reads.push("usage");
     }
-    reads.push("inBetween");
     if c.root {
         reads.push("agents");
     }
@@ -405,7 +456,11 @@ pub fn bar_actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
         if !topic.master && manages && !away {
             own.push(if c.pinned { "unpin" } else { "pin" });
         }
+        own.extend(lifecycle(topic));
         own.push(if topic.muted { "unmute" } else { "mute" });
+        if manages && topic.manager && !topic.master {
+            own.push(team_updates(topic));
+        }
         if away {
             if c.unread {
                 own.push("read");
@@ -477,9 +532,9 @@ pub fn bar(topic: &Chat, c: &Context) -> Vec<Vec<Item>> {
 }
 
 /// A row's swipe actions: Read toward the leading edge while it has
-/// something unread; Delete, Stop or Pause, Pin or Unpin, and a voice note
-/// toward the trailing one. A shared chat keeps only its voice note while the
-/// sharer answers; a read-only one, only Read. The apps word Stop by its
+/// something unread; Delete first (a full swipe deletes), Stop or Pause, Pin or Unpin, Snooze,
+/// Settle and a voice note toward the trailing one. Snooze and Settle stay on any chat but the Master; a shared chat otherwise
+/// keeps only its voice note while the sharer answers; a read-only one, only Read. The apps word Stop by its
 /// stop control while a stop is on its way.
 pub fn swipes(topic: &Chat, c: &Context) -> [Vec<Item>; 2] {
     let drives = topic.shared.unwrap_or(true);
@@ -497,9 +552,11 @@ pub fn swipes(topic: &Chat, c: &Context) -> [Vec<Item>; 2] {
         if manages && !topic.master {
             trailing.push(if c.pinned { "unpin" } else { "pin" });
         }
-        if drives && c.voice && !topic.starting {
-            trailing.push("voiceNote");
-        }
+    }
+    // Snooze and Settle follow, so a full swipe still deletes.
+    trailing.extend(lifecycle(topic));
+    if !away && drives && c.voice && !topic.starting {
+        trailing.push("voiceNote");
     }
     [leading, trailing].map(|side| {
         side.into_iter()

@@ -301,6 +301,8 @@ public struct Topic: Equatable, Sendable, Identifiable {
     /// While running a turn: when it began, by the worker, so its elapsed
     /// time reads the same on every open.
     public var turnStartedMs: Int64?
+    /// Its harness's permission mode, shown after the effort; nil where it reports none.
+    public var permissionMode: String?
     /// When the owner's Stop reached the agent, while that process runs on:
     /// `stopControl` words the control from it.
     public var stoppingMs: Int64?
@@ -341,6 +343,12 @@ public struct Topic: Equatable, Sendable, Identifiable {
     public var fleetKey: String?
     /// Its harness provider ID (`claude`, `codex`, `omp`, …).
     public var provider: String?
+    /// While snoozed: when the chat comes back, unless something wakes it first.
+    public var snoozedUntilMs: Int64?
+    /// While settled: when and why.
+    public var settled: WireSettled?
+    /// Its agent's change totals and pull request, where the worker knows them.
+    public var git: WireTopicGit?
     /// What its menus read of it, as the kit reads the engine's chat
     /// (`chat_menu::Chat::of`); nothing for a chat the engine does not hold.
     public internal(set) var menu: KitMenuChat = .unknown
@@ -349,9 +357,10 @@ public struct Topic: Equatable, Sendable, Identifiable {
         id: String, title: String, state: AgentState = .unknown, group: String? = nil,
         master: Bool = false, manager: Bool = false, managers: [String] = [], read: UInt64 = 0, createdMs: Int64 = 0,
         picture: ChatPicture? = nil, tools: [ToolCall] = [], subagents: [Subagent] = [], pins: [PagePin] = [], muted: Bool = false,
-        kept: Bool = false, ephemeral: Bool = false, reloadPending: Bool = false, staleMs: Int64? = nil, stoppingMs: Int64? = nil, staleBuild: WireStaleBuild? = nil, history: WireTopicHistory? = nil, ended: String? = nil, limitResetsMs: Int64? = nil, background: WireTopicBackground? = nil, turnStartedMs: Int64? = nil, deletesMs: Int64? = nil, sandbox: WireAgentSandbox? = nil, worker: WireTopicWorker? = nil, checkout: WireTopicCheckout? = nil,
+        kept: Bool = false, ephemeral: Bool = false, reloadPending: Bool = false, staleMs: Int64? = nil, stoppingMs: Int64? = nil, staleBuild: WireStaleBuild? = nil, history: WireTopicHistory? = nil, ended: String? = nil, limitResetsMs: Int64? = nil, background: WireTopicBackground? = nil, turnStartedMs: Int64? = nil, permissionMode: String? = nil, deletesMs: Int64? = nil, sandbox: WireAgentSandbox? = nil, worker: WireTopicWorker? = nil, checkout: WireTopicCheckout? = nil,
         declared: WireDeclared? = nil, shared: WireSharedFrom? = nil, shares: [WireShareTo] = [], start: WireStart? = nil, conversation: String? = nil,
-        fleetKey: String? = nil, provider: String? = nil
+        fleetKey: String? = nil, provider: String? = nil, snoozedUntilMs: Int64? = nil, settled: WireSettled? = nil,
+        git: WireTopicGit? = nil
     ) {
         self.id = id
         self.title = title
@@ -374,6 +383,7 @@ public struct Topic: Equatable, Sendable, Identifiable {
         self.limitResetsMs = state == .limited ? limitResetsMs : nil
         self.background = state == .running ? background : nil
         self.turnStartedMs = state == .running && background == nil ? turnStartedMs : nil
+        self.permissionMode = permissionMode
         self.stoppingMs = stoppingMs
         self.staleBuild = staleBuild
         self.history = history
@@ -389,6 +399,9 @@ public struct Topic: Equatable, Sendable, Identifiable {
         self.conversation = conversation
         self.fleetKey = fleetKey
         self.provider = provider
+        self.snoozedUntilMs = snoozedUntilMs
+        self.settled = settled
+        self.git = git
         currentTool = Self.current(state, tools)
     }
 
@@ -407,8 +420,9 @@ public struct Topic: Equatable, Sendable, Identifiable {
             picture: ChatPicture(wire: wire.avatar), tools: (wire.tools ?? []).map(ToolCall.init(wire:)),
             subagents: (wire.subagents ?? []).map(Subagent.init(wire:)),
             pins: (wire.pins ?? []).map(PagePin.init(wire:)), muted: wire.muted, kept: wire.kept, ephemeral: wire.ephemeral,
-            reloadPending: wire.reload_pending, staleMs: wire.stale_ms, stoppingMs: wire.stopping_ms, staleBuild: wire.stale_build, history: wire.history, ended: wire.ended, limitResetsMs: wire.limit_resets_ms, background: wire.background, turnStartedMs: wire.turn_started_ms, deletesMs: wire.deletes_ms, sandbox: wire.sandbox, worker: wire.worker, checkout: wire.checkout, declared: wire.declared, shared: wire.shared,
-            shares: wire.shares ?? [], start: wire.start, conversation: wire.conversation, fleetKey: wire.fleet_key, provider: wire.provider)
+            reloadPending: wire.reload_pending, staleMs: wire.stale_ms, stoppingMs: wire.stopping_ms, staleBuild: wire.stale_build, history: wire.history, ended: wire.ended, limitResetsMs: wire.limit_resets_ms, background: wire.background, turnStartedMs: wire.turn_started_ms, permissionMode: wire.permission_mode, deletesMs: wire.deletes_ms, sandbox: wire.sandbox, worker: wire.worker, checkout: wire.checkout, declared: wire.declared, shared: wire.shared,
+            shares: wire.shares ?? [], start: wire.start, conversation: wire.conversation, fleetKey: wire.fleet_key, provider: wire.provider,
+            snoozedUntilMs: wire.snoozed_until_ms, settled: wire.settled, git: wire.git)
     }
 
     /// The pin of the page a blob holds: the same blob, or a later version of
@@ -590,27 +604,20 @@ public enum Delivery: String, Codable, Sendable {
     case sending, queued, delivered, accepted, rejected, failed
 }
 
-/// A chat row: one message, or a run of in-between responses shown folded.
+/// A chat row: one message.
 public enum ChatRow: Equatable, Sendable, Identifiable {
     case message(Message)
-    case responses([Message])
 
     public var id: String {
         switch self {
         case .message(let message): message.id
-        case .responses(let run): "responses-\(run[0].id)"
         }
-    }
-
-    public var isFolded: Bool {
-        if case .responses = self { true } else { false }
     }
 
     /// The messages it shows, oldest first.
     public var messages: [Message] {
         switch self {
         case .message(let message): [message]
-        case .responses(let run): run
         }
     }
 }
@@ -647,6 +654,8 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     public var history: Bool?
     /// A worker's note, or what a muted agent's chat got but an approval: never unread.
     public var quiet: Bool?
+    /// A manager's unflagged reply to a team update while its updates are quiet.
+    public var routine: Bool?
     /// What an owner voice note said, once transcribed and submitted.
     public var transcript: String?
     /// The owner interrupted the agent's turn from an app after this message,

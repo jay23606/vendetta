@@ -484,3 +484,52 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Messages sent while the agent works: a card each above the composer. */
+.queued {
+  display: grid;
+  gap: var(--space-3xs);
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--space-md);
+}
+.queued__card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  padding: 4px 10px;
+  border-radius: var(--radius-control);
+  background: var(--q-paper-2);
+  color: var(--q-muted);
+  font: 400 var(--q-meta) / 1.4 var(--font-body);
+}
+.queued__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--q-ink-2);
+}
+.queued__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.queued button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.queued button:hover {
+  color: var(--q-ink);
+}
+.queued__more {
+  padding: 0 10px;
+  font: 400 var(--q-meta) / 1.4 var(--font-body);
+  color: var(--q-muted);
+}

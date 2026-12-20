@@ -61,8 +61,8 @@ place() {
   look codex; to "shot $out/place-host-codex.png"
 }
 manager() {
-  until_has home-more; to "tapid home-more"
-  until_has "menu-Select Agents"; to "tapid menu-Select Agents"
+  until_has tab-More; to "tapid tab-More"
+  until_has more-select-agents; to "tapid more-select-agents"
   until_has topic-t-store; to "tapid topic-t-store"
   until_has selection-new-manager; to "tapid selection-new-manager"
   until_has new-agent-login
@@ -76,10 +76,10 @@ manager() {
 want() { [ -z "${CASES:-}" ] || [[ " $CASES " == *" $1 "* ]]; }
 
 # Two at a time: four isim processes at once leave the mock's project list too slow to arrive.
-want new-chat && drive new-chat new_chat ISIM_SOFTWARE_KEYBOARD=0
+want new-chat && drive new-chat new_chat ISIM_SOFTWARE_KEYBOARD=0 MUX_GROUPING=projects
 cases_done
-want place && drive place place ISIM_SOFTWARE_KEYBOARD=0
-want manager && drive manager manager ISIM_SOFTWARE_KEYBOARD=0
+want place && drive place place ISIM_SOFTWARE_KEYBOARD=0 MUX_GROUPING=projects
+want manager && drive manager manager ISIM_SOFTWARE_KEYBOARD=0 MUX_GROUPING=projects
 cases_done
 
 if want new-chat; then

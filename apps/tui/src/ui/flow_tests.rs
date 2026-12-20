@@ -8,6 +8,7 @@ use crate::terminal::tests::panes;
 use crossterm::event::KeyModifiers;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use vendetta_app_wire::TopicGit;
 
 pub(super) struct Flow {
     _folder: tempfile::TempDir,
@@ -473,4 +474,428 @@ fn trusting_a_project_file_sends_the_hash_confirmed_and_a_paused_agent_starts_on
         "{}",
         app.error
     );
+}
+
+/// Three agents: an approval, a question, and one working.
+fn waiting_app(flow: &Flow) -> App {
+    let mut app = history_app();
+    for (i, (state, detail)) in [
+        (State::Approval, "cargo test"),
+        (State::Input, "Per key or per IP?"),
+        (State::Running, "editing"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let agent = &mut app.panes[i].agents[0];
+        agent.state = state;
+        agent.question_pending = state == State::Input;
+        agent.detail = detail.into();
+        agent.title = format!("Agent {i}");
+        agent.updated_ms = 1000 * (i as i64 + 1);
+    }
+    app.rebuild();
+    flow.worker.reply(
+        "list_agents",
+        json!({"agents": (0..3).map(|i| json!({
+            "id": format!("h{i}"), "provider": "codex", "pid": 100 + i,
+        })).collect::<Vec<_>>()}),
+    );
+    flow.worker.reply(
+        "read_agent_question",
+        json!({"id": "h1", "question_pending": true, "images_supported": false,
+            "question": {"id": "q1", "questions": [{"id": "i1",
+                "question": "Per key or per IP?",
+                "options": [{"label": "Per key"}, {"label": "Per IP"}]}]}}),
+    );
+    flow.worker.reply(
+        "read_agent_approval",
+        json!({"id": "h0", "approval": {"id": "a1", "tool": "Bash",
+            "input": {"command": "cargo test"}, "full": {"command": "cargo test --all"}}}),
+    );
+    flow.worker.reply(
+        "answer_agent_question",
+        json!({"id": "h1", "submitted": true}),
+    );
+    flow.worker.reply(
+        "answer_agent_approval",
+        json!({"id": "h0", "answered": true, "allow": true}),
+    );
+    app
+}
+
+#[test]
+fn by_state_lists_what_needs_you_first_and_back_returns_to_the_lists() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    flow.key(&mut app, KeyCode::Char('U'));
+    let screen = rendered(&mut app, 100, 24);
+    let needs = screen.find("NEEDS YOU").expect(&screen);
+    let working = screen.find("WORKING").expect(&screen);
+    assert!(needs < working, "{screen}");
+    // The longest wait leads: the approval, updated first.
+    assert!(
+        screen.find("Agent 0").unwrap() < screen.find("Agent 1").unwrap(),
+        "{screen}"
+    );
+    assert!(screen.contains("Per key or per IP?"), "{screen}");
+    flow.key(&mut app, KeyCode::Char('U'));
+    assert!(app.by_state.is_none());
+}
+
+/// The Chats model holding what the owner did with `waiting_app`'s agents:
+/// the approval has a pull request, the question is settled with `+14 −2`,
+/// the working one is snoozed.
+fn lifecycle_chats(app: &App) -> crate::chat::ChatView {
+    let mut frame = crate::chat::tests::fixture("sync.json")[0].clone();
+    let key = |i: usize| {
+        let agent = &app.panes[i].agents[0];
+        app.teams
+            .key(agent)
+            .map(str::to_owned)
+            .unwrap_or_else(|| live_key(agent.provider.as_str(), agent.pid, &agent.session_id))
+    };
+    let topic = |id: &str, i: usize, extra: Value| {
+        let mut topic = json!({"created_ms": 1, "ephemeral": false, "group": "g1", "id": id,
+            "kept": false, "manager": false, "master": false, "muted": false, "read": "0",
+            "reload_pending": false, "state": "idle", "title": id, "conversation": key(i)});
+        for (name, value) in extra.as_object().unwrap() {
+            topic[name] = value.clone();
+        }
+        topic
+    };
+    let far = chrono::Utc::now().timestamp_millis() + 86_400_000;
+    let master = frame["topics"][0].clone();
+    frame["topics"] = json!([
+        master,
+        topic(
+            "c0",
+            0,
+            json!({"git": {"added": 3, "removed": 1, "pr": {"number": 412, "state": "open"}}})
+        ),
+        topic(
+            "c1",
+            1,
+            json!({"settled": {"at_ms": 5, "why": "manual"}, "git": {"added": 14, "removed": 2}})
+        ),
+        topic("c2", 2, json!({"snoozed_until_ms": far})),
+    ]);
+    frame["list"]["sections"][0]["rows"] = json!([
+        {"band": "live", "depth": 0, "topic": "c0"},
+        {"band": "live", "depth": 0, "topic": "c1"},
+        {"band": "live", "depth": 0, "topic": "c2"},
+    ]);
+    crate::chat::tests::view(&[frame])
+}
+
+#[test]
+fn by_state_folds_snoozed_and_settled_and_shows_git_on_the_right() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    for (i, pane) in app.panes.iter_mut().take(3).enumerate() {
+        pane.agents[0].session_id = format!("session-{i}");
+    }
+    app.chats = Some(lifecycle_chats(&app));
+    flow.key_with(&mut app, KeyCode::Char('U'), KeyModifiers::SHIFT);
+    let screen = rendered(&mut app, 100, 24);
+    // The approval stays under Needs you with its pull request.
+    assert!(screen.contains("NEEDS YOU 1"), "{screen}");
+    assert!(screen.contains("#412"), "{screen}");
+    // Snoozed and Settled are one row each, their agents hidden.
+    assert!(
+        screen.contains("SNOOZED 1") && screen.contains("SETTLED 1"),
+        "{screen}"
+    );
+    assert!(
+        !screen.contains("Agent 1") && !screen.contains("Agent 2"),
+        "{screen}"
+    );
+    assert!(!screen.contains("WORKING"), "{screen}");
+    // Down to the Settled row and Enter opens it, showing the lines changed.
+    flow.key(&mut app, KeyCode::Char('j'));
+    flow.key(&mut app, KeyCode::Char('j'));
+    flow.key(&mut app, KeyCode::Enter);
+    let screen = rendered(&mut app, 100, 24);
+    assert!(
+        screen.contains("Agent 1") && screen.contains("+14 \u{2212}2"),
+        "{screen}"
+    );
+    assert!(!screen.contains("Agent 2"), "{screen}");
+    // Enter on the row again folds it; nothing was opened or sent.
+    flow.key(&mut app, KeyCode::Enter);
+    assert!(!rendered(&mut app, 100, 24).contains("Agent 1"));
+    assert!(app.by_state.is_some());
+}
+
+#[test]
+fn alt_period_on_a_by_state_row_opens_its_chats_actions_and_unsettles_it() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    for (i, pane) in app.panes.iter_mut().take(3).enumerate() {
+        pane.agents[0].session_id = format!("session-{i}");
+    }
+    app.chats = Some(lifecycle_chats(&app));
+    flow.key_with(&mut app, KeyCode::Char('U'), KeyModifiers::SHIFT);
+    // Open Settled and move onto its agent.
+    for _ in 0..2 {
+        flow.key(&mut app, KeyCode::Char('j'));
+    }
+    flow.key(&mut app, KeyCode::Enter);
+    flow.key(&mut app, KeyCode::Char('j'));
+    flow.key_with(&mut app, KeyCode::Char('.'), KeyModifiers::ALT);
+    let screen = rendered(&mut app, 100, 30);
+    assert!(
+        screen.contains("Unsettle") && screen.contains("Snooze…"),
+        "{screen}"
+    );
+    // What needs the open chat is listed but does nothing: no digit moves.
+    flow.key(&mut app, KeyCode::Char('1'));
+    assert!(app.chats.as_ref().unwrap().overlay_open());
+    // Down to Unsettle (after Change Picture and Snooze) and Enter.
+    flow.key(&mut app, KeyCode::Home);
+    for _ in 0..10 {
+        flow.key(&mut app, KeyCode::Down);
+    }
+    flow.key(&mut app, KeyCode::Enter);
+    let pending = app.chats.as_ref().unwrap().pending_for_test("c1");
+    assert!(
+        pending.iter().any(|a| a == "unsettle"),
+        "{pending:?}\n{}",
+        rendered(&mut app, 100, 30)
+    );
+    assert!(app.by_state.is_some());
+    // The same keys close the menu with Esc and leave the list as it was.
+    flow.key_with(&mut app, KeyCode::Char('.'), KeyModifiers::ALT);
+    flow.key(&mut app, KeyCode::Esc);
+    assert!(!app.chats.as_ref().unwrap().overlay_open());
+    assert!(app.by_state.is_some());
+}
+
+#[test]
+fn space_peeks_at_a_question_and_a_number_answers_it() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    flow.key(&mut app, KeyCode::Char('U'));
+    // The approval leads; move to the question.
+    flow.key(&mut app, KeyCode::Char('j'));
+    flow.key(&mut app, KeyCode::Char(' '));
+    let screen = rendered(&mut app, 100, 24);
+    assert!(
+        screen.contains("1 Per key") && screen.contains("2 Per IP"),
+        "{screen}"
+    );
+    flow.key(&mut app, KeyCode::Char('2'));
+    assert!(matches!(app.mode, Mode::Normal));
+    assert_eq!(
+        flow.worker.calls_of("answer_agent_question"),
+        vec![json!({"id": "h1", "question_id": "q1", "answers": [
+            {"id": "i1", "selected_options": ["Per IP"]}], "cancel": false})]
+    );
+    assert!(app.notice.contains("Per IP"), "{}", app.notice);
+}
+
+#[test]
+fn k_peeks_at_the_selected_approval_in_the_tree_and_escape_sends_nothing() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    app.select_position(0);
+    let row = app
+        .rows
+        .iter()
+        .position(|row| row.pane == Some(0) && row.kind != Kind::Session)
+        .expect("a row for the approval");
+    app.selected = row;
+    flow.key_with(&mut app, KeyCode::Char('K'), KeyModifiers::SHIFT);
+    let screen = rendered(&mut app, 100, 24);
+    assert!(
+        screen.contains("cargo test --all") && screen.contains("Allow once"),
+        "{screen}"
+    );
+    flow.key(&mut app, KeyCode::Esc);
+    assert!(matches!(app.mode, Mode::Normal));
+    assert!(flow.worker.calls_of("answer_agent_approval").is_empty());
+    // Asking a quiet agent says so and opens nothing.
+    app.selected = app
+        .rows
+        .iter()
+        .position(|row| row.pane == Some(2) && row.kind != Kind::Session)
+        .unwrap();
+    flow.key_with(&mut app, KeyCode::Char('K'), KeyModifiers::SHIFT);
+    assert!(matches!(app.mode, Mode::Normal));
+    assert!(app.notice.contains("asks nothing"), "{}", app.notice);
+}
+
+#[test]
+fn b_lists_the_tagged_approvals_and_enter_allows_each_once() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    // Nothing tagged: nothing to approve.
+    flow.key_with(&mut app, KeyCode::Char('B'), KeyModifiers::SHIFT);
+    assert!(app.error.contains("None of the selected"), "{}", app.error);
+    app.tags = app
+        .rows
+        .iter()
+        .filter(|row| row.kind != Kind::Session && matches!(row.pane, Some(0 | 2)))
+        .map(|row| row.key.clone())
+        .collect();
+    flow.key_with(&mut app, KeyCode::Char('B'), KeyModifiers::SHIFT);
+    let screen = rendered(&mut app, 100, 24);
+    assert!(
+        screen.contains("Allow 1 approval once") && screen.contains("cargo test --all"),
+        "{screen}"
+    );
+    assert!(flow.worker.calls_of("answer_agent_approval").is_empty());
+    flow.key(&mut app, KeyCode::Enter);
+    assert_eq!(
+        flow.worker.calls_of("answer_agent_approval"),
+        vec![json!({"id": "h0", "approval_id": "a1", "allow": true})]
+    );
+    assert!(app.tags.is_empty());
+    assert!(app.notice.contains("Allowed 1"), "{}", app.notice);
+}
+
+#[test]
+fn tab_moves_between_the_by_state_groups_and_shift_tab_back() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    flow.key(&mut app, KeyCode::Char('U'));
+    let selected = |app: &App| app.by_state.as_ref().unwrap().selected.clone();
+    assert_eq!(selected(&app), "p0");
+    flow.key(&mut app, KeyCode::Tab);
+    assert_eq!(selected(&app), "p2", "Working follows Needs you");
+    flow.key_with(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT);
+    assert_eq!(selected(&app), "p0");
+}
+
+#[test]
+fn a_sandbox_agent_is_found_by_its_process_key_not_its_handle() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    let handle = crate::sandboxes_ui::handle("sandbox:one");
+    app.unplaced.push(vendetta_protocol::agent::Agent {
+        pid: handle,
+        state: State::Input,
+        question_pending: true,
+        ..app.panes[1].agents[0].clone()
+    });
+    app.teams.sandboxes.insert(
+        handle,
+        crate::sandboxes_ui::SandboxAgent {
+            process_key: "sandbox:one".into(),
+            ..Default::default()
+        },
+    );
+    flow.worker.reply(
+        "list_agents",
+        json!({"agents": [{"id": "s1", "provider": "codex", "pid": 0,
+            "process_key": "sandbox:one", "sandbox": {"name": "box", "project": "p"}}]}),
+    );
+    flow.worker.reply(
+        "read_agent_question",
+        json!({"id": "s1", "question_pending": true, "images_supported": false,
+            "question": {"id": "q9", "questions": [{"id": "i9", "question": "Go?",
+                "options": [{"label": "Yes"}]}]}}),
+    );
+    let agent = app.unplaced[0].clone();
+    app.peek(&agent, flow.terminals.socket());
+    assert!(matches!(app.mode, Mode::Peek(_)), "{}", app.error);
+}
+
+#[test]
+fn enter_on_a_by_state_agent_the_tree_hides_opens_nothing() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    flow.key(&mut app, KeyCode::Char('U'));
+    app.query = "no such agent".into();
+    app.rebuild();
+    let before = app.selected;
+    flow.key(&mut app, KeyCode::Enter);
+    assert!(app.error.contains("hidden"), "{}", app.error);
+    assert_eq!(app.selected, before);
+}
+
+#[test]
+fn a_modified_digit_answers_nothing_in_a_peek() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    flow.key(&mut app, KeyCode::Char('U'));
+    flow.key(&mut app, KeyCode::Char('j'));
+    flow.key(&mut app, KeyCode::Char(' '));
+    flow.key_with(&mut app, KeyCode::Char('1'), KeyModifiers::ALT);
+    assert!(matches!(app.mode, Mode::Peek(_)));
+    assert!(flow.worker.calls_of("answer_agent_question").is_empty());
+}
+
+#[test]
+fn a_by_state_row_with_no_detail_has_no_dangling_separator() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    app.panes[2].agents[0].detail.clear();
+    flow.key(&mut app, KeyCode::Char('U'));
+    let screen = rendered(&mut app, 60, 20);
+    assert!(
+        !screen.contains("· \n") && !screen.lines().any(|l| l.trim_end().ends_with('·')),
+        "{screen}"
+    );
+    // A long project name is cut to the row.
+    app.panes[2].session_name = "x".repeat(80);
+    let screen = rendered(&mut app, 40, 20);
+    assert!(screen.lines().all(|l| l.chars().count() <= 40), "{screen}");
+}
+
+#[test]
+fn a_row_with_no_known_time_waits_for_nothing_and_lists_after_the_others() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    // The approval, listed first by its wait, has none known.
+    app.panes[0].agents[0].updated_ms = 0;
+    let now = chrono::Utc::now().timestamp_millis();
+    app.panes[1].agents[0].updated_ms = now - 60_000;
+    app.panes[2].agents[0].updated_ms = now - 120_000;
+    flow.key_with(&mut app, KeyCode::Char('U'), KeyModifiers::SHIFT);
+    let screen = rendered(&mut app, 100, 24);
+    assert!(!screen.contains("20806d"), "{screen}");
+    assert!(
+        screen.find("Agent 1").unwrap() < screen.find("Agent 0").unwrap(),
+        "{screen}"
+    );
+}
+
+#[test]
+fn the_right_column_never_ends_in_spaces() {
+    let git = TopicGit {
+        added: 3,
+        removed: 1,
+        pr: None,
+    };
+    // Git alone: no wait to separate it from.
+    assert_eq!(
+        super::states::right_column(0, Some(&git), 1_000_000),
+        ("+3 \u{2212}1".into(), String::new())
+    );
+    let (git_text, waited) = super::states::right_column(1_000, Some(&git), 301_000);
+    assert_eq!(
+        (git_text.as_str(), waited.as_str()),
+        ("+3 \u{2212}1  ", "5m")
+    );
+    assert_eq!(
+        super::states::right_column(0, None, 5),
+        (String::new(), String::new())
+    );
+}
+
+#[test]
+fn a_two_line_row_selected_in_a_list_of_no_or_one_line_does_not_panic() {
+    for height in [3, 4, 5] {
+        let flow = Flow::new();
+        let mut app = waiting_app(&flow);
+        flow.key_with(&mut app, KeyCode::Char('U'), KeyModifiers::SHIFT);
+        for _ in 0..3 {
+            let screen = rendered(&mut app, 100, height);
+            assert!(screen.contains("By state"), "{screen}");
+            flow.key(&mut app, KeyCode::Char('j'));
+        }
+        flow.key_with(&mut app, KeyCode::Char('.'), KeyModifiers::ALT);
+        rendered(&mut app, 100, height);
+    }
 }

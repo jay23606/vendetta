@@ -122,7 +122,7 @@ Events (`type`):
   for Pin or Unpin and for moving a pinned project, never to sort: the `list` is in order.
 - `projects` `{}`: a project record changed (its name, colour, default place, or checkouts):
   read `agents projects` again.
-- `topic` `{topic:{id,title,state,group,master,manager,managers?,read,created_ms,avatar?,tools?,pins?,muted,kept,ephemeral,reload_pending,stale_ms?,stopping_ms?,stale_build?,history?,ended?,deletes_ms?,sandbox?,worker?,checkout?,start?,conversation?,fleet_key?,provider?}}`:
+- `topic` `{topic:{id,title,state,group,master,manager,managers?,read,created_ms,avatar?,tools?,pins?,muted,kept,ephemeral,reload_pending,stale_ms?,stopping_ms?,stale_build?,history?,ended?,deletes_ms?,sandbox?,worker?,checkout?,start?,conversation?,fleet_key?,provider?,snoozed_until_ms?,settled?,git?}}`:
   created, renamed, given a picture, muted, unmuted, kept, or no longer kept. `checkout`
   `{place, path, name, branch?, cwd?}` is the checkout or worktree its agent works in, `name` its folder's, `branch` the branch it has out (a detached one's short commit), `cwd` the agent's own folder with the home folder written `~`:
   apps group a project's chats by it (`place` and `path`), absent in Chats and for another
@@ -145,7 +145,8 @@ Events (`type`):
   since the turn ended, never as a running turn's timer; any other `running` chat carries
   `turn_started_ms` (live, never history), when its turn began by the worker, kept through
   approvals and questions: its working line's elapsed time counts from it on every client and
-  open; `team_working` is
+  open; `permission_mode` (live, never history), the harness's permission mode, shown as
+  plain text after the effort, absent where it reports none; `team_working` is
   an idle manager with an agent beneath it at any depth still working (`list_agents`'
   `team_working`): shown as "Team working", and treated as `idle` wherever an app waits for
   a turn to end or decides what may be sent; `starting` is an
@@ -177,7 +178,10 @@ Events (`type`):
   An omp async job's `tools` are left out once its call has returned, as omp tells no more of them. `manager` marks an agent that manages a team, and
   `managers` names the chats of the managers whose teams the agent is in, oldest first,
   leaving out a manager with no chat, absent when none is left; a `topic` event follows
-  each change. Clients show a member beneath each of its managers, marked there with
+  each change. `team_updates`, on a manager's chat only, is the effective Manager
+  updates setting: `true` when its replies to team updates alert the owner as any reply
+  does, `false` while they are quiet (a muted manager's always are); a `topic` event
+  follows each change, live or exited. Clients show a member beneath each of its managers, marked there with
   the other managers' names. `pins` lists the pages pinned to the chat in the
   order they were pinned, each `{page,title,blob}`: `page` is the page's file
   name without `.html`, kept as the agent rewrites the page; `title` its
@@ -268,7 +272,7 @@ spoken reply's seconds, `duration_ms` a video's or audio file's, `frame_rate` a 
 `transcript` (an owner voice note's confirmed transcription, added by an `edit`),
 `interrupted` (the owner interrupted the turn from an app after this message; see `interrupt`),
 `quiet` (a worker's note in an agent's chat, such as a reload for new tools, or what a muted agent's chat gets but an approval: shown, never pushed or counted unread),
-`links` (web links in the text), `same`, content keys: a history copy
+`routine` (with `quiet`, a manager's reply to a team update it did not flag while its updates are quiet; clients fold each run of them with the team updates that started them), `links` (web links in the text), `same`, content keys: a history copy
 sharing one with a live message is the same message, `alert`, `page`,
 `timer`, `anchor`, `refs`, `origin`, `marks`, `marked`, and `spoken` (see [Marks](#marks)), `page_marks` (see [Page marks](#page-marks)), `progress`, `progress_update`, and
 `progress_item` (see [Progress](#progress)), `secret` (see [Secret requests](#secret-requests)), and `rev`. `alert` (`ping`, `chime`, `bell`, or `alarm`)
@@ -491,6 +495,37 @@ the request's reply; when the list did not change, only the reply comes. Every s
 this, a client's test mock included. A client keeps its own move until that reply, then
 shows its newest `list`, so the row never jumps back.
 
+### Chat lifecycle
+
+The owner snoozes and settles chats; the server keeps both for the owner, so every device
+shows the same. Only times and reasons are saved, never content. Neither stops or deletes an
+agent, and the Master takes neither.
+
+- **Snooze** hides a chat until a time. `agents` `snooze {topic, until_ms}` (ahead, within a
+  year; it replaces a settle) and `unsnooze {topic}`; each replies `{}`. The chat's `topic`
+  carries `snoozed_until_ms` while snoozed. It wakes at that time, and early when its agent
+  asks a question or for an approval, reaches its usage limit, or sends a new reply.
+- **Settle** is done with it. `settle {topic}` and `unsettle {topic}` reply `{}`. The `topic`
+  carries `settled {at_ms, why}` while settled, `why` one of `manual`, `pr_merged`,
+  `pr_closed`, `read` (the owner read the final reply of an exited agent with nothing
+  uncommitted), `idle` (`[plugins.app] settle_after`, default `7d`, `off` to never). Any new
+  event (a prompt, a reply, a question, an approval, a new turn) unsettles it. A chat is
+  never both snoozed and settled.
+
+`git`, on a `topic`, is `{added, removed, pr?: {number, state}}` (`state` `open`, `merged`,
+`closed`): the lines its agent's open change adds and removes (else its newest change's), and
+its pull request, as the `diff` plugin knows them, read every 30 s; absent when it knows none.
+A chat whose pull request merges or closes settles (`pr_merged`, `pr_closed`) once its turn
+has ended, once for each pull request and state: after a new event brings it back, the same
+pull request never settles it again.
+
+Another worker's chat may be snoozed or settled too: the state is the owner's, here.
+
+The list sections are the kit's (`list_state`): By state puts the Master first, then Needs
+you, Review, Working, Snoozed and Settled, flat: each chat once in the section of its own state, a team's
+member still naming its manager; By project is the list above, each project's
+Needs you rows first.
+
 ### Workers
 
 `self_worker`, on `snapshot` and `welcome`, is the id of the worker this endpoint is: a
@@ -698,6 +733,18 @@ in the order the agent made them. `kind` is `text` (markdown), `tool` (`text` is
 parts; the live-diffs setting turns `edit` parts into `tool` ones. Clients draw `parts` one after
 another instead of `text` and then cards. `fixtures/kit/tool_parts.json` holds its cases.
 
+### View modes and runs
+
+The reader's view mode (`reply`, `normal`, `all`; each device keeps its own and passes it to the kit's `rows`) decides what a chat shows. `reply`: owner prompts, final replies, questions, approvals; no in-between responses, thinking, tool calls or cards. `normal` (text, runs and cards stay visible): two or more tool calls (live edits counted) between two pieces of agent text, across responses, fold into one `run` part `{label, tools, seconds?, added, removed, working, parts}`: `label` is `Worked 9m · 17 tools · +14 −2` (`Working · …` while the newest run's calls go on). `seconds` comes from a transcript's times only; `added`/`removed` from live edits. Edit cards follow their run's line. `all`: no runs, each tool call opens (`ViewMode::opens_tools`). Also from the kit: an answered question's one line (`receipt` on its look, `receiptLine` on its thread), a live question's options numbered with their digit keys, on its row look (`options`, `submitsOnPick`; none once it takes no answer from here), a chat's plan as one bar (`planBar(topic)`: done/total, the step in hand, and its `stepStatus`, `running`, `blocked` or `pending`), and the cards for messages sent while the agent works (`queued`: waiting messages with Send now / Remove where the harness takes them, then the queue with Edit / Remove). `fixtures/kit/transcript.json` holds their cases.
+
+### Routine team updates
+
+A manager's final reply in the quiet turn a team update starts ([Manager updates](notifications.md#manager-updates)) is sent with `routine: true` and `quiet: true`; a quiet schedule's reply is `quiet: true` alone. The kit's `rows` folds each turn that holds a Team update card (an owner message from the worker named "Team update"), its in-between work and at least one routine reply, and none of the manager's non-routine messages, into a run; adjacent such turns form one run. `ChatRows.routine` lists the runs: `{id, updates, title, messages}`, where `id` is the run's first card, shown in its place (key the expanded state by it), `title` reads "1 routine team update" or "N routine team updates", and `messages` are all the run's messages, in order, for an expanded run. `looks` holds each one's row, computed as a shown message's. A search hit inside a folded run carries `run`, that run's `id`, to expand it. A run never starts or ends at the window's edge. A flagged reply, an owner message, a question or approval, or a running turn leaves its turn open. A quiet schedule's reply is no routine one and stays open. A chat's list preview and activity time skip routine messages. History copies rebuilt after a worker restart carry no `routine` and show open.
+
+A message counts as unread (`Chat.unread`, `unreadUpto`, `markable`) only when it is an agent's own, not a history copy, not `quiet`, not Progress or a card or update, and carries no `responses`. In a muted chat (`topic.muted`) a message counts only when it carries an approval, alert or timer and is not `quiet`; the kit applies this to messages the phone holds from before the chat was muted too.
+
+A row's busy facts carry `team_updating` while a team-updates change is on its way; the row shows "Changing Team Updates".
+
 ## Requests
 
 | Request | Reply |
@@ -743,7 +790,7 @@ does, before it runs, so the same one sent again by that device, as after a
 dropped link, runs nothing: a send is answered with its first `sent`, a request
 with its first result, or with that once it ends, and a press with nothing. Reads
 run again: `agents` `projects`, `options`, `history`, `project_colors`,
-`project_files`, `info`, `commands`, and `team_choices`, and `schedule` `list`,
+`project_files`, `info`, `commands`, `team_choices`, and `team_updates`, and `schedule` `list`,
 `history`, and `preview`. One refused before it ran (`send_failed`, `error`) is
 not kept, so it may go again under the same ID. One still running when the
 server restarted answers `uncertain`. IDs are kept for a day.
@@ -1687,6 +1734,12 @@ them; nothing starts then.
 and replies `{conversation_key, muted}`; every device gets the chat's `topic`
 event. Typing `/mute` or `/unmute` in the chat does the same.
 
+`team_updates {}` (`teams`) reads the global Manager updates setting and replies `{on}`;
+`set_team_updates {topic?, on}` (`set_team_updates`) sets it, or with a `topic`, the setting of the
+manager behind that chat (which overrides the global one and stays when it changes), and replies
+`{on}`, the value now (a chat's effective one). It is allowed on another worker's chat, as `mute` is, and
+kept in the request ledger as any write. Every device gets the managers' `topic` events.
+
 `pin {topic, pinned}` (`set_pin`'s `agent`) pins or unpins the agent behind a chat, and
 `projects` `pin {project, pinned, before?}` (`set_pin`'s `project`) a project by its name,
 `before` a pinned project to move or pin it in front of; both reply `{agents, projects}`, and
@@ -1957,7 +2010,7 @@ push-starts what should show and the device lacks, sends updates to each activit
 most every 20 s at priority 5, at once at priority 10 when something newly needs the
 owner; an agent's at most every 5 s at priority 10) with a `stale-date` 30 minutes out
 on the status one, ends what should no longer show, and restarts one after 7 h 45 min.
-Live pushes never sound. A token APNs disowns is dropped. The status
+Live pushes never sound. The status activity's `summary` carries the fleet (`needs`, `approvals` among them, `working`, `ready`, `machines`) for its ring, and `asks` the longest-waiting question and approval with their `topic`, `message`, and up to two answers (`options`, each the `data` a `press` sends); with no ask waiting, `projects` (at most four, `more` for the rest) gives the plain per-project counts line; the lock screen's buttons send that `press`, an approval's behind Face ID. A push notice rings only for a question, an approval, a secret request, a mention, or an alert; a reply arrives silently. A token APNs disowns is dropped. The status
 activity's `usage` is one account's weekly and 5-hour limits, or each account's weekly, from `agent_info`, as the apps'
 usage strip reads it: harnesses whose model vendor and weekly reset match are one account, named by that vendor
 (with its plan, or a number, beside another account of the vendor), its freshest reading shown; a change to it alone

@@ -332,7 +332,7 @@ final class AppModelTests: XCTestCase {
         model.start()
         _ = await wait { model.isOnline && model.synced }
         let feed = model.feed("t-running")
-        let options = RowsOptions(rows: 60, showThinking: true, showToolCalls: true, foldResponses: false, running: true)
+        let options = RowsOptions(rows: 60, showThinking: true, showToolCalls: true, running: true)
         var made = 0
         let make = { (options: RowsOptions) -> ChatRows in
             made += 1
@@ -450,12 +450,12 @@ final class AppModelTests: XCTestCase {
         // A row and the home screen's Mark All Read, as they read their chats' feeds.
         let rows = Redraws {
             _ = model.feed("t-coach").homeUnread
-            _ = model.hasUnread(chats: ["t-audit"])
+            _ = model.hasUnread(chats: ["t-docs"])
             _ = model.unreadChats
         }
         let before = model.listing
         for n in 0..<6 {
-            arrive(n % 2 == 0 ? "t-audit" : "t-coach", n)
+            arrive(n % 2 == 0 ? "t-docs" : "t-coach", n)
             try? await Task.sleep(nanoseconds: 300_000_000)
         }
         let arrived = await wait { model.state.messages["t-coach"]?.last?.text == "Update 5" }
@@ -470,15 +470,15 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(redrawn)
         XCTAssertEqual(model.listing, Listing(model.state), "shown again, it holds every new message")
         XCTAssertEqual(model.feed("t-coach").homeUnread, model.feed("t-coach").unread)
-        XCTAssertTrue(model.hasUnread(chats: ["t-audit"]))
+        XCTAssertTrue(model.hasUnread(chats: ["t-docs"]))
         XCTAssertGreaterThan(rows.count, 0)
         // Showing: a burst within a second redraws it at most twice, and it ends current.
         let shown = list.count
         for n in 6..<16 {
-            arrive("t-audit", n)
+            arrive("t-docs", n)
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
-        let burst = await wait { model.state.messages["t-audit"]?.last?.text == "Update 15" }
+        let burst = await wait { model.state.messages["t-docs"]?.last?.text == "Update 15" }
         XCTAssertTrue(burst)
         try? await Task.sleep(nanoseconds: 1_300_000_000)
         XCTAssertLessThanOrEqual(list.count - shown, 2)
@@ -723,6 +723,33 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(moved.muted.contains { $0.topic == "t-running" })
     }
 
+    /// A manager's menu offers Notify on Team Updates, then Quiet Team Updates once they notify;
+    /// the global setting reads and writes through the app, and a chat's own follows the topic event.
+    func testAManagersTeamUpdatesSettingIsTheGlobalOneOrItsOwn() async throws {
+        let seeded = (MockSocket.teamUpdates, MockSocket.teamUpdatesOwn)
+        defer { (MockSocket.teamUpdates, MockSocket.teamUpdatesOwn) = seeded }
+        MockSocket.teamUpdates = false
+        MockSocket.teamUpdatesOwn = [:]
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let titles = { (id: String) in
+            ChatAction.items(.row, for: model.listing.topics[id]).flatMap { $0 }.filter { [.teamUpdatesOn, .teamUpdatesOff].contains($0.action) }.map(\.title)
+        }
+        XCTAssertEqual(titles("t-lead"), ["Notify on Team Updates"])
+        XCTAssertEqual(titles("t-running"), [], "a member leads no team")
+        await model.setTeamUpdates(topic: "t-lead", true)
+        let on = await wait { titles("t-lead") == ["Quiet Team Updates"] }
+        XCTAssertTrue(on)
+        let global = await model.teamUpdatesSetting()
+        XCTAssertEqual(global, false)
+        let set = await model.setTeamUpdatesSetting(true)
+        XCTAssertEqual(set, true)
+        let read = await model.teamUpdatesSetting()
+        XCTAssertEqual(read, true)
+        XCTAssertEqual(MockSocket.teamUpdatesOwn["t-lead"], true, "a manager's own setting stays when the global one changes")
+    }
+
     /// The search lists the chats and projects this device showed last first:
     /// each screen shown is a visit, kept across launches; Cmd+K and the
     /// list's field open it, the field with what was typed.
@@ -907,8 +934,8 @@ final class AppModelTests: XCTestCase {
         model.start()
         _ = await wait { model.isOnline && model.synced }
         let feed = model.feed("t-lead")
-        let chat = RowsOptions(rows: 60, showThinking: false, showToolCalls: true, foldResponses: true)
-        let peek = RowsOptions(rows: 12, showThinking: true, showToolCalls: true, foldResponses: false)
+        let chat = RowsOptions(rows: 60, showThinking: false, showToolCalls: true)
+        let peek = RowsOptions(rows: 12, showThinking: true, showToolCalls: true)
         var made = 0
         let make = { (options: RowsOptions) -> ChatRows in
             made += 1
@@ -947,7 +974,7 @@ final class AppModelTests: XCTestCase {
         let root = model.state.messages[ChatState.rootKey] ?? []
         let alert = try XCTUnwrap(root.first { $0.alert != nil && $0.timer == nil })
         XCTAssertEqual(alert.alertSource, "From bambu-watch-p1p")
-        let options = RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false)
+        let options = RowsOptions(rows: 1000, showThinking: true, showToolCalls: true)
         XCTAssertEqual(model.rows(nil, options).looks[alert.id]?.kind, .alert)
         XCTAssertEqual(root.first { $0.timer != nil }?.alertSource, "From shortcuts")
         // The owner's own prompt and a team update right after it are runs of their own.
@@ -1187,15 +1214,16 @@ final class AppModelTests: XCTestCase {
         let model = model()
         model.start()
         _ = await wait { model.isOnline && model.synced }
-        // Release lead started Fix flaky tests, so it started muted: its unread
-        // stays in the list but not on the badge.
+        // Release lead started Fix flaky tests, so it started muted: its messages
+        // count unread nowhere, in its row or on the badge.
         XCTAssertEqual(model.state.topics["t-running"]?.muted, true)
-        XCTAssertGreaterThan(model.state.unread("t-running"), 0)
+        XCTAssertEqual(model.state.unread("t-running"), 0)
         let unmutedUnread = model.state.topics.values.filter { !$0.muted }.reduce(0) { $0 + model.state.unread($1.id) }
         XCTAssertEqual(model.state.totalUnread, unmutedUnread)
         await model.setMuted(topic: "t-running", false)
         let unmuted = await wait { model.state.topics["t-running"]?.muted == false }
         XCTAssertTrue(unmuted)
+        XCTAssertGreaterThan(model.state.unread("t-running"), 0)
         XCTAssertEqual(model.state.totalUnread, unmutedUnread + model.state.unread("t-running"))
         XCTAssertTrue(model.muting.isEmpty)
         await model.setMuted(topic: "t-coach", true)
@@ -1656,7 +1684,7 @@ final class AppModelTests: XCTestCase {
         // Every menu stays, resolved, and folds into one thread before the answer.
         let messages = model.state.messages["t-question"] ?? []
         XCTAssertTrue(menus(model).allSatisfy { $0.isResolvedQuestion && $0.question?.resolved == true && $0.buttons.isEmpty })
-        let drawn = model.rows("t-question", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false))
+        let drawn = model.rows("t-question", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true))
         let (shown, threads) = (drawn.shown, drawn.threads)
         let thread = try XCTUnwrap(threads[try XCTUnwrap(messages.last).id])
         XCTAssertEqual(thread.menus.map(\.id), menus(model).map(\.id))
@@ -1713,7 +1741,7 @@ final class AppModelTests: XCTestCase {
         let answer = try XCTUnwrap(receipt.answered)
         XCTAssertEqual(AnsweredQuestion.list(answer).map(\.custom), ["Redis", nil])
         XCTAssertEqual(AnsweredQuestion.list(answer).map(\.note), [nil, "Only what the dashboard shows"])
-        let drawn = model.rows("t-question", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false))
+        let drawn = model.rows("t-question", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true))
         let thread = try XCTUnwrap(drawn.threads[receipt.id])
         XCTAssertEqual(thread.menus.map(\.id), menus(model).map(\.id))
         XCTAssertEqual(thread.replies.map(\.text), ["Redis", "Only what the dashboard shows"])
@@ -1750,7 +1778,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(QuestionCard(message: now))
         let answer = try XCTUnwrap(model.state.messages["t-dialog"]?.last?.answered)
         XCTAssertEqual(AnsweredQuestion.list(answer).map(\.choices), [["Not now"]])
-        let drawn = model.rows("t-dialog", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false))
+        let drawn = model.rows("t-dialog", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true))
         XCTAssertFalse(drawn.shown.contains { $0.format == .question })
         XCTAssertEqual(drawn.threads.values.first?.ending, .answered)
     }
@@ -1945,7 +1973,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(cancelled)
         XCTAssertNil(QuestionCard(message: try XCTUnwrap(model.state.find("t-question", id: menu.id))))
         let receipt = try XCTUnwrap(model.state.messages["t-question"]?.last)
-        let drawn = model.rows("t-question", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false))
+        let drawn = model.rows("t-question", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true))
         XCTAssertEqual(drawn.threads[receipt.id]?.ending, .cancelled)
     }
 
@@ -3542,7 +3570,7 @@ extension AppModelTests {
         XCTAssertTrue(cleared)
         let closed = try XCTUnwrap(model.state.find("t-question", id: menu.id))
         // Its thread's note, as its last menu's look says it.
-        let rows = model.state.rows("t-question", RowsOptions(rows: 10_000, showThinking: true, showToolCalls: true, foldResponses: true, running: false))
+        let rows = model.state.rows("t-question", RowsOptions(rows: 10_000, showThinking: true, showToolCalls: true, running: false))
         let note = rows.threads.values.first { $0.menus.contains { $0.id == menu.id } }?.note ?? rows.looks[menu.id]?.askedNote
         XCTAssertEqual(note, "The agent exited. Send a message to continue its conversation.")
         XCTAssertNil(QuestionCard(message: closed)?.actions.first { $0.text == "Cancel" })
@@ -3834,5 +3862,87 @@ extension Tree {
             rows.flatMap { [String(repeating: " ", count: depth) + $0.id] + lines($0.team, depth + 1) }
         }
         return sections.flatMap { ["# \($0.title)"] + lines($0.rows, 0) }
+    }
+}
+
+extension AppModelTests {
+    /// The By State sections and each row's second line come from the model, never from drawing: a question and an
+    /// approval wait in Needs you, with the question or the command as their line.
+    func testTheHomeListGroupsByStateAndSaysWhatEachChatWaitsOn() async throws {
+        let model = model()
+        model.start()
+        let ready = await wait { model.feed("t-question").lines.subtitle.contains("Which storage backend") }
+        XCTAssertTrue(ready)
+        XCTAssertTrue(model.feed("t-approval").lines.subtitle.hasPrefix("git push origin main"))
+        let grouped = await wait { model.stateGroups.first?.id == "needs_you" }
+        XCTAssertTrue(grouped)
+        let needs = try XCTUnwrap(model.stateGroups.first)
+        XCTAssertTrue(needs.topics.contains("t-question") && needs.topics.contains("t-approval"))
+        XCTAssertFalse(model.stateGroups.flatMap(\.topics).contains { model.listing.topics[$0]?.master == true })
+    }
+
+    func testMoreKeepsItsOwnScreensAndSelectingClearsInboxsStack() {
+        let model = model()
+        model.tab = .more
+        model.push(.schedules)
+        XCTAssertEqual(model.morePath, [.schedules])
+        XCTAssertEqual(model.tab, .more)
+        XCTAssertTrue(model.path.isEmpty)
+        model.tab = .inbox
+        model.path = [.history]
+        model.perform(.select)
+        XCTAssertTrue(model.path.isEmpty)
+        XCTAssertEqual(model.tab, .inbox)
+    }
+
+    func testTheKitSectionsFoldSnoozedAndSettledAndSnoozeOffersItsChoices() async throws {
+        MockSocket.snoozed = ["t-pantry": MockSocket.base + 3_600_000]
+        MockSocket.settledChats = ["t-docs"]
+        defer {
+            MockSocket.snoozed = [:]
+            MockSocket.settledChats = []
+        }
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let grouped = await wait { model.stateGroups.contains { $0.id == "snoozed" } }
+        XCTAssertNotNil(model.homeListing.topics["t-pantry"]?.snoozedUntilMs, "the topic carries its snooze")
+        XCTAssertTrue(grouped, "\(model.stateGroups.map { "\($0.id)=\($0.topics)" })")
+        let groups = model.stateGroups
+        XCTAssertEqual(groups.first { $0.topics.contains("t-pantry") }?.id, "snoozed")
+        XCTAssertEqual(groups.first { $0.topics.contains("t-docs") }?.id, "settled")
+        XCTAssertTrue(groups.filter { $0.id == "snoozed" || $0.id == "settled" }.allSatisfy(\.folds))
+        XCTAssertFalse(groups.filter { $0.id != "snoozed" && $0.id != "settled" }.contains { $0.folds })
+        model.askSnooze("t-pantry")
+        XCTAssertEqual(model.snoozing?.choices.first?.id, "hour")
+        XCTAssertEqual(model.snoozing?.choices.last?.id, "custom")
+        await model.setSnoozed(topic: "t-pantry", until: nil)
+        let back = await wait { !(model.stateGroups.first { $0.id == "snoozed" }?.topics.contains("t-pantry") ?? false) }
+        XCTAssertTrue(back)
+    }
+
+    func testByProjectFoldsSnoozedAndSettledOutOfTheirProjectsAndCountsTheRest() async throws {
+        MockSocket.snoozed = ["t-pantry": MockSocket.base + 3_600_000]
+        MockSocket.settledChats = ["t-docs"]
+        defer {
+            MockSocket.snoozed = [:]
+            MockSocket.settledChats = []
+        }
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let away = await wait { model.projectLayout.away.contains { $0.id == "snoozed" } }
+        XCTAssertTrue(away, "\(model.projectLayout.away.map { "\($0.id)=\($0.topics)" })")
+        let layout = model.projectLayout
+        XCTAssertEqual(layout.away.first { $0.id == "snoozed" }?.topics, ["t-pantry"])
+        XCTAssertEqual(layout.away.first { $0.id == "settled" }?.topics, ["t-docs"])
+        XCTAssertTrue(layout.away.allSatisfy(\.folds))
+        let shown = layout.tree.sections.flatMap { $0.topics.map(\.id) }
+        XCTAssertFalse(shown.contains("t-pantry"))
+        XCTAssertFalse(shown.contains("t-docs"))
+        // A project's chat count is what it shows.
+        for section in layout.tree.sections {
+            XCTAssertEqual(model.summaries[section.title]?.chats.count, section.topics.count, section.title)
+        }
     }
 }

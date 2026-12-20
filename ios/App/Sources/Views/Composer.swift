@@ -16,6 +16,8 @@ struct Composer: View {
     @State private var attachments: [OutgoingAttachment] = []
     /// This composer, as its chat's feed knows who set its reply (`ChatFeed.reply`).
     @State private var me = UUID()
+    /// The agent's model, effort and context use, for the chips and the ring.
+    var facts = ChatFacts()
     static let expandWidth: CGFloat = 32
 
     /// The quoted message's quote and who wrote it, as its chat keeps them
@@ -45,7 +47,7 @@ struct Composer: View {
     var queues = false
     /// The modes row shows above the field unless the working line carries it.
     var showsModes = true
-    /// A rule above it, unless the working line sits on it as part of it.
+    /// Kept for callers: the composer draws no rule above it (minimal style).
     var ruled = true
 
     /// Something is typed or attached: Send shows, enabled once it can go.
@@ -83,7 +85,6 @@ struct Composer: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if ruled { Hairline() }
             if let replyTo {
                 HStack {
                     ReplyQuote(text: replyQuote.text, from: replyQuote.from)
@@ -137,7 +138,7 @@ struct Composer: View {
                 .onAppear(perform: askPeople)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if !recorder.active && showsModes {
-                ComposerModes(topic: topic)
+                ComposerModes(topic: topic, facts: facts, voice: !running)
             }
             if let note, !recorder.active {
                 NoteWarning(blocked: note.blocked)
@@ -171,12 +172,8 @@ struct Composer: View {
             .frame(minHeight: multiline && !recorder.active ? Self.expandWidth + 44 : nil, alignment: .bottom)
             .padding(4)
             .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius))
-            .overlay(
-                RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius)
-                    .strokeBorder(focused ? Quiet.muted : Quiet.rule2, lineWidth: Quiet.Metrics.hairline)
-            )
             .overlay(alignment: .topTrailing) {
-                // As Telegram's: in the box's top-right corner once the text
+                // Expand: in the box's top-right corner once the text
                 // runs past a line, over the column Send sits at the foot of.
                 if multiline && !recorder.active {
                     Button {
@@ -277,10 +274,7 @@ struct Composer: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Quiet.ink)
                     .frame(width: 44, height: 44)
-                    .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius)
-                            .strokeBorder(Quiet.rule2, lineWidth: Quiet.Metrics.hairline))
+                    .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -299,9 +293,6 @@ struct Composer: View {
                     .foregroundStyle(Quiet.ink)
                     .frame(width: 44, height: 44)
                     .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius)
-                            .strokeBorder(Quiet.rule2, lineWidth: Quiet.Metrics.hairline))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -759,7 +750,7 @@ struct AttachmentTray: View {
 
 /// Hold to record and release to send; slide left to cancel, or up to lock and
 /// keep recording without holding. In a locked recording the button sends.
-/// Like Telegram's: while held, a large button follows the finger, the cancel
+/// While held, a large button follows the finger, the cancel
 /// hint slides with it, and the lock above closes as the finger nears it.
 struct VoiceButton: View {
     let recorder: VoiceRecorder
@@ -1226,14 +1217,23 @@ struct CameraPicker: UIViewControllerRepresentable {
 struct ComposerModes: View {
     @Environment(AppModel.self) private var model
     let topic: String?
+    /// The agent's model and effort, as chips ahead of the modes.
+    var facts: ChatFacts? = nil
     /// Icon-only, for the working line.
     var compact = false
+    /// Its voice button; the settings line stays while the agent works.
+    var voice = true
+    @State private var inspecting = false
 
     var body: some View {
         if compact {
             HStack(spacing: 6) { buttons }
         } else {
             HStack(spacing: 8) {
+                if let facts, let topic {
+                    ComposerSettings(facts: facts, permission: model.feed(topic).topic?.permissionMode) { inspecting = true }
+                        .sheet(isPresented: $inspecting, onDismiss: { facts.read(model, topic: topic) }) { AgentInfoSheet(topic: topic).environment(model) }
+                }
                 buttons
                 Spacer()
             }
@@ -1244,7 +1244,7 @@ struct ComposerModes: View {
 
     @ViewBuilder
     private var buttons: some View {
-        if model.voiceModeOn {
+        if model.voiceModeOn, voice {
             Button {
                 Haptics.select()
                 model.startVoiceMode(topic: topic)
@@ -1268,9 +1268,15 @@ struct ComposerModes: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         } else {
-            Chip(text, symbol: symbol, active: active)
-                .frame(minHeight: 32)
-                .contentShape(Rectangle())
+            // Plain text beside the model line, no chip.
+            HStack(spacing: 4) {
+                Image(systemName: symbol).imageScale(.small)
+                Text(text)
+            }
+            .font(Quiet.Fonts.meta)
+            .foregroundStyle(active ? Quiet.ink : Quiet.muted)
+            .frame(minHeight: 32)
+            .contentShape(Rectangle())
         }
     }
 }

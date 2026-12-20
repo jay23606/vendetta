@@ -272,7 +272,7 @@ extension Message {
             buttons: buttons.map { $0.map { KitChoice(text: $0.text, data: $0.data, role: $0.role?.rawValue) } },
             replyPrompt: replyPrompt, replyTo: replyTo, blobs: blobs.map(\.kit), clientId: clientId, edited: edited,
             delivery: delivery?.rawValue, receipt: receipt?.rawValue, cancellable: cancellable == true, error: error, reason: reason, refusal: refusal?.rawValue,
-            history: history == true, quiet: quiet == true, transcript: transcript, interrupted: interrupted == true, responses: responses,
+            history: history == true, quiet: quiet == true, routine: routine == true, transcript: transcript, interrupted: interrupted == true, responses: responses,
             thinking: thinking?.map(UInt32.init), progress: progress.flatMap(encoded),
             progressUpdate: progressUpdate.flatMap(encoded), progressItem: progressItem.flatMap(encoded), question: question.flatMap(encoded),
             answered: answered.flatMap(encoded), approval: approval.flatMap(encoded), secret: secret.flatMap(encoded), links: links, same: same, alert: alert?.rawValue, page: page,
@@ -330,9 +330,10 @@ extension Topic {
             subagents: (decoded(t.subagents) as [WireSubagent]?)?.map(Subagent.init(wire:)) ?? [],
             pins: t.pins.map { PagePin(page: $0.page, title: $0.title, blob: $0.blob) }, muted: t.muted, kept: t.kept, ephemeral: t.ephemeral,
             reloadPending: t.reloadPending, staleMs: t.staleMs, stoppingMs: t.stoppingMs, staleBuild: decoded(t.staleBuild), history: t.history.flatMap(WireTopicHistory.init(rawValue:)), ended: t.ended, limitResetsMs: t.limitResetsMs,
-            background: t.backgroundJobs.map { WireTopicBackground(jobs: $0, since_ms: t.backgroundSinceMs ?? 0) }, turnStartedMs: t.turnStartedMs, deletesMs: t.deletesMs, sandbox: decoded(t.sandbox), worker: decoded(t.worker), checkout: decoded(t.checkout), declared: decoded(t.declared),
+            background: t.backgroundJobs.map { WireTopicBackground(jobs: $0, since_ms: t.backgroundSinceMs ?? 0) }, turnStartedMs: t.turnStartedMs, permissionMode: t.permissionMode, deletesMs: t.deletesMs, sandbox: decoded(t.sandbox), worker: decoded(t.worker), checkout: decoded(t.checkout), declared: decoded(t.declared),
             shared: decoded(t.shared), shares: decoded(t.shares) ?? [], start: decoded(t.start),
-            conversation: t.conversation, fleetKey: t.fleetKey, provider: t.provider)
+            conversation: t.conversation, fleetKey: t.fleetKey, provider: t.provider,
+            snoozedUntilMs: t.snoozedUntilMs, settled: decoded(t.settled), git: decoded(t.git))
         menu = t.menu
     }
 }
@@ -478,6 +479,7 @@ struct Pack {
         message.refusal = ostr().flatMap(WireRefusal.init(rawValue:))
         message.history = bool() ? true : nil
         message.quiet = bool() ? true : nil
+        message.routine = bool() ? true : nil
         message.transcript = ostr()
         message.interrupted = bool() ? true : nil
         message.responses = ostrs()

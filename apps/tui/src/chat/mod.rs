@@ -23,6 +23,7 @@ mod queue;
 pub(crate) mod reader;
 mod reading;
 pub(crate) mod session;
+mod snooze;
 pub(crate) mod transcript;
 pub(crate) mod usage;
 
@@ -85,6 +86,8 @@ enum Dialog {
     },
     /// The chat's managers: those it has, checked, then the agents that could be.
     Managers(chat_actions::Managers),
+    /// Snooze's choices, and a typed time.
+    Snooze(snooze::Snooze),
     /// A chat menu action that asks first: its words, then the request.
     Confirm {
         topic: String,
@@ -95,6 +98,16 @@ enum Dialog {
         /// What its toast names.
         subject: vendetta_kit::agent_toasts::ToastSubject,
     },
+}
+
+/// A chat's lifecycle and git, as the By state view groups and shows it.
+#[derive(Clone, Debug)]
+pub(crate) struct Lifecycle {
+    /// The chat's topic ID.
+    pub topic: String,
+    pub snoozed_until_ms: Option<i64>,
+    pub settled: bool,
+    pub git: Option<vendetta_app_wire::TopicGit>,
 }
 
 /// What the chooser does for a key the view handed back.
@@ -679,6 +692,26 @@ impl ChatView {
                 .flatten()
             {
                 out.insert(hash.clone(), unread);
+            }
+        }
+        out
+    }
+
+    /// What the owner did with each chat, and its git, by conversation.
+    pub(crate) fn lifecycle_by_conversation(&self) -> std::collections::HashMap<String, Lifecycle> {
+        let mut out = std::collections::HashMap::new();
+        for topic in self.model.chat.state.topics.values() {
+            let lifecycle = Lifecycle {
+                topic: topic.id.clone(),
+                snoozed_until_ms: topic.snoozed_until_ms,
+                settled: topic.settled.is_some(),
+                git: topic.git,
+            };
+            for hash in [&topic.conversation, &topic.fleet_key]
+                .into_iter()
+                .flatten()
+            {
+                out.insert(hash.clone(), lifecycle.clone());
             }
         }
         out
@@ -2140,6 +2173,20 @@ impl ChatView {
                 KeyCode::Char(c) if crate::keys::plain(&key) => input.push(c),
                 _ => {}
             },
+            Dialog::Snooze(picker) => match picker.key(key, now_ms(), snooze::local_offset_min()) {
+                snooze::Picked::Stay => {}
+                snooze::Picked::Refused(why) => self.model.toast = Some((why, true)),
+                snooze::Picked::Until(until_ms) => {
+                    let topic = picker.topic.clone();
+                    self.dialog = None;
+                    self.model.agent_action(
+                        &topic,
+                        "snooze",
+                        serde_json::json!({"topic": topic, "until_ms": until_ms}),
+                        Default::default(),
+                    );
+                }
+            },
             Dialog::Managers(managers) => {
                 if let Some(save) = managers.key(key, &self.model) {
                     self.dialog = None;
@@ -2677,6 +2724,7 @@ impl ChatView {
                 let commands = self.model.commands.get(&topic.id).unwrap_or(&empty);
                 let loading = self.model.commands_loading(&topic.id);
                 let mentionable = self.mentionable();
+                self.composer.focused.set(self.focus == Focus::Composer);
                 let cursor =
                     self.composer
                         .draw(frame, area, commands, loading, &mentionable, &self.images);
@@ -2846,13 +2894,13 @@ impl ChatView {
             let window = self.model.ui(&topic.id).window;
             let finding = self.find.is_some();
             let options = vendetta_kit::rows::RowsOptions {
-                // Finding shows every message held, none folded, as the apps.
+                // Finding shows every message held, as the apps.
                 rows: if finding { usize::MAX } else { window },
                 show_thinking: false,
                 show_tool_calls: true,
                 show_live_diffs: self.show_live_diffs,
-                fold_responses: !finding,
                 running: topic.state == AgentState::Running,
+                mode: vendetta_kit::transcript::ViewMode::All,
             };
             let messages = self.model.chat.list(&topic.id);
             let earlier = vendetta_kit::rows::window_start(messages, &options) > 0;
@@ -3032,6 +3080,7 @@ impl ChatView {
                 managers.draw(frame, &self.model);
                 return;
             }
+            Dialog::Snooze(picker) => ("Snooze", picker.body(), false),
             Dialog::Usage(view) => {
                 let info = self.model.infos.get(&view.topic);
                 let title = self

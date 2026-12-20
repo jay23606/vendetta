@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use session::{Credentials, Incoming, Settings};
 use std::path::Path;
 
-fn fixture(name: &str) -> Vec<Value> {
+pub(crate) fn fixture(name: &str) -> Vec<Value> {
     let path = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
         .join("../../fixtures/app")
         .join(name);
@@ -14,7 +14,7 @@ fn fixture(name: &str) -> Vec<Value> {
     raw["frames"].as_array().unwrap().clone()
 }
 
-fn view(frames: &[Value]) -> ChatView {
+pub(crate) fn view(frames: &[Value]) -> ChatView {
     let mut model = Model::new(None);
     model.apply(Incoming::Link(Link::Online));
     for frame in frames {
@@ -184,13 +184,13 @@ fn ctrl_x_interrupts_a_running_turn_and_asks_before_stopping_an_idle_agent() {
     assert!(matches!(view.dialog, Some(Dialog::Stop { .. })));
     // The dialog is as tall as its words: no empty rows below its keys.
     let screen = drawn(&mut view, 100, 30);
-    let top = screen.iter().position(|l| l.contains("╭ Stop")).unwrap();
-    let bottom = screen.iter().position(|l| l.contains("╰")).unwrap();
-    assert!(
-        screen[bottom - 1].contains("Enter or y stop · Esc cancel"),
-        "{screen:#?}"
-    );
-    assert_eq!(bottom - top, 4, "{screen:#?}");
+    let top = screen.iter().position(|l| l.contains(" Stop ")).unwrap();
+    let keys = screen
+        .iter()
+        .position(|l| l.contains("Enter or y stop · Esc cancel"))
+        .unwrap();
+    assert_eq!(keys - top, 3, "{screen:#?}");
+    assert!(screen[keys + 2].trim().is_empty(), "{screen:#?}");
     press(&mut view, KeyCode::Enter);
     assert_eq!(view.model.outbox[0]["action"], "stop");
 }
@@ -1633,6 +1633,8 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
             "View Terminal",
             "Rename…",
             "Change Picture…",
+            "Snooze…",
+            "Settle",
             "Managers…",
             "Pin to board",
             "Restart",
@@ -1666,7 +1668,7 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
     );
     // ↓ to the plugin's item and Enter: its ui_action, with this chat.
     view.key(alt_period);
-    for _ in 0..10 {
+    for _ in 0..12 {
         press(&mut view, KeyCode::Down);
     }
     press(&mut view, KeyCode::Enter);
@@ -2130,6 +2132,59 @@ fn ctrl_c_with_text_in_the_box_clears_it_first() {
 }
 
 #[test]
+fn a_managers_menu_sets_whether_its_team_updates_alert_the_owner() {
+    let mut view = view(&fixture("sync.json")[..1]);
+    {
+        let topic = view.model.chat.state.topics.get_mut("t1").unwrap();
+        topic.manager = true;
+        topic.team_updates = Some(false);
+    }
+    view.open_chat("t1");
+    let alt_period = KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT);
+    view.key(alt_period);
+    let menu = view.chat_menu.take().unwrap();
+    let at = menu
+        .entries
+        .iter()
+        .position(|e| e.label == "Notify on Team Updates")
+        .unwrap_or_else(|| panic!("{:?}", menu.entries));
+    view.chat_menu = Some(menu);
+    view.model.outbox.clear();
+    for _ in 0..at {
+        press(&mut view, KeyCode::Down);
+    }
+    press(&mut view, KeyCode::Enter);
+    let sent = view.model.outbox.clone();
+    assert!(
+        sent.iter().any(|f| f["type"] == "agents"
+            && f["action"] == "set_team_updates"
+            && f["args"] == json!({"topic": "t1", "on": true})),
+        "{sent:?}"
+    );
+    // The chat's own setting changes it back once the server says so.
+    view.model
+        .chat
+        .state
+        .topics
+        .get_mut("t1")
+        .unwrap()
+        .team_updates = Some(true);
+    view.key(alt_period);
+    let labels: Vec<_> = view
+        .chat_menu
+        .take()
+        .unwrap()
+        .entries
+        .into_iter()
+        .map(|e| e.label)
+        .collect();
+    assert!(
+        labels.contains(&"Quiet Team Updates".to_owned()),
+        "{labels:?}"
+    );
+}
+
+#[test]
 fn another_workers_chat_on_a_worker_is_read_only() {
     let mut view = view(&fixture("sync.json")[..1]);
     view.model.apply(Incoming::Frame(
@@ -2160,8 +2215,10 @@ fn another_workers_chat_on_a_worker_is_read_only() {
         .collect();
     use chat_actions::Act;
     assert!(
-        acts.iter()
-            .all(|act| matches!(act, Act::Find | Act::Mute(_) | Act::Read | Act::Usage)),
+        acts.iter().all(|act| matches!(
+            act,
+            Act::Find | Act::Mute(_) | Act::Read | Act::Usage | Act::Snooze(_) | Act::Settle(_)
+        )),
         "{acts:?}"
     );
     // Ctrl+X says why, and nothing goes.
@@ -2357,6 +2414,49 @@ fn pick(view: &mut ChatView, label: &str) {
         .position(|e| e.label == label)
         .unwrap_or_else(|| panic!("{label}: {:?}", menu.entries));
     press(view, KeyCode::Enter);
+}
+
+#[test]
+fn snooze_offers_the_kits_choices_and_settle_acts_at_once() {
+    let mut view = view(&[teams()]);
+    open_row(&mut view, "t3");
+    view.model.outbox.clear();
+    pick(&mut view, "Snooze…");
+    let shown = drawn(&mut view, 100, 24).join("\n");
+    assert!(
+        shown.contains("In 1 hour") && shown.contains("Tomorrow morning"),
+        "{shown}"
+    );
+    assert!(shown.contains("Pick a time…"), "{shown}");
+    press(&mut view, KeyCode::Char('1'));
+    assert!(view.dialog.is_none());
+    let sent = view.model.outbox.clone();
+    let snooze = sent
+        .iter()
+        .find(|f| f["type"] == "agents" && f["action"] == "snooze")
+        .unwrap_or_else(|| panic!("{sent:?}"));
+    assert_eq!(snooze["args"]["topic"], "t3");
+    assert!(snooze["args"]["until_ms"].as_i64().unwrap() > now_ms());
+    answer(&mut view, json!({"ok": true, "value": {}}));
+    // Settle goes with no question, and the menu then offers the way back.
+    view.model.outbox.clear();
+    pick(&mut view, "Settle");
+    let sent = view.model.outbox.clone();
+    assert!(
+        sent.iter()
+            .any(|f| f["action"] == "settle" && f["args"] == json!({"topic": "t3"})),
+        "{sent:?}"
+    );
+    // A time typed that is not one is refused and nothing goes.
+    pick(&mut view, "Snooze…");
+    press(&mut view, KeyCode::End);
+    press(&mut view, KeyCode::Enter);
+    assert!(matches!(&view.dialog, Some(Dialog::Snooze(p)) if p.typed.is_some()));
+    typed(&mut view, "soon");
+    view.model.outbox.clear();
+    press(&mut view, KeyCode::Enter);
+    assert!(matches!(view.dialog, Some(Dialog::Snooze(_))));
+    assert!(view.model.outbox.iter().all(|f| f["action"] != "snooze"));
 }
 
 /// Answers the last `agents` request sent.
@@ -2968,4 +3068,54 @@ fn a_tool_detail_refused_busy_is_asked_again_and_any_other_refusal_leaves_it_una
         !refused.iter().any(|l| l.contains("Loading…")),
         "{refused:#?}"
     );
+}
+
+#[test]
+fn the_message_box_shows_it_has_the_keys_by_a_lighter_fill_and_a_running_marker() {
+    let mut view = view(&fixture("sync.json")[..1]);
+    view.open_chat("t1");
+    let icons = IconSet::detect(vendetta_protocol::Icons::Text);
+    let marker = |view: &mut ChatView| {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 24)).unwrap();
+        terminal
+            .draw(|frame| view.draw(frame, frame.area(), &icons, false, None))
+            .unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        (0..24)
+            .flat_map(|y| (0..100).map(move |x| (x, y)))
+            .map(|(x, y)| buffer[(x, y)].clone())
+            .find(|cell| cell.symbol() == "›")
+    };
+    // Idle, the box shows only how to write.
+    assert!(marker(&mut view).is_none_or(|cell| cell.fg != crate::dialog::GREEN));
+    view.focus = Focus::Composer;
+    let typing = marker(&mut view).expect("the box's marker");
+    assert_eq!(typing.fg, crate::dialog::GREEN);
+    assert_eq!(typing.bg, crate::dialog::SURFACE);
+}
+
+#[test]
+fn a_menu_opened_without_the_chat_starts_on_what_it_can_do_and_disables_what_it_cannot() {
+    let mut view = view(&[teams()]);
+    // The Lead is a manager: its team's choices need the open chat too.
+    assert!(view.open_menu_for("t1"));
+    let menu = view.chat_menu.as_ref().unwrap();
+    let state = |act: Act| {
+        menu.entries
+            .iter()
+            .find(|e| e.act == act)
+            .map(|e| e.enabled)
+    };
+    use chat_actions::Act;
+    assert_eq!(state(Act::Find), Some(false));
+    assert_eq!(state(Act::Terminal), Some(false));
+    assert_eq!(state(Act::TeamChoices), Some(false));
+    assert!(menu.entries[menu.at].enabled, "{:?}", menu.entries[menu.at]);
+    assert_ne!(menu.at, 0);
+    // The open chat's own menu still starts at its first entry.
+    view.chat_menu = None;
+    open_row(&mut view, "t1");
+    view.key(KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT));
+    assert_eq!(view.chat_menu.as_ref().unwrap().at, 0);
 }

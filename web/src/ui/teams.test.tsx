@@ -2,7 +2,7 @@
 // Whether a row's or header's name fits beside its tag, how tags look, and where a press on a
 // member tag lands are layout: e2e/teams.spec.ts.
 import { expect, test } from "vitest";
-import { all, go, launched, mock, openApp, openProject, poll, recordId, reloadApp, screen, waitFor, within, type Opened } from "../test/app";
+import { all, go, launched, mock, openApp, openProject, poll, recordId, reloadApp, screen, waitFor, within, type Opened, showHistory, doAction, newAgent, startSelecting } from "../test/app";
 
 type User = Opened["user"];
 
@@ -50,7 +50,7 @@ const found = (title: string) =>
     .filter((o) => o.querySelector(".switcher__title")?.textContent === title);
 
 async function selectAgents(user: User) {
-  await user.click(screen.getByRole("button", { name: "Select agents" }));
+  await startSelecting(user);
   await waitFor(() => expect(bar()).not.toBeNull());
 }
 const check = (user: User, name: string) => user.click(screen.getByRole("checkbox", { name: `Select ${name}` }));
@@ -118,7 +118,7 @@ test("tags managers wherever their names show, and members in History and their 
   await waitFor(() => expect(found("Changelog sweep")).toHaveLength(1));
   await user.keyboard("{Escape}");
   // History lists every agent away from its manager.
-  await user.click(screen.getByRole("radio", { name: "History" }));
+  await showHistory(user);
   const hist = (title: string) => all(".sidebar .row--history").find((r) => r.querySelector(".row__title")?.textContent === title)!;
   await waitFor(() => expect(hist("Fix the HUD resize").querySelector(".q-mark__ring.tone-ask")).toHaveAccessibleName("Question waiting"));
   // A member's manager goes on the metadata line, so its own name keeps the first.
@@ -146,7 +146,7 @@ test("tags managers wherever their names show, and members in History and their 
   await waitFor(() => expect(location.hash).toMatch(/#\/topic\/t2$/));
   await waitFor(() => expect(screen.getByRole("main", { name: "Fix the HUD resize" }).querySelector(".chat__head .q-mark__ring.tone-ask")).toHaveAccessibleName("Question waiting"));
   // The overview's cards say so too: how many a manager manages, and a member's first manager.
-  await user.click(screen.getByRole("button", { name: "Overview" }));
+  await doAction(user, "Overview");
   const overview = () => within(screen.getByRole("main", { name: "Overview" }));
   const card = (name: string) => overview().getByRole("group", { name });
   await waitFor(() => expect(card("Fix the HUD resize").querySelector(".dash-team")).toHaveTextContent(/^Manages 2$/));
@@ -239,7 +239,7 @@ test("nests a sub-manager's team beneath it, three levels deep, in the chat list
   // The sub-manager has its state ring and strip; nested beneath its manager, no member tag.
   const sub = one(docs(), "API reference lead");
   // Endpoint examples runs, so its team works: its avatar wears the green ring.
-  expect(sub.querySelector(".q-mark__ring.tone-live")).toHaveAccessibleName("Team working");
+  expect(sub.querySelector(".state-dot.is-team")).toHaveAccessibleName("Team working");
   expect(sub.querySelector(".team-tag--member")).toBeNull();
   expect(within(sub).getByRole("button", { name: "Collapse team: API reference lead" })).toBeInTheDocument();
   expect(managerTag(byTitle("Docs lead"))).toHaveAttribute("title", "4 members");
@@ -250,7 +250,7 @@ test("nests a sub-manager's team beneath it, three levels deep, in the chat list
   const box = within(screen.getByRole("dialog", { name: "Search" })).getByRole("combobox");
   await user.clear(box);
   await user.type(box, "API reference");
-  await waitFor(() => expect(found("API reference lead")[0]?.querySelector(".q-mark__ring.tone-live")).toHaveAccessibleName("Team working"));
+  await waitFor(() => expect(found("API reference lead")[0]?.querySelector(".state-dot.is-team")).toHaveAccessibleName("Team working"));
   expect(found("API reference lead")[0].querySelector(".team-tag--member")).toHaveTextContent("Docs lead");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
@@ -449,7 +449,6 @@ test("selects a range with Shift, and Escape stops selecting", async () => {
   await screen.findByRole("main", { name: "Release notes" });
 });
 
-const newAgent = () => within(document.querySelector<HTMLElement>(".sidebar__head")!).getByRole("button", { name: "New agent" });
 const newChat = () => within(screen.getByRole("dialog", { name: "New chat" }));
 
 async function asManager(user: User) {
@@ -459,7 +458,7 @@ async function asManager(user: User) {
 
 test("chooses an agent or a manager in the new-agent flow, a manager starting only when asked", async () => {
   const { user } = await openApp();
-  await user.click(newAgent());
+  await newAgent(user);
   await waitFor(() => expect(newChat().getByRole("button", { name: "Type: Agent" })).toBeInTheDocument());
   expect(newChat().queryByRole("textbox", { name: "Request" })).toBeNull();
   await asManager(user);
@@ -475,7 +474,7 @@ test("chooses an agent or a manager in the new-agent flow, a manager starting on
   await waitFor(() => expect(document.querySelector(".chat .start .start__title")).toHaveTextContent(/^The manager didn't start$/));
   expect(within(document.querySelector<HTMLElement>(".chat .start")!).getByRole("button", { name: "Retry" })).toBeInTheDocument();
   const manager = all(".row", group("dot")).find((r) => r.textContent?.includes("New manager"))!;
-  expect(manager.querySelector(`.q-mark__ring[aria-label="Exited"]`)).not.toBeNull();
+  expect(manager.querySelector(`.state-dot[aria-label="Exited"]`)).not.toBeNull();
 });
 
 /** A segmented choice's options and the one that is on. */
@@ -510,7 +509,7 @@ async function pickProject(user: User, name: string) {
 
 test("starts an agent on a model and effort of its provider's, sending only what was chosen", async () => {
   const { user } = await openApp();
-  await user.click(newAgent());
+  await newAgent(user);
   await screen.findByRole("dialog", { name: "New chat" });
   // The server's default provider, Claude, suggests its models.
   let dialog = await choices(user);
@@ -559,7 +558,7 @@ test("starts an agent on a model and effort of its provider's, sending only what
   await poll(launched, (l) => expect(l).toEqual([{ project_id: recordId("dot"), provider: "claude", model: "claude-opus-4-1", effort: "xhigh", login: { provider: "claude", source: "own" }, prompt: "Sort the dotfiles" }]));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
   // Left on its defaults, it sends neither.
-  await user.click(newAgent());
+  await newAgent(user);
   await screen.findByRole("dialog", { name: "New chat" });
   dialog = await choices(user);
   expect(segments(dialog, "Model").on).toBe("Default");
@@ -574,7 +573,7 @@ test("starts an agent on a model and effort of its provider's, sending only what
 
 test("starts a manager on a model and effort, and its team's, sending only the team parts set", async () => {
   const { user } = await openApp();
-  await user.click(newAgent());
+  await newAgent(user);
   await screen.findByRole("dialog", { name: "New chat" });
   let dialog = await choices(user);
   expect(within(dialog).queryByRole("radiogroup", { name: "Team model" })).toBeNull();
@@ -620,7 +619,7 @@ test("starts a manager on a model and effort, and its team's, sending only the t
   await user.click(within(teamDialog()).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Team model & effort" })).toBeNull());
   // Left on the config's, it sends no team.
-  await user.click(newAgent());
+  await newAgent(user);
   await screen.findByRole("dialog", { name: "New chat" });
   await asManager(user);
   await pickProvider(user, "Codex");
@@ -637,7 +636,7 @@ test("starts a manager on a model and effort, and its team's, sending only the t
 
 test("finds a project by name or folder from the keyboard, most recently used first", async () => {
   const { user } = await openApp();
-  await user.click(newAgent());
+  await newAgent(user);
   await screen.findByRole("dialog", { name: "New chat" });
   const button = () => newChat().getByRole("button", { name: /^Project: / });
   await user.click(button());
@@ -688,7 +687,7 @@ test("a sandbox agent carries its sandbox's badge in its project's header, chat,
   await mock("/sandbox?name=groceries&state=running");
   await waitFor(() => expect(byTitle("Pantry sync").querySelector(".sandbox-mark")).toBeNull());
   // A stopped sandbox's conversation is exited, its badge dimmed with the state.
-  await user.click(screen.getByRole("radio", { name: "History" }));
+  await showHistory(user);
   const historyRow = (text: string) => all(".sidebar .row--history").find((r) => r.textContent?.includes(text))!;
   await waitFor(() => expect(historyRow("Watering plan").querySelector(".row__subtitle .sandbox-mark")).toHaveClass("is-down"));
   expect(historyRow("Watering plan").querySelector(".row__subtitle .sandbox-mark")).toHaveTextContent("stopped");
@@ -753,7 +752,7 @@ test("providers show as their own marks in the chat's header and the new chat's 
   const { user } = await openApp("#/topic/t1");
   const header = screen.getByRole("main", { name: "Web client parity" }).querySelector<HTMLElement>(".chat__head .chat-mark")!;
   await waitFor(() => expect(within(header).getByRole("img", { name: "Claude" })).toHaveAttribute("data-provider", "claude"));
-  await user.click(screen.getAllByRole("button", { name: "New agent" })[0]);
+  await newAgent(user);
   const chip = () => newChat().getByRole("button", { name: /^Provider: / });
   // The server's default, Claude, leads the chip by its mark; its name stays the chip's.
   await waitFor(() => expect(all("[data-provider=claude] img:not(.is-dark)", chip())).toHaveLength(1));
@@ -767,7 +766,7 @@ test("providers show as their own marks in the chat's header and the new chat's 
 
 test("a member's row menu opens its manager", async () => {
   const { user } = await openApp("#/");
-  await user.click(screen.getByRole("radio", { name: "History" }));
+  await showHistory(user);
   const hist = (title: string) => all(".row--history").find((r) => r.querySelector(".row__title")?.textContent === title);
   await rightClick(user, await waitFor(() => hist("Web client parity") ?? Promise.reject(new Error("no row"))));
   const menu = await screen.findByRole("menu");
@@ -775,7 +774,7 @@ test("a member's row menu opens its manager", async () => {
   await user.click(within(menu).getByRole("menuitem", { name: "Open manager" }));
   await waitFor(() => expect(location.hash).toMatch(/#\/topic\/t2$/));
   // A project page's own menu has it too, where the row is away from its manager: in its own project.
-  await user.click(screen.getByRole("radio", { name: "Chats" }));
+  await user.click(screen.getByRole("button", { name: "Chats" }));
   await openProjectPage(user, "acme-art.shop");
   const alone = await waitFor(() => one(main("acme-art.shop").getByRole("region", { name: "Agents" }), "Changelog sweep"));
   await rightClick(user, alone);

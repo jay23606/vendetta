@@ -611,6 +611,71 @@ extension AppModel {
         }
     }
 
+    /// Sets whether a manager's replies to its team's updates alert the owner,
+    /// for the manager behind a chat. The managers' topic events bring the change.
+    func setTeamUpdates(topic: String, _ on: Bool) async {
+        guard teamUpdating.insert(topic).inserted else { return }
+        defer { teamUpdating.remove(topic) }
+        switch await request("agents", "set_team_updates", ["topic": .string(topic), "on": .bool(on)]) {
+        case .done(let value):
+            Haptics.success()
+            say("set_team_updates", "done", subject: .about(state.displayName(topic), on: value["on"].bool ?? on))
+        case .failed(let message):
+            Haptics.error()
+            say("set_team_updates", "failed", message)
+        case .uncertain(let message):
+            Haptics.error()
+            say("set_team_updates", "uncertain", message)
+        }
+    }
+
+    /// The global Manager updates setting, nil when the server can't say.
+    func teamUpdatesSetting() async -> Bool? {
+        guard case .done(let value) = await request("agents", "team_updates", [:]) else { return nil }
+        return value["on"].bool
+    }
+
+    /// Sets the global Manager updates setting; the settled value, nil when it failed
+    /// (a toast says so).
+    func setTeamUpdatesSetting(_ on: Bool) async -> Bool? {
+        switch await request("agents", "set_team_updates", ["on": .bool(on)]) {
+        case .done(let value):
+            Haptics.success()
+            return value["on"].bool ?? on
+        case .failed(let message), .uncertain(let message):
+            Haptics.error()
+            toast = Toast(text: message, isError: true)
+            return nil
+        }
+    }
+
+    /// Snoozes a chat until `until`, or brings it back with nil, for every
+    /// app (docs/app-protocol.md, Chat lifecycle). The chat's topic event brings the change.
+    func setSnoozed(topic: String, until: Date?) async {
+        let outcome: RequestOutcome
+        if let until {
+            let ms = Double((until.timeIntervalSince1970 * 1000).rounded())
+            outcome = await request("agents", "snooze", ["topic": .string(topic), "until_ms": .number(ms)])
+        } else {
+            outcome = await request("agents", "unsnooze", ["topic": .string(topic)])
+        }
+        finish(lifecycle: outcome)
+    }
+
+    /// Settles a chat, or brings it back, for every app. The chat's topic event brings the change.
+    func setSettled(topic: String, _ settled: Bool) async {
+        finish(lifecycle: await request("agents", settled ? "settle" : "unsettle", ["topic": .string(topic)]))
+    }
+
+    private func finish(lifecycle outcome: RequestOutcome) {
+        switch outcome {
+        case .done: Haptics.success()
+        case .failed(let message), .uncertain(let message):
+            Haptics.error()
+            toast = Toast(text: message, isError: true)
+        }
+    }
+
     /// Reorders one row's siblings, `topics` in their new order, for every
     /// app: shown moved at once and held until the reply, before which the
     /// server sends its new list (docs/app-protocol.md, Chat list); then the

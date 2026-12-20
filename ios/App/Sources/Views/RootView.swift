@@ -35,6 +35,7 @@ struct RootView: View {
             }
             .fullScreenCover(item: newAgentAsk) { ask in NewChatScreen(project: ask.project, draft: ask.draft).environment(model) }
             .sheet(item: forwardAsk) { ask in ForwardSheet(draft: ask.draft).environment(model) }
+            .sheet(item: snoozeAsk) { SnoozeSheet(pick: $0).environment(model) }
             .fullScreenCover(item: pageViewAsk) { view in AppPageScreen(view: view).environment(model) }
             .fullScreenCover(isPresented: $previewGallery) { PreviewGallery().environment(model) }
             .fullScreenCover(isPresented: commandOn) {
@@ -193,11 +194,7 @@ struct RootView: View {
         } else if sizeClass == .regular {
             SplitLayout()
         } else {
-            @Bindable var model = model
-            NavigationStack(path: $model.path) {
-                TopicListView()
-                    .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
-            }
+            CompactTabs()
         }
     }
 }
@@ -233,7 +230,7 @@ struct RouteDestination: View {
 
     var body: some View {
         switch route {
-        case .topic(let topic): ChatView(topic: topic).id(topic)
+        case .topic(let topic): ChatView(topic: topic).id(topic).toolbar(.hidden, for: .tabBar)
         case .project(let project): ProjectView(project: project)
         case .tasks: TasksView()
         case .task(let id): TasksView(open: id)
@@ -242,6 +239,7 @@ struct RouteDestination: View {
         case .projectSchedules(let project): SchedulesView(project: project)
         case .schedule(let id): ScheduleDetailView(id: id)
         case .settings: SettingsView()
+        case .history: HistoryScreen()
         case .plugin(let plugin, let page): PluginPageScreen(plugin: plugin, page: page)
         }
     }
@@ -265,6 +263,10 @@ extension RootView {
 
     var newAgentAsk: Binding<NewAgentAsk?> {
         Binding(get: { model.newAgentAsk }, set: { model.newAgentAsk = $0 })
+    }
+
+    var snoozeAsk: Binding<SnoozePick?> {
+        Binding(get: { model.snoozing }, set: { model.snoozing = $0 })
     }
 
     var forwardAsk: Binding<ForwardAsk?> {

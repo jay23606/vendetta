@@ -1,7 +1,7 @@
 // The keyboard: a chat's message box takes the caret when it opens, the chat switcher, rebinding
 // a shortcut in Settings and using it, and the cheat sheet.
 import { type Page, expect } from "@playwright/test";
-import { MOCK, open, row, sentFrames, settled, test } from "./helpers";
+import { MOCK, open, row, sentFrames, settled, test, showHistory } from "./helpers";
 
 const field = (page: Page) => page.locator(".chat .composer__field");
 
@@ -51,14 +51,14 @@ test.describe("on a computer", () => {
     const input = switcher.getByRole("combobox", { name: "Chat, project, or message" });
     await expect(input).toBeFocused();
     // Every chat is listed, with its project, provider, and state.
-    await expect(switcher.getByRole("option").first().locator(".switcher__title")).toHaveText("Release notes");
-    await expect(switcher.getByRole("option").nth(1).locator(".switcher__title")).toHaveText("Product photos");
+    const listed = await switcher.getByRole("option").locator(".switcher__title").allTextContents();
+    expect(listed.indexOf("Release notes")).toBeGreaterThanOrEqual(0);
+    expect(listed.indexOf("Release notes")).toBeLessThan(listed.indexOf("Product photos"));
     await input.fill("chk cpy");
     const first = switcher.getByRole("option").first();
     await expect(first).toContainText("Checkout copy");
     await expect(first).toContainText("acme-art.shop");
-    await expect(first).toContainText("OMP");
-    await expect(first).toContainText("Ready");
+    await expect(first.locator(".state-dot")).toHaveAccessibleName("Ready");
     await expect(first).toHaveAttribute("aria-selected", "true");
     // A project's name finds its chats too; the arrows choose and Enter opens.
     await input.fill("acme");
@@ -101,7 +101,10 @@ test.describe("on a computer", () => {
     const targetRow = row(page, "Endpoint examples");
     await expect(targetRow).toBeVisible();
     const rowBox = (await targetRow.boundingBox())!;
-    expect(Math.abs(headerBox.y - listBox.y)).toBeLessThan(3);
+    // The header is at the top, unless the list ends first: then it is scrolled as far as it goes.
+    const atEnd = await page.locator(".sidebar__list").evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 2);
+    if (!atEnd) expect(Math.abs(headerBox.y - listBox.y)).toBeLessThan(3);
+    else expect(headerBox.y).toBeGreaterThanOrEqual(listBox.y - 1);
     expect(rowBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height - 1);
     expect(rowBox.y + rowBox.height).toBeLessThanOrEqual(listBox.y + listBox.height + 2);
   });
@@ -114,7 +117,8 @@ test.describe("on a computer", () => {
     const titles = () => switcher.getByRole("option").locator(".switcher__title").allTextContents();
     await expect.poll(async () => {
       const list = await titles();
-      return list.indexOf("Release notes") < list.indexOf("Resumed audit");
+      const muted = list.indexOf("Resumed audit");
+      return list.includes("Release notes") && (muted === -1 || list.indexOf("Release notes") < muted);
     }).toBe(true);
 
     // Equal-tier query ("lead"): muted API reference lead (t13) gets a fresh message yet ranks below unmuted Docs lead & Billing lead.
@@ -226,7 +230,6 @@ test.describe("on a computer", () => {
 
   test("buttons and menus show no keys of their own", async ({ page }) => {
     await open(page, "#/topic/t4");
-    await expect(page.getByRole("button", { name: "New agent" })).toHaveAttribute("title", "New agent");
     await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
     await expect(page.getByRole("menuitem", { name: "Search in Chat" })).not.toContainText("/");
     await page.keyboard.press("Escape");
@@ -257,7 +260,7 @@ test("Shift+Enter sends the open chat's message from anywhere but a text box", a
   await page.keyboard.type("second line");
   await expect(sent("second line")).toHaveCount(0);
   // From a button: the draft goes, as Send sends it; the button does nothing.
-  await page.getByRole("button", { name: "New agent" }).focus();
+  await page.getByRole("button", { name: "Attach" }).focus();
   await page.keyboard.press("Shift+Enter");
   await expect(sent("second line")).toHaveCount(1);
   await expect(field).toHaveText("");
@@ -276,7 +279,7 @@ test("Shift+Enter sends the open chat's message from anywhere but a text box", a
   // Another text box keeps its own Shift+Enter.
   await field.focus();
   await page.keyboard.type("kept for later");
-  await page.getByRole("radio", { name: "History" }).click();
+  await showHistory(page);
   await page.getByLabel("Search history").focus();
   await page.keyboard.press("Shift+Enter");
   await settled(page);

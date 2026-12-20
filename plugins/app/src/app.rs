@@ -118,6 +118,28 @@ pub(crate) struct TopicMeta {
     /// conversation that ended before its first message.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub master: bool,
+    /// Its agent was muted when the router last listed it, kept so the first
+    /// tick after a restart already knows: nothing it gets then counts unread.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
+    /// The owner snoozed it until then (`lifecycle.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_until_ms: Option<i64>,
+    /// The owner settled it, or it settled on its own, and why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled: Option<wire::Settled>,
+    /// The pull request's number and state it last settled the chat for, so
+    /// the same one never settles it again after a new event brought it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr_settled: Option<String>,
+    /// When the owner last woke it by hand (unsnoozed or unsettled), so its
+    /// idle time counts from then, also after a restart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub woke_at_ms: Option<i64>,
+    /// When the sweep last saw it do something, to within `ACTIVE_GRAIN_MS`,
+    /// so a restart, which forgets its messages, still knows how long it sat idle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_active_ms: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -190,10 +212,12 @@ pub(crate) struct Direct {
 
 /// A chat's state as the worker lists its agent, with its running turn's
 /// start, so a chat shown running always says since when.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Live {
     pub(crate) state: TopicState,
     pub(crate) turn_started_ms: Option<i64>,
+    /// Its harness's permission mode, where it reports one.
+    pub(crate) permission_mode: Option<String>,
 }
 
 pub(crate) struct State {
@@ -233,6 +257,18 @@ pub(crate) struct State {
     /// Queues stopped by a refused or failed send, until the owner resumes them.
     paused: std::collections::HashSet<String>,
     idle_since: HashMap<String, Instant>,
+    /// What the lifecycle sweep saw of each chat last; never persisted.
+    life: HashMap<String, lifecycle::Seen>,
+    life_swept: Option<Instant>,
+    /// `[plugins.app] settle_after`; none settles nothing on its own.
+    settle_after_ms: Option<i64>,
+    /// Whether a chat's checkout has nothing uncommitted, where known; never persisted.
+    clean: HashMap<String, bool>,
+    clean_pending: HashSet<String>,
+    /// Exited chats the owner read the last reply of, settled once their folder proves clean.
+    read_pending: HashSet<String>,
+    /// Each chat's change totals and pull request from the `diff` plugin; never persisted.
+    git: HashMap<String, wire::TopicGit>,
     /// Each running chat's tool calls in flight; never persisted.
     tools: HashMap<String, Vec<wire::ToolCall>>,
     /// Each chat's working subagents, whatever its state; never persisted.
@@ -437,6 +473,8 @@ pub(crate) struct Placement {
     pub manager: bool,
     /// Its managers' chats, oldest first.
     pub managers: Vec<String>,
+    /// A manager's effective Manager updates setting.
+    pub team_updates: Option<bool>,
 }
 
 /// A pinned page as its file was when last read.
@@ -489,6 +527,12 @@ impl Hub {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
+        let muted: HashSet<String> = persisted
+            .topics
+            .values()
+            .filter(|topic| topic.muted && !topic.deleted)
+            .map(|topic| topic.id.clone())
+            .collect();
         Ok(Self {
             taken: Mutex::new(None),
             state: Mutex::new(State {
@@ -509,6 +553,13 @@ impl Hub {
                 flights: HashMap::new(),
                 paused: Default::default(),
                 idle_since: HashMap::new(),
+                life: HashMap::new(),
+                life_swept: None,
+                settle_after_ms: None,
+                clean: HashMap::new(),
+                clean_pending: HashSet::new(),
+                read_pending: HashSet::new(),
+                git: HashMap::new(),
                 tools: HashMap::new(),
                 subagents: HashMap::new(),
                 progress: HashMap::new(),
@@ -532,7 +583,7 @@ impl Hub {
                 chats: HashMap::new(),
                 conversations: HashMap::new(),
                 starts: HashMap::new(),
-                muted: HashSet::new(),
+                muted,
                 kept: HashSet::new(),
                 ephemeral: HashSet::new(),
                 reloading: HashSet::new(),
@@ -715,6 +766,8 @@ pub(crate) struct App {
     public_url: Option<String>,
     /// What is delivered now belongs to a quiet turn: no push.
     quiet: bool,
+    /// What is delivered now answers a team update: its final reply is routine.
+    routine: bool,
     /// What is delivered now is an approval: it pushes even in a muted chat.
     alerting: bool,
     /// What is delivered now is a worker's note: a quiet message, never unread.
@@ -793,6 +846,7 @@ mod firsts;
 mod live_diffs;
 pub(crate) use live_diffs::without_edits;
 pub(crate) mod ledger;
+pub(crate) mod lifecycle;
 pub(crate) mod list;
 pub(crate) mod live;
 mod media;

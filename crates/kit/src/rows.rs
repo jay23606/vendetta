@@ -1,11 +1,12 @@
 //! What an open chat draws of its messages, as iOS's chat drew it: the
 //! window of its newest rows, each running turn's responses on their own
 //! (thinking and tool calls as the device shows them), albums, question
-//! threads, folded in-between responses, the running turn's status and
-//! working row, and where "Interrupted" marks go.
+//! threads, the running turn's status, and where "Interrupted" marks go.
 use crate::markdown::without_tool_calls;
 use crate::models::{Format, Kind, Message, Sender};
+use crate::transcript::{self, ViewMode};
 use serde::Serialize;
+use vendetta_app_wire as wire;
 
 /// How the chat shows its messages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,18 +18,35 @@ pub struct RowsOptions {
     /// A running turn's code changes show as diff cards where their tool
     /// lines were (`Message::edits`); off, those lines show as any tool line.
     pub show_live_diffs: bool,
-    /// Runs of in-between responses fold into one row; off while searching.
-    pub fold_responses: bool,
     /// The chat's agent is running a turn.
     pub running: bool,
+    /// How much of the agent's work shows (`transcript`); each device keeps its own.
+    pub mode: ViewMode,
 }
 
-/// One row: a message, or a run of in-between responses shown folded, as
-/// indexes into the shown messages.
+impl RowsOptions {
+    fn thinking(&self) -> bool {
+        self.show_thinking && self.mode != ViewMode::Reply
+    }
+
+    /// Tool-only responses fold into the run before them.
+    fn joins_runs(&self) -> bool {
+        self.mode == ViewMode::Normal && self.tools()
+    }
+
+    fn tools(&self) -> bool {
+        self.show_tool_calls && self.mode != ViewMode::Reply
+    }
+
+    fn diffs(&self) -> bool {
+        self.show_live_diffs && self.mode != ViewMode::Reply
+    }
+}
+
+/// One row: a shown message, by its index among them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
-    pub folded: bool,
-    /// Its message's ID, or `responses-` and its first's.
+    /// Its message's ID.
     pub id: String,
     pub messages: Vec<usize>,
 }
@@ -70,14 +88,6 @@ impl Ending {
     }
 }
 
-/// A folded run of in-between responses, as its row says it: "3 in-between responses".
-pub fn folded_label(count: usize) -> String {
-    match count {
-        1 => "1 in-between response".to_owned(),
-        count => format!("{count} in-between responses"),
-    }
-}
-
 /// Consecutive messages from one sender, a few minutes apart, on one
 /// calendar day: a run the apps head once, by its first message. `day` is a
 /// message time's calendar day in the reader's zone, which each app reads.
@@ -108,6 +118,30 @@ impl QuestionThread {
     }
 }
 
+/// Turns a manager's quiet team updates started, which it answered only in
+/// routine replies: the Team update cards, what the manager did between, and
+/// its routine replies, adjacent, shown as one collapsed row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoutineRun {
+    /// The shown message it stands in for: the run's first card, so its ID is
+    /// the run's, which a client keys its expanded state by.
+    pub id: String,
+    /// How many team updates it holds.
+    pub updates: usize,
+    /// Every message of the run, in order, as an expanded run shows them.
+    pub messages: Vec<Message>,
+}
+
+impl RoutineRun {
+    /// The row's words: "3 routine team updates".
+    pub fn title(&self) -> String {
+        match self.updates {
+            1 => "1 routine team update".to_owned(),
+            n => format!("{n} routine team updates"),
+        }
+    }
+}
+
 /// What the chat draws.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChatRows {
@@ -122,55 +156,38 @@ pub struct ChatRows {
     pub status: Option<Message>,
     /// Question threads, each by the shown message it stands in for.
     pub threads: Vec<QuestionThread>,
+    /// Routine team updates, each run by the shown message it stands in for.
+    pub routine: Vec<RoutineRun>,
     /// The shown messages an "Interrupted" mark goes under.
     pub interrupted: Vec<String>,
-    /// The running turn's folded run.
-    pub working: Option<usize>,
 }
 
 /// What the chat draws of `messages`, a chat's whole list.
 pub fn chat_rows(messages: &[Message], options: &RowsOptions) -> ChatRows {
-    let start = window_start(messages, options);
-    let expanded: Vec<Message> = messages[start..]
+    let start = whole_runs(messages, window_start(messages, options));
+    let mut expanded: Vec<Message> = messages[start..]
         .iter()
         .flat_map(|m| shown_of(m, options))
         .collect();
+    match options.mode {
+        ViewMode::Reply => expanded.retain(transcript::reply_keeps),
+        ViewMode::Normal => expanded = transcript::fold_runs(expanded, options.running),
+        ViewMode::All => {}
+    }
     // A finished turn's empty status says nothing; a running one's shows in the working bar.
     let status = options
         .running
         .then(|| expanded.iter().rfind(|m| m.is_status()).cloned())
         .flatten();
     let albums = grouping_images(expanded.iter().filter(|m| !m.is_status()));
+    let (albums, routine) = routine_runs(albums);
     let (shown, threads) = question_threads(albums);
-    let rows = if options.fold_responses {
-        folding_responses(&shown)
-    } else {
-        (0..shown.len())
-            .map(|index| Row {
-                folded: false,
-                id: shown[index].id.clone(),
-                messages: vec![index],
-            })
-            .collect()
-    };
-    // The running turn's run: nothing the owner or a final reply said follows it.
-    let turn = rows
-        .iter()
-        .rposition(|row| {
-            row.messages
-                .iter()
-                .any(|&i| shown[i].from == Sender::Owner || shown[i].is_final())
+    let rows = (0..shown.len())
+        .map(|index| Row {
+            id: shown[index].id.clone(),
+            messages: vec![index],
         })
-        .map_or(-1, |index| index as isize);
-    let working = options
-        .running
-        .then(|| {
-            rows.iter()
-                .enumerate()
-                .rfind(|(index, row)| *index as isize > turn && row.folded)
-                .map(|(index, _)| index)
-        })
-        .flatten();
+        .collect();
     let interrupted = interrupted_at(&messages[start..], &shown);
     ChatRows {
         start,
@@ -179,9 +196,140 @@ pub fn chat_rows(messages: &[Message], options: &RowsOptions) -> ChatRows {
         rows,
         status,
         threads,
+        routine,
         interrupted,
-        working,
     }
+}
+
+/// What a message is to a routine run.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    /// A Team update card: it starts a turn.
+    Card,
+    /// A manager's routine reply: it ends one.
+    Reply,
+    /// What an agent does within a turn: responses, steps, Progress.
+    Between,
+    /// Anything else: an owner's message, a flagged reply, a question, an
+    /// approval, a note. It ends a run, and a turn that holds it is not routine.
+    Other,
+}
+
+fn part(message: &Message) -> Part {
+    if message.from == Sender::Owner {
+        return match &message.origin {
+            Some(origin)
+                if origin.kind == wire::OriginKind::Worker
+                    && origin.name.as_deref() == Some("Team update") =>
+            {
+                Part::Card
+            }
+            _ => Part::Other,
+        };
+    }
+    if message.from != Sender::Agent {
+        return Part::Other;
+    }
+    if message.routine && message.format == Format::Markdown {
+        Part::Reply
+    } else if message.is_in_between()
+        || message.is_status()
+        || matches!(
+            message.format,
+            Format::ProgressCard | Format::ProgressUpdate
+        )
+    {
+        Part::Between
+    } else {
+        Part::Other
+    }
+}
+
+/// The runs of `messages` that fold, as `(first, end, updates)` indexes: each
+/// turn is a Team update card and what follows it up to the next card or a
+/// message that is not the manager's work; it folds when it holds a routine
+/// reply and nothing else of the manager's, and adjacent turns that fold are
+/// one run. A turn without a routine reply stays open: it is still running,
+/// or the manager flagged its reply.
+pub(crate) fn routine_spans(messages: &[Message]) -> Vec<(usize, usize, usize)> {
+    let mut spans: Vec<(usize, usize, usize)> = Vec::new();
+    let mut at = 0;
+    while at < messages.len() {
+        if part(&messages[at]) != Part::Card {
+            at += 1;
+            continue;
+        }
+        let mut end = at + 1;
+        let mut replies = 0;
+        while end < messages.len() {
+            match part(&messages[end]) {
+                Part::Card | Part::Other => break,
+                Part::Reply => replies += 1,
+                // After the reply, work belongs to what comes next: a turn
+                // with no card, or one still running.
+                Part::Between if replies > 0 => break,
+                Part::Between => {}
+            }
+            end += 1;
+        }
+        // A turn that ended on something else, a flagged reply or a question,
+        // still holds it out of the run; the loop ends it there.
+        if replies > 0 {
+            match spans.last_mut() {
+                Some(last) if last.1 == at => {
+                    last.1 = end;
+                    last.2 += 1;
+                }
+                _ => spans.push((at, end, 1)),
+            }
+        }
+        at = end;
+    }
+    spans
+}
+
+/// Where a window starting at `start` begins instead so no run is cut: a
+/// run reaching past the start comes whole.
+fn whole_runs(messages: &[Message], start: usize) -> usize {
+    if start == 0 {
+        return 0;
+    }
+    routine_spans(messages)
+        .into_iter()
+        .find(|&(first, end, _)| first < start && start < end)
+        .map_or(start, |(first, _, _)| first)
+}
+
+/// Folds each run of routine team updates into its first message, which
+/// stands in for the run.
+pub fn routine_runs(messages: Vec<Message>) -> (Vec<Message>, Vec<RoutineRun>) {
+    let spans = routine_spans(&messages);
+    if spans.is_empty() {
+        return (messages, Vec::new());
+    }
+    let mut shown = Vec::new();
+    let mut runs = Vec::new();
+    let mut next = spans.iter().peekable();
+    let mut index = 0;
+    while index < messages.len() {
+        match next.peek() {
+            Some(&&(first, end, updates)) if first == index => {
+                runs.push(RoutineRun {
+                    id: messages[first].id.clone(),
+                    updates,
+                    messages: messages[first..end].to_vec(),
+                });
+                shown.push(messages[first].clone());
+                index = end;
+                next.next();
+            }
+            _ => {
+                shown.push(messages[index].clone());
+                index += 1;
+            }
+        }
+    }
+    (shown, runs)
 }
 
 /// What the chat shows of one message: `Message::displayed`, without
@@ -193,7 +341,7 @@ pub fn shown_of(message: &Message, options: &RowsOptions) -> Vec<Message> {
         .into_iter()
         .filter_map(|mut shown| {
             if shown.is_thinking {
-                return options.show_thinking.then_some(shown);
+                return options.thinking().then_some(shown);
             }
             if !shown.step {
                 return Some(shown);
@@ -202,17 +350,17 @@ pub fn shown_of(message: &Message, options: &RowsOptions) -> Vec<Message> {
                 &shown.text,
                 &shown.tool_keys,
                 &shown.edits,
-                options.show_tool_calls,
-                options.show_live_diffs,
+                options.tools(),
+                options.diffs(),
             );
-            if options.show_live_diffs {
+            if options.diffs() {
                 shown.text = crate::live_edits::without_lines(&shown.text, &shown.edit_lines);
             } else {
                 shown.edits.clear();
             }
             shown.edit_lines.clear();
             shown.tool_keys.clear();
-            if options.show_tool_calls {
+            if options.tools() {
                 return Some(shown);
             }
             shown.text = without_tool_calls(&shown.text);
@@ -223,10 +371,10 @@ pub fn shown_of(message: &Message, options: &RowsOptions) -> Vec<Message> {
 
 /// Of each message `shown_of` gives, whether it draws (not a status) and
 /// whether it is in between, without making them.
-fn drawn(message: &Message, options: &RowsOptions, mut each: impl FnMut(bool)) {
+fn drawn(message: &Message, options: &RowsOptions, mut each: impl FnMut(bool, Shape)) {
     let Some(responses) = message.responses.as_ref().filter(|list| !list.is_empty()) else {
-        if !message.is_status() {
-            each(message.is_in_between());
+        if !message.is_status() && (options.mode != ViewMode::Reply || !message.is_in_between()) {
+            each(message.is_in_between(), Shape::PLAIN);
         }
         return;
     };
@@ -235,40 +383,83 @@ fn drawn(message: &Message, options: &RowsOptions, mut each: impl FnMut(bool)) {
             .thinking
             .as_ref()
             .is_some_and(|list| list.contains(&(index as u32)));
-        let shows = if thought {
-            options.show_thinking
+        let cards = !thought
+            && options.diffs()
+            && message.tool_keys.iter().any(|(response, _, key)| {
+                *response as usize == index && message.edits.iter().any(|e| &e.key == key)
+            });
+        let shows = if options.mode == ViewMode::Reply {
+            false
+        } else if thought {
+            options.thinking()
         } else {
-            let cards = options.show_live_diffs
-                && message.tool_keys.iter().any(|(response, _, key)| {
-                    *response as usize == index && message.edits.iter().any(|e| &e.key == key)
-                });
-            options.show_tool_calls || cards || !without_tool_calls(text).is_empty()
+            options.tools() || cards || !without_tool_calls(text).is_empty()
         };
         if shows {
-            each(true);
+            each(true, shape(text, thought, cards, options));
         }
     }
     // The status left of a turn: drawn unless it is progress.
     if message.format != Format::Progress {
-        each(false);
+        each(false, Shape::PLAIN);
     }
 }
 
-/// Counts rows as the chat draws them, in either direction: each run of
-/// in-between responses one when folding, a status none.
+/// What a response's tool lines do to the rows around it in Normal mode.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Shape {
+    /// It begins with a tool call or a live edit card: it goes on the run before it.
+    starts: bool,
+    /// It ends with one: a run goes on after it.
+    ends: bool,
+    /// Nothing but tool lines: it joins the run before it, else starts one.
+    only: bool,
+}
+
+impl Shape {
+    const PLAIN: Shape = Shape {
+        starts: false,
+        ends: false,
+        only: false,
+    };
+}
+
+fn shape(text: &str, thought: bool, cards: bool, options: &RowsOptions) -> Shape {
+    if thought || !options.joins_runs() {
+        return Shape::PLAIN;
+    }
+    let (clean, _) = crate::live_edits::split(text);
+    let is_tool = |line: &str| crate::markdown::tool_call(line).is_some();
+    let mut lines = clean.lines().filter(|line| !line.trim().is_empty());
+    let first = lines.next();
+    let last = lines.next_back().or(first);
+    let starts = first.is_some_and(is_tool);
+    let ends = last.is_some_and(is_tool);
+    if !(starts || ends || cards) {
+        return Shape::PLAIN;
+    }
+    Shape {
+        starts: starts || cards,
+        ends: ends || cards,
+        // A card keeps its message, so such a response counts its own row.
+        only: !cards && without_tool_calls(&clean).trim().is_empty(),
+    }
+}
+
+/// Counts rows as the chat draws them, going forward: a status none; in
+/// Normal mode a response of tool lines alone joins the run before it.
 struct Counter {
-    folding: bool,
     rows: usize,
-    in_run: bool,
+    open: bool,
 }
 
 impl Counter {
-    fn add(&mut self, in_between: bool) {
-        let joins = self.folding && in_between;
-        if !(joins && self.in_run) {
-            self.rows += 1;
+    fn add(&mut self, in_between: bool, shape: Shape) {
+        if in_between && shape.only && self.open {
+            return;
         }
-        self.in_run = joins;
+        self.rows += 1;
+        self.open = in_between && shape.ends;
     }
 }
 
@@ -276,16 +467,20 @@ impl Counter {
 /// `messages`. A run reaching past the start comes whole, and the start is
 /// 0 when nothing earlier would show.
 pub fn window_start(messages: &[Message], options: &RowsOptions) -> usize {
+    if options.joins_runs() {
+        return window_start_joining(messages, options);
+    }
     let mut counter = Counter {
-        folding: options.fold_responses,
         rows: 0,
-        in_run: false,
+        open: false,
     };
     for index in (0..messages.len()).rev() {
         let mut parts = Vec::new();
-        drawn(&messages[index], options, |between| parts.push(between));
-        for between in parts.into_iter().rev() {
-            counter.add(between);
+        drawn(&messages[index], options, |between, shape| {
+            parts.push((between, shape))
+        });
+        for (between, shape) in parts.into_iter().rev() {
+            counter.add(between, shape);
         }
         if counter.rows > options.rows {
             return index + 1;
@@ -294,15 +489,83 @@ pub fn window_start(messages: &[Message], options: &RowsOptions) -> usize {
     0
 }
 
+/// `window_start` in Normal mode, where tool-only responses join the run
+/// before them: going back, a run waits for what comes before to say whether
+/// it stands alone, and a run is never cut: the window starts where the last
+/// whole row group began.
+fn window_start_joining(messages: &[Message], options: &RowsOptions) -> usize {
+    let mut rows = 0;
+    // Tool lines waiting to learn whether they join a run before them: whether
+    // they need a row of their own if not, and the message they began at.
+    let mut waiting: Option<(bool, usize)> = None;
+    // Where the window starts if the rows counted so far are all it holds.
+    let mut safe = messages.len();
+    for index in (0..messages.len()).rev() {
+        let mut parts = Vec::new();
+        drawn(&messages[index], options, |between, shape| {
+            parts.push((between, shape))
+        });
+        for (between, shape) in parts.into_iter().rev() {
+            let shape = if between { shape } else { Shape::PLAIN };
+            if let Some((alone, from)) = waiting
+                && !shape.ends
+            {
+                // The run stands alone.
+                waiting = None;
+                if alone {
+                    rows += 1;
+                    if rows > options.rows {
+                        return kept(safe, messages.len(), from.min(index));
+                    }
+                }
+                // Within this very message the rows before it are not counted yet.
+                if from > index {
+                    safe = from;
+                }
+            }
+            if shape.only {
+                let from = waiting.map_or(index, |(_, from)| from.min(index));
+                waiting = Some((true, from));
+                continue;
+            }
+            // It ends a run: the calls waiting on it join its row.
+            let from = waiting.take().map_or(index, |(_, from)| from.min(index));
+            rows += 1;
+            if rows > options.rows {
+                return kept(safe, messages.len(), from);
+            }
+            if shape.starts {
+                waiting = Some((false, from));
+            }
+        }
+        if waiting.is_none() {
+            safe = index;
+        }
+    }
+    // Tool lines still waiting on an earlier run are a row of their own.
+    if matches!(waiting, Some((true, _))) && rows + 1 > options.rows && safe < messages.len() {
+        return safe;
+    }
+    0
+}
+
+/// Where a window starts when the next group would not fit: after the groups
+/// that fit, or at the newest group itself when even it is more than the
+/// window holds, so a chat never shows nothing.
+fn kept(safe: usize, len: usize, newest: usize) -> usize {
+    if safe < len { safe } else { newest }
+}
+
 /// How many rows `messages` from `from` on draw, as `window_start` counts them.
 pub fn row_count(messages: &[Message], from: usize, options: &RowsOptions) -> usize {
     let mut counter = Counter {
-        folding: options.fold_responses,
         rows: 0,
-        in_run: false,
+        open: false,
     };
     for message in &messages[from.min(messages.len())..] {
-        drawn(message, options, |between| counter.add(between));
+        drawn(message, options, |between, shape| {
+            counter.add(between, shape)
+        });
     }
     counter.rows
 }
@@ -419,27 +682,6 @@ fn grouping_images<'a>(messages: impl Iterator<Item = &'a Message>) -> Vec<Messa
         }
     }
     grouped
-}
-
-/// Runs of in-between responses fold into one row; everything else stays a message.
-fn folding_responses(messages: &[Message]) -> Vec<Row> {
-    let mut rows: Vec<Row> = Vec::new();
-    for (index, message) in messages.iter().enumerate() {
-        match rows.last_mut() {
-            Some(row) if row.folded && message.is_in_between() => row.messages.push(index),
-            _ if message.is_in_between() => rows.push(Row {
-                folded: true,
-                id: format!("responses-{}", message.id),
-                messages: vec![index],
-            }),
-            _ => rows.push(Row {
-                folded: false,
-                id: message.id.clone(),
-                messages: vec![index],
-            }),
-        }
-    }
-    rows
 }
 
 /// The shown messages an "Interrupted" mark goes under: each interrupted

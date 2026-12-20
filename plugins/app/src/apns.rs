@@ -447,10 +447,14 @@ pub(crate) fn payload(settings: &ApnsSettings, notice: &Notice) -> String {
     }
     let mut aps = json!({
         "alert": alert,
-        "sound": "default",
         "badge": notice.badge,
         "thread-id": notice.topic.clone().unwrap_or_else(|| "root".into()),
     });
+    // Only what needs the owner rings: a question, an approval, a secret request
+    // (all `question`), a mention, or an alert's own sound. A reply arrives silently.
+    if notice.question || notice.mention.is_some() {
+        aps["sound"] = json!("default");
+    }
     if notice.question {
         aps["category"] = json!("QUESTION");
         aps["interruption-level"] = json!("time-sensitive");
@@ -932,6 +936,43 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&payload(&settings, &notice)).unwrap();
         assert_eq!(value["aps"]["alert"]["body"], "Question waiting");
         assert_eq!(value["aps"]["sound"], "default");
+    }
+
+    #[test]
+    fn only_what_needs_the_owner_rings() {
+        let settings = ApnsSettings {
+            team_id: "TEAM123456".into(),
+            key_id: "KEY1234567".into(),
+            topics: vec!["dev.example.vendetta".into()],
+            key: TokenSource::Env {
+                env: "UNUSED".into(),
+            },
+            preview: true,
+            stand_in: None,
+        };
+        let notice = |question, mention: Option<&str>| Notice {
+            title: "vendetta / tests".into(),
+            body: "Done".into(),
+            topic: Some("t1".into()),
+            fleet_key: None,
+            question,
+            badge: 1,
+            sound: None,
+            except: Vec::new(),
+            mention: mention.map(str::to_owned),
+            subtitle: None,
+            message: None,
+            clear: Vec::new(),
+            quiet: false,
+        };
+        let sound = |notice: &Notice| {
+            let value: serde_json::Value =
+                serde_json::from_str(&payload(&settings, notice)).unwrap();
+            value["aps"].get("sound").cloned()
+        };
+        assert_eq!(sound(&notice(true, None)), Some(json!("default")));
+        assert_eq!(sound(&notice(false, Some("Ana"))), Some(json!("default")));
+        assert_eq!(sound(&notice(false, None)), None, "a reply is silent");
     }
 
     #[test]

@@ -20,6 +20,8 @@
           "voiceMode",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "restart",
           "stop",
@@ -56,6 +58,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "restart",
           "stop",
@@ -92,6 +96,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "restart",
           "stop",
@@ -126,6 +132,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "restart",
           "stop",
@@ -163,6 +171,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "restart",
           "stop",
@@ -204,6 +214,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "restart",
           "stop",
@@ -282,7 +294,10 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
+          "teamUpdatesOn",
           "teamChoices",
           "stopManaging",
           "restart",
@@ -312,6 +327,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "removeFromManager",
           "managers",
           "restart",
@@ -350,6 +367,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "removeFromManager",
           "managers",
           "restart",
@@ -382,6 +401,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "removeFromManager",
           "managers",
           "restart",
@@ -414,8 +435,11 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "removeFromManager",
           "managers",
+          "teamUpdatesOn",
           "teamChoices",
           "restart",
           "stop",
@@ -441,6 +465,9 @@
           "usage",
           "terminal",
           "picture",
+          "snooze",
+          "settle",
+          "teamUpdatesOn",
           "teamChoices",
           "restart",
           "pause",
@@ -470,6 +497,8 @@
           "usage",
           "terminal",
           "picture",
+          "snooze",
+          "settle",
           "start",
           "delete"
         ]
@@ -495,6 +524,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "delete"
         ]
@@ -523,6 +554,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "retry",
           "delete"
@@ -557,7 +590,9 @@
           "mute",
           "usage",
           "terminal",
-          "voiceMode"
+          "voiceMode",
+          "snooze",
+          "settle"
         ]
       ]
     },
@@ -579,7 +614,9 @@
         [
           "mute",
           "usage",
-          "terminal"
+          "terminal",
+          "snooze",
+          "settle"
         ]
       ]
     },
@@ -598,7 +635,9 @@
         [
           "mute",
           "usage",
-          "terminal"
+          "terminal",
+          "snooze",
+          "settle"
         ]
       ]
     },
@@ -622,7 +661,9 @@
         ],
         [
           "read",
-          "unmute"
+          "unmute",
+          "snooze",
+          "settle"
         ]
       ]
     },
@@ -644,6 +685,8 @@
           "terminal",
           "rename",
           "picture",
+          "snooze",
+          "settle",
           "managers",
           "restart",
           "stop",
@@ -668,8 +711,7 @@
         "running": true
       },
       "context": {
-        "voiceMode": true,
-        "folds": true
+        "voiceMode": true
       },
       "sections": [
         [
@@ -679,11 +721,12 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
+          "snooze",
+          "settle",
           "mute",
           "plugins"
         ],
@@ -706,9 +749,6 @@
         "delete": {
           "title": "Delete agent and chat…"
         },
-        "inBetween": {
-          "checked": false
-        },
         "interrupt": {
           "enabled": true
         }
@@ -729,11 +769,12 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
+          "snooze",
+          "settle",
           "mute",
           "plugins"
         ],
@@ -779,11 +820,12 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
+          "snooze",
+          "settle",
           "mute",
           "plugins"
         ],
@@ -811,9 +853,6 @@
         },
         "keep": {
           "enabled": false
-        },
-        "inBetween": {
-          "checked": true
         }
       }
     },
@@ -831,7 +870,6 @@
           "photos",
           "refresh",
           "search",
-          "inBetween",
           "agents"
         ]
       ]
@@ -853,12 +891,14 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
+          "snooze",
+          "settle",
           "mute",
+          "teamUpdatesOn",
           "plugins"
         ],
         [
@@ -885,11 +925,12 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
+          "snooze",
+          "settle",
           "mute",
           "plugins"
         ],
@@ -923,11 +964,12 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
           "pin",
+          "snooze",
+          "settle",
           "mute",
           "plugins"
         ],
@@ -964,10 +1006,11 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
+          "snooze",
+          "settle",
           "mute",
           "plugins"
         ]
@@ -986,10 +1029,11 @@
           "photos",
           "refresh",
           "search",
-          "usage",
-          "inBetween"
+          "usage"
         ],
         [
+          "snooze",
+          "settle",
           "mute",
           "read"
         ]
@@ -1012,6 +1056,8 @@
           "delete",
           "stop",
           "unpin",
+          "snooze",
+          "settle",
           "voiceNote"
         ]
       ],
@@ -1046,7 +1092,9 @@
         [
           "delete",
           "pause",
-          "pin"
+          "pin",
+          "snooze",
+          "settle"
         ]
       ],
       "items": {
@@ -1068,7 +1116,9 @@
         [],
         [
           "delete",
-          "pin"
+          "pin",
+          "snooze",
+          "settle"
         ]
       ]
     },
@@ -1084,6 +1134,8 @@
       "sections": [
         [],
         [
+          "snooze",
+          "settle",
           "voiceNote"
         ]
       ]
@@ -1115,7 +1167,272 @@
         [
           "read"
         ],
-        []
+        [
+          "snooze",
+          "settle"
+        ]
+      ]
+    },
+    {
+      "name": "a snoozed chat offers Unsnooze, a settled one Unsettle",
+      "chat": {
+        "snoozed": true,
+        "settled": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "unsnooze",
+          "unsettle",
+          "managers",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ]
+    },
+    {
+      "name": "the Master is never snoozed or settled",
+      "chat": {
+        "master": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "mute",
+          "usage",
+          "terminal",
+          "picture",
+          "restart",
+          "stop"
+        ]
+      ]
+    },
+    {
+      "name": "a read-only chat keeps Snooze and Settle with its read marker and mute",
+      "chat": {
+        "shared": null
+      },
+      "context": {
+        "unreachable": true,
+        "unread": true
+      },
+      "sections": [
+        [
+          "read",
+          "mute",
+          "snooze",
+          "settle"
+        ]
+      ]
+    },
+    {
+      "name": "swipes offer Snooze and Settle after Delete, Stop and Pin",
+      "chat": {},
+      "context": {},
+      "menu": "swipes",
+      "sections": [
+        [],
+        [
+          "delete",
+          "stop",
+          "pin",
+          "snooze",
+          "settle"
+        ]
+      ]
+    },
+    {
+      "name": "a manager whose updates notify offers to quiet them",
+      "chat": {
+        "manager": true,
+        "teamUpdates": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "snooze",
+          "settle",
+          "managers",
+          "teamUpdatesOff",
+          "teamChoices",
+          "stopManaging",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "teamUpdatesOff": {
+          "title": "Quiet Team Updates",
+          "enabled": true
+        }
+      }
+    },
+    {
+      "name": "a manager's team updates item waits while its change is on its way",
+      "chat": {
+        "manager": true
+      },
+      "context": {
+        "pending": [
+          "teamUpdates"
+        ]
+      },
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "snooze",
+          "settle",
+          "managers",
+          "teamUpdatesOn",
+          "teamChoices",
+          "stopManaging",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "teamUpdatesOn": {
+          "title": "Notify on Team Updates",
+          "enabled": false
+        }
+      }
+    },
+    {
+      "name": "a pending action name waits like its base",
+      "chat": {
+        "manager": true,
+        "teamUpdates": true
+      },
+      "context": {
+        "pending": [
+          "teamUpdatesOn"
+        ]
+      },
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "snooze",
+          "settle",
+          "managers",
+          "teamUpdatesOff",
+          "teamChoices",
+          "stopManaging",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "teamUpdatesOff": {
+          "title": "Quiet Team Updates",
+          "enabled": false
+        }
+      }
+    },
+    {
+      "name": "bar: a manager's own menu puts its team updates next to mute",
+      "menu": "bar",
+      "chat": {
+        "manager": true,
+        "teamUpdates": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "interrupt",
+          "terminal",
+          "photos",
+          "refresh",
+          "search",
+          "usage"
+        ],
+        [
+          "pin",
+          "snooze",
+          "settle",
+          "mute",
+          "teamUpdatesOff",
+          "plugins"
+        ],
+        [
+          "keep",
+          "ephemeral",
+          "rename",
+          "managers",
+          "teamChoices",
+          "newInTeam",
+          "picture",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ]
+    },
+    {
+      "name": "a manager out of reach keeps its mute and its team updates",
+      "chat": {
+        "manager": true
+      },
+      "context": {
+        "unreachable": true
+      },
+      "sections": [
+        [
+          "mute",
+          "snooze",
+          "settle",
+          "teamUpdatesOn"
+        ]
+      ]
+    },
+    {
+      "name": "another person's manager offers no team updates",
+      "chat": {
+        "manager": true,
+        "shared": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "mute",
+          "usage",
+          "terminal",
+          "snooze",
+          "settle"
+        ]
       ]
     }
   ]

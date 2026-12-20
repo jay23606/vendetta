@@ -5,10 +5,11 @@ import UserNotifications
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmUnpair = false
+    /// The Manager updates setting, nil until the server has said.
+    @State private var teamUpdates: Bool?
     @State private var notifications: UNAuthorizationStatus = .notDetermined
     @State private var liveSystem = LiveActivities.system
     @AppStorage(Appearance.key) private var appearance = Appearance.system
-    @AppStorage(ChatView.foldKey) private var foldResponses = false
     @AppStorage(ChatView.thinkingKey) private var showThinking = true
     @AppStorage(ChatView.toolCallsKey) private var showToolCalls = true
     @AppStorage(ChatView.liveDiffsKey) private var showLiveDiffs = true
@@ -93,6 +94,13 @@ struct SettingsView: View {
             .accessibilityIdentifier("alert-sounds")
             .quietSettingsRow()
             note("An agent's alert, such as the start of your next set, plays aloud while the app is open, even with the ring switch on silent.")
+            Toggle(isOn: Binding(get: { teamUpdates ?? false }, set: { setTeamUpdates($0) })) {
+                SettingsLabel("Manager Updates", symbol: "person.2.badge.gearshape", color: .teal)
+            }
+            .disabled(teamUpdates == nil)
+            .accessibilityIdentifier("manager-updates")
+            .quietSettingsRow()
+            note("A manager's replies to its team's updates alert you too. Each manager can override this in its menu. While off, those replies fold in its chat.")
             Toggle(isOn: $bargeIn) {
                 SettingsLabel("Talk Over Replies", symbol: "waveform", color: .green)
             }
@@ -134,6 +142,10 @@ struct SettingsView: View {
         .background(Quiet.paper)
         .navigationTitle("Settings")
         .task { await refresh() }
+        // The setting is the server's: read when the link is up, again when it comes back.
+        .task(id: model.isOnline) {
+            if model.isOnline { teamUpdates = await model.teamUpdatesSetting() ?? teamUpdates }
+        }
         // Back from iOS Settings, where Live Activities may have been allowed.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             Task { await refresh() }
@@ -156,12 +168,6 @@ struct SettingsView: View {
         }
         .accessibilityIdentifier("project-limit")
         .quietSettingsRow()
-        // Stored as folding, which Off here turns on.
-        Toggle(isOn: Binding(get: { !foldResponses }, set: { foldResponses = !$0 })) {
-            SettingsLabel("Show In-Between Responses", symbol: "rectangle.expand.vertical", color: .teal)
-        }
-        .accessibilityIdentifier("fold-responses")
-        .quietSettingsRow()
         Toggle(isOn: $showThinking) {
             SettingsLabel("Show Thinking", symbol: "brain", color: .purple)
         }
@@ -178,7 +184,7 @@ struct SettingsView: View {
         .accessibilityIdentifier("show-live-diffs")
         .quietSettingsRow()
         .onChange(of: showLiveDiffs) { _, on in model.setLiveDiffs(on) }
-        note("Each project lists this many agents before See all. What agents write between your prompt and their final reply, when hidden, folds into one row that still shows what they are working on; final replies are outlined. Thinking shows dimmed under its own label and tool calls one line each between replies; these settings are this device's alone. Live diffs show each file an agent edits as a card while it works, and the app asks for them only when on.")
+        note("Each project lists this many agents before See all. How much of a turn a chat shows is its view: Reply, Normal or All, from the chat's title menu. Thinking shows dimmed under its own label and tool calls one line each between replies; these settings are this device's alone. Live diffs show each file an agent edits as a card while it works, and the app asks for them only when on.")
     }
 
     private func note(_ text: LocalizedStringKey) -> some View {
@@ -188,6 +194,13 @@ struct SettingsView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 6)
             .quietSettingsRow(separator: false)
+    }
+
+    /// Writes the Manager updates setting; the switch shows the server's answer, and returns on a failure.
+    private func setTeamUpdates(_ on: Bool) {
+        let before = teamUpdates
+        teamUpdates = on
+        Task { teamUpdates = await model.setTeamUpdatesSetting(on) ?? before }
     }
 
     func refresh() async {

@@ -1015,7 +1015,7 @@ impl Manager {
         let schedule = &record.schedule;
         let now = Utc::now();
         let mut lines = vec![Line::from(vec![
-            Span::styled(schedule.id.clone(), Style::default().fg(FG).bold()),
+            Span::styled(schedule.id.clone(), Style::default().fg(FG)),
             Span::raw("  "),
             match group(record, now) {
                 Group::Attention => Span::styled("needs your check", Style::default().fg(RED)),
@@ -1260,11 +1260,11 @@ impl Manager {
         let detail_block = if wide {
             Block::default()
                 .borders(Borders::LEFT)
-                .border_style(Style::default().fg(SURFACE))
+                .border_set(crate::dialog::BLANK)
         } else {
             Block::default()
                 .borders(Borders::TOP)
-                .border_style(Style::default().fg(SURFACE))
+                .border_set(crate::dialog::BLANK)
         };
         let detail_area = detail_block.inner(panes[1]);
         frame.render_widget(detail_block, panes[1]);
@@ -1482,10 +1482,8 @@ impl Manager {
             areas[0],
         );
         if prompt_rows > 0 {
-            let block = Block::bordered()
-                .border_type(ratatui::widgets::BorderType::Rounded)
-                .border_style(Style::default().fg(SURFACE))
-                .title(Line::styled(" Prompt ", Style::default().fg(MUTED)));
+            let block =
+                crate::dialog::plain_box(Line::styled(" Prompt ", Style::default().fg(MUTED)));
             let area = Rect::new(areas[1].x, areas[1].y + 1, areas[1].width, prompt_rows - 1);
             let inner = block.inner(area);
             frame.render_widget(block, area);

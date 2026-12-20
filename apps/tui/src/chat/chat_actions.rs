@@ -2,6 +2,7 @@
 //! chat menu lists them (`vendetta_kit::chat_menu`), then the plugins'
 //! `chat_menu` items. Voice and voice mode, which need a microphone, are
 //! left out. Picked by digit, or ↑↓ and Enter.
+use ratatui::layout::Rect;
 use serde_json::Value;
 use vendetta_kit::agent_toasts::ToastSubject;
 use vendetta_kit::chat_menu;
@@ -16,6 +17,8 @@ pub(crate) enum Act {
     Interrupt,
     /// Pinned first in the list, or not.
     Mute(bool),
+    /// A manager's replies to team updates alert the owner, or are quiet.
+    TeamUpdates(bool),
     Keep(bool),
     /// Listed first in its project, or its team, on every device; or not.
     Pin(bool),
@@ -35,6 +38,10 @@ pub(crate) enum Act {
     Restart,
     Stop,
     Delete,
+    /// Hidden until a time the owner picks; or woken.
+    Snooze(bool),
+    /// Done with; or back.
+    Settle(bool),
     /// A plugin's item: its plugin and node.
     Plugin(String, String),
 }
@@ -101,6 +108,8 @@ pub(crate) fn entries(
             "interrupt" => continue,
             "mute" => Act::Mute(true),
             "unmute" => Act::Mute(false),
+            "teamUpdatesOn" => Act::TeamUpdates(true),
+            "teamUpdatesOff" => Act::TeamUpdates(false),
             "keep" => Act::Keep(true),
             "unkeep" => Act::Keep(false),
             "pin" => Act::Pin(true),
@@ -120,6 +129,10 @@ pub(crate) fn entries(
             "restart" => Act::Restart,
             "stop" | "pause" => Act::Stop,
             "delete" => Act::Delete,
+            "snooze" => Act::Snooze(true),
+            "unsnooze" => Act::Snooze(false),
+            "settle" => Act::Settle(true),
+            "unsettle" => Act::Settle(false),
             // Voice needs a microphone; the rest the chooser does elsewhere.
             _ => continue,
         };
@@ -176,19 +189,106 @@ impl ChatView {
             self.model.toast = Some(("Open a chat for its actions.".into(), false));
             return;
         };
+        self.menu_of(topic, false);
+    }
+
+    /// The actions of the chat `topic` names without opening it, as the By
+    /// state view offers them: what needs the open chat (search, rename, its
+    /// terminal, its team's choices) stays listed, dimmed, so no digit moves.
+    pub(crate) fn open_menu_for(&mut self, topic: &str) -> bool {
+        let Some(topic) = self.model.topic(topic).cloned() else {
+            return false;
+        };
+        self.menu_of(topic, true);
+        true
+    }
+
+    fn menu_of(&mut self, topic: Topic, unopened: bool) {
         let about = About {
             unread: !self.model.markable(&topic.id).is_empty(),
             unreachable: self.model.unreachable(&topic).is_some(),
             pinned: self.model.pinned(&topic.id),
             pending: self.model.pending_actions(&topic.id),
         };
-        self.chat_menu = Some(Menu {
-            entries: entries(&topic, about, &self.model.contributions, &|id| {
-                self.model.topic(id).map(|t| t.title.clone())
-            }),
-            topic: topic.id,
-            at: 0,
+        let mut entries = entries(&topic, about, &self.model.contributions, &|id| {
+            self.model.topic(id).map(|t| t.title.clone())
         });
+        if unopened {
+            for entry in &mut entries {
+                if matches!(
+                    entry.act,
+                    Act::Find | Act::Rename | Act::Terminal | Act::TeamChoices
+                ) {
+                    entry.enabled = false;
+                }
+            }
+        }
+        // The cursor starts on what can be picked.
+        let at = entries.iter().position(|e| e.enabled).unwrap_or(0);
+        self.chat_menu = Some(Menu {
+            entries,
+            topic: topic.id,
+            at,
+        });
+    }
+
+    /// A menu or dialog the chat view holds is open.
+    pub(crate) fn overlay_open(&self) -> bool {
+        self.chat_menu.is_some() || self.dialog.is_some()
+    }
+
+    /// Whether `key` opens a chat's actions here.
+    pub(crate) fn opens_menu(&self, key: KeyEvent) -> bool {
+        self.keys.action(key, false) == Some(super::keymap::ChatAction::ChatActions)
+    }
+
+    /// The menu and dialog over the screen behind, which is not the chat view's.
+    /// `keep` is the rows (top, bottom) of the selection:
+    /// the menu goes above them when it fits, else below, never over them.
+    pub(crate) fn draw_overlays(&mut self, frame: &mut ratatui::Frame, keep: Option<(u16, u16)>) {
+        let area = frame.area();
+        if let Some(menu) = &self.chat_menu {
+            let need = menu.entries.len() as u16 + 3;
+            let place = keep.and_then(|(top, bottom)| {
+                let above = Rect {
+                    height: top.saturating_sub(area.y),
+                    ..area
+                };
+                let below = Rect {
+                    y: bottom + 1,
+                    height: area.bottom().saturating_sub(bottom + 1),
+                    ..area
+                };
+                [above, below].into_iter().find(|r| r.height >= need)
+            });
+            super::reading::draw_chat_menu(frame, place.unwrap_or(area), menu);
+        }
+        if let Some(dialog) = &self.dialog {
+            self.draw_dialog(frame, dialog);
+        }
+    }
+
+    /// The actions on their way for a chat, for tests.
+    #[cfg(test)]
+    pub(crate) fn pending_for_test(&self, topic: &str) -> Vec<String> {
+        self.model.pending_actions(topic)
+    }
+
+    /// Forgets a toast the screen showed.
+    pub(crate) fn clear_toast(&mut self) {
+        self.model.toast = None;
+    }
+
+    /// The key that opens a chat's actions, as written in a footer.
+    pub(crate) fn actions_label(&self) -> String {
+        self.keys
+            .label(super::keymap::ChatAction::ChatActions)
+            .unwrap_or_default()
+    }
+
+    /// What the last action said, for a screen that has no status line of the chat's.
+    pub(crate) fn toast_text(&self) -> Option<(String, bool)> {
+        self.model.toast.clone()
     }
 
     pub(super) fn chat_menu_key(&mut self, key: KeyEvent) -> Outcome {
@@ -275,6 +375,11 @@ impl ChatView {
                 "mute",
                 json!({"topic": topic, "muted": muted}),
                 subject(muted),
+            ),
+            Act::TeamUpdates(on) => agent(
+                "set_team_updates",
+                json!({"topic": topic, "on": on}),
+                subject(on),
             ),
             Act::Keep(kept) => agent(
                 "keep",
@@ -372,6 +477,21 @@ impl ChatView {
                     topic: topic.to_owned(),
                 })
             }
+            Act::Snooze(true) => {
+                self.dialog = Some(Dialog::Snooze(super::snooze::Snooze::new(
+                    topic,
+                    super::now_ms(),
+                    super::snooze::local_offset_min(),
+                )));
+            }
+            Act::Snooze(false) => {
+                agent("unsnooze", json!({"topic": topic}), ToastSubject::default())
+            }
+            Act::Settle(settle) => agent(
+                if settle { "settle" } else { "unsettle" },
+                json!({"topic": topic}),
+                ToastSubject::default(),
+            ),
             Act::Delete => {
                 self.dialog = Some(Dialog::Delete {
                     topics: vec![topic.to_owned()],

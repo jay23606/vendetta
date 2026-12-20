@@ -16,10 +16,11 @@ struct MessageParts: View {
         case text(Int, String)
         case tools(Int, [WirePart])
         case edit(Int, WireLiveEdit)
+        case run(Int, WireToolRun)
 
         var id: Int {
             switch self {
-            case .text(let id, _), .tools(let id, _), .edit(let id, _): id
+            case .text(let id, _), .tools(let id, _), .edit(let id, _), .run(let id, _): id
             }
         }
     }
@@ -36,6 +37,7 @@ struct MessageParts: View {
                     groups.append(.tools(index, [part]))
                 }
             case .edit: if let edit = part.edit { groups.append(.edit(index, edit)) }
+            case .run: if let run = part.run { groups.append(.run(index, run)) }
             }
         }
         return groups
@@ -48,6 +50,7 @@ struct MessageParts: View {
                 case .text(_, let text): MarkdownView(text: text, cut: cut, collapsed: collapsed, toggle: toggle)
                 case .tools(_, let run): ToolPartRun(topic: message.topic, parts: run)
                 case .edit(_, let edit): LiveEditCards(edits: [edit], link: nil)
+                case .run(let index, let run): ToolRunLine(topic: message.topic, run: run, slot: "run:\(message.id):\(index)")
                 }
             }
             if message.editsLink != nil, parts.contains(where: { $0.kind == .edit }) {
@@ -77,9 +80,11 @@ struct ToolPartRun: View {
 
 /// One keyed tool line: tapping it opens the call's input and output under it.
 struct ToolPartLine: View {
+    @AppStorage(ChatViewMode.key) private var modeSetting = ChatViewMode.normal.rawValue
     @Environment(AppModel.self) private var model
     @Environment(\.chatScroll) private var scroll
     @Environment(\.chatRowID) private var rowID
+    @State private var autoOpened = false
     let topic: String?
     let key: String
     let name: String
@@ -107,6 +112,18 @@ struct ToolPartLine: View {
             .accessibilityLabel(detail.map { "\(name): \($0)" } ?? name)
             .accessibilityHint(open ? "Hides the details" : "Shows the details")
             .accessibilityIdentifier("tool-line-\(key)")
+            .onChange(of: modeSetting, initial: true) { _, setting in
+                // All shows every call opened; leaving it closes the ones it opened.
+                if setting == ChatViewMode.all.rawValue {
+                    if !model.toolDetails.isOpen(id) {
+                        autoOpened = true
+                        model.toggleToolDetail(topic: topic, key: key)
+                    }
+                } else if autoOpened {
+                    autoOpened = false
+                    if model.toolDetails.isOpen(id) { model.toggleToolDetail(topic: topic, key: key) }
+                }
+            }
             // The card grows as its answer comes: the row stays in view.
             .onChange(of: model.toolDetails.entry(id)) { _, _ in
                 guard open else { return }
@@ -149,7 +166,6 @@ struct ToolDetailCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Quiet.paper2.opacity(0.5)))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Quiet.rule, lineWidth: Quiet.Metrics.hairline))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tool-detail")
     }
@@ -206,5 +222,89 @@ struct ToolDetailCard: View {
         }
         .padding(8)
         .accessibilityIdentifier("tool-detail-\(title.lowercased())")
+    }
+}
+
+/// Tool calls folded into one line, "Worked 9m · 17 tools · +14 −2"; a tap opens the calls.
+struct ToolRunLine: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.chatScroll) private var scroll
+    let topic: String?
+    let run: WireToolRun
+    /// Where the run sits: its message and part, which hold while it grows.
+    let slot: String
+
+    private var id: String { ToolDetails.id(topic, slot) }
+
+    var body: some View {
+        let open = model.toolDetails.isOpen(id)
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                Haptics.select()
+                scroll?.holdPlace()
+                withAnimation(.quietMotion) { _ = model.toolDetails.toggle(id) }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(run.label).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.faint)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .frame(minHeight: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(open ? "Folds the calls" : "Shows the calls")
+            .accessibilityIdentifier("tool-run-\(run.parts.first?.key ?? "0")")
+            if open { ToolPartRun(topic: topic, parts: run.parts) }
+        }
+    }
+}
+
+/// A manager's routine team updates folded into one line, "3 routine team updates", styled
+/// as a tool run's; a tap shows the messages as the chat draws them, and again folds them.
+struct RoutineRunRow: View {
+    @Environment(AppModel.self) private var model
+    let run: RoutineRun
+    let open: Bool
+    let readOnly: Bool
+    let toggle: () -> Void
+    let reading: (Message) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Text(run.title).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.faint)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .frame(minHeight: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(open ? "Folds the updates" : "Shows the updates")
+            .accessibilityIdentifier("routine-run-\(run.id)")
+            if open { messages }
+        }
+        .padding(.top, 8)
+    }
+
+    @ViewBuilder private var messages: some View {
+        VStack(spacing: 2) {
+            ForEach(run.messages, id: \.id) { message in
+                if let look = run.looks[message.id] {
+                    MessageRow(
+                        message: message, look: look, latest: false, running: false,
+                        reply: { _ in }, open: reading, toggle: {}, thread: nil, place: .none,
+                        collapsed: false, shared: nil, readOnly: readOnly, speaking: false)
+                }
+            }
+        }
     }
 }

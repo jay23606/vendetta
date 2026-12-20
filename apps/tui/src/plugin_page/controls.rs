@@ -158,9 +158,7 @@ fn switch(node: &Value, busy: bool) -> Span<'static> {
         (true, _) => Span::styled("… ", Style::default().fg(YELLOW)),
         (false, true) => Span::styled(
             "● On ",
-            Style::default()
-                .fg(if locked { MUTED } else { GREEN })
-                .bold(),
+            Style::default().fg(if locked { MUTED } else { GREEN }),
         ),
         (false, false) => Span::styled("○ Off", Style::default().fg(MUTED)),
     }
@@ -414,7 +412,7 @@ pub(crate) fn draw_ask(
         let active = typing == Some(index);
         if field.toggle {
             let state = if field.on() {
-                Span::styled("● On ", Style::default().fg(GREEN).bold())
+                Span::styled("● On ", Style::default().fg(GREEN))
             } else {
                 Span::styled("○ Off", Style::default().fg(MUTED))
             };
@@ -424,7 +422,7 @@ pub(crate) fn draw_ask(
                 Span::raw(" "),
                 Span::styled(
                     field.label.clone(),
-                    Style::default().fg(if active { FG } else { MUTED }).bold(),
+                    Style::default().fg(if active { FG } else { MUTED }),
                 ),
             ]);
             lines.push(if active {
@@ -437,7 +435,7 @@ pub(crate) fn draw_ask(
         }
         lines.push(Line::styled(
             field.label.clone(),
-            Style::default().fg(if active { FG } else { MUTED }).bold(),
+            Style::default().fg(if active { FG } else { MUTED }),
         ));
         if field.multiline {
             lines.extend(multiline_lines(field, active, inner_width));
@@ -468,7 +466,7 @@ pub(crate) fn draw_ask(
         let active = typing.is_none() && selected == Some(index);
         let line = Line::from(vec![
             Span::styled(if active { "▌" } else { " " }, Style::default().fg(BLUE)),
-            Span::styled(format!("{} ", index + 1), Style::default().fg(BLUE).bold()),
+            Span::styled(format!("{} ", index + 1), Style::default().fg(BLUE)),
             Span::styled(
                 choice.label.clone(),
                 Style::default().fg(if choice.destructive { RED } else { FG }),

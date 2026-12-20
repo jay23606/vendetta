@@ -6,7 +6,10 @@ import { type AgentState, type Topic, sandboxDown, topicPlace, unreachableWorker
 import { rowLook, teamWords } from "../kit/rowLook";
 import type { TeamFold } from "../kit/teams";
 import { store, useApp } from "../model/store";
-import { type Confirmation, GlyphCounts, RowHost, Spinner, UnreadBadge, cx, ChatMark, UnreadDot, colored, colorStyle, useManagerColor } from "./common";
+import { type Confirmation, GlyphCounts, RowHost, Spinner, UnreadBadge, cx, ChatMark, StateGlyph } from "./common";
+import { rowRight } from "../kit/lists";
+import { useMinute } from "./minute";
+import { groupTitle } from "../kit/sharing";
 import { useSwipeActions } from "./touch";
 import { useChatActions } from "./chatActions";
 import { StartIcon } from "./Start";
@@ -66,8 +69,7 @@ function TeamRails({ topic, chain, open, depth }: { topic: string; chain: string
 }
 
 function TeamRail({ manager, level = 0, start = false }: { manager: string; level?: number; start?: boolean }) {
-  const color = useManagerColor(manager);
-  return <span className={cx("team-rail", start && "is-start", ...colored(color))} style={{ ...colorStyle(color), "--level": level } as React.CSSProperties} aria-hidden />;
+  return <span className={cx("team-rail", start && "is-start")} data-manager={manager} style={{ "--level": level } as React.CSSProperties} aria-hidden />;
 }
 
 /**
@@ -111,6 +113,11 @@ export function droppedOrder(siblings: readonly string[], dragged: string, targe
   return next.every((id, i) => id === siblings[i]) ? undefined : next;
 }
 
+/** A manager's second line: how many it manages, then what it says. */
+function teamLine(team: number, line?: string): string {
+  return [`Manages ${team}`, line].filter(Boolean).join(" · ");
+}
+
 export const TopicRow = memo(function TopicRow({
   topic,
   title,
@@ -126,7 +133,13 @@ export const TopicRow = memo(function TopicRow({
   onOpen,
   above = "",
   siblings,
+  by = "project",
+  lead,
 }: TeamProps & {
+  /** The list it is in: By state names each row's project; By project has the project's header. */
+  by?: "state" | "project";
+  /** By state: what line 2 starts with, faint: its project, then its manager's name, as the kit's list names them. */
+  lead?: string;
   /** Sibling topic IDs at this level (project top-level or inside a team), enabling drag reorder. */
   siblings?: string[];
   /** The managers it is listed beneath, outermost first, one per line: the last is this row's. */
@@ -159,6 +172,7 @@ export const TopicRow = memo(function TopicRow({
   const renaming = useApp((s) => s.renaming.has(topic.id));
   const muting = useApp((s) => s.muting.has(topic.id));
   const keeping = useApp((s) => s.keeping.has(topic.id));
+  const team_updating = useApp((s) => s.teamUpdating.has(topic.id));
   const look = rowLook({
     state: topic.state,
     away,
@@ -169,7 +183,7 @@ export const TopicRow = memo(function TopicRow({
     unread: unreadCount,
     starting: !!topic.start,
     ...(topic.declared?.failed ? { failed: topic.declared.failed } : {}),
-    busy: { deleting, stopping, force_stopping, restarting, interrupting, renaming, muting, keeping },
+    busy: { deleting, stopping, force_stopping, restarting, interrupting, renaming, muting, keeping, team_updating },
   });
   const selecting = useApp((s) => !!s.selection) && !!onPick && !topic.master;
   const checked = useApp((s) => !!s.selection?.includes(topic.id));
@@ -181,7 +195,13 @@ export const TopicRow = memo(function TopicRow({
   const canDrag = !selecting && !topic.master && !!siblings && siblings.length > 1;
   // A drop lands only among the dragged row's own siblings: a manager never among its members.
   const takes = () => !!store.dragging && store.dragging !== topic.id && !!siblings?.includes(store.dragging);
-  // One line, as iOS keeps it: the picture, the title, and at the end its counts and where it runs.
+  // Two lines: the state mark and title with its age; what it needs or does, and its git.
+  const line = useApp((s) => (topic.master || topic.start ? undefined : chat.rowPreview(s.state, topic.id, topic.state)));
+  const waited = useApp((s) => chat.activity(s.state, topic));
+  // The right column: how long it has waited; its changes or pull request.
+  const minute = useMinute();
+  const right = useMemo(() => rowRight(waited || undefined, Date.now(), topic.git), [waited, topic.git, minute]);
+  const project = useApp((s) => (topic.group && s.state.groups[topic.group] ? groupTitle(s.state.groups[topic.group]) : undefined));
   const body = (
     <>
       {selecting && (
@@ -189,30 +209,35 @@ export const TopicRow = memo(function TopicRow({
           {checked && <Check size={12} strokeWidth={2.5} />}
         </span>
       )}
-      {/* State ring around the avatar, bottom-right harness chip; muted dims only the picture. */}
-      <ChatMark
-        state={look.ring ? look.state : undefined}
-        tone={look.tone}
-        name={title}
-        master={topic.master}
-        avatar={topic.avatar}
-        provider={provider}
-        muted={topic.muted}
-        dim={look.dimmed}
-      />
+      {topic.master ? (
+        <ChatMark state={look.ring ? look.state : undefined} tone={look.tone} name={title} master avatar={topic.avatar} provider={provider} muted={topic.muted} dim={look.dimmed} />
+      ) : (
+        <span className="row__glyph">
+          <StateGlyph state={look.state} size={9} />
+        </span>
+      )}
       <span className="row__body">
-        {look.unread && <UnreadDot muted={topic.muted} />}
-        <span className="row__title" title={title}>{highlight(title, query)}</span>
-        {look.mark?.kind === "start" && topic.start ? (
-          <StartIcon start={topic.start} className="row__busy" />
-        ) : look.mark?.kind === "failed" ? (
-          <TriangleAlert size={12} className="row__busy tone-alarm-text" aria-label={look.mark.label} />
-        ) : (
-          look.mark?.kind === "busy" && <Spinner size={12} label={look.mark.label} className="row__busy" />
-        )}
-        <span className="row__end">
+        <span className="row__top">
+          <span className="row__title" title={title}>{highlight(title, query)}</span>
+          {look.mark?.kind === "start" && topic.start ? (
+            <StartIcon start={topic.start} className="row__busy" />
+          ) : look.mark?.kind === "failed" ? (
+            <TriangleAlert size={12} className="row__busy tone-alarm-text" aria-label={look.mark.label} />
+          ) : (
+            look.mark?.kind === "busy" && <Spinner size={12} label={look.mark.label} className="row__busy" />
+          )}
           {look.count && <UnreadBadge count={unreadCount} text={look.count} muted={topic.muted} />}
-          <RowHost place={place} away={awayOn} sandbox={topic.sandbox} />
+          <span className="row__end">
+            <RowHost place={place} away={awayOn} sandbox={topic.sandbox} />
+          </span>
+          {!topic.start && right.waited && <span className="row__time num">{right.waited}</span>}
+        </span>
+        <span className="row__bottom">
+          <span className="row__subtitle">
+            {by === "state" && (lead ?? project) && <span className="row__project-name">{lead ?? project}{(team || line) && " · "}</span>}
+            {team ? teamLine(team, line) : line}
+          </span>
+          {!topic.master && right.git && <span className={cx("row__git num", right.pull && right.pull !== "open" && "is-quiet")}>{right.git}</span>}
         </span>
       </span>
     </>

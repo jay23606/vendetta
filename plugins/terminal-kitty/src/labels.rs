@@ -145,6 +145,7 @@ mod tests {
             manager: false,
             managers: Vec::new(),
             team_working: false,
+            team_updates: None,
             idle_member_ms: None,
             sandbox: None,
             worker: None,
@@ -164,6 +165,7 @@ mod tests {
             picture: None,
             deletes_ms: None,
             quiet: false,
+            quiet_schedule: false,
             declared: None,
             limit_resets_ms: None,
             auth_failed: None,
@@ -172,6 +174,7 @@ mod tests {
             created_ms: None,
             background: None,
             turn_started_ms: None,
+            permission_mode: None,
         }
     }
 

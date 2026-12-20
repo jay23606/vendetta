@@ -118,6 +118,8 @@ impl Reader {
             auth_failed: None,
             background_since_ms: None,
             policy_wait: false,
+            permission_mode: None,
+            turn: status.turn.clone(),
         };
         if record.write(directory).is_ok() {
             self.written = Some(status);
@@ -242,6 +244,7 @@ mod tests {
                 detail: String::new(),
                 updated_ms: 0,
                 limit_resets_ms: None,
+                turn: None,
             })
         }
     }

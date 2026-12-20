@@ -634,6 +634,12 @@ export interface Message {
 	 * pushes, counts as unread, or badges.
 	 */
 	quiet?: boolean;
+	/**
+	 * A manager's reply to a team update it did not flag, while its updates
+	 * are quiet: `quiet` too. Clients fold each run of these, with the team
+	 * updates that started them, into one row.
+	 */
+	routine?: boolean;
 	/** Web links in the text, in order and without repeats. */
 	links?: string[];
 	/**
@@ -1080,6 +1086,34 @@ export interface Start {
 	manager?: boolean;
 }
 
+/** Why a chat settled. */
+export type SettledWhy = "manual" | "pr_merged" | "pr_closed" | "read" | "idle";
+
+/** A settled chat: when it settled and why. */
+export interface Settled {
+	at_ms: number;
+	why: SettledWhy;
+}
+
+/** Where a pull request stands. */
+export type PullState = "open" | "merged" | "closed";
+
+/** A chat's pull request. */
+export interface TopicPull {
+	number: number;
+	state: PullState;
+}
+
+/**
+ * What a row shows of its agent's work in git: the lines its open change
+ * adds and removes (else its newest change's), and its pull request.
+ */
+export interface TopicGit {
+	added: number;
+	removed: number;
+	pr?: TopicPull;
+}
+
 /** An agent chat. */
 export interface Topic {
 	id: string;
@@ -1090,6 +1124,12 @@ export interface Topic {
 	master: boolean;
 	/** The agent manages a team: the chats whose `managers` name it. */
 	manager: boolean;
+	/**
+	 * On a manager's chat: its replies to team updates alert the owner as
+	 * any reply does (its own Manager updates setting, else the global one);
+	 * absent on any other chat.
+	 */
+	team_updates?: boolean;
 	/** The chats of the managers whose teams this agent is in, oldest first. */
 	managers?: string[];
 	/** The newest message read on any device. */
@@ -1148,6 +1188,11 @@ export interface Topic {
 	 * live state, never history.
 	 */
 	turn_started_ms?: number;
+	/**
+	 * Its harness's permission mode (`default`, `plan`, …) as it reports it,
+	 * for the composer; absent where the harness reports none.
+	 */
+	permission_mode?: string;
 	/**
 	 * When the owner's Stop reached its agent, while it has not exited: clients
 	 * show it stopping, and Force stop (`agents force_stop`) once
@@ -1217,6 +1262,23 @@ export interface Topic {
 	fleet_key?: string;
 	/** The harness provider ID (`claude`, `codex`, `omp`, `opencode`, …); absent while unbound. */
 	provider?: string;
+	/**
+	 * While the owner has snoozed the chat: when it comes back, unless a
+	 * question, an approval, an error or a new reply wakes it first. The
+	 * owner's, the same on every device; absent once it wakes.
+	 */
+	snoozed_until_ms?: number;
+	/**
+	 * While the chat is settled (done with, never stopped or deleted): when
+	 * and why. The owner's, the same on every device; absent once any new
+	 * event brings it back.
+	 */
+	settled?: Settled;
+	/**
+	 * What its agent's changes add up to and its pull request, where the
+	 * worker knows them (the `diff` plugin's changes); live state, never history.
+	 */
+	git?: TopicGit;
 }
 
 /**
@@ -1271,7 +1333,24 @@ export interface ToolDetailResult {
 }
 
 /** What a [`Part`] is. */
-export type PartKind = "text" | "tool" | "edit";
+export type PartKind = "text" | "tool" | "edit" | "run";
+
+/** Tool calls between two pieces of agent text, folded into one line. */
+export interface ToolRun {
+	/** The line: `Worked 9m · 17 tools · +14 −2`; `Working · 3 tools` while its calls go on. */
+	label: string;
+	/** Calls in the run, edits included. */
+	tools: number;
+	/** How long it took, in seconds, when the chat's times tell. */
+	seconds?: number;
+	/** Lines the run's live edits added and removed; zero without any. */
+	added: number;
+	removed: number;
+	/** The run is the running turn's newest and its calls go on. */
+	working?: boolean;
+	/** The `Tool` parts it folds, in order; its edit cards follow it as parts of their own. */
+	parts: Part[];
+}
 
 /**
  * One piece of a shown response, in the order the agent made them. The kit
@@ -1285,6 +1364,8 @@ export interface Part {
 	key?: string;
 	/** `Edit`: the change. */
 	edit?: LiveEdit;
+	/** `Run`: the calls it folds. */
+	run?: ToolRun;
 }
 
 export interface QueueItem {
@@ -1788,6 +1869,15 @@ export interface AgentChoiceChange {
  */
 export interface TeamChoices {
 	choices: Record<string, LaunchChoice>;
+}
+
+/**
+ * `agents team_updates` and `set_team_updates`: whether a manager's replies to
+ * team updates alert the owner as any reply does; the global setting for
+ * `team_updates`, and the one `set_team_updates` set (a chat's effective one).
+ */
+export interface TeamUpdates {
+	on: boolean;
 }
 
 /** What an owner's attachment is. */

@@ -186,6 +186,8 @@ pub struct KitSearchHit {
     pub ts: i64,
     /// Its text around the query, plain, as the list previews it.
     pub snippet: String,
+    /// The folded routine run holding it: its ID, for expanding it.
+    pub run: Option<String>,
 }
 
 #[uniffi::export]
@@ -244,6 +246,7 @@ impl ChatEngine {
                     id: h.id,
                     ts: h.ts,
                     snippet: h.snippet,
+                    run: h.run,
                 })
                 .collect()
         })
@@ -385,6 +388,7 @@ pub struct KitRowFacts {
     pub renaming: bool,
     pub muting: bool,
     pub keeping: bool,
+    pub team_updating: bool,
     /// Drawn in a chat's header rather than its row.
     pub header: bool,
 }
@@ -427,6 +431,7 @@ pub fn row_looks(rows: Vec<KitRowFacts>) -> Vec<KitRowLook> {
                     renaming: f.renaming,
                     muting: f.muting,
                     keeping: f.keeping,
+                    team_updating: f.team_updating,
                 },
                 header: f.header,
             };

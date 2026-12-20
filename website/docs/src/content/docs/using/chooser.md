@@ -125,6 +125,9 @@ sharing are managed with `vendetta people` and `vendetta share`.
 | c | Cycle the view: all, agents, each provider |
 | ! | Only agents that need you |
 | Alt+Shift+↓ / ↑ | The next / previous agent needing you, in any project: a question or approval, then unread replies |
+| U | The agents by state: Needs you (longest wait first), Review, Working, then Snoozed and Settled folded to one row each (Enter opens or folds it); a row ends with `+added −removed` or `#pull request`, then its wait. Tab / Shift+Tab move between groups, Alt+. opens the agent's chat actions (snooze, settle), Enter opens an agent, `U` or Esc returns to the projects |
+| K, or Space in the by-state list | Peek at the selected agent's question or approval and answer it in place: 1–9 pick an option, on an approval 1 allows once and 2 denies; Esc closes |
+| t, then B | Select several agents (`t`), then allow their open approvals once, after a list of each command; Enter confirms |
 | e | Hide or show exited conversations; remembered |
 | g | Switch focus between the tree and history |
 | ' | Between a member's own project and its manager |
@@ -182,7 +185,7 @@ In the list:
 | Ctrl+x | Interrupt a running turn, or stop an idle agent |
 | F2 / Delete | Rename / delete |
 | Ctrl+o | The agent's terminal pane; another worker's or a sandbox's: its screen, read-only |
-| Alt+. | The chat's actions: pin, mute, keep, picture, managers, usage, team model and effort, restart, plugins' items |
+| Alt+. | The chat's actions: snooze (an hour, tonight, tomorrow morning, or a time you type as `18:30` or `2026-12-24 09:00`), settle, and unsnooze or unsettle; pin, mute, keep, picture, managers, usage, team model and effort, restart, plugins' items |
 | g, then a letter | A plugin page, by the letter the web client's sidebar gives it |
 | n | New agent in the selected project |
 
@@ -414,6 +417,8 @@ native = []
 | `mark_all_read` | Alt+R | `project_color` | c |
 | `next_waiting` | Alt+Shift+Down | `filter` | f |
 | `previous_waiting` | Alt+Shift+Up | `switch` | t |
+| `by_state` | U | `peek` | K |
+| `approve_tagged` | B | | |
 | `new_agent` | n | `mark` | m |
 | `new_session` | N | `send_marks` | M |
 | `preview` | v | `go_to_page` | g |

@@ -78,7 +78,10 @@ batched in a "Vendetta team update" prompt: you are the owner's news of them. A 
 member's approval also alerts the owner, who alone answers it.
 
 - Your reply to a team update shows in your chat but alerts nobody, unless you run
-  `vendetta agent notify` during that turn. Replies to the owner's own prompts always
+  `vendetta agent notify` during that turn, or the owner turned on Manager updates for you:
+  the update's last line says whether your reply alerts them as any reply does, and then
+  `notify` is not needed. `vendetta agent team-updates` prints the setting; only the owner
+  changes it. Replies to the owner's own prompts always
   reach them. Notify for what the owner asked for and is finished, a decision or
   approval only they can give, a blocker, or a failure; never for routine progress.
   Group several members' news into one notified reply, leading with what needs the owner.

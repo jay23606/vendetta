@@ -641,6 +641,19 @@ pub(super) fn set_team_choice_args(shared: &Shared, args: &Value) -> Result<Valu
         "model": choice.model, "effort": choice.effort}))
 }
 
+/// The worker's `set_team_updates`: the manager behind `topic`'s own
+/// setting, or with no `topic` the global one.
+pub(super) fn set_team_updates_args(shared: &Shared, args: &Value) -> Result<Value> {
+    let on = args["on"].as_bool().context("Missing on")?;
+    let Some(topic) = args["topic"].as_str() else {
+        return Ok(json!({"on": on}));
+    };
+    let conversation = chat_binding(shared, topic)
+        .and_then(|binding| binding["conversation_key"].as_str().map(str::to_owned))
+        .context("That chat has no manager to set")?;
+    Ok(json!({"agent": conversation, "on": on}))
+}
+
 /// The running agent behind a chat, moved to another model, effort, or both.
 pub(super) fn set_choice_args(shared: &Shared, args: &Value) -> Result<Value> {
     let mut call = info_args(shared, args)?;

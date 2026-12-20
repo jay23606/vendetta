@@ -21,6 +21,7 @@ fn an_agent_gone_since_the_scan_is_neither_live_nor_observed() {
         auth_failed: None,
         background: None,
         turn_started_ms: None,
+        permission_mode: None,
     });
     let now = chrono::Utc::now().timestamp_millis();
     assert!(refresh_from(dir.path(), &[], &[found], 10, now).is_empty());
@@ -73,6 +74,7 @@ fn agents_outside_tmux_are_live_history_entries() {
         auth_failed: None,
         background: None,
         turn_started_ms: None,
+        permission_mode: None,
     });
     let entries = refresh_from(dir.path(), &[], &[found], 10, 2);
     assert_eq!(entries.len(), 1);
@@ -310,6 +312,7 @@ fn reused_live_pane_does_not_supply_a_conversation_title() {
             auth_failed: None,
             background: None,
             turn_started_ms: None,
+            permission_mode: None,
         }],
     };
     assert!(
@@ -953,6 +956,7 @@ fn restored_live_conversation_replaces_legacy_archive_and_keeps_resume_file() {
             auth_failed: None,
             background: None,
             turn_started_ms: None,
+            permission_mode: None,
         }],
     };
     let observed = live_entries(std::slice::from_ref(&pane), &[]);
@@ -1168,6 +1172,7 @@ fn a_resumed_agent_seen_before_it_titles_its_pane_keeps_the_conversations_title(
             auth_failed: None,
             background: None,
             turn_started_ms: None,
+            permission_mode: None,
         }],
     };
     let mut resumed = live_entries(&[pane], &[]).remove(0);
@@ -1206,6 +1211,8 @@ fn a_restarted_worker_journals_no_hook_record_the_history_already_holds() {
         auth_failed: None,
         background_since_ms: None,
         policy_wait: false,
+        permission_mode: None,
+        turn: None,
     };
     let entries = || -> usize {
         let raw = fs::read(dir.join(format!("hook-agy-{}-8.json", u32::MAX - 1))).unwrap();
@@ -1259,6 +1266,8 @@ fn an_exited_agents_hook_record_is_placed_where_its_hook_ran() {
         auth_failed: None,
         background_since_ms: None,
         policy_wait: false,
+        permission_mode: None,
+        turn: None,
     };
     record_hook_in(&dir, &record).unwrap();
     let raw = fs::read(dir.join(format!("hook-agy-{}-9.json", u32::MAX - 2))).unwrap();

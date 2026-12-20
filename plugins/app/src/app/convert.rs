@@ -354,6 +354,7 @@ fn send(
         }
         None => message.format = TextFormat::Plain,
     }
+    message.quiet = state.quiet_in(message.topic.as_deref(), job.quiet);
     if !job.quiet {
         super::reads::notify(&mut state, &message);
     }

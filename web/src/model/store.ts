@@ -218,8 +218,16 @@ export interface PageOrigin {
 /** A narration's piece of audio, base64, with the server's estimate of the whole reading's seconds. */
 type NarrationPart = { index: number; mime: string; data: string; length?: number };
 
-/** What the inspector shows beside a chat, besides its usage: its terminal or team. */
-export type InspectorView = "terminal" | "team";
+/** How much of a chat shows: Reply, Normal or All. */
+export type ChatMode = "reply" | "normal" | "all";
+
+function readChatMode(value: unknown): ChatMode {
+  return value === "reply" || value === "all" ? value : "normal";
+}
+
+/** The tab the inspector beside a chat shows. */
+export type InspectorView = "changes" | "plan" | "terminal" | "team" | "usage";
+export const INSPECTOR_VIEWS: readonly InspectorView[] = ["changes", "plan", "terminal", "team", "usage"];
 
 export type RequestOutcome = { kind: "done"; value: unknown } | { kind: "failed"; message: string; reason?: Wire.Refusal; busy?: boolean } | { kind: "uncertain"; message: string };
 
@@ -400,6 +408,10 @@ export class AppStore {
   interrupted: ReadonlyMap<string, string> = new Map();
   /** Chats whose agents are being muted or unmuted, until Vendetta answers. */
   muting: ReadonlySet<string> = new Set();
+  /** Managers whose team-update alerts are being set, until Vendetta answers. */
+  teamUpdating: ReadonlySet<string> = new Set();
+  /** The global Manager updates setting; unset until read. */
+  managerUpdates?: boolean;
   /** Chats, or history entries without one by conversation key, being kept or no longer, until Vendetta answers. */
   keeping: ReadonlySet<string> = new Set();
   /** Chats and history entries being deleted, by chat or, without one, by conversation key. */
@@ -414,10 +426,12 @@ export class AppStore {
   keyboard?: "switcher" | "cheatSheet";
   /** What the switcher opens with, once: the text typed in the chat list's search box. */
   switcherQuery = "";
+  /** An action the palette opens already asking, by its key: the Mark all as read key. */
+  paletteArmed: string | undefined;
   /** Settings is recording a shortcut: no shortcut runs meanwhile. */
   recordingShortcut = false;
   /** The inspector's view beside a chat, kept across chats and reloads. */
-  inspectorView: InspectorView | undefined = (["terminal", "team"] as const).find((v) => v === readLocal<unknown>("inspectorView", null));
+  inspectorView: InspectorView | undefined = INSPECTOR_VIEWS.find((v) => v === readLocal<unknown>("inspectorView", null));
   /** The chat whose managers are being changed: its dialog outlives the row it opened from, which moves as they change. */
   editingManagers?: string;
   voiceMode?: VoiceMode;
@@ -473,14 +487,14 @@ export class AppStore {
   visits: Record<string, number> = readVisits(readLocal("visits", {}));
   /** Project files' sections the owner folded (true) or unfolded (false), by folder, on this device. */
   foldedFiles: Record<string, boolean> = readLocal("foldedFiles", {});
-  /** What agents write between a prompt and the final reply folds into one row, in every chat. */
-  foldResponses: boolean = readLocal("foldResponses", false);
   /** The agent's thinking shows in chats, styled apart; this device's choice. */
   showThinking: boolean = readLocal("showThinking", true);
   /** The tool calls agents made show in chats, between their responses; this device's choice. */
   showToolCalls: boolean = readLocal("showToolCalls", true);
   /** Code changes an agent makes while working show as collapsible diff cards; this device's choice. */
   showLiveDiffs: boolean = readLocal("showLiveDiffs", true);
+  /** What every chat shows: only the conversation (reply), the owner's settings above (normal), or everything with each tool call open (all); this device's choice. */
+  chatMode: ChatMode = readChatMode(readLocal<unknown>("chatMode", null));
   /** The Progress item the composer replies to, in its chat; one reference at a time, so a replied-to message clears it. */
   progressReply?: ProgressReply;
   /** Chats a project lists before "See all"; 0 lists them all. */
@@ -1960,7 +1974,7 @@ export class AppStore {
 
   closeInspection() {
     this.inspection = undefined;
-    if (this.inspectorView !== "team") this.inspectorView = undefined;
+    if (this.inspectorView === "terminal") this.inspectorView = undefined;
     writeLocal("inspectorView", this.inspectorView ?? null);
     this.changed();
   }
@@ -1995,6 +2009,31 @@ export class AppStore {
 
   setRecordingShortcut(on: boolean) {
     this.recordingShortcut = on;
+    this.changed();
+  }
+
+  /** The pins dialog is open: from the palette, as from the chat list's menu once. */
+  pinsOpen = false;
+  editPins(open: boolean) {
+    this.pinsOpen = open;
+    this.changed();
+  }
+
+  /** How this device groups the chat list: by what needs the owner, or by project. */
+  listBy: "state" | "project" = readLocal<string>("listBy", "state") === "project" ? "project" : "state";
+  setListBy(value: "state" | "project") {
+    if (this.listBy === value) return;
+    this.listBy = value;
+    writeLocal("listBy", value);
+    this.changed();
+  }
+
+  /** Whether the Tasks screen shows its calendar instead of its list, remembered. */
+  tasksCalendar = readLocal<boolean>("tasksCalendar", false);
+  setTasksCalendar(value: boolean) {
+    if (this.tasksCalendar === value) return;
+    this.tasksCalendar = value;
+    writeLocal("tasksCalendar", value);
     this.changed();
   }
 
@@ -2112,10 +2151,24 @@ export class AppStore {
     this.changed();
   }
 
-  setFoldResponses(value: boolean) {
-    this.foldResponses = value;
-    writeLocal("foldResponses", value);
+  setChatMode(mode: ChatMode) {
+    if (this.chatMode === mode) return;
+    this.chatMode = mode;
+    writeLocal("chatMode", mode);
     this.changed();
+  }
+
+  /** What the owner's settings show, as the view mode allows: Reply none, All everything. */
+  get thinkingShown(): boolean {
+    return this.chatMode === "all" || (this.chatMode === "normal" && this.showThinking);
+  }
+
+  get toolCallsShown(): boolean {
+    return this.chatMode === "all" || (this.chatMode === "normal" && this.showToolCalls);
+  }
+
+  get liveDiffsShown(): boolean {
+    return this.chatMode === "all" || (this.chatMode === "normal" && this.showLiveDiffs);
   }
 
   setShowThinking(value: boolean) {

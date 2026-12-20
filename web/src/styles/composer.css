@@ -163,12 +163,7 @@
   gap: var(--space-2xs);
   padding: 4px;
   border-radius: var(--radius-card);
-  border: var(--rule-hair) solid var(--q-rule-2);
   background: var(--q-paper-2);
-  transition: border-color var(--q-dur) var(--q-ease);
-}
-.composer__row:focus-within {
-  border-color: var(--q-muted);
 }
 .composer__attach {
   flex: none;
@@ -586,4 +581,30 @@ button.photo-ref:hover {
 /* Ctrl/Cmd+Enter queues only from inside the box. */
 .composer__row:not(:focus-within) .composer__hints--queue {
   display: none;
+}
+
+/* Model and effort as plain text, the context's fill as a percent. */
+.composer__chips {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 0 var(--space-2xs);
+  min-height: calc(var(--q-meta) * 1.4);
+  color: var(--q-muted);
+  font: 400 var(--q-meta) / 1.4 var(--font-body);
+}
+.composer__setting {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.composer__setting:hover {
+  color: var(--q-ink);
+}
+.composer__context {
+  margin-left: auto;
+  font-family: var(--font-mono);
 }

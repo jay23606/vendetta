@@ -24,6 +24,7 @@ import {
 import { choiceOffered, loginsLine, modelProblem, providerChoices } from "../kit/launch";
 import { store, useApp } from "../model/store";
 import { Button, Dialog, Spinner } from "./common";
+import { noteFacts } from "./agentFacts";
 
 /** A horizontal bar of how much is used, colored by how full it is. */
 export function Meter({ percent, label, text }: { percent: number; label: string; text: string }) {
@@ -265,6 +266,7 @@ export function useAgentInfo(topic: string) {
       const at = Date.now();
       if ("info" in result) {
         setInfo(result.info);
+        noteFacts(topic, result.info);
         setError(undefined);
         setReadAt(at);
       } else setError(result.error);

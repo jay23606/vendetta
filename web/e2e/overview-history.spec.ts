@@ -1,6 +1,6 @@
 // Schedules dialog checks, deleting from History, and chat pictures (an upload needs a browser canvas). The rest: src/ui/overview-history.test.tsx.
 import { expect } from "@playwright/test";
-import { MOCK, open, row, test } from "./helpers";
+import { MOCK, open, row, test, showChats, showHistory } from "./helpers";
 
 test("says a one-time run has passed instead of adding it", async ({ page }) => {
   await open(page, "#/schedules/vendetta");
@@ -36,7 +36,7 @@ test("deletes an exited conversation from History with its chat, after saying wh
   await open(page, "#/", { showExited: "true" }, { "agents.delete_plan": 1000, "agents.delete": 1000 });
   await fetch(`${MOCK}/exit?topic=t5`);
   await expect(row(page, "Product photos")).toBeVisible();
-  await page.getByRole("radio", { name: "History" }).click();
+  await showHistory(page);
   // Live conversations are deleted from their chats; only exited ones offer it here.
   await expect(page.locator(".row--history", { hasText: "Checkout copy" }).locator(".row__link")).toBeVisible();
   await expect(page.locator(".row--history", { hasText: "Checkout copy" }).getByRole("button", { name: "Delete Checkout copy" })).toHaveCount(0);
@@ -50,10 +50,10 @@ test("deletes an exited conversation from History with its chat, after saying wh
   await expect(entry.getByRole("status", { name: "Deleting Product photos" })).toBeVisible();
   await expect(entry).toHaveCount(0);
   await expect(page.locator(".toast")).toHaveText("Deleted Product photos");
-  await page.getByRole("radio", { name: "Chats" }).click();
+  await showChats(page);
   await expect(row(page, "Product photos")).toHaveCount(0);
   // Listed again, history no longer has it.
-  await page.getByRole("radio", { name: "History" }).click();
+  await showHistory(page);
   await expect(page.locator(".row--history", { hasText: "Personal coach" })).toBeVisible();
   await expect(page.locator(".row--history", { hasText: "Product photos" })).toHaveCount(0);
 });
@@ -69,11 +69,9 @@ test("sets a chat's picture to an emoji or an uploaded image wherever the chat s
     }),
   );
   await open(page, "#/topic/t4", {}, { "agents.avatar": 800 });
-  const listed = row(page, "Checkout copy").locator(".chat-mark");
   const header = page.locator(".chat__head .chat-mark");
-  // No picture: initials on the avatar, with its state ring.
-  await expect(listed).toHaveText("CC");
-  await expect(listed.locator(".q-mark__ring")).toHaveCount(1);
+  // No picture: initials on the avatar.
+  await expect(header).toHaveText("CC");
   // Typed or pasted, only the last emoji stays.
   await row(page, "Checkout copy").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Change Picture…" }).click();
@@ -91,11 +89,10 @@ test("sets a chat's picture to an emoji or an uploaded image wherever the chat s
   await dialog.getByRole("button", { name: "Use emoji" }).click();
   await expect(dialog.getByRole("button", { name: "Use emoji" })).toHaveAttribute("aria-busy", "true");
   await expect(dialog).toHaveCount(0);
-  await expect(listed.locator(".avatar__emoji")).toHaveText("🚀");
-  await expect(listed.locator(".q-mark__ring")).toHaveCount(1);
+  await expect(header.locator(".avatar__emoji")).toHaveText("🚀");
   await expect(header.locator(".avatar__emoji")).toHaveText("🚀");
   await expect(page.locator(".inspector__card .avatar__emoji")).toHaveText("🚀");
-  // From the chat's own menu, a listed emoji is the picture at once.
+  // From the chat's own menu, a header emoji is the picture at once.
   await page.getByRole("main", { name: "Checkout copy" }).getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Change Picture…" }).click();
   await expect(field).toHaveValue("");
@@ -105,7 +102,7 @@ test("sets a chat's picture to an emoji or an uploaded image wherever the chat s
   await expect(fox).toHaveAttribute("aria-busy", "true");
   await expect(dialog).toHaveCount(0);
   await expect(header.locator(".avatar__emoji")).toHaveText("🦊");
-  await expect(listed.locator(".avatar__emoji")).toHaveText("🦊");
+  await expect(header.locator(".avatar__emoji")).toHaveText("🦊");
   // A file that is no image is refused here.
   await row(page, "Checkout copy").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Change Picture…" }).click();
@@ -126,7 +123,7 @@ test("sets a chat's picture to an emoji or an uploaded image wherever the chat s
   });
   await dialog.locator("input[type=file]").setInputFiles({ name: "me.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
   await expect(dialog).toHaveCount(0);
-  const image = listed.locator("img.avatar__image");
+  const image = header.locator("img.avatar__image");
   await expect(image).toBeVisible();
   await expect(header.locator("img.avatar__image")).toBeVisible();
   const shown = await image.evaluate((img: HTMLImageElement) => {
@@ -145,19 +142,19 @@ test("sets a chat's picture to an emoji or an uploaded image wherever the chat s
   expect(String(sent.image).startsWith("data:")).toBe(false);
   expect([...Buffer.from(String(sent.image), "base64").subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
   // History shows it too, and so does the chat list after a reload.
-  await page.getByRole("radio", { name: "History" }).click();
+  await showHistory(page);
   await expect(page.locator(".row--history", { hasText: "Checkout copy" }).locator("img.avatar__image")).toBeVisible();
-  await page.getByRole("radio", { name: "Chats" }).click();
+  await showChats(page);
   await page.reload();
-  await expect(row(page, "Checkout copy").locator("img.avatar__image")).toBeVisible();
+  await expect(header.locator("img.avatar__image")).toBeVisible();
   // Removing it brings back the initials.
   await row(page, "Checkout copy").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Change Picture…" }).click();
   await expect(dialog.locator(".picture__preview img.avatar__image")).toBeVisible();
   await dialog.getByRole("button", { name: "Remove picture" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(listed).toHaveText("CC");
-  await expect(listed.locator("img.avatar__image")).toHaveCount(0);
+  await expect(header).toHaveText("CC");
+  await expect(header.locator("img.avatar__image")).toHaveCount(0);
   expect(pictures.at(-1)).toEqual({ topic: "t4" });
 });
 

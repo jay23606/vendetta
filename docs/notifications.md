@@ -58,6 +58,21 @@ nobody.
 History lists muted agents in a section of their own below the rest, and every search
 ranks them after the unmuted.
 
+## Manager updates
+
+A manager's reply to a team update ([Managers](master.md#managers)) is quiet by default: it
+shows in its chat, and alerts you only when the manager flags it. **Manager updates** in
+Settings (or `vendetta agent team-updates on`) makes every manager's reply alert like any
+reply. A manager's own **Notify on Team Updates** or **Quiet Team Updates** in its chat
+menu (or `vendetta agent team-updates AGENT on|off`) overrides the global setting, and
+stays when the global setting changes. A muted manager, a muted sub-manager included,
+always gets quiet updates: its replies never reach you or its managers unflagged. A change
+applies from the next update sent, not the turn under way. While a manager's updates are
+quiet, its routine replies fold into one "N routine team updates" row in its chat, which
+opens to the cards and replies, and they never count as unread, show in the chat list's
+preview, or move its place in the list. Managers in a sandbox follow the same global
+setting and take their own override the same way.
+
 ## Quiet notes
 
 A note the worker writes in an agent's chat, such as "Reloaded to pick up new tools", is
@@ -71,7 +86,8 @@ menu (a manager's whole team with it), a project's menu, **Alt+r** in the choose
 **Shift+R** in the web client for every chat. Every device follows. The app badge, project
 dots, and the browser tab count every unmuted chat's unread replies. With exited agents
 hidden, a chat whose agent exited stays listed, and counted, until its replies are read,
-so a finished task's answer waits for you.
+so a finished task's answer waits for you. A quiet reply, a turn's running progress and a
+muted chat's replies count nothing.
 
 ## Alerts and timers
 
@@ -95,11 +111,16 @@ memory; restarting it drops them. An agent in a sandbox can't sound one.
 ## Live Activities
 
 On an iPhone with push set up ([The iPhone app](https://docs.vendetta.sh/running/iphone-app/)),
-the lock screen and Dynamic Island show a status activity: how many agents need you
-(else how many work), a row per busy project in its colour, the question or approval
-waiting longest (its text only with `preview` on), and how much of your plan's usage is
-left per window, in the attention colour under 20%. With nothing going on it says "All
-quiet". **Settings → Notifications → Live Activities** turns it off on that iPhone.
+the lock screen and Dynamic Island show a status activity for the whole fleet: a ring with
+one segment per agent in its state's colour, "2 need you" (else "3 working", "2 ready", or
+"All quiet") with the working and ready counts and the machines they run on, and the
+question and the approval waiting longest. Each shows its agent and wait, its text only with
+`preview` on, up to two answer buttons for a question and Open; Allow sits behind Face ID.
+An answer sends what the chat's card sends, and one that does not go through says so on the
+activity. With no ask waiting it shows one plain line of busy projects, such as
+"atlas-api 2 · infra 1 · shop 1", and how much of your plan's usage is left per window,
+in the attention colour under 20%. Only a question, an approval, or an alert makes a
+sound; a reply arrives silently. **Settings → Notifications → Live Activities** turns it off on that iPhone.
 
 An agent can show its own, such as a training's set and rest countdown, ranked above the
 status activity and ended with the agent. At most four show at once; tap one to open its

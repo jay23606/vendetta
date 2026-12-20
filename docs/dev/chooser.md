@@ -25,6 +25,12 @@ The owner's rules: change only when asked; add new ones here.
 - Session rows: one status icon per agent in tab/pane order, no provider labels or counts. Titles carry provider badges and state icons, no redundant text.
 - Navigate with exact tmux IDs and the originating client, linked windows included. Pass popup commands and ordinary tmux arguments as argv, never through a shell.
 
+### By state, peek, approve
+
+- `U` shows every live agent by group (`ui/states.rs`; the Master first, then the kit's sections from `list_state::by_state`: Needs you, Review, Working, Snoozed and Settled folded), drawn in place of the lists with the tree untouched; it never makes a group a project row. Snoozed, settled and git come from the Chats model by conversation key; with Chats not connected every agent lists as awake. The right column is `chat_row::right`.
+- Snooze and Settle live in the Chats Alt+. menu (`chat/chat_actions.rs`, `chat/snooze.rs`): the kit's `snooze::choices` and a typed time; the worker's app plugin keeps them. Alt+. on a By state row opens the same menu for its chat (`ChatView::open_menu_for`); the entries that need the open chat are dimmed there, so no digit moves.
+- A peek reads the open question or approval and answers only a single pick or an allow or deny; an approval is allowed together with others only after a list the owner confirms. Never persist what a peek reads.
+
 ### Hints and keys
 
 - Every shown hint works. Command keys (all bound characters) are excluded from hint prefixes; later hint letters never trigger commands. Hints select, Enter opens; `confirm_jumps = false` opens at once.

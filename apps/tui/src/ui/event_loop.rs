@@ -631,6 +631,7 @@ pub fn run(
             let preview_shown = app.schedule_manager.is_none()
                 && app.tasks_screen.is_none()
                 && app.overview.is_none()
+                && app.by_state.is_none()
                 && !app.chats_shown
                 && app.preview_visible(size.width, size.height)
                 && !matches!(app.mode, Mode::Help);

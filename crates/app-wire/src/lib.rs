@@ -922,6 +922,11 @@ pub struct Message {
     /// pushes, counts as unread, or badges.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quiet: bool,
+    /// A manager's reply to a team update it did not flag, while its updates
+    /// are quiet: `quiet` too. Clients fold each run of these, with the team
+    /// updates that started them, into one row.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub routine: bool,
     /// Web links in the text, in order and without repeats.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<String>,
@@ -1766,6 +1771,11 @@ pub struct Topic {
     pub master: bool,
     /// The agent manages a team: the chats whose `managers` name it.
     pub manager: bool,
+    /// On a manager's chat: its replies to team updates alert the owner as
+    /// any reply does (its own Manager updates setting, else the global one);
+    /// absent on any other chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_updates: Option<bool>,
     /// The chats of the managers whose teams this agent is in, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub managers: Vec<String>,
@@ -1817,6 +1827,10 @@ pub struct Topic {
     /// live state, never history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_started_ms: Option<Millis>,
+    /// Its harness's permission mode (`default`, `plan`, …) as it reports it,
+    /// for the composer; absent where the harness reports none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<String>,
     /// When the owner's Stop reached its agent, while it has not exited: clients
     /// show it stopping, and Force stop (`agents force_stop`) once
     /// `FORCE_STOP_AFTER_MS` passed; live state, never history.
@@ -1881,6 +1895,75 @@ pub struct Topic {
     /// The harness provider ID (`claude`, `codex`, `omp`, `opencode`, …); absent while unbound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
+    /// While the owner has snoozed the chat: when it comes back, unless a
+    /// question, an approval, an error or a new reply wakes it first. The
+    /// owner's, the same on every device; absent once it wakes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_until_ms: Option<Millis>,
+    /// While the chat is settled (done with, never stopped or deleted): when
+    /// and why. The owner's, the same on every device; absent once any new
+    /// event brings it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled: Option<Settled>,
+    /// What its agent's changes add up to and its pull request, where the
+    /// worker knows them (the `diff` plugin's changes); live state, never history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git: Option<TopicGit>,
+}
+
+/// Where a pull request stands.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PullState {
+    Open,
+    Merged,
+    /// Closed without merging.
+    Closed,
+}
+
+/// A chat's pull request.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TopicPull {
+    pub number: u32,
+    pub state: PullState,
+}
+
+/// What a row shows of its agent's work in git: the lines its open change
+/// adds and removes (else its newest change's), and its pull request.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TopicGit {
+    pub added: u32,
+    pub removed: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<TopicPull>,
+}
+
+/// Why a chat settled.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SettledWhy {
+    /// The owner settled it.
+    Manual,
+    /// Its pull request merged.
+    PrMerged,
+    /// Its pull request closed unmerged.
+    PrClosed,
+    /// The owner read the final reply of an agent that exited with nothing uncommitted.
+    Read,
+    /// It sat idle for `[app] settle_after`.
+    Idle,
+}
+
+/// A settled chat: when it settled and why.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Settled {
+    pub at_ms: Millis,
+    pub why: SettledWhy,
 }
 
 /// Background work that keeps a chat's ended turn running.
@@ -2055,6 +2138,8 @@ pub enum PartKind {
     Tool,
     /// A code change drawn as a card.
     Edit,
+    /// Consecutive tool calls folded into one line: `run`.
+    Run,
 }
 
 /// One piece of a shown response, in the order the agent made them. The kit
@@ -2072,6 +2157,31 @@ pub struct Part {
     /// `Edit`: the change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edit: Option<LiveEdit>,
+    /// `Run`: the calls it folds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<ToolRun>,
+}
+
+/// Tool calls between two pieces of agent text, folded into one line.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolRun {
+    /// The line: `Worked 9m · 17 tools · +14 −2`; `Working · 3 tools` while its calls go on.
+    pub label: String,
+    /// Calls in the run, edits included.
+    pub tools: u32,
+    /// How long it took, in seconds, when the chat's times tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<u32>,
+    /// Lines the run's live edits added and removed; zero without any.
+    pub added: u32,
+    pub removed: u32,
+    /// The run is the running turn's newest and its calls go on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub working: bool,
+    /// The `Tool` parts it folds, in order; its edit cards follow it as parts of their own.
+    pub parts: Vec<Part>,
 }
 
 /// A subagent working for a chat's agent, as its harness lists it.
@@ -2862,6 +2972,15 @@ pub struct TeamChoices {
     pub choices: std::collections::HashMap<String, LaunchChoice>,
 }
 
+/// `agents team_updates` and `set_team_updates`: whether a manager's replies to
+/// team updates alert the owner as any reply does; the global setting for
+/// `team_updates`, and the one `set_team_updates` set (a chat's effective one).
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TeamUpdates {
+    pub on: bool,
+}
+
 /// What an owner's attachment is.
 #[typeshare]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -3242,6 +3361,7 @@ impl Message {
             interrupted: false,
             history: false,
             quiet: false,
+            routine: false,
             links: Vec::new(),
             same: Vec::new(),
             alert: None,

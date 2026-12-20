@@ -354,3 +354,10 @@ pub fn team_member_spoken(names: Vec<String>, also: bool) -> String {
 pub fn team_shortened(name: &str, limit: u32) -> String {
     crate::team::shortened(name, limit as usize)
 }
+
+/// A harness's permission mode in words, or nothing for the default one.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = permissionModeLabel))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn permission_mode_label(mode: &str) -> Option<String> {
+    crate::words::permission_mode_label(mode)
+}

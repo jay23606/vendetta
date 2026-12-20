@@ -388,3 +388,124 @@ fn a_chat_deleted_on_a_worker_reads_up_to_its_last_message_on_the_coordinators_a
     coordinator.lock().take_fleet_reads(&reads).unwrap();
     assert_eq!(coordinator.lock().unread(), 0);
 }
+
+#[test]
+fn a_quiet_turns_reply_logs_why_it_did_not_push() {
+    let (_directory, hub, mut app) = hub();
+    let destination = topic(&mut app);
+    let reply = |text: &str| {
+        wire::Message::new(
+            "1".into(),
+            destination.thread.clone(),
+            Sender::Agent,
+            0,
+            Kind::Text,
+            text.into(),
+        )
+    };
+    let mut state = hub.lock();
+    assert_eq!(
+        quiet_turn_skip(&state, &reply("done")),
+        None,
+        "no device waits"
+    );
+    let (sender, _receiver) = std::sync::mpsc::sync_channel(16);
+    state.push = vec![sender];
+    assert_eq!(
+        quiet_turn_skip(&state, &reply("done")),
+        Some(format!(
+            "App push skipped for topic {}: quiet turn",
+            destination.thread.clone().unwrap()
+        ))
+    );
+    let mut progress = reply("working");
+    progress.format = TextFormat::Progress;
+    assert_eq!(
+        quiet_turn_skip(&state, &progress),
+        None,
+        "never pushed anyway"
+    );
+}
+
+#[test]
+fn only_a_final_reply_is_routine_and_quiet_or_progress_never_counts_unread() {
+    let reply = || {
+        let mut message = wire::Message::new(
+            "1".into(),
+            None,
+            Sender::Agent,
+            1,
+            Kind::Text,
+            "Done.".into(),
+        );
+        message.format = TextFormat::Markdown;
+        message
+    };
+    assert!(reads::is_final_reply(&reply(), false, false));
+    assert!(!reads::is_final_reply(&reply(), true, false), "a note");
+    assert!(
+        !reads::is_final_reply(&reply(), false, true),
+        "an alerting update"
+    );
+    let mut progress = reply();
+    progress.responses = vec!["Working".into()];
+    assert!(!reads::is_final_reply(&progress, false, false));
+    assert!(!reads::counts_unread(&progress));
+    let mut running = reply();
+    running.format = TextFormat::Progress;
+    assert!(!reads::counts_unread(&running));
+    let mut quiet = reply();
+    quiet.quiet = true;
+    assert!(!reads::counts_unread(&quiet));
+    assert!(reads::counts_unread(&reply()));
+}
+
+#[test]
+fn everything_a_quiet_turn_sends_but_an_alert_is_quiet_and_its_final_reply_routine() {
+    let (_directory, hub, mut app) = hub();
+    let destination = topic(&mut app);
+    let topic = destination.thread.clone();
+    app.set_quiet(true);
+    app.set_routine(true);
+    let stored = |id: &str| hub.lock().message(&topic, id).unwrap().clone();
+    let reply = app
+        .send_tracked(
+            &destination,
+            &rendered(json!({"text":"Done.","format":"markdown"})),
+        )
+        .unwrap();
+    let footer = app
+        .send_tracked(
+            &destination,
+            &rendered(json!({"text":"Tasks","format":"styled"})),
+        )
+        .unwrap();
+    assert!(stored(&reply).quiet && stored(&reply).routine);
+    assert!(stored(&footer).quiet && !stored(&footer).routine);
+    assert_eq!(hub.lock().unread(), 0);
+    // A quiet schedule's reply is as quiet and no routine one.
+    app.set_routine(false);
+    let scheduled = app
+        .send_tracked(
+            &destination,
+            &rendered(json!({"text":"Scheduled.","format":"markdown"})),
+        )
+        .unwrap();
+    assert!(stored(&scheduled).quiet && !stored(&scheduled).routine);
+    // A send that failed before it reset them leaves nothing set: a new tick does.
+    app.set_quiet(true);
+    app.set_routine(true);
+    crate::Transport::new_tick(&mut app);
+    let next = app
+        .send_tracked(
+            &destination,
+            &rendered(json!({"text":"Next.","format":"markdown"})),
+        )
+        .unwrap();
+    assert!(!stored(&next).quiet && !stored(&next).routine);
+    // A muted chat's server notice counts nothing either.
+    let key = topic.clone().unwrap();
+    hub.lock().muted.insert(key.clone());
+    hub.lock().notice(&key, "Starting.");
+    assert_eq!(hub.lock().unread(), 0);
+}

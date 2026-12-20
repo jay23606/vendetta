@@ -16,6 +16,11 @@ pub(crate) struct Rollout {
     /// When the account's usage limit resets, as its newest exhausted rate-limit
     /// window says: the latest reset of the windows at 100%.
     exhausted_until_ms: Option<i64>,
+    /// The id Codex gave the turn its records belong to.
+    turn: Option<String>,
+    /// A turn record opened `turn` since the last turn ended or prompt: a
+    /// prompt that no record opened must not run under the ended turn's id.
+    opened: bool,
 }
 
 /// The detail of an agent at its usage limit.
@@ -40,10 +45,53 @@ impl StatusRecords for Rollout {
     }
 }
 
+/// The turn id a record names: a short token, never free text.
+fn turn_id(payload: &Value) -> Option<String> {
+    let id = payload["turn_id"].as_str()?;
+    (!id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b)))
+    .then(|| id.to_owned())
+}
+
 impl Rollout {
     fn event(&mut self, value: &Value) {
         let p = &value["payload"];
         let kind = p["type"].as_str().unwrap_or_default();
+        let record = value["type"].as_str().unwrap_or_default();
+        if record == "event_msg" && matches!(kind, "task_started" | "turn_started") {
+            // A turn record that names none is a turn with no id, never the last one's.
+            self.turn = turn_id(p);
+            self.opened = self.turn.is_some();
+        } else if record == "turn_context"
+            && let Some(id) = turn_id(p)
+        {
+            // The same turn's record again (it follows the prompt) opens nothing new.
+            if self.turn.as_deref() != Some(id.as_str()) {
+                self.opened = true;
+            }
+            self.turn = Some(id);
+            // The id of a turn already running is published as soon as it is known.
+            if let Some(status) = self.status.as_mut().filter(|s| s.state == State::Running) {
+                status.turn = self.turn.clone();
+            }
+        } else if record == "event_msg" && kind == "user_message" {
+            // A prompt no turn record opened is a turn with no id; one that
+            // was opened used its record up.
+            if !self.opened {
+                self.turn = None;
+            }
+            self.opened = false;
+        }
+        // A record ends the turn: it carries the id, and no later record does.
+        let ends = record == "event_msg"
+            && match kind {
+                "task_complete" | "task_completed" | "turn_completed" | "turn_aborted" => true,
+                "error" => p["codex_error_info"] == "usage_limit_exceeded",
+                _ => false,
+            };
         let mut next = None;
         let mut question_pending = false;
         match value["type"].as_str().unwrap_or_default() {
@@ -54,8 +102,8 @@ impl Rollout {
                     next = Some((State::Running, "Working".into()));
                 }
                 // The turn ends after the error that ended it: a limited one stays limited.
-                "task_complete" | "task_completed" if self.limited => {}
-                "task_complete" | "task_completed" => {
+                "task_complete" | "task_completed" | "turn_completed" if self.limited => {}
+                "task_complete" | "task_completed" | "turn_completed" => {
                     self.pending_input = None;
                     next = Some((State::Input, "Turn complete · ready for you".into()));
                 }
@@ -129,12 +177,17 @@ impl Rollout {
                 state,
                 question_pending,
                 detail,
+                turn: self.turn.clone(),
                 updated_ms: value["timestamp"]
                     .as_str()
                     .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
                     .map(|t| t.timestamp_millis())
                     .unwrap_or(previous),
             });
+        }
+        if ends {
+            self.turn = None;
+            self.opened = false;
         }
     }
 }
@@ -174,6 +227,111 @@ mod tests {
         assert_eq!(state(&rollout), State::Input);
         rollout.observe(&json!({"type":"event_msg","payload":{"type":"turn_aborted"}}));
         assert_eq!(state(&rollout), State::Idle);
+    }
+
+    #[test]
+    fn a_status_carries_the_turn_id_its_rollout_names() {
+        let mut rollout = Rollout::default();
+        let event = |kind: &str, turn: &str| json!({"type":"event_msg","payload":{"type":kind,"turn_id":turn}});
+        rollout.observe(&event("task_started", "t1"));
+        assert_eq!(rollout.status().unwrap().turn.as_deref(), Some("t1"));
+        // Records of the turn that name none keep it, through its end.
+        rollout.observe(&json!({"type":"response_item","payload":{"type":"reasoning"}}));
+        rollout.observe(&event("task_complete", "t1"));
+        let ended = rollout.status().unwrap();
+        assert_eq!(
+            (ended.state, ended.turn.as_deref()),
+            (State::Input, Some("t1"))
+        );
+        rollout.observe(&event("task_started", "t2"));
+        assert_eq!(rollout.status().unwrap().turn.as_deref(), Some("t2"));
+        // An id that is not a short token is none.
+        rollout.observe(&event("task_started", "not a token"));
+        assert_eq!(rollout.status().unwrap().turn, None);
+    }
+
+    #[test]
+    fn a_prompt_no_turn_record_opened_never_runs_under_the_ended_turns_id() {
+        let mut rollout = Rollout::default();
+        let event = |kind: &str| json!({"type":"event_msg","payload":{"type":kind}});
+        rollout
+            .observe(&json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}));
+        rollout.observe(&event("user_message"));
+        // Its own prompt opened by its turn record keeps the id.
+        assert_eq!(rollout.status().unwrap().turn.as_deref(), Some("t1"));
+        rollout.observe(&event("task_complete"));
+        // A prompt with no turn record before it: no id, not t1.
+        rollout.observe(&event("user_message"));
+        let status = rollout.status().unwrap();
+        assert_eq!((status.state, status.turn), (State::Running, None));
+        // A turn record naming it mid-run is published as it arrives.
+        rollout.observe(&json!({"type":"turn_context","payload":{"turn_id":"t2"}}));
+        assert_eq!(rollout.status().unwrap().turn.as_deref(), Some("t2"));
+        // A turn record without an id changes nothing mid-turn.
+        rollout.observe(&json!({"type":"turn_context","payload":{"cwd":"/"}}));
+        assert_eq!(rollout.status().unwrap().turn.as_deref(), Some("t2"));
+        // A turn record that names no id is a turn with none.
+        rollout.observe(&event("task_complete"));
+        rollout.observe(&event("task_started"));
+        assert_eq!(rollout.status().unwrap().turn, None);
+    }
+
+    #[test]
+    fn no_record_after_a_turns_end_runs_under_its_id() {
+        for end in [
+            "task_complete",
+            "task_completed",
+            "turn_completed",
+            "turn_aborted",
+        ] {
+            let mut rollout = Rollout::default();
+            let event = |kind: &str| json!({"type":"event_msg","payload":{"type":kind}});
+            rollout.observe(
+                &json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}),
+            );
+            rollout.observe(&event(end));
+            // The end names the turn it ended...
+            assert_eq!(
+                rollout.status().unwrap().turn.as_deref(),
+                Some("t1"),
+                "{end}"
+            );
+            // ...and a next turn's records that open none carry none.
+            rollout.observe(&json!({"type":"turn_context","payload":{"cwd":"/"}}));
+            rollout.observe(&json!({"type":"response_item","payload":{"type":"reasoning"}}));
+            let status = rollout.status().unwrap();
+            assert_eq!((status.state, status.turn), (State::Running, None), "{end}");
+        }
+        // A second prompt in a turn its record opened, and one after it, name none
+        // of a turn that ended.
+        let mut rollout = Rollout::default();
+        let event = |kind: &str| json!({"type":"event_msg","payload":{"type":kind}});
+        rollout
+            .observe(&json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}));
+        rollout.observe(&event("user_message"));
+        rollout.observe(&event("user_message"));
+        assert_eq!(rollout.status().unwrap().turn, None);
+        // The turn's record repeating its id after the prompt re-opens nothing.
+        let mut rollout = Rollout::default();
+        let context = json!({"type":"turn_context","payload":{"turn_id":"t1"}});
+        rollout
+            .observe(&json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}));
+        rollout.observe(&event("user_message"));
+        rollout.observe(&context);
+        rollout.observe(&event("user_message"));
+        assert_eq!(rollout.status().unwrap().turn, None);
+        // A usage limit ends the turn too.
+        let mut rollout = Rollout::default();
+        rollout
+            .observe(&json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}));
+        rollout.observe(&json!({"type":"event_msg","payload":{"type":"error","codex_error_info":"usage_limit_exceeded"}}));
+        let limited = rollout.status().unwrap();
+        assert_eq!(
+            (limited.state, limited.turn.as_deref()),
+            (State::Limited, Some("t1"))
+        );
+        rollout.observe(&json!({"type":"response_item","payload":{"type":"reasoning"}}));
+        assert_eq!(rollout.status().unwrap().turn, None);
     }
 
     #[test]

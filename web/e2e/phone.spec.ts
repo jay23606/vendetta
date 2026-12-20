@@ -1,4 +1,4 @@
-import { test, online } from "./helpers";
+import { test, online, showHistory } from "./helpers";
 // The web client in a phone's browser, portrait: a fresh Vendetta with nothing in it,
 // dialogs as sheets that fit, fields Safari does not zoom into, and no sideways scroll.
 import { type Page, expect } from "@playwright/test";
@@ -135,30 +135,23 @@ test("with the keyboard up, a sheet and a chat's composer stay above it and the 
   const field = (await composer.boundingBox())!;
   expect(field.y + field.height).toBeLessThanOrEqual(120 + 844 - 336);
   expect((await page.locator(".chat__head").boundingBox())!.y).toBeGreaterThanOrEqual(120);
-  await expect(page.locator(".dock")).toBeHidden();
+  await expect(page.locator(".tabbar")).toBeHidden();
 });
 
-test("home is the iOS app's: the counts where a title would be, the screens in a dock, and pushed screens with a round back button", async ({ page }) => {
+test("home is the iOS app's: a large title, the screens in a tab bar, and pushed screens with a round back button", async ({ page }) => {
   await open(page);
-  // The name is for screen readers; the header shows the counts, level with its buttons.
-  const name = page.getByRole("heading", { name: "Vendetta", level: 1 });
-  await expect(name).toBeAttached();
-  expect((await name.boundingBox())!.width).toBeLessThanOrEqual(1);
-  const head = (await page.locator(".sidebar__head").boundingBox())!;
-  const counts = (await page.locator(".sidebar__summary").boundingBox())!;
-  const more = (await page.getByRole("button", { name: "More" }).boundingBox())!;
-  expect(head.height).toBeLessThanOrEqual(46);
-  expect(Math.abs(counts.y + counts.height / 2 - (more.y + more.height / 2))).toBeLessThanOrEqual(2);
-  // The desktop's list of screens gives its room to the chats.
-  await expect(page.locator(".sidebar__nav")).toBeHidden();
+  // The title is large and the tab bar sits at the foot, its buttons the size of a thumb.
+  await expect(page.locator(".phone-title")).toHaveText("Inbox");
   const dock = page.getByRole("navigation", { name: "Screens" });
-  for (const name of ["Chats", "Overview", "Tasks", "Schedules", "Settings"]) {
+  await expect(page.locator(".sidebar__foot")).toBeHidden();
+  for (const name of [/^Inbox/, /^Tasks/, /^Voice/, /^More/]) {
     const box = (await dock.getByRole("button", { name }).boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
   }
   await noSidewaysScroll(page);
-  await dock.getByRole("button", { name: "Settings" }).tap();
+  await dock.getByRole("button", { name: /^More/ }).tap();
+  await page.getByRole("menuitem", { name: "Settings" }).tap();
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   const back = page.getByRole("link", { name: "Chats" });
   const box = (await back.boundingBox())!;
@@ -168,8 +161,8 @@ test("home is the iOS app's: the counts where a title would be, the screens in a
   expect((await page.getByRole("heading", { name: "Settings" }).boundingBox())!.x).toBeGreaterThan(box.x + box.width);
   await back.tap();
   await expect(dock).toBeVisible();
-  // Select agents moved into the menu; the dock's circle starts one.
-  await page.getByRole("button", { name: "More" }).tap();
+  // Select agents is in the More menu.
+  await dock.getByRole("button", { name: /^More/ }).tap();
   await expect(page.getByRole("menuitem", { name: "Select agents" })).toBeVisible();
 });
 
@@ -215,7 +208,7 @@ test("a phone's attach menu offers the camera, as on iOS", async ({ page }) => {
 
 test("each harness draws its declared logo as an image, the dark variant on a dark page; an unknown one its id and the generic icon", async ({ page }) => {
   await open(page);
-  await page.getByRole("radio", { name: "History" }).tap();
+  await showHistory(page);
   const overview = page.locator(".sidebar");
   const shown = async (name: string) => {
     const mark = overview.getByRole("img", { name, exact: true }).first();
@@ -240,15 +233,16 @@ test("each harness draws its declared logo as an image, the dark variant on a da
 
 test("each provider shows as its own small mark, named for assistive technology", async ({ page }) => {
   await open(page);
-  await page.getByRole("radio", { name: "History" }).tap();
+  await showHistory(page);
   const overview = page.locator(".sidebar");
   for (const [name, key] of [["Claude", "claude"], ["Codex", "codex"], ["OMP", "omp"]]) {
     const mark = overview.getByRole("img", { name, exact: true }).first();
     await expect(mark, name).toBeVisible();
     await expect(mark, name).toHaveAttribute("data-provider", key);
-    const box = (await mark.locator("img:visible").boundingBox())!;
-    expect(box.width, name).toBeLessThanOrEqual(12);
-    expect(box.height, name).toBeLessThanOrEqual(12);
+    await expect(mark.locator("img:visible"), name).toBeVisible();
+    const size = async (side: "width" | "height") => (await mark.locator("img:visible").boundingBox())?.[side] ?? 99;
+    await expect.poll(() => size("width"), { message: name }).toBeLessThanOrEqual(12);
+    await expect.poll(() => size("height"), { message: name }).toBeLessThanOrEqual(12);
   }
   await noSidewaysScroll(page);
 });

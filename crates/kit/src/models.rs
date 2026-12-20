@@ -148,6 +148,10 @@ pub struct Topic {
     pub group: Option<String>,
     pub master: bool,
     pub manager: bool,
+    /// A manager's replies to team updates alert the owner (its effective
+    /// Manager updates setting); absent on any other chat.
+    #[serde(default)]
+    pub team_updates: Option<bool>,
     /// Its managers' chats, oldest first.
     pub managers: Vec<String>,
     /// The newest message read on any device.
@@ -180,6 +184,9 @@ pub struct Topic {
     /// time.
     #[serde(default)]
     pub turn_started_ms: Option<i64>,
+    /// Its harness's permission mode, shown after the effort.
+    #[serde(default)]
+    pub permission_mode: Option<String>,
     /// When the owner's Stop reached its agent, while it runs on.
     #[serde(default)]
     pub stopping_ms: Option<i64>,
@@ -217,6 +224,15 @@ pub struct Topic {
     #[serde(default)]
     pub fleet_key: Option<String>,
     pub provider: Option<String>,
+    /// While snoozed: when the chat comes back, unless something wakes it first.
+    #[serde(default)]
+    pub snoozed_until_ms: Option<i64>,
+    /// While settled: when and why.
+    #[serde(default)]
+    pub settled: Option<wire::Settled>,
+    /// Its agent's change totals and pull request, where the worker knows them.
+    #[serde(default)]
+    pub git: Option<wire::TopicGit>,
 }
 
 impl Topic {
@@ -239,6 +255,7 @@ impl Topic {
             group: topic.group,
             master: topic.master,
             manager: topic.manager,
+            team_updates: topic.team_updates,
             managers: topic.managers,
             read: topic.read.parse().unwrap_or(0),
             created_ms: topic.created_ms,
@@ -265,6 +282,7 @@ impl Topic {
             turn_started_ms: topic
                 .turn_started_ms
                 .filter(|_| state == AgentState::Running && topic.background.is_none()),
+            permission_mode: topic.permission_mode.clone(),
             stopping_ms: topic.stopping_ms,
             stale_build: topic.stale_build.clone(),
             history: topic.history,
@@ -282,6 +300,9 @@ impl Topic {
             conversation: topic.conversation,
             fleet_key: topic.fleet_key,
             provider: topic.provider,
+            snoozed_until_ms: topic.snoozed_until_ms,
+            settled: topic.settled,
+            git: topic.git,
         }
     }
 }
@@ -376,6 +397,9 @@ pub struct Message {
     /// A worker's note, or a muted chat's message: shown, never unread.
     #[serde(default)]
     pub quiet: bool,
+    /// A manager's unflagged reply to a team update while its updates are quiet.
+    #[serde(default)]
+    pub routine: bool,
     pub transcript: Option<String>,
     pub interrupted: bool,
     pub responses: Option<Vec<String>>,
@@ -528,6 +552,7 @@ impl Message {
             refusal: None,
             history: message.history,
             quiet: message.quiet,
+            routine: message.routine,
             transcript: message.transcript,
             interrupted: message.interrupted,
             responses: some_vec(message.responses),
@@ -630,6 +655,26 @@ impl Message {
 
     pub fn is_own(&self) -> bool {
         self.from == Sender::Owner && self.origin.is_none() && self.note.is_none()
+    }
+
+    /// Whether it adds to a chat's unread count: an agent's own, loud, final message.
+    pub fn counts_unread(&self) -> bool {
+        self.from == Sender::Agent
+            && self.numeric_id() > 0
+            && !self.history
+            && !self.quiet
+            && self.responses.as_ref().is_none_or(Vec::is_empty)
+            && !matches!(
+                self.format,
+                Format::Progress | Format::ProgressCard | Format::ProgressUpdate
+            )
+    }
+
+    /// Whether it counts in a muted chat: only what sounds despite the mute,
+    /// an approval, alert or timer that is not itself quiet.
+    pub fn counts_unread_muted(&self) -> bool {
+        self.counts_unread()
+            && (self.approval.is_some() || self.alert.is_some() || self.timer.is_some())
     }
 
     pub fn numeric_id(&self) -> u64 {
@@ -819,6 +864,7 @@ impl Message {
             && self.buttons.is_empty()
             && self.responses.as_ref().is_none_or(Vec::is_empty)
             && self.edits.is_empty()
+            && self.parts.is_empty()
             && self.timer.is_none()
             && self.alert.is_none()
             && self.marks.as_ref().is_none_or(Vec::is_empty)

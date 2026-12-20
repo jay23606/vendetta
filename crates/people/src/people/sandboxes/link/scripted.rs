@@ -90,8 +90,14 @@ struct Linked {
 /// Sandbox `m` linked through a scripted far end, whose answers are set
 /// before its hello.
 fn linked(answers: &[(&str, Answer)]) -> Linked {
+    linked_as(answers, false)
+}
+
+/// [`linked`] for a sandbox another host owns when `attached`.
+fn linked_as(answers: &[(&str, Answer)], attached: bool) -> Linked {
     let dir = tempfile::tempdir().unwrap();
     let mut sandbox = super::tests::sandbox("m");
+    sandbox.attached = attached;
     sandbox.directory = dir.path().into();
     let published = Arc::new(Mutex::new(Vec::new()));
     let links = Arc::new(Links {
@@ -334,4 +340,84 @@ fn a_closed_event_channel_ends_the_link() {
             .error
             .is_some_and(|error| error.contains("event channel closed")),
     );
+}
+
+#[test]
+fn the_owning_host_brings_a_sandbox_to_its_global_manager_updates_setting_and_an_attached_one_does_not()
+ {
+    // This host's global setting is off; both sandboxes say on.
+    assert!(!vendetta_agents::agents::teams::current().team_updates);
+    let theirs = [("teams", Ok(json!({"teams": [], "team_updates": true})))];
+    let owned = linked_as(&theirs, false);
+    let attached = linked_as(&theirs, true);
+    running(&owned);
+    running(&attached);
+    wait("the owned sandbox is told", || {
+        !owned.sandbox.asked("set_team_updates").is_empty()
+    });
+    assert_eq!(
+        owned.sandbox.asked("set_team_updates")[0],
+        json!({"on": false})
+    );
+    // The attached one has read its teams, and is left to its own host.
+    wait("its teams read", || {
+        !attached.sandbox.asked("teams").is_empty()
+    });
+    attached.link.mark_teams();
+    wait("its teams read again", || {
+        attached.sandbox.asked("teams").len() > 1
+    });
+    assert!(attached.sandbox.asked("set_team_updates").is_empty());
+    attached.link.sync_team_updates();
+    assert!(attached.sandbox.asked("set_team_updates").is_empty());
+}
+
+#[test]
+fn a_failed_push_of_the_global_setting_waits_before_trying_again_unless_the_host_moved() {
+    let linked = linked(&[
+        ("teams", Ok(json!({"teams": [], "team_updates": true}))),
+        ("set_team_updates", Err("busy".into())),
+    ]);
+    running(&linked);
+    wait("the first push", || {
+        !linked.sandbox.asked("set_team_updates").is_empty()
+    });
+    // Its refreshes go on, and the push is not made again for a while.
+    linked.sandbox.event(Event::Teams);
+    wait("its teams read again", || {
+        linked.sandbox.asked("teams").len() > 1
+    });
+    linked.sandbox.event(Event::Teams);
+    wait("its teams read once more", || {
+        linked.sandbox.asked("teams").len() > 2
+    });
+    assert_eq!(linked.sandbox.asked("set_team_updates").len(), 1);
+    // A change of the host's setting tries at once.
+    linked.link.mark_teams();
+    wait("the push again", || {
+        linked.sandbox.asked("set_team_updates").len() > 1
+    });
+}
+
+#[test]
+fn a_teams_read_that_failed_is_made_again_while_other_events_come() {
+    // SAFETY: nextest runs each test in a process of its own; nothing else reads the environment here.
+    unsafe { std::env::set_var("VENDETTA_TEST_LINK_REFRESH_MS", "400") };
+    let linked = linked(&[("teams", Err("busy".into()))]);
+    running(&linked);
+    wait("the first teams read", || {
+        !linked.sandbox.asked("teams").is_empty()
+    });
+    let first = linked.sandbox.asked("teams").len();
+    // Agents events keep coming, each read before the next; the full refresh
+    // that is due reads teams again regardless.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while linked.sandbox.asked("teams").len() <= first {
+        assert!(Instant::now() < deadline, "the read was not tried again");
+        let before = linked.sandbox.asked("list_agents").len();
+        linked.sandbox.event(Event::Agents);
+        wait("the agents read", || {
+            linked.sandbox.asked("list_agents").len() > before
+        });
+    }
 }

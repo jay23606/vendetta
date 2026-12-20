@@ -20,6 +20,10 @@ impl State {
             // the chat that was its is an ordinary chat.
             master: self.has_master && self.masters.contains(&topic.id),
             manager: self.teams.get(&topic.id).is_some_and(|place| place.manager),
+            team_updates: self
+                .teams
+                .get(&topic.id)
+                .and_then(|place| place.team_updates),
             managers: self.topic_managers(topic),
             read: topic.read.to_string(),
             created_ms: topic.created_ms,
@@ -67,6 +71,10 @@ impl State {
                         .or_else(|| self.turns.get(&topic.id).copied())
                 })
                 .flatten(),
+            permission_mode: self
+                .live_states
+                .get(&topic.id)
+                .and_then(|live| live.permission_mode.clone()),
             stopping_ms: self.stopping.get(&topic.id).copied(),
             stale_build: self
                 .stale_builds
@@ -99,6 +107,9 @@ impl State {
                 .fleet_key(&topic.id)
                 .or_else(|| topic.fleet_key.clone()),
             provider: self.providers.get(&topic.id).cloned(),
+            snoozed_until_ms: topic.snoozed_until_ms,
+            settled: topic.settled,
+            git: self.git.get(&topic.id).copied(),
         }
     }
 
@@ -179,6 +190,12 @@ impl State {
                 .topics
                 .get(id)
                 .is_some_and(|topic| self.joining(topic).is_some())
+    }
+
+    /// Whether a message of chat `topic` is quiet: `quiet` says its turn is,
+    /// and a muted chat's messages always are (never unread, never pushed).
+    pub(crate) fn quiet_in(&self, topic: Option<&str>, quiet: bool) -> bool {
+        quiet || topic.is_some_and(|id| self.chat_muted(id))
     }
 
     fn joining<'a>(&self, topic: &'a TopicMeta) -> Option<&'a str> {
@@ -747,6 +764,18 @@ impl State {
                 .filter(|topic| self.declared.get(*topic) != declared.get(*topic))
                 .cloned(),
         );
+        // Kept, so the next start knows it before the router lists anything.
+        let mut remembered = false;
+        for topic in self.persisted.topics.values_mut() {
+            let now = muted.contains(&topic.id);
+            if topic.muted != now {
+                topic.muted = now;
+                remembered = true;
+            }
+        }
+        if remembered && let Err(error) = self.save() {
+            eprintln!("app: a muted chat was not saved: {error:#}");
+        }
         self.muted = muted;
         self.kept = kept;
         self.ephemeral = ephemeral;
@@ -1205,7 +1234,7 @@ impl State {
         let live: HashMap<String, Live> = self
             .conversation_keys
             .iter()
-            .filter_map(|(topic, key)| Some((topic.clone(), *states.get(key)?)))
+            .filter_map(|(topic, key)| Some((topic.clone(), states.get(key)?.clone())))
             .collect();
         let mut changed: Vec<String> = Vec::new();
         for topic in self.live_states.keys().chain(live.keys()) {

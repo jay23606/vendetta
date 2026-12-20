@@ -63,14 +63,14 @@ for (const size of [
 
       await queue.click();
       await expect(field).toHaveText("");
-      await expect(page.locator(".working__queue")).toContainText("1 queued");
+      await expect(page.locator(".queued__card")).toHaveCount(1);
       // With the text gone, Stop and the mic are back.
       expect(await buttons(page)).toEqual(["Attach", "Stop", "Record a voice message"]);
 
       // Ctrl+Enter still queues.
       await field.fill("and this");
       await field.press("Control+Enter");
-      await expect(page.locator(".working__queue")).toContainText("2 queued");
+      await expect(page.locator(".queued__card")).toHaveCount(2);
 
       if (size.name === "desktop") {
         // Its key shows beneath it.
@@ -119,10 +119,6 @@ for (const touch of [false, true]) {
       const voice = (await line.getByRole("button", { name: "Voice mode" }).boundingBox())!;
       if (touch) expect([voice.width, voice.height]).toEqual([44, 44]);
       expect(await line.getByRole("button", { name: "Voice mode" }).evaluate((el) => getComputedStyle(el).borderTopStyle === "none" || getComputedStyle(el).borderTopColor === "rgba(0, 0, 0, 0)")).toBe(true);
-      // Without the line the box keeps its rule.
-      await page.evaluate(() => (location.hash = "#/topic/t4"));
-      await expect(page.locator(".chat .working")).toHaveCount(0);
-      expect(await page.locator(".chat__bottom").evaluate((el) => getComputedStyle(el).borderTopColor)).not.toBe("rgba(0, 0, 0, 0)");
     });
   });
 }

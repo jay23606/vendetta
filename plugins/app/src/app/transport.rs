@@ -33,6 +33,7 @@ impl App {
             pages: pages_directory(),
             public_url: None,
             quiet: false,
+            routine: false,
             alerting: false,
             note: false,
             backfilled: Backfilled::default(),
@@ -214,6 +215,20 @@ impl App {
         }
         if !self.quiet {
             notify_alerting(&mut state, &body, self.alerting);
+        } else {
+            // Judged before marking: a reply that would have pushed.
+            if let Some(line) = quiet_turn_skip(&state, &body) {
+                eprintln!("{line}");
+            }
+            // Whatever a quiet turn sends but an alert stays out of unread; a
+            // team update's final reply is routine, which clients fold with
+            // the update that started it. A quiet schedule's is not.
+            if !self.alerting {
+                body.quiet = true;
+            }
+            if self.routine && is_final_reply(&body, self.note, self.alerting) {
+                body.routine = true;
+            }
         }
         state.push_message(body);
         drop(state);
@@ -556,6 +571,15 @@ impl Transport for App {
         }
         let seq = state.seq;
         state.watch_pins();
+        state.lifecycle_sweep(crate::app_devices::now_ms());
+        for (topic, folder) in state.clean_checks() {
+            // Off the lock: git may be slow, and each check is bounded.
+            let hub = self.hub.clone();
+            std::thread::spawn(move || {
+                let clean = super::lifecycle::has_uncommitted(&folder).map(|dirty| !dirty);
+                hub.lock().set_clean(&topic, clean);
+            });
+        }
         if state.seq != seq {
             self.hub.changed.notify_all();
         }
@@ -755,6 +779,10 @@ impl Transport for App {
         self.quiet = quiet;
     }
 
+    fn set_routine(&mut self, routine: bool) {
+        self.routine = routine;
+    }
+
     fn set_alerting(&mut self, alerting: bool) {
         self.alerting = alerting;
     }
@@ -853,14 +881,16 @@ impl Transport for App {
             // Messages live in memory, but the router's receipts survive restarts:
             // an edit re-creates the message this hub issued under the same ID.
             let id = state.issued(message_id).context("Unknown app message")?;
-            state.push_quiet(wire::Message::new(
+            let mut created = wire::Message::new(
                 message_id.into(),
                 topic.clone(),
                 Sender::Agent,
                 (id / 1000) as i64,
                 Kind::Text,
                 String::new(),
-            ));
+            );
+            created.quiet = state.quiet_in(topic.as_deref(), self.quiet || self.note);
+            state.push_quiet(created);
         }
         let current = state
             .message_mut(&topic, message_id)
@@ -972,6 +1002,8 @@ impl Transport for App {
 
     fn new_tick(&mut self) {
         self.backfilled = Backfilled::default();
+        self.quiet = false;
+        self.routine = false;
     }
 
     fn max_file_bytes(&self) -> Option<u64> {
@@ -1152,6 +1184,7 @@ impl Transport for App {
             text.into(),
         );
         message.reply_prompt = true;
+        message.quiet = state.quiet_in(message.topic.as_deref(), self.quiet || self.note);
         notify(&mut state, &message);
         state.push_message(message);
         drop(state);

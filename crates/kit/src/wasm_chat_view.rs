@@ -16,10 +16,13 @@ struct WebTopic {
     state: String,
     master: bool,
     manager: bool,
+    team_updates: Option<bool>,
     managers: Vec<String>,
     muted: bool,
     kept: bool,
     ephemeral: bool,
+    snoozed_until_ms: Option<i64>,
+    settled: Option<wire::Settled>,
     stopping_ms: Option<i64>,
     stale_build: Option<wire::StaleBuild>,
     declared: Option<wire::Declared>,
@@ -36,10 +39,13 @@ fn menu_chat(topic: Option<&str>) -> chat_menu::Chat {
         state: AgentState::parse(&t.state),
         master: t.master,
         manager: t.manager,
+        team_updates: t.team_updates,
         managers: t.managers,
         muted: t.muted,
         kept: t.kept,
         ephemeral: t.ephemeral,
+        snoozed_until_ms: t.snoozed_until_ms,
+        settled: t.settled,
         stopping_ms: t.stopping_ms,
         stale_build: t.stale_build,
         declared: t.declared,
@@ -223,5 +229,18 @@ impl WebChatEngine {
     #[wasm_bindgen(js_name = referenceReply)]
     pub fn reference_reply(&self, topic: Option<String>, anchor: &str) -> Option<String> {
         crate::references::reply(&self.chat.state, topic.as_deref(), anchor)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::menu_chat;
+
+    #[test]
+    fn the_menu_reads_a_managers_team_updates_override() {
+        let on = menu_chat(Some(r#"{"id":"a","manager":true,"teamUpdates":true}"#));
+        let none = menu_chat(Some(r#"{"id":"a","manager":true}"#));
+        assert!(on.team_updates);
+        assert!(!none.team_updates);
     }
 }

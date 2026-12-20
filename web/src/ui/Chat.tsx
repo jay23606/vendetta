@@ -1,42 +1,45 @@
 // One conversation: its messages, the bars beneath them, and the composer.
 import { above, isManager } from "../kit/teams";
 import { type RowFacts, rowLook, teamWords } from "../kit/rowLook";
-import { MailOpen, Pin as PinIcon, PinOff, UsersRound, ArrowDown, ArrowUpRight, AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, ChevronDown, UnfoldVertical, Gauge, Hand, ImageIcon, Images, MessageSquareText, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Search, Server, Share, Square, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserPlus, Users, X } from "lucide-react";
+import { MailOpen, Pin as PinIcon, PinOff, UsersRound, ArrowDown, ArrowUpRight, AudioLines, Bell, BellMinus, BellOff, BellRing, Bookmark, BookmarkOff, Flame, Infinity as Lasting, ChevronDown, Gauge, Hand, ImageIcon, Images, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Search, Server, Share, Square, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserPlus, Users, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { displayName, unread } from "../kit/chatState";
-import { type Message, type Pin, latestLine, sandboxDown, parseToolLine, rowMessages, startable, stateLabel, topicPlace, unreachableWorker } from "../kit/models";
+import { type Message, type Pin, sandboxDown, rowMessages, startable, stateLabel, topicPlace, unreachableWorker } from "../kit/models";
 import { isResolvedMenu, showsButtons } from "../kit/question";
 import type * as Wire from "../kit/wire";
 import { groupPlaces } from "../kit/approval";
 import { canShare, shareText } from "./share";
-import { store, useApp, voiceModeOn, type Outgoing } from "../model/store";
-import { ApprovalBanner, ConnectionBanner, Dots, FindBar, ListenBar, QueueBar, WorkingBar } from "./Bars";
+import { type ChatMode, store, useApp, voiceModeOn, type Outgoing } from "../model/store";
+import { ApprovalBanner, ConnectionBanner, FindBar, ListenBar, QueueBar, QueuedCards, WorkingBar } from "./Bars";
 import { belowButton } from "../kit/press";
 import { useShortcut } from "./shortcuts";
-import { Button, ChatMark, Chip, GlyphCounts, LimitedWords, type Confirmation, ConfirmDialog, type MenuItem, DeclaredMark, DeletesIn, Dialog, Empty, MutedMark, Menu, RowHost, RELOAD_WORDS, Spinner, StaleFor, UnreadBadge, TeamTags, cx, separator, useMenu } from "./common";
+import { Button, ChatMark, Chip, Segmented, GlyphCounts, LimitedWords, type Confirmation, ConfirmDialog, type MenuItem, DeclaredMark, DeletesIn, Dialog, Empty, MutedMark, Menu, RowHost, RELOAD_WORDS, Spinner, StaleFor, UnreadBadge, TeamTags, cx, separator, useMenu } from "./common";
 import { Composer, ComposerModes, prepareFiles } from "./Composer";
-import { Markdown, StyledText, ToolLine } from "./Markdown";
+import { Markdown, StyledText } from "./Markdown";
 import { ChatPictureDialog } from "./ChatPicture";
 import { ChatPhotos } from "./Media";
 import { chatMedia } from "../model/viewer";
-import { MessageRow } from "./MessageRow";
+import { MessageRow, RoutineRunRow } from "./MessageRow";
 import { GROWING_TEXT, OPENING_TEXT, filling } from "./opening";
 import { PageViewer } from "./Pages";
-import { LiveEdits } from "./LiveEdits";
 import { PinnedStrip } from "./Pins";
 import { SubagentStrip } from "./Subagents";
 import { chatTarget, deleteConfirmation, renameConfirmation, restartAgent, stopConfirmation, stopItem, useStopControl, useUpdateLabel } from "./chatActions";
 import { type ChatAction, type ChatMenuItem, chatMenu } from "../kit/chatMenu";
 import { NewChat } from "./NewChat";
 import { TeamChoicesDialog } from "./TeamChoices";
+import { SnoozeDialog, lifecycleIcons, runLifecycle, snoozeItem } from "./lifecycle";
 import { UsageDialog } from "./Usage";
+import { useAgentFacts } from "./agentFacts";
+import { providerName } from "../kit/usage";
 import { StartCard, StartStatus, useStartView } from "./Start";
 import { VoicePanel, VoicePill } from "./Voice";
 import { type ChatAction as ShareAction, allows, inputBlocked, sharedWith } from "../kit/sharing";
 import { SharedInputLine, SharedMark } from "./Sharing";
 import { usePullUpToRefresh } from "./touch";
 import { useChatMenuItems } from "./plugin/slots";
+import { usePhone } from "./viewport";
 
 const PAGE = 60;
 
@@ -44,30 +47,6 @@ let dayFormat: Intl.DateTimeFormat | undefined;
 function dayLabel(ts: number): string {
   dayFormat ??= new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" });
   return dayFormat.format(new Date(ts));
-}
-
-/** A run of in-between responses as one row. While the turn works, it shows the newest line. */
-function FoldedResponses({ run, active, open, onToggle }: { run: Message[]; active: boolean; open: boolean; onToggle: () => void }) {
-  const last = run[run.length - 1];
-  const line = active && !open ? latestLine(last) : "";
-  // A tool call shows as one, with its icon, never as its line's mark.
-  const call = line ? parseToolLine(line) : undefined;
-  return (
-    <button type="button" className={cx("folded", active && "is-active")} onClick={onToggle} aria-expanded={open}>
-      {active ? <Dots /> : <MessageSquareText size={15} aria-hidden />}
-      <span className="folded__text">
-        <span className="folded__count">
-          {run.length} in-between {run.length === 1 ? "response" : "responses"}
-        </span>
-        {call ? (
-          <ToolLine className="folded__line folded__tool" name={call.name} detail={call.detail} />
-        ) : (
-          line && <span className={cx("folded__line", last.thought && "is-thinking")}>{line}</span>
-        )}
-      </span>
-      <ChevronDown size={15} className={cx("folded__chevron", open && "is-open")} aria-hidden />
-    </button>
-  );
 }
 
 /** A whole message, selectable, for text too long for its bubble. */
@@ -154,11 +133,13 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
       renaming: s.renaming.has(topic),
       muting: s.muting.has(topic),
       keeping: s.keeping.has(topic),
+      team_updating: s.teamUpdating.has(topic),
     };
     return JSON.stringify({ state: "idle", header: true, muted: !!info.muted, kept: !!info.kept, busy });
   });
   const busyMark = busyFacts ? rowLook(JSON.parse(busyFacts) as RowFacts).mark : null;
   const busy = busyMark?.kind === "busy" ? busyMark.label : undefined;
+  const teamUpdatingThis = useApp((s) => !!topic && s.teamUpdating.has(topic));
   const mutingThis = useApp((s) => !!topic && s.muting.has(topic));
   const keepingThis = useApp((s) => !!topic && s.keeping.has(topic));
   const ephemeraling = useApp((s) => !!topic && s.ephemeraling.has(topic));
@@ -185,10 +166,11 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const provider = info?.provider ?? historyProvider;
   const stoppedEntry = useApp((s) => (topic && shared && info?.sandbox?.state === "stopped" ? s.history?.find((e) => e.topic === topic && e.exited) : undefined));
   const unreadCount = useApp((s) => unread(s.state, topic));
+  // Its queued messages show as cards above the composer; the working line counts them only when none show.
+  const queuedItems = useApp((s) => !!topic && (s.state.queues[topic]?.items.length ?? 0) > 0);
   const hasQueue = useApp((s) => !!topic && (!!s.state.queues[topic] || !!s.state.droppedQueues[topic]));
   const voiceTopic = useApp((s) => (s.voiceMode ? s.voiceMode.topic ?? "" : s.voiceCall ? s.voiceCallTopic ?? "" : null));
   const speakingHere = useApp((s) => !!s.speaker.current && s.speaker.current.topic === topic);
-  const foldResponses = useApp((s) => s.foldResponses);
   // Its team's members by state, counted and read aloud by the kit as the team strip reads them.
   const team = useMemo(() => {
     if (!topic || !info || !isManager(info)) return undefined;
@@ -200,9 +182,9 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     );
     return { counts: words.counts.map(([state, count]) => ({ state, count })), label: words.spoken };
   }, [topic, info, state]);
-  const showThinking = useApp((s) => s.showThinking);
-  const showToolCalls = useApp((s) => s.showToolCalls);
-  const showLiveDiffs = useApp((s) => s.showLiveDiffs);
+  const showThinking = useApp((s) => s.thinkingShown);
+  const showToolCalls = useApp((s) => s.toolCallsShown);
+  const showLiveDiffs = useApp((s) => s.liveDiffsShown);
   const progress = useApp((s) => (topic ? s.state.progress[topic] : undefined));
   const progressReply = useApp((s) => (topic && s.progressReply?.topic === topic ? s.progressReply : undefined));
   const nameRow = useRef<HTMLDivElement>(null);
@@ -227,8 +209,10 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     return () => observer.disconnect();
   }, [name, topic]);
   const voiceOn = useApp(voiceModeOn);
-  /** Folded runs opened in this chat. */
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const chatMode = useApp((s) => s.chatMode);
+  const facts = useAgentFacts(topic, info?.state === "running");
+  /** Harness and model, as the header's meta line names them. */
+  const harnessModel = [provider ? providerName(provider) : undefined, facts?.model?.name || facts?.model?.id].filter(Boolean).join(" · ");
   const [replyTo, setReplyToMessage] = useState<Message>();
   // One reference at a time: a replied-to message clears a Progress item, and the other way round.
   const setReplyTo = useCallback((m?: Message) => {
@@ -281,10 +265,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const [flash, setFlash] = useState<string>();
 
   const list = all ?? [];
-  // The window holds `shown` rows as drawn, never raw messages: a long run of folded
-  // in-between responses or hidden thinking never pushes the rest behind Show earlier.
-  // Searching shows every message, so each match can be scrolled to.
-  const folding = foldResponses && finding === null;
+  // The window holds `shown` rows as drawn, never raw messages: hidden thinking
+  // never pushes the rest behind Show earlier.
   const running = info?.state === "running";
   // Each response on its own, albums, a resolved question's pages and typed replies
   // as one, folded runs, and the running turn's status, which lives in a bar above
@@ -292,15 +274,19 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   // Days follow the reader's calendar: a new zone works them out again.
   const zone = chat.readerZone();
   const drawn = useMemo(
-    () => chat.rows(store.state, topic, { rows: shown, showThinking, showToolCalls, showLiveDiffs, foldResponses: folding, running }),
+    () => chat.rows(store.state, topic, { rows: shown, showThinking, showToolCalls, showLiveDiffs, running, mode: chatMode }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, topic, shown, showThinking, showToolCalls, showLiveDiffs, folding, running, zone],
+    [list, topic, shown, showThinking, showToolCalls, showLiveDiffs, running, zone, chatMode],
   );
-  const { start, rows, working } = drawn;
+  // Which routine runs are open, by run id: local to this view.
+  const [routineOpen, setRoutineOpen] = useState<ReadonlySet<string>>(new Set());
+  const routineOpenRef = useRef(routineOpen);
+  routineOpenRef.current = routineOpen;
+  const { start, rows } = drawn;
   const messages = drawn.shown;
   /** How the window counts rows, for a jump to an older reply. */
-  const counting = useRef({ showThinking, showToolCalls, showLiveDiffs, foldResponses: folding });
-  counting.current = { showThinking, showToolCalls, showLiveDiffs, foldResponses: folding };
+  const counting = useRef({ showThinking, showToolCalls, showLiveDiffs, mode: chatMode });
+  counting.current = { showThinking, showToolCalls, showLiveDiffs, mode: chatMode };
   // When this device first saw the turn run, for the working line's elapsed time.
   const [seen, setSeen] = useState(() => Date.now());
   useEffect(() => {
@@ -316,19 +302,29 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   // Running only for background work its ended turn left: no turn's timer, the worker's time since it ended.
   const background = running && info?.backgroundJobs !== undefined ? { jobs: info.backgroundJobs, sinceMs: info.backgroundSinceMs } : undefined;
   const gallery = useMemo(() => chatMedia(list, topic), [list, topic]);
-  const found = useMemo(() => {
+  const { found, foundRuns } = useMemo(() => {
+    const runs = new Map<string, string>();
     const q = finding?.trim().toLowerCase();
-    if (!q || q.length < 2) return [];
+    if (!q || q.length < 2) return { found: [] as string[], foundRuns: runs };
     const fold = (t: string) => t.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
     const needle = fold(q);
     // A resolved question finds what each of its menus asked, and a receipt that stands for them all they hold.
     const asked = (m: Message) => (m.questionRun ?? []).filter((r) => r.id !== m.id && (m.answered || isResolvedMenu(r))).map((r) => "\n" + r.text).join("");
-    return messages.filter((m) => fold(m.text + "\n" + (m.transcript ?? "") + asked(m)).includes(needle)).map((m) => m.id);
-  }, [finding, messages]);
+    // In chat order over what draws: a folded run's own messages stand in for its first card, so a hit shows once and only inside the window.
+    const ids: string[] = [];
+    for (const m of messages) {
+      const run = drawn.routine.get(m.id);
+      for (const part of run ? run.messages : [m]) {
+        if (!fold(part.text + "\n" + (part.transcript ?? "") + asked(part)).includes(needle) || ids.includes(part.id)) continue;
+        ids.push(part.id);
+        if (run) runs.set(part.id, run.id);
+      }
+    }
+    return { found: ids, foundRuns: runs };
+  }, [finding, messages, drawn]);
 
   // Approvals in a row share one panel.
   const places = useMemo(() => groupPlaces(rows.map((row) => ("message" in row ? row.message : {}))), [rows]);
-  useEffect(() => setUnfolded(new Set()), [foldResponses, topic]);
 
   useEffect(() => {
     store.clearToolDetails();
@@ -429,6 +425,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
 
   // Open at the bottom, and follow new content while the reader is there or just sent something.
   const lastId = messages[messages.length - 1]?.id;
+  // The newest question still waiting takes 1–9 and Ctrl+Enter, whatever came after it.
+  const waitingId = [...messages].reverse().find((m) => !!m.question && !m.answered && !isResolvedMenu(m) && showsButtons(m, shared))?.id;
   // This device ended the turn: marked under it until a newer message.
   const interruptedHere = useApp((s) => !!topic && !!lastId && s.interrupted.get(topic) === lastId) && !running;
   // Vendetta marks the message too, for every device and a reload: the mark then sits under it.
@@ -499,7 +497,12 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   useEffect(() => {
     if (!target) return;
     const el = scroller.current?.querySelector(`[data-message="${CSS.escape(target)}"]`);
-    if (!el) return;
+    if (!el) {
+      // Folded inside a routine run: open it, and this runs again once the message draws.
+      const run = [...drawn.routine.values()].find((r) => r.messages.some((m) => m.id === target));
+      if (run && !routineOpen.has(run.id)) setRoutineOpen((open) => new Set(open).add(run.id));
+      return;
+    }
     bottom.current = false;
     // A reply taller than the chat shows from its start.
     const tall = el.getBoundingClientRect().height > (scroller.current?.clientHeight ?? 0) * 0.8;
@@ -509,23 +512,39 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     mark();
     setTarget(undefined);
     setFlash(target);
-  }, [target, rows, mark]);
+  }, [target, rows, mark, drawn, routineOpen]);
   useEffect(() => {
     if (!flash) return;
     const timer = setTimeout(() => setFlash(undefined), 2400);
     return () => clearTimeout(timer);
   }, [flash]);
 
-  const jumpTo = useCallback((id: string) => {
+  const scrollTo = useCallback((id: string) => {
     const el = scroller.current?.querySelector(`[data-message="${CSS.escape(id)}"]`);
     el?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, []);
+  // A hit inside a folded run opens the run first, then scrolls once it draws.
+  const afterOpen = useRef<string | undefined>(undefined);
+  const jumpTo = useCallback((id: string, run?: string) => {
+    if (run && !routineOpenRef.current.has(run)) {
+      afterOpen.current = id;
+      setRoutineOpen((open) => new Set(open).add(run));
+      return;
+    }
+    scrollTo(id);
+  }, [scrollTo]);
+  useEffect(() => {
+    if (!afterOpen.current) return;
+    const id = afterOpen.current;
+    afterOpen.current = undefined;
+    scrollTo(id);
+  }, [routineOpen, scrollTo]);
 
   useEffect(() => {
     // A new search starts at the newest match.
     setMatch(Math.max(0, found.length - 1));
-    if (found.length) jumpTo(found[found.length - 1]);
-  }, [found, jumpTo]);
+    if (found.length) jumpTo(found[found.length - 1], foundRuns.get(found[found.length - 1]));
+  }, [found, foundRuns, jumpTo]);
 
   const onReply = useCallback((m: Message) => setReplyTo(m), []);
   const onRead = useCallback((m: Message) => setReading(m), []);
@@ -533,6 +552,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const closePicture = useCallback(() => setPicture(false), []);
   const closeUsage = useCallback(() => setUsage(false), []);
   const closeTeamChoices = useCallback(() => setTeamChoices(false), []);
+  const [snoozing, setSnoozing] = useState(false);
 
   const pluginItems = useChatMenuItems(topic, info ? info.state !== "exited" : true);
   // The bar's menu, as the kit lists it (crates/kit/src/chat_menu.rs `bar`); web draws no quick actions.
@@ -544,13 +564,15 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     search: <Search size={15} />,
     usage: <Gauge size={15} />,
     terminal: <SquareTerminal size={15} />,
-    inBetween: <UnfoldVertical size={15} />,
     agents: <Users size={15} />,
     pin: <PinIcon size={15} />,
     unpin: <PinOff size={15} />,
     mute: <BellOff size={15} />,
     unmute: <Bell size={15} />,
+    teamUpdatesOn: <BellRing size={15} />,
+    teamUpdatesOff: <BellMinus size={15} />,
     read: <MailOpen size={15} />,
+    ...lifecycleIcons,
     keep: <Bookmark size={15} />,
     unkeep: <BookmarkOff size={15} />,
     ephemeral: <Flame size={15} />,
@@ -582,8 +604,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         return setUsage(true);
       case "terminal":
         return topic && store.inspect(topic);
-      case "inBetween":
-        return store.setFoldResponses(!foldResponses);
       case "agents":
         return store.send("/agents");
     }
@@ -595,8 +615,17 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
       case "mute":
       case "unmute":
         return void store.muteAgent(topic, action === "mute");
+      case "teamUpdatesOn":
+      case "teamUpdatesOff":
+        return void store.setTeamUpdates(topic, action === "teamUpdatesOn");
       case "read":
         return store.markReadAll({ chats: [topic] });
+      case "unsnooze":
+      case "settle":
+      case "unsettle":
+        return runLifecycle(action, topic);
+      case "snooze":
+        return setSnoozing(true);
       case "keep":
       case "unkeep":
         return void store.keepAgent({ topic }, action === "keep");
@@ -636,6 +665,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const barPending: ChatAction[] = [
     ...(interrupting ? (["interrupt"] as const) : []),
     ...(mutingThis ? (["mute"] as const) : []),
+    ...(teamUpdatingThis ? (["teamUpdates"] as const) : []),
     ...(keepingThis ? (["keep"] as const) : []),
     ...(ephemeraling ? (["ephemeral"] as const) : []),
     ...(starting ? (["start"] as const) : []),
@@ -648,18 +678,28 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const barPendingKey = barPending.join(" ");
   // Worked out again only when what it reads changes, not on each frame that redraws the chat.
   const barSections = useMemo(
-    () => chatMenu(info, { voiceMode: voiceOn, unread: barUnread, unreachable: !!away, pinned: agentPinned, root: !topic, folds: foldResponses, pending: barPendingKey ? (barPendingKey.split(" ") as ChatAction[]) : [] }, {}, "bar"),
-    [info, voiceOn, barUnread, away, agentPinned, topic, foldResponses, barPendingKey],
+    () => chatMenu(info, { voiceMode: voiceOn, unread: barUnread, unreachable: !!away, pinned: agentPinned, root: !topic, pending: barPendingKey ? (barPendingKey.split(" ") as ChatAction[]) : [] }, {}, "bar"),
+    [info, voiceOn, barUnread, away, agentPinned, topic, barPendingKey],
   );
   // A waiting update, which leads the menu, is counted on its button.
   const barBadge = barSections.some((section) => section.some((item) => item.badge));
   const barItem = ({ action, title: label, destructive, enabled, badge, checked }: ChatMenuItem): MenuItem[] => {
     if (action === "plugins") return pluginItems;
+    if (action === "snooze" && topic) return [snoozeItem(topic, label, () => setSnoozing(true))];
     const item: MenuItem = { label, icon: barIcons[action], danger: destructive, disabled: !enabled, badge: badge ?? undefined, checked, onSelect: () => barRun(action) };
     if ((action === "stop" || action === "pause") && topic) return [stopItem(topic, stopControl, item, forcing, setConfirm)];
     return [item];
   };
-  const menuItems = barSections.flatMap((section, i) => [...(i ? [separator] : []), ...section.flatMap(barItem)]);
+  // On a phone the header has no room for the View switch: its three choices lead the menu.
+  const phone = usePhone();
+  const viewItems: MenuItem[] =
+    phone && topic && !info?.start
+      ? [
+          ...(["reply", "normal", "all"] as const).map((mode) => ({ label: `View: ${mode[0].toUpperCase()}${mode.slice(1)}`, selected: chatMode === mode, checked: chatMode === mode, onSelect: () => store.setChatMode(mode) })),
+        ]
+      : [];
+  const barItems = barSections.flatMap((section, i) => [...(i ? [separator] : []), ...section.flatMap(barItem)]);
+  const menuItems = [...viewItems, ...(viewItems.length && barItems.length ? [separator] : []), ...barItems];
 
   if (topic && !info) {
     return (
@@ -743,6 +783,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                 ) : !(isManager(info) && info.state === "team_working") && (
                   <span className={cx("chat__state", info.state === "limited" && "tone-limit-text")}>{info.state === "limited" ? <LimitedWords resetsMs={info.limitResetsMs} /> : stateLabel[info.state]}</span>
                 )}
+                {(project || harnessModel) && <span className="chat__project">{[project, harnessModel].filter(Boolean).join(" · ")}</span>}
                 <StaleFor staleMs={info.staleMs} className="chat__stale" />
                 {!info.start && <DeletesIn deletesMs={info.deletesMs} className="chat__deletes" />}
                 {team && team.counts.length > 0 && <GlyphCounts counts={team.counts} label={team.label} />}
@@ -783,6 +824,19 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
               Start
             </Button>
           )}
+          {topic && !info?.start && (
+            <Segmented<ChatMode>
+              label="View"
+              size="sm"
+              value={chatMode}
+              onChange={(mode) => store.setChatMode(mode)}
+              options={[
+                { value: "reply", label: "Reply", title: "Your prompts, final replies, questions and approvals" },
+                { value: "normal", label: "Normal" },
+                { value: "all", label: "All", title: "Every tool call, expanded" },
+              ]}
+            />
+          )}
           {voiceOn && can("send") && !info?.start && !away && <Button variant="ghost" label="Voice mode" icon={<AudioLines size={18} />} onClick={() => store.startVoiceMode(topic)} />}
           <Button variant="ghost" label="Search in chat" icon={<Search size={18} />} onClick={() => setFinding((f) => (f === null ? "" : null))} pressed={finding !== null} />
           {topic && !inspector && !away && <Button variant="ghost" label="View terminal" icon={<SquareTerminal size={18} />} onClick={() => store.inspect(topic)} />}
@@ -816,7 +870,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
             if (!found.length) return;
             const next = (match + step + found.length) % found.length;
             setMatch(next);
-            jumpTo(found[next]);
+            jumpTo(found[next], foundRuns.get(found[next]));
           }}
           done={() => setFinding(null)}
         />
@@ -829,7 +883,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         data-growing={shown < PAGE && start > 0 ? "" : undefined}
         ref={scroller}
         onClickCapture={(e) => {
-          if ((e.target as Element).closest(".thinking.is-toggle, .more-button, .folded, .asked__line, .live-edit__toggle, .tool-call__toggle")) held.current = Date.now() + 1000;
+          if ((e.target as Element).closest(".thinking.is-toggle, .more-button, .asked__line, .live-edit__toggle, .tool-call__toggle")) held.current = Date.now() + 1000;
         }}
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -875,14 +929,16 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
             const place = places[index] ?? "none";
             const first = rowMessages(row)[0];
             const newDay = drawn.days[index];
-            const render = (message: Message) => {
-              const look = drawn.looks.get(message.id);
+            const run = "message" in row ? drawn.routine.get(row.message.id) : undefined;
+            const render = (message: Message, own = drawn.looks.get(message.id)) => {
+              const look = own;
               return look && (
               <MessageRow
                 key={message.id}
                 message={message}
                 look={look}
                 latest={message.id === lastId}
+                waiting={message.id === waitingId}
                 running={running}
                 gallery={gallery}
                 highlighted={found[match] === message.id}
@@ -895,12 +951,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
               />
               );
             };
-            const toggle = () =>
-              setUnfolded((set) => {
-                const next = new Set(set);
-                if (!next.delete(row.id)) next.add(row.id);
-                return next;
-              });
             return (
               <div key={row.id} className="chat__item">
                 {newDay && (
@@ -908,19 +958,12 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                     <span>{dayLabel(first.ts)}</span>
                   </div>
                 )}
-                {"message" in row ? (
-                  render(row.message)
+                {run ? (
+                  <RoutineRunRow run={run} open={routineOpen.has(run.id)} onToggle={() => setRoutineOpen((open) => { const next = new Set(open); if (!next.delete(run.id)) next.add(run.id); return next; })}>
+                    {run.messages.map((m) => render(m, run.looks.get(m.id)))}
+                  </RoutineRunRow>
                 ) : (
-                  <>
-                    <FoldedResponses run={row.responses} active={index === working} open={unfolded.has(row.id)} onToggle={toggle} />
-                    {!unfolded.has(row.id) && index === working && (() => {
-                      const edits = row.responses.flatMap((r) => r.edits ?? []);
-                      const link = [...row.responses].reverse().find((r) => r.editsLink)?.editsLink;
-                      return edits.length ? <LiveEdits edits={edits} link={link} className="folded__edits" /> : null;
-                    })()}
-                    {unfolded.has(row.id) &&
-                      row.responses.map(render)}
-                  </>
+                  "message" in row && render(row.message)
                 )}
                 {rowMessages(row).some((m) => marked.has(m.id)) && <InterruptedMark />}
               </div>
@@ -950,7 +993,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         {speakingHere && !voiceHere && !command && !beside && <ListenBar />}
         {topic && info?.start && <StartCard topic={topic} start={info.start} />}
         {topic && hasQueue && !running && !away && <QueueBar topic={topic} />}
-        {(running || !!progress) && <WorkingBar working={running} since={running ? since : undefined} progress={progress} topic={topic} queued={topic && hasQueue && running ? topic : undefined} background={background} accessory={!voiceHere && !blocked && !away ? <ComposerModes topic={topic} compact /> : undefined} />}
+        {(running || !!progress) && <WorkingBar working={running} since={running ? since : undefined} progress={progress} topic={topic} queued={topic && hasQueue && running && !queuedItems ? topic : undefined} background={background} accessory={!voiceHere && !blocked && !away ? <ComposerModes topic={topic} compact /> : undefined} />}
+        {topic && !away && <QueuedCards topic={topic} running={running} waitingOnly={!running && hasQueue} />}
         {topic && info?.subagents?.length ? <SubagentStrip subagents={info.subagents} /> : null}
         {topic && info?.ended && info.state === "exited" ? (
           <div className="shared-line ended-line" role="status">
@@ -978,6 +1022,12 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
             queuing={!!startView?.queues}
             pending={pending}
             clearPending={clearPending}
+            onUsage={() => {
+              if (inspectorRoom) {
+                store.showInspectorView("usage", topic);
+                store.toggleInspector(true);
+              } else setUsage(true);
+            }}
           />
         )}
       </div>
@@ -987,6 +1037,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
       {picture && topic && <ChatPictureDialog topic={topic} onClose={closePicture} />}
       {usage && topic && <UsageDialog topic={topic} onClose={closeUsage} />}
       {teamChoices && topic && <TeamChoicesDialog topic={topic} onClose={closeTeamChoices} />}
+      {snoozing && topic && <SnoozeDialog topic={topic} onClose={() => setSnoozing(false)} />}
       {addingToTeam && topic && <NewChat project={project} inTeam={topic} onClose={() => setAddingToTeam(false)} />}
       {pinned && <PageViewer page={{ id: pinned.blob, fileName: `${pinned.page}.html` }} topic={topic} title={pinned.title} onClose={() => setPinned(undefined)} />}
       {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}

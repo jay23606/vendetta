@@ -413,3 +413,41 @@ fn the_chats_switch_yields_to_a_key_the_owner_bound() {
         Some(Action::Chats)
     );
 }
+
+#[test]
+fn the_by_state_peek_and_approve_keys_take_only_keys_that_were_free_and_yield_to_a_custom_one() {
+    let keys = Keys::default();
+    for (action, key, code, modifiers) in [
+        (Action::ByState, "U", 'U', KeyModifiers::SHIFT),
+        (Action::Peek, "K", 'K', KeyModifiers::SHIFT),
+        (Action::ApproveTagged, "B", 'B', KeyModifiers::SHIFT),
+    ] {
+        assert_eq!(keys.label(action), key);
+        assert_eq!(
+            keys.action(KeyEvent::new(KeyCode::Char(code), modifiers)),
+            Some(action)
+        );
+        // An owner's own binding of that key keeps it.
+        let custom: Keys = toml::from_str(&format!("tasks = ['{key}']")).unwrap();
+        assert_eq!(custom.label(action), "", "{key}");
+        assert_eq!(
+            custom.action(KeyEvent::new(KeyCode::Char(code), modifiers)),
+            Some(Action::Tasks)
+        );
+    }
+    // Every key bound before still does what it did.
+    for (action, key) in [
+        (Action::ToggleBranch, "Space"),
+        (Action::NextWaiting, "Alt+Shift+Down"),
+        (Action::Overview, "w"),
+        (Action::Tag, "t"),
+    ] {
+        assert!(keys.label(action).split('/').any(|label| label == key));
+    }
+}
+
+#[test]
+fn the_new_keys_leave_the_jump_hint_letters_as_they_were() {
+    let keys = Keys::default();
+    assert_eq!(keys.prefixes, "aiuyz");
+}

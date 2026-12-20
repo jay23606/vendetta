@@ -155,6 +155,65 @@ fn mute_names_the_chats_conversation_to_the_worker() {
 }
 
 #[test]
+fn manager_updates_are_read_globally_and_set_for_the_manager_behind_a_chat() {
+    let directory = tempfile::tempdir().unwrap();
+    let socket_path = directory.path().join("control.sock");
+    let calls = fake_control(socket_path.clone(), |method, params| match method {
+        "teams" => Some(Ok(json!({"teams":[],"managers":{},"team_updates":true}))),
+        "set_team_updates" => Some(Ok(match params.get("agent") {
+            Some(agent) => json!({"agent":agent,"on":params["on"]}),
+            None => json!({"on":params["on"]}),
+        })),
+        _ => None,
+    });
+    let fixture = fixture_with(Some(socket_path.to_str().unwrap()));
+    let mut app = crate::app::App::with_hub(fixture.hub.clone(), fixture.stop.clone());
+    let thread = app.create("✓ omp / Lead", None).unwrap().thread.unwrap();
+    std::fs::write(
+        fixture.directory.join("messaging-app-native-owner.json"),
+        json!({"topics":[{"conversation_key":"conv-lead","destination":{"channel":"app","thread":thread}}]})
+            .to_string(),
+    )
+    .unwrap();
+    let (mut socket, _, _) = pair(&fixture);
+    write(
+        &mut socket,
+        json!({"type":"agents","request":"r","action":"team_updates","args":{}}),
+    );
+    let reply = next_of(&mut socket, "agents_result");
+    assert_eq!(reply["value"], json!({"on":true}), "{reply}");
+    write(
+        &mut socket,
+        json!({"type":"agents","request":"g","action":"set_team_updates","args":{"on":false}}),
+    );
+    let reply = next_of(&mut socket, "agents_result");
+    assert_eq!(reply["value"], json!({"on":false}), "{reply}");
+    write(
+        &mut socket,
+        json!({"type":"agents","request":"m","action":"set_team_updates","args":{"topic":thread,"on":true}}),
+    );
+    let reply = next_of(&mut socket, "agents_result");
+    assert_eq!(reply["value"], json!({"on":true}), "{reply}");
+    let calls = calls.lock().unwrap().clone();
+    assert_eq!(
+        calls.last().unwrap(),
+        &(
+            "set_team_updates".to_owned(),
+            json!({"agent":"conv-lead","on":true})
+        )
+    );
+    assert_eq!(calls[1].1, json!({"on":false}));
+    // A chat with no conversation behind it is refused before the worker.
+    write(
+        &mut socket,
+        json!({"type":"agents","request":"n","action":"set_team_updates","args":{"topic":"t999","on":true}}),
+    );
+    let refused = next_of(&mut socket, "error");
+    assert_eq!(refused["id"], "n");
+    assert_eq!(calls.len(), 3);
+}
+
+#[test]
 fn keep_names_a_chats_or_history_entrys_conversation_to_the_worker() {
     let directory = tempfile::tempdir().unwrap();
     let socket_path = directory.path().join("control.sock");

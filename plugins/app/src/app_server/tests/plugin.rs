@@ -168,6 +168,7 @@ impl Plugin {
             control: control.clone(),
             teams: true,
             voice_max_seconds: 900,
+            settle_after_ms: None,
             voice_calls,
             rewrite: None,
             has_master: false,

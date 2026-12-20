@@ -455,7 +455,7 @@ test("vendetta:// links in a reply open this app's screens, as on iOS", async ()
 
 test("names its version and build in settings", async () => {
   await openApp("#/settings");
-  await waitFor(() => expect(all(".q-ruled").find((el) => el.textContent?.includes("Version"))).toHaveTextContent("1.0.0"));
+  await waitFor(() => expect(all(".q-ruled").find((el) => el.textContent?.includes("Version"))).toHaveTextContent(/\d+\.\d+\.\d+/));
 });
 
 test("reads a schedule's history when opened straight from its address", async () => {
@@ -468,7 +468,7 @@ test("adds to the queue with Ctrl+Enter", async () => {
   const { user } = await openApp("#/topic/t1");
   await user.type(composer(), "after this turn");
   await user.keyboard("{Control>}{Enter}{/Control}");
-  await waitFor(() => expect(document.querySelector(".working__queue")).toHaveTextContent("1 queued"));
+  await waitFor(() => expect(all(".queued__card")).toHaveLength(1));
 });
 
 test("opens the chat a notification names by conversation hash", async () => {

@@ -72,6 +72,10 @@ pub struct Agent {
     /// questions, by the worker; never while running only for background work.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_started_ms: Option<i64>,
+    /// Its harness's permission mode (`default`, `plan`, …) as it reports it,
+    /// for the composer; absent where the harness reports none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<String>,
 }
 
 /// A turn that ended on the provider refusing the login, as its harness
@@ -187,6 +191,10 @@ pub struct AgentInfo {
     /// An idle manager with an agent beneath it, at any depth, still at work.
     #[serde(default)]
     pub team_working: bool,
+    /// On a manager: its replies to team updates alert the owner as any
+    /// reply does (the effective setting, its own else the global one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_updates: Option<bool>,
     /// The project sandbox it runs in; absent for the host's own agents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<Sandbox>,
@@ -256,6 +264,10 @@ pub struct AgentInfo {
     /// questions, by the worker; never while running only for background work.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_started_ms: Option<i64>,
+    /// Its harness's permission mode (`default`, `plan`, …) as it reports it,
+    /// for the composer; absent where the harness reports none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<String>,
     /// The launch that started it, while its pane is Vendetta's.
     #[serde(default)]
     pub launch_token: Option<String>,
@@ -284,6 +296,10 @@ pub struct AgentInfo {
     /// reply and progress notify no one.
     #[serde(default)]
     pub quiet: bool,
+    /// Its quiet turn is a quiet schedule's run, not a team update's: its
+    /// reply is no routine one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quiet_schedule: bool,
     /// A team member idle with nothing to do past `[teams] idle_after`: when
     /// that idle stretch began, in Unix milliseconds. Its managers are told
     /// once; the Overview marks it.

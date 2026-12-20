@@ -106,7 +106,8 @@ export interface SwipeAction {
   icon: ReactNode;
   /** Colour only for meaning: danger destroys, live completes or resumes. */
   tone?: "danger" | "live" | "plain";
-  onSelect: () => void;
+  /** Where it was tapped, when it was: a menu it opens goes there. */
+  onSelect: (at?: { x: number; y: number }) => void;
 }
 
 /** The one row whose actions show; another row's swipe or any other press closes it. */
@@ -225,9 +226,9 @@ export function useSwipeActions(given: SwipeSet | (() => SwipeSet)) {
           type="button"
           className={cx("swipe__action", `swipe__action--${action.tone ?? "plain"}`, index === 0 && "is-first")}
           style={{ flexBasis: ACTION_WIDTH }}
-          onClick={() => {
+          onClick={(event) => {
             close();
-            action.onSelect();
+            action.onSelect({ x: event.clientX, y: event.clientY });
           }}
         >
           {action.icon}

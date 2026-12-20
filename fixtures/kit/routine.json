@@ -1,0 +1,372 @@
+{
+ "about": "Routine team updates (`vendetta_kit::rows::routine_runs`): what folds into a run row and what stays open. Expected `shown` are the message IDs drawn, `runs` each run by the shown message that stands in for it. crates/kit/tests/rows.rs reads it.",
+ "chats": [
+  {
+   "name": "routine",
+   "about": "A manager's quiet team updates: each Team update card, what the manager did between, and its routine replies fold into one run, adjacent turns together. A flagged (non-routine) reply, an owner's message, a question or approval ends a run and stays open; a running turn stays open; a quiet schedule's reply, with no card, never folds.",
+   "messages": [
+    {
+     "id": "1001",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700001001000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Vendetta team update\n- member finished",
+     "origin": {
+      "kind": "worker",
+      "name": "Team update"
+     }
+    },
+    {
+     "id": "1002",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700001002000,
+     "from": "agent",
+     "format": "progress",
+     "text": "",
+     "responses": [
+      "Checking the member",
+      "⏺ Read(a.rs)"
+     ]
+    },
+    {
+     "id": "1003",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700001003000,
+     "from": "agent",
+     "format": "markdown",
+     "text": "Routine A.",
+     "quiet": true,
+     "routine": true
+    },
+    {
+     "id": "1004",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700001004000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Vendetta team update\n- member finished",
+     "origin": {
+      "kind": "worker",
+      "name": "Team update"
+     }
+    },
+    {
+     "id": "1005",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700001005000,
+     "from": "agent",
+     "format": "markdown",
+     "text": "Routine B.",
+     "quiet": true,
+     "routine": true
+    },
+    {
+     "id": "1006",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700001006000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Vendetta team update\n- member finished",
+     "origin": {
+      "kind": "worker",
+      "name": "Team update"
+     }
+    },
+    {
+     "id": "1007",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700001007000,
+     "from": "agent",
+     "format": "markdown",
+     "text": "Flagged: needs you."
+    },
+    {
+     "id": "1008",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700001008000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Vendetta team update\n- member finished",
+     "origin": {
+      "kind": "worker",
+      "name": "Team update"
+     }
+    },
+    {
+     "id": "1009",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700001009000,
+     "from": "agent",
+     "format": "markdown",
+     "text": "Routine C.",
+     "quiet": true,
+     "routine": true
+    },
+    {
+     "id": "1010",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700001010000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Thanks"
+    },
+    {
+     "id": "1011",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700001011000,
+     "from": "agent",
+     "format": "markdown",
+     "text": "A quiet schedule's reply.",
+     "quiet": true,
+     "routine": true
+    },
+    {
+     "id": "1012",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700001012000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Vendetta team update\n- member finished",
+     "origin": {
+      "kind": "worker",
+      "name": "Team update"
+     }
+    },
+    {
+     "id": "1013",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700001013000,
+     "from": "agent",
+     "format": "progress",
+     "text": "",
+     "responses": [
+      "Working on it"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "lone",
+   "about": "One routine turn folds alone; a card followed by a question stays open.",
+   "messages": [
+    {
+     "id": "2001",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700002001000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Vendetta team update\n- member finished",
+     "origin": {
+      "kind": "worker",
+      "name": "Team update"
+     }
+    },
+    {
+     "id": "2002",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700002002000,
+     "from": "agent",
+     "format": "markdown",
+     "text": "Only one.",
+     "quiet": true,
+     "routine": true
+    },
+    {
+     "id": "2003",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700002003000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Vendetta team update\n- member finished",
+     "origin": {
+      "kind": "worker",
+      "name": "Team update"
+     }
+    },
+    {
+     "id": "2004",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700002004000,
+     "from": "agent",
+     "format": "question",
+     "text": "Pick\nWhich?",
+     "buttons": [],
+     "question": {
+      "review": false,
+      "prompt": "Pick\nWhich?",
+      "multi": false,
+      "freeform": false,
+      "options": [
+       {
+        "data": "o1",
+        "label": "One",
+        "number": 1,
+        "recommended": false,
+        "selected": false
+       }
+      ],
+      "actions": [],
+      "extras": [],
+      "submits_on_pick": true,
+      "step": 1,
+      "steps": 1,
+      "resolved": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "after",
+   "messages": [
+    {
+     "id": "3001",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700003001000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Vendetta team update\n- member finished",
+     "origin": {
+      "kind": "worker",
+      "name": "Team update"
+     }
+    },
+    {
+     "id": "3002",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700003002000,
+     "from": "agent",
+     "format": "markdown",
+     "text": "Routine.",
+     "quiet": true,
+     "routine": true
+    },
+    {
+     "id": "3003",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700003003000,
+     "from": "agent",
+     "format": "progress",
+     "text": "",
+     "responses": [
+      "Working on it"
+     ]
+    }
+   ]
+  }
+ ],
+ "cases": [
+  {
+   "chat": "routine",
+   "rows": 60,
+   "expect": {
+    "start": 0,
+    "shown": [
+     "1001",
+     "1006",
+     "1007",
+     "1008",
+     "1010",
+     "1011",
+     "1012",
+     "1013~0"
+    ],
+    "runs": [
+     {
+      "id": "1001",
+      "updates": 2,
+      "title": "2 routine team updates",
+      "messages": [
+       "1001",
+       "1002~0",
+       "1002~1",
+       "1003",
+       "1004",
+       "1005"
+      ]
+     },
+     {
+      "id": "1008",
+      "updates": 1,
+      "title": "1 routine team update",
+      "messages": [
+       "1008",
+       "1009"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "chat": "routine",
+   "rows": 60,
+   "expect": null,
+   "note": "every window size from 1 to 14 shows no routine reply outside its run"
+  },
+  {
+   "chat": "lone",
+   "rows": 60,
+   "expect": {
+    "start": 0,
+    "shown": [
+     "2001",
+     "2003",
+     "2004"
+    ],
+    "runs": [
+     {
+      "id": "2001",
+      "updates": 1,
+      "title": "1 routine team update",
+      "messages": [
+       "2001",
+       "2002"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "chat": "after",
+   "rows": 60,
+   "expect": {
+    "start": 0,
+    "shown": [
+     "3001",
+     "3003~0"
+    ],
+    "runs": [
+     {
+      "id": "3001",
+      "updates": 1,
+      "title": "1 routine team update",
+      "messages": [
+       "3001",
+       "3002"
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

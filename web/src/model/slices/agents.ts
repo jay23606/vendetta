@@ -458,6 +458,74 @@ export class AgentsSlice {
     return outcome;
   }
 
+  /** Sets whether a manager's replies to team updates alert you, for every app; its topic event brings the change. Never resent. */
+  async setTeamUpdates(this: AppStore, topic: string, on: boolean): Promise<RequestOutcome> {
+    this.teamUpdating = new Set(this.teamUpdating).add(topic);
+    this.changed();
+    const outcome = await this.call("agents", "set_team_updates", { topic, on }, 20);
+    const updating = new Set(this.teamUpdating);
+    updating.delete(topic);
+    this.teamUpdating = updating;
+    this.sayAgent("set_team_updates", outcome, { name: displayName(this.state, topic), on });
+    this.changed();
+    return outcome;
+  }
+
+  /** Reads the global Manager updates setting. */
+  async loadManagerUpdates(this: AppStore): Promise<void> {
+    const outcome = await this.call("agents", "team_updates", {}, 20);
+    const on = outcome.kind === "done" ? (outcome.value as { on?: unknown }).on : undefined;
+    if (typeof on === "boolean" && on !== this.managerUpdates) {
+      this.managerUpdates = on;
+      this.changed();
+    }
+  }
+
+  /** Sets the global Manager updates setting; reverts to what Vendetta holds when it fails. */
+  async setManagerUpdates(this: AppStore, on: boolean): Promise<void> {
+    const before = this.managerUpdates;
+    this.managerUpdates = on;
+    this.changed();
+    const outcome = await this.call("agents", "set_team_updates", { on }, 20);
+    if (outcome.kind === "done") {
+      const held = (outcome.value as { on?: unknown }).on;
+      if (typeof held === "boolean") this.managerUpdates = held;
+    } else {
+      this.managerUpdates = before;
+      this.showToast(outcome.message, true);
+      await this.loadManagerUpdates();
+    }
+    this.changed();
+  }
+
+  /** Hides a chat from the list until `untilMs` (`agents snooze`); its topic event brings the change. Never resent. */
+  async snoozeAgent(this: AppStore, topic: string, untilMs: number): Promise<RequestOutcome> {
+    const outcome = await this.call("agents", "snooze", { topic, until_ms: untilMs }, 20);
+    const at = new Date(untilMs).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+    this.lifecycleToast(outcome, `Snoozed ${displayName(this.state, topic)} until ${at}`, "Couldn’t snooze");
+    return outcome;
+  }
+
+  /** Brings a snoozed chat back now. */
+  async unsnoozeAgent(this: AppStore, topic: string): Promise<RequestOutcome> {
+    const outcome = await this.call("agents", "unsnooze", { topic }, 20);
+    this.lifecycleToast(outcome, `${displayName(this.state, topic)} is back`, "Couldn’t unsnooze");
+    return outcome;
+  }
+
+  /** Settles a chat, or opens it again. */
+  async settleAgent(this: AppStore, topic: string, settled: boolean): Promise<RequestOutcome> {
+    const outcome = await this.call("agents", settled ? "settle" : "unsettle", { topic }, 20);
+    const name = displayName(this.state, topic);
+    this.lifecycleToast(outcome, settled ? `Settled ${name}` : `${name} is back`, settled ? "Couldn’t settle" : "Couldn’t unsettle");
+    return outcome;
+  }
+
+  lifecycleToast(this: AppStore, outcome: RequestOutcome, done: string, failed: string) {
+    if (outcome.kind === "done") this.showToast(done, false);
+    else this.showToast(outcome.kind === "failed" && outcome.message ? outcome.message : failed, true);
+  }
+
   /**
    * Keeps a conversation from auto-delete, or no longer, for every app: by its chat,
    * or a history entry without one by its key. The chat's topic event brings the

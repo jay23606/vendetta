@@ -588,7 +588,8 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         "2026-10-31-training-log": ["sets": [["exercise": "Bench press", "kg": 60, "reps": 8]]]
     ]
     /// Chats whose agent is working on a page's message, shown running.
-    nonisolated(unsafe) static var running: Set<String> = []
+    /// (`MUX_HOLD=t-running` has that chat hold what is sent to it for the turn's end, for isim.)
+    nonisolated(unsafe) static var running: Set<String> = MockSocket.held
     /// Chats whose agent never answers on its own: a test sends its frames.
     nonisolated(unsafe) static var scriptedAgents: Set<String> = []
     /// Each manager's team, by chat, as the worker keeps it: Release lead runs
@@ -653,11 +654,30 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         joined.append("\(manager)>\(member)")
     }
 
+    /// The global Manager updates setting, and the managers' own (by chat) that differ from it.
+    nonisolated(unsafe) static var teamUpdates = false
+    nonisolated(unsafe) static var teamUpdatesOwn: [String: Bool] = [:]
+    /// Whether a manager's replies to team updates alert the owner: its own setting, else the global one.
+    static func teamUpdatesOn(_ id: String) -> Bool { teamUpdatesOwn[id] ?? teamUpdates }
+
     /// Muted chats, as the worker keeps them: Release lead started Fix flaky
     /// tests, so it started muted.
     nonisolated(unsafe) static var muted: Set<String> = [
         "t-running", "t-checklist", "t-notes", "t-audit", "t-checkout", "t-banner", "t-payments", "t-tax",
     ]
+    /// Chats snoozed until a time (ms) and chats settled, as the worker keeps them; `MUX_LIFECYCLE=1` starts some of each,
+    /// and gives some chats git totals.
+    nonisolated(unsafe) static var snoozed: [String: Double] = ProcessInfo.processInfo.environment["MUX_LIFECYCLE"] == "1"
+        ? ["t-pantry": MockSocket.base + 3 * 3_600_000, "t-legacy": MockSocket.base + 20 * 3_600_000] : [:]
+    nonisolated(unsafe) static var settledChats: Set<String> = ProcessInfo.processInfo.environment["MUX_LIFECYCLE"] == "1"
+        ? ["t-docs"] : []
+    /// A chat's git totals and pull request under `MUX_LIFECYCLE=1`.
+    static let gitTotals: [String: JSON] = ProcessInfo.processInfo.environment["MUX_LIFECYCLE"] == "1"
+        ? [
+            "t-coach": ["added": 14, "removed": 2], "t-media": ["added": 128, "removed": 31],
+            "t-grocery": ["added": 0, "removed": 0, "pr": ["number": 41, "state": "open"]],
+            "t-checklist": ["added": 0, "removed": 0, "pr": ["number": 38, "state": "merged"]],
+        ] : [:]
     /// The projects new agents start in, most recently used first.
     static let sessions: [(name: String, cwd: String)] = [
         ("vendetta", "/home/me/projects/vendetta"), ("shop", "/home/me/projects/shop"),
@@ -1590,6 +1610,34 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
                 if muted { Self.muted.insert(topic) } else { Self.muted.remove(topic) }
                 value = ["conversation_key": .string("conv-\(topic)"), "muted": .bool(muted)]
                 renamed = snapshot()["topics"].array?.first { $0["id"].string == topic }
+            case "team_updates":
+                value = ["on": .bool(Self.teamUpdates)]
+            case "set_team_updates":
+                // As the server: a chat's own setting is always kept; the global one leaves it alone.
+                let on = frame["args"]["on"].bool == true
+                if let topic = frame["args"]["topic"].string {
+                    Self.teamUpdatesOwn[topic] = on
+                    value = ["on": .bool(Self.teamUpdatesOn(topic))]
+                    renamed = snapshot()["topics"].array?.first { $0["id"].string == topic }
+                } else {
+                    Self.teamUpdates = on
+                    value = ["on": .bool(on)]
+                }
+            case "snooze", "unsnooze", "settle", "unsettle":
+                // As the server: the chat's topic event follows the answer.
+                let topic = frame["args"]["topic"].string ?? ""
+                switch frame["action"].string ?? "" {
+                case "snooze":
+                    Self.snoozed[topic] = frame["args"]["until_ms"].number ?? 0
+                    Self.settledChats.remove(topic)
+                case "unsnooze": Self.snoozed[topic] = nil
+                case "settle":
+                    Self.settledChats.insert(topic)
+                    Self.snoozed[topic] = nil
+                default: Self.settledChats.remove(topic)
+                }
+                value = [:]
+                renamed = snapshot()["topics"].array?.first { $0["id"].string == topic }
             case "reorder":
                 // As the server: the new list comes before the reply, `{}`.
                 MockList.reorder(frame["args"]["topics"].array?.compactMap(\.string) ?? [])
@@ -1788,7 +1836,8 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
     // MARK: A turn the mock plays, and Send now
 
     /// Chats where a send starts a turn this mock plays: Review the release checklist (Claude).
-    static let turnChats: Set<String> = ["t-checklist"]
+    static let turnChats: Set<String> = Set(["t-checklist"]).union(MockSocket.held)
+    static let held: Set<String> = ProcessInfo.processInfo.environment["MUX_HOLD"].map { [$0] } ?? []
     /// Each chat's turn, counted, so a stopped turn's end does nothing.
     nonisolated(unsafe) static var turnRuns: [String: Int] = [:]
     /// Prompts sent mid-turn, which Claude and omp hold for the turn's end:

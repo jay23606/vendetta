@@ -1,7 +1,7 @@
 ---
 title: "Changes"
 description: "A change is an agent's committed work on one branch, shown in the apps so you can read it and comment on it without a push or a forge."
-lastUpdated: 2026-12-03
+lastUpdated: 2026-12-20
 lead: false
 ---
 
@@ -27,10 +27,16 @@ read it and comment on it without a push or a forge. The `diff` plugin
 
 ## In the apps
 
-**Changes** in the sidebar lists every change, filtered by state, project, and agent;
-its count is changes with open comments. A chat's menu has **Changes** for that
-agent's. On the web, the column beside a chat lists that agent's changes, and a
-manager's team's, each with its state and line counts. A change has three views:
+**Changes** in a chat's menu opens that agent's changes: beside the chat on the web, in a sheet on
+the phone, each with its state and line counts. On the web a manager's panel also lists its
+members' changes, member by member.
+
+On the web, **Changes** in the command palette opens the full list, newest activity first, with a
+count of open changes and of those with open comments. Filter it by state (Open, Merged,
+Closed), project, and agent, or search it. It shows the most recent changes; `vendetta diff list`
+has the rest. On the phone, changes waiting for review sit in the chat list's Review section.
+
+A change has four views:
 
 - **Branch vs main** (or its base): the whole branch against where it forked, its revisions, and how
   far the base has moved on since.
@@ -39,6 +45,12 @@ manager's team's, each with its state and line counts. A change has three views:
 - **Uncommitted**: staged, unstaged, and untracked changes in the agent's work tree,
   read when you open it and when the agent's turn ends. A sandbox agent's work tree is in
   its sandbox, so Uncommitted does not show it; its commits show as any agent's.
+- **This turn**: what the agent changed since its latest turn began, untracked files
+  included and ignored ones not. The work tree is held as each turn begins, from the
+  harness's own turn signal where it sends one (Claude; Codex and Agy when their hooks carry
+  a turn id) and from the agent's state turning to running where it does not. Files over 1 MiB are left out and counted; a work tree with
+  over 20,000 changed or new files is too large to compare. A turn first seen partway
+  says so. Only this host's work trees show.
 
 Diffs are unified when narrow and side by side when wide. A view shows its first 300
 files, and the first files' diffs; the rest load when you open them. Lockfiles,

@@ -13,18 +13,47 @@ import type { QuestionRequest, OpencodeClient, OpencodeClientConfig } from "@ope
 type Activity = "started" | "working" | "input" | "approval" | "completed" | "error" | "stopped";
 type Signal = {
   provider: string; pid: number; process_start: string; session_id: string;
-  state: string; activity: Activity; detail: string; updated_ms: number;
+  state: string; activity: Activity; detail: string; updated_ms: number; turn?: string;
 };
 type Session = {
   active: boolean; completed: boolean; failed: boolean; detail: string; imageReserved: boolean;
   approvals: Set<string>; questions: Set<string>;
+  /** The prompt the latest assistant message answers (its `parentID`): the turn, across a brief idle. */
+  turn?: string;
+  /** The newest user message seen. A turn that does not answer it is not published. */
+  prompt?: string;
+  /** The newest turn cleared: a late reply to it or an older prompt names no turn. */
+  superseded?: string;
+  /** The turn or prompt the last running spell ended on. */
+  ended?: string;
 };
+
+/** Ends the turn the next prompt may follow, keeping its id as the floor replies must clear. */
+function supersede(current: Session, submitted = false) {
+  // A prompt this plugin submits is newer than every prompt seen so far; one that
+  // arrived before a `busy` may be the new turn's own, so only a spell's end counts.
+  for (const id of [current.turn, current.ended, submitted ? current.prompt : undefined])
+    if (id !== undefined && (current.superseded === undefined || id > current.superseded)) current.superseded = id;
+  current.turn = undefined;
+}
+
+/** A running spell ends: what it answered is the newest the next prompt must clear. */
+function settle(current: Session) {
+  if (!current.active) return;
+  for (const id of [current.turn, current.prompt])
+    if (id !== undefined && (current.ended === undefined || id > current.ended)) current.ended = id;
+}
 type Observation = {
-  type: string; session: string; parent?: string; request?: string; status?: string;
+  type: string; session: string; parent?: string; request?: string; status?: string; turn?: string;
 };
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
+}
+
+/** A turn id as a status carries it: a short token, never free text. */
+function turnId(value: unknown): value is string {
+  return typeof value === "string" && /^[\w.:-]{1,64}$/.test(value);
 }
 
 function identifier(value: unknown): value is string {
@@ -295,6 +324,8 @@ const vendetta: Plugin = async ({ client, directory }) => {
       // Keep uncertain submissions reserved independently of running state.
       // promptAsync adds this message to the native loop without cancelling it.
       current.imageReserved = true;
+      // From idle this is a new turn, which no assistant message has named yet.
+      if (!current.active) supersede(current, true);
       current.active = true; current.completed = false; current.failed = false; current.detail = "Working";
       publish();
       dispatched = true;
@@ -413,10 +444,14 @@ const vendetta: Plugin = async ({ client, directory }) => {
       : current.failed ? "error" : current.completed ? "completed" : "started";
     const detail = ended ? "Session ended" : current.approvals.size ? "Permission requested"
       : current.questions.size ? "Question needs an answer" : current.detail;
-    const signature = `${session}:${state}:${activity}:${detail}`;
+    // The turn only while it answers the newest prompt seen: a queued or newer
+    // prompt leaves it unnamed until an assistant message answers that one.
+    const turn = current.turn && (!current.prompt || current.turn === current.prompt) ? current.turn : undefined;
+    const signature = `${session}:${state}:${activity}:${detail}:${turn ?? ""}`;
     if (signature === last) return;
     const signal = { provider: "opencode", pid: process.pid, process_start: processStart,
-      session_id: session, state, activity, question_pending: !ended && current.questions.size > 0, detail, updated_ms: Date.now() };
+      session_id: session, state, activity, question_pending: !ended && current.questions.size > 0, detail, updated_ms: Date.now(),
+      ...(turn ? { turn } : {}) };
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       atomic(destination, signal);
@@ -498,9 +533,13 @@ const vendetta: Plugin = async ({ client, directory }) => {
       case "session.status":
       case "session.idle":
         if (event.status === "busy" || event.status === "retry") {
+          // From idle a busy may be a new turn no assistant message has named yet:
+          // it carries no id, never the last turn's. A retry is always the same turn.
+          if (!current.active && event.status === "busy") supersede(current);
           current.active = true; current.completed = false; current.failed = false;
           current.detail = event.status === "retry" ? "Retrying provider request" : "Working";
         } else {
+          settle(current);
           current.completed ||= current.active;
           current.active = false;
           current.imageReserved = false;
@@ -508,12 +547,24 @@ const vendetta: Plugin = async ({ client, directory }) => {
           if (!current.failed) current.detail = current.completed ? "Turn complete · ready for you" : "Ready for a prompt";
         }
         break;
+      case "prompt":
+        // Only a newer prompt counts: an older message updating again (its summary) is no turn.
+        if (current.prompt !== undefined && event.turn! <= current.prompt) return;
+        current.prompt = event.turn;
+        break;
+      case "answer":
+        // A reply names the prompt it answers; a late one for an older prompt does not rename the turn.
+        if (current.turn !== undefined && event.turn! < current.turn) return;
+        if (current.superseded !== undefined && event.turn! <= current.superseded) return;
+        current.turn = event.turn;
+        break;
       case "permission.asked": current.approvals.add(event.request!); break;
       case "permission.replied": current.approvals.delete(event.request!); break;
       case "question.asked": current.questions.add(event.request!); break;
       case "question.replied":
       case "question.rejected": current.questions.delete(event.request!); break;
       case "session.error":
+        settle(current);
         current.active = false; current.completed = true; current.failed = true;
         current.imageReserved = false;
         current.approvals.clear(); current.questions.clear();
@@ -576,6 +627,15 @@ const vendetta: Plugin = async ({ client, directory }) => {
           if (identifier(p.sessionID) && record(p.status)
             && (p.status.type === "busy" || p.status.type === "retry" || p.status.type === "idle"))
             return await enqueue({ type, session: p.sessionID, status: p.status.type });
+        } else if (type === "message.updated") {
+          // The assistant message's `parentID` names the turn it answers; a user
+          // message only marks the newest prompt, so a queued one never renames a running turn.
+          if (record(p.info) && identifier(p.info.sessionID)) {
+            if (p.info.role === "user" && turnId(p.info.id))
+              return await enqueue({ type: "prompt", session: p.info.sessionID, turn: p.info.id });
+            if (p.info.role === "assistant" && turnId(p.info.parentID))
+              return await enqueue({ type: "answer", session: p.info.sessionID, turn: p.info.parentID });
+          }
         } else if (type === "session.idle" || type === "session.error" || type === "tui.session.select") {
           if (identifier(p.sessionID)) return await enqueue({ type, session: p.sessionID });
         } else if (type === "permission.asked" || type === "question.asked") {

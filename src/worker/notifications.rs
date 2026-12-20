@@ -700,6 +700,7 @@ pub(crate) fn run(
                             .count(),
                         // A host agent: the host's mutes say.
                         muted: false,
+                        quiet: false,
                     };
                     // A turn told its managers while background work runs holds back
                     // nothing: the owner hears of it once that work ends.
@@ -738,6 +739,7 @@ pub(crate) fn run(
                 turn_started_ms: None,
                 background: 0,
                 muted,
+                quiet: entry.route.quiet,
             };
             if router.route(happened, &mut awaiting) {
                 transitions.alerted(
@@ -746,6 +748,9 @@ pub(crate) fn run(
                     entry.at_ms,
                 );
             }
+        }
+        for (chat, at_ms) in awaiting.quiet_ended.drain(..) {
+            transitions.quiet_ended(chat, Instant::now(), at_ms);
         }
         for listing in listings.iter().flat_map(Receiver::try_iter) {
             transitions.observe(&listing, Instant::now());
@@ -786,6 +791,7 @@ pub(crate) fn run(
                     turn_started_ms: alert.turn_started_ms,
                     background: alert.background,
                     muted: alert.muted,
+                    quiet: false,
                 },
                 &mut awaiting,
             );
@@ -1407,6 +1413,9 @@ struct Transitions {
     /// The latest alert by app link hash: when it was processed, and when
     /// its event happened (0 when unknown).
     recent: HashMap<String, (Instant, i64)>,
+    /// Quiet turns' ends an event told, as `recent` keeps alerts: they hold
+    /// back only a listing's showing of that same end.
+    quiet_ended: HashMap<String, (Instant, i64)>,
 }
 
 #[derive(Clone)]
@@ -1442,6 +1451,10 @@ struct Awaiting {
     held: Vec<Held>,
     /// What sandboxes' agents may still alert the owner of.
     budget: SandboxBudget,
+    /// Quiet turns whose end an event told, by chat and when it happened,
+    /// for [`Transitions`] to take: a listing showing the same end later is
+    /// no alert either, whatever its own quiet mark says by then.
+    quiet_ended: Vec<(String, i64)>,
 }
 
 struct Held {
@@ -1579,6 +1592,15 @@ impl Transitions {
                 } else if previous.is_some_and(|(was, _)| was != "running") {
                     self.started.entry(process.to_owned()).or_insert(now_ms);
                 }
+                // A turn that began after a quiet one's told end is a later
+                // turn: its end alerts as any does.
+                let chat = chat_link(key);
+                if let (Some(started), Some((_, ended))) =
+                    (self.started.get(process), self.quiet_ended.get(&chat))
+                    && started > ended
+                {
+                    self.quiet_ended.remove(&chat);
+                }
             }
             // Unknown, as while a helper or the worker restarts, is no change:
             // the last known state holds, so a turn that ends meanwhile is told.
@@ -1702,9 +1724,16 @@ impl Transitions {
         }
     }
 
+    /// An event told a quiet turn's end, at `at_ms`.
+    fn quiet_ended(&mut self, chat: String, now: Instant, at_ms: i64) {
+        self.quiet_ended.insert(chat, (now, at_ms));
+    }
+
     fn due(&mut self, now: Instant) -> Vec<Observed> {
         let repeat = vendetta_protocol::timer("ALERT_REPEAT", REPEAT);
         self.recent
+            .retain(|_, (at, _)| now.saturating_duration_since(*at) < repeat);
+        self.quiet_ended
             .retain(|_, (at, _)| now.saturating_duration_since(*at) < repeat);
         let (due, held): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending)
             .into_iter()
@@ -1713,10 +1742,17 @@ impl Transitions {
         let mut alerts = Vec::new();
         for (_, observed) in due {
             // A quiet turn's end is no alert, nor does it hold back the next.
-            if observed.quiet && observed.activity == Activity::Completed {
+            let chat = chat_link(&observed.key);
+            if observed.activity == Activity::Completed
+                && (observed.quiet
+                    || self.quiet_ended.get(&chat).is_some_and(|(_, at_ms)| {
+                        *at_ms == 0
+                            || observed.updated_ms == 0
+                            || observed.updated_ms.abs_diff(*at_ms) < repeat.as_millis() as u64
+                    }))
+            {
                 continue;
             }
-            let chat = chat_link(&observed.key);
             // A turn that resumed or ended within the hold was a flicker, not an alert.
             let current = self
                 .states
@@ -2130,6 +2166,9 @@ struct Happened<'a> {
     /// host's mutes do not hold (an owner's mute of one in no host team is
     /// the sandbox's, #262).
     muted: bool,
+    /// Its reply is a quiet one where it runs (a sandbox's manager answering
+    /// a team update that sandbox sent): the host alerts nobody for it.
+    quiet: bool,
 }
 
 /// The members an exited manager leaves in its team.
@@ -2263,10 +2302,11 @@ impl Router<'_> {
         });
         // A manager's reply to a team update alerts nobody unless it flagged it.
         let quiet = happened.activity == Activity::Completed
-            && vendetta_agents::agents::relay::quiet(
-                &happened.key,
-                chrono::Utc::now().timestamp_millis(),
-            );
+            && (happened.quiet
+                || vendetta_agents::agents::relay::quiet(
+                    &happened.key,
+                    chrono::Utc::now().timestamp_millis(),
+                ));
         // A manager that exits with members left, in no team itself, tells
         // the owner: nobody else hears of them now.
         if exited && manager.is_none() && !muted && !master {
@@ -2316,7 +2356,7 @@ impl Router<'_> {
         let recorded = activity.zip(scope).map(|(control, scope)| {
             (
                 control,
-                activity_entry(&happened, kind, &text, &anchor, scope),
+                activity_entry(&happened, kind, &text, &anchor, scope, quiet),
             )
         });
         if silent {
@@ -2326,7 +2366,15 @@ impl Router<'_> {
             if let Some((control, entry)) = recorded {
                 control.record_activity(entry);
             }
-            return true;
+            // A quiet turn's end is no alert, nor does it hold back the next.
+            // With background work running, the turn woken when it ends is
+            // another that alerts.
+            if quiet && happened.background == 0 {
+                awaiting
+                    .quiet_ended
+                    .push((chat_link(&happened.key), happened.updated_ms));
+            }
+            return !quiet;
         }
         let alert = (!exited)
             .then(|| {
@@ -2490,6 +2538,7 @@ fn activity_entry(
     text: &str,
     anchor: &str,
     scope: vendetta_agents::agents::command_feed::Scope,
+    quiet: bool,
 ) -> vendetta_protocol::rpc::activity::ActivityEntry {
     use vendetta_protocol::rpc::activity::{ActivityEntry, ActivityKind, ActivityRoute};
     ActivityEntry {
@@ -2517,6 +2566,7 @@ fn activity_entry(
             member: scope.member,
             manager: scope.manager,
             master: scope.master,
+            quiet,
         },
     }
 }

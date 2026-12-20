@@ -533,7 +533,10 @@ pub(crate) fn shared_teams(shares: &Shares, person: &str, teams: &Value) -> Valu
         .into_iter()
         .flatten()
         .filter(|team| shared(&team["manager"]))
-        .map(|team| json!({"manager": team["manager"], "members": shared_keys(&team["members"])}))
+        .map(|team| {
+            json!({"manager": team["manager"], "members": shared_keys(&team["members"]),
+            "team_updates": team["team_updates"] == true})
+        })
         .collect();
     let managers: serde_json::Map<String, Value> = teams["managers"]
         .as_object()
@@ -1350,6 +1353,7 @@ mod tests {
             "rename_agent",
             "keep_agents",
             "mute_agents",
+            "set_team_updates",
             "assign_agents",
             "release_agents",
             "set_managers",
@@ -1423,7 +1427,8 @@ mod tests {
             .unwrap();
         let teams = json!({
             "teams": [
-                {"manager": lead, "members": [member, other], "choices": {"claude": {}}},
+                {"manager": lead, "members": [member, other], "choices": {"claude": {}},
+                    "team_updates": true},
                 {"manager": other, "members": [lead]},
                 {"manager": host, "members": [lead]},
             ],
@@ -1432,7 +1437,7 @@ mod tests {
         });
         assert_eq!(
             shared_teams(&shares, "ana", &teams),
-            json!({"teams": [{"manager": lead, "members": [member]}],
+            json!({"teams": [{"manager": lead, "members": [member], "team_updates": true}],
                 "managers": {member: [lead]}})
         );
         assert_eq!(

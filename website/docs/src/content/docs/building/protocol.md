@@ -1,7 +1,7 @@
 ---
 title: "Control protocol"
 description: "The reference for the notification worker's control socket, the only way plugins reach Vendetta."
-lastUpdated: 2026-12-19
+lastUpdated: 2026-12-20
 lead: false
 ---
 
@@ -155,7 +155,7 @@ afresh.
 | `live` | A Live Activity started, changed, or ended; read them through `live`. |
 | `canvas` | A project's color changed; reread `project_colors`. |
 | `projects` | A [project](#projects)'s record changed: its name, colour, default place, or checkouts; reread `list_projects`. |
-| `teams` | `{teams: [{manager, members: [key], choices}], managers: {key: [key]}}`, members in the order they joined, and each member's managers oldest first. A member with several managers is in each of their `members`; a sub-manager is one team's `manager` and others' member. |
+| `teams` | `{teams: [{manager, members: [key], choices, team_updates}], managers: {key: [key]}, team_updates}`, members in the order they joined, and each member's managers oldest first. `team_updates` is the global Manager updates setting; a team's is its manager's effective one (its own override, else the global value). A member with several managers is in each of their `members`; a sub-manager is one team's `manager` and others' member. |
 | `order` | The owner's manual agent order changed; reread `agent_order`. |
 | `pins` | The owner's pins changed; reread `pins`. |
 | `list_order` | The [list order](#list-order) changed; reread `list_order`. Only when the list it answers changed: never for a message, activity, or a state change within a group. |
@@ -323,7 +323,15 @@ only while its `state` is `limited` and its harness knows; `background`,
 turn left: how many jobs, servers not counted, and when the turn ended; and `turn_started_ms`,
 present only while it runs a turn: when the worker first saw that turn running, kept through
 approvals and questions, and after a worker restart when its status record last changed
-state), and its place in tmux:
+state; a harness that names its turns starts a new turn when the name changes, with no idle
+between); `permission_mode`, the harness's permission mode (`default`, `plan`, …), kept
+across records that omit it. Claude reports both, from its Mod (read at each turn's
+start and every beat). Codex's and Agy's hooks pass `turn_id` and `permission_mode` through
+when their payload carries those snake_case fields (Agy's camelCase ones are not read).
+Codex's rollout names each turn, agy's names it by the prompt's step, omp's extension numbers
+each prompt, and opencode's names it by the prompt's message id, so a turn that reads idle
+for a moment keeps its start in each.
+And its place in tmux:
 `pane`, `pane_index`, `window`, `window_index`, `window_name`, `project`,
 `tmux_session_id`, `managed`, and `sessions`. A window linked into several
 sessions lists the agent once; `sessions` has one `{tmux_session_id, project,
@@ -360,7 +368,10 @@ beneath it (its members, their members, any depth, by `teams`) is live with `sta
 `running`, `input`, or `approval`, `question_pending`, or `starting`; `false` on every other
 entry. `state` stays the agent's own, so delivery and idle checks read it unchanged; clients
 show `team_working` as its own status, "Team working", wherever they show an agent's state.
-A manager is done only when it and its whole tree are idle. `list_history` marks live entries
+A manager is done only when it and its whole tree are idle. A manager's `list_agents` and
+`list_history` entries also carry `team_updates`, the effective Manager updates setting: `true`
+when its replies to team updates alert the owner as any reply does, `false` while its update
+turns are quiet; absent on any other agent. `list_history` marks live entries
 the same way. A member's change is an `agents` event, so its managers' marks change with it.
 
 `idle_member_ms` is on a team member idle with nothing to do (`state` `idle`, no team at
@@ -535,8 +546,8 @@ beneath every one of its `managers`, marking there the others it has.
 
 | Method | Notes |
 |---|---|
-| `teams` | `{teams: [{manager, members: [key], choices}], managers: {key: [key]}}`, members in the order they joined, and each member's managers oldest first. A member with several managers is in each of their `members`; a sub-manager is one team's `manager` and others' member. |
-| `team {manager?}` | `{manager, members, choices}`: the manager and each direct member as `list_agents` or `list_history` lists it (`{conversation_key, state: "unknown", manager, managers, muted, kept}` when neither does), and its team's `choices`. A member with `manager: true` leads a team of its own; one whose `managers` name others is in their teams too. Without `manager`, the calling agent's team. |
+| `teams` | `{teams: [{manager, members: [key], choices, team_updates}], managers: {key: [key]}, team_updates}`, members in the order they joined, and each member's managers oldest first. `team_updates` is the global Manager updates setting; a team's is its manager's effective one (its own override, else the global value). A member with several managers is in each of their `members`; a sub-manager is one team's `manager` and others' member. |
+| `team {manager?}` | `{manager, members, choices}`: the manager and each direct member as `list_agents` or `list_history` lists it (`{conversation_key, state: "unknown", manager, managers, muted, kept}` when neither does; a manager carries `team_updates`, its Manager updates override, when set), and its team's `choices`. A member with `manager: true` leads a team of its own; one whose `managers` name others is in their teams too. Without `manager`, the calling agent's team. |
 | `set_team_choice {manager?, provider?, model?, effort?}` | Sets what the manager's agents of `provider` (default: `[harnesses] default`) run with, replacing what it had; a part left out falls to the workflows' `[team]`. `{manager, choices}`. Without `manager`, the calling agent's team; an agent sets only its own. Refuses an effort or model the provider does not take. |
 | `launch_options` | What `create_agent` takes: `{default_provider, ephemeral_after_ms, master_start, window, terminal, providers: [{provider, models: [{id, name, login?, source?}], team: {model?, effort?}, logins?: [{provider, source, label}], default_login?: {provider, source}}], placement?}`, `ephemeral_after_ms` how long an ephemeral conversation stays idle before it goes, `master_start` whether `start_master` can start the Master (`[master.start]` is set), `window` whether agents can start in a terminal window of their own (`[launch] window`), `terminal` the terminal (tmux or Kitty) a launch with no place to follow goes to (`[launch] terminal`), each launchable provider's suggested models, by the `id` a launch takes and the `name` its picker shows (`[harnesses.PROVIDER] models`, named by id, else what Claude's and Codex's own pickers offer, read on each call; any other may be named), and what agents a manager creates run with (the team settings of the workflows every project reads). A model's `login` is the login it runs on (absent: every one), `source` set when only that source has it. `logins` is every login a new agent can start on here (`provider` `claude`, `codex`, `google`, or `native`, the harness's own, always `own`; `source` `own` or `coordinator`, the coordinator's while it serves them; a sandbox's, its Sharing's), `label` the Login row's words, and `default_login` the one a create naming none takes: `[harnesses.ID] login`, else the first its harness runs on, from its configured source. `placement` (`{PLACE: {PROVIDER: {reason?, logins?: [{provider, source, reason}], default_login?}}}`, omitted when empty) is what [placement rules](/running/configuration/#placement) deny on each place, and each sandbox's harnesses with no usable login there (Codex or agy with no login of the admin's shared to it, `reason` `login_missing: …`), as the app's `options` says (docs/app-protocol.md). A create naming no harness in a sandbox never takes one of those: the default, else Claude, else the first that has a login there. `project_teams` (`{PROJECT: {PROVIDER: {model?, effort?}}}`, omitted when empty) gives each project whose workflows set other team settings for a provider those, whole. Its efforts, and whether a running agent of it takes another model and effort (`changes_model_live`, for `set_agent_choice`), are its [harness](#harnesses)'s. |
 | `set_agent_choice {id or conversation_key, model?, effort?}` | Moves a running agent to another model, effort, or both, checked as `create_agent`'s are, through its provider's own commands behind `send_message`'s guards: never into an open question or approval. Claude's Mod runs `/model` then `/effort`, queued behind a running turn, and answers Claude's own check of the switch for the owner, so Claude does not ask again in its terminal; OMP takes `/switch` then `/effort` typed, only while idle. The saved launch a restore repeats takes them, unless the agent runs under a session profile or Vendetta did not launch it. `{id, changed: true, queued, model?, effort?, saved, save_error?}`, or `{id, changed: false, rejected: true, reason, message}` (`working` for OMP mid-turn; `terminal_prompt` when a dialog the command opened waits for an answer in Claude's terminal, and the change applies once it is answered there), changing nothing otherwise. While such a dialog is open, `send_message` is refused with the same `reason`. Owner and supervised plugins only; refused across a share. The agent's `agent_info` shows the new pair once the provider records it. |
@@ -583,11 +594,13 @@ quiet or not: Telegram and Discord get it without a sound, and the apps no push.
 `quiet`, always present:
 
 - It turns true when the worker sends a team update to an agent that is not running,
-  so an update that joins a running turn never makes it quiet.
+  so an update that joins a running turn never makes it quiet. A quiet schedule's
+  run marks its turn too, through `quiet_schedule`, and the entry then carries
+  `quiet_schedule: true` (present only when true): that turn's reply is quiet and no routine team update.
 - It stays true through that turn and after it ends, until the agent's next turn
   starts: the first listing showing it running after one showed that turn over.
 - It turns false at once when the agent flags the turn (`notify_reply`) while it runs,
-  when anyone but the relay prompts it through `send_message` or `send_image` (so a
+  when anyone but the relay or the quiet schedule that marked it prompts it through `send_message` or `send_image` (so a
   turn the owner joins alerts), and when the update starts no turn within 60 s.
 - The worker keeps it in memory: after a restart it is false.
 
@@ -607,6 +620,8 @@ managers flags it.
 | Method | Notes |
 |---|---|
 | `mute_agents {agents, muted}` | Mutes or unmutes agents named by conversation or process key: `{agents: [conversation_key], muted}`, then `agents` and `history`. The chooser, supervised plugins, and callers no agent runs may name any agent; an agent only members of its own team (any of a member's managers may). Refuses, changing nothing, unknown keys. |
+| `set_team_updates {agent?, on}` | The owner's and supervised plugins' alone, as `set_pin` is; an agent is refused. Sets whether a manager's reply to a team update alerts the owner as any reply does (`on: true`), or is quiet unless it runs `vendetta agent notify` (`false`, the default). With `agent` (a conversation or process key) it is that manager's own setting, kept when the global one changes; without, it is the global setting, which leaves every manager's own as it is. Applies from the next update sent; a muted manager's updates are always quiet. Replies `{agent?, on}`, `agent` its conversation, `on` the effective value; then `teams` is emitted. Refuses an unknown key and an agent that leads no team. |
+| `quiet_schedule {agent, schedule, on}` | The owner's, supervised plugins' and the schedule worker's alone; an agent and another worker (over the coordinator's link) are refused. The scheduler is a process of its own, so it asks the worker, which lists the turns, to mark the turn the prompt of quiet schedule `schedule` to `agent` (a conversation key) is about to start (`on: true`), which only that schedule's own prompt leaves quiet, or to undo the mark when the prompt did not go out (`false`). On a sandbox's agent it is forwarded to its sandbox. Replies `{agent, on}`. |
 | `agent_order {}` | Returns the owner's manual agent order: `{order: [conversation_key]}`. |
 | `set_agent_order {agents}` | Splices `agents` (sibling conversation or process keys) into the shared manual order in their given relative order: `{order: [conversation_key]}`, then emits `order`. Stored on the coordinator when joined (cached on each worker), else on the worker. |
 | `list_order {}` | The [list order](#list-order): `{master?, sections: [{project, rows: [{key, depth, band, managed_by?, elsewhere?}]}]}`, every agent `list_agents` lists and every conversation `list_history` lists that no live agent holds. `key` is its conversation key, else its process key; `master` the Master's. `project` is the project's name as `list_agents` gives it. `depth` (0 to 8) is how many managers above it a row is listed beneath, its manager the nearest row above it one level up; `band` is `pinned`, `declared`, `live`, or `exited`; `managed_by`, on a top-level row of a member none of whose managers share its project, its oldest manager's key; `elsewhere`, on a nested row whose agent's project differs from its manager's. Once `set_pin` or `set_agent_order` answers, `list_order` reads its change, and the `list_order` event it caused was sent before that answer. Any client. |
@@ -719,9 +734,11 @@ title, text, anchor, route}`. `kind` is `finished`, `question`, `approval`,
 `error`, `limited`, or `exited`; `at_ms` when the agent's state changed. `text` is a finished
 turn's reply, what a question or error says, or a limited agent's detail with its reset, one plain paragraph of at most 400
 characters, empty when unknown; `anchor` the reply's anchor, as reply links take it.
-`route {owner, managers, muted, member, manager, master}`: whether the owner was
+`route {owner, managers, muted, member, manager, master, quiet}`: whether the owner was
 alerted, the manager keys it was relayed to, whether the owner muted it, whether it
-is a team member, a manager, or the Master.
+is a team member, a manager, or the Master. `quiet` (present only when true) marks a
+manager's reply to a team update its worker sent quietly; a worker reading the feed
+from a sandbox alerts nobody for it.
 
 Subscribe to `activity`, read `activity {after: 0}`, then on each `activity`
 event (or `resync`) read `activity {after: SEQ}` with the last answer's `seq`. On
@@ -1536,6 +1553,11 @@ The plugin serves the `resources` service: `snapshot` (the worker's alone) answe
 host's figures, `summary` (plugins and the owner) `{hosts: [{name, state, cpu?, memory?,
 disk?, warnings?: [{kind, text}]}]}`, `state` one of `live`, `measuring`, `unsupported`,
 `off`, `unreachable`, the figures shares of 0 to 1.
+
+The `diff` plugin serves the `diff` service: `chats_git` (plugins) answers `{chats: [{owner,
+added, removed, state, pr?: {number, state}}]}`, one per conversation key (`owner`): its open
+change's lines, else its newest change's, and the pull request found for it. The app reads it
+every 30 s for a chat's `git` and for settling a chat whose pull request merged or closed.
 
 ## Services
 

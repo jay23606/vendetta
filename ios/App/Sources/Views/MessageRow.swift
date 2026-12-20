@@ -72,7 +72,7 @@ struct MessageRow: View, Equatable {
                 case .thinking: ThinkingNote(text: message.text)
                 case .timer: if let timer = message.timer { TimerCard(message: message, timer: timer) }
                 case .alert: AlertBubble(message: message)
-                case .answered: if let answered = message.answered { AnsweredCard(answered: answered, thread: thread) }
+                case .answered: if let answered = message.answered { AnsweredCard(answered: answered, thread: thread, receipt: look.receipt) }
                 case .resolved:
                     ResolvedQuestionView(
                         thread: thread
@@ -369,51 +369,12 @@ struct ReceiptMark: View {
     @Environment(AppModel.self) private var model
     let message: Message
     let receipt: WireReceipt
-    /// Send now was pressed: it waits for the router's answer.
-    @State private var sentNow = false
-    /// Cancel was pressed: it waits for the router's answer.
-    @State private var cancelled = false
 
     var body: some View {
         switch receipt {
         case .waiting:
-            HStack(spacing: 6) {
-                mark("Waiting", "clock").accessibilityIdentifier("receipt-waiting")
-                if model.canSendNow(message) {
-                    Button {
-                        sentNow = true
-                        model.sendNow(message)
-                    } label: {
-                        Text("Send now")
-                            .fixedSize()
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(sentNow ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.tint))
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(sentNow)
-                    .accessibilityHint("Stops the agent's turn so this message goes now")
-                    .accessibilityIdentifier("receipt-send-now")
-                }
-                if model.canCancel(message) {
-                    Button {
-                        cancelled = true
-                        model.cancelWaiting(message)
-                    } label: {
-                        Text("Cancel")
-                            .fixedSize()
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(cancelled ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.tint))
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(cancelled)
-                    .accessibilityHint("Takes it back; it is never sent")
-                    .accessibilityIdentifier("receipt-cancel")
-                }
-            }
+            // Send now and Cancel are on the queued card above the composer.
+            mark("Waiting", "clock").accessibilityIdentifier("receipt-waiting")
             .task(id: message.id) {
                 // Send now needs the chat's harness, which history names.
                 if let topic = message.topic, model.isOnline, !model.history.contains(where: { $0.topic == topic }) {
@@ -961,16 +922,16 @@ struct ThinkingNote: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            // Thinking keeps its purple, as before the quiet look: its label, icon, and rule.
-            Label("Thinking", systemImage: "brain")
+            // A faint label, then muted italic text: no colour, no rule of its own.
+            Text("Thinking")
                 .font(Quiet.Fonts.kicker)
-                .foregroundStyle(Quiet.thinking)
+                .foregroundStyle(Quiet.faint)
             Text(RenderedMarkdown.inline(text))
-                .font(.callout)
+                .font(.callout.italic())
                 .foregroundStyle(Quiet.muted)
                 .lineLimit(open ? nil : 3)
         }
-        .turnRule(Quiet.thinking, width: 2)
+        .turnRule()
         .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 2)
         // A tap anywhere on it opens or closes it.
@@ -990,7 +951,6 @@ struct ThinkingNote: View {
 extension View {
     /// A turn's working lines: thinking, tool calls, and what it said on the
     /// way, under a one-point rule at the leading edge, in a quieter ink.
-    /// Thinking draws its own rule, in its purple.
     func turnRule(_ rule: Color = Quiet.rule2, width: CGFloat = 1) -> some View {
         padding(.leading, 12)
             .padding(.vertical, 2)

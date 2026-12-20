@@ -15,10 +15,16 @@ struct ChatView: View {
     /// The chat's width, at first the window's: the title, built for its width, is
     /// built once as the chat opens, not again once the chat is first laid out.
     @State private var chatWidth: CGFloat = ChatView.windowWidth
+    /// Where the bars below the list start and where the list ends, on screen: the list clears
+    /// whatever of the bars it reaches into, however the safe area reports them.
+    @State private var barsTop: CGFloat = .infinity
+    @State private var listBottom: CGFloat = 0
     /// How many of the newest rows the chat holds, a folded run one of them; more
     /// as the reader reaches the top, a page again once they are back at the end.
     /// The list lays out only the rows that show, whatever it holds.
     @State private var shown = 0
+    /// The routine team update runs opened here, by the run's first card; folded again on leaving the chat.
+    @State private var openRuns: Set<String> = []
     static let page = 60
 
     /// How many rows the chat holds: those set, or a page.
@@ -42,6 +48,10 @@ struct ChatView: View {
     @State private var renaming = false
     @State private var picturing = false
     @State private var inspecting = false
+    /// The chat's Changes screen, open.
+    @State private var viewingChanges = false
+    /// The agent's model, effort and context use, read as the chat opens and its turns end.
+    @State private var facts = ChatFacts()
     /// A manager's team model and effort, open.
     @State private var choosingTeam = false
     /// A new agent in this manager's team, its screen open.
@@ -56,25 +66,24 @@ struct ChatView: View {
     @State private var finding: String?
     @State private var match = 0
     /// What agents write between a prompt and the final reply folds into one row, in every chat.
-    @AppStorage(ChatView.foldKey) private var foldSetting = false
     /// The agents' thinking in chats, on this device.
     @AppStorage(ChatView.thinkingKey) private var thinkingSetting = true
     /// The tool calls agents made, between their responses, on this device.
     @AppStorage(ChatView.toolCallsKey) private var toolCallsSetting = true
     /// A running turn's code changes as cards, on this device; off, the server sends no diffs.
     @AppStorage(ChatView.liveDiffsKey) private var liveDiffsSetting = true
-    private var foldResponses: Bool { foldSetting }
-    private var showThinking: Bool { thinkingSetting }
-    private var showToolCalls: Bool { toolCallsSetting }
-    /// Folded runs opened in this chat.
-    @State private var unfolded: Set<String> = []
+    /// What this chat shows, on this device: Reply, Normal, or All.
+    @AppStorage(ChatViewMode.key) private var modeSetting = ChatViewMode.normal.rawValue
+    private var mode: ChatViewMode { ChatViewMode(rawValue: modeSetting) ?? .normal }
+    private var showThinking: Bool { mode.resolves(thinkingSetting, reply: false, all: true) }
+    private var showToolCalls: Bool { mode.resolves(toolCallsSetting, reply: false, all: true) }
+    private var showLiveDiffs: Bool { mode.resolves(liveDiffsSetting, reply: false, all: true) }
     /// A pinned page open full screen.
     @State private var openPage: PageRef?
     /// The list of the chat's pinned pages, opened from its bar.
     @State private var pinsOpen = false
     /// The reply a reference link opened, highlighted for a moment.
     @State private var highlighted: String?
-    static let foldKey = "foldResponses"
     static let thinkingKey = "showThinking"
     static let toolCallsKey = "showToolCalls"
     static let liveDiffsKey = "showLiveDiffs"
@@ -90,8 +99,8 @@ struct ChatView: View {
     /// message, so each match can be scrolled to.
     private func options(rows: Int) -> RowsOptions {
         RowsOptions(
-            rows: rows, showThinking: showThinking, showToolCalls: showToolCalls, showLiveDiffs: liveDiffsSetting,
-            foldResponses: foldResponses && finding == nil, running: info?.state == .running)
+            rows: rows, showThinking: showThinking, showToolCalls: showToolCalls, showLiveDiffs: showLiveDiffs,
+            running: info?.state == .running, mode: mode.kit)
     }
 
     private var chatMedia: [MediaItem] { feed.media }
@@ -121,21 +130,20 @@ struct ChatView: View {
         let ruled: Bool = !(running || starting || limited || feed.progress != nil)
         let title = feed.title
         // The window, each response on its own, albums, a question's resolved
-        // pages as one card, folded runs, and the running turn's status, which
+        // pages as one card, and the running turn's status, which
         // shows in a bar above the composer, not in the list.
         let drawn = feed.rows(options(rows: window)) { model.rows(topic, $0) }
         let messages = drawn.shown
         let threads = drawn.threads
-        let found = matches(in: messages)
+        let found = matches(in: messages, runs: drawn.routine)
         let rows = drawn.rows
-        // The running turn's run: nothing the owner or a final reply said follows it.
-        let working = drawn.working
         // Where an app interrupted a turn: under the last shown message at or before it.
         let interruptMarks = drawn.interrupted
         let lastMarked = messages.last.map { interruptMarks.contains($0.id) } ?? false
         let items = chatItems(drawn, away: away, starting: starting, found: found)
         let _ = prerender(rows)
-        messagesList(items, rows: rows, messages: messages, found: found)
+        decorated(
+            messagesList(items, rows: rows, messages: messages, found: found)
         // Over the messages, below the bar it opens from, so nothing moves.
         .overlay(alignment: .top) {
             if pinsOpen, let topic, let pins = info?.pins, pins.count > 1 {
@@ -159,7 +167,7 @@ struct ChatView: View {
                         move: { step in
                             guard !found.isEmpty else { return }
                             match = (match + step + found.count) % found.count
-                            puller.scroll(to: rowId(for: found[match]), center: true, animated: true)
+                            showMatch(found[match])
                         },
                         done: { finding = nil })
                 }
@@ -198,8 +206,10 @@ struct ChatView: View {
                     ListenBar(text: current.text)
                         .transition(.opacity)
                 }
-                // While the agent works, the working line counts what is queued.
-                if let topic, feed.queued, !running {
+                if let plan = feed.plan { PlanBarLine(bar: plan, progress: feed.progress) }
+                if let topic, let cards = feed.cards { QueuedCardsView(topic: topic, queued: cards) }
+                // The cards are the queue; this line stays for a queue with none, such as one a restart dropped.
+                if let topic, feed.queued, feed.cards == nil, !running {
                     QueueBar(topic: topic)
                         .transition(.opacity)
                 }
@@ -215,10 +225,10 @@ struct ChatView: View {
                 // Its subagents, whatever its state: background ones outlive a turn.
                 SubagentsBar(feed: feed)
                 // Working, and the agent's Progress while it has one, all done included.
-                if running || feed.progress != nil {
+                if running {
                     WorkingBar(
-                        working: running, progress: feed.progress, width: chatWidth,
-                        queued: feed.queued && (running) ? topic : nil,
+                        working: running, progress: nil, width: chatWidth,
+                        queued: feed.queued && feed.cards == nil ? topic : nil,
                         turn: { [feed] in TurnMark(feed.messages) },
                         turnStart: { [model] in model.state.turnStart(topic, seen: $0, started: $1) },
                         label: running ? "Working" : AgentState.starting.label,
@@ -247,8 +257,8 @@ struct ChatView: View {
                     SharedComposerNote(note: note)
                 } else {
                     Composer(
-                        topic: topic, replyTo: $replyTo, replyItem: $replyItem, running: running,
-                        queues: feed.start?.view().queues == true, showsModes: !running && !starting,
+                        topic: topic, replyTo: $replyTo, replyItem: $replyItem, facts: facts, running: running,
+                        queues: feed.start?.view().queues == true, showsModes: !starting,
                         ruled: ruled)
                 }
             }
@@ -259,8 +269,16 @@ struct ChatView: View {
             .animation(.quietMotion, value: model.speaker.current?.id)
             .animation(.quietMotion, value: model.voiceMode?.topic)
             .animation(.quietMotion, value: model.voiceCall == nil)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barsTop = $0 }
         }
+            ,
+            title: title, running: running, messages: messages)
+    }
+
+    private func decorated<V: View>(_ base: V, title: String, running: Bool, messages: [Message]) -> some View {
+        base
         .sheet(item: $reading) { MessageReader(message: $0) }
+
         .fullScreenCover(item: $openPage) { PageViewer(page: $0, topic: topic).environment(model) }
         .onChange(of: info?.pins.count ?? 0) { _, count in
             if count < 2 { pinsOpen = false }
@@ -278,12 +296,36 @@ struct ChatView: View {
         .onChange(of: replyTo?.id) { _, id in if id != nil { replyItem = nil } }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .toolbar { chatToolbar(title: title, running: running) }
+        .modifier(ChatAlerts(
+            topic: topic ?? "", title: title, stoppingMs: info?.stoppingMs, renaming: $renaming, stopNow: $stopNow,
+            restartAsking: $restartAsking))
+        .modifier(ChatDialogs(
+            topic: topic, title: title, info: info,
+            picturing: $picturing, inspecting: $inspecting, viewingChanges: $viewingChanges, facts: facts, running: running, choosingTeam: $choosingTeam,
+            choosingManagers: $choosingManagers, addingToTeam: $addingToTeam,
+            confirmStop: $confirmStop, confirmForceStop: $confirmForceStop, confirmDelete: $confirmDelete))
+        .onAppear {
+            #if DEBUG
+            if let shown = ProcessInfo.processInfo.environment["MUX_OPEN_CHANGES"], shown == topic { viewingChanges = true }
+            if let mode = ProcessInfo.processInfo.environment["MUX_CHAT_MODE"] { modeSetting = mode }
+            #endif
+            model.pruneMarkDrafts()
+            model.markRead(topic)
+            model.sendPresence()
+        }
+        .onDisappear(perform: closed)
+        .environment(\.hidesToolCalls, !showToolCalls)
+        .sensoryFeedback(.impact(weight: .light), trigger: messages.last?.id)
+        .tint(Quiet.ink)
+    }
+
+    @ToolbarContentBuilder
+    private func chatToolbar(title: String, running: Bool) -> some ToolbarContent {
             ToolbarItem(placement: .principal) {
                 // The system bar keeps a title item it already shows, at the size it
                 // first had: a new name, as after a rename, or a new width builds a new one.
-                ChatTitle(topic: topic, title: title, width: ChatTitle.width(in: chatWidth))
-                    .id("\(title) \(Int(chatWidth))")
+                titleMenu(title)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 ChatMenu(
@@ -292,24 +334,15 @@ struct ChatView: View {
                     choosingTeam: $choosingTeam, addingToTeam: $addingToTeam, picturing: $picturing, confirmStop: $confirmStop,
                     confirmForceStop: $confirmForceStop, confirmDelete: $confirmDelete, restartAsking: $restartAsking)
             }
+            }
+
+    private func titleMenu(_ title: String) -> some View {
+        ChatTitleMenu(
+            topic: topic, mode: $modeSetting, changes: $viewingChanges, inspecting: $inspecting, choosingTeam: $choosingTeam
+        ) {
+            ChatTitle(topic: topic, title: title, width: ChatTitle.width(in: chatWidth), facts: facts)
         }
-        .modifier(RenameAlert(topic: topic ?? "", title: title, isPresented: $renaming))
-        .modifier(StopTicker(stoppingMs: info?.stoppingMs, now: $stopNow))
-        .modifier(RestartConfirmation(topic: $restartAsking))
-        .modifier(ChatDialogs(
-            topic: topic, title: title, info: info,
-            picturing: $picturing, inspecting: $inspecting, choosingTeam: $choosingTeam,
-            choosingManagers: $choosingManagers, addingToTeam: $addingToTeam,
-            confirmStop: $confirmStop, confirmForceStop: $confirmForceStop, confirmDelete: $confirmDelete))
-        .onAppear {
-            model.pruneMarkDrafts()
-            model.markRead(topic)
-            model.sendPresence()
-        }
-        .onDisappear(perform: closed)
-        .onChange(of: foldResponses) { _, _ in unfolded = [] }
-        .environment(\.hidesToolCalls, !showToolCalls)
-        .sensoryFeedback(.impact(weight: .light), trigger: messages.last?.id)
+        .id("\(title) \(Int(chatWidth))")
     }
 
     /// The chat left the screen: its presence goes, and the tool calls opened in it are forgotten.
@@ -318,15 +351,24 @@ struct ChatView: View {
         model.toolDetails.clear(topic: topic)
     }
 
+    /// The list's insets, with the bottom raised by whatever of the bars the list reaches under.
+    private func clearing(_ insets: EdgeInsets) -> EdgeInsets {
+        var insets = insets
+        let reach = listBottom - barsTop
+        if reach.isFinite { insets.bottom = max(insets.bottom, reach) }
+        return insets
+    }
+
     /// The chat's list and what it does as it changes.
     @ViewBuilder private func messagesList(_ items: [ChatItem], rows: [ChatRow], messages: [Message], found: [String]) -> some View {
             GeometryReader { geometry in
                 ChatListView(
-                    scroll: puller, items: items, insets: geometry.safeAreaInsets, render: { item in AnyView(cell(item)) },
+                    scroll: puller, items: items, insets: clearing(geometry.safeAreaInsets), render: { item in AnyView(cell(item)) },
                     native: native, actions: bubbleActions
                 )
                 .ignoresSafeArea()
             }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listBottom = $0 }
             #if DEBUG
                 // UI tests read how many frames showed a following chat away from its end;
                 // only theirs (MUX_FRAME_PROBE): isim redraws the whole chat at each of its ticks.
@@ -368,7 +410,7 @@ struct ChatView: View {
             .onChange(of: found) { _, found in
                 // A new search starts at the newest match.
                 match = max(0, found.count - 1)
-                if let newest = found.last { puller.scroll(to: rowId(for: newest), center: true, animated: true) }
+                if let newest = found.last { showMatch(newest) }
             }
             .onChange(of: messages.last?.id) { previous, _ in
                 // History fills in at the end already; a new newest message is followed while
@@ -413,9 +455,6 @@ struct ChatView: View {
         var match: String?
         /// Its message a reference link opened, lit up for a moment.
         var highlighted: String?
-        /// A folded run, opened; the turn's run while it works.
-        var open = false
-        var active = false
         /// Where an app interrupted the turn.
         var marked = false
         /// Read aloud now.
@@ -424,13 +463,20 @@ struct ChatView: View {
         var replies: Set<String> = []
         /// Which of its tool calls are open and what they show: opening one changes its height.
         var tools = 0
+        /// The routine run this row stands for, and whether it shows its messages.
+        var routine: RoutineRun?
+        var routineOpen = false
     }
 
     /// The open tool calls among a row's messages, and how far each is read, as a number.
     static func toolState(_ row: ChatRow, topic: String?, details: ToolDetails) -> Int {
         var hasher = Hasher()
         for message in row.messages {
-            for part in message.parts ?? [] where part.kind == .tool {
+            for (index, part) in (message.parts ?? []).enumerated() where part.run != nil {
+                let id = ToolDetails.id(topic, "run:\(message.id):\(index)")
+                if details.isOpen(id) { hasher.combine(id) }
+            }
+            for part in (message.parts ?? []).flatMap({ $0.run?.parts ?? [$0] }) where part.kind == .tool {
                 guard let key = part.key else { continue }
                 let id = ToolDetails.id(topic, key)
                 guard details.isOpen(id) else { continue }
@@ -451,7 +497,6 @@ struct ChatView: View {
     static func steady(_ row: ChatRow) -> ChatRow {
         switch row {
         case .message(let message): .message(steady(message))
-        case .responses(let run): .responses(run.map(steady))
         }
     }
 
@@ -468,7 +513,6 @@ struct ChatView: View {
     /// the search match or a highlight, nor the color scheme: those keep its height.
     static func revision(_ row: ChatRow, _ look: RowLook) -> UInt64 {
         var hasher = Hasher()
-        hasher.combine(row.isFolded)
         for message in row.messages {
             hasher.combine(message.revision)
             layout(of: message, into: &hasher)
@@ -494,11 +538,11 @@ struct ChatView: View {
         hasher.combine(look.shared?.by)
         hasher.combine(look.shared?.state)
         hasher.combine(look.readOnly)
-        hasher.combine(look.open)
-        hasher.combine(look.active)
         hasher.combine(look.marked)
         hasher.combine(look.speaking != nil)
         hasher.combine(look.tools)
+        hasher.combine(look.routine?.messages.map(\.revision))
+        hasher.combine(look.routineOpen)
         return UInt64(bitPattern: Int64(hasher.finalize()))
     }
 
@@ -525,6 +569,11 @@ struct ChatView: View {
             hasher.combine(part.kind.rawValue)
             hasher.combine(part.key)
             hasher.combine(part.text)
+            // A run's line and calls change as its calls go on.
+            hasher.combine(part.run?.label)
+            hasher.combine(part.run?.tools)
+            hasher.combine(part.run?.working)
+            hasher.combine(part.run?.parts.count)
         }
         hasher.combine(message.replyPrompt)
         hasher.combine(message.replyTo)
@@ -665,15 +714,12 @@ struct ChatView: View {
             var look = RowLook(row: Self.steady(row))
             if drawn.days[index] { look.day = start.date }
             let ids = row.messages.map(\.id)
-            if case .message = row {
-                look.first = drawn.looks[start.id]?.first ?? true
-                look.last = drawn.looks[start.id]?.last ?? true
-                look.thread = drawn.threads[start.id]
-                look.place = places[index]
-            } else {
-                look.open = unfolded.contains(row.id)
-                look.active = index == drawn.working
-            }
+            look.first = drawn.looks[start.id]?.first ?? true
+            look.last = drawn.looks[start.id]?.last ?? true
+            look.thread = drawn.threads[start.id]
+            look.routine = drawn.routine[start.id]
+            look.routineOpen = openRuns.contains(start.id)
+            look.place = places[index]
             if let newest, ids.contains(newest) {
                 look.latest = newest
                 look.running = running
@@ -782,29 +828,12 @@ struct ChatView: View {
             if let day = look.day { DayHeader(date: day) }
             switch look.row {
             case .message(let message):
-                messageRow(message, look, first: look.first)
-            case .responses(let run):
-                let id = look.row.id
-                FoldedResponses(run: run, latest: run.last.flatMap { look.looks[$0.id]?.latest }, active: look.active, open: look.open) {
-                    puller.holdPlace()
-                    withAnimation(.quietMotion) {
-                        if unfolded.contains(id) { unfolded.remove(id) } else { unfolded.insert(id) }
-                    }
-                }
-                .padding(.top, 8)
-                if look.open {
-                    ForEach(Array(run.enumerated()), id: \.element.id) { offset, message in
-                        messageRow(message, look, first: false)
-                    }
-                } else if look.active {
-                    // The changes stay in view under the working run, as on web.
-                    let edits = run.flatMap { message in
-                        message.parts.map { $0.compactMap(\.edit) } ?? message.edits ?? []
-                    }
-                    if !edits.isEmpty {
-                        LiveEditCards(edits: edits, link: run.last(where: { $0.editsLink != nil })?.editsLink)
-                            .padding(.horizontal, 16)
-                    }
+                if let run = look.routine {
+                    RoutineRunRow(
+                        run: run, open: look.routineOpen, readOnly: look.readOnly,
+                        toggle: { toggleRun(run.id) }, reading: { reading = $0 })
+                } else {
+                    messageRow(message, look, first: look.first)
                 }
             }
             // Where an app interrupted the turn, kept with the chat for every device.
@@ -854,7 +883,7 @@ struct ChatView: View {
     /// a reference, or the speaker, with no question thread around it.
     func native(_ item: ChatItem) -> ChatBubble.Row? {
         guard case .row(let look) = item.look, case .message(let message) = look.row, look.match != message.id,
-            look.highlighted != message.id, !look.marked, look.speaking != message.id, look.thread == nil,
+            look.highlighted != message.id, look.routine == nil, !look.marked, look.speaking != message.id, look.thread == nil,
             let drawn = look.looks[message.id]
         else { return nil }
         let sender = message.origin?.topic.flatMap { model.listing.topics[$0] != nil ? $0 : nil }
@@ -912,8 +941,21 @@ struct ChatView: View {
     }
 
     /// The entry a message shows in: its own row, or its folded run's.
+    /// Scrolls to a search match; one inside a folded run opens the run first.
+    func showMatch(_ id: String) {
+        let drawn = feed.rows(options(rows: window)) { model.rows(topic, $0) }
+        if let run = drawn.run(holding: id), !openRuns.contains(run) {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { openRuns.insert(run) }
+        }
+        puller.scroll(to: rowId(for: id), center: true, animated: true)
+    }
+
     func rowId(for message: String) -> String {
-        let rows = feed.rows(options(rows: window)) { model.rows(topic, $0) }.rows
+        let drawn = feed.rows(options(rows: window)) { model.rows(topic, $0) }
+        if let run = drawn.run(holding: message) { return run }
+        let rows = drawn.rows
         return rows.first { row in row.messages.contains { $0.id == message } }?.id ?? message
     }
 }
@@ -938,7 +980,6 @@ struct ChatMenu: View {
     @Binding var confirmForceStop: Bool
     @Binding var confirmDelete: Bool
     @Binding var restartAsking: String?
-    @AppStorage(ChatView.foldKey) private var foldSetting = false
     private var info: Topic? { model.feed(topic).topic }
 
     var body: some View {
@@ -952,7 +993,7 @@ struct ChatMenu: View {
         } label: {
             let updateBadge = info.map { restartable($0) && model.updateLine($0) != nil } ?? false
             ZStack(alignment: .topTrailing) {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis.circle").foregroundStyle(Quiet.ink)
                 if updateBadge {
                     Text("1")
                         .font(.system(size: 9, weight: .bold))
@@ -965,6 +1006,7 @@ struct ChatMenu: View {
                 }
             }
         }
+        .tint(Quiet.ink)
         .accessibilityIdentifier("chat-actions")
     }
 }
@@ -987,6 +1029,9 @@ struct ChatTitle: View {
     let title: String
     /// The room between the bar's buttons; nil until the chat's width is known.
     let width: CGFloat?
+    /// The agent's model, shown beside its project.
+    var facts: ChatFacts? = nil
+    @AppStorage(ChatViewMode.key) private var modeSetting = ChatViewMode.normal.rawValue
     private var info: Topic? { model.feed(topic).topic }
 
     /// What the bar's buttons take on each side of the title: the margin, a button, and a gap.
@@ -1014,13 +1059,12 @@ struct ChatTitle: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 if let info {
-                    AgentMark(
-                        topic: info, state: avatarState(info), symbol: masterSymbol, size: 26, bare: false,
-                        badges: AvatarBadges(provider: provider(info), muted: info.muted))
+                    // No state ring: the line below says the state.
+                    AgentMark(topic: info, state: avatarState(info), symbol: masterSymbol, size: 26, dimmed: info.muted)
                 }
                 Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                 if let info {
-                    if typeSize.isAccessibilitySize { ManagerLink(topic: info) }
+                    if typeSize.isAccessibilitySize { ManagerLink(topic: info, tinted: false) }
                     ReloadMark(topic: info)
                     DeclaredMark(declared: info.declared, state: false)
                     // Beside the name only at accessibility sizes, which have no line below.
@@ -1085,6 +1129,10 @@ struct ChatTitle: View {
         let quiet = info.manager && state == .teamWorking
         let word = info.declared?.stateLabel ?? state.label
         let team = meta ? team(info) : []
+        let reachable = model.unreachableWorker(info) == nil
+        // What stands first on the line, so a dot never leads it nor goes missing between items.
+        let hasState = reachable ? (model.feed(info.id).start != nil || !quiet) : label
+        let hasMeta = meta && !info.master && reachable
         return HStack(spacing: 4) {
             // A new agent's start stands in for its state, worded and toned as the start bar.
             if model.unreachableWorker(info) != nil {
@@ -1098,12 +1146,20 @@ struct ChatTitle: View {
                     .accessibilityHidden(label)
                 if label { Text(word) }
             }
+            if hasMeta {
+                if hasState { Text("·") }
+                Text(model.listing.projectName(info))
+                if let name = facts?.modelName {
+                    Text("·")
+                    Text(name)
+                }
+            }
             if !team.isEmpty {
-                if !quiet || info.starting { Text("·") }
+                if hasState || hasMeta { Text("·") }
                 GlyphCounts(counts: team).accessibilityIdentifier("chat-team-counts")
             }
             // A sub-manager names its own manager here too.
-            if !info.managers.isEmpty { ManagerLink(topic: info, separated: true) }
+            if !info.managers.isEmpty { ManagerLink(topic: info, separated: true, tinted: false) }
             if let sandbox = info.sandbox, sandbox.dimmed {
                 Text("·")
                 SandboxMark(sandbox: sandbox, name: false)
@@ -1128,11 +1184,23 @@ struct ChatTitle: View {
                 Text("·")
                 DeletesIn(deletesMs: info.deletesMs)
             }
+            // How much of the chat shows; the title opens the menu that changes it.
+            if label {
+                HStack(spacing: 3) {
+                    if let mode = ChatViewMode(rawValue: modeSetting), mode != .normal {
+                        Text("·")
+                        Text(mode.label).fixedSize()
+                    }
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+                }
+                .accessibilityIdentifier("chat-view-mode")
+            }
         }
         .font(.caption)
         .foregroundStyle(Quiet.muted)
         .lineLimit(1)
         .contentTransition(.opacity)
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 
@@ -1163,9 +1231,9 @@ extension ChatView {
     /// Rows render their text one at a time on this thread. The newest rows not ready
     /// yet render here first on every core, once per message until the chat's messages
     /// change; the rest render in the background, and as the reader scrolls to them
-    /// (`prefetch`). A folded run draws its messages only once opened.
+    /// (`prefetch`).
     func prerender(_ rows: [ChatRow]) {
-        let pending = rows.flatMap { $0.isFolded && !unfolded.contains($0.id) ? [] : $0.messages }
+        let pending = rows.flatMap(\.messages)
             .filter { !feed.prerendered.contains($0.id) }
         guard !pending.isEmpty else { return }
         // In the background, newest first: what shows first. Never on the main thread
@@ -1178,17 +1246,22 @@ extension ChatView {
     func prefetch(_ ids: [String]) {
         let wanted = Set(ids)
         let rows = feed.rows(options(rows: window)) { model.rows(topic, $0) }.rows
-        let messages = rows.filter { wanted.contains($0.id) && !($0.isFolded && !unfolded.contains($0.id)) }.flatMap(\.messages)
+        let messages = rows.filter { wanted.contains($0.id) }.flatMap(\.messages)
         Prerender.soon(messages)
     }
 
     /// Messages matching the in-chat search, oldest first.
-    func matches(in messages: [Message]) -> [String] {
+    func matches(in messages: [Message], runs: [String: RoutineRun] = [:]) -> [String] {
         guard let finding, finding.trimmingCharacters(in: .whitespaces).count >= 2 else { return [] }
-        return messages.filter {
-            ($0.text + "\n" + ($0.transcript ?? "")).range(of: finding, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        // A folded run's messages are searched in its place, in chat order.
+        var ids: [String] = []
+        for shown in messages {
+            for message in runs[shown.id]?.messages ?? [shown] {
+                let text: String = message.text + "\n" + (message.transcript ?? "")
+                if text.range(of: finding, options: [.caseInsensitive, .diacriticInsensitive]) != nil { ids.append(message.id) }
+            }
         }
-        .map(\.id)
+        return ids
     }
 
     /// Shows the reply a reference link opened in this chat: held, even if
@@ -1208,6 +1281,12 @@ extension ChatView {
             transaction.disablesAnimations = true
             withTransaction(transaction) { shown = needed }
         }
+        // A message folded in a routine run opens it first, drawn at the window the jump needs.
+        if let run = model.state.run(holding: id, topic, options(rows: max(needed, window))) {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { openRuns.insert(run) }
+        }
         // Scrolled to once its row is in the list.
         puller.scroll(to: rowId(for: id), center: true, animated: false)
         Task { @MainActor in
@@ -1218,6 +1297,15 @@ extension ChatView {
     }
 
     /// Collapsing shrinks the content under the reader; keep the message in view.
+    /// Opens or folds a routine run; where the reader is stays.
+    func toggleRun(_ id: String) {
+        Haptics.select()
+        puller.holdPlace()
+        withAnimation(.quietMotion) {
+            if !openRuns.insert(id).inserted { openRuns.remove(id) }
+        }
+    }
+
     func toggleCollapsed(_ id: String) {
         let collapsing = !model.isCollapsed(id)
         puller.holdPlace()
@@ -1243,59 +1331,6 @@ extension ChatView {
         guard model.hasOlder(topic), !model.loadingOlder(topic) else { return }
         withTransaction(transaction) { shown = total + Self.page }
         model.loadOlder(topic)
-    }
-}
-
-/// A run of in-between responses as one row. While the turn works, it shows
-/// the newest line; tapping opens or folds the run.
-struct FoldedResponses: View {
-    var run: [Message]
-    /// Its newest line, as the kit worked it out with the chat's rows.
-    var latest: LatestLine?
-    var active: Bool
-    var open: Bool
-    var toggle: () -> Void
-
-    var body: some View {
-        let line = active ? latest?.text ?? "" : ""
-        Button {
-            Haptics.select()
-            toggle()
-        } label: {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        if active { StateGlyph(state: .running, size: 8) }
-                        Text(run.count == 1 ? "1 in-between response" : "\(run.count) in-between responses")
-                            .font(Quiet.Fonts.kicker)
-                            .foregroundStyle(active ? Quiet.ink2 : Quiet.muted)
-                    }
-                    // A tool call shows as one, with its icon, never as its line's mark.
-                    if !open, active, let tool = latest?.tool {
-                        ToolCallLine(name: tool, detail: latest?.detail)
-                    } else if !open, !line.isEmpty {
-                        Text(line)
-                            .font(.footnote)
-                            .foregroundStyle(Quiet.muted)
-                            .lineLimit(2)
-                            .contentTransition(.opacity)
-                    }
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Quiet.muted)
-                    .rotationEffect(.degrees(open ? 180 : 0))
-            }
-            .turnRule()
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityLabel(
-            "\(run.count) in-between \(run.count == 1 ? "response" : "responses")\(line.isEmpty ? "" : ", working: \(line)")")
-        .accessibilityHint(open ? "Folds them" : "Shows them")
-        .accessibilityIdentifier("folded-responses")
     }
 }
 
@@ -2719,6 +2754,9 @@ private struct ChatDialogs: ViewModifier {
     let info: Topic?
     @Binding var picturing: Bool
     @Binding var inspecting: Bool
+    @Binding var viewingChanges: Bool
+    let facts: ChatFacts
+    let running: Bool
     @Binding var choosingTeam: Bool
     @Binding var choosingManagers: Bool
     @Binding var addingToTeam: Bool
@@ -2728,10 +2766,14 @@ private struct ChatDialogs: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .modifier(FactsReader(facts: facts, topic: topic, running: running))
+            .fullScreenCover(isPresented: $viewingChanges) {
+                if let topic { ChangesScreen(topic: topic).environment(model) }
+            }
             .sheet(isPresented: $picturing) {
                 if let topic { ChatPictureSheet(topic: topic).environment(model) }
             }
-            .sheet(isPresented: $inspecting) {
+            .sheet(isPresented: $inspecting, onDismiss: { facts.read(model, topic: topic) }) {
                 if let topic { AgentInfoSheet(topic: topic).environment(model) }
             }
             .sheet(isPresented: $choosingTeam) {
@@ -2775,3 +2817,38 @@ private struct ChatDialogs: ViewModifier {
             }
     }
 }
+
+
+/// Reads the agent's model and context as a chat opens and as its turns end.
+private struct FactsReader: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let facts: ChatFacts
+    let topic: String?
+    let running: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: topic) { facts.read(model, topic: topic) }
+            .onChange(of: running) { _, running in if !running { facts.read(model, topic: topic) } }
+    }
+}
+
+
+/// The chat's rename alert, stop clock and restart question.
+private struct ChatAlerts: ViewModifier {
+    let topic: String
+    let title: String
+    let stoppingMs: Int64?
+    @Binding var renaming: Bool
+    @Binding var stopNow: Date
+    @Binding var restartAsking: String?
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(RenameAlert(topic: topic, title: title, isPresented: $renaming))
+            .modifier(StopTicker(stoppingMs: stoppingMs, now: $stopNow))
+            .modifier(RestartConfirmation(topic: $restartAsking))
+    }
+}
+
+

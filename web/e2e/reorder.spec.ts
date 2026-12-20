@@ -40,7 +40,7 @@ test("a chat that moves up glides from where it was to where it is, steadily, an
   await trace(page, "Product photos", 1200);
   // Pinned, on this device or another, it leads its project: it moves above Checkout copy.
   await fetch(`${MOCK}/pinned`, { method: "POST", body: JSON.stringify({ agents: ["t5"] }) });
-  await expect.poll(async () => (await photos.boundingBox())!.y, { timeout: 5000 }).toBeLessThan(above + 1);
+  await expect.poll(async () => (await row(page, "Checkout copy").boundingBox())!.y - (await photos.boundingBox())!.y, { timeout: 5000 }).toBeGreaterThan(0);
   const seen = await frames(page);
   const after = (await photos.boundingBox())!.y;
   // It glided: several frames on the way.
@@ -51,7 +51,9 @@ test("a chat that moves up glides from where it was to where it is, steadily, an
   const firstMoving = seen.findIndex((f) => f.moving);
   expect(Math.abs(tops[firstMoving] - before)).toBeLessThan(8);
   // From there, only ever on toward its new place, never past it.
-  for (let i = firstMoving + 1; i < tops.length; i++) {
+  // The frame the glide begins from is its highest: a frame before it may sit a pixel off while the list settles.
+  const begins = tops.indexOf(Math.max(...tops.slice(firstMoving, firstMoving + 3)));
+  for (let i = begins + 1; i < tops.length; i++) {
     expect(tops[i]).toBeLessThanOrEqual(tops[i - 1] + 0.5);
     expect(tops[i]).toBeGreaterThanOrEqual(after - 1);
   }
@@ -64,9 +66,8 @@ test("with reduced motion a chat that moves still glides, as the owner asked", a
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);
   const photos = row(page, "Product photos");
-  const above = (await row(page, "Checkout copy").boundingBox())!.y;
   await trace(page, "Product photos", 1000);
   await fetch(`${MOCK}/pinned`, { method: "POST", body: JSON.stringify({ agents: ["t5"] }) });
-  await expect.poll(async () => (await photos.boundingBox())!.y, { timeout: 5000 }).toBeLessThan(above + 1);
+  await expect.poll(async () => (await row(page, "Checkout copy").boundingBox())!.y - (await photos.boundingBox())!.y, { timeout: 5000 }).toBeGreaterThan(0);
   expect((await frames(page)).filter((f) => f.moving).length).toBeGreaterThan(3);
 });

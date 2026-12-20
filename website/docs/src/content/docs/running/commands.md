@@ -136,7 +136,7 @@ Options:
 
 ```text
 Prints the `list_agents` answer as JSON:
-{agents: [{annotations, auth_failed: {login_renewed}, background: {jobs, since_ms}, branch, bridge_stale_ms, checkout: {path, place}, conversation_key, created_ms, cwd, declared: {failed, folder, id, idle_stopped, paused}, deletes_ms, ephemeral, id, idle_member_ms, kept, launch_token, limit_resets_ms, managed, manager, managers, master, muted, pane, pane_index, picture, pid, process_key, project, project_id, project_name, provider, question_pending, quiet, sandbox: {host_pane, name, pane, pid, session, state, window}, server_key, session_id, sessions: [{project, tmux_session_id, window_index, window_name}], shared: {by, key, person, state}, shares: [{id, name, person}], stale_build: {installed, running}, starting, state, stopping_ms, team_working, title, tmux_session_id, turn_started_ms, updated_ms, window, window_index, window_name, worker: {id, name, pane, pid, session, window}}]}
+{agents: [{annotations, auth_failed: {login_renewed}, background: {jobs, since_ms}, branch, bridge_stale_ms, checkout: {path, place}, conversation_key, created_ms, cwd, declared: {failed, folder, id, idle_stopped, paused}, deletes_ms, ephemeral, id, idle_member_ms, kept, launch_token, limit_resets_ms, managed, manager, managers, master, muted, pane, pane_index, permission_mode, picture, pid, process_key, project, project_id, project_name, provider, question_pending, quiet, quiet_schedule, sandbox: {host_pane, name, pane, pid, session, state, window}, server_key, session_id, sessions: [{project, tmux_session_id, window_index, window_name}], shared: {by, key, person, state}, shares: [{id, name, person}], stale_build: {installed, running}, starting, state, stopping_ms, team_updates, team_working, title, tmux_session_id, turn_started_ms, updated_ms, window, window_index, window_name, worker: {id, name, pane, pid, session, window}}]}
 Each agent and final reply also has `link`, which opens it in the owner's apps.
 ```
 
@@ -235,7 +235,7 @@ Options:
 
 ```text
 Prints the `list_history` answer as JSON:
-{entries: [{activity, annotations, background, boot, branch, checkout: {path, place}, conversation_key, created_ms, cwd, declared: {failed, folder, id, idle_stopped, paused}, deletes_ms, detail, ephemeral, exited, id, kept, managed, manager, managers, master, muted, named, pane, picture, pid, process_key, process_start, project, project_id, project_name, provider, resumed, sandbox: {host_pane, name, pane, pid, session, state, window}, server, session_file, session_id, session_profile_id, shared: {by, key, person, state}, starting, state, tab, team_working, title, tmux_session, updated_ms, worker: {id, name, pane, pid, session, window}}]}
+{entries: [{activity, annotations, background, boot, branch, checkout: {path, place}, conversation_key, created_ms, cwd, declared: {failed, folder, id, idle_stopped, paused}, deletes_ms, detail, ephemeral, exited, id, kept, managed, manager, managers, master, muted, named, pane, picture, pid, process_key, process_start, project, project_id, project_name, provider, resumed, sandbox: {host_pane, name, pane, pid, session, state, window}, server, session_file, session_id, session_profile_id, shared: {by, key, person, state}, starting, state, tab, team_updates, team_working, title, tmux_session, updated_ms, worker: {id, name, pane, pid, session, window}}]}
 Each agent and final reply also has `link`, which opens it in the owner's apps.
 ```
 
@@ -367,7 +367,7 @@ Options:
 
 ```text
 Prints the `read_agent_progress` answer as JSON:
-{cursor, id, reset, schedule_run, subagents: [{activity, description, id, kind, model, name, started_ms, status, tools: [{detail, done, name}]}], supported, text, tools: [{detail, done, name}], turn_id}
+{cursor, edits: [{files: [{added, lines, new_file, path, removed, truncated}], key, status}], id, reset, schedule_run, subagents: [{activity, description, id, kind, model, name, started_ms, status, tools: [{detail, done, name}]}], supported, text, tools: [{detail, done, name}], turn_id}
 ```
 
 ### `vendetta agent todos`
@@ -665,7 +665,7 @@ Options:
 
 ```text
 Prints the `wait_for_agent` answer as JSON:
-{agent: {auth_failed: {login_renewed}, background: {jobs, since_ms}, branch, bridge_stale_ms, checkout: {path, place}, conversation_key, created_ms, cwd, detail, id, launch_token, limit_resets_ms, managed, pane, pane_index, pid, process_key, project, project_id, project_name, provider, question_pending, server_key, session_id, source, stale_build: {installed, running}, starting, state, stopping_ms, title, tmux_session_id, tmux_session_name, turn_started_ms, updated_ms, window, window_index, window_name}, changed, detail, id, timed_out, unavailable}
+{agent: {auth_failed: {login_renewed}, background: {jobs, since_ms}, branch, bridge_stale_ms, checkout: {path, place}, conversation_key, created_ms, cwd, detail, id, launch_token, limit_resets_ms, managed, pane, pane_index, permission_mode, pid, process_key, project, project_id, project_name, provider, question_pending, server_key, session_id, source, stale_build: {installed, running}, starting, state, stopping_ms, title, tmux_session_id, tmux_session_name, turn_started_ms, updated_ms, window, window_index, window_name}, changed, detail, id, timed_out, unavailable}
 ```
 
 ### `vendetta agent create`
@@ -897,7 +897,7 @@ Prints the `set_managers` answer as JSON:
 
 ### `vendetta agent notify`
 
-Flag this turn's reply as needing the owner. A manager's turn started by a team update is quiet: its reply alerts nobody unless flagged while the turn runs; a muted sub-manager's flagged reply reaches its own managers. Refused, changing nothing, outside such a turn
+Flag this turn's reply as needing the owner. A manager's turn started by a team update is quiet unless its Manager updates setting is on (`team-updates`): its reply alerts nobody unless flagged while the turn runs; a muted sub-manager's flagged reply reaches its own managers. Refused, changing nothing, outside such a turn
 
 ```text
 vendetta agent notify [OPTIONS]
@@ -916,6 +916,37 @@ Options:
 ```text
 Prints the `notify_reply` answer as JSON:
 {conversation_key, flagged, reason, rejected}
+```
+
+### `vendetta agent team-updates`
+
+Whether a manager's reply to a team update alerts the owner as any reply does (on), or is quiet unless flagged with `notify` (off, the default). With no AGENT, the global Manager updates setting; with an AGENT, that manager's own, which overrides it. With no on/off, prints the current value. The owner's alone; a muted manager's updates are always quiet
+
+```text
+vendetta agent team-updates [OPTIONS] [AGENT] [SETTING]
+```
+
+```text
+Arguments:
+  [AGENT]
+          A manager, or `on` or `off` for the global setting
+  [SETTING]
+          `on` or `off`
+```
+
+```text
+Options:
+      --socket <SOCKET>
+          Connect to a specific tmux socket
+      --client <CLIENT>
+          Originating tmux client (set by the popup binding)
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+```text
+Prints the `set_team_updates` answer as JSON:
+{agent, on}
 ```
 
 ### `vendetta agent ack`

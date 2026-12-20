@@ -340,6 +340,8 @@ include_reply = false # Opt in to the start of each final reply in desktop and n
 # public_url = "wss://workstation.your-tailnet.ts.net:8743/v1"
 # The same port serves the web client; install.sh builds it into ~/.local/share/vendetta/web.
 # web = "~/.local/share/vendetta/web"
+# A chat that sits idle this long settles on its own and leaves the list's Review and Working sections; any new event brings it back. `off` settles only by hand and when work finishes.
+# settle_after = "7d"
 # Optional push and Live Activities through APNs (requires curl with HTTP/2). The .p8 key is read once when the plugin starts, each try allowed 60 s, retried with growing waits until it loads.
 # [plugins.app.apns]
 # team_id = "ABCDE12345"
@@ -847,6 +849,9 @@ mark_read = ["Alt+r"] # the selected agent's chat
 mark_all_read = ["Alt+R"] # every chat
 next_waiting = ["Alt+Shift+Down"] # the next agent needing you, in any project
 previous_waiting = ["Alt+Shift+Up"]
+by_state = ["U"] # the agents by what they need from you; again to return to the projects
+peek = ["K"] # the selected agent's question or approval, answered in place with 1-9
+approve_tagged = ["B"] # allow the tagged agents' open approvals once, after listing them
 close = ["x"]
 close_tagged = ["X"]
 stop = ["S"]

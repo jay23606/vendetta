@@ -5,7 +5,7 @@ import { type J, minute, newId, now } from "./base";
 import { emit, later, out, setState } from "./engine";
 import { placeFor, projectChoices, projectSet, recordById, withProjectId } from "./projects";
 import { manualOrder, syncList } from "./list";
-import { todos, startedBy, add, blob, blobs, sentPhotos, day, delays, deletedHistory, deletesAt, demoEnded, effortsOf, ephemeral, details, HARNESSES, empty, failures, groups, imageType, kept, keyOf, LAUNCH_OPTIONS, launches, sandboxOf, sandboxRefusal, sandboxes, masterInHistory, messages, projectFiles, providers, resumed, schedulerRunning, schedules, setSchedules, sharing, shownState, stoppedMs, activeMs, tasks, tasksZone, teamChoices, teamChoiceSets, agentChoices, agentChoiceSets, topics, managerSets, hiddenManagers, deleteRequests, historyPictures } from "./world";
+import { todos, startedBy, add, blob, blobs, sentPhotos, day, delays, deletedHistory, deletesAt, demoEnded, effortsOf, ephemeral, details, HARNESSES, empty, failures, groups, imageType, kept, keyOf, LAUNCH_OPTIONS, launches, sandboxOf, sandboxRefusal, sandboxes, masterInHistory, messages, projectFiles, providers, resumed, schedulerRunning, schedules, setSchedules, sharing, shownState, stoppedMs, activeMs, tasks, tasksZone, teamChoices, teamChoiceSets, teamUpdates, agentChoices, agentChoiceSets, topics, managerSets, hiddenManagers, deleteRequests, historyPictures } from "./world";
 import { timing } from "./schedules";
 import { custom } from "./custom";
 import { colorList, setColor } from "./colors";
@@ -343,6 +343,22 @@ function declaredTopic(folder: string, id: string): J | undefined {
 export function mute(topic: string, muted: boolean) {
   topics[topic].muted = muted;
   emit({ type: "topic", topic: topics[topic] });
+}
+
+/** Sets a manager's own Manager updates value, or the global one with no topic; every device gets the topic events. */
+export function setTeamUpdates(topic: string | undefined, on: boolean) {
+  if (topic) {
+    teamUpdates.overrides.add(topic);
+    topics[topic].team_updates = on;
+    emit({ type: "topic", topic: topics[topic] });
+    return;
+  }
+  teamUpdates.global = on;
+  for (const t of Object.values(topics)) {
+    if (!t.manager || teamUpdates.overrides.has(t.id)) continue;
+    t.team_updates = on;
+    emit({ type: "topic", topic: t });
+  }
 }
 
 /** Keeps a conversation from auto-delete, or no longer; its chat's devices get its topic event. */
@@ -689,6 +705,41 @@ export function handleAgents(ws: any, frame: J) {
       if (typeof frame.args?.muted !== "boolean") return fail("Missing muted");
       mute(topic, frame.args.muted);
       return ok({ conversation_key: keyOf(topic), muted: frame.args.muted });
+    }
+    case "team_updates":
+      return ok({ on: teamUpdates.global });
+    case "set_team_updates": {
+      const topic = frame.args?.topic;
+      if (typeof frame.args?.on !== "boolean") return fail("Missing on");
+      if (topic !== undefined && (typeof topic !== "string" || !topics[topic])) return fail("Unknown chat");
+      if (topic !== undefined && !topics[topic].manager) return fail("That agent manages no team");
+      setTeamUpdates(topic, frame.args.on);
+      return ok({ on: frame.args.on });
+    }
+    case "snooze":
+    case "unsnooze":
+    case "settle":
+    case "unsettle": {
+      const topic = frame.args?.topic;
+      if (typeof topic !== "string" || !topics[topic]) return fail("Unknown chat");
+      if (topics[topic].master) return fail("The Master stays in view");
+      const chat = topics[topic] as Record<string, unknown>;
+      // As the server: a chat is never both snoozed and settled.
+      if (frame.action === "snooze") {
+        const until = frame.args?.until_ms;
+        if (typeof until !== "number" || until <= Date.now()) return fail("Pick a time ahead");
+        chat.snoozed_until_ms = until;
+        delete chat.settled;
+      } else if (frame.action === "unsnooze") {
+        delete chat.snoozed_until_ms;
+      } else if (frame.action === "settle") {
+        chat.settled = { at_ms: Date.now(), why: "manual" };
+        delete chat.snoozed_until_ms;
+      } else {
+        delete chat.settled;
+      }
+      emit({ type: "topic", topic: topics[topic] });
+      return ok({});
     }
     case "reorder": {
       const list = Array.isArray(frame.args?.topics) ? frame.args.topics.filter((t: unknown): t is string => typeof t === "string") : [];

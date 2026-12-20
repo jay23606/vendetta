@@ -776,6 +776,9 @@ fn place(
     let muted = vendetta_agents::agents::mutes::muted(mutes, &key, &process);
     value["manager"] = json!(teams.is_manager(&key));
     value["managers"] = json!(teams.managers_of(&key));
+    if teams.is_manager(&key) {
+        value["team_updates"] = json!(teams.alerts(&key));
+    }
     value["muted"] = json!(muted);
     value["kept"] = json!(vendetta_agents::agents::kept::is_kept(kept, &key, &process));
 }
@@ -955,6 +958,24 @@ impl Control {
             return Ok(());
         }
         self.require_owner(name)
+    }
+
+    /// The owner, a supervised plugin, the schedule worker of this state
+    /// directory (as its own record says), or this worker itself running a
+    /// schedule's turn: what marks a quiet schedule's turn needs.
+    pub(crate) fn require_scheduler_or_owner(&self, name: &str) -> Result<()> {
+        // Another worker, over the coordinator's link, is never either: every
+        // link has the owner's rights here, and this keeps a turn quiet.
+        ensure!(
+            !self.coordinator_link,
+            "owner_only: {name} is not for another worker"
+        );
+        // A socket peer with this worker's own PID is the worker, running a
+        // schedule; a link carries it too, but that is the owner's, checked below.
+        if self.scheduler_caller() || self.peer == Some(std::process::id()) && !self.sandbox_link {
+            return Ok(());
+        }
+        self.require_owner_or_worker(name)
     }
 
     /// The owner, and over the coordinator's link only a worker the owner's:
@@ -1139,12 +1160,30 @@ impl Control {
         self
     }
 
-    /// Someone other than the relay prompted this agent: its turn is not quiet.
-    fn prompted(&self, id: &str) {
+    /// The schedule that sent a prompt, when the caller is one that decides
+    /// origins truly: the schedule worker, this worker running a schedule, or
+    /// a sandbox's host. An agent's or another worker's claim is no one's.
+    fn schedule_sent(
+        &self,
+        args: &vendetta_protocol::rpc::conversation::SendMessage,
+    ) -> Option<String> {
+        let origin = args.origin.as_ref()?;
+        let trusted = self.scheduler_caller()
+            || self.sandbox_link
+            || self.peer.is_none()
+            || self.peer == Some(std::process::id()) && !self.coordinator_link;
+        (trusted && origin.kind == vendetta_agents::agents::prompts::OriginKind::Schedule)
+            .then(|| origin.name.clone())
+            .flatten()
+    }
+
+    /// Someone other than the relay prompted this agent: its turn is not
+    /// quiet, unless the prompt is its quiet schedule's own (`by_schedule`).
+    fn prompted(&self, id: &str, by_schedule: Option<&str>) {
         if !self.relay
             && let Ok((_, _, conversation, _)) = self.message_target(id)
         {
-            vendetta_agents::agents::relay::end_quiet(&conversation);
+            vendetta_agents::agents::relay::prompted(&conversation, by_schedule);
         }
     }
 
@@ -1829,6 +1868,8 @@ impl Control {
             vendetta_agents::agents::prompts::OriginKind::Worker,
             Some(name.to_owned()),
         ));
+        // The key quiet turns are kept under: the listed conversation's.
+        let mut keyed = manager.to_owned();
         let result = (|| -> Result<Option<String>> {
             // A manager recording its conversation moves to a new handle:
             // refused before anything was typed, it is found again.
@@ -1851,19 +1892,36 @@ impl Control {
                     return Ok(Some("The manager is not running".into()));
                 };
                 let id = agent["id"].as_str().unwrap_or_default().to_owned();
+                keyed = agent["conversation_key"]
+                    .as_str()
+                    .unwrap_or(manager)
+                    .to_owned();
                 // Marked before sending, so the turn it starts cannot outrun it.
+                let mut loud = false;
                 if update && !quiet && agent["state"] != "running" {
-                    quiet = true;
-                    vendetta_agents::agents::relay::begin_quiet(
-                        manager,
-                        chrono::Utc::now().timestamp_millis(),
-                    );
+                    if vendetta_agents::agents::relay::update_alerts(
+                        &keyed,
+                        agent["process_key"].as_str().unwrap_or_default(),
+                    ) {
+                        loud = true;
+                    } else {
+                        quiet = true;
+                        vendetta_agents::agents::relay::begin_quiet(
+                            &keyed,
+                            chrono::Utc::now().timestamp_millis(),
+                        );
+                    }
                 }
                 let sent = self.call(
                     "send_message",
                     json!({"id": id, "text": text, "require_idle": false}),
                 )?;
                 if sent["submitted"] == true {
+                    if loud {
+                        // The turn it starts is no quiet one, whatever the last
+                        // was; the last one's reply is left as it was until then.
+                        vendetta_agents::agents::relay::end_quiet(&keyed);
+                    }
                     return Ok(None);
                 }
                 let reason = sent["reason"]
@@ -1885,7 +1943,7 @@ impl Control {
         self.naming = None;
         let refused = result.unwrap_or_else(|error| Some(format!("{error:#}")));
         if quiet && refused.is_some() {
-            vendetta_agents::agents::relay::end_quiet(manager);
+            vendetta_agents::agents::relay::end_quiet(&keyed);
         }
         refused
     }
@@ -3057,6 +3115,91 @@ impl Control {
         ))?)
     }
 
+    /// Whether a manager's replies to team updates alert the owner: one
+    /// manager's own setting, or with none the global one. The owner's and
+    /// supervised plugins' alone.
+    fn set_team_updates(
+        &mut self,
+        args: &vendetta_protocol::rpc::teams::SetTeamUpdates,
+    ) -> Result<Value> {
+        if self.coordinator_link {
+            // Every link has the owner's rights here: who is behind it decides.
+            self.require_linked_owner("set_team_updates")?;
+        } else {
+            self.require_owner_or_worker("set_team_updates")?;
+        }
+        ensure!(
+            self.peer.is_none() || self.supervised_caller() || self.launcher().is_none(),
+            "owner_only: only the owner sets Manager updates; an agent may not"
+        );
+        let manager = match &args.agent {
+            None => None,
+            Some(key) => {
+                ensure!(!key.is_empty(), "An agent needs a key");
+                let live = self.listed_with_fleet("list_agents", json!({}))?;
+                let history = self.listed_with_fleet("list_history", json!({"limit": 2000}))?;
+                let conversation = conversation_of(key, &live["agents"])
+                    .or_else(|| conversation_of(key, &history["entries"]))
+                    .transpose()?;
+                let teams = vendetta_agents::agents::teams::current();
+                let named = [conversation.as_deref(), Some(key.as_str())]
+                    .into_iter()
+                    .flatten()
+                    .find(|candidate| teams.is_manager(candidate))
+                    .map(str::to_owned);
+                match (named, conversation) {
+                    (Some(manager), _) => Some(manager),
+                    (None, Some(_)) => bail!("That agent manages no team"),
+                    (None, None) => bail!("Unknown agent {key}"),
+                }
+            }
+        };
+        let on = args.on;
+        let (agent, on) = vendetta_agents::agents::teams::update(|teams| {
+            teams.set_team_updates(manager.as_deref(), on)?;
+            Ok((
+                manager.clone(),
+                manager
+                    .as_deref()
+                    .map_or(teams.team_updates, |manager| teams.alerts(manager)),
+            ))
+        })?;
+        Ok(serde_json::to_value(
+            vendetta_protocol::rpc::teams::TeamUpdatesSet { agent, on },
+        )?)
+    }
+
+    /// Marks the turn a quiet schedule's prompt starts in `agent`, or undoes
+    /// the mark when the prompt did not go out. The scheduler is a process of
+    /// its own, so the worker, which lists the turns, keeps the mark.
+    fn quiet_schedule(
+        &mut self,
+        args: &vendetta_protocol::rpc::teams::QuietSchedule,
+    ) -> Result<Value> {
+        self.require_scheduler_or_owner("quiet_schedule")?;
+        ensure!(
+            self.peer.is_none() || self.supervised_caller() || self.launcher().is_none(),
+            "owner_only: only the owner and the scheduler mark a schedule's quiet turn; an agent may not"
+        );
+        ensure!(!args.agent.is_empty(), "An agent needs a key");
+        ensure!(!args.schedule.is_empty(), "A schedule needs its ID");
+        if args.on {
+            vendetta_agents::agents::relay::begin_scheduled_quiet(
+                &args.agent,
+                chrono::Utc::now().timestamp_millis(),
+                &args.schedule,
+            );
+        } else {
+            vendetta_agents::agents::relay::end_scheduled_quiet(&args.agent);
+        }
+        Ok(serde_json::to_value(
+            vendetta_protocol::rpc::teams::QuietScheduled {
+                agent: args.agent.clone(),
+                on: args.on,
+            },
+        )?)
+    }
+
     /// Deletes an agent: the owner any but the Master, a manager a member of
     /// its own team it no longer needs. Stops it, if live, with one SIGTERM
     /// once confirmed idle, then deletes the exited conversation, its chats
@@ -3605,6 +3748,7 @@ impl Control {
             ),
             background: agent.background,
             turn_started_ms: agent.turn_started_ms,
+            permission_mode: agent.permission_mode.clone(),
         };
         if let Some(pane) = pane {
             described.project = pane.project().to_owned();
@@ -4783,7 +4927,7 @@ impl Control {
             .start;
         match vendetta_agents::agents::interactive::send_image(&agent, start, images, text) {
             Ok(()) => {
-                self.prompted(id);
+                self.prompted(id, None);
                 Ok(receipt(true)?)
             }
             Err(error) if vendetta_agents::agents::interactive::rejected(&error) => {

@@ -13,8 +13,8 @@ fn options(running: bool) -> RowsOptions {
         show_thinking: true,
         show_tool_calls: true,
         show_live_diffs: true,
-        fold_responses: true,
         running,
+        mode: vendetta_kit::transcript::ViewMode::All,
     }
 }
 
@@ -192,34 +192,15 @@ fn turn() -> Vec<Message> {
 }
 
 #[test]
-fn in_between_responses_fold_and_open() {
+fn in_between_responses_draw_one_by_one() {
     let messages = turn();
-    let view = TranscriptView {
+    let mut view = TranscriptView {
         turn_started_ms: Some(NOW - 200_000),
         ..TranscriptView::default()
     };
-    let (drawn, lines) = draw(&messages, &view, 60, true);
-    assert!(
-        lines.contains(&"  ▸ 3 in-between responses · Found it".to_owned()),
-        "{lines:#?}"
-    );
-    assert_eq!(lines.last().unwrap(), "  ● Working · 3m 20s");
-    assert!(!lines.iter().any(|line| line.contains("⏺ Bash")));
-    let folded = drawn
-        .spans
-        .iter()
-        .find(|(id, _)| id == "responses-2~0")
-        .unwrap();
-    assert_eq!(folded.1.len(), 1);
-
-    let mut view = view;
-    view.unfolded.insert("responses-2~0".to_owned());
     view.selected = Some("2~1".to_owned());
     let (drawn, lines) = draw(&messages, &view, 60, true);
-    assert!(
-        lines.contains(&"  ▾ 3 in-between responses".to_owned()),
-        "{lines:#?}"
-    );
+    assert_eq!(lines.last().unwrap(), "  ● Working · 3m 20s");
     assert!(lines.contains(&"  ✻ Thinking".to_owned()));
     // The selected response is marked in the gutter.
     assert!(
@@ -603,15 +584,11 @@ fn a_new_day_opens_with_its_date_and_a_run_names_its_sender_once() {
     assert_eq!(heads, 3, "{lines:#?}");
     let third = lines.iter().position(|l| l == "third").unwrap();
     assert!(!lines[third - 2].starts_with("Deploy"), "{lines:#?}");
-    // A folded run carries its day on: the reply after it opens none.
+    // A turn's responses carry its day on: the reply after them opens none.
     let mut turn = turn();
     turn.push(at("done", NOW - 10_000));
     let drawn = transcript(&turn, &named("Deploy"), 80, NOW, &options(false));
     let lines = text(&drawn.lines);
-    assert!(
-        lines.iter().any(|l| l.contains("▸ 3 in-between")),
-        "{lines:#?}"
-    );
     let days = lines.iter().filter(|l| l.trim().starts_with("──")).count();
     assert_eq!(days, 1, "{lines:#?}");
 }
@@ -864,8 +841,7 @@ fn tool_parts_messages(case_index: usize) -> Vec<Message> {
 #[test]
 fn tool_parts_render_in_order_with_keyed_tools_and_edit_cards_in_place() {
     let messages = tool_parts_messages(0);
-    let mut opts = options(true);
-    opts.fold_responses = false;
+    let opts = options(true);
     let view = TranscriptView::default();
     let drawn = transcript(&messages, &view, 70, NOW, &opts);
     let rendered = screen(&drawn.lines, 70, 24);
@@ -928,7 +904,6 @@ fn tool_parts_render_in_order_with_keyed_tools_and_edit_cards_in_place() {
     // Case 1: with live diffs off, the edit becomes an expandable tool row.
     let messages_no_diffs = tool_parts_messages(1);
     let mut opts_no_diffs = options(true);
-    opts_no_diffs.fold_responses = false;
     opts_no_diffs.show_live_diffs = false;
     let drawn = transcript(&messages_no_diffs, &view, 70, NOW, &opts_no_diffs);
     let rendered = screen(&drawn.lines, 70, 24);
@@ -958,7 +933,6 @@ fn tool_parts_render_in_order_with_keyed_tools_and_edit_cards_in_place() {
 fn show_tool_calls_false_hides_tool_parts_keeping_text_and_edit_cards() {
     let messages = tool_parts_messages(2);
     let mut opts = options(true);
-    opts.fold_responses = false;
     opts.show_tool_calls = false;
     opts.show_live_diffs = true;
     let view = TranscriptView::default();
@@ -1010,8 +984,7 @@ fn show_tool_calls_false_hides_tool_parts_keeping_text_and_edit_cards() {
 #[test]
 fn expanded_tool_row_renders_loading_status_input_output_truncated_and_unavailable() {
     let messages = tool_parts_messages(0);
-    let mut opts = options(true);
-    opts.fold_responses = false;
+    let opts = options(true);
     let mut view = TranscriptView::default();
     view.unfolded.insert(tool_part_id("t1~0", "kb2"));
 

@@ -126,7 +126,6 @@ struct LiveEditCard: View {
         }
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Quiet.paper2.opacity(0.5)))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Quiet.rule, lineWidth: Quiet.Metrics.hairline))
         .opacity(status == .failed ? 0.75 : 1)
         .accessibilityElement(children: .contain)
     }

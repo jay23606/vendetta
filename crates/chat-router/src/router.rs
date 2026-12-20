@@ -2475,7 +2475,10 @@ impl Router {
 
     fn tick_traced(&mut self) -> Result<()> {
         self.active()?;
+        // Nothing a send left set outlives its tick, whatever transport sends.
         self.transport.unrecorded().new_tick();
+        self.transport.unrecorded().set_quiet(false);
+        self.transport.unrecorded().set_routine(false);
         self.apply_events();
         crate::trace::phase("events");
         self.deliver_alerts();

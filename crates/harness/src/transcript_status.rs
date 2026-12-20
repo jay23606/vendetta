@@ -28,4 +28,7 @@ pub struct Observed {
     /// While [`State::Limited`]: when the usage limit resets, where the
     /// records say.
     pub limit_resets_ms: Option<i64>,
+    /// The harness's id of the turn its records belong to, where they name
+    /// one: the same turn running again after a brief idle keeps its start.
+    pub turn: Option<String>,
 }

@@ -97,7 +97,9 @@ fn uncertain_note(action: &str, subject: &ToastSubject) -> Option<String> {
     Some(match action {
         "create" => "It may have started; check the project before trying again.".into(),
         "project_set" | "set_team_choice" | "set_choice" => "It may have changed.".into(),
-        "mute" | "ephemeral" => "It may have changed; the chat shows which.".into(),
+        "mute" | "ephemeral" | "set_team_updates" => {
+            "It may have changed; the chat shows which.".into()
+        }
         "keep" => format!("It may have changed; {} shows which.", subject.detail),
         "resume" => "It may have resumed; check before trying again.".into(),
         "delete" => "It may have been deleted; check before trying again.".into(),
@@ -114,6 +116,8 @@ fn done(action: &str, s: &ToastSubject) -> Option<AgentToast> {
             format!("{} {name}", if s.on { "Muted" } else { "Unmuted" }),
             "done",
         ),
+        "set_team_updates" if s.on => toast(format!("{name} notifies on team updates"), "done"),
+        "set_team_updates" => toast(format!("{name} keeps team updates quiet"), "done"),
         "keep" if s.on => toast(format!("Keeping {name}"), "done"),
         "keep" => toast(format!("No longer keeping {name}"), "done"),
         "ephemeral" if s.on => toast(format!("{name} deletes after {} idle", s.detail), "done"),

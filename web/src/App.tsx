@@ -6,9 +6,9 @@ import { createPortal } from "react-dom";
 import { store, useApp } from "./model/store";
 import { AlertBanner } from "./ui/AlertBanner";
 import { PluginScreen } from "./ui/plugin/PluginPage";
-import { useHome } from "./ui/plugin/slots";
 import { Chat } from "./ui/Chat";
-import { Empty, cx } from "./ui/common";
+import { Home } from "./ui/Home";
+import { cx } from "./ui/common";
 import { InspectionDialog, Inspector } from "./ui/Inspector";
 import { ManagersDialog } from "./ui/ManagersDialog";
 import { Schedules } from "./ui/Schedules";
@@ -55,15 +55,6 @@ function useTopDialog(): HTMLDialogElement | null {
   return top;
 }
 
-/** The desktop's main area before a chat is picked, without a plugin's home page. */
-function PickAChat() {
-  return (
-    <main className="screen screen--empty" aria-label="Chats">
-      <Empty title="Pick a chat">Or start one with New agent.</Empty>
-    </main>
-  );
-}
-
 function Toast() {
   const toast = useApp((s) => s.toast);
   // Inside the topmost open dialog, if any: a modal dialog's backdrop covers, and makes inert, all else.
@@ -92,7 +83,6 @@ export function App() {
   const inspectorRoom = width >= INSPECTOR_FROM && route.kind === "topic";
   const inspector = inspectorRoom && inspectorOpen;
   const narrow = width < 900;
-  const home = useHome();
   const pageLabel = useApp((s) => (route.kind === "plugin" ? s.uiContributions().find((c) => c.plugin === route.plugin && "page" in c.on && c.on.page === route.page)?.label : undefined));
 
   // A page in the viewer goes back to where it was opened from.
@@ -137,7 +127,7 @@ export function App() {
       break;
     default:
       // A phone's home is the chat list; a desktop's, a plugin's home page, else it waits for a chat.
-      screen = narrow ? null : home ? <PluginScreen key={`${home.plugin}/${home.on.page}`} plugin={home.plugin} page={home.on.page} narrow={narrow} label={home.label} /> : <PickAChat />;
+      screen = narrow ? null : <Home />;
   }
   const showingVoiceChat = voiceTopic !== null && route.kind === "topic";
   const inspectionHere = inspector && inspection?.topic === (route.kind === "topic" ? route.topic : undefined);

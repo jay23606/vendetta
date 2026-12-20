@@ -44,6 +44,7 @@ pub struct Busy {
     pub renaming: bool,
     pub muting: bool,
     pub keeping: bool,
+    pub team_updating: bool,
 }
 
 /// What a row is drawn from.
@@ -90,7 +91,7 @@ pub struct RowLook {
     pub ring: bool,
     /// The picture dims: out of reach, a sandbox down, a share not linked.
     pub dimmed: bool,
-    /// The dot before the title, and the title in ink.
+    /// The title is bold (otherwise medium) and in ink, with the dot before it.
     pub unread: bool,
     /// The count at the end, from two: one unread is the dot alone.
     pub count: Option<String>,
@@ -127,6 +128,8 @@ pub fn look(facts: &RowFacts) -> RowLook {
             Some("Renaming")
         } else if busy.muting {
             Some(if facts.muted { "Unmuting" } else { "Muting" })
+        } else if busy.team_updating {
+            Some("Changing Team Updates")
         } else if busy.keeping {
             Some(if facts.kept {
                 "No longer keeping"
@@ -156,6 +159,51 @@ pub fn look(facts: &RowFacts) -> RowLook {
         count: (facts.unread > 1).then(|| unread_count(facts.unread)),
         mark,
         spoken,
+    }
+}
+
+/// The row's right column: how long it has waited, then its git.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Right {
+    /// "now", "5m", "2h", "3d": a question's wait, else since its last activity.
+    pub waited: Option<String>,
+    /// `+14 −2`, or `#412` when it has a pull request.
+    pub git: Option<String>,
+    /// The pull request's state, for its colour: merged and closed are quiet.
+    pub pull: Option<vendetta_app_wire::PullState>,
+}
+
+/// A span as a row writes it.
+pub fn waited(since_ms: i64, now_ms: i64) -> String {
+    let secs = (now_ms - since_ms).max(0) / 1000;
+    match secs {
+        0..60 => "now".into(),
+        60..3600 => format!("{}m", secs / 60),
+        3600..86_400 => format!("{}h", secs / 3600),
+        _ => format!("{}d", secs / 86_400),
+    }
+}
+
+/// The right column; a pull request shows in place of line counts.
+pub fn right(
+    since_ms: Option<i64>,
+    now_ms: i64,
+    git: Option<&vendetta_app_wire::TopicGit>,
+) -> Right {
+    let (text, pull) = match git {
+        Some(g) if g.pr.is_some() => {
+            let pr = g.pr.expect("checked");
+            (Some(format!("#{}", pr.number)), Some(pr.state))
+        }
+        Some(g) if g.added > 0 || g.removed > 0 => {
+            (Some(format!("+{} \u{2212}{}", g.added, g.removed)), None)
+        }
+        _ => (None, None),
+    };
+    Right {
+        waited: since_ms.map(|since| waited(since, now_ms)),
+        git: text,
+        pull,
     }
 }
 
@@ -408,5 +456,49 @@ mod tests {
             );
             assert_eq!(s.spoken, case["spoken"].as_str().unwrap(), "{name}");
         }
+    }
+}
+
+#[cfg(test)]
+mod right_tests {
+    use super::*;
+    use vendetta_app_wire::{PullState, TopicGit, TopicPull};
+
+    #[test]
+    fn the_right_column_reads_the_wait_then_the_git() {
+        assert_eq!(waited(0, 30_000), "now");
+        assert_eq!(waited(0, 29 * 60_000), "29m");
+        assert_eq!(waited(0, 3 * 3_600_000), "3h");
+        assert_eq!(waited(0, 3 * 86_400_000), "3d");
+        assert_eq!(waited(5, 0), "now");
+        let lines = TopicGit {
+            added: 214,
+            removed: 88,
+            pr: None,
+        };
+        assert_eq!(
+            right(Some(0), 60_000, Some(&lines)).git.as_deref(),
+            Some("+214 \u{2212}88")
+        );
+        let pr = TopicGit {
+            added: 9,
+            removed: 0,
+            pr: Some(TopicPull {
+                number: 412,
+                state: PullState::Merged,
+            }),
+        };
+        let shown = right(None, 0, Some(&pr));
+        assert_eq!(
+            (shown.git.as_deref(), shown.pull),
+            (Some("#412"), Some(PullState::Merged))
+        );
+        assert_eq!(shown.waited, None);
+        let none = TopicGit {
+            added: 0,
+            removed: 0,
+            pr: None,
+        };
+        assert_eq!(right(None, 0, Some(&none)).git, None);
     }
 }

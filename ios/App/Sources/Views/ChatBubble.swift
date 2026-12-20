@@ -255,10 +255,9 @@ enum ChatBubble {
             return Content(quote: quote, label: label(origin, sender: row.sender, dark: dark), parts: parts, more: nil, footer: footer)
         }
         if row.thinking {
-            let kicker = NSMutableAttributedString(attributedString: symbol("brain", kickerFont, thinkingUI, dark: dark))
-            kicker.append(NSAttributedString(string: " Thinking", attributes: [.font: kickerFont, .foregroundColor: thinkingUI]))
+            let kicker = NSMutableAttributedString(string: "Thinking", attributes: [.font: kickerFont, .foregroundColor: Quiet.mutedUI.withAlphaComponent(0.7)])
             let text = RichText.uiKit(
-                RenderedMarkdown.inline(message.text), font: TextFont(style: .callout), color: Quiet.mutedUI, link: uiColor(Color.app, dark: dark),
+                RenderedMarkdown.inline(message.text), font: TextFont(style: .callout, italic: true), color: Quiet.mutedUI, link: uiColor(Color.app, dark: dark),
                 underline: false)
             return Content(quote: quote, label: nil, parts: [.kicker(kicker), .lines(text, row.collapsed ? 0 : 3)], more: nil, footer: footer)
         }
@@ -510,8 +509,6 @@ enum ChatBubble {
         formatter.setLocalizedDateFormatFromTemplate("jmm")
         return formatter
     }()
-
-    static let thinkingUI = Quiet.thinkingUI
 
     private static var timeFont: UIFont {
         UIFont.monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize, weight: .regular)
@@ -862,7 +859,7 @@ enum ChatBubble {
             } else if row.ruled {
                 // Thinking pads its rule by 2 more.
                 let pad: CGFloat = row.thinking ? 2 : 0
-                rule = CGRect(x: 12, y: y + pad, width: row.thinking ? 2 : 1, height: contentHeight + 4)
+                rule = CGRect(x: 12, y: y + pad, width: 1, height: contentHeight + 4)
                 body = CGRect(x: 12 + 12, y: y + pad + 2, width: textWidth, height: contentHeight)
                 y += contentHeight + 4 + 2 * pad
             } else {
@@ -1233,7 +1230,7 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
         rule.isHidden = layout.rule == nil
         if let frame = layout.rule {
             rule.frame = frame
-            rule.backgroundColor = row.thinking ? ChatBubble.thinkingUI : Quiet.rule2UI
+            rule.backgroundColor = Quiet.rule2UI
         }
         more.isHidden = layout.more == nil
         if let frame = layout.more {

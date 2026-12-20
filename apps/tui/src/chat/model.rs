@@ -1078,6 +1078,7 @@ impl Model {
                 Pending::Interrupt(t) if t == topic => "interrupt",
                 Pending::Agent(t, action, _) if t == topic => match action.as_str() {
                     "start_declared" => "start",
+                    "set_team_updates" => "teamUpdates",
                     action => action,
                 },
                 _ => continue,

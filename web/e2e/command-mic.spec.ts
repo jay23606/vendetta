@@ -4,7 +4,7 @@
 // or voice detection fails says so on the line.
 import { readFileSync } from "node:fs";
 import { type Page, expect } from "@playwright/test";
-import { open, test } from "./helpers";
+import { commandMode, open, test } from "./helpers";
 
 // A worker's own page: no coordinator's workers to reach.
 const POLICY = readFileSync(new URL("../policy.txt", import.meta.url), "utf8").trim().replaceAll(" {workers}", "");
@@ -38,7 +38,7 @@ const detail = (page: Page) => page.getByTestId("line-detail");
 
 async function enter(page: Page) {
   await open(page, "#/");
-  await page.locator(".sidebar__head").getByRole("button", { name: "Command" }).click();
+  await commandMode(page);
   await expect(page).toHaveURL(/#\/command$/);
 }
 

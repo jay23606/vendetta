@@ -38,6 +38,8 @@ const REFRESH_CALL: Duration = Duration::from_secs(10);
 const REFRESH: Duration = Duration::from_secs(5);
 /// How often the supervisor reads its sandboxes' containers.
 const POLL: Duration = Duration::from_secs(2);
+/// A failed push of the global Manager updates setting waits this long.
+const SYNC_RETRY: Duration = Duration::from_secs(5);
 /// Refreshes, and the events they publish, are at least this far apart.
 const REFRESH_GAP: Duration = Duration::from_millis(300);
 /// The most entries of a sandbox's listing the host keeps.
@@ -365,6 +367,10 @@ pub struct Link {
     snapshot: Mutex<Snapshot>,
     /// What changed since the last refresh, and the signal to refresh.
     dirty: (Mutex<Dirty>, Condvar),
+    /// How many times the host's global Manager updates setting changed, and
+    /// when a push of it last failed, while that has not taken: one lock, so a
+    /// failure is stamped only if no change came meanwhile.
+    team_updates_sync: Mutex<(u64, Option<Instant>)>,
     /// A host's sandbox: the fingerprint of the folders last copied in on
     /// this link, copied again when they change or it relinks.
     copied: Mutex<Option<String>>,
@@ -387,6 +393,9 @@ pub struct Snapshot {
     /// Its projects as its own worker keeps them, its checkouts this
     /// sandbox's (`places`).
     pub projects: Vec<vendetta_protocol::rpc::projects::ProjectRecord>,
+    /// Its global Manager updates setting as last read; `None` before, and
+    /// from an image that does not say.
+    pub team_updates: Option<bool>,
 }
 
 #[derive(Default)]
@@ -429,6 +438,7 @@ impl Link {
             retry: Mutex::default(),
             snapshot: Mutex::default(),
             dirty: (Mutex::new(Dirty::all()), Condvar::new()),
+            team_updates_sync: Mutex::new((0, None)),
             activity_seq: Mutex::new(None),
             copied: Mutex::new(None),
             platform: Mutex::new((None, None)),
@@ -485,6 +495,66 @@ impl Link {
             _ => return,
         }
         self.dirty.1.notify_one();
+    }
+
+    /// The host's global Manager updates setting changed: its sandbox reads
+    /// its own again and follows it, within its own bounded call.
+    pub(crate) fn mark_teams(&self) {
+        {
+            let mut sync = self.team_updates_sync.lock().unwrap();
+            *sync = (sync.0 + 1, None);
+        }
+        self.dirty.0.lock().unwrap().teams = true;
+        self.dirty.1.notify_one();
+    }
+
+    /// Brings the sandbox's global Manager updates setting to the host's,
+    /// which its own managers' replies follow unless one overrides it. Only
+    /// the host that owns the sandbox does: an attached one has its own host.
+    /// What the sandbox last said is compared; a failed push waits
+    /// [`SYNC_RETRY`] from when it failed, unless the host's setting moved.
+    pub(crate) fn sync_team_updates(&self) {
+        if self.sandbox.attached {
+            return;
+        }
+        let generation = self.team_updates_sync.lock().unwrap().0;
+        let host = vendetta_agents::agents::teams::current().team_updates;
+        if self
+            .snapshot
+            .lock()
+            .unwrap()
+            .team_updates
+            .is_none_or(|theirs| theirs == host)
+        {
+            return;
+        }
+        if self
+            .team_updates_sync
+            .lock()
+            .unwrap()
+            .1
+            .is_some_and(|at| at.elapsed() < vendetta_protocol::scaled(SYNC_RETRY))
+        {
+            return;
+        }
+        match self.call("set_team_updates", json!({"on": host}), REFRESH_CALL) {
+            Ok(_) => {
+                self.snapshot.lock().unwrap().team_updates = Some(host);
+                self.team_updates_sync.lock().unwrap().1 = None;
+                // Its own managers' settings read again.
+                self.dirty.0.lock().unwrap().teams = true;
+                self.dirty.1.notify_one();
+            }
+            Err(error) => {
+                // Stamped once the call has returned, so its own time counts
+                // for nothing; not over a host change that came meanwhile.
+                let mut sync = self.team_updates_sync.lock().unwrap();
+                if sync.0 == generation {
+                    sync.1 = Some(Instant::now());
+                }
+                eprintln!("Sandbox {}: Manager updates: {error:#}", self.sandbox.name);
+            }
+        }
     }
 
     /// Rereads agents and history right now, and publishes what differs.
@@ -552,13 +622,17 @@ impl Link {
         {
             self.snapshot.lock().unwrap().overview = Some(overview);
         }
-        if dirty.teams
-            && let Some(teams) = read("teams", json!({}), "teams", MAX_AGENTS)
-        {
-            let mut snapshot = self.snapshot.lock().unwrap();
-            if snapshot.teams != teams {
-                snapshot.teams = teams;
-                events.push(Event::Teams);
+        if dirty.teams {
+            // A failed read is made again with the next full refresh, which events never starve.
+            if let Ok(listing) = self.call("teams", json!({}), REFRESH_CALL) {
+                let mut teams = listing["teams"].as_array().cloned().unwrap_or_default();
+                teams.truncate(MAX_AGENTS);
+                let mut snapshot = self.snapshot.lock().unwrap();
+                snapshot.team_updates = listing["team_updates"].as_bool();
+                if snapshot.teams != teams {
+                    snapshot.teams = teams;
+                    events.push(Event::Teams);
+                }
             }
         }
         if dirty.prompts
@@ -1152,6 +1226,7 @@ fn mismatch(name: &str, speaks: &str) -> String {
 fn refresh_loop(link: &Link, links: &Links, conn: &Arc<Conn>) {
     let gap = vendetta_protocol::scaled(REFRESH_GAP);
     let mut last = Instant::now() - gap;
+    let mut last_full = Instant::now();
     let mut tried = false;
     while !conn.closed.load(Ordering::Acquire) {
         let dirty = {
@@ -1171,9 +1246,21 @@ fn refresh_loop(link: &Link, links: &Links, conn: &Arc<Conn>) {
                     .0;
             }
             let mut taken = std::mem::take(&mut *dirty);
-            if idle && !taken.agents && !taken.history && taken.transcripts.is_empty() {
-                // Nothing said it changed: reread all now and then anyway.
+            let said = taken.agents
+                || taken.history
+                || taken.teams
+                || taken.prompts
+                || taken.projects
+                || taken.activity
+                || !taken.transcripts.is_empty();
+            // Nothing said it changed, or events never leave it quiet long
+            // enough: reread all now and then anyway.
+            let due = vendetta_protocol::timer("LINK_REFRESH", REFRESH);
+            if !said || last_full.elapsed() >= due {
+                let transcripts = std::mem::take(&mut taken.transcripts);
                 taken = Dirty::all();
+                taken.transcripts = transcripts;
+                last_full = Instant::now();
             }
             taken
         };
@@ -1185,7 +1272,9 @@ fn refresh_loop(link: &Link, links: &Links, conn: &Arc<Conn>) {
         tried = true;
         let first = !conn.fresh.load(Ordering::Acquire);
         let dirty = if first { Dirty::all() } else { dirty };
-        if link.refresh(links, dirty) && first {
+        let took = link.refresh(links, dirty);
+        link.sync_team_updates();
+        if took && first {
             // Its agents are this link's now: it runs.
             conn.fresh.store(true, Ordering::Release);
             link.set(

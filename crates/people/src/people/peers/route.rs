@@ -159,7 +159,8 @@ pub fn route(control: &mut dyn Handle, name: &str, args: &Value) -> Result<Optio
         }
         "mute_agents" if names_peer(args, &["agents"]) => mute(control, args).map(Some),
         "team" | "assign_agents" | "release_agents" | "set_managers" | "delete_agent"
-        | "set_team_choice" | "keep_agents" | "rename_agent" | "set_agent_choice"
+        | "set_team_updates" | "quiet_schedule" | "set_team_choice" | "keep_agents"
+        | "rename_agent" | "set_agent_choice"
             if names_peer(
                 args,
                 &[
@@ -566,7 +567,10 @@ fn merge_teams(listing: &mut Value, person: &str, theirs: &Value) {
         .flatten()
         .filter_map(|team| {
             let manager = wrapped(&team["manager"])?;
-            Some(json!({"manager": manager, "members": keys(&team["members"])}))
+            Some(
+                json!({"manager": manager, "members": keys(&team["members"]),
+                "team_updates": team["team_updates"] == true}),
+            )
         })
         .collect();
     if let Some(ours) = listing["teams"].as_array_mut() {
@@ -911,7 +915,8 @@ mod tests {
         let mut listing = json!({"teams": [{"manager": host, "members": [], "choices": {}}],
             "managers": {}});
         let theirs = json!({
-            "teams": [{"manager": lead, "members": [member, host]}, {"manager": host, "members": [lead]}],
+            "teams": [{"manager": lead, "members": [member, host], "team_updates": true},
+                {"manager": host, "members": [lead]}],
             "managers": {member.clone(): [lead, host], host.clone(): [lead]},
         });
         merge_teams(&mut listing, "georgi", &theirs);
@@ -922,7 +927,7 @@ mod tests {
         assert_eq!(
             listing,
             json!({"teams": [{"manager": host, "members": [], "choices": {}},
-                    {"manager": lead, "members": [member]}],
+                    {"manager": lead, "members": [member], "team_updates": true}],
                 "managers": {member: [lead]}})
         );
         let before = listing.clone();

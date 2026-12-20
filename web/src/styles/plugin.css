@@ -267,17 +267,31 @@ a.btn {
   min-width: 0;
 }
 .ui-segmented > .segmented {
+  padding: 0;
+  gap: var(--space-sm);
+  background: none;
+  box-shadow: none;
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
 }
 .ui-segmented .segmented__option {
   min-height: 28px;
-  padding: 0 12px;
+  padding: 0;
   font-size: var(--text-sm);
 }
 .ui-segmented .segmented__option[aria-current="page"] {
   cursor: default;
+}
+/* Plain words; the chosen one in ink. */
+.ui-segmented .segmented__option,
+.ui-segmented .segmented__option.is-on {
+  background: none;
+  box-shadow: none;
+}
+.ui-segmented .segmented__option.is-on,
+.ui-segmented .segmented__option[aria-current="page"] {
+  color: var(--q-ink);
 }
 .segmented__count {
   color: var(--q-faint);
@@ -290,8 +304,16 @@ a.btn {
   width: 100%;
 }
 .ui-segmented.is-narrow .segmented__option {
-  flex: 1 1 0;
-  padding: 0 8px;
+  flex: 0 0 auto;
+  justify-content: flex-start;
+  padding: 0;
+}
+/* A narrow place, such as the inspector, takes the short labels. */
+.ui-segmented.is-narrow .segmented__full:has(+ .segmented__short) {
+  display: none;
+}
+.ui-segmented.is-narrow .segmented__short {
+  display: inline;
 }
 /* A button on its own in a page, such as a commit's way back: at the width of its words. */
 .ui-scroll > .btn {
@@ -331,7 +353,7 @@ a.btn {
   border: 0;
   border-radius: var(--radius-control);
   background: var(--color-paper-2);
-  box-shadow: inset 0 0 0 var(--rule-hair) var(--color-rule);
+  box-shadow: none;
   color: var(--color-ink);
   font: 500 var(--text-sm) / 1.2 var(--font-body);
   text-align: left;
@@ -481,8 +503,9 @@ div.dash-notice.is-alone:hover {
   margin: 0;
   padding: var(--space-2xs) 0;
   list-style: none;
-  border: var(--rule-hair) solid var(--q-rule);
+  border: 0;
   border-radius: var(--radius-card);
+  background: var(--q-paper-2);
 }
 /* A long tree scrolls in its own box, drawing only the rows around what it shows. */
 .ui-tree.is-long ul {
@@ -548,14 +571,14 @@ div.dash-notice.is-alone:hover {
 
 /* A file: its header sticks to the top of the page while its lines scroll under it. */
 .ui-file {
-  --diff-add: color-mix(in oklab, var(--tone-live) 13%, transparent);
-  --diff-add-strong: color-mix(in oklab, var(--tone-live) 24%, transparent);
-  --diff-del: color-mix(in oklab, var(--tone-alarm) 13%, transparent);
-  --diff-del-strong: color-mix(in oklab, var(--tone-alarm) 24%, transparent);
+  --diff-add: color-mix(in oklab, var(--tone-live) 8%, transparent);
+  --diff-add-strong: color-mix(in oklab, var(--tone-live) 12%, transparent);
+  --diff-del: color-mix(in oklab, var(--tone-alarm) 8%, transparent);
+  --diff-del-strong: color-mix(in oklab, var(--tone-alarm) 12%, transparent);
   --diff-pick: color-mix(in oklab, var(--tone-ask) 22%, transparent);
-  border: var(--rule-hair) solid var(--q-rule-2);
+  border: 0;
   border-radius: var(--radius-card);
-  background: var(--q-paper);
+  background: var(--q-paper-2);
   min-width: 0;
 }
 .ui-file + .ui-file {
@@ -570,7 +593,7 @@ div.dash-notice.is-alone:hover {
   gap: var(--space-xs);
   min-height: 40px;
   padding: 0 var(--space-xs) 0 2px;
-  border-bottom: var(--rule-hair) solid var(--q-rule-2);
+  border-bottom: 0;
   border-radius: var(--radius-card) var(--radius-card) 0 0;
   background: var(--q-paper-2);
 }
@@ -619,9 +642,6 @@ div.dash-notice.is-alone:hover {
 }
 .ui-reason {
   flex: none;
-  padding: 1px 6px;
-  border: var(--rule-hair) solid var(--q-rule-2);
-  border-radius: var(--q-chip-radius);
   color: var(--q-muted);
   font-size: var(--text-2xs);
 }
@@ -805,7 +825,7 @@ button.ui-line__nums:focus-visible {
   gap: var(--space-xs);
   max-width: 760px;
   padding: var(--space-xs) var(--space-sm);
-  border: var(--rule-hair) solid var(--q-rule-2);
+  border: 0;
   border-radius: var(--radius-card);
   background: var(--q-paper-2);
   font-family: var(--font-body);
@@ -861,11 +881,19 @@ button.ui-line__nums:focus-visible {
   gap: var(--space-xs);
   max-width: 760px;
   padding: var(--space-xs);
-  border: var(--rule-hair) solid var(--tone-ask);
+  border: 0;
   border-radius: var(--radius-card);
-  background: var(--q-paper);
+  background: var(--q-paper-2);
   font-family: var(--font-body);
   font-size: var(--text-sm);
+}
+/* The field is a fill of its own; the ask tone is the mark's alone. */
+.ui-note .note-field__text {
+  border: 0;
+  background: var(--q-paper);
+}
+.ui-note .note-field__text:focus-visible {
+  outline: 0;
 }
 .ui-note > .mark-badge {
   margin-top: 2px;
@@ -1257,4 +1285,10 @@ button.ui-row--card:hover .page-preview__frame {
 }
 .dash.is-phone .ui-row--card .ui-row__text {
   font-size: var(--q-meta);
+}
+
+/* A page's buttons beside its title carry no outline. */
+.dash-top .btn--secondary {
+  box-shadow: none;
+  background: var(--q-paper-2);
 }

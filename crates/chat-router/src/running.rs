@@ -374,9 +374,11 @@ impl Router {
                 // A turn's progress notifies no one, quiet or not: only its reply,
                 // a question, an approval, or an alert does.
                 self.transport.unrecorded().set_quiet(true);
-                let sent = self.delivery()?.send_tracked(&destination, rendered);
+                let sent = self
+                    .delivery()
+                    .map(|delivery| delivery.send_tracked(&destination, rendered));
                 self.transport.unrecorded().set_quiet(false);
-                let id = match sent {
+                let id = match sent? {
                     Ok(id) => id,
                     Err(error) => return self.progress_failed(index, live, was_uncertain, error),
                 };
@@ -722,31 +724,39 @@ impl Router {
                     self.active()?;
                     // A quiet turn's reply shows as any does, without a sound.
                     self.transport.unrecorded().set_quiet(agent.quiet);
-                    let delivery = if let Some(part) = parts.get(chunk) {
-                        if self.transport.status_root().is_some() {
-                            self.delivery()?
-                                .send_tracked(&destination, part)
-                                .and_then(|id| {
-                                    ensure!(bounded(&id, 256), "Invalid final message receipt");
-                                    if chunk == 0 {
-                                        self.remember_reply(index, &anchor, &id);
-                                    }
-                                    self.state.topics[index].latest_reply = Some(id);
-                                    Ok(())
-                                })
+                    self.transport
+                        .unrecorded()
+                        .set_routine(agent.quiet && !agent.quiet_schedule);
+                    // The marks reset whatever the send does, errors from
+                    // reaching the transport included.
+                    let delivery = (|| -> Result<()> {
+                        if let Some(part) = parts.get(chunk) {
+                            if self.transport.status_root().is_some() {
+                                self.delivery()?
+                                    .send_tracked(&destination, part)
+                                    .and_then(|id| {
+                                        ensure!(bounded(&id, 256), "Invalid final message receipt");
+                                        if chunk == 0 {
+                                            self.remember_reply(index, &anchor, &id);
+                                        }
+                                        self.state.topics[index].latest_reply = Some(id);
+                                        Ok(())
+                                    })
+                            } else {
+                                self.delivery()?.send(&destination, part)
+                            }
+                        } else if let Some(image) = images.get(chunk - parts.len()) {
+                            self.delivery()?.send_image(&destination, image, None)
                         } else {
-                            self.delivery()?.send(&destination, part)
+                            self.effect()?.send_media(
+                                &destination,
+                                &anchor,
+                                &videos[chunk - parts.len() - images.len()],
+                            )
                         }
-                    } else if let Some(image) = images.get(chunk - parts.len()) {
-                        self.delivery()?.send_image(&destination, image, None)
-                    } else {
-                        self.effect()?.send_media(
-                            &destination,
-                            &anchor,
-                            &videos[chunk - parts.len() - images.len()],
-                        )
-                    };
+                    })();
                     self.transport.unrecorded().set_quiet(false);
+                    self.transport.unrecorded().set_routine(false);
                     if let Err(error) = delivery {
                         eprintln!(
                             "{} reply delivery failed ({})",

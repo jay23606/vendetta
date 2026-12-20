@@ -506,6 +506,16 @@ pub struct Chat {
     changes: Changes,
 }
 
+/// Whether a message adds to a chat's unread count; a muted chat's own replies
+/// never do, since the owner muted them.
+fn counts(message: &Message, muted: bool) -> bool {
+    if muted {
+        message.counts_unread_muted()
+    } else {
+        message.counts_unread()
+    }
+}
+
 impl Chat {
     pub fn new() -> Chat {
         Chat::default()
@@ -1289,17 +1299,55 @@ impl Chat {
     }
 
     /// When a chat was last active, as the list orders it: its newest
-    /// message's time, else when it was made.
+    /// message's time outside a folded routine run, else when it was made.
     pub fn activity(&self, topic: &Topic) -> i64 {
-        self.list(&topic.id)
-            .last()
-            .map_or(topic.created_ms, |m| m.ts)
+        self.latest(&topic.id).map_or(topic.created_ms, |m| m.ts)
     }
 
     /// What a chat's row says under its title while its agent is in
-    /// `state`, from its newest message; none while it has none.
+    /// `state`, from its newest message outside a folded routine run (its
+    /// newest at all when it holds only those); none while it has none.
     pub fn row_preview(&self, topic: Option<&str>, state: AgentState) -> Option<String> {
-        self.list(&key(topic)).last().map(|m| m.row_preview(state))
+        let list = self.list(&key(topic));
+        self.latest(&key(topic))
+            .or(list.last())
+            .map(|m| m.row_preview(state))
+    }
+
+    /// A chat's newest message that no folded routine run holds: the card, its
+    /// work and its routine replies leave the row as they were.
+    fn latest(&self, k: &str) -> Option<&Message> {
+        let list = self.list(k);
+        let spans = crate::rows::routine_spans(list);
+        list.iter().enumerate().rev().find_map(|(at, m)| {
+            let held = spans
+                .iter()
+                .any(|&(first, end, _)| (first..end).contains(&at));
+            (!held && !m.routine).then_some(m)
+        })
+    }
+
+    /// The cards above a chat's composer for messages sent while its agent works (`queued`).
+    pub fn queued(
+        &self,
+        topic: Option<&str>,
+        running: bool,
+        delivers_now: bool,
+    ) -> crate::queued::Queued {
+        crate::queued::cards(
+            self.state.queues.get(&key(topic)),
+            self.list(&key(topic)),
+            running,
+            delivers_now,
+        )
+    }
+
+    /// A chat's pinned plan as one bar (`plan_bar`); none while it has no plan or the plan has no steps.
+    pub fn plan_bar(&self, topic: Option<&str>) -> Option<crate::plan_bar::PlanBar> {
+        self.state
+            .progress
+            .get(&key(topic))
+            .and_then(crate::plan_bar::bar)
     }
 
     /// When a chat's running turn began, over every message it holds
@@ -1659,11 +1707,12 @@ impl Chat {
 
     /// The marker that would mark everything read, if it is past the current one.
     pub fn unread_upto(&self, topic: Option<&str>) -> Option<u64> {
+        let muted = self.is_muted(topic);
         let newest = self
             .list(&key(topic))
             .iter()
             .rev()
-            .find(|m| m.from == Sender::Agent && m.numeric_id() > 0)?;
+            .find(|m| counts(m, muted))?;
         (newest.numeric_id() > self.read_marker(topic)).then(|| newest.numeric_id())
     }
 
@@ -1674,7 +1723,12 @@ impl Chat {
         Some(upto)
     }
 
+    fn is_muted(&self, topic: Option<&str>) -> bool {
+        topic.is_some_and(|t| self.state.topics.get(t).is_some_and(|t| t.muted))
+    }
+
     pub fn unread(&self, topic: Option<&str>) -> usize {
+        let muted = self.is_muted(topic);
         let read = self.read_marker(topic);
         let mut count = 0;
         // Lists are in ID order: everything before the first read message is read.
@@ -1683,16 +1737,8 @@ impl Chat {
             if id > 0 && id <= read {
                 break;
             }
-            // A Progress card or update, or a worker's note, counts as read.
-            if message.from == Sender::Agent
-                && !message.history
-                && !message.quiet
-                && !matches!(
-                    message.format,
-                    crate::models::Format::ProgressCard | crate::models::Format::ProgressUpdate
-                )
-                && id > read
-            {
+            // Progress, a worker's note or a quiet message counts as read.
+            if counts(message, muted) && id > read {
                 count += 1;
             }
         }

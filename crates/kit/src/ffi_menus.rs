@@ -12,10 +12,13 @@ impl From<chat_menu::Chat> for KitMenuChat {
         KitMenuChat {
             master: chat.master,
             manager: chat.manager,
+            team_updates: chat.team_updates,
             managers: chat.managers,
             muted: chat.muted,
             kept: chat.kept,
             ephemeral: chat.ephemeral,
+            snoozed: chat.snoozed,
+            settled: chat.settled,
             declared: chat.declared,
             startable: chat.startable,
             starting: chat.starting,

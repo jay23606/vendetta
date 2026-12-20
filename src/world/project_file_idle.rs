@@ -25,6 +25,7 @@ idle_stop = false
 [schedules.ping]
 agent = "solo"
 prompt = "PING SOLO"
+quiet = true
 "#;
 
 const TEAM: &str = r#"
@@ -104,6 +105,21 @@ fn an_idle_agent_its_file_lets_stop_stops_and_its_schedule_or_an_agent_starts_it
 
     // Its file schedule starts it again in its own conversation and prompts it.
     let ping = shop.file_schedules()["ping"]["schedule"]["id"].clone();
+    // Listings keep coming while it starts, as any client's do: one that does
+    // not show it yet must not drop the mark of its quiet turn.
+    let polling = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let poller = {
+        let polling = polling.clone();
+        let terminals = shop.world.terminals.clone();
+        vendetta_instance::spawn(move || {
+            let mut control =
+                Control::new(terminals).owner(vendetta_agents::agents::owner::Owner::Always);
+            while polling.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = control.call("list_agents", json!({}));
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        })
+    };
     shop.world
         .call("run_schedule", json!({"id": ping}))
         .unwrap();
@@ -111,6 +127,12 @@ fn an_idle_agent_its_file_lets_stop_stops_and_its_schedule_or_an_agent_starts_it
     assert_eq!(woken["conversation_key"], key.as_str(), "{woken}");
     wait("the schedule prompts solo", || {
         shop.typed(&woken["pid"]).contains("PING SOLO")
+    });
+    polling.store(false, std::sync::atomic::Ordering::Relaxed);
+    poller.join().unwrap();
+    wait("the woken turn is a quiet schedule's", || {
+        shop.declared("solo")
+            .is_some_and(|solo| solo["quiet"] == true && solo["quiet_schedule"] == true)
     });
     let args = &shop.starts()[&(woken["pid"].as_u64().unwrap() as u32)];
     assert!(args.iter().any(|arg| arg == "--resume"), "{args:?}");

@@ -23,6 +23,7 @@ mod diff;
 mod git;
 mod pages;
 mod store;
+mod turn;
 mod views;
 mod watch;
 mod work;
@@ -47,6 +48,8 @@ const HISTORY: usize = 60;
 /// How often an open change's pull request is looked up again.
 const PULLS: Duration = Duration::from_secs(600);
 const PLUGIN: &str = "diff";
+/// The service the app reads each chat's change totals and pull request from.
+const SERVICE: &str = "diff";
 
 /// Changes: each agent's committed work as diffs you read and comment on in the apps.
 #[derive(Default, Deserialize, schemars::JsonSchema)]
@@ -79,6 +82,9 @@ struct Live {
     process_key: String,
     /// When its state last changed, by the agent's own records.
     updated_ms: i64,
+    /// While it runs a turn: when the worker says that turn began. A new
+    /// value is a new turn, signalled by its harness where it can.
+    turn_ms: Option<i64>,
 }
 
 /// Who asks a command, as the worker found them.
@@ -139,6 +145,10 @@ struct Plugin {
     more: HashMap<String, usize>,
     /// Each change's work tree as last read.
     snapshots: HashMap<String, Rc<work::Snapshot>>,
+    /// Each agent's work tree as its latest turn began.
+    turns: turn::Snapshots,
+    /// How many files each change's This turn view last showed.
+    turn_counts: HashMap<String, usize>,
     /// Work tree views to read again when next built: opened, or the agent's turn ended.
     reread: HashSet<String>,
     watch: watch::Watch,
@@ -191,6 +201,8 @@ impl Plugin {
             expanded: HashSet::new(),
             more: HashMap::new(),
             snapshots: HashMap::new(),
+            turns: turn::Snapshots::default(),
+            turn_counts: HashMap::new(),
             reread: HashSet::new(),
             watch: watch::Watch::new(),
             held: VecDeque::new(),
@@ -414,6 +426,7 @@ impl Plugin {
                     state: agent["state"].as_str().unwrap_or_default().to_owned(),
                     process_key: agent["process_key"].as_str().unwrap_or_default().to_owned(),
                     updated_ms: agent["updated_ms"].as_i64().unwrap_or(0),
+                    turn_ms: agent["turn_started_ms"].as_i64().filter(|ms| *ms > 0),
                 },
             );
         }
@@ -436,6 +449,29 @@ impl Plugin {
             }
         }
         self.turn_began.retain(|key, _| live.contains_key(key));
+        // A turn began (its harness said so, or its state changed to running):
+        // the work tree is held as it is now, in place of the last turn's.
+        for (key, agent) in &live {
+            let Some(began) = agent.turn_ms else { continue };
+            if self.turns.began(key) == Some(began) {
+                continue;
+            }
+            // The last turn's count goes with its snapshot.
+            self.clear_turn_counts(|owner| owner == key);
+            // A sandbox's work tree is its container's: never read from the host.
+            let place = if vendetta_protocol::sandbox_identity(key).is_some() {
+                None
+            } else {
+                self.agent_place(key, agent)
+            };
+            match place {
+                Some(place) => self.turns.begin(&self.root, key, place.top, began),
+                None => self.turns.forget(key),
+            }
+        }
+        self.turns.retain(|key| live.contains_key(key));
+        // An exited agent takes its count.
+        self.clear_turn_counts(|owner| !live.contains_key(owner));
         // A turn ended: seen running, now idle; or, too quick for two reads to
         // see it run, an idle time that moved on with a new final reply. An
         // idle agent's time also moves without a turn, as when it is renamed.
@@ -468,13 +504,14 @@ impl Plugin {
         self.context.people = people;
         self.context.managers = managers;
         for (key, ended_ms) in ended {
+            self.clear_turn_counts(|owner| owner == key);
             // Its open Uncommitted views read the work tree again.
             let pages: Vec<String> = self
                 .held
                 .iter()
                 .filter(|page| {
                     comments::page_of(page).is_some_and(|(id, shows)| {
-                        shows == comments::Shows::Work
+                        matches!(shows, comments::Shows::Work | comments::Shows::Turn)
                             && self.store.changes.get(&id).is_some_and(|c| c.owner == key)
                     })
                 })
@@ -494,6 +531,14 @@ impl Plugin {
             self.check_pulls(false, Some(&key));
         }
         Ok(())
+    }
+
+    /// Forgets the This turn count of each change whose owner `gone` names:
+    /// the tab shows none until the view is built again.
+    fn clear_turn_counts(&mut self, gone: impl Fn(&str) -> bool) {
+        let changes = &self.store.changes;
+        self.turn_counts
+            .retain(|id, _| changes.get(id).is_none_or(|c| !gone(&c.owner)));
     }
 
     /// Where an agent works. A sandbox's agent: its sandbox says, and the
@@ -975,8 +1020,8 @@ impl Plugin {
             let set = self.client.call_timeout(
                 "ui_set_contributions",
                 json!({"contributions": pages::contributions(badge),
-                    "on_demand": ["change-", "commits-", "commit-", "work-", "agent-", "team-"],
-                    "fresh": ["work-"]}),
+                    "on_demand": ["change-", "commits-", "commit-", "work-", "turn-", "agent-", "team-"],
+                    "fresh": ["work-", "turn-"]}),
                 CALL_TIME,
             );
             self.say("contributions", set.as_ref().err());
@@ -1072,6 +1117,25 @@ impl Plugin {
             ([], []) => bail!("You have no open change: open one with `vendetta diff open TITLE`"),
             _ => bail!("You have several open changes: name one"),
         }
+    }
+
+    /// Each chat's change totals and pull request, for the app's rows
+    /// (`chats_git`): `{chats: [{owner, added, removed, state, pr?}]}`.
+    fn chats_git(&self) -> Value {
+        let totals: Vec<ChatChange> = self
+            .store
+            .changes
+            .values()
+            .map(|change| ChatChange {
+                owner: &change.owner,
+                state: change.state,
+                active_ms: change.active_ms,
+                added: change.latest().map_or(0, |r| r.add),
+                removed: change.latest().map_or(0, |r| r.del),
+                pr: change.pr.as_ref().map(|pr| (pr.number, pr.state.as_str())),
+            })
+            .collect();
+        chats_git(&totals)
     }
 
     fn summary(&self, change: &Change) -> Value {
@@ -1387,6 +1451,44 @@ fn change_link(id: &str) -> String {
     format!("vendetta://page/{PLUGIN}/{}", pages::change_page(id, None))
 }
 
+/// One change as `chats_git` reads it.
+struct ChatChange<'a> {
+    owner: &'a str,
+    state: State,
+    active_ms: i64,
+    added: u32,
+    removed: u32,
+    /// Its pull request's number and state, where one is found.
+    pr: Option<(u64, &'a str)>,
+}
+
+/// What a chat's row shows of its changes: its open change, else its most
+/// recently active, with that change's totals and pull request.
+fn chats_git(changes: &[ChatChange]) -> Value {
+    let mut best: std::collections::BTreeMap<&str, &ChatChange> = std::collections::BTreeMap::new();
+    for change in changes {
+        let rank = |c: &ChatChange| (c.state == State::Open, c.active_ms);
+        if best
+            .get(change.owner)
+            .is_none_or(|old| rank(change) > rank(old))
+        {
+            best.insert(change.owner, change);
+        }
+    }
+    let chats: Vec<Value> = best
+        .values()
+        .map(|c| {
+            let mut chat = json!({"owner": c.owner, "added": c.added, "removed": c.removed,
+                "state": c.state.word()});
+            if let Some((number, state)) = c.pr {
+                chat["pr"] = json!({"number": number, "state": state});
+            }
+            chat
+        })
+        .collect();
+    json!({"chats": chats})
+}
+
 fn run() -> Result<()> {
     let explicit = vendetta_ui_common::plugin::config_flag(
         "vendetta-diff",
@@ -1405,10 +1507,17 @@ fn run() -> Result<()> {
         Topic::UiCalls,
         Topic::Resync,
         Topic::Prompts,
+        Topic::ServiceCalls,
     ])?;
+    client.call(
+        "set_services",
+        json!({"services": [{"name": SERVICE, "methods": [{"name": "chats_git",
+            "callers": ["plugin"], "deadline_ms": 5_000, "max_calls": 2}]}]}),
+    )?;
     let root = vendetta_protocol::state_directory().join("diff");
     let store = Store::load(&root.join("changes.json"))?;
     let mut plugin = Plugin::new(client, root, store);
+    turn::clear(&plugin.root);
     plugin.read_context()?;
     let owners: Vec<String> = plugin
         .store
@@ -1457,6 +1566,19 @@ fn run() -> Result<()> {
                 }
                 Event::UiCall { call, plugin: name } if name == PLUGIN => {
                     dirty |= plugin.answer(call)?;
+                }
+                Event::ServiceCall { call, service } if service == SERVICE => {
+                    // From memory, so it answers inside the loop; never resent.
+                    if plugin
+                        .client
+                        .call("service_take", json!({"call": call}))
+                        .is_ok()
+                    {
+                        let _ = plugin.client.call(
+                            "service_reply",
+                            json!({"call": call, "result": plugin.chats_git()}),
+                        );
+                    }
                 }
                 Event::Transcript { process_key } => {
                     transcripts.insert(process_key);

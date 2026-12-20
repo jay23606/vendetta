@@ -1105,7 +1105,7 @@ fn send_once(
             named.as_ref().map(|named| &named.naming),
         ) {
             Ok(submitted) => {
-                control.prompted(&args.id);
+                control.prompted(&args.id, control.schedule_sent(&args).as_deref());
                 control.named(named, &agent.provider);
                 let mut receipt = Sent::submitted(&args.id);
                 // A command its bridge answered itself: its reply is this.
@@ -1187,7 +1187,7 @@ fn send_once(
         }
         Ok(result) => result?,
     }
-    control.prompted(&args.id);
+    control.prompted(&args.id, control.schedule_sent(&args).as_deref());
     control.named(named, &agent.provider);
     let mut receipt = Sent::submitted(&args.id);
     if !slash {
@@ -1394,7 +1394,7 @@ fn chosen(
     choice: vendetta_agents::agents::harnesses::Choice,
     queued: bool,
 ) -> Result<Value> {
-    control.prompted(&id);
+    control.prompted(&id, None);
     let identity = control
         .agents
         .get(&id)

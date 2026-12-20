@@ -34,6 +34,7 @@ brief = "HELPER BRIEF"
 
 [schedules.ping]
 agent = "lead"
+quiet = true
 prompt = "PING THE LEAD"
 
 [schedules.daily]
@@ -361,6 +362,12 @@ fn a_sandbox_projects_trusted_file_runs_its_team_and_schedules_inside() {
     shop.owner("run_schedule", json!({"id": id("ping")}));
     wait("the schedule's prompt in the lead", || {
         shop.typed(pid).contains("PING THE LEAD")
+    });
+    // Quiet as its file says: the sandbox's own worker marks the turn, as a
+    // schedule's, through the host.
+    wait("the lead's turn quiet, a schedule's", || {
+        shop.declared("lead")
+            .is_some_and(|lead| lead["quiet"] == true && lead["quiet_schedule"] == true)
     });
     // Restarts are fast here: a paused one would have been started by now.
     assert!(
