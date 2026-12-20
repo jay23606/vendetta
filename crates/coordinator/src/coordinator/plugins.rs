@@ -71,17 +71,17 @@ pub fn plugins(config: &super::Config) -> Result<vendetta_plugins::Plugins> {
     Ok(plugins)
 }
 
-/// Whether plugin `name` needs no worker: the coordinator answers it itself,
-/// as it does its password managers and proxies. Only a relayed plugin
-/// (`relayed`) waits for one.
+/// Whether plugin `name` starts with the coordinator: its password managers,
+/// which it answers itself, and `tools`. Every other plugin, the proxies
+/// included, starts at the first worker link.
 fn standalone(name: &str) -> bool {
-    vendetta_base::link::wire::relayed(name).is_none()
+    super::plugin_secrets::is_provider(name) || name == "tools"
 }
 
 /// Which of the coordinator's plugins start together.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Group {
-    /// Those that need no worker: its password managers and proxies.
+    /// Those that start with the coordinator: its password managers and `tools`.
     Standalone,
     /// The others: once a worker links.
     Linked,

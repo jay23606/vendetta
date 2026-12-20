@@ -4,6 +4,7 @@ Rules for projects as records across places (`projects::{registry,branch,placeme
 
 ## Where things live
 
+- `base::project_identity` never runs git.
 - `registry::locate` (cached 30 s) uses a terminal session's own folder, never a pane's current one. A gone folder, or a `/proc` cwd ending " (deleted)", keeps its last project or a known checkout's; never walk up to a parent repository.
 - With a coordinator, `projects.json` is the cache `sync` keeps (`docs/dev/coordinator-state.md`); `reconcile.rs`'s `hand_over` moves bindings between the workers that run a project's file.
 - `projects::branch` reads the file blob through `git ls-tree`/`cat-file`, bounded, no hooks, cached by commit; fetches every 5 min (`VENDETTA_TEST_PROJECT_FETCH_MS`).
