@@ -483,7 +483,11 @@ mod tests {
             });
         }
         let shared = Arc::new(Shared {
-            state: Mutex::new(State::default()),
+            state: Mutex::new(State {
+                caller: Some("vc1.test".into()),
+                caller_asked: true,
+                ..State::default()
+            }),
             changed: Condvar::new(),
             out: Mutex::new(std::io::stdout()),
             admin: "the admin".into(),
