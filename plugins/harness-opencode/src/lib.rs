@@ -71,14 +71,14 @@ impl Plugin for OpenCode {
     }
 
     fn tools_home(&self) -> Result<std::path::PathBuf> {
-        tools::config_folder()
+        tools::tools_folder()
     }
 
     fn tools_register(
         &self,
         request: &vendetta_harness::wire::RegisterRequest,
     ) -> Result<vendetta_harness::wire::Registered> {
-        tools::register(&tools::config_folder()?, request)
+        tools::register(&tools::tools_folder()?, request)
     }
 
     fn tools_reload(
@@ -92,7 +92,7 @@ impl Plugin for OpenCode {
         &self,
         request: &vendetta_harness::wire::ImportRequest,
     ) -> Result<vendetta_harness::wire::Imported> {
-        tools::import(&tools::config_folder()?, request)
+        tools::import(&tools::tools_folder()?, request)
     }
 }
 

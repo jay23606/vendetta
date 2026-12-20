@@ -249,9 +249,6 @@ fn register(id: &str, request: &RegisterRequest) -> Outcome {
                 .map(|path| path.display().to_string())
                 .collect();
             outcome.clashes = done.clashes;
-            if request.gone {
-                outcome.state = "removed";
-            }
         }
         Err(error) if format!("{error:#}").starts_with("unsupported") => {
             outcome.state = "unsupported";

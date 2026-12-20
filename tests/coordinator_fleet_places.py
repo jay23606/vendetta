@@ -29,7 +29,7 @@ def main():
     assert BINARY.is_file(), f'Build the test binary first: {BINARY}'
     with tempfile.TemporaryDirectory(prefix='vt-fp-') as temporary, contextlib.ExitStack() as stack:
         temp = Path(temporary).resolve()
-        base = {key: value for key, value in os.environ.items() if not key.startswith(('TMUX', 'VENDETTA'))}
+        base = {key: value for key, value in os.environ.items() if (not key.startswith(('TMUX', 'VENDETTA')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
         gitconfig = temp / 'gitconfig'
         gitconfig.write_text(f'[url "file://{temp}/forge/"]\n\tinsteadOf = https://git.example.dev/\n'
                              '[protocol "file"]\n\tallow = always\n'

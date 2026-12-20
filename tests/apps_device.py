@@ -73,7 +73,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='vt-ad-', dir='/tmp') as temporary:
         temp = Path(temporary)
         env = {key: value for key, value in os.environ.items()
-               if not key.startswith(('TMUX', 'VENDETTA')) and key not in ('OMP_PROFILE', 'PI_PROFILE')}
+               if (not key.startswith(('TMUX', 'VENDETTA')) or key == 'VENDETTA_TEST_HARNESS_HOME') and key not in ('OMP_PROFILE', 'PI_PROFILE')}
         for variable in ('XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME',
                          'XDG_RUNTIME_DIR'):
             directory = temp / variable.lower()

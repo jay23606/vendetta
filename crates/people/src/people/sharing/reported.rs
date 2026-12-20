@@ -156,31 +156,13 @@ fn shareable(kind: Kind) -> BTreeSet<String> {
 /// start stays, to start once it can; anything gone or refused goes.
 pub(crate) fn shareable_now(mut set: Set) -> Set {
     let (skills, servers) = (shareable(Kind::Skill), shareable(Kind::Mcp));
-    // Another gateway's (`NAME@PROVIDER`) is that gateway's to say.
-    set.skills
-        .retain(|name| remote(name).is_some() || skills.contains(name));
-    set.mcp
-        .retain(|name| remote(name).is_some() || servers.contains(name));
+    set.skills.retain(|name| skills.contains(name));
+    set.mcp.retain(|name| servers.contains(name));
     set.tools.retain(|pick| {
         pick.split_once('/')
-            .is_some_and(|(server, _)| remote(server).is_some() || servers.contains(server))
+            .is_some_and(|(server, _)| servers.contains(server))
     });
     set
-}
-
-/// `NAME@PROVIDER`: another gateway's skill or server, as `(NAME, PROVIDER)`.
-pub fn remote(key: &str) -> Option<(&str, &str)> {
-    key.rsplit_once('@')
-        .filter(|(name, provider)| !name.is_empty() && valid_provider(provider))
-}
-
-/// A provider's name: a worker's as the coordinator knows it, or `coordinator`.
-pub fn valid_provider(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 64
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
 
 #[cfg(test)]

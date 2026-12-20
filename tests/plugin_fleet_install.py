@@ -47,7 +47,7 @@ def main():
             contextlib.ExitStack() as stack:
         temp = Path(temporary)
         base = {key: value for key, value in os.environ.items()
-                if not key.startswith(('TMUX', 'VENDETTA', 'ANTHROPIC', 'CLAUDE', 'OPENAI'))}
+                if (not key.startswith(('TMUX', 'VENDETTA', 'ANTHROPIC', 'CLAUDE', 'OPENAI')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
 
         # A repository with both plugins in subfolders.
         repo = temp / 'repo'

@@ -276,9 +276,20 @@ def master_start(command=None):
     return f'[master.start]\ncommand = {json.dumps([str(part) for part in command])}\n'
 
 
+def own_harness_home(env):
+    """Keeps the harnesses' tools folders of the worker `env` starts in the check's own home
+    (`VENDETTA_TEST_HARNESS_HOME`, tests/fixtures/own_folders.py), whatever filter built `env`:
+    a worker without it registers in the user's own configs. Changes `env` in place."""
+    if not env.get('VENDETTA_TEST_HARNESS_HOME'):
+        home = os.environ.get('VENDETTA_TEST_HARNESS_HOME')
+        assert home, 'Run the check through tests/slot --integration: it gives the harnesses a home of their own'
+        env['VENDETTA_TEST_HARNESS_HOME'] = home
+
+
 @contextlib.contextmanager
 def worker(binary, socket, config, env, log):
     own_data(env)
+    own_harness_home(env)
     if os.environ.get('VENDETTA_TEST_SCOPES') == '1' and not serves(config, 'scopes'):
         # Every owned worker with the scopes plugin on: the tests that launch agents
         # must pass with each agent moved into a scope as well as without.

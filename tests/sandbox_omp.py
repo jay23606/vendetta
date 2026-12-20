@@ -45,7 +45,7 @@ def main():
     name = 'ompbox'
     container = prefix + name
     scratch = Path(tempfile.mkdtemp(prefix='vt-so-', dir=os.environ.get('VENDETTA_TEST_TMP')))
-    env = {key: value for key, value in os.environ.items() if not key.startswith(('TMUX', 'VENDETTA'))}
+    env = {key: value for key, value in os.environ.items() if (not key.startswith(('TMUX', 'VENDETTA')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
     runtime_dir = Path(tempfile.mkdtemp(prefix='mxv-'))
     env['VENDETTA_TEST_LINK_SILENCE_MS'] = '6000'
     # The image build checks omp alone: Claude's and Codex's are tests/sandboxes.py's and sandbox_codex_agy.py's.

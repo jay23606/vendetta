@@ -6,8 +6,9 @@
 //! The bridge names the agent it runs under with a caller token
 //! ([`CALLER`]); the worker's relay passes it on only once it confirmed the
 //! token names a live agent of this very target, and then calls to a server
-//! on this host carry it (`http::CALLER_HEADER`), so a filler such as
-//! brave-mcp types a secret for that agent alone.
+//! the owner marked `--caller` (on loopback or the tailnet) carry it
+//! (`http::CALLER_HEADER`), so a filler such as brave-mcp types a secret for
+//! that agent alone.
 use super::{Gate, Gateway, http::MAX_LINE, upstream::Upstream};
 use anyhow::Result;
 use serde_json::{Value, json};

@@ -554,7 +554,7 @@ path, real_path, files, bytes}` (`path` is the entry in the harness's folder, of
 is returned), or `not_importable` (a stdio server). A stdio `mcp-remote URL --header …` wrapper is an HTTP
 server at that URL. `tools_import {op: "remove", skills, servers}` removes exactly those names, by
 marker-free edits that touch nothing else, and answers `{removed: {skills, servers}, skipped?: [{name,
-why}]}`; a name the harness does not hold is skipped. Only the owner removes, after the library
+why}]}`; a name the harness does not hold is skipped, and so is a skill whose entry (a link or a folder) lies inside a git work tree, `why: "kept: in a git checkout (PATH)"`; a link outside a tree that points into one goes. Only the owner removes, after the library
 holds a verified copy.
 
 ## Teams
@@ -1423,7 +1423,7 @@ these. None needs root.
 | Method | Notes |
 |---|---|
 | `people_overview {}` | `{me, everyone, host, people, projects, available, jobs}`: `me` `{name, display_name, admin, line, projects: [{name, sandbox, state?, folder?, shared_with: [{person, display_name, share}]}]}`; `everyone` `{sharing: [item], line}`; each person `{name, display_name, status, setup, outdated, master, master_off_confirm, address, fix, account, line, projects: [{name, owner, shared_with_me?, share?, state}], project_sharing: {PROJECT: [item]}, sharing: [item]}`; `projects` `{PROJECT: [item]}` for the admin's sandbox projects; `available` `{claude, git, voice, skills, passwords}`; `jobs` as `jobs`. `status` `online`, `offline`, `setting_up`, or `removing`; `address` `{state: "live"\|"fix"\|"offline", url}`; `fix` `{title, steps: [{label, detail?, url?, copy?}], note?}` or `null`. An item: `{what, kind, title, detail, sources: ["everyone"\|"person"\|"project"], here, state: "ok"\|"unavailable"\|"gone", restart: [PROJECT], always?, login?}`; a Claude item's `login` `{uses, here?, default, choose}` (`own` or `coordinator`: the source it uses, the one named on this list's own target, the worker's default; `choose` while joined to a coordinator or a source is named); `host` `{sharing: [item]}`, this worker's own agents; `host` and each of the admin's `projects` start with an `always` Claude item (no switch, only its source) while `choose` would be true. On a person's worker: `{me, admin: {name, display_name, sharing, project_sharing}, people: [{name, display_name, status, projects}]}`. |
-| `sharing_set {to, what, on}` | `to` `everyone`, `host` (the worker's own agents: skills, tools, and Claude's source only), `person:NAME`, `project:NAME`, or `project:PERSON/NAME`; `what` `claude` (`claude@own`, `claude@coordinator`: from that source; `claude` alone, the worker's `[claude] login`), `codex` and `agy` (the Codex and Antigravity logins, from `to`'s Claude source; never on `host`, which always has them), `git`, `voice`, `skill:NAME`, `mcp:NAME`, `tool:SERVER/TOOL` (another gateway's `NAME@PROVIDER`), `vault:SCHEME://VAULT`, or `item:SCHEME://VAULT/ITEM` (names or ids; ids are kept). At once, no job; a session gets a changed tool at once, and its first or loses its last on its own reload, once idle ([shared skills](#shared-skills-and-mcp-tools)). `{entry: {to, what}, on}`. Refuses `sharing_not_here` (Claude or Git on the admin's project, Voice on any project), `sharing_chats` (a person's Chats), `sharing_unknown`, `sharing_busy`, `secrets_ambiguous`, `not_sandbox`. |
+| `sharing_set {to, what, on}` | `to` `everyone`, `host` (the worker's own agents: skills, tools, and Claude's source only), `person:NAME`, `project:NAME`, or `project:PERSON/NAME`; `what` `claude` (`claude@own`, `claude@coordinator`: from that source; `claude` alone, the worker's `[claude] login`), `codex` and `agy` (the Codex and Antigravity logins, from `to`'s Claude source; never on `host`, which always has them), `git`, `voice`, `skill:NAME`, `mcp:NAME`, `tool:SERVER/TOOL`, `vault:SCHEME://VAULT`, or `item:SCHEME://VAULT/ITEM` (names or ids; ids are kept). At once, no job; a session gets a changed tool at once, and its first or loses its last on its own reload, once idle ([shared skills](#shared-skills-and-mcp-tools)). `{entry: {to, what}, on}`. Refuses `sharing_not_here` (Claude or Git on the admin's project, Voice on any project), `sharing_chats` (a person's Chats), `sharing_unknown`, `sharing_busy`, `secrets_ambiguous`, `not_sandbox`. |
 | `sharing_set {to, what: "claude", login}` | owner callers | Where `to`'s Claude login comes from: `own`, `coordinator`, or `default`, named on `to`'s own entry (one that took Claude from a wider entry gets one of its own; `host` and the admin's projects, which always have Claude, keep only the source). `{entry, login}`. |
 | `sharing_sources {kind, to}` | `kind` `skill`, `mcp`, or `vault`: `{plugin: "running"\|"unavailable", items: [{what, title, detail, state: "ok"\|"refused"\|"failed"\|"locked", reason?, on, sources}]}`. |
 | `sharing_search {query, to, limit?}` | `{items: [{what, title, detail, on}]}`: the admin's provider's items by title, at most 50 (20 by default), `what` `item:SCHEME://VAULT_ID/ITEM_ID`; never a value. |
@@ -2193,8 +2193,9 @@ worker's relay asks the worker (`tools_caller`) whether the token names a live a
 target, and ends a connection whose first line is anything else, or whose token it does not
 confirm, before any MCP; only then does it open the gateway. The relay's `coordinator/tools.sock`
 and the gateway's `provide.sock` are reached by the worker's tools plugin alone. Each call a session
-makes to an HTTP server on loopback carries the token as `X-Vendetta-Caller`, so a filler such as
-brave-mcp types a secret for that agent alone; no call off this host carries one.
+makes to a server the owner added with `mcp add --caller` carries the token as `X-Vendetta-Caller`,
+so a filler such as brave-mcp types a secret for that agent alone; such a server is on this machine's
+loopback or the tailnet, and no other call carries one.
 
 | Method | Callers | Result |
 |---|---|---|
@@ -2218,8 +2219,8 @@ brave-mcp types a secret for that agent alone; no call off this host carries one
 | `share_items_report {skills, mcp}` | the plugin that shares tools | The library's names and states, whole: `skills: [{id, name, description, source, state: "ok", reason}]`, `mcp: [{id, name, transport: "http", tools?, source, state: "ok"\|"failed", reason}]`, `tools` the names its last listing gave; `failed` is a server that would not answer, whose sign-in is missing (`vendetta mcp login NAME`) or whose references wait for you (`vendetta secret confirm`). Kept until the next report or its connection ends. Publishes `sharing` and `proxy`. |
 
 Each target's `vendetta-tools/shared/state.json` is `{skills, mcp, gateway, revision}`: digests, whether the gateway is offered, and a revision that
-changes whenever the folder's content does (the library's or the target's picks). Only the host reads
-it; no harness does. A container's host reads it over the container's link and tells the
+changes whenever the folder's content does (the library's or the target's picks). No harness reads
+it. A container's host takes the revision, skills and gateway from the tools plugin's report and tells the
 container's worker, at link start and at each revision change, `tools_report {targets: [{id, kind:
 "sandbox"\|"person", dir: "/run/vendetta-tools/shared", revision, skills, gateway}]}` for that container alone; the
 worker, accepting it only from its host's link, has its own harnesses register exactly that target
@@ -2488,7 +2489,7 @@ targets go back to their worker unwrapped. `claude_sync` is
 `{synced: false}`. `claude_push {access, expires_ms}`, the Claude proxy's only, pushes the
 holder's refreshed token back, sealed, under the `refresh` lease it holds.
 
-The `welcome` carries `proxies: {claude, git, tools?}`, whether the Claude proxy runs, `tools` whether its own tools plugin offers a gateway (`@coordinator`), and the git
+The `welcome` carries `proxies: {claude, git, tools?}`, whether the Claude proxy runs, `tools` whether its own tools plugin runs a gateway, and the git
 proxy's hosts. A joined worker keeps it, holds its own proxy plugins in standby, and
 mirrors each of its targets' folders, which the coordinator sends once it knows the
 worker's targets and whenever one changes as `{"proxy_folders": {"folders": [{target, sockets, files?}]}}`:

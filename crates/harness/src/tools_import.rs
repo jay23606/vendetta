@@ -146,26 +146,66 @@ pub fn description(text: &str) -> String {
     String::new()
 }
 
+/// What `remove_skill` did with one name.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Removal {
+    Removed,
+    Missing,
+    /// The entry sits inside a git work tree (its path): the owner's to move.
+    Kept(PathBuf),
+}
+
+impl Removal {
+    /// Files the outcome of `name` in `done`: removed, or skipped with why.
+    pub fn record(self, name: &str, done: &mut crate::wire::ImportDone) {
+        match self {
+            Self::Removed => done.removed.skills.push(name.to_owned()),
+            Self::Missing => done.skipped.push(Skipped {
+                name: name.to_owned(),
+                why: "not found".into(),
+            }),
+            Self::Kept(checkout) => done.skipped.push(Skipped {
+                name: name.to_owned(),
+                why: format!("kept: in a git checkout ({})", checkout.display()),
+            }),
+        }
+    }
+}
+
+/// The git work tree `folder` (a skills folder, itself maybe a link) lies in.
+fn work_tree(folder: &Path) -> Option<PathBuf> {
+    fs::canonicalize(folder)
+        .ok()?
+        .ancestors()
+        .find(|ancestor| ancestor.join(".git").exists())
+        .map(Path::to_path_buf)
+}
+
 /// Takes skill `name` out of `folder`: its folder, or the link to it, and
 /// never what a link points at, which may be another harness's skill or the
-/// shared `~/.agents/skills`. Not found is `false`, and a name that is a path
-/// is refused.
-pub fn remove_skill(folder: &Path, name: &str) -> Result<bool> {
+/// shared `~/.agents/skills`. Not found is `Missing`, and a name that is a
+/// path is refused. An entry (link or folder) that sits inside a git work
+/// tree stays (`Kept`): it is the owner's to move there. A link outside a
+/// tree that points into one is only a link, and goes.
+pub fn remove_skill(folder: &Path, name: &str) -> Result<Removal> {
     anyhow::ensure!(
         !name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != "..",
         "{name} is no skill name"
     );
     let path: PathBuf = folder.join(name);
     let Ok(metadata) = fs::symlink_metadata(&path) else {
-        return Ok(false);
+        return Ok(Removal::Missing);
     };
+    if let Some(checkout) = work_tree(folder) {
+        return Ok(Removal::Kept(checkout));
+    }
     if metadata.file_type().is_symlink() || metadata.is_file() {
         fs::remove_file(&path)
     } else {
         fs::remove_dir_all(&path)
     }
     .with_context(|| format!("remove {}", path.display()))?;
-    Ok(true)
+    Ok(Removal::Removed)
 }
 
 /// The headers whose values are not credentials, whatever they hold.
@@ -346,11 +386,65 @@ mod tests {
             fs::canonicalize(folder.join("plain")).unwrap()
         );
         // The link goes, the shared folder and its files stay; a plain folder goes whole.
-        assert!(remove_skill(&folder, "proton-pass").unwrap());
+        assert_eq!(
+            remove_skill(&folder, "proton-pass").unwrap(),
+            Removal::Removed
+        );
         assert!(!folder.join("proton-pass").exists() && shared.join("SKILL.md").is_file());
-        assert!(remove_skill(&folder, "plain").unwrap());
+        assert_eq!(remove_skill(&folder, "plain").unwrap(), Removal::Removed);
         assert!(!folder.join("plain").exists());
-        assert!(!remove_skill(&folder, "plain").unwrap());
+        assert_eq!(remove_skill(&folder, "plain").unwrap(), Removal::Missing);
+    }
+
+    #[test]
+    fn an_entry_inside_a_git_tree_stays_and_a_link_outside_one_pointing_in_goes() {
+        let root = tempfile::tempdir().unwrap();
+        let tree = root.path().join("dotfiles");
+        let inside = tree.join("skills");
+        fs::create_dir_all(inside.join("kept")).unwrap();
+        fs::create_dir_all(tree.join(".git")).unwrap();
+        fs::write(inside.join("kept/SKILL.md"), "---\nname: kept\n---\n").unwrap();
+        // A skills folder that is a link into the tree: its entries are in the tree.
+        let linked = root.path().join("harness-skills");
+        std::os::unix::fs::symlink(&inside, &linked).unwrap();
+        let canonical = fs::canonicalize(&tree).unwrap();
+        assert_eq!(
+            remove_skill(&inside, "kept").unwrap(),
+            Removal::Kept(canonical.clone())
+        );
+        assert_eq!(
+            remove_skill(&linked, "kept").unwrap(),
+            Removal::Kept(canonical)
+        );
+        assert!(
+            inside.join("kept/SKILL.md").is_file(),
+            "the tree lost a file"
+        );
+        let mut done = crate::wire::ImportDone::default();
+        remove_skill(&inside, "kept")
+            .unwrap()
+            .record("kept", &mut done);
+        assert!(done.removed.skills.is_empty());
+        assert!(
+            done.skipped[0].why.starts_with("kept: in a git checkout ("),
+            "{:?}",
+            done.skipped
+        );
+        // A link inside the tree that points outside it: the entry sits in the tree, so it stays.
+        let elsewhere = root.path().join("elsewhere");
+        fs::create_dir_all(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, inside.join("away")).unwrap();
+        assert!(matches!(
+            remove_skill(&inside, "away").unwrap(),
+            Removal::Kept(_)
+        ));
+        assert!(inside.join("away").is_symlink());
+        // A real folder outside any tree holding a link into the tree: only the link goes.
+        let outside = root.path().join("claude-skills");
+        fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(inside.join("kept"), outside.join("kept")).unwrap();
+        assert_eq!(remove_skill(&outside, "kept").unwrap(), Removal::Removed);
+        assert!(!outside.join("kept").exists() && inside.join("kept/SKILL.md").is_file());
     }
 
     fn strings(words: &[&str]) -> Vec<String> {

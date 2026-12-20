@@ -22,11 +22,18 @@ use vendetta_harness::{
 
 const HOW: &str = "Vendetta's OpenCode plugin: skills.paths and mcp.vendetta, at the next start";
 
+/// Where `tools_register` and `tools_import` keep their files: OpenCode's config
+/// folder, or a test's own home (`VENDETTA_TEST_HARNESS_HOME`). The extension
+/// install and OpenCode itself never read the hook.
+pub(crate) fn tools_folder() -> Result<PathBuf> {
+    match vendetta_harness::tools_import::test_home() {
+        Some(home) => Ok(home.join(".config/opencode")),
+        None => config_folder(),
+    }
+}
+
 /// OpenCode's config folder.
 pub(crate) fn config_folder() -> Result<PathBuf> {
-    if let Some(home) = vendetta_harness::tools_import::test_home() {
-        return Ok(home.join(".config/opencode"));
-    }
     Ok(
         if let Some(path) = std::env::var_os("OPENCODE_CONFIG_DIR") {
             PathBuf::from(path)
@@ -53,7 +60,7 @@ fn read(path: &Path) -> Result<Option<String>> {
 pub(crate) fn reload() -> Result<vendetta_harness::wire::Reloaded> {
     let client = vendetta_protocol::Client::from_env("harness-opencode-reload")?;
     let listed =
-        client.call_timeout("list_agents", json!({}), std::time::Duration::from_secs(10))?;
+        client.call_timeout("list_agents", json!({}), std::time::Duration::from_secs(3))?;
     Ok(restarting(&listed))
 }
 
@@ -102,7 +109,7 @@ pub(crate) fn register(config: &Path, request: &RegisterRequest) -> Result<Regis
     if dirs.is_empty() && held.is_none() {
         // Nothing registered, nothing written.
     } else if held.as_deref() != Some(&text) {
-        vendetta_harness::install_extension_file(&file, &text, None)?;
+        vendetta_harness::config_edit::write_if_changed(&file, held.as_deref(), &text)?;
     }
     Ok(Registered {
         registered: !request.gone,
@@ -196,11 +203,7 @@ pub(crate) fn import(config: &Path, request: &ImportRequest) -> Result<Imported>
                 why: why.into(),
             };
             for name in names {
-                if tools_import::remove_skill(&skills, name)? {
-                    done.removed.skills.push(name.clone());
-                } else {
-                    done.skipped.push(skip(name, "not found"));
-                }
+                tools_import::remove_skill(&skills, name)?.record(name, &mut done);
             }
             let mut edited = text.clone();
             for name in servers {

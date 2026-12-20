@@ -31,7 +31,7 @@ def main():
     code = 1
     try:
         env = {key: value for key, value in os.environ.items()
-               if not key.startswith(('TMUX', 'VENDETTA', 'PROTON_PASS')) and key != 'DBUS_SESSION_BUS_ADDRESS'
+               if (not key.startswith(('TMUX', 'VENDETTA', 'PROTON_PASS')) or key == 'VENDETTA_TEST_HARNESS_HOME') and key != 'DBUS_SESSION_BUS_ADDRESS'
                and not key.lower().endswith('_proxy')}
         for folder in ('state', 'run', 'config'):
             (root / folder).mkdir(mode=0o700)

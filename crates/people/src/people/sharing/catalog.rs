@@ -193,14 +193,6 @@ pub fn shown(what: &What, to: &To) -> Shown {
 }
 
 fn tool(what: &What, name: &str) -> Shown {
-    // Another gateway's: its own side says what it has.
-    if let Some((item, provider)) = crate::people::sharing::reported::remote(name) {
-        return Shown {
-            title: item.to_owned(),
-            detail: format!("From {provider}"),
-            state: State::Ok,
-        };
-    }
     let (key, kind) = match what {
         What::Skill(_) => ("skills", "skill"),
         _ => ("mcp", "mcp"),
@@ -246,13 +238,6 @@ fn tool(what: &What, name: &str) -> Shown {
 /// One tool of a server: the server's state, and gone once the server's
 /// listing no longer has it.
 fn one_tool(server: &str, name: &str) -> Shown {
-    if let Some((_, provider)) = crate::people::sharing::reported::remote(server) {
-        return Shown {
-            title: name.to_owned(),
-            detail: format!("From {server} on {provider}"),
-            state: State::Ok,
-        };
-    }
     let of_server = tool(&What::Mcp(server.to_owned()), server);
     let listed = crate::people::sharing::reported::reported("mcp")
         .and_then(|items| items.into_iter().find(|item| item["name"] == server))

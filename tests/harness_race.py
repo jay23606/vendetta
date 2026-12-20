@@ -31,7 +31,7 @@ LATE, HELD = 3, 10
 
 def owned(root, name, harnesses=''):
     """An owned worker's env and config: the shipped harness plugins off, then `harnesses`."""
-    env = {key: value for key, value in os.environ.items() if not key.startswith(('TMUX', 'VENDETTA_'))}
+    env = {key: value for key, value in os.environ.items() if (not key.startswith(('TMUX', 'VENDETTA_')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
     for variable in ('XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR'):
         directory = root / name / variable.lower()
         directory.mkdir(parents=True, mode=0o700)

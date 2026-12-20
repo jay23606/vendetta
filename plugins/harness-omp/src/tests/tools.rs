@@ -232,3 +232,69 @@ fn a_tests_own_home_holds_omps_tools_folders_whatever_else_names_them() {
         std::path::PathBuf::from("/t/home/.omp/agent")
     );
 }
+
+#[test]
+fn no_servers_shared_registers_the_skills_and_takes_the_gateway_entry_out() {
+    let directory = tempfile::tempdir().unwrap();
+    let agent = directory.path().join("agent");
+    fs::create_dir_all(&agent).unwrap();
+    fs::write(
+        agent.join("mcp.json"),
+        "{\n  \"mcpServers\": {\n    \"brave\": {\"type\": \"http\", \"url\": \"https://b.example/mcp\"}\n  }\n}\n",
+    )
+    .unwrap();
+    let folder = directory.path().join("state/tools/host/shared");
+    let request = RegisterRequest {
+        target: "host".into(),
+        dir: folder.clone(),
+        gone: false,
+    };
+    // A fresh install: skills only, `{"mcpServers":{}}`: registered, and no gateway entry added.
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(".mcp.json"), r#"{"mcpServers":{}}"#).unwrap();
+    assert!(register(&agent, &request).unwrap().registered);
+    let held = fs::read_to_string(agent.join("mcp.json")).unwrap();
+    assert!(
+        !held.contains("vendetta") && held.contains("brave"),
+        "{held}"
+    );
+    assert!(
+        fs::read_to_string(agent.join("config.yml"))
+            .unwrap()
+            .contains(&folder.join("skills").to_string_lossy().into_owned())
+    );
+    // The gateway comes, then the last server is unpicked: the entry goes, the skills stay.
+    gateway(&folder);
+    register(&agent, &request).unwrap();
+    assert!(
+        fs::read_to_string(agent.join("mcp.json"))
+            .unwrap()
+            .contains("mcp-bridge")
+    );
+    fs::write(folder.join(".mcp.json"), r#"{"mcpServers":{}}"#).unwrap();
+    assert!(register(&agent, &request).unwrap().registered);
+    let held = fs::read_to_string(agent.join("mcp.json")).unwrap();
+    assert!(
+        !held.contains("vendetta") && held.contains("brave"),
+        "{held}"
+    );
+    assert!(
+        fs::read_to_string(agent.join("config.yml"))
+            .unwrap()
+            .contains(&folder.join("skills").to_string_lossy().into_owned())
+    );
+}
+
+#[test]
+fn a_quoted_entry_is_found_by_its_value_not_its_text() {
+    let folder = Path::new("/state/tools/host/shared");
+    let quoted = "skills:\n  customDirectories:\n    - \"/state/tools/host/shared/skills\"\n    - ~/mine/skills\n";
+    // Registered already: nothing is added twice.
+    assert_eq!(directories(quoted, folder, false).unwrap(), None);
+    // Gone: the quoted entry is removed, the owner's stays.
+    let after = directories(quoted, folder, true).unwrap().unwrap();
+    assert!(
+        !after.contains("/state/tools/host/shared") && after.contains("~/mine/skills"),
+        "{after}"
+    );
+}

@@ -280,7 +280,7 @@ def main():
         'Build first: cargo build --profile itest --locked'
     with tempfile.TemporaryDirectory(prefix='vt-vp-', dir='/tmp') as temporary:
         root = Path(temporary)
-        env = {key: value for key, value in os.environ.items() if not key.startswith(('TMUX', 'VENDETTA'))}
+        env = {key: value for key, value in os.environ.items() if (not key.startswith(('TMUX', 'VENDETTA')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
         for variable in ('XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'XDG_RUNTIME_DIR'):
             directory = root / variable.lower()
             directory.mkdir(mode=0o700)

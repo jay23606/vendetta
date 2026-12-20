@@ -106,8 +106,11 @@ function workflowReader(argv = ["vendetta", "workflow", "mine", "--json"], every
 // plugin: each adds its skills to `skills.paths` and its gateway entry to `mcp`, unless
 // the owner's config already names one `vendetta`. Not exported, as above.
 function addTools(config: Record<string, any>) {
-  const root = process.env.OPENCODE_CONFIG_DIR
-    || join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode");
+  // A test's own home (`VENDETTA_TEST_HARNESS_HOME`) holds what the harness plugin registered.
+  const root = process.env.VENDETTA_TEST_HARNESS_HOME
+    ? join(process.env.VENDETTA_TEST_HARNESS_HOME, ".config/opencode")
+    : process.env.OPENCODE_CONFIG_DIR
+      || join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode");
   const dirs: unknown = JSON.parse(readFileSync(join(root, "plugins/.vendetta/tools.json"), "utf8")).dirs;
   if (!Array.isArray(dirs)) return;
   for (const dir of dirs) {
