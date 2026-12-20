@@ -232,6 +232,47 @@
      }
     }
    ]
+  },
+  {
+   "name": "after",
+   "messages": [
+    {
+     "id": "3001",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700003001000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Vendetta team update\n- member finished",
+     "origin": {
+      "kind": "worker",
+      "name": "Team update"
+     }
+    },
+    {
+     "id": "3002",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700003002000,
+     "from": "agent",
+     "format": "markdown",
+     "text": "Routine.",
+     "quiet": true,
+     "routine": true
+    },
+    {
+     "id": "3003",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700003003000,
+     "from": "agent",
+     "format": "progress",
+     "text": "",
+     "responses": [
+      "Working on it"
+     ]
+    }
+   ]
   }
  ],
  "cases": [
@@ -300,6 +341,28 @@
       "messages": [
        "2001",
        "2002"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "chat": "after",
+   "rows": 60,
+   "expect": {
+    "start": 0,
+    "shown": [
+     "3001",
+     "3003~0"
+    ],
+    "runs": [
+     {
+      "id": "3001",
+      "updates": 1,
+      "title": "1 routine team update",
+      "messages": [
+       "3001",
+       "3002"
       ]
      }
     ]

@@ -265,6 +265,9 @@ fn routine_spans(messages: &[Message]) -> Vec<(usize, usize, usize)> {
             match part(&messages[end]) {
                 Part::Card | Part::Other => break,
                 Part::Reply => replies += 1,
+                // After the reply, work belongs to what comes next: a turn
+                // with no card, or one still running.
+                Part::Between if replies > 0 => break,
                 Part::Between => {}
             }
             end += 1;
