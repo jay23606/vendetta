@@ -182,6 +182,7 @@ struct HomeHeader: View {
     @Binding var grouping: HomeGrouping
     @Binding var selecting: Bool
     var compose: () -> Void
+    @State private var confirmingRead = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -219,6 +220,23 @@ struct HomeHeader: View {
                 .accessibilityLabel("Group by")
                 .accessibilityValue(grouping.menu)
                 .accessibilityIdentifier("home-grouping")
+                // Quiet and always there: grey while nothing is unread.
+                Button {
+                    Haptics.select()
+                    confirmingRead = true
+                } label: {
+                    Image(systemName: "checkmark.message")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(model.hasHomeUnreadChats ? Quiet.ink2 : Quiet.faint)
+                        .frame(minWidth: 36, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .disabled(!model.hasHomeUnreadChats)
+                .accessibilityLabel("Mark all as read")
+                .accessibilityIdentifier("home-mark-all-read")
+                .confirmationDialog("Mark all chats as read?", isPresented: $confirmingRead, titleVisibility: .visible) {
+                    Button("Mark All as Read") { _ = model.markAllRead() }
+                }
                 Spacer(minLength: 0)
                 button("magnifyingglass", label: "Search", id: "home-search") { model.openSearch() }
                 button("square.and.pencil", label: "New Agent", id: "new-agent", action: compose)

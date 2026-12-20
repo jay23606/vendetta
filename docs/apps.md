@@ -58,7 +58,7 @@ status or count and its key (in the tooltip, and as a chip while Alt is held), t
 
 On the iPhone and iPad a tab bar holds Inbox (with how many agents need you), Tasks, Voice,
 and More: Schedules, History, Settings, and plugin pages such as the Overview. The Inbox header
-has the State and Projects switch, search, and New Agent; under it every plugin screen (Overview,
+has the State and Projects switch, a Mark all as read button (it asks first; grey with nothing unread), search, and New Agent; under it every plugin screen (Overview,
 Changes, Issues, Resources, Apps, Usage, …) is one tap away with its figure or count. Swiping a row left shows Delete, Stop,
 and Pin, and **More** for the rest of the row's menu; a full swipe deletes.
 
