@@ -725,30 +725,34 @@ impl Router {
                     self.transport
                         .unrecorded()
                         .set_routine(agent.quiet && !agent.quiet_schedule);
-                    let delivery = if let Some(part) = parts.get(chunk) {
-                        if self.transport.status_root().is_some() {
-                            self.delivery()?
-                                .send_tracked(&destination, part)
-                                .and_then(|id| {
-                                    ensure!(bounded(&id, 256), "Invalid final message receipt");
-                                    if chunk == 0 {
-                                        self.remember_reply(index, &anchor, &id);
-                                    }
-                                    self.state.topics[index].latest_reply = Some(id);
-                                    Ok(())
-                                })
+                    // The marks reset whatever the send does, errors from
+                    // reaching the transport included.
+                    let delivery = (|| -> Result<()> {
+                        if let Some(part) = parts.get(chunk) {
+                            if self.transport.status_root().is_some() {
+                                self.delivery()?
+                                    .send_tracked(&destination, part)
+                                    .and_then(|id| {
+                                        ensure!(bounded(&id, 256), "Invalid final message receipt");
+                                        if chunk == 0 {
+                                            self.remember_reply(index, &anchor, &id);
+                                        }
+                                        self.state.topics[index].latest_reply = Some(id);
+                                        Ok(())
+                                    })
+                            } else {
+                                self.delivery()?.send(&destination, part)
+                            }
+                        } else if let Some(image) = images.get(chunk - parts.len()) {
+                            self.delivery()?.send_image(&destination, image, None)
                         } else {
-                            self.delivery()?.send(&destination, part)
+                            self.effect()?.send_media(
+                                &destination,
+                                &anchor,
+                                &videos[chunk - parts.len() - images.len()],
+                            )
                         }
-                    } else if let Some(image) = images.get(chunk - parts.len()) {
-                        self.delivery()?.send_image(&destination, image, None)
-                    } else {
-                        self.effect()?.send_media(
-                            &destination,
-                            &anchor,
-                            &videos[chunk - parts.len() - images.len()],
-                        )
-                    };
+                    })();
                     self.transport.unrecorded().set_quiet(false);
                     self.transport.unrecorded().set_routine(false);
                     if let Err(error) = delivery {

@@ -492,6 +492,17 @@ fn everything_a_quiet_turn_sends_but_an_alert_is_quiet_and_its_final_reply_routi
         )
         .unwrap();
     assert!(stored(&scheduled).quiet && !stored(&scheduled).routine);
+    // A send that failed before it reset them leaves nothing set: a new tick does.
+    app.set_quiet(true);
+    app.set_routine(true);
+    crate::Transport::new_tick(&mut app);
+    let next = app
+        .send_tracked(
+            &destination,
+            &rendered(json!({"text":"Next.","format":"markdown"})),
+        )
+        .unwrap();
+    assert!(!stored(&next).quiet && !stored(&next).routine);
     // A muted chat's server notice counts nothing either.
     let key = topic.clone().unwrap();
     hub.lock().muted.insert(key.clone());

@@ -1002,6 +1002,8 @@ impl Transport for App {
 
     fn new_tick(&mut self) {
         self.backfilled = Backfilled::default();
+        self.quiet = false;
+        self.routine = false;
     }
 
     fn max_file_bytes(&self) -> Option<u64> {
