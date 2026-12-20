@@ -86,6 +86,10 @@ final class RowsFixturesTests: XCTestCase {
         XCTAssertFalse(drawn.shown.contains { $0.id == hit.message.id })
         XCTAssertEqual(drawn.run(holding: hit.message.id), "1001")
         XCTAssertNil(drawn.run(holding: "1006"), "an open message is in no run")
+        // A reference jump asks the state, for the window it will draw.
+        let wide = RowsOptions(rows: 60, showThinking: true, showToolCalls: true, running: false)
+        XCTAssertEqual(state.run(holding: hit.message.id, nil, wide), "1001")
+        XCTAssertNil(state.run(holding: "1006", nil, wide))
     }
 
     func testChatsDrawTheirRowsAsBefore() throws {
