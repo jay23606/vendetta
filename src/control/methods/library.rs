@@ -229,6 +229,7 @@ fn skill_install(control: &mut Control, name: &str, arguments: Value) -> Result<
         fetched.at(commit)?;
     }
     let picks = fetched.pick(&args.names)?;
+    unique(picks.iter().map(|skill| skill.name.as_str()))?;
     let confirmed = confirms(&args.confirm);
     let library = library()?;
     // All or none: a refusal on the last skill leaves the first uninstalled.
@@ -397,6 +398,7 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
     let roots = vendetta_library::import::scanned(&home, &config);
     let library = library()?;
     // All or none before anything is written.
+    unique(args.skills.iter().map(|wanted| wanted.name.as_str()))?;
     let mut picks = Vec::new();
     for wanted in &args.skills {
         let folder = std::path::Path::new(&wanted.folder);
@@ -489,6 +491,29 @@ fn keep_in_git(
     let Some(replies) = harnesses.as_object_mut() else {
         return;
     };
+    // A skill no harness holds of its own (read from `~/.agents/skills`, a
+    // folder no harness plugin reads) is reported kept too, under `agents`.
+    let held_by_none: Vec<&(String, std::path::PathBuf)> = in_git
+        .iter()
+        .filter(|(name, _)| {
+            !listed["results"].as_object().is_some_and(|results| {
+                results.values().any(|reply| {
+                    reply["skills"]
+                        .as_array()
+                        .is_some_and(|skills| skills.iter().any(|skill| skill["name"] == *name))
+                })
+            })
+        })
+        .collect();
+    if !held_by_none.is_empty() {
+        replies.insert(
+            "agents".into(),
+            json!({"removed": [], "skipped": held_by_none.iter().map(|(name, checkout)| json!({
+                "name": name,
+                "why": format!("kept: in a git checkout ({})", checkout.display()),
+            })).collect::<Vec<_>>()}),
+        );
+    }
     for (harness, reply) in replies {
         let holds = |name: &str| {
             listed["results"][harness.as_str()]["skills"]
@@ -511,6 +536,16 @@ fn keep_in_git(
             });
         }
     }
+}
+
+/// Refuses a call naming one skill twice, before anything is written: the
+/// second would fail after the first was installed.
+fn unique<'a>(names: impl Iterator<Item = &'a str>) -> Result<()> {
+    let mut seen = std::collections::BTreeSet::new();
+    for name in names {
+        ensure!(seen.insert(name), "{name} is named twice");
+    }
+    Ok(())
 }
 
 fn harness_remove(control: &mut Control, request: Value) -> Value {
