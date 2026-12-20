@@ -29,9 +29,9 @@ test("on a fleet each chat's row and header show its worker's icon, its name on 
   const project = all(".sidebar .project").find((el) => el.querySelector(".project__name")?.textContent === "vendetta")!;
   expect(project.querySelector(".worker-mark")).toBeNull();
   await user.click(row("Checkout copy").querySelector<HTMLElement>(".row__link")!);
-  await waitFor(() => expect(document.querySelector(".chat__head .chat__name .row__host")).toHaveAccessibleName("On vm"));
-  expect(document.querySelector<HTMLElement>(".chat__head .chat__name .row__host")?.dataset.icon).toBe("apple");
-  expect(document.querySelector(".chat__head .chat__name .row__host")?.textContent).toBe("");
+  await waitFor(() => expect(document.querySelector(".chat__head .chat__title p .row__host")).toHaveAccessibleName("On vm"));
+  expect(document.querySelector<HTMLElement>(".chat__head .chat__title p .row__host")?.dataset.icon).toBe("apple");
+  expect(document.querySelector(".chat__head .chat__title p .row__host")?.textContent).toBe("");
 });
 
 test("off a fleet no chat shows a worker icon", async () => {
