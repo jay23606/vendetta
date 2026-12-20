@@ -943,6 +943,12 @@ pub fn validate(plugins: &Plugins, person: bool) -> Result<()> {
             valid_name(name),
             "plugins.{name}: plugin names are lowercase letters, digits, and hyphens"
         );
+        // A worker names the coordinator's plugins relayed to it so: one of
+        // its own by such a name would read what the owner confirmed for those.
+        ensure!(
+            !name.starts_with("coordinator-"),
+            "plugins.{name}: names starting with coordinator- are the coordinator's plugins"
+        );
         if let Some(command) = &plugin.command {
             ensure!(
                 !command.is_empty()
@@ -1745,6 +1751,20 @@ mod tests {
 
     fn load(source: &str) -> Result<Plugins> {
         parse_plugins(source)
+    }
+
+    /// The worker names the coordinator's plugins `coordinator-NAME`: none of
+    /// its own may take such a name.
+    #[test]
+    fn a_local_plugin_never_takes_a_coordinator_plugins_name() {
+        let refused = load("[plugins.coordinator-tools]\ncommand = ['/bin/true']\n")
+            .err()
+            .expect("refused");
+        assert!(
+            format!("{refused:#}").contains("coordinator-"),
+            "{refused:#}"
+        );
+        assert!(load("[plugins.tools-coordinator]\ncommand = ['/bin/true']\n").is_ok());
     }
 
     #[test]
