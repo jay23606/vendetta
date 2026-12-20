@@ -1283,8 +1283,8 @@
      "summary": "Each tool call the agent makes, as a short `⏺ Tool(summary)` line.",
      "clients": {
       "ios": {
-       "level": "no",
-       "how": "Not offered here."
+       "level": "full",
+       "how": "Settings → Chats → Show tool calls (Advanced)"
       },
       "web": {
        "level": "full",
@@ -1313,8 +1313,8 @@
      "summary": "The agent's readable reasoning, marked as thinking.",
      "clients": {
       "ios": {
-       "level": "no",
-       "how": "Not offered here."
+       "level": "full",
+       "how": "Settings → Chats → Show thinking"
       },
       "web": {
        "level": "full",
@@ -1343,8 +1343,8 @@
      "summary": "Fold what agents write between your prompt and the final reply into one row.",
      "clients": {
       "ios": {
-       "level": "no",
-       "how": "Not offered here."
+       "level": "full",
+       "how": "Settings → Chats → Show in-between responses, also in the chat's menu; always folded in Simple"
       },
       "web": {
        "level": "full",
@@ -2163,8 +2163,8 @@
      "summary": "Instructions by role and team settings from a Git repository, for every agent they apply to.",
      "clients": {
       "ios": {
-       "level": "no",
-       "how": "Not offered here."
+       "level": "full",
+       "how": "Settings → Workflows: review, install, update, remove, your own text by role"
       },
       "web": {
        "level": "full",
@@ -2318,8 +2318,8 @@
      "summary": "Speaking over a reply stops it and takes your turn.",
      "clients": {
       "ios": {
-       "level": "no",
-       "how": "Not offered here."
+       "level": "full",
+       "how": "Settings → Talk Over Replies"
       },
       "web": {
        "level": "full",
@@ -3818,8 +3818,8 @@
      "summary": "See who may read what, revoke grants, and read every read, save, and decision.",
      "clients": {
       "ios": {
-       "level": "no",
-       "how": "Not offered here."
+       "level": "full",
+       "how": "Settings → Secrets: grants with Revoke, Activity"
       },
       "web": {
        "level": "full",
@@ -4213,8 +4213,8 @@
      "summary": "Connect your own GitHub account for repos and git.",
      "clients": {
       "ios": {
-       "level": "no",
-       "how": "Not offered here."
+       "level": "full",
+       "how": "Settings → Connections"
       },
       "web": {
        "level": "full",
@@ -4398,8 +4398,8 @@
      "summary": "Make full or micro VMs that join the coordinator as hosts.",
      "clients": {
       "ios": {
-       "level": "no",
-       "how": "Not offered here."
+       "level": "full",
+       "how": "Settings → Fleet → Hosts (admin's devices)"
       },
       "web": {
        "level": "full",
@@ -4608,8 +4608,8 @@
      "summary": "Add plugins from a Git repository or the public index, after seeing what each asks for.",
      "clients": {
       "ios": {
-       "level": "no",
-       "how": "Not offered here."
+       "level": "full",
+       "how": "Settings → Plugins (Advanced): switch, Update, Remove; Review index plugins"
       },
       "web": {
        "level": "full",
@@ -5033,8 +5033,8 @@
      "summary": "Vendetta's and each plugin's settings.",
      "clients": {
       "ios": {
-       "level": "no",
-       "how": "Not offered here."
+       "level": "full",
+       "how": "Settings from the round button"
       },
       "web": {
        "level": "full",
@@ -5093,8 +5093,8 @@
      "summary": "Light, dark, or system; an app colour or project colours; compact, regular, or large list rows.",
      "clients": {
       "ios": {
-       "level": "no",
-       "how": "Not offered here."
+       "level": "full",
+       "how": "Settings"
       },
       "web": {
        "level": "full",
