@@ -501,6 +501,13 @@ export class AppStore {
   progressReply?: ProgressReply;
   /** Chats a project lists before "See all"; 0 lists them all. */
   projectLimit: number = readLocal("projectLimit", 5);
+  /** The project list follows the screen: the project on screen opens in full, the rest fold, and home folds all. This device's choice. */
+  followProjects: boolean = readLocal("followProjects", true);
+  /**
+   * The owner's hand on a project's fold while following the screen, good while the focus (the project on
+   * screen, or none) stays as it was. Never stored.
+   */
+  projectOverride: { focus: string; open: Record<string, boolean> } = { focus: "", open: {} };
   notificationsEnabled: boolean = readLocal("notifications", false);
   /** Web Push is on for this browser: pushes reach it with no tab open. */
   pushEnabled: boolean = readLocal("webPush", false);
@@ -2190,6 +2197,27 @@ export class AppStore {
     this.showToolCalls = value;
     writeLocal("showToolCalls", value);
     this.changed();
+  }
+
+  setFollowProjects(value: boolean) {
+    if (this.followProjects === value) return;
+    this.followProjects = value;
+    this.projectOverride = { focus: "", open: {} };
+    writeLocal("followProjects", value);
+    this.changed();
+  }
+
+  /** Opens or folds a project by hand while `focus` stays what the list is following. */
+  setProjectOpen(section: string, open: boolean, focus: string) {
+    const held = this.projectOverride.focus === focus ? this.projectOverride.open : {};
+    this.projectOverride = { focus, open: { ...held, [section]: open } };
+    this.changed();
+  }
+
+  /** The list follows the screen again once the focus has moved on. */
+  dropStaleOverride(focus: string) {
+    if (this.projectOverride.focus === focus || !Object.keys(this.projectOverride.open).length) return;
+    this.projectOverride = { focus: "", open: {} };
   }
 
   setShowLiveDiffs(value: boolean) {

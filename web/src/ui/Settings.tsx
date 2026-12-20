@@ -161,6 +161,7 @@ export function Settings({ section }: { section?: "shortcuts" }) {
   const showToolCalls = useApp((s) => s.showToolCalls);
   const showLiveDiffs = useApp((s) => s.showLiveDiffs);
   const projectLimit = useApp((s) => s.projectLimit);
+  const followProjects = useApp((s) => s.followProjects);
   const notifications = useApp((s) => s.notificationsEnabled);
   const push = useApp((s) => s.pushEnabled);
   const pushProblem = useApp((s) => s.pushProblem);
@@ -269,6 +270,14 @@ export function Settings({ section }: { section?: "shortcuts" }) {
                     </option>
                   ))}
                 </select>
+              </div>
+              <div className="setting">
+                <Layers size={18} aria-hidden />
+                <div className="setting__text">
+                  <strong>Projects follow the open chat</strong>
+                  <span className="small muted">The open chat's project shows all its agents and the others fold to their names; at home every project is folded. Only this browser.</span>
+                </div>
+                <Switch checked={followProjects} label="Projects follow the open chat" onChange={(on) => store.setFollowProjects(on)} />
               </div>
               <div className="setting">
                 <Brain size={18} aria-hidden />

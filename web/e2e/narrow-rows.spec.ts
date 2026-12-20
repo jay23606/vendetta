@@ -90,8 +90,8 @@ test("a row has its state mark, two lines, its age, dimmed muted style and its h
   expect(badge.x).toBeLessThan(host.x);
   expect(time.x).toBeGreaterThan(host.x);
   expect(time.x).toBeGreaterThan(badge.x + badge.width + 20);
-  // A manager wears a strip directly below its title area; clicking it folds the team and shows the counts at its end.
-  const strip = unread.locator(".team-strip");
+  // A manager wears a chevron button directly below its title area; clicking it folds the team and shows the counts beside it.
+  const strip = unread.locator(".team-fold");
   await expect(strip).toBeVisible();
   await expect(unread.locator(".row__fold")).toHaveCount(0);
   const stripBox = (await strip.boundingBox())!;
@@ -101,7 +101,10 @@ test("a row has its state mark, two lines, its age, dimmed muted style and its h
   const stripCounts = strip.locator(".q-counts");
   await expect(stripCounts).toBeVisible();
   const countsBox = (await stripCounts.boundingBox())!;
-  expect(countsBox.x + countsBox.width).toBeGreaterThan(stripBox.x + stripBox.width - 6);
+  const foldedBox = (await strip.boundingBox())!;
+  expect(countsBox.x).toBeGreaterThan(foldedBox.x + 14);
+  expect(countsBox.x + countsBox.width).toBeLessThanOrEqual(foldedBox.x + foldedBox.width + 1);
+  expect(stripBox.height).toBeGreaterThanOrEqual(24);
 });
 
 test("collapsed projects sit tightly together without host icons, and See all opens the project page", async ({ page }) => {

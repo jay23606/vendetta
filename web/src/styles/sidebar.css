@@ -815,11 +815,7 @@ a.team-tag--member:hover {
 .pins__name {
   flex: 0 1 auto;
 }
-/*
- * Teams as iOS draws them: a member sits 24px in beneath its manager, 20px more per level
- * down to the fourth, with a smaller mark; each manager's rail, 2px in its colour, runs
- * down through the centre of that manager's mark. `--depth` is the row's level, `--level` a rail's.
- */
+/* Teams as iOS draws them: a member sits 24px in beneath its manager, 20px more per level down to the fourth, with a smaller mark. `--depth` is the row's level. */
 .row {
   --row-indent: calc(min(var(--depth, 0), 1) * 4px + min(var(--depth, 0), 4) * 20px);
 }
@@ -828,28 +824,7 @@ a.team-tag--member:hover {
   --q-badge: 14px;
   margin-left: calc(var(--space-2xs) + var(--row-indent));
 }
-.team-rail {
-  --rail-indent: calc(min(var(--level, 0), 1) * 4px + min(var(--level, 0), 4) * 20px);
-  --rail-mark: calc(var(--q-mark) - (var(--q-mark) - var(--q-mark-nested)) * min(var(--level, 0), 1));
-  position: absolute;
-  left: calc(var(--rail-indent) - var(--row-indent) + 6px + var(--rail-mark) / 2 - 1px);
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: var(--q-rule-2);
-  pointer-events: none;
-}
-.team-rail.has-pc {
-  background: var(--pc);
-}
-/* An open manager's rail starts below its mark and ring. */
-.team-rail.is-start {
-  top: calc(var(--q-row-pad) + var(--rail-mark) + 4px);
-}
-/*
- * A manager's thin toggle strip directly below its title area: quiet neutral when expanded,
- * and per-state member counts at the right end of the strip when collapsed.
- */
+/* A manager's fold button sits under its title, like a project header's chevron; its counts show while folded. */
 .row--team {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -869,36 +844,49 @@ a.team-tag--member:hover {
   top: calc(var(--q-row-pad) + var(--q-mark) / 2);
   right: 32px;
 }
-.team-strip {
+.team-fold {
   grid-column: 1;
   grid-row: 2;
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: -3px 6px 0 calc(6px + var(--q-mark) + var(--q-mark-gap));
-  padding: 2px 0 6px;
+  gap: 6px;
+  justify-self: start;
+  min-height: 24px;
+  margin: -4px 0 2px calc(6px + var(--q-mark) / 2 - 12px);
+  padding: 0 8px 0 5px;
   border: 0;
+  border-radius: var(--radius-tag);
   background: transparent;
+  color: var(--q-faint);
   cursor: pointer;
   min-width: 0;
 }
-.team-strip:disabled {
+.team-fold:hover:not(:disabled) {
+  background: var(--q-hover, color-mix(in srgb, var(--q-ink) 8%, transparent));
+  color: var(--q-ink);
+}
+.team-fold:disabled {
   cursor: default;
+  opacity: 0.5;
 }
-.team-strip__track {
-  flex: 1;
-  min-width: 12px;
-  height: 2px;
-  border-radius: 999px;
-  background: var(--q-rule-2);
-  transition: background-color var(--q-dur) var(--q-ease);
+.team-fold:focus-visible {
+  outline-offset: -2px;
 }
-.team-strip:hover:not(:disabled) .team-strip__track {
-  background: var(--q-muted);
+.team-fold__chevron {
+  flex: none;
+  transition: transform var(--q-dur) var(--q-ease);
 }
-.team-strip .q-counts {
+.team-fold__chevron.is-folded {
+  transform: rotate(-90deg);
+}
+.team-fold .q-counts {
   flex: none;
   column-gap: 6px;
+}
+@media (pointer: coarse) {
+  .team-fold {
+    min-height: 32px;
+  }
 }
 .row.is-checked {
   background: var(--color-selected);
@@ -984,7 +972,14 @@ a.team-tag--member:hover {
   cursor: pointer;
 }
 .project__fold:hover {
+  background: var(--q-hover, color-mix(in srgb, var(--q-ink) 8%, transparent));
   color: var(--q-ink);
+}
+/* A folded project's running agents: a quiet figure beside its counts. */
+.project__running {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 .project__fold:focus-visible {
   outline-offset: -2px;
@@ -1263,9 +1258,6 @@ a.team-tag--member:hover {
 .sidebar--rows-compact .row--chat .row__glyph {
   padding-top: 5px;
 }
-.sidebar--rows-compact .team-strip {
-  padding: 1px 0 3px;
-}
 .sidebar--rows-compact .project {
   margin-top: 6px;
 }
@@ -1289,9 +1281,6 @@ a.team-tag--member:hover {
 }
 .sidebar--rows-large .row--chat .row__body {
   gap: 3px;
-}
-.sidebar--rows-large .team-strip {
-  padding: 3px 0 8px;
 }
 .sidebar--rows-large .project {
   margin-top: 14px;
@@ -1319,7 +1308,7 @@ a.team-tag--member:hover {
   --q-row-pad: 2px;
 }
 :root.is-dragging-row .row--chat :is(.row__end, .row__busy, .q-unread-dot, .q-mark__state, .q-mark__ring, .q-mark__chip),
-:root.is-dragging-row .row--chat > :is(.team-strip, .row__more, .row__voice) {
+:root.is-dragging-row .row--chat > :is(.team-fold, .row__more, .row__voice) {
   display: none;
 }
 :root.is-dragging-row .row--chat .row__title {

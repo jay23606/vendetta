@@ -83,7 +83,7 @@ test.describe("on a computer", () => {
     await page.setViewportSize({ width: 1280, height: 680 });
     await open(page, "#/topic/t4");
     const docsGroup = page.locator('.sidebar section.group[aria-label="docs-site"]');
-    await docsGroup.locator(".team-strip").first().click();
+    await docsGroup.locator(".team-fold").first().click();
     await docsGroup.locator(".project__fold").click();
     await expect(row(page, "Endpoint examples")).toHaveCount(0);
     await page.locator(".sidebar__list").evaluate((el) => (el.scrollTop = 0));

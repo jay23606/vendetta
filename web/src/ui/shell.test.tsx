@@ -111,12 +111,15 @@ test("a project header shows its chat count and one state mark, open or folded, 
   await waitFor(() => expect(glance()).not.toBeNull());
   expect(glance().querySelector(".project__total")).toHaveTextContent(/^\d+$/);
   expect(glance().querySelectorAll(".state-dot")).toHaveLength(1);
+  expect(glance().querySelector(".project__running")).toBeNull();
   expect(header().querySelector(".state-count")).toBeNull();
   // What needs the owner is the one mark it shows.
   expect(glance().querySelector(".state-dot")).toHaveClass(/tone-(ask|alarm)/);
   await user.click(within(header()).getByRole("button", { name: /^Hide vendetta/ }));
   await waitFor(() => expect(header().querySelector(".project__fold")).toHaveAttribute("aria-expanded", "false"));
-  expect(glance().querySelectorAll(".state-dot")).toHaveLength(1);
+  // The urgent mark, and beside it the figure for the agents running.
+  expect(glance().querySelectorAll(".state-dot")).toHaveLength(2);
+  expect(glance().querySelector(".project__running")).toHaveTextContent(/^\d+$/);
   expect(glance().querySelector(".project__total")).not.toBeNull();
 });
 

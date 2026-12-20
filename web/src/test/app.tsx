@@ -50,7 +50,8 @@ export async function openApp(route = "#/", { prefs = {}, delays = {}, width = 1
   localStorage.setItem("vendetta.credentials", JSON.stringify({ server: `${MOCK.replace(/^http/, "ws")}/v1`, token: "mock-token" }));
   // The tests of the project tree start there; By state, the default, is a pref away (`listBy`).
   localStorage.setItem("vendetta.listBy", JSON.stringify("project"));
-  for (const [name, value] of Object.entries(prefs)) localStorage.setItem(`vendetta.${name}`, value);
+  // Tests open with the manual project folding; the follow-the-screen option is set where it is tested.
+  for (const [name, value] of Object.entries({ followProjects: "false", ...prefs })) localStorage.setItem(`vendetta.${name}`, value);
   history.replaceState(null, "", `/${route}`);
   return load();
 }
