@@ -83,6 +83,9 @@ def main():
                                env=env, input='fresh-' + secrets.token_hex(8), capture_output=True, text=True, timeout=120)
         assert first.returncode == 0 and 'local://Fresh/first' in first.stdout, (first.stdout, first.stderr)
         assert list((root / 'c/state').rglob('Fresh.vault')), list((root / 'c/state').rglob('*'))
+        again = subprocess.run([str(BINARY), '--config', str(world.config), 'secret', 'save', '--vault', 'local://Fresh', '--title', 'first'],
+                               env=env, input='other', capture_output=True, text=True, timeout=120)
+        assert again.returncode != 0 and 'unavailable' not in (again.stdout + again.stderr).lower(), (again.stdout, again.stderr)
         print('PASS  the owner saved into a new local:// vault of an untouched store')
 
         def listed(kind):

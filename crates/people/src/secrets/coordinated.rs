@@ -40,7 +40,14 @@ pub(super) fn call<A: Serialize, R: DeserializeOwned>(
         "coordinator_local_secret",
         json!({"method": method, "args": serde_json::to_value(args)?}),
     )
-    .map_err(|error| coded(ErrorCode::Unavailable, &format!("{error:#}")))?;
+    .map_err(|error| {
+        let text = format!("{error:#}");
+        // The coordinator's own code stays; only a link that failed is unavailable.
+        match ErrorCode::of(&text) {
+            Some(code) => coded(code, ""),
+            None => coded(ErrorCode::Unavailable, &text),
+        }
+    })?;
     serde_json::from_value(answer).map_err(|_| {
         coded(
             ErrorCode::Failed,

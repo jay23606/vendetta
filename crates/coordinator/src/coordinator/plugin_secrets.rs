@@ -422,8 +422,14 @@ pub fn serve(
 pub fn owner_call(coordinator: &Coordinator, params: &Value) -> Result<Value> {
     let method = params["method"].as_str().unwrap_or_default();
     let args = params["args"].clone();
-    provider_trusted(&coordinator.commands, LOCAL)?;
     let stop = AtomicBool::new(false);
+    // Its `local-secrets` may be starting or restarting: wait as a plugin's read does.
+    await_served(
+        &|| providers::served().iter().any(|(held, _)| held == LOCAL),
+        local_wait(),
+        &stop,
+    )?;
+    provider_trusted(&coordinator.commands, LOCAL)?;
     Ok(match method {
         wire::STATUS => serde_json::to_value(providers::status(LOCAL, true, &stop)?)?,
         wire::SEARCH => serde_json::to_value(providers::search(
