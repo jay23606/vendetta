@@ -2884,7 +2884,7 @@ pub(crate) fn caller_agent(
 ) -> Option<(String, vendetta_protocol::secrets::AgentRef)> {
     if vendetta_protocol::sandbox_identity(key).is_some() {
         return vendetta_people::people::sandboxes::secrets::caller(key)
-            .map(|(sandbox, agent)| (format!("sandbox:{sandbox}"), agent));
+            .map(|(sandbox, agent)| (vendetta_protocol::sandbox_target(&sandbox), agent));
     }
     live_agent(control, key)
         .map(|agent| (vendetta_people::claude_proxy::HOST_TOOLS.to_owned(), agent))

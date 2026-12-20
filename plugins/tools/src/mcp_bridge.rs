@@ -8,14 +8,13 @@
 //! (`notifications/tools/list_changed`), so the session lists them again
 //! without a restart. Calls in flight then get an error and are never sent
 //! again. While the server is gone (no longer shared), lists are empty and
-//! calls are refused, until it comes back. A server that could not start on
-//! the admin's side says so (the cause stays in the admin's log), and the
-//! bridge tries again now and then.
+//! calls are refused, until it comes back.
 //!
 //! It names the agent it runs under to the gateway on each connection with
 //! that agent's caller token (`secret_caller` from its own worker; in a
 //! sandbox the host signs it), which the gateway has the worker check before
-//! a call carries it (`gateway::session::CALLER`).
+//! a call carries it (`gateway::session::CALLER`). A process no agent runs
+//! gets no token: it never reaches the gateway, and is answered at once.
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::{
@@ -34,9 +33,6 @@ const MAX_LINE: usize = 4 * 1024 * 1024;
 const FIRST: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_millis(250);
 const REPLAY: &str = "vendetta-bridge-initialize";
-use vendetta_protocol::MCP_START_FAILED as START_FAILED;
-/// How long a server that would not start waits before the next try.
-const START_AGAIN: Duration = Duration::from_secs(30);
 /// How long the worker has to give the caller token: in a sandbox, its host signs it.
 const CALLER_WAIT: Duration = Duration::from_secs(30);
 
@@ -50,8 +46,6 @@ struct State {
     /// Requests sent to the server and not yet answered: each by id, with
     /// the request.
     in_flight: BTreeMap<String, Value>,
-    /// The server could not start on the admin's side: what calls are told.
-    start_failed: Option<String>,
     /// What the server said it can do, from its first `initialize` answer.
     capabilities: Value,
     /// The bridge answered `initialize` itself: the server was not there.
@@ -65,6 +59,17 @@ struct State {
     caller_asked: bool,
 }
 
+impl State {
+    /// No agent runs this process: nothing reaches the gateway, so nothing waits for it.
+    fn unnamed(&self) -> bool {
+        self.caller_asked && self.caller.is_none()
+    }
+}
+
+/// What a call is told when no agent runs the bridge.
+const UNNAMED: &str =
+    "Vendetta's shared tools serve its agents only, and no agent runs this process";
+
 /// The line that names the agent to the gateway.
 fn caller_line(token: &str) -> Vec<u8> {
     let mut line = json!({"jsonrpc": "2.0", "method": crate::gateway::session::CALLER,
@@ -75,21 +80,24 @@ fn caller_line(token: &str) -> Vec<u8> {
     line
 }
 
-/// Asks this process's worker for its agent's caller token and tells the
-/// gateway; none for a process no agent runs.
-fn name_caller(shared: &Shared) {
-    let token = (|| -> Result<String> {
-        let client =
-            vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "mcp-bridge")?;
-        let answer = client.call_timeout(
-            vendetta_protocol::secrets::SECRET_CALLER,
-            json!({}),
-            CALLER_WAIT,
-        )?;
-        let token = answer["token"].as_str().unwrap_or_default();
-        anyhow::ensure!(token.starts_with("vc1."), "No caller token");
-        Ok(token.to_owned())
-    })();
+/// This process's agent's caller token, from its worker: an error for a
+/// process no agent runs.
+fn ask_worker() -> Result<String> {
+    let client =
+        vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "mcp-bridge")?;
+    let answer = client.call_timeout(
+        vendetta_protocol::secrets::SECRET_CALLER,
+        json!({}),
+        CALLER_WAIT,
+    )?;
+    let token = answer["token"].as_str().unwrap_or_default();
+    anyhow::ensure!(token.starts_with("vc1."), "No caller token");
+    Ok(token.to_owned())
+}
+
+/// Keeps the caller token `ask` gives, and tells whoever waits for it.
+fn name_caller(shared: &Shared, ask: impl FnOnce() -> Result<String>) {
+    let token = ask();
     let mut state = shared.state.lock().unwrap();
     if let Ok(token) = token {
         state.caller = Some(token);
@@ -102,9 +110,7 @@ fn name_caller(shared: &Shared) {
 struct Shared {
     state: Mutex<State>,
     changed: Condvar,
-    out: Mutex<std::io::Stdout>,
-    /// The admin as this person's directory names them.
-    admin: String,
+    out: Mutex<Box<dyn Write + Send>>,
 }
 
 impl Shared {
@@ -158,12 +164,14 @@ fn answer_alone(shared: &Shared, message: &Value) {
         "resources/templates/list" => json!({"resourceTemplates": []}),
         "ping" => json!({}),
         _ => {
-            let failed = shared.state.lock().unwrap().start_failed.clone();
+            let unnamed = shared.state.lock().unwrap().unnamed();
             shared.error(
                 id,
-                failed.as_deref().unwrap_or(
-                    "This server is not shared with you now; it may be back once the admin shares it again",
-                ),
+                if unnamed {
+                    UNNAMED
+                } else {
+                    "This server is not shared with you now; it may be back once the admin shares it again"
+                },
             );
             return;
         }
@@ -195,6 +203,19 @@ fn connector(shared: Arc<Shared>, socket: PathBuf) {
     // nothing on: one refused on the way (a link of another version, a
     // proxy down) ends at once, and is never retried in a spin.
     let mut quiet = Duration::ZERO;
+    // The gateway takes a connection only from an agent its worker
+    // confirms: the caller token is the first line, before any MCP. A
+    // process no agent runs has none, and never connects.
+    let token = {
+        let mut state = shared.state.lock().unwrap();
+        while !state.caller_asked {
+            state = shared.changed.wait(state).unwrap();
+        }
+        state.caller.clone()
+    };
+    let Some(token) = token else {
+        return;
+    };
     loop {
         thread::sleep(quiet);
         let stream = match UnixStream::connect(&socket) {
@@ -225,19 +246,6 @@ fn connector(shared: Arc<Shared>, socket: PathBuf) {
             thread::sleep(RETRY);
             continue;
         };
-        // The gateway takes a connection only from an agent its worker
-        // confirms: the caller token is the first line, before any MCP.
-        let caller = {
-            let mut state = shared.state.lock().unwrap();
-            while !state.caller_asked {
-                state = shared.changed.wait(state).unwrap();
-            }
-            state.caller.clone()
-        };
-        let Some(token) = caller else {
-            quiet = unheard(quiet);
-            continue;
-        };
         if writer.write_all(&caller_line(&token)).is_err() {
             quiet = unheard(quiet);
             continue;
@@ -262,12 +270,6 @@ fn connector(shared: Arc<Shared>, socket: PathBuf) {
             match read_line(&mut reader, &mut answer) {
                 Ok(true) => {
                     let value = serde_json::from_slice::<Value>(&answer).unwrap_or_default();
-                    if value["method"] == START_FAILED {
-                        start_failed(&shared, &value);
-                        missing_since = Instant::now();
-                        thread::sleep(START_AGAIN);
-                        continue;
-                    }
                     shared.state.lock().unwrap().capabilities =
                         value["result"]["capabilities"].clone();
                     (heard, quiet) = (true, Duration::ZERO);
@@ -301,11 +303,6 @@ fn connector(shared: Arc<Shared>, socket: PathBuf) {
             let Ok(message) = serde_json::from_slice::<Value>(&line) else {
                 continue;
             };
-            if message["method"] == START_FAILED {
-                start_failed(&shared, &message);
-                break;
-            }
-            shared.state.lock().unwrap().start_failed = None;
             if !message["id"].is_null() && message.get("method").is_none() {
                 let mut state = shared.state.lock().unwrap();
                 state.in_flight.remove(&key(&message["id"]));
@@ -322,28 +319,16 @@ fn connector(shared: Arc<Shared>, socket: PathBuf) {
         }
         // The server's connection ended: what was in flight fails, once.
         missing_since = Instant::now();
-        let (lost, failed) = {
+        let lost = {
             let mut state = shared.state.lock().unwrap();
             state.server = None;
-            (
-                std::mem::take(&mut state.in_flight),
-                state.start_failed.clone(),
-            )
+            std::mem::take(&mut state.in_flight)
         };
         for request in lost.into_values() {
-            match &failed {
-                // Claude's handshake is answered here, so the server's tools
-                // can come once it starts.
-                Some(_) if request["method"] == "initialize" => answer_alone(&shared, &request),
-                Some(text) => shared.error(&request["id"], text),
-                None => shared.error(
-                    &request["id"],
-                    "The server changed while this ran; it was not sent again",
-                ),
-            }
-        }
-        if failed.is_some() {
-            thread::sleep(START_AGAIN);
+            shared.error(
+                &request["id"],
+                "The server changed while this ran; it was not sent again",
+            );
         }
     }
 }
@@ -354,29 +339,27 @@ fn unheard(quiet: Duration) -> Duration {
     (quiet * 2).clamp(RETRY, RETRY * 8)
 }
 
-/// The admin's proxy could not start the server: calls are told so until it
-/// starts, and lists are empty meanwhile.
-fn start_failed(shared: &Shared, message: &Value) {
-    let name = message["params"]["server"]
-        .as_str()
-        .filter(|name| vendetta_library::discover::valid_name(name))
-        .unwrap_or("This server");
-    let text = format!("{name} couldn't start on {}'s side", shared.admin);
-    let mut state = shared.state.lock().unwrap();
-    state.start_failed = Some(text);
-    state.gone = true;
-    drop(state);
-    shared.changed.notify_all();
+/// Relays Claude's stdio to the shared server at `socket`.
+pub fn run(socket: &Path) -> Result<()> {
+    serve(
+        socket,
+        BufReader::new(std::io::stdin()),
+        Box::new(std::io::stdout()),
+        ask_worker,
+    )
 }
 
-/// Relays Claude's stdio to the shared server at `socket`; `admin` names
-/// the admin in what Claude is told when the server could not start.
-pub fn run(socket: &Path, admin: String) -> Result<()> {
+/// [`run`] on `input` and `out`, the caller token from `ask`.
+fn serve(
+    socket: &Path,
+    mut input: impl BufRead,
+    out: Box<dyn Write + Send>,
+    ask: impl FnOnce() -> Result<String> + Send + 'static,
+) -> Result<()> {
     let shared = Arc::new(Shared {
         state: Mutex::new(State::default()),
         changed: Condvar::new(),
-        out: Mutex::new(std::io::stdout()),
-        admin,
+        out: Mutex::new(out),
     });
     {
         let (shared, socket) = (shared.clone(), socket.to_path_buf());
@@ -388,11 +371,10 @@ pub fn run(socket: &Path, admin: String) -> Result<()> {
         let shared = shared.clone();
         thread::Builder::new()
             .name("mcp-bridge caller".into())
-            .spawn(move || name_caller(&shared))?;
+            .spawn(move || name_caller(&shared, ask))?;
     }
-    let mut stdin = BufReader::new(std::io::stdin());
     let mut line = Vec::new();
-    while read_line(&mut stdin, &mut line)? {
+    while read_line(&mut input, &mut line)? {
         let Ok(message) = serde_json::from_slice::<Value>(&line) else {
             continue;
         };
@@ -410,9 +392,11 @@ pub fn run(socket: &Path, admin: String) -> Result<()> {
                 state = shared.changed.wait_timeout(state, RETRY).unwrap().0;
             }
         }
-        // The first requests wait for the server while it may still come.
+        // The first requests wait for the server while it may still come:
+        // never once no agent runs this process.
         let deadline = Instant::now() + FIRST;
-        while state.server.is_none() && !state.gone && Instant::now() < deadline {
+        while state.server.is_none() && !state.gone && !state.unnamed() && Instant::now() < deadline
+        {
             state = shared.changed.wait_timeout(state, RETRY).unwrap().0;
         }
         if state.server.is_some() {
@@ -455,8 +439,7 @@ mod tests {
         let shared = Shared {
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
-            out: Mutex::new(std::io::stdout()),
-            admin: "the admin".into(),
+            out: Mutex::new(Box::new(std::io::stdout())),
         };
         answer_alone(
             &shared,
@@ -489,8 +472,7 @@ mod tests {
                 ..State::default()
             }),
             changed: Condvar::new(),
-            out: Mutex::new(std::io::stdout()),
-            admin: "the admin".into(),
+            out: Mutex::new(Box::new(std::io::stdout())),
         });
         let started = Instant::now();
         thread::spawn(move || connector(shared, path));
@@ -506,5 +488,66 @@ mod tests {
             "{} connections in {elapsed:?}",
             count()
         );
+    }
+
+    /// Lines a test reads back from what the bridge wrote.
+    #[derive(Clone, Default)]
+    struct Written(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Written {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Run by no agent (a `docker exec` in a sandbox): its worker gives no
+    /// token, so it never connects, and answers each request at once.
+    #[test]
+    fn a_bridge_no_agent_runs_answers_at_once_and_refuses_calls() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gateway.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let probe = [
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2025-06-18", "capabilities": {}}}),
+            json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+            json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                "params": {"name": "navigate", "arguments": {}}}),
+        ]
+        .iter()
+        .map(|message| format!("{message}\n"))
+        .collect::<String>();
+        let written = Written::default();
+        let started = Instant::now();
+        serve(
+            &path,
+            std::io::Cursor::new(probe.into_bytes()),
+            Box::new(written.clone()),
+            || anyhow::bail!("secrets_denied: inside a sandbox, only its agents ask for secrets"),
+        )
+        .unwrap();
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
+        let text = String::from_utf8(written.0.lock().unwrap().clone()).unwrap();
+        let answers: Vec<Value> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(answers.len(), 3, "{text}");
+        assert_eq!(
+            answers[0]["result"]["serverInfo"]["name"],
+            "vendetta-bridge"
+        );
+        assert_eq!(answers[1]["result"]["tools"], json!([]));
+        assert_eq!(answers[2]["error"]["message"], UNNAMED);
+        // Nothing reached the gateway's socket.
+        assert!(listener.accept().is_err());
     }
 }

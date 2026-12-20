@@ -58,8 +58,8 @@ pub use agent::{
 /// rewriting a reply for listening. Agent discovery skips such processes and
 /// their children.
 pub const INTERNAL_ENV: &str = "VENDETTA_INTERNAL";
-/// What the admin's proxy tells a target's `vendetta mcp-bridge` when a shared
-/// server would not start: `params: {server}`, never the cause.
+/// What a gateway upstream's HTTP side tells its session when a server would
+/// not start: `params: {server}`, never the cause.
 pub const MCP_START_FAILED: &str = "notifications/vendetta/start_failed";
 pub use chats::{
     CHATS, chats_directory, data_directory, in_chats, is_master_directory, master_directory,
@@ -77,8 +77,8 @@ pub use harness::{
 };
 pub use keys::{
     conversation_identity, conversation_key, key_provider, peer_identity, peer_key,
-    process_identity, process_key, sandbox_identity, sandbox_key, sandbox_name, serialized_key,
-    valid_person_name, valid_sandbox_name, worker_identity, worker_key,
+    process_identity, process_key, sandbox_identity, sandbox_key, sandbox_name, sandbox_target,
+    serialized_key, valid_person_name, valid_sandbox_name, worker_identity, worker_key,
 };
 pub use master::{Deletion, DeletionState, Destination, Master, MasterStart, TopicRef};
 pub use messages::{

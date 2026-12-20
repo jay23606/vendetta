@@ -668,10 +668,7 @@ fn main() -> Result<()> {
         return api_schema(*app, *json);
     }
     if let Some(Action::McpBridge { socket }) = &cli.command {
-        return vendetta_tools::mcp_bridge::run(
-            socket,
-            vendetta_people::claude_proxy::admin_name(),
-        );
+        return vendetta_tools::mcp_bridge::run(socket);
     }
     if let Some(Action::Project { command }) = cli.command {
         return vendetta_projects::projects::file::command(command);

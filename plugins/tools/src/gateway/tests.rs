@@ -474,3 +474,109 @@ fn only_a_sessions_first_naming_names_its_agent() {
     drop(seen);
     gateway.stop();
 }
+
+/// A sandbox's agent, end to end on the plugin's side: its bridge names it
+/// with the token its host signed, the worker confirms that token for the
+/// sandbox's own target, and the relay carries the session to the gateway,
+/// which lists the servers shared with the sandbox and refuses any other.
+#[test]
+fn a_sandbox_agent_gets_its_shared_servers_and_no_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let (brave, gateway_server, other) = (
+        stand("brave", &["navigate", "click"]),
+        stand("gateway", &["execute"]),
+        stand("other", &["secret_tool"]),
+    );
+    let gateway = gateway(dir.path(), Arc::default());
+    gateway.set_servers(&library(&[
+        ("brave", &brave, &[]),
+        ("gateway", &gateway_server, &[]),
+        ("other", &other, &[]),
+    ]));
+    let all = ["brave".to_owned(), "gateway".to_owned(), "other".to_owned()];
+    wait("every server was listed", || {
+        gateway.upkeep(&all.clone().into());
+        gateway
+            .listed()
+            .values()
+            .filter(|tools| !tools.is_empty())
+            .count()
+            == 3
+    });
+    // The sandbox's target, as the worker names it, with what was picked for it.
+    let target = vendetta_protocol::sandbox_target("shop");
+    let rules = relay::Rules::new(relay::Target {
+        id: target.clone(),
+        allow: vec!["mcp:brave".into(), "mcp:gateway".into()],
+        all: false,
+        skip: Vec::new(),
+    });
+    // The worker confirms the agent's host-signed token for that target alone.
+    let agent = "vc1.sandbox-agent";
+    let confirm = {
+        let target = target.clone();
+        move |token: &str| token == agent && target == "sandbox:shop"
+    };
+    // The worker's plugin opens the gateway as `provide.sock` serves a relay.
+    let connect = {
+        let gateway = gateway.clone();
+        move || -> anyhow::Result<UnixStream> {
+            let (near, far) = UnixStream::pair()?;
+            let gateway = gateway.clone();
+            thread::spawn(move || {
+                let mut reader = BufReader::new(far.try_clone().unwrap());
+                let (frame, _) = vendetta_library::wire::read_frame(&mut reader).unwrap();
+                relay::serve(&gateway, "w", &frame["relay"], far, reader)
+            });
+            Ok(near)
+        }
+    };
+    let (bridge, far) = UnixStream::pair().unwrap();
+    thread::spawn(move || {
+        relay::pass(far, &connect, &rules, &confirm, &relay::Sessions::default())
+    });
+    let mut client = Client {
+        writer: bridge.try_clone().unwrap(),
+        reader: BufReader::new(bridge),
+    };
+    client.send(json!({"jsonrpc": "2.0", "method": session::CALLER, "params": {"token": agent}}));
+    let started = Instant::now();
+    let init = client.call(1, "initialize", json!({"protocolVersion": "2025-06-18"}));
+    assert_eq!(init["result"]["serverInfo"]["name"], SERVER, "{init}");
+    let listed = client.call(2, "tools/list", json!({}));
+    let mut tools: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    tools.sort_unstable();
+    assert_eq!(tools, ["click", "execute", "navigate"], "{listed}");
+    // Answered at once, as on the host.
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+    let called = client.call(
+        3,
+        "tools/call",
+        json!({"name": "navigate", "arguments": {}}),
+    );
+    assert_eq!(
+        called["result"]["content"][0]["text"],
+        "STAND-RESULT-navigate-brave"
+    );
+    // A server not shared with the sandbox is refused, and never reached.
+    let before = other.seen.lock().unwrap().len();
+    let refused = client.call(4, "tools/call", json!({"name": "secret_tool"}));
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Unknown tool"),
+        "{refused}"
+    );
+    assert_eq!(other.seen.lock().unwrap().len(), before);
+    gateway.stop();
+}

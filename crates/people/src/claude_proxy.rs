@@ -18,21 +18,6 @@ use vendetta_protocol::rpc::ui::{
     CoordinatorProxy, LoginSetting, LoginSource, PluginState, ProxyReport, ProxyTargetList,
 };
 
-/// The admin's name as this person's directory has it; inside a sandbox, or
-/// unknown, "the admin": what a shared server's bridge calls them.
-pub fn admin_name() -> String {
-    crate::people::peers::identity::directory(&vendetta_protocol::state_directory(), None)
-        .ok()
-        .and_then(|directory| {
-            directory
-                .people
-                .into_iter()
-                .find(|person| person.admin)
-                .map(|person| person.display_name)
-        })
-        .unwrap_or_else(|| "the admin".into())
-}
-
 /// Where a sandbox sees its target's folder: what the admin shares.
 pub const MOUNT: &str = "/run/vendetta-claude";
 /// The folder of a target's folder the tools plugin fills, and where a
