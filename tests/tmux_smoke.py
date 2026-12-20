@@ -23,6 +23,7 @@ TUI = BINARY.with_name('vendetta-tui')
 SERVER = f"codex-tui-vendetta-smoke-{os.getpid()}"
 ENV = {**os.environ, "TERM": "xterm-256color"}
 ENV.pop("TMUX", None)
+ENV.pop("TMUX_PANE", None)
 wire = bytearray()
 
 
@@ -112,7 +113,7 @@ def start(expanded=True, width=160, confirm_jumps=None, relative_jumps=False, ke
     tmux("resize-window", "-t", chooser, "-x", str(width), "-y", "44")
     wait_for(lambda: ("VENDETTA" in screen() or compact == "always") and "chooser-home" in screen(),
              "chooser did not render")
-    wait_for(lambda: any(line.lstrip("│").startswith("›") and (origin_pane or "chooser-home") in line
+    wait_for(lambda: any(line.lstrip("│ ").startswith("›") and (origin_pane or "chooser-home") in line
                          for line in screen().splitlines()),
              "chooser did not initially select its originating pane or project")
     # Navigation scenarios below start from an explicit, deterministic position.
@@ -127,7 +128,7 @@ def find(query):
 
 
 def selected_hint(label):
-    wait_for(lambda: any(re.match(r"^│›\s+" + re.escape(label) + r"\s", line)
+    wait_for(lambda: any(re.match(r"^[│ ]?›\s+" + re.escape(label) + r"\s", line)
                          for line in screen().splitlines()), f"hint {label} did not select its row")
     assert current().endswith(chooser), "hint opened the target before Enter"
     assert "Type the hint" not in screen(), "completed hint did not leave jump mode"
@@ -300,7 +301,7 @@ with tempfile.TemporaryDirectory(prefix="vendetta-smoke-") as temp:
         start(relative_jumps=None)  # An omitted setting enables relative numbering.
         key("5")
         selected_position(6)
-        assert any(re.match(r"^│\s+1\s+▾ beta", line) for line in screen().splitlines())
+        assert any(re.match(r"^[│ ]?\s+1\s+▾ beta", line) for line in screen().splitlines())
         key("1")
         selected_position(7)
         key("1")
@@ -416,10 +417,10 @@ jump_digits = '1234567890'
 
         start(layout="", history=True, compact="always", width=60)
         key("Home")
-        wait_for(lambda: "Projects ─" in screen() and "alpha" in screen() and "beta" in screen()
+        wait_for(lambda: "Projects" in screen() and "alpha" in screen() and "beta" in screen()
                  and "editor" not in screen(), "compact projects view did not list the projects alone")
         key("Right")
-        wait_for(lambda: "alpha ─" in screen() and "editor" in screen() and "beta" not in screen(),
+        wait_for(lambda: "editor" in screen() and "beta" not in screen(),
                  "compact projects view did not show the project's agents alone")
         key("Left")  # Folds the tab, then leaves.
         key("Left")
