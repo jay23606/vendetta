@@ -23,6 +23,8 @@ struct Pair {
     /// The sandbox's fixture agents, held: one ends when dropped.
     manager_agent: super::Agent,
     member_agent: super::Agent,
+    /// Kept subscribed: a worker keeps notifications only while one is.
+    _listener: vendetta_protocol::Client,
 }
 
 /// A sandbox with a manager and its muted member, both idle.
@@ -70,7 +72,11 @@ fn pair() -> Pair {
     .unwrap();
     let pid = |agent: &Value| agent["sandbox"]["pid"].as_u64().unwrap() as u32;
     let inside = host.inside(NAME);
+    let listener = host
+        .worker
+        .subscribed(&[vendetta_protocol::Topic::Notifications]);
     Pair {
+        _listener: listener,
         manager_agent: inside.agent_at(pid(&manager)),
         member_agent: inside.agent_at(pid(&member)),
         manager_pid: pid(&manager),
@@ -271,4 +277,104 @@ fn a_sandbox_managers_turn_for_a_team_update_is_quiet_unless_its_setting_is_on()
     pair.turn(&pair.member_agent, "MEMBER_TWO");
     wait("the manager told again", || told(before));
     wait("its turn is no quiet one", || quiet() == Some(json!(false)));
+}
+
+/// The turn the sandbox's `agent` ends, as a harness's hook journals it: the
+/// sandbox's own worker routes it, and the host hears of it through the
+/// activity feed.
+fn journal_turn(pair: &Pair, agent: &super::Agent, title: &str) {
+    let inside = pair.host.inside(NAME);
+    let listed = inside.call("list_agents", json!({})).unwrap()["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|listed| listed["pid"] == agent.pid)
+        .cloned()
+        .unwrap();
+    let text = |field: &str| listed[field].as_str().unwrap_or_default().to_owned();
+    let process = text("process_key");
+    let (boot, provider, pid, start) = vendetta_protocol::process_identity(&process).unwrap();
+    let entry = vendetta_protocol::history::Entry {
+        boot: boot.to_owned(),
+        server: String::new(),
+        managed: false,
+        pane: String::new(),
+        tmux_session: String::new(),
+        provider: provider.to_owned(),
+        pid,
+        process_start: start.to_owned(),
+        session_id: text("session_id"),
+        cwd: text("cwd"),
+        session_file: String::new(),
+        session_profile_id: None,
+        exited: false,
+        state: vendetta_protocol::State::Input,
+        activity: Some(vendetta_protocol::history::Activity::Completed),
+        detail: "Turn complete".into(),
+        background: Vec::new(),
+        updated_ms: chrono::Utc::now().timestamp_millis(),
+        title: title.into(),
+        project: NAME.into(),
+        tab: String::new(),
+    };
+    let directory = inside.run(vendetta_agents::agents::history::directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = directory.join(format!(
+        "hook-fixture-{}-{}.json",
+        agent.pid, entry.updated_ms
+    ));
+    std::fs::write(file, serde_json::to_vec(&[entry]).unwrap()).unwrap();
+}
+
+#[test]
+fn a_sandbox_managers_quiet_reply_stays_silent_on_the_host_through_the_activity_feed() {
+    let pair = pair();
+    wait("the sandbox's team listed", || pair.shown() == json!(false));
+    let alerts = || -> Vec<String> {
+        pair.host.worker.call("notifications", json!({})).unwrap()["notifications"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|alert| alert["agent"].as_str().map(str::to_owned))
+            .collect()
+    };
+    let told = |from: usize| {
+        pair.typed(pair.manager_pid)
+            .get(from..)
+            .is_some_and(|text| text.contains(NOTICE))
+    };
+
+    // Off: the turn a team update starts ends quietly, and the host's owner
+    // hears nothing of it.
+    let before = pair.typed(pair.manager_pid).len();
+    pair.turn(&pair.member_agent, "MEMBER_ONE");
+    wait("the manager told", || told(before));
+    wait("its turn is quiet", || {
+        pair.host
+            .agents(NAME)
+            .iter()
+            .any(|agent| agent["conversation_key"] == pair.manager && agent["quiet"] == true)
+    });
+    journal_turn(&pair, &pair.manager_agent, "QUIET_MANAGER");
+    pair.turn(&pair.manager_agent, "MANAGER_ONE");
+
+    // On: the next one alerts as any reply does, which proves the first was
+    // heard of, and passed over.
+    pair.as_owner(
+        "set_team_updates",
+        json!({"agent": pair.manager, "on": true}),
+    )
+    .unwrap();
+    let before = pair.typed(pair.manager_pid).len();
+    pair.turn(&pair.member_agent, "MEMBER_TWO");
+    wait("the manager told again", || told(before));
+    journal_turn(&pair, &pair.manager_agent, "LOUD_MANAGER");
+    wait("the loud reply alerts", || {
+        alerts().iter().any(|agent| agent == "LOUD_MANAGER")
+    });
+    assert!(
+        !alerts().iter().any(|agent| agent == "QUIET_MANAGER"),
+        "the quiet reply alerted the host's owner: {:?}",
+        alerts()
+    );
 }

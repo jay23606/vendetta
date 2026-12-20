@@ -22,6 +22,7 @@ mod ephemeral;
 mod held_restart;
 mod owner_agents;
 mod owner_run;
+mod peer_team_updates;
 mod people;
 mod people_overview;
 mod placement;
