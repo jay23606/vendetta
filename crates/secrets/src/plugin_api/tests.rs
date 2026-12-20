@@ -112,7 +112,8 @@ fn another_plugin_neither_updates_nor_reads_it() {
         json!({"reference": "local://MCP/brave", "fields": {"password": "x"}}),
     )
     .unwrap_err();
-    assert_eq!(code_of(&update), Some(ErrorCode::Denied));
+    // Another plugin's item is not there for it, as `local-secrets` hides it.
+    assert_eq!(code_of(&update), Some(ErrorCode::NotFound));
     let read = call(
         &fake,
         &declared,

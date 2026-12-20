@@ -143,14 +143,21 @@ fn typed<T: DeserializeOwned>(answer: Value, scheme: &str, method: &str) -> Resu
     })
 }
 
-fn describe(provide: &dyn Provide, reference: &SecretRef, stop: &AtomicBool) -> Result<Described> {
+/// The item `reference` names, as plugin `behalf` sees it: a provider that
+/// keeps owners shows a plugin its own items alone.
+fn describe(
+    provide: &dyn Provide,
+    reference: &SecretRef,
+    behalf: &str,
+    stop: &AtomicBool,
+) -> Result<Described> {
     let answer = provide.call(
         reference.scheme(),
         DESCRIBE,
         serde_json::to_value(DescribeArgs {
             reference: reference.clone(),
         })?,
-        None,
+        Some(behalf),
         stop,
     )?;
     typed(answer, reference.scheme(), DESCRIBE)
@@ -208,7 +215,7 @@ pub fn serve(
             let call: wire::PluginSecretUpdateArgs = args(params)?;
             check_fields(&call.fields)?;
             owning(provide, call.reference.scheme())?;
-            let found = describe(provide, &call.reference, stop)?;
+            let found = describe(provide, &call.reference, &behalf, stop)?;
             let update = UpdateArgs {
                 vault: found.item.vault.id,
                 item: found.item.id,
@@ -236,7 +243,7 @@ pub fn serve(
             let reference = &call.reference;
             if provide.provider(reference.scheme()) == Provider::Owning {
                 // An item this plugin saved: its provider answers it alone.
-                let owned = describe(provide, reference, stop).and_then(|found| {
+                let owned = describe(provide, reference, &behalf, stop).and_then(|found| {
                     let answer = provide.call(
                         reference.scheme(),
                         REVEAL,

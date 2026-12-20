@@ -129,7 +129,7 @@ fn a_plugin_keeps_its_own_items_and_nobody_else_touches_them() {
         "plugin_secret_update",
         json!({"reference": "local://MCP/brave", "fields": {"access_token": "x"}}),
     );
-    assert_eq!(code(update.unwrap_err()), Some(ErrorCode::Denied));
+    assert_eq!(code(update.unwrap_err()), Some(ErrorCode::NotFound));
     // The owner's terminal is no plugin: these are not its calls.
     let refused = read(&Who::Owner).unwrap_err();
     assert!(format!("{refused:#}").contains("owner_only"), "{refused:#}");
