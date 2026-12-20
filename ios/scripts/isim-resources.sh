@@ -77,6 +77,18 @@ home() {
   until_has ui-section-studio
   look $case_name-page
 }
+# The header's Mark all as read: a tap asks, the confirmation reads every chat, and the button greys.
+markall() {
+  until_says Master
+  until_has home-mark-all-read
+  look $case_name; to "shot $out/$case_name.png"
+  # An iPad's popover is not in isim's dump: its cases stop at the button.
+  [[ $case_name == *wide* ]] && return 0
+  to "tapid home-mark-all-read"
+  until_says "Mark all chats as read?"
+  look $case_name-ask; to "shot $out/$case_name-ask.png; taptext Mark All as Read"
+  look $case_name-done; to "shot $out/$case_name-done.png"
+}
 live() {
   open
   # The CPU gauge's figure moves off the fixture's within a few ticks.
@@ -130,6 +142,10 @@ want home && { drive home home MUX_RESOURCES=1 $still; cases_done; }
 want home-dark && { ISIM_DARK=1 drive home-dark home MUX_RESOURCES=1 $still; cases_done; }
 want home-wide && { ISIM_DEVICE=ipadpro13 drive home-wide home MUX_RESOURCES=1 $still; cases_done; }
 want home-wide-dark && { ISIM_DARK=1 ISIM_DEVICE=ipadpro13 drive home-wide-dark home MUX_RESOURCES=1 $still; cases_done; }
+want markall && { drive markall markall MUX_RESOURCES=1 $still; cases_done; }
+want markall-dark && { ISIM_DARK=1 drive markall-dark markall MUX_RESOURCES=1 $still; cases_done; }
+want markall-wide && { ISIM_DEVICE=ipadpro13 drive markall-wide markall MUX_RESOURCES=1 $still; cases_done; }
+want markall-wide-dark && { ISIM_DARK=1 ISIM_DEVICE=ipadpro13 drive markall-wide-dark markall MUX_RESOURCES=1 $still; cases_done; }
 want live && { drive live live MUX_RESOURCES=1; cases_done; }
 want overview && { ISIM_DEVICE=ipadpro13 drive overview overview MUX_RESOURCES=1 $still; cases_done; }
 want notices && { drive notices notices MUX_RESOURCES=1 $still; cases_done; }
@@ -185,6 +201,10 @@ check says home "Issues"
 check says home "Changes"
 check says home "88%"
 check has home-page ui-section-studio
+# The header's button asks before it reads every chat.
+check has markall home-mark-all-read
+check says markall-ask "Mark all chats as read?"
+check has markall-wide home-mark-all-read
 # The figures move, and nothing else does.
 check not grep -q 'text=91%$' "$out/live.txt"
 check has live ui-section-studio
