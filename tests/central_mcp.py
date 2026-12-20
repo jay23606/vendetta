@@ -69,7 +69,7 @@ def main():
         env['VENDETTA_TEST_SHARE_REREAD_MS'] = '200'
         env['VENDETTA_TEST_TOOLS_REPORT_MS'] = '200'
         config = world.config
-        shared = world.state / 'tools/host/shared'
+        shared = world.state / 'tools/host/vendetta-tools/shared'
         port_file = root / 'port'
         stand = subprocess.Popen([sys.executable, str(STAND_IN), 'http', str(port_file), '-'])
 

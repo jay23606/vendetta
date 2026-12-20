@@ -66,7 +66,7 @@ vendetta skill remove NAME
   there, updated with Vendetta, and not removable.
 
 Every agent of yours gets the whole library, later entries too. Each target has one folder,
-`tools/TARGET/shared/`, in Claude's plugin layout: `.claude-plugin/plugin.json`,
+`tools/TARGET/vendetta-tools/shared/`, in Claude's plugin layout: `.claude-plugin/plugin.json`,
 `skills/NAME` (links to read-only copies in `store/`), and `.mcp.json`. A worker keeps the last
 library it was told while the coordinator is away.
 
