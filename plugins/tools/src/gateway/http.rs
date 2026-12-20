@@ -59,19 +59,6 @@ struct Address {
     authority: String,
 }
 
-fn loopback(authority: &str) -> bool {
-    let host = match authority.strip_prefix('[') {
-        Some(rest) => rest.split(']').next().unwrap_or_default(),
-        None => authority
-            .rsplit_once(':')
-            .map_or(authority, |(host, _)| host),
-    };
-    host.eq_ignore_ascii_case("localhost")
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|address| address.is_loopback())
-}
-
 /// A caller token as a header value: plain token characters, bounded.
 fn caller_value(value: &Value) -> Option<String> {
     value
