@@ -9,7 +9,9 @@
 //! The first frame is `{"relay": {"target": ID, "allow": "all" | [NAMES],
 //! "skip": [NAMES]}}`, `NAMES` as `mcp:NAME` and `tool:SERVER/TOOL`.
 
-use super::{Allow, Gateway, session, session::CALLER};
+#[cfg(test)]
+use super::session::CALLER;
+use super::{Allow, Gateway, session};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -72,11 +74,7 @@ const NAME_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// The caller token of a bridge's first line, if that is what it is.
 fn caller(line: &[u8]) -> Option<String> {
-    let message: Value = serde_json::from_slice(line).ok()?;
-    (message["method"] == CALLER)
-        .then(|| message["params"]["token"].as_str().map(str::to_owned))
-        .flatten()
-        .filter(|token| !token.is_empty() && token.len() <= 1024)
+    session::caller_line(line).flatten()
 }
 
 /// The worker's end, for the socket of `target` (one socket per target: the
@@ -151,11 +149,8 @@ pub fn pass(
                 return Ok(());
             }
             ensure!(line.len() as u64 <= MAX_LINE, "A message over 4 MiB");
-            if line
-                .windows(CALLER.len())
-                .any(|window| window == CALLER.as_bytes())
-                && caller(&line).is_some()
-            {
+            // Any later naming, however it is spelled, is dropped.
+            if session::caller_line(&line).is_some() {
                 continue;
             }
             upstream.write_all(&line)?;
@@ -249,6 +244,12 @@ mod tests {
         )
         .unwrap();
         writeln!(writer, "{line}").unwrap();
+        // Spelled with JSON escapes, it is the same naming, and dropped too.
+        writeln!(
+            writer,
+            r#"{{"jsonrpc":"2.0","method":"notifications\/vendetta\/caller","params":{{"token":"vc1.spoof"}}}}"#
+        )
+        .unwrap();
         writer.shutdown(std::net::Shutdown::Write).unwrap();
         let confirm = confirm_for("agents".to_owned());
         pass(far, &*connect, &target("agents"), &confirm).unwrap();
@@ -260,6 +261,7 @@ mod tests {
         );
         // The agent is named once, first: a second naming is dropped.
         assert_eq!(text.matches(CALLER).count(), 1, "{text}");
+        assert!(!text.contains("vc1.spoof"), "{text}");
     }
 
     #[test]
