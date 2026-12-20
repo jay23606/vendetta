@@ -53,7 +53,7 @@ def main():
 
         def start_coordinator():
             log = open(temp / 'coordinator.log', 'ab')
-            process = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+            process = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                        stdout=log, stderr=log)
             stack.callback(lambda: (process.poll() is None and process.terminate(), process.wait(timeout=WAIT)))
 

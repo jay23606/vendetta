@@ -73,7 +73,7 @@ def main():
 
         def run_coordinator():
             log = open(temp / 'coordinator.log', 'ab')
-            process = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+            process = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                        stdout=log, stderr=log)
 
             def answers():

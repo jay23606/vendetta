@@ -412,7 +412,7 @@ agy_userinfo_upstream = "{origin}"
         (temp / 'c/config/vendetta/coordinator.toml').write_text(coordinator_toml)
         coordinator_log = temp / 'coordinator.log'
         with open(coordinator_log, 'ab') as log:
-            coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+            coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                            stdout=log, stderr=log)
 
         def stop_coordinator():

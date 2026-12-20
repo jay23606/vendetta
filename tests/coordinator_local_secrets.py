@@ -22,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fixtures import build, waiting  # noqa: E402
+import owned_worker  # noqa: E402
 
 BINARY = build.BIN / 'vendetta'
 STUB = Path(__file__).resolve().parent / 'fixtures' / 'plugin_secrets_stub.py'
@@ -50,7 +51,7 @@ def main():
 
         def start(name):
             log = open(root / f'{name}.log', 'ab')
-            return subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=env, stdout=log, stderr=log,
+            return subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(env), stdout=log, stderr=log,
                                     stdin=subprocess.DEVNULL)
 
         def stop(process):

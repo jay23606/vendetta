@@ -68,6 +68,7 @@ def snapshot():
         '~/.claude/skills': tree_hash(home() / '.claude/skills', links_only=True),
         '~/.codex/skills': tree_hash(home() / '.codex/skills', links_only=True),
         '~/.config/opencode/skills': tree_hash(config_home() / 'opencode/skills', links_only=True),
+        '~/.omp/agent/skills': tree_hash(home() / '.omp/agent/skills', links_only=True),
         '~/.gemini/skills': tree_hash(home() / '.gemini/skills', links_only=True),
         '~/.omp/agent/config.yml': file_hash(home() / '.omp/agent/config.yml'),
         '~/.omp/agent/mcp.json': file_hash(home() / '.omp/agent/mcp.json'),

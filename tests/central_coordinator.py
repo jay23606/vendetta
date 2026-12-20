@@ -24,6 +24,7 @@ import urllib.parse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fixtures import build, waiting  # noqa: E402
+import owned_worker  # noqa: E402
 import central_mcp  # noqa: E402
 import secrets_world  # noqa: E402
 
@@ -49,7 +50,7 @@ def main():
         (root / 'c/config/vendetta/coordinator.toml').write_text(f'[coordinator]\nlisten = "127.0.0.1:{port}"\n[plugins.local-secrets]\nkey = "file"\n')
         coordinator_log = root / 'coordinator.log'
         with open(coordinator_log, 'ab') as log:
-            coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+            coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                            stdout=log, stderr=log, stdin=subprocess.DEVNULL)
         wait_for(lambda: 'Coordinator running' in coordinator_log.read_text(errors='replace'),
                  'the coordinator started', 60)

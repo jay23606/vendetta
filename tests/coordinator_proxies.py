@@ -302,7 +302,7 @@ upstream = "http://127.0.0.1:{git_host.server_address[1]}"
 
         def start_coordinator():
             log = open(temp / 'coordinator.log', 'ab')
-            process = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+            process = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                        stdout=log, stderr=log)
             running['coordinator'] = process
             # Its socket may still be the last one's, until it binds its own.

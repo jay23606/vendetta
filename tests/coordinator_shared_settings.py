@@ -91,7 +91,7 @@ def main():
             assert refused.returncode != 0 and 'never shared' in refused.stderr, (bad, refused)
 
         log = open(temp / 'coordinator.log', 'ab')
-        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                        stdout=log, stderr=log)
         stack.callback(lambda: coordinator.poll() is None and (coordinator.terminate(), coordinator.wait(timeout=30)))
 

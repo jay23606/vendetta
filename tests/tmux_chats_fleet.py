@@ -68,7 +68,7 @@ def main():
             f'[coordinator]\nlisten = "127.0.0.1:{port}"\n'
             f'[plugins.app]\nlisten = "127.0.0.1:{app_port}"\npublic_url = "{public}"\n')
         coordinator_log = open(temp / 'coordinator.log', 'ab')
-        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                        stdout=coordinator_log, stderr=coordinator_log)
         stack.callback(lambda: (coordinator.poll() is None and coordinator.terminate(),
                                 coordinator.wait(timeout=60)))
