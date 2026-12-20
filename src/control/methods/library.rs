@@ -268,7 +268,7 @@ fn mcp_add(control: &mut Control, name: &str, arguments: Value) -> Result<Value>
     control.require_owner_decision(name)?;
     let args: McpAdd = serde_json::from_value(arguments)?;
     // Refused here too, so the owner sees the reason before the library does.
-    vendetta_library::mcp::entry(&args.name, &args.url, args.headers.clone())?;
+    vendetta_library::mcp::from_add(&args)?;
     let (reply, _) = call(json!({"op": "add_mcp", "request": args}), &[])?;
     let entry: McpEntry =
         serde_json::from_value(reply["entry"].clone()).context("The library's entry")?;
@@ -424,14 +424,14 @@ fn mcp_import(control: &mut Control, name: &str, arguments: Value) -> Result<Val
             name: server.name.clone(),
             url: server.url.clone(),
             headers: server.headers.clone(),
+            client_id: None,
+            client_secret: None,
         };
-        let added =
-            vendetta_library::mcp::entry(&request.name, &request.url, request.headers.clone())
-                .and_then(|_| {
-                    let (reply, _) = call(json!({"op": "add_mcp", "request": request}), &[])?;
-                    serde_json::from_value::<McpEntry>(reply["entry"].clone())
-                        .context("The library's entry")
-                });
+        let added = vendetta_library::mcp::from_add(&request).and_then(|_| {
+            let (reply, _) = call(json!({"op": "add_mcp", "request": request}), &[])?;
+            serde_json::from_value::<McpEntry>(reply["entry"].clone())
+                .context("The library's entry")
+        });
         match added {
             Ok(entry) => installed.push(mcp_row(&entry)),
             Err(error) => skipped.push(SkippedImport {

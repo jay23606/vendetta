@@ -2,7 +2,7 @@
 //! and headers whose values are secret references, never literals, but for a
 //! few plain ones.
 
-use crate::entries::McpEntry;
+use crate::entries::{McpEntry, OauthClient};
 use anyhow::{Result, bail, ensure};
 use std::collections::BTreeMap;
 
@@ -74,8 +74,40 @@ pub fn entry(name: &str, url: &str, headers: BTreeMap<String, String>) -> Result
         url: url.to_owned(),
         headers,
         oauth: false,
+        client: None,
         installed_ms: 0,
     })
+}
+
+/// The entry an `mcp_add` asks for.
+pub fn from_add(add: &vendetta_protocol::rpc::library::McpAdd) -> Result<McpEntry> {
+    let client = add.client_id.as_ref().map(|id| OauthClient {
+        id: id.clone(),
+        secret: add.client_secret.clone(),
+    });
+    ensure!(
+        add.client_secret.is_none() || client.is_some(),
+        "--client-secret needs --client-id"
+    );
+    with_client(entry(&add.name, &add.url, add.headers.clone())?, client)
+}
+
+/// `entry` with the OAuth client the owner gave: an id, and a secret that is a reference.
+pub fn with_client(mut entry: McpEntry, client: Option<OauthClient>) -> Result<McpEntry> {
+    if let Some(client) = &client {
+        ensure!(
+            !client.id.is_empty() && !client.id.chars().any(char::is_whitespace),
+            "The client id is empty or holds a space"
+        );
+        if let Some(secret) = &client.secret {
+            ensure!(
+                is_reference(secret),
+                "The client secret must be a secret reference (`vendetta secret`), not a value"
+            );
+        }
+    }
+    entry.client = client;
+    Ok(entry)
 }
 
 #[cfg(test)]
@@ -116,6 +148,30 @@ mod tests {
                 .unwrap_err()
                 .to_string()
                 .contains("secret reference")
+        );
+    }
+
+    #[test]
+    fn an_oauth_client_secret_is_a_reference() {
+        let base = || entry("a", "https://x.test/mcp", headers(&[])).unwrap();
+        let client = |secret: Option<&str>| {
+            Some(OauthClient {
+                id: "id1".into(),
+                secret: secret.map(str::to_owned),
+            })
+        };
+        assert!(with_client(base(), client(None)).is_ok());
+        assert!(with_client(base(), client(Some("local://MCP/a/secret"))).is_ok());
+        assert!(with_client(base(), client(Some("hunter2"))).is_err());
+        assert!(
+            with_client(
+                base(),
+                Some(OauthClient {
+                    id: "a b".into(),
+                    secret: None
+                })
+            )
+            .is_err()
         );
     }
 }

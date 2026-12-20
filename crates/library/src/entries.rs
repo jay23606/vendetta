@@ -45,8 +45,19 @@ pub struct McpEntry {
     pub headers: BTreeMap<String, String>,
     #[serde(default)]
     pub oauth: bool,
+    /// The OAuth client the owner gave, for a server that registers none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<OauthClient>,
     #[serde(default)]
     pub installed_ms: i64,
+}
+
+/// An OAuth client of the owner's: its id, and a secret reference (never a secret).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OauthClient {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,6 +202,7 @@ mod tests {
                 url: "https://secret.example/mcp".into(),
                 headers: BTreeMap::new(),
                 oauth: false,
+                client: None,
                 installed_ms: 0,
             })
             .unwrap();

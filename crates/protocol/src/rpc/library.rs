@@ -178,6 +178,12 @@ pub struct McpAdd {
     pub url: String,
     #[serde(default)]
     pub headers: std::collections::BTreeMap<String, String>,
+    /// The OAuth client id of a server that registers no client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    /// A secret reference to that client's secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
 }
 
 request!(McpAdd = "mcp_add" => McpRow);

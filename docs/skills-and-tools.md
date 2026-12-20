@@ -60,6 +60,7 @@ the folder's; settle each with `vendetta skill import`, a rename or a skip.
 ```sh
 vendetta mcp add NAME URL                          # an https URL; http only on this machine
 vendetta mcp add NAME URL --header X-Api-Key=local://MCP/NAME/key
+vendetta mcp add NAME URL --oauth --client-id ID [--client-secret local://MCP/NAME/secret]
 vendetta mcp login NAME                            # sign in, when the server asks for it
 vendetta mcp list [--json]
 vendetta mcp remove NAME
@@ -78,7 +79,9 @@ vendetta mcp remove NAME
 - `mcp login` opens the server's own sign-in page in your browser and keeps the token in the
   vault named by `[plugins.tools] tokens` (default `local://MCP`, which the coordinator keeps;
   only `local://` can hold it for now). It is renewed when due; if it cannot be, `mcp list`
-  says `vendetta mcp login NAME` is needed.
+  says `vendetta mcp login NAME` is needed. A server that takes no client registration needs
+  `--oauth --client-id ID` at `mcp add`, with `--client-secret REFERENCE` if the client has a secret
+  (a reference, confirmed like a header's).
 - A server on this machine may be given the calling agent's identity (`X-Vendetta-Caller`), which
   a filler such as brave-mcp uses to type a secret for that agent alone; no other server is.
 - A target's socket is the only way in, and its target is the socket, never a name the session sends. A

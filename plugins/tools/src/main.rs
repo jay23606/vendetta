@@ -148,6 +148,12 @@ fn references(library: &vendetta_library::entries::Library) -> Vec<(String, Stri
             server
                 .headers
                 .values()
+                .chain(
+                    server
+                        .client
+                        .iter()
+                        .filter_map(|client| client.secret.as_ref()),
+                )
                 .filter(|value| vendetta_library::mcp::is_reference(value))
                 .map(|value| (value.clone(), format!("mcp:{}", server.name)))
         })

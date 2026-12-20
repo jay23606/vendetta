@@ -569,6 +569,15 @@ pub enum McpCommand {
         /// `NAME=REFERENCE`, once per header.
         #[arg(long = "header", value_name = "NAME=REFERENCE")]
         headers: Vec<String>,
+        /// The server signs in with OAuth: then `vendetta mcp login NAME`.
+        #[arg(long)]
+        oauth: bool,
+        /// Its OAuth client id, for a server that registers no client.
+        #[arg(long, value_name = "ID", requires = "oauth")]
+        client_id: Option<String>,
+        /// A secret reference to that client's secret.
+        #[arg(long, value_name = "REFERENCE", requires = "client_id")]
+        client_secret: Option<String>,
     },
     /// Remove a server from the library, for every agent.
     #[command(visible_alias = "uninstall")]
@@ -599,7 +608,14 @@ fn mcp_line(server: &McpRow) -> String {
 
 pub fn run_mcp(command: McpCommand) -> Result<()> {
     match command {
-        McpCommand::Add { name, url, headers } => {
+        McpCommand::Add {
+            name,
+            url,
+            headers,
+            oauth,
+            client_id,
+            client_secret,
+        } => {
             let headers = headers
                 .iter()
                 .map(|text| {
@@ -611,9 +627,19 @@ pub fn run_mcp(command: McpCommand) -> Result<()> {
                 .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
             let references = headers
                 .values()
+                .chain(client_secret.iter())
                 .any(|value| crate::mcp::is_reference(value));
-            let added = worker()?.request(&McpAdd { name, url, headers })?;
+            let added = worker()?.request(&McpAdd {
+                name: name.clone(),
+                url,
+                headers,
+                client_id,
+                client_secret,
+            })?;
             println!("Added {}", mcp_line(&added));
+            if oauth {
+                println!("Sign in: `vendetta mcp login {name}`");
+            }
             if references {
                 // Its references wait for the owner's word, like the config's.
                 use std::io::IsTerminal;
