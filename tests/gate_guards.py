@@ -349,7 +349,20 @@ def after_cases():
           and 'ios/scripts/isim-smoke.sh --build' in checks(after), after)
 
 
+def tools_cases():
+    """A change to the tools plugin or the worker's tools module selects the tools checks: no hub of
+    run.py's map leaves it with none."""
+    import run
+    config = run.load()
+    for path in ['plugins/tools/src/main.rs', 'plugins/tools/src/gateway/session.rs', 'plugins/tools/src/share/mod.rs',
+                 'plugins/tools/src/gateway/relay.rs', 'plugins/tools/src/library/consume.rs', 'src/tools/mod.rs']:
+        chosen = {entry['run'] for entry, _ in run.select([path], config)}
+        check(f'{path} selects the tools checks',
+              {'python3 tests/central_mcp.py', 'python3 tests/skills_library.py'} <= chosen, sorted(chosen))
+
+
 def main():
+    tools_cases()
     sleeps_cases()
     after_cases()
     budget_cases()

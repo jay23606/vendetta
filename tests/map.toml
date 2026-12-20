@@ -2443,10 +2443,22 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
   "python3 tests/workflow_delivery.py",
 ]
 "plugins/tools/src/{main.rs,mcp_bridge.rs}" = [
+  "python3 tests/central_mcp.py",
+  "python3 tests/skills_library.py",
+  "python3 tests/central_coordinator.py",
+  "python3 tests/sandbox_logic.py",
 ]
 "plugins/tools/src/gateway/{fleet.rs,mod.rs,names.rs,session.rs,upstream.rs}" = [
+  "python3 tests/central_mcp.py",
+  "python3 tests/skills_library.py",
+  "python3 tests/central_coordinator.py",
+  "python3 tests/sandbox_logic.py",
 ]
 "plugins/tools/src/share/{added.rs,bridge.rs,deliver.rs,inventory.rs,mod.rs,oauth.rs,reload.rs,scan.rs}" = [
+  "python3 tests/central_mcp.py",
+  "python3 tests/skills_library.py",
+  "python3 tests/central_coordinator.py",
+  "python3 tests/sandbox_logic.py",
 ]
 "src/plugins.rs" = [
   "python3 tests/plugin_commands.py",
@@ -2556,6 +2568,10 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
   "python3 tests/secrets_agents.py",
 ]
 "src/tools/mod.rs" = [
+  "python3 tests/central_mcp.py",
+  "python3 tests/skills_library.py",
+  "python3 tests/central_coordinator.py",
+  "python3 tests/sandbox_logic.py",
 ]
 "src/worker/notifications.rs" = [
   "python3 tests/activity_feed.py",
