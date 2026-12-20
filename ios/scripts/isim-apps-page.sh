@@ -133,9 +133,9 @@ if [ -n "${CASES:-}" ]; then
 fi
 
 # The menu: Apps is one more place, in its order, with the others where they were.
-check has menu-main dock-settings
-check not has menu-main apps
-check has menu apps
+check has menu-main more-dock-settings
+check not has menu-main more-apps
+check has menu more-apps
 check has menu-apps plugin-page-apps-apps
 
 # The Apps page: In use rows with the app's icon, its name, and a line under it; the

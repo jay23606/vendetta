@@ -17,7 +17,7 @@ chat=vendetta://topic/t-running
 
 export ISIM_TIMEOUT=${ISIM_TIMEOUT:-480}
 run on "wait 8; openurl $chat; wait 10; dump views $out/on.txt; shot $out/on.png; taptext src/scheduler/attempt.rs; wait 3; dump views $out/open.txt; shot $out/open.png; taptext src/scheduler/attempt.rs; wait 3; dump views $out/closed.txt; shot $out/closed.png; quit" MUX_LIVE_DIFFS=1
-run off "wait 8; openurl vendetta://settings; wait 6; tapid show-live-diffs; wait 3; dump views $out/settings.txt; shot $out/settings.png; openurl $chat; wait 10; dump views $out/off.txt; shot $out/off.png; quit" MUX_LIVE_DIFFS=1
+run off "wait 8; openurl vendetta://settings; wait 6; tapid show-live-diffs; wait 3; dump views $out/settings.txt; shot $out/settings.png; openurl $chat; wait 10; taptext Working · 3 tools; wait 4; dump views $out/off.txt; shot $out/off.png; quit" MUX_LIVE_DIFFS=1
 cases_done
 
 check has on live-edit-card-lease.rs
