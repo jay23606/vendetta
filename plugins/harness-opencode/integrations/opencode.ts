@@ -29,15 +29,19 @@ type Session = {
 };
 
 /** Ends the turn the next prompt may follow, keeping its id as the floor replies must clear. */
-function supersede(current: Session) {
-  for (const id of [current.turn, current.ended])
+function supersede(current: Session, submitted = false) {
+  // A prompt this plugin submits is newer than every prompt seen so far; one that
+  // arrived before a `busy` may be the new turn's own, so only a spell's end counts.
+  for (const id of [current.turn, current.ended, submitted ? current.prompt : undefined])
     if (id !== undefined && (current.superseded === undefined || id > current.superseded)) current.superseded = id;
   current.turn = undefined;
 }
 
 /** A running spell ends: what it answered is the newest the next prompt must clear. */
 function settle(current: Session) {
-  if (current.active) current.ended = current.turn ?? current.prompt ?? current.ended;
+  if (!current.active) return;
+  for (const id of [current.turn, current.prompt])
+    if (id !== undefined && (current.ended === undefined || id > current.ended)) current.ended = id;
 }
 type Observation = {
   type: string; session: string; parent?: string; request?: string; status?: string; turn?: string;
@@ -321,7 +325,7 @@ const vendetta: Plugin = async ({ client, directory }) => {
       // promptAsync adds this message to the native loop without cancelling it.
       current.imageReserved = true;
       // From idle this is a new turn, which no assistant message has named yet.
-      if (!current.active) supersede(current);
+      if (!current.active) supersede(current, true);
       current.active = true; current.completed = false; current.failed = false; current.detail = "Working";
       publish();
       dispatched = true;

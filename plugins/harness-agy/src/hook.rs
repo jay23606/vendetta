@@ -375,24 +375,32 @@ fn turn_of(value: &Value, state: State, payload: Option<String>) -> Option<Strin
         .or(payload)?;
     let marker = value["artifactDirectoryPath"]
         .as_str()
+        .filter(|folder| !folder.is_empty())
         .map(|folder| Path::new(folder).join(ENDED));
-    if value["hookEventName"] == "Stop" && state != State::Running {
-        if let Some(marker) = marker {
-            if let Some(parent) = marker.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            let _ = std::fs::write(marker, &turn);
-        }
-        return Some(turn);
+    // A turn already ended names none again, on a woken turn's Stop as on any record.
+    let ended = marker
+        .as_ref()
+        .and_then(|marker| std::fs::read_to_string(marker).ok());
+    if ended.as_deref() == Some(turn.as_str()) {
+        return None;
     }
-    let ended = marker.and_then(|marker| std::fs::read_to_string(marker).ok());
-    (ended.as_deref() != Some(turn.as_str())).then_some(turn)
+    if value["hookEventName"] == "Stop"
+        && state != State::Running
+        && let Some(marker) = marker
+    {
+        if let Some(parent) = marker.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(marker, &turn);
+    }
+    Some(turn)
 }
 
 /// The id of the conversation's current turn: its last explicit prompt's
 /// step, as `Agy::turn_event` names it, read back from the transcript's end.
-/// None when a cancelled step comes after it, or when it is past `TASKS_TAIL`
-/// or on a line longer than `PROMPT_LINE`: no id, never an old one.
+/// None when a cancelled step comes after it, or when it is further back than
+/// `TASKS_TAIL`: no id, never an old one. A line longer than `PROMPT_LINE` is a
+/// tool's output, no prompt or cancelled step, and is skipped.
 pub fn last_prompt(transcript: &Path) -> Option<String> {
     let mut file = std::fs::File::open(transcript).ok()?;
     let length = file.metadata().ok()?.len();
@@ -400,14 +408,33 @@ pub fn last_prompt(transcript: &Path) -> Option<String> {
     let mut end = length;
     // The text after the chunk read next: the rest of the line its first piece starts.
     let mut pending: Vec<u8> = Vec::new();
+    // Inside a line longer than `PROMPT_LINE`: skipped back to where it begins.
+    let mut skipping = false;
     let mut chunk = vec![0u8; PROMPT_CHUNK];
     while end > floor {
         let start = end.saturating_sub(PROMPT_CHUNK as u64).max(floor);
         let size = (end - start) as usize;
         file.seek(SeekFrom::Start(start)).ok()?;
         file.read_exact(&mut chunk[..size]).ok()?;
-        let mut joined = Vec::with_capacity(size + pending.len());
-        joined.extend_from_slice(&chunk[..size]);
+        let mut data = &chunk[..size];
+        if skipping {
+            match data.iter().rposition(|byte| *byte == b'\n') {
+                // The long line began after the last newline: the lines before it are read.
+                Some(newline) => {
+                    data = &data[..=newline];
+                    skipping = false;
+                }
+                None => {
+                    if start <= floor {
+                        return None;
+                    }
+                    end = start;
+                    continue;
+                }
+            }
+        }
+        let mut joined = Vec::with_capacity(data.len() + pending.len());
+        joined.extend_from_slice(data);
         joined.append(&mut pending);
         let mut pieces = joined.split(|byte| *byte == b'\n');
         // Whole lines but the first, which this chunk may have cut.
@@ -421,10 +448,14 @@ pub fn last_prompt(transcript: &Path) -> Option<String> {
         if start == 0 {
             return classify(first).flatten();
         }
-        if start == floor || first.len() > PROMPT_LINE {
+        if start == floor {
             return None;
         }
-        pending = first.to_vec();
+        if first.len() > PROMPT_LINE {
+            skipping = true;
+        } else {
+            pending = first.to_vec();
+        }
         end = start;
     }
     None
@@ -805,6 +836,32 @@ mod tests {
     }
 
     #[test]
+    fn a_woken_turns_stop_names_no_ended_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        std::fs::write(&path, prompt(4)).unwrap();
+        let event = |name: &str, folder: &str| json!({"hookEventName": name, "transcriptPath": path, "artifactDirectoryPath": folder});
+        let folder = dir.path().join("brain");
+        let folder = folder.to_str().unwrap();
+        assert_eq!(
+            turn_of(&event("Stop", folder), State::Input, None).as_deref(),
+            Some("step-4")
+        );
+        // Woken with no prompt of the owner's, it runs and stops with none to name.
+        assert_eq!(
+            turn_of(&event("PreInvocation", folder), State::Running, None),
+            None
+        );
+        assert_eq!(turn_of(&event("Stop", folder), State::Input, None), None);
+        // No artifact folder, or an empty one, notes nothing and reads nothing in the working folder.
+        assert_eq!(
+            turn_of(&event("Stop", ""), State::Input, None).as_deref(),
+            Some("step-4")
+        );
+        assert!(!Path::new("scratch/.vendetta-turn-ended").exists());
+    }
+
+    #[test]
     fn a_hooks_turn_falls_back_to_its_payload_and_skips_the_transcript_at_start() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.jsonl");
@@ -861,14 +918,29 @@ mod tests {
     }
 
     #[test]
-    fn a_line_longer_than_the_limit_names_no_turn() {
+    fn a_line_longer_than_the_limit_is_skipped_not_the_turn_lost() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.jsonl");
         let big = format!(
             "{}\n",
-            json!({"type": "TOOL", "content": "x".repeat(2 * PROMPT_LINE)})
+            json!({"type": "TOOL", "content": "x".repeat(2 * PROMPT_LINE + 777)})
         );
-        std::fs::write(&path, format!("{}{big}", prompt(2))).unwrap();
+        let cancelled = format!(
+            "{}\n",
+            json!({"type": "PLANNER_RESPONSE", "status": "CANCELED"})
+        );
+        // A tool's huge output mid-turn: the prompt before it still names the turn.
+        std::fs::write(&path, format!("{}{big}{big}", prompt(2))).unwrap();
+        assert_eq!(last_prompt(&path).as_deref(), Some("step-2"));
+        std::fs::write(&path, format!("{}{big}{}", prompt(2), prompt(3))).unwrap();
+        assert_eq!(last_prompt(&path).as_deref(), Some("step-3"));
+        // A cancelled step after it still ends the turn; one before it too.
+        std::fs::write(&path, format!("{}{big}{cancelled}", prompt(2))).unwrap();
+        assert_eq!(last_prompt(&path), None);
+        std::fs::write(&path, format!("{}{cancelled}{big}", prompt(2))).unwrap();
+        assert_eq!(last_prompt(&path), None);
+        // With no prompt before it, nothing is known.
+        std::fs::write(&path, &big).unwrap();
         assert_eq!(last_prompt(&path), None);
     }
 

@@ -249,25 +249,29 @@ test("opencode names the turn by the prompt its assistant message answers, never
     await status("idle");
     await status("busy");
     expect(state().turn).toBeUndefined();
-    // Its answer names the queued prompt's turn.
+    // The queued prompt ran after an idle, so it is a prompt the spell ended on: its
+    // reply names no turn, and a later prompt's does.
     await reply("msg_04", "msg_03");
-    expect(state()).toMatchObject({ state: "running", turn: "msg_03" });
-    // A late reply to the older prompt does not rename it.
+    expect(state().turn).toBeUndefined();
+    await user("msg_04a");
+    await reply("msg_04b", "msg_04a");
+    expect(state()).toMatchObject({ state: "running", turn: "msg_04a" });
+    // A late reply to an older prompt does not rename it.
     await reply("msg_05", "msg_01");
-    expect(state().turn).toBe("msg_03");
+    expect(state().turn).toBe("msg_04a");
     // A busy after an idle carries no id until a reply names one (a flicker goes loud).
     await status("idle");
-    expect(state()).toMatchObject({ state: "input", turn: "msg_03" });
+    expect(state()).toMatchObject({ state: "input", turn: "msg_04a" });
     await status("busy");
     expect(state().state).toBe("running");
     expect(state().turn).toBeUndefined();
     // A late reply to the ended prompt does not name the new turn.
-    await reply("msg_07", "msg_03");
+    await reply("msg_07", "msg_04a");
     expect(state().turn).toBeUndefined();
     await user("msg_08");
     await reply("msg_09", "msg_08");
     expect(state()).toMatchObject({ state: "running", turn: "msg_08" });
-    await reply("msg_10", "msg_03");
+    await reply("msg_10", "msg_04a");
     expect(state().turn).toBe("msg_08");
     // Free text is no turn id.
     await reply("msg_06", "two words with PRIVATE text");
