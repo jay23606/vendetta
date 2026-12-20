@@ -426,13 +426,14 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
     let mut installed = Vec::new();
     let mut removed = Vec::new();
     // What lies in a git work tree is the owner's to move: no harness entry for it goes.
-    let left_to_harnesses: Vec<String> = picks
-        .iter()
-        .filter(|(wanted, _)| {
-            vendetta_library::import::git_checkout(std::path::Path::new(&wanted.folder)).is_none()
-        })
-        .map(|(wanted, _)| wanted.name.clone())
-        .collect();
+    let mut left_to_harnesses = Vec::new();
+    let mut in_git = Vec::new();
+    for (wanted, _) in &picks {
+        match vendetta_library::import::git_checkout(std::path::Path::new(&wanted.folder)) {
+            Some(checkout) => in_git.push((wanted.name.clone(), checkout)),
+            None => left_to_harnesses.push(wanted.name.clone()),
+        }
+    }
     for (wanted, skill) in picks {
         let request = json!({
             "name": skill.name, "mode": "install", "description": skill.description,
@@ -457,10 +458,11 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
         installed.push(row(&entry));
     }
     // The library holds verified copies: only now the harnesses give theirs up.
-    let harnesses = harness_remove(
+    let mut harnesses = harness_remove(
         control,
         json!({"op": "remove", "skills": left_to_harnesses}),
     );
+    keep_in_git(control, &mut harnesses, &in_git);
     Ok(serde_json::to_value(SkillImported {
         installed,
         removed,
@@ -471,6 +473,46 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
 /// Asks each running harness to remove exactly what was imported, as the
 /// owner's decision already taken here; a harness that cannot says why and
 /// the import stands.
+/// Each harness that still holds a skill taken from a git checkout says so:
+/// `skipped: [{name, why: "kept: in a git checkout (PATH)"}]`, beside what it removed.
+fn keep_in_git(
+    control: &mut Control,
+    harnesses: &mut Value,
+    in_git: &[(String, std::path::PathBuf)],
+) {
+    if in_git.is_empty() {
+        return;
+    }
+    let Ok(listed) = control.call_handler("tools_harness_import", json!({"op": "list"})) else {
+        return;
+    };
+    let Some(replies) = harnesses.as_object_mut() else {
+        return;
+    };
+    for (harness, reply) in replies {
+        let holds = |name: &str| {
+            listed["results"][harness.as_str()]["skills"]
+                .as_array()
+                .is_some_and(|skills| skills.iter().any(|skill| skill["name"] == name))
+        };
+        let Some(reply) = reply
+            .as_object_mut()
+            .filter(|reply| !reply.contains_key("error"))
+        else {
+            continue;
+        };
+        let skipped = reply.entry("skipped").or_insert_with(|| json!([]));
+        for (name, checkout) in in_git.iter().filter(|(name, _)| holds(name)) {
+            skipped.as_array_mut().into_iter().for_each(|rows| {
+                rows.push(json!({
+                    "name": name,
+                    "why": format!("kept: in a git checkout ({})", checkout.display()),
+                }))
+            });
+        }
+    }
+}
+
 fn harness_remove(control: &mut Control, request: Value) -> Value {
     match control.call_handler("tools_harness_import", request) {
         Ok(answer) => answer["results"].clone(),

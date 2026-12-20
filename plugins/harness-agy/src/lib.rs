@@ -213,7 +213,7 @@ impl Plugin for Agy {
         request: &vendetta_harness::wire::RegisterRequest,
     ) -> Result<vendetta_harness::wire::Registered> {
         install::register(&request.dir, request.gone)?;
-        Ok(registered(request, install::plugin_dir()?))
+        Ok(registered(request, install::tools_plugin_dir()?))
     }
 
     fn tools_import(

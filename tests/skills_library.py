@@ -21,7 +21,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fixtures import build, waiting  # noqa: E402
+from fixtures import build, real_harness, waiting  # noqa: E402
 import owned_worker  # noqa: E402
 
 BINARY = build.BIN / 'vendetta'
@@ -54,8 +54,12 @@ def main():
             env[variable] = str(directory)
         env['VENDETTA_TEST_SHARE_REREAD_MS'] = '200'
         # A stub omp: its config is a folder of ours, which the omp harness plugin reads and edits.
-        omp = root / 'omp'
-        env['PI_CODING_AGENT_DIR'] = str(omp)
+        # Every harness's tools folders are under this home (VENDETTA_TEST_HARNESS_HOME), never the user's.
+        harness_home = root / 'harness-home'
+        env['VENDETTA_TEST_HARNESS_HOME'] = str(harness_home)
+        omp = harness_home / '.omp/agent'
+        omp.mkdir(parents=True)
+        real_before = real_harness.snapshot()
         skill(omp / 'skills', 'harnessed', 'in a harness')
         skill(omp / 'skills', 'already', 'in a harness and the library')
         (omp / 'mcp.json').write_text(json.dumps({'mcpServers': {
@@ -249,7 +253,9 @@ def main():
             assert 'dotted' in listed(), (run.stdout[-900:], run.stderr[-600:], sorted(listed()))
             assert f'dotted: in a git checkout ({dotfiles.resolve()}): move or remove it there yourself' \
                 in run.stdout, run.stdout
-            assert 'Removed ' not in run.stdout, run.stdout
+            assert f'omp: dotted: kept: in a git checkout ({dotfiles.resolve()})' in run.stdout, run.stdout
+            assert 'entries removed' not in run.stdout and 'Removed ' not in run.stdout, run.stdout
+            assert (omp / 'skills/dotted').is_symlink(), 'the entry that points into a git tree went'
             assert (dotfiles / 'skills/dotted/SKILL.md').read_text().count('kept in dotfiles') == 1
             assert kept == sorted(str(path.relative_to(dotfiles)) for path in dotfiles.rglob('*')
                                   if '.git' not in path.relative_to(dotfiles).parts), 'the checkout lost a file'
@@ -261,6 +267,11 @@ def main():
             assert not list((shared / 'store').glob('*/SKILL.md')) or all(
                 'v2' not in path.read_text() for path in (shared / 'store').glob('*/SKILL.md')
                 if 'pass skill' in path.read_text())
+        # The worker registered the host's folder in the harnesses' own home, and the user's stayed as it was.
+        registered = (harness_home / '.claude/settings.json').read_text()
+        assert 'CLAUDE_CODE_PLUGIN_DIRS' in registered and str(root) in registered, registered
+        assert (harness_home / '.codex/config.toml').is_file()
+        assert real_harness.changed(real_before) == [], real_harness.changed(real_before)
     print('PASS skills library')
 
 

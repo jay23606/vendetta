@@ -10,6 +10,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// A test's own home for where the harnesses keep their skills and servers
+/// (`tools_register`, `tools_import`), from `VENDETTA_TEST_HARNESS_HOME`:
+/// every harness's folders for those two calls are then under it, whatever
+/// else names them. Hooks, transcripts and logins never read it.
+pub fn test_home() -> Option<PathBuf> {
+    std::env::var_os("VENDETTA_TEST_HARNESS_HOME")
+        .filter(|home| !home.is_empty())
+        .map(Into::into)
+}
+
 /// Whether `entry` is a target's folder as Vendetta registers it:
 /// `…/tools/TARGET/shared`, or `…/vendetta-tools/shared` in a container.
 pub fn registered_folder(entry: &str) -> bool {

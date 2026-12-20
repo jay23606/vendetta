@@ -7,3 +7,7 @@ Rules for `crates/harness` and the `plugins/harness-*` serving it; calls: `docs/
 - Registration lives in the harness's user config or an extension, never launch arguments.
 - Codex loads no folder in place: its skills are links in `~/.codex/skills`, and a link into
   a target's folder is the registration's marker.
+- Where `tools_register` and `tools_import` write is one home per harness plugin: the user's, or
+  `VENDETTA_TEST_HARNESS_HOME` (`tools_import::test_home`, set for every owned worker by
+  `tests/fixtures/own_folders.py`). `tests/run.py` hashes the real configs before and after a run
+  (`tests/fixtures/real_harness.py`) and fails it naming a changed file.

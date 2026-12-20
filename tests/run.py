@@ -82,7 +82,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fixtures import gate_budget, reaper, trend
+from fixtures import gate_budget, reaper, real_harness, trend
 
 ROOT = Path(__file__).resolve().parents[1]
 MAP = ROOT / 'tests/map.toml'
@@ -643,6 +643,7 @@ def main():
     parser.add_argument('paths', nargs='*')
     args = parser.parse_args()
     config = load()
+    before = real_harness.snapshot()
     if args.trend:
         return print_trend()
     if args.record_impact:
@@ -895,6 +896,9 @@ def main():
         print(f'failed: {command}')
     if over:
         print(over_budget_message(over))
+    for name in real_harness.changed(before):
+        print(f'failed: a check changed {name}, which no test may touch (tests/fixtures/real_harness.py)')
+        failed.append(f'changed {name}')
     keep_run(tier, not paths, timings, failed, began, deploy_round=args.round)
     return 1 if failed else 0
 

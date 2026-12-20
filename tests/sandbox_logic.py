@@ -698,6 +698,21 @@ listen = "{relay_socket}"
             assert entry['args'][1].startswith('/run/vendetta-link/tools/'), entry
             wait(lambda: run([*inside, 'test', '-S', entry['args'][1]], check=False).returncode == 0,
                  'the gateway socket never reached the sandbox')
+            # The sandbox's own Claude plugin followed the revision and reloaded (or, with no Mod,
+            # told) each session's chat. That note crosses the link as an event and shows on the
+            # host under the chat's host-side key, never on a host chat.
+            def reload_notes():
+                keys = {agent['conversation_key'] for agent in sandbox_agents(owner)}
+                return [note for note in owner.call('agent_notes')['notes']
+                        if note['conversation_key'] in keys
+                        and note['text'] in ('Reloaded to pick up new tools',
+                                             'Restart this conversation to use the new tools')]
+            def folder_revision():
+                text = run([*inside, 'cat', f'{tools}/shared/state.json'], check=False).stdout
+                return json.loads(text)['revision'] if text.strip() else 0
+            # The first picks changed the folder's skills and gateway: its sessions reloaded, and the
+            # note crossed the link.
+            wait(reload_notes, 'the first reload\'s note never reached the host', timeout=90, every=2)
             # The sandbox's own harnesses registered exactly this target (the host reported it over
             # the link); a process no agent runs is given no tool through the gateway.
             def registered():
@@ -722,9 +737,6 @@ listen = "{relay_socket}"
             leaked = run([*inside, 'grep', '-rl', url.split('//')[1].split('/')[0], tools, '/home/agent'],
                          check=False).stdout
             assert not leaked.strip(), f'the server\'s address reached the sandbox: {leaked}'
-            def folder_revision():
-                text = run([*inside, 'cat', f'{tools}/shared/state.json'], check=False).stdout
-                return json.loads(text)['revision'] if text.strip() else 0
             before = folder_revision()
             assert before > 0, 'the folder carries no revision'
             # Unpicked, the skill and the gateway entry go.
@@ -736,17 +748,17 @@ listen = "{relay_socket}"
                  'an unpicked skill and the gateway stayed', timeout=60, every=2)
             # The change moved the folder's revision, which the host reports over the link.
             assert folder_revision() > before, 'the revision stayed with the folder changed'
-            # The sandbox's own Claude plugin followed the revision and reloaded (or, with no Mod,
-            # told) each session's chat. That note crosses the link as an event and shows on the
-            # host under the chat's host-side key, never on a host chat.
-            def reload_notes():
-                keys = {agent['conversation_key'] for agent in sandbox_agents(owner)}
-                return [note for note in owner.call('agent_notes')['notes']
-                        if note['conversation_key'] in keys
-                        and note['text'] in ('Reloaded to pick up new tools',
-                                             'Restart this conversation to use the new tools')]
-            notes = wait(reload_notes, 'the sandbox\'s reload note never reached the host', timeout=60, every=2)
-            assert len({note['conversation_key'] for note in notes}) == len(notes), notes
+            # Unpicking the skill changes the folder's skills and gateway: the sandbox's Claude plugin
+            # reloads again, a session's reload kept for the new content (the sessions of this run
+            # come and go, so which chat is noted is not asserted).
+            def reloaded_for_nothing():
+                text = run([*inside, 'cat', '/home/agent/.local/state/vendetta/harness-claude/shared-reload.json'],
+                           check=False).stdout
+                kept = json.loads(text) if text.strip() else {}
+                empty = {'skills': 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+                         'gateway': False}
+                return kept.get('applied', {}).get(f'sandbox:{name}') == empty and empty in kept.get('loaded', {}).values()
+            wait(reloaded_for_nothing, 'the unpicked skill never reloaded a session', timeout=90, every=2)
             host_keys = {agent['conversation_key'] for agent in owner.call('list_agents')['agents']
                          if not agent.get('sandbox')}
             assert not [note for note in owner.call('agent_notes')['notes']

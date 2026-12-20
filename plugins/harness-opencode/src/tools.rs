@@ -24,6 +24,9 @@ const HOW: &str = "Vendetta's OpenCode plugin: skills.paths and mcp.vendetta, at
 
 /// OpenCode's config folder.
 pub(crate) fn config_folder() -> Result<PathBuf> {
+    if let Some(home) = vendetta_harness::tools_import::test_home() {
+        return Ok(home.join(".config/opencode"));
+    }
     Ok(
         if let Some(path) = std::env::var_os("OPENCODE_CONFIG_DIR") {
             PathBuf::from(path)
