@@ -34,6 +34,7 @@ pub(super) fn register(kit: &Kit, request: &RegisterRequest) -> Result<Registere
         request.dir.is_absolute() && !request.dir.to_string_lossy().contains('\0'),
         "invalid: a target's folder must be absolute"
     );
+    kit.ensure_writable()?;
     let done = kit.tools_register(request)?;
     ensure!(
         done.registered != done.removed && !done.how.is_empty(),
@@ -83,6 +84,7 @@ pub(super) fn import(kit: &Kit, request: &ImportRequest) -> Result<Imported> {
             skills.iter().chain(servers).all(|name| valid_name(name)),
             "invalid: a name to remove is not a skill or server name"
         );
+        kit.ensure_writable()?;
     }
     let answer = kit.tools_import(request)?;
     match (request, &answer) {

@@ -163,7 +163,7 @@ pub fn tools(plugin: &'static dyn Plugin, dir: &std::path::Path, expect: &ToolsE
     use crate::wire::{ImportRequest, ImportState, Imported, RegisterRequest};
     use std::collections::BTreeSet;
     let id = plugin.declaration().id;
-    let harness = Served::new(plugin);
+    let harness = Served::unguarded(plugin);
     let register = |target: &str, dir: &std::path::Path, gone| {
         harness.tools_register(&RegisterRequest {
             target: target.into(),
