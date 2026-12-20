@@ -16,6 +16,9 @@ use std::{
 
 /// No git call runs longer: below the main loop's heartbeat limit.
 pub(crate) const LIMIT: Duration = Duration::from_secs(60);
+/// Parallel git calls reading a range's per-commit counts, and the fewest commits one reads.
+const NUMSTAT_JOBS: usize = 4;
+const NUMSTAT_MIN: usize = 25;
 /// How often a mirror drops loose objects nothing reaches and packs the rest.
 const MAINTAIN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// Loose objects (`count` from `git count-objects -v`) past which maintenance runs.
@@ -894,48 +897,90 @@ impl Mirror {
         self.git(&args)
     }
 
-    /// `from..to`'s commits, newest first, each with its author and counts.
-    pub fn commit_stats(&self, from: &str, to: &str) -> Result<Vec<CommitStat>> {
+    /// `from..to`'s commits, newest first, with author and subject, counts zero:
+    /// `commit_counts` reads those, for the commits not yet known.
+    pub fn commit_list(&self, from: &str, to: &str) -> Result<Vec<CommitStat>> {
         let out = self.git(&[
             "log",
             "--no-show-signature",
-            "--format=%x01%H%x00%an%x00%ct%x00%s",
-            "--numstat",
-            "--no-renames",
+            "--format=%H%x00%an%x00%ct%x00%s",
             &format!("{from}..{to}"),
         ])?;
         Ok(out
-            .split('\u{1}')
-            .filter(|chunk| !chunk.trim().is_empty())
-            .filter_map(|chunk| {
-                let mut lines = chunk.lines();
-                let mut head = lines.next()?.splitn(4, '\0');
-                let sha = head.next()?.to_owned();
-                let author = head.next()?.to_owned();
-                let time_ms = head.next()?.parse::<i64>().ok()? * 1000;
-                let subject = head.next().unwrap_or_default().to_owned();
-                let (mut add, mut del) = (0, 0);
-                for line in lines {
+            .lines()
+            .filter_map(|line| {
+                let mut head = line.splitn(4, '\0');
+                Some(CommitStat {
+                    sha: head.next()?.to_owned(),
+                    author: head.next()?.to_owned(),
+                    time_ms: head.next()?.parse::<i64>().ok()? * 1000,
+                    subject: head.next().unwrap_or_default().to_owned(),
+                    add: 0,
+                    del: 0,
+                })
+            })
+            .collect())
+    }
+
+    /// Lines added and removed by each of `shas` (a merge or an empty commit
+    /// has none), read by at most [`NUMSTAT_JOBS`] git calls at once.
+    pub fn commit_counts(&self, shas: &[String]) -> Result<HashMap<String, (u32, u32)>> {
+        let size = shas.len().div_ceil(NUMSTAT_JOBS).max(NUMSTAT_MIN);
+        let dir = self.dir.as_path();
+        let outs: Vec<Result<String>> = thread::scope(|scope| {
+            let jobs: Vec<_> = shas
+                .chunks(size)
+                .map(|chunk| {
+                    scope.spawn(move || {
+                        let input = chunk.join("\n") + "\n";
+                        let (ok, out) = run(
+                            Some(dir),
+                            &[
+                                "diff-tree",
+                                "--stdin",
+                                "--numstat",
+                                "--no-renames",
+                                "-r",
+                                "--root",
+                            ],
+                            Some(input.as_bytes()),
+                        )?;
+                        ensure!(ok, "git diff-tree found nothing");
+                        Ok(text(out))
+                    })
+                })
+                .collect();
+            jobs.into_iter()
+                .map(|job| {
+                    job.join()
+                        .unwrap_or_else(|_| Err(anyhow::anyhow!("a numstat job panicked")))
+                })
+                .collect()
+        });
+        let mut counts: HashMap<String, (u32, u32)> =
+            shas.iter().map(|sha| (sha.clone(), (0, 0))).collect();
+        for out in outs {
+            let out = out?;
+            let mut current: Option<String> = None;
+            for line in out.lines() {
+                if !line.contains('\t') {
+                    current = Some(line.trim().to_owned());
+                    continue;
+                }
+                if let Some(total) = current.as_ref().and_then(|sha| counts.get_mut(sha)) {
                     let mut parts = line.split('\t');
-                    add += parts
+                    total.0 += parts
                         .next()
                         .and_then(|n| n.parse::<u32>().ok())
                         .unwrap_or(0);
-                    del += parts
+                    total.1 += parts
                         .next()
                         .and_then(|n| n.parse::<u32>().ok())
                         .unwrap_or(0);
                 }
-                Some(CommitStat {
-                    sha,
-                    author,
-                    time_ms,
-                    subject,
-                    add,
-                    del,
-                })
-            })
-            .collect())
+            }
+        }
+        Ok(counts)
     }
 
     /// How many commits `from..to` has.

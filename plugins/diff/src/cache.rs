@@ -15,6 +15,8 @@ use std::{
 
 /// Diffs kept.
 const SETS: usize = 24;
+/// Commits whose counts are kept.
+const NUMSTATS: usize = 20_000;
 /// Lines of patches kept across them all.
 const LINES: usize = 400_000;
 
@@ -38,6 +40,10 @@ pub struct Cache {
     order: VecDeque<(String, String)>,
     commits: HashMap<(String, String), Rc<Vec<CommitStat>>>,
     counts: HashMap<(String, String), u32>,
+    /// Each commit's lines added and removed, which never change.
+    numstats: HashMap<String, (u32, u32)>,
+    /// Commits whose counts were read from git.
+    pub numstat_reads: usize,
     /// Each tip's commits on no remote branch; forgotten when its repo is fetched.
     remote: HashMap<String, Rc<HashSet<String>>>,
 }
@@ -156,7 +162,25 @@ impl Cache {
         if let Some(found) = self.commits.get(&key) {
             return Ok(found.clone());
         }
-        let found = Rc::new(mirror.commit_stats(from, to)?);
+        let mut list = mirror.commit_list(from, to)?;
+        if self.numstats.len() + list.len() > NUMSTATS {
+            self.numstats.clear();
+        }
+        let unknown: Vec<String> = list
+            .iter()
+            .filter(|c| !self.numstats.contains_key(&c.sha))
+            .map(|c| c.sha.clone())
+            .collect();
+        if !unknown.is_empty() {
+            self.numstat_reads += unknown.len();
+            self.numstats.extend(mirror.commit_counts(&unknown)?);
+        }
+        for commit in &mut list {
+            if let Some(&(add, del)) = self.numstats.get(&commit.sha) {
+                (commit.add, commit.del) = (add, del);
+            }
+        }
+        let found = Rc::new(list);
         if self.commits.len() >= SETS {
             self.commits.clear();
         }

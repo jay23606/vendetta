@@ -1099,3 +1099,43 @@ fn a_chats_git_is_its_open_change_else_its_newest() {
             {"owner": "c", "added": 0, "removed": 1, "state": "open"}]})
     );
 }
+
+#[test]
+fn a_second_load_of_a_range_reads_numstat_only_for_commits_it_has_not_seen() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    commit(&repo, "a.rs", "base\n", "Base");
+    git(&repo, &["checkout", "-q", "-b", "work"]);
+    for i in 0..60 {
+        commit(
+            &repo,
+            "a.rs",
+            &format!("base\n{i}\nmore\n"),
+            &format!("Step {i}"),
+        );
+    }
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "Nothing"]);
+    let common = repo.join(".git");
+    let mirror = git::Mirror::open(&temp.path().join("mirrors"), &common).unwrap();
+    mirror.fetch(&common).unwrap();
+    let base = git(&repo, &["rev-parse", "main"]);
+    let tip = git(&repo, &["rev-parse", "work"]);
+    let mut cache = cache::Cache::default();
+    let first = cache.commits(&mirror, &base, &tip).unwrap();
+    assert_eq!(first.len(), 61);
+    assert_eq!(cache.numstat_reads, 61);
+    // The first step adds two lines, each later one rewrites one; the empty commit counts nothing.
+    assert_eq!((first[0].add, first[0].del), (0, 0));
+    assert_eq!((first[1].add, first[1].del), (1, 1));
+    assert_eq!((first[60].add, first[60].del), (2, 0));
+    // A new commit moves the tip: only it is read.
+    commit(&repo, "a.rs", "new\n", "Newest");
+    mirror.fetch(&common).unwrap();
+    let tip = git(&repo, &["rev-parse", "work"]);
+    let second = cache.commits(&mirror, &base, &tip).unwrap();
+    assert_eq!(second.len(), 62);
+    assert_eq!(cache.numstat_reads, 62);
+    assert_eq!(second[1..], first[..]);
+}
