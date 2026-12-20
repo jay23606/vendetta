@@ -32,8 +32,8 @@ const toast = () => document.querySelector(".toast");
 const bar = () => screen.queryByRole("toolbar", { name: "Selected agents" });
 const main = (name: string) => within(screen.getByRole("main", { name }));
 const rightClick = (user: User, target: Element) => user.pointer({ keys: "[MouseRight]", target });
-/** A manager's team strip directly below its title area. */
-const managerTag = (el: Element) => el.querySelector(".team-strip");
+/** A manager's fold button under its title. */
+const managerTag = (el: Element) => el.querySelector(".team-fold");
 
 /** Opens the search from the chat list's box and types into it. */
 async function searchFor(user: User, text: string) {
@@ -73,8 +73,8 @@ test("nests a manager's team beneath it, marks the manager, and never the Master
   await waitFor(() => expect(managerTag(manager())).not.toBeNull());
   expect(manager()).not.toHaveClass("row--member");
   expect(byTitle("Release notes")).not.toHaveClass("row--member");
-  expect(managerTag(manager())).toHaveAccessibleName("Collapse team: Fix the HUD resize");
-  expect(managerTag(manager())).toHaveAttribute("title", "2 members");
+  expect(managerTag(manager())).toHaveAccessibleName("Hide 2 agents");
+  expect(managerTag(manager())).toHaveAttribute("title", "Hide 2 agents");
   expect(mentioning("Master").every((r) => !r.querySelector(".team-tag"))).toBe(true);
   // Its members come right beneath it, one level in.
   const listed = all(".row", group("vendetta")).map((r) => ({ title: r.querySelector(".row__title")?.textContent, member: r.classList.contains("row--member") }));
@@ -108,7 +108,7 @@ test("New agent in team starts one in the manager's project and team, beneath it
 
 test("tags managers wherever their names show, and members in History and their chats; a list row is its title alone", async () => {
   const { user } = await openApp();
-  await waitFor(() => expect(managerTag(byTitle("Docs lead"))).toHaveAccessibleName("Collapse team: Docs lead"));
+  await waitFor(() => expect(managerTag(byTitle("Docs lead"))).toHaveAccessibleName("Hide 4 agents"));
   // Beneath its manager, from another project, a member is nested and left out of its own project's sidebar list. Neither wears a tag.
   expect(one(group("docs-site"), "Changelog sweep")).toHaveClass("row--member");
   expect(titled(group("acme-art.shop"), "Changelog sweep")).toHaveLength(0);
@@ -167,20 +167,20 @@ test("a member's tag clips a long manager name, and none shows once its manager 
 test("folds a manager's team from its strip below the title area, shows member states while collapsed, remembers it, and a search still finds its members", async () => {
   let { user } = await openApp();
   const manager = () => byTitle("Fix the HUD resize");
-  const fold = () => within(manager()).getByRole("button", { name: "Collapse team: Fix the HUD resize" });
-  const unfold = () => within(manager()).getByRole("button", { name: "Expand team: Fix the HUD resize" });
-  const folded = () => manager().querySelector(".team-strip");
+  const fold = () => within(manager()).getByRole("button", { name: "Hide 2 agents" });
+  const unfold = () => within(manager()).getByRole("button", { name: "Show 2 agents" });
+  const folded = () => manager().querySelector(".team-fold");
   const parityGone = () => expect(mentioning("Web client parity")).toHaveLength(0);
   await waitFor(() => expect(fold()).toHaveAttribute("aria-expanded", "true"));
   // Only a manager with members beneath it wears the toggle strip.
-  expect(all(".team-strip", group("vendetta"))).toHaveLength(1);
+  expect(all(".team-fold", group("vendetta"))).toHaveLength(1);
   await user.click(fold());
   await waitFor(() => expect(unfold()).toHaveAttribute("aria-expanded", "false"));
   expect(memberRows(group("vendetta"))).toHaveLength(0);
   parityGone();
   // The collapsed strip shows per-state counts at the end in project header order: Web client parity (running) then Resumed audit (starting).
   expect(folded()).toHaveClass("is-collapsed");
-  expect(folded()).toHaveAttribute("title", "2 members hidden");
+  expect(folded()).toHaveAttribute("title", "Show 2 agents");
   const countItems = () => [...folded()!.querySelectorAll(".q-counts__item")].map((el) => ({
     tone: [...el.classList].find((c) => c.startsWith("tone-")),
     count: el.textContent,
@@ -196,7 +196,7 @@ test("folds a manager's team from its strip below the title area, shows member s
     { tone: "tone-ask", count: "1" },
     { tone: "tone-quiet", count: "1" },
   ]);
-  expect(folded()).toHaveAttribute("title", "2 members hidden, 1 needs you");
+  expect(folded()).toHaveAttribute("aria-label", "Show 2 agents");
   // This device remembers it.
   ({ user } = await reloadApp());
   await waitFor(() => expect(folded()).toHaveClass("is-collapsed"));
@@ -241,8 +241,8 @@ test("nests a sub-manager's team beneath it, three levels deep, in the chat list
   // Endpoint examples runs, so its team works: its avatar wears the green ring.
   expect(sub.querySelector(".state-dot.is-team")).toHaveAccessibleName("Team working");
   expect(sub.querySelector(".team-tag--member")).toBeNull();
-  expect(within(sub).getByRole("button", { name: "Collapse team: API reference lead" })).toBeInTheDocument();
-  expect(managerTag(byTitle("Docs lead"))).toHaveAttribute("title", "4 members");
+  expect(within(sub).getByRole("button", { name: "Hide 2 agents" })).toBeInTheDocument();
+  expect(managerTag(byTitle("Docs lead"))).toHaveAttribute("title", "Hide 4 agents");
   // The search tags a member with its direct manager.
   await searchFor(user, "error codes");
   await waitFor(() => expect(found("Error codes table")[0]?.querySelector(".team-tag--member")).toHaveTextContent("API reference lead"));
@@ -268,20 +268,20 @@ test("folding a manager hides its whole subtree, folding a sub-manager only its 
   const docs = () => group("docs-site");
   const sub = () => one(docs(), "API reference lead");
   const lead = () => one(docs(), "Docs lead");
-  await user.click(await waitFor(() => within(sub()).getByRole("button", { name: "Collapse team: API reference lead" })));
+  await user.click(await waitFor(() => within(sub()).getByRole("button", { name: "Hide 2 agents" })));
   await waitFor(() => expect(titled(docs(), "Endpoint examples")).toHaveLength(0));
   expect(titled(docs(), "Error codes table")).toHaveLength(0);
   expect(one(docs(), "Changelog sweep")).toHaveClass("row--member");
-  expect(sub().querySelector(".team-strip")).toHaveAttribute("title", "2 members hidden");
+  expect(sub().querySelector(".team-fold")).toHaveAttribute("title", "Show 2 agents");
   // The manager above hides everything beneath it, and counts it all.
-  await user.click(within(lead()).getByRole("button", { name: "Collapse team: Docs lead" }));
+  await user.click(within(lead()).getByRole("button", { name: "Hide 4 agents" }));
   await waitFor(() => expect(memberRows(docs())).toHaveLength(0));
-  expect(lead().querySelector(".team-strip")).toHaveAttribute("title", "4 members hidden");
+  expect(lead().querySelector(".team-fold")).toHaveAttribute("title", "Show 4 agents");
   // Unfolded again, the sub-manager's own fold still holds.
-  await user.click(within(lead()).getByRole("button", { name: "Expand team: Docs lead" }));
+  await user.click(within(lead()).getByRole("button", { name: "Show 4 agents" }));
   await waitFor(() => expect(one(docs(), "API reference lead")).toHaveClass("row--member"));
   expect(titled(docs(), "Endpoint examples")).toHaveLength(0);
-  await user.click(within(sub()).getByRole("button", { name: "Expand team: API reference lead" }));
+  await user.click(within(sub()).getByRole("button", { name: "Show 2 agents" }));
   await waitFor(() => expect(one(docs(), "Endpoint examples")).toHaveAttribute("data-depth", "2"));
 });
 
@@ -312,7 +312,7 @@ test("a sub-manager leaves its team keeping its own, and a manager never joins a
   await user.click(screen.getByRole("menuitem", { name: "Remove from Docs lead’s Team" }));
   await waitFor(() => expect(toast()).toHaveTextContent(/^Removed from Docs lead's team$/));
   await waitFor(() => expect(one(docs(), "API reference lead")).not.toHaveClass("row--member"));
-  expect(managerTag(one(docs(), "API reference lead"))).toHaveAccessibleName("Collapse team: API reference lead");
+  expect(managerTag(one(docs(), "API reference lead"))).toHaveAccessibleName("Hide 2 agents");
   await waitFor(() => expect(one(docs(), "Endpoint examples")).toHaveAttribute("data-depth", "1"));
 });
 
@@ -375,7 +375,7 @@ test("adds agents to a manager from another project, and warns when it was not t
   // It shows beneath its manager, and is left out of its own project's sidebar list.
   await waitFor(() => expect(one(group("vendetta"), "Checkout copy")).toHaveClass("row--member"));
   expect(titled(group("acme-art.shop"), "Checkout copy")).toHaveLength(0);
-  expect(byTitle("Fix the HUD resize").querySelector(`.team-strip[title="3 members"]`)).not.toBeNull();
+  expect(byTitle("Fix the HUD resize").querySelector(`.team-fold[title="Hide 3 agents"]`)).not.toBeNull();
   // A manager that was not told still has its new member.
   await mock(`/fail?request=notice&message=${encodeURIComponent("It is waiting on an approval")}`);
   await selectAgents(user);
@@ -383,7 +383,7 @@ test("adds agents to a manager from another project, and warns when it was not t
   await user.click(barButton("Add to Manager…"));
   await user.click(await waitFor(() => choice("Fix the HUD resize")[0] ?? Promise.reject(new Error("no choice"))));
   await waitFor(() => expect(document.querySelector(".toast--warning")).toHaveTextContent("was not told: It is waiting on an approval"));
-  await waitFor(() => expect(byTitle("Fix the HUD resize").querySelector(`.team-strip[title="4 members"]`)).not.toBeNull());
+  await waitFor(() => expect(byTitle("Fix the HUD resize").querySelector(`.team-fold[title="Hide 4 agents"]`)).not.toBeNull());
 });
 
 test("removes agents from their manager, and confirms before dissolving a team", async () => {
@@ -393,7 +393,7 @@ test("removes agents from their manager, and confirms before dissolving a team",
   await user.click(await screen.findByRole("menuitem", { name: "Remove from Fix the HUD resize’s Team" }));
   await waitFor(() => expect(toast()).toHaveTextContent(/^Removed from Fix the HUD resize's team$/));
   await waitFor(() => expect(byTitle("Resumed audit")).not.toHaveClass("row--member"));
-  await waitFor(() => expect(byTitle("Fix the HUD resize").querySelector(`.team-strip[title="1 member"]`)).not.toBeNull());
+  await waitFor(() => expect(byTitle("Fix the HUD resize").querySelector(`.team-fold[title="Hide 1 agent"]`)).not.toBeNull());
   // A selection with a manager: it may join a team, and its team ends only once confirmed.
   await selectAgents(user);
   await check(user, "Fix the HUD resize");

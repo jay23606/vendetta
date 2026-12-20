@@ -1,5 +1,5 @@
-// An agent's row in the chat lists, with its team's rails, and a starting agent's row.
-import { Check, TriangleAlert } from "lucide-react";
+// An agent's row in the chat lists, with its team's fold button, and a starting agent's row.
+import { Check, ChevronDown, TriangleAlert } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
 import { type AgentState, type Topic, sandboxDown, topicPlace, unreachableWorker } from "../kit/models";
@@ -51,48 +51,26 @@ export function teamProps(fold: TeamFold | undefined, foldable: boolean): TeamPr
 }
 
 /**
- * A team's rails, in its managers' colours: on a member, one for each manager it is listed
- * beneath, down the gutter its fold sits in; on an open manager, the start of its own.
+ * A manager's fold button beneath its title: a chevron like a project header's, with the members'
+ * per-state counts beside it while they are hidden.
  */
-function TeamRails({ topic, chain, open, depth }: { topic: string; chain: string; open: boolean; depth: number }) {
-  return (
-    <>
-      {chain
-        .split("\n")
-        .filter(Boolean)
-        .map((manager, level) => (
-          <TeamRail key={manager} manager={manager} level={level} />
-        ))}
-      {open && <TeamRail manager={topic} level={depth} start />}
-    </>
-  );
-}
-
-function TeamRail({ manager, level = 0, start = false }: { manager: string; level?: number; start?: boolean }) {
-  return <span className={cx("team-rail", start && "is-start")} data-manager={manager} style={{ "--level": level } as React.CSSProperties} aria-hidden />;
-}
-
-/**
- * A manager's thin strip directly beneath its title area: quiet neutral while expanded, with
- * per-state counts at the end of the strip while collapsed. Clicking toggles the team.
- */
-function TeamStrip({ topic, title, states = "", folded, foldable }: { topic: string; title: string; states?: string; folded: boolean; foldable: boolean }) {
+function TeamFoldButton({ topic, count, states = "", folded, foldable }: { topic: string; count: number; states?: string; folded: boolean; foldable: boolean }) {
   const members = states ? (states.split(",") as AgentState[]) : [];
   const words = teamWords(members, folded);
   const counts = words.counts.map(([state, n]) => ({ state, count: n }));
-  const summary = words.summary;
+  const label = `${folded ? "Show" : "Hide"} ${count} ${count === 1 ? "agent" : "agents"}`;
   return (
     <button
       type="button"
-      className={cx("team-strip", folded && "is-collapsed")}
+      className={cx("team-fold", folded && "is-collapsed")}
       aria-expanded={!folded}
-      aria-label={`${words.action}: ${title}`}
-      title={foldable ? summary : "A search shows every match"}
+      aria-label={label}
+      title={foldable ? label : "A search shows every match"}
       disabled={!foldable}
       onClick={() => store.toggleTeam(topic)}
     >
-      <span className="team-strip__track" aria-hidden />
-      {folded && counts.length > 0 && <GlyphCounts counts={counts} label={summary} />}
+      <ChevronDown size={14} className={cx("team-fold__chevron", folded && "is-folded")} aria-hidden />
+      {folded && counts.length > 0 && <GlyphCounts counts={counts} label={words.summary} />}
     </button>
   );
 }
@@ -280,7 +258,6 @@ export const TopicRow = memo(function TopicRow({
       }}
     >
       {swipe.layer}
-      {(depth > 0 || (team !== undefined && !folded)) && <TeamRails topic={topic.id} chain={above} open={team !== undefined && !folded} depth={depth} />}
       {selecting ? (
         <button
           type="button"
@@ -312,7 +289,7 @@ export const TopicRow = memo(function TopicRow({
           {body}
         </a>
       )}
-      {team !== undefined && <TeamStrip topic={topic.id} title={title} states={states} folded={folded} foldable={foldable} />}
+      {team !== undefined && <TeamFoldButton topic={topic.id} count={team} states={states} folded={folded} foldable={foldable} />}
       {!selecting && actions.voice("row__voice")}
       {!selecting && actions.more("row__more")}
       {actions.layers}
