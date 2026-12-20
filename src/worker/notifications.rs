@@ -1592,6 +1592,15 @@ impl Transitions {
                 } else if previous.is_some_and(|(was, _)| was != "running") {
                     self.started.entry(process.to_owned()).or_insert(now_ms);
                 }
+                // A turn that began after a quiet one's told end is a later
+                // turn: its end alerts as any does.
+                let chat = chat_link(key);
+                if let (Some(started), Some((_, ended))) =
+                    (self.started.get(process), self.quiet_ended.get(&chat))
+                    && started > ended
+                {
+                    self.quiet_ended.remove(&chat);
+                }
             }
             // Unknown, as while a helper or the worker restarts, is no change:
             // the last known state holds, so a turn that ends meanwhile is told.
@@ -2358,7 +2367,9 @@ impl Router<'_> {
                 control.record_activity(entry);
             }
             // A quiet turn's end is no alert, nor does it hold back the next.
-            if quiet {
+            // With background work running, the turn woken when it ends is
+            // another that alerts.
+            if quiet && happened.background == 0 {
                 awaiting
                     .quiet_ended
                     .push((chat_link(&happened.key), happened.updated_ms));
