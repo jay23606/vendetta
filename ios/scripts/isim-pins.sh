@@ -23,7 +23,8 @@ above() {
 theme=${ISIM_DARK:+-dark}
 theme=${theme:--light}
 
-# The list as the server pinned it: shop pinned, Docs pass (exited) pinned in vendetta.
+# The By project list (By state has no pins; Needs you blocks lead the tree), shop pinned and
+# Docs pass (exited) pinned in vendetta.
 list() {
   until_has topic-t-docs
   look list$theme; to "shot $out/list$theme.png"
@@ -52,15 +53,15 @@ pin() {
 cases=${CASES:-list pin}
 for name in $cases; do
   case $name in
-    list) drive list list MUX_PINS=shop MUX_PINNED=t-docs ;;
+    list) drive list list MUX_GROUPING=projects MUX_PINS=shop MUX_PINNED=t-docs ;;
     *) drive "$name" "$name" ;;
   esac
 done
 cases_done
 
 ran() { [[ " $cases " == *" $1 "* ]]; }
-ran list && check above "list$theme" topic-t-docs topic-t-running
-ran list && check above "project$theme" topic-t-docs topic-t-running
+ran list && check above "list$theme" topic-t-docs topic-t-starting
+ran list && check above "project$theme" topic-t-docs topic-t-starting
 ran pin && check above "before$theme" topic-t-lead topic-t-boss
 ran pin && check menu_has "menu$theme" Pin
 ran pin && check above "pinned$theme" topic-t-boss topic-t-lead

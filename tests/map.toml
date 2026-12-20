@@ -885,7 +885,7 @@ run = "ios/scripts/isim-pins.sh --build"
 hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
 tier = "deploy"
 deploy = "after"
-paths = ["ios/App/Sources/Views/ProjectView.swift", "ios/App/Sources/Views/HomeViews.swift", "ios/App/Sources/Model/AgentsModel.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/ChatMenu.swift", "ios/scripts/isim-pins.sh"]
+paths = ["ios/App/Sources/Views/ProjectView.swift", "ios/App/Sources/Views/HomeViews.swift", "ios/App/Sources/Views/HomeShell.swift", "crates/kit/src/list_state.rs", "ios/App/Sources/Model/AgentsModel.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/ChatMenu.swift", "ios/scripts/isim-pins.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Pinned chats and projects in isim, under MemoryMax=6G (ISIM_MEMORY_MAX); CASES picks some; SHOTS=DIR keeps the screenshots. How rows sort is PinsTests and AppModelTests."
 
