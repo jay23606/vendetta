@@ -310,6 +310,14 @@ pub struct ImportedSkill {
     /// unless it lies in a skills folder of a harness.
     #[serde(default)]
     pub remove_real: bool,
+    /// The library already holds this name: nothing is copied (`folder` is
+    /// empty), and `remove` names the copies that go.
+    #[serde(default)]
+    pub held: bool,
+    /// The exact harness entries to remove once the library holds the
+    /// skill, as the owner confirmed them: never a name alone.
+    #[serde(default)]
+    pub remove: Vec<String>,
     /// Flagged files, by path and digest.
     #[serde(default)]
     pub confirm: Vec<Confirmed>,

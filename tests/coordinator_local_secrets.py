@@ -106,6 +106,16 @@ def main():
         if coordinator and coordinator.poll() is None:
             coordinator.kill()
             coordinator.wait()
+        # The stand-in plugin outlives a killed coordinator: end each process whose command line names
+        # this test's own folder (its values file), and only those.
+        for entry in Path('/proc').iterdir():
+            if entry.name.isdigit() and int(entry.name) != os.getpid():
+                try:
+                    words = (entry / 'cmdline').read_bytes().split(b'\0')
+                    if str(root).encode() in b' '.join(words) and str(STUB).encode() in b' '.join(words):
+                        os.kill(int(entry.name), signal.SIGKILL)
+                except OSError:
+                    pass
         shutil.rmtree(root, ignore_errors=True)
     sys.exit(code)
 

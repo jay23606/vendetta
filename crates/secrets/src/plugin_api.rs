@@ -112,14 +112,20 @@ fn declaring() -> Duration {
     vendetta_protocol::timer("PLUGIN_PROVIDER", Duration::from_secs(3))
 }
 
-fn owning(provide: &dyn Provide, scheme: &str) -> Result<()> {
+/// `scheme`'s provider, waiting a moment for one that has not declared yet
+/// (a plugin and its provider start together).
+fn settled(provide: &dyn Provide, scheme: &str) -> Provider {
     let until = std::time::Instant::now() + declaring();
     let mut state = provide.provider(scheme);
     while state == Provider::None && std::time::Instant::now() < until {
         std::thread::sleep(Duration::from_millis(50));
         state = provide.provider(scheme);
     }
-    match state {
+    state
+}
+
+fn owning(provide: &dyn Provide, scheme: &str) -> Result<()> {
+    match settled(provide, scheme) {
         Provider::Owning => Ok(()),
         Provider::None => Err(coded(
             ErrorCode::Unavailable,
@@ -241,7 +247,7 @@ pub fn serve(
                 .map_or(READ_WAIT, Duration::from_millis)
                 .min(MAX_WAIT);
             let reference = &call.reference;
-            if provide.provider(reference.scheme()) == Provider::Owning {
+            if settled(provide, reference.scheme()) == Provider::Owning {
                 // An item this plugin saved: its provider answers it alone.
                 let owned = describe(provide, reference, &behalf, stop).and_then(|found| {
                     let answer = provide.call(

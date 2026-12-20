@@ -43,7 +43,8 @@ struct Settings {
     #[schemars(skip)]
     _enabled: Option<bool>,
     /// The `pass-cli` program: an absolute path, `~/` for your home, or a name on
-    /// `PATH`. Unset, `pass-cli` on `PATH`, else `~/.local/bin/pass-cli`.
+    /// `PATH`. Unset, `pass-cli` on `PATH`, else `~/.local/bin/pass-cli`: those
+    /// are trusted as shipped, and any other program waits for `vendetta secret confirm`.
     pass_cli: Option<String>,
     /// The attributes the plugin's Proton Pass token is stored under in the
     /// GNOME keyring, as `secret-tool store` took them: one to eight.

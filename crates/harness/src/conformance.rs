@@ -312,6 +312,7 @@ pub fn tools(plugin: &'static dyn Plugin, dir: &std::path::Path, expect: &ToolsE
         .tools_import(&ImportRequest::Remove {
             skills: vec!["no-such-skill".into()],
             servers: vec!["no-such-server".into()],
+            paths: Vec::new(),
         })
         .unwrap_or_else(|error| panic!("{id} must skip a name it does not hold: {error:#}"));
     match unknown {
@@ -328,6 +329,11 @@ pub fn tools(plugin: &'static dyn Plugin, dir: &std::path::Path, expect: &ToolsE
     let confirmed = ImportRequest::Remove {
         skills: expect.skills.iter().map(|n| n.to_string()).collect(),
         servers: expect.importable.iter().map(|n| n.to_string()).collect(),
+        paths: before
+            .skills
+            .iter()
+            .map(|skill| skill.path.clone())
+            .collect(),
     };
     harness.tools_import(&confirmed).unwrap();
     let after = list();
@@ -418,6 +424,7 @@ mod tests {
                 ImportRequest::Remove {
                     skills: asked_skills,
                     servers: asked_servers,
+                    ..
                 } => {
                     let mut done = ImportDone::default();
                     for name in asked_skills {

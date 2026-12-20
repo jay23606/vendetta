@@ -165,6 +165,26 @@ def refuse_stale_binaries(env, bin_dir):
                          'so no worker registers in the user\'s files.')
 
 
+GUARD = """#!/bin/sh
+# No test reaches the real systemd-creds: an unprivileged `encrypt --with-key=tpm2` pops a polkit
+# password dialog on the owner's desktop. This answers "no TPM", so local-secrets keeps its key in a file.
+printf '%s\\n' "$*" >> "$(dirname "$0")/calls"
+exit 1
+"""
+
+
+def guard(env):
+    """Puts a `systemd-creds` of this check's own first on `env`'s PATH: it refuses everything, records
+    each call in `calls` beside it, and the real one is out of reach of every worker the check starts.
+    Returns the folder."""
+    folder = Path(tempfile.mkdtemp(prefix='vt-g-', dir='/tmp' if os.path.isdir('/tmp') else None))
+    script = folder / 'systemd-creds'
+    script.write_text(GUARD)
+    script.chmod(0o755)
+    env['PATH'] = f'{folder}{os.pathsep}{env.get("PATH", "")}'
+    return folder
+
+
 def own(real):
     """A fresh root with the check's folders, and the environment naming them. The runtime
     folder's path stays short: sockets under it (Hyprland's) must fit in 108 bytes."""
@@ -245,6 +265,7 @@ def main(argv):
     real_include = os.path.join(real_state, 'vendetta/providers/gitconfig')
     harness_before = real_harness.snapshot()
     root, env = (None, dict(os.environ)) if keep else own(real)
+    guarded = guard(env)
     # `--real` keeps the real runtime, config and data folders (rootless Podman's), not the
     # harnesses' configs: those get a home of the check's own either way.
     home = None
@@ -252,7 +273,7 @@ def main(argv):
         home = tempfile.mkdtemp(prefix='vt-h-', dir='/tmp' if os.path.isdir('/tmp') else None)
         env['VENDETTA_TEST_HARNESS_HOME'] = home
     def clean():
-        for folder in (root, home):
+        for folder in (root, home, guarded):
             if folder is not None:
                 shutil.rmtree(folder, ignore_errors=True)
 

@@ -317,7 +317,8 @@ fn read_known(
     if reference.scheme() == LOCAL {
         await_served(&|| serves(LOCAL), local_wait(), stop)?;
     }
-    if !serves(reference.scheme()) {
+    // A provider that went since the wait is an error, never a read at the Master's worker.
+    if reference.scheme() != LOCAL && !serves(reference.scheme()) {
         let answer = plugins::secret_config(
             coordinator,
             plugin,
@@ -413,6 +414,31 @@ pub fn serve(
         params,
         &AtomicBool::new(false),
     )
+}
+
+/// A worker's `secret save --vault MCP` for the owner, into the coordinator's
+/// `local://`: its status, a search, and a save, never as a plugin, so the
+/// item is no plugin's and any plugin reads it by a confirmed reference.
+pub fn owner_call(coordinator: &Coordinator, params: &Value) -> Result<Value> {
+    let method = params["method"].as_str().unwrap_or_default();
+    let args = params["args"].clone();
+    provider_trusted(&coordinator.commands, LOCAL)?;
+    let stop = AtomicBool::new(false);
+    Ok(match method {
+        wire::STATUS => serde_json::to_value(providers::status(LOCAL, true, &stop)?)?,
+        wire::SEARCH => serde_json::to_value(providers::search(
+            LOCAL,
+            &serde_json::from_value(args)?,
+            true,
+            &stop,
+        )?)?,
+        wire::SAVE => serde_json::to_value(providers::save(
+            LOCAL,
+            &serde_json::from_value(args)?,
+            &stop,
+        )?)?,
+        _ => bail!("{method} is not asked of the coordinator's local://"),
+    })
 }
 
 /// A `secret_config` for a reference a coordinator provider serves, answered

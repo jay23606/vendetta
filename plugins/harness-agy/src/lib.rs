@@ -40,7 +40,9 @@ fn imported(request: &vendetta_harness::wire::ImportRequest) -> vendetta_harness
             harness: "agy".into(),
             ..Default::default()
         }),
-        ImportRequest::Remove { skills, servers } => Imported::Done(ImportDone {
+        ImportRequest::Remove {
+            skills, servers, ..
+        } => Imported::Done(ImportDone {
             skipped: skills
                 .iter()
                 .chain(servers)

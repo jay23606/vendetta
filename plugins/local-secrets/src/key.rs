@@ -1,5 +1,5 @@
 //! The key every vault is sealed under: 32 random bytes made once, kept
-//! sealed by `systemd-creds` to the machine's TPM (`key.cred`) where there is
+//! sealed by `systemd-creds` to this host and its TPM (`key.cred`) where there is
 //! one, otherwise in a private file (`key.bin`, 0600). An existing key is
 //! never replaced: one that cannot be opened is `secrets_locked`, never a
 //! reason to make another and lose what the first sealed.
@@ -32,9 +32,38 @@ pub type Key = Zeroizing<[u8; LEN]>;
 #[derive(Clone, Debug)]
 pub struct Creds(pub Option<PathBuf>);
 
+/// What every `systemd-creds` call starts with: the user's own scope, and never
+/// a password prompt (an unprivileged `--with-key=tpm2` pops a desktop dialog).
+pub(crate) const SCOPE: [&str; 2] = ["--user", "--no-ask-password"];
+
+/// The arguments of sealing to this host and its TPM, for `name` into `path`.
+pub(crate) fn seal_args(name: &str, path: &str) -> Vec<String> {
+    let mut args: Vec<String> = SCOPE.iter().map(|arg| (*arg).to_owned()).collect();
+    args.extend([
+        "encrypt".into(),
+        "--with-key=host+tpm2".into(),
+        format!("--name={name}"),
+        "-".into(),
+        path.into(),
+    ]);
+    args
+}
+
+/// The arguments of opening `path` sealed for `name`.
+pub(crate) fn open_args(name: &str, path: &str) -> Vec<String> {
+    let mut args: Vec<String> = SCOPE.iter().map(|arg| (*arg).to_owned()).collect();
+    args.extend([
+        "decrypt".into(),
+        format!("--name={name}"),
+        path.into(),
+        "-".into(),
+    ]);
+    args
+}
+
 impl Creds {
     /// Runs `args` with `input` on stdin; its stdout when it succeeds.
-    fn run(&self, args: &[&str], input: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+    fn run(&self, args: &[String], input: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
         let program = self.0.as_ref()?;
         let mut child = Command::new(program)
             .args(args)
@@ -77,21 +106,20 @@ impl Creds {
     }
 
     fn has_tpm(&self) -> bool {
-        self.run(&["has-tpm2"], b"").is_some()
+        let mut args: Vec<String> = SCOPE.iter().map(|arg| (*arg).to_owned()).collect();
+        args.push("has-tpm2".into());
+        self.run(&args, b"").is_some()
     }
 
     fn seal(&self, key: &[u8], path: &Path) -> bool {
         let Some(path) = path.to_str() else {
             return false;
         };
-        let name = format!("--name={NAME}");
-        self.run(&["encrypt", "--with-key=tpm2", &name, "-", path], key)
-            .is_some()
+        self.run(&seal_args(NAME, path), key).is_some()
     }
 
     fn open(&self, path: &Path) -> Option<Zeroizing<Vec<u8>>> {
-        let name = format!("--name={NAME}");
-        self.run(&["decrypt", &name, path.to_str()?, "-"], b"")
+        self.run(&open_args(NAME, path.to_str()?), b"")
     }
 }
 
@@ -125,35 +153,44 @@ pub fn open(dir: &Path, creds: &Creds) -> Result<Key, Fault> {
         return key;
     }
     let key = random()?;
-    if creds.has_tpm() && {
-        let sealed_ok = creds.seal(&*key, &sealed);
-        if !sealed_ok {
-            // A failed seal leaves no half credential to be trusted later.
-            let _ = fs::remove_file(&sealed);
+    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let unique = || {
+        format!(
+            "{}.{}",
+            std::process::id(),
+            CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        )
+    };
+    if creds.has_tpm() {
+        // Sealed beside its place and opened there, then linked in: a credential that does not open,
+        // or that a crash cut short, is never at `key.cred`, and one made meanwhile is the key.
+        let temporary = dir.join(format!(".{SEALED}.{}.tmp", unique()));
+        let _ = fs::remove_file(&temporary);
+        let sealed_ok = creds.seal(&*key, &temporary) && {
+            // Whatever mode `systemd-creds` wrote it with, it is the owner's alone.
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&temporary, fs::Permissions::from_mode(0o600));
+            // The credential must open before it is trusted with the only copy.
+            creds
+                .open(&temporary)
+                .is_some_and(|opened| opened.as_slice() == *key)
+        };
+        let linked = sealed_ok.then(|| fs::hard_link(&temporary, &sealed));
+        let _ = fs::remove_file(&temporary);
+        match linked {
+            Some(Ok(())) => return Ok(key),
+            // Another started first: its credential is the key.
+            Some(Err(error)) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                let bytes = creds.open(&sealed).ok_or(fault::LOCKED)?;
+                return fixed(&bytes);
+            }
+            // One that does not seal or open falls back to a file.
+            _ => {}
         }
-        sealed_ok
-    } {
-        // Whatever mode `systemd-creds` wrote it with, it is the owner's alone.
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&sealed, fs::Permissions::from_mode(0o600));
-        // The credential must open before it is trusted with the only copy;
-        // one that does not is removed, and the key falls back to a file.
-        if creds
-            .open(&sealed)
-            .is_some_and(|opened| opened.as_slice() == *key)
-        {
-            return Ok(key);
-        }
-        let _ = fs::remove_file(&sealed);
     }
     // Written whole beside its place, then linked in: a crash leaves no
     // half key, and a key made meanwhile is kept.
-    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let partial = dir.join(format!(
-        ".key.{}.{}.tmp",
-        std::process::id(),
-        CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
+    let partial = dir.join(format!(".key.{}.tmp", unique()));
     let _ = fs::remove_file(&partial);
     let mut file = fs::OpenOptions::new()
         .write(true)

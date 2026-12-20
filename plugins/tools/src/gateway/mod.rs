@@ -384,20 +384,31 @@ impl Gateway {
             return (gate.clone(), false);
         }
         *newest = generation;
-        *kept = allow;
+        *kept = allow.clone();
+        // The view follows under the same check, so an older one never lands after a newer.
+        gate.set_view(self.view(id, &allow));
         (gate.clone(), true)
     }
 
     /// Recomputes each open relay's view, forgets the ones nobody uses, and
     /// keeps every server any of them allows listed.
     pub fn tick(self: &Arc<Self>) {
-        let relays: Vec<(Arc<Gate>, Allow)> = {
+        let open: Vec<Arc<Gate>> = {
             let mut relays = self.relays.lock().unwrap();
             relays.retain(|_, (gate, _)| gate.in_use_by_any());
-            relays.values().cloned().collect()
+            relays.values().map(|(gate, _)| gate.clone()).collect()
         };
         let mut wanted = BTreeSet::new();
-        for (gate, allow) in &relays {
+        for gate in &open {
+            // The rules as they are now, under the generation check `apply_rules` holds.
+            let relays = self.relays.lock().unwrap();
+            let Some((held, allow)) = relays.get(&gate.id) else {
+                continue;
+            };
+            if !Arc::ptr_eq(held, gate) {
+                continue;
+            }
+            let _newest = gate.generation.lock().unwrap();
             wanted.extend(self.allowed_servers(allow));
             gate.set_view(self.view(&gate.id, allow));
         }
