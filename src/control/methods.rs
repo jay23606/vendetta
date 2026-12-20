@@ -909,7 +909,7 @@ impl Control {
     }
 
     /// Whether this connection is a sandbox's link from its host.
-    pub(crate) fn from_sandbox_link(&self) -> bool {
+    pub(crate) fn is_sandbox_link(&self) -> bool {
         self.sandbox_link
     }
 
