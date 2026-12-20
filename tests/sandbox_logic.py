@@ -132,9 +132,14 @@ bridge = subprocess.Popen(['vendetta', 'mcp-bridge', 'SOCKET'], stdin=subprocess
 def ask(id, method, params):
     bridge.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': id, 'method': method, 'params': params}) + chr(10))
     bridge.stdin.flush()
-    return json.loads(bridge.stdout.readline())
+    while True:
+        reply = json.loads(bridge.stdout.readline())
+        if reply.get('id') == id:
+            return reply
 ask(1, 'initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 't', 'version': '1'}})
-names = sorted(tool['name'] for tool in ask(2, 'tools/list', {})['result']['tools'])
+listed = ask(2, 'tools/list', {})
+assert 'result' in listed, listed
+names = sorted(tool['name'] for tool in listed['result']['tools'])
 for number, name in enumerate(names, 3):
     ask(number, 'tools/call', {'name': name, 'arguments': {}})
 json.dump(names, open('OUT', 'w'))
@@ -758,9 +763,10 @@ listen = "{relay_socket}"
             # verifying with the host's key (a server not marked is sent none: the gateway's unit test).
             script = clone / 'call.py'
             script.write_text(CALL_SCRIPT.replace('SOCKET', entry['args'][1]).replace('OUT', str(clone / 'called.json')))
-            ran(f'run: python3 {script}')
+            ran(f'run: python3 {script} 2> {clone}/call.err')
             called = wait(lambda: json.loads((clone / 'called.json').read_text())
-                          if (clone / 'called.json').exists() else None, 'the agent\'s calls through the gateway')
+                          if (clone / 'called.json').exists() else None, lambda: 'the agent\'s calls through the gateway: '
+                          + ((clone / 'call.err').read_text()[-1500:] if (clone / 'call.err').exists() else 'no run'))
             assert called == ['web_tool'], called
             sent = Path(f'{stand_port}.callers').read_text().split()
             assert len(sent) == 1 and sent[0].startswith('vc1.'), sent
