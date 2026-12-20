@@ -751,9 +751,20 @@ fn enabled_where(
     plugins: &Plugins,
     exists: impl Fn(&Path) -> bool + Copy,
 ) -> impl Iterator<Item = (&String, &Plugin)> {
+    enabled_as(plugins, exists, joined())
+}
+
+/// [`enabled_where`] on a worker that `joined` a coordinator or not: the
+/// plugins that run with no table are [`runs_untabled`]'s, here and in
+/// [`configured`], one rule.
+fn enabled_as(
+    plugins: &Plugins,
+    exists: impl Fn(&Path) -> bool + Copy,
+    joined: bool,
+) -> impl Iterator<Item = (&String, &Plugin)> {
     let unlisted = SHIPPED_HARNESSES
         .iter()
-        .filter(|(name, _)| !plugins.contains_key(name))
+        .filter(move |(name, _)| !plugins.contains_key(name) && runs_untabled(name, joined))
         .map(|(name, plugin)| (name, plugin));
     plugins
         .iter()
@@ -803,8 +814,7 @@ pub fn configured<'a>(plugins: &'a Plugins, name: &str) -> Option<&'a Plugin> {
 
 fn configured_as<'a>(plugins: &'a Plugins, name: &str, joined: bool) -> Option<&'a Plugin> {
     plugins.get(name).or_else(|| {
-        // A plugin that runs once for the fleet is not on by default on a joined worker.
-        if joined && shipped_manifest(name).is_some_and(|manifest| manifest.standalone) {
+        if !runs_untabled(name, joined) {
             return None;
         }
         SHIPPED_HARNESSES
@@ -812,6 +822,12 @@ fn configured_as<'a>(plugins: &'a Plugins, name: &str, joined: bool) -> Option<&
             .find(|(shipped, _)| shipped == name)
             .map(|(_, plugin)| plugin)
     })
+}
+
+/// Whether a shipped plugin runs with no table: a plugin that runs once for
+/// the fleet (`standalone`) does not on a worker that joined a coordinator.
+fn runs_untabled(name: &str, joined: bool) -> bool {
+    !(joined && shipped_manifest(name).is_some_and(|manifest| manifest.standalone))
 }
 
 /// The plugins Vendetta ships that run without a table: the harnesses, `tools` and `local-secrets`.
@@ -1796,6 +1812,16 @@ mod tests {
         let mut own = Plugins::new();
         own.insert("local-secrets".into(), implicit());
         assert!(configured_as(&own, "local-secrets", true).is_some());
+        // The supervisor's list follows the same rule.
+        let names = |plugins: &Plugins, joined: bool| -> Vec<String> {
+            enabled_as(plugins, |_| true, joined)
+                .map(|(name, _)| name.clone())
+                .collect()
+        };
+        assert!(names(&none, false).contains(&"local-secrets".to_owned()));
+        assert!(!names(&none, true).contains(&"local-secrets".to_owned()));
+        assert!(names(&none, true).contains(&"tools".to_owned()));
+        assert!(names(&own, true).contains(&"local-secrets".to_owned()));
     }
 
     use super::*;
