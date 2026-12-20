@@ -319,17 +319,24 @@ impl Pending {
             })?;
         let mut fields = BTreeMap::new();
         fields.insert(ACCESS.to_owned(), response.access_token().secret().clone());
-        if let Some(refresh) = response.refresh_token() {
-            fields.insert(REFRESH.to_owned(), refresh.secret().clone());
-        }
+        // Every field is written, empty when this sign-in has none, so a
+        // sign-in again over an old item keeps nothing of the old one.
+        fields.insert(
+            REFRESH.to_owned(),
+            response
+                .refresh_token()
+                .map(|refresh| refresh.secret().clone())
+                .unwrap_or_default(),
+        );
         fields.insert(
             EXPIRES.to_owned(),
             expires(response.expires_in()).to_string(),
         );
         fields.insert(CLIENT.to_owned(), self.client.id.clone());
-        if let Some(secret) = &self.client.secret {
-            fields.insert(SECRET.to_owned(), secret.clone());
-        }
+        fields.insert(
+            SECRET.to_owned(),
+            self.client.secret.clone().unwrap_or_default(),
+        );
         fields.insert(ENDPOINT.to_owned(), self.found.token.clone());
         fields.insert(RESOURCE.to_owned(), self.url.clone());
         tokens.keep(&self.name, &fields)
@@ -347,7 +354,8 @@ fn brief(error: &oauth2::basic::BasicRequestTokenError<SendError>) -> &'static s
 
 /// When a token of `expires_in` seconds ends, in epoch milliseconds; an hour when not said.
 fn expires(expires_in: Option<Duration>) -> u64 {
-    now_ms() + expires_in.unwrap_or(Duration::from_secs(3600)).as_millis() as u64
+    let within = expires_in.unwrap_or(Duration::from_secs(3600)).as_millis();
+    now_ms().saturating_add(u64::try_from(within).unwrap_or(u64::MAX))
 }
 
 /// The owner's sign-ins, by server name.
@@ -355,8 +363,9 @@ pub struct Tokens {
     vault: Arc<dyn Vault>,
     /// `SCHEME://VAULT`, the `tokens` setting.
     root: String,
-    /// A renewal runs one at a time; a failed one waits.
-    renewing: Mutex<HashMap<String, (String, Instant)>>,
+    /// Per server, a renewal runs one at a time and a failed one waits; one
+    /// server's renewal never holds up another's.
+    renewing: Mutex<HashMap<String, Arc<Mutex<Option<(String, Instant)>>>>>,
 }
 
 impl Tokens {
@@ -411,15 +420,26 @@ impl Tokens {
         if !due && Some(access.as_str()) != refused {
             return Ok(access);
         }
-        let mut renewing = self.renewing.lock().unwrap();
+        let slot = self
+            .renewing
+            .lock()
+            .unwrap()
+            .entry(name.to_owned())
+            .or_default()
+            .clone();
+        let mut failed = slot.lock().unwrap();
         // Another session may have renewed while this one waited.
         if let Ok(now) = self.read(name, ACCESS)
             && now != access
         {
             return Ok(now);
         }
-        let refresh = self.read(name, REFRESH).map_err(|_| SignIn)?;
-        if let Some((tried, until)) = renewing.get(name)
+        let refresh = self
+            .read(name, REFRESH)
+            .ok()
+            .filter(|refresh| !refresh.is_empty())
+            .ok_or(SignIn)?;
+        if let Some((tried, until)) = failed.as_ref()
             && *tried == refresh
             && Instant::now() < *until
         {
@@ -427,12 +447,12 @@ impl Tokens {
         }
         match self.renew(name, url, &refresh) {
             Ok(token) => {
-                renewing.remove(name);
+                *failed = None;
                 Ok(token)
             }
             Err(error) => {
                 eprintln!("vendetta-tools: {name}'s sign-in could not be renewed: {error:#}");
-                renewing.insert(name.to_owned(), (refresh, Instant::now() + FAILED_FOR));
+                *failed = Some((refresh, Instant::now() + FAILED_FOR));
                 Err(SignIn)
             }
         }
@@ -441,7 +461,10 @@ impl Tokens {
     fn renew(&self, name: &str, url: &str, refresh: &str) -> Result<String> {
         let endpoint = self.read(name, ENDPOINT)?;
         let id = self.read(name, CLIENT)?;
-        let secret = self.read(name, SECRET).ok();
+        let secret = self
+            .read(name, SECRET)
+            .ok()
+            .filter(|secret| !secret.is_empty());
         let resource = self.read(name, RESOURCE).unwrap_or_else(|_| url.to_owned());
         let endpoint = checked("token endpoint", &endpoint)?;
         let response = client(&id, secret.as_deref(), &endpoint)?
@@ -594,6 +617,48 @@ mod tests {
         issuer["authorization_servers"] = json!(["http://auth.example.com"]);
         let base = naming(issuer);
         assert!(discover(&format!("{base}/mcp")).is_err());
+    }
+
+    /// Signing in again replaces the whole sign-in: no client secret of the
+    /// old one stays behind.
+    #[test]
+    fn a_sign_in_again_keeps_nothing_of_the_old_one() {
+        let (base, _) = server();
+        let vault = Arc::new(Fake::default());
+        let tokens = Tokens::new(vault.clone(), "local://MCP");
+        let sign_in = |given: Option<Client>| {
+            let (_, pending) = begin(
+                "shop",
+                &format!("{base}/mcp"),
+                "http://127.0.0.1:1/callback",
+                given,
+            )
+            .unwrap();
+            let state = pending.state.clone();
+            pending.finish("code", &state, &tokens).unwrap();
+        };
+        sign_in(Some(Client {
+            id: "owners-client".into(),
+            secret: Some("owners-secret".into()),
+        }));
+        assert_eq!(
+            vault.resolve("local://MCP/shop/client_secret").unwrap(),
+            "owners-secret"
+        );
+        sign_in(None);
+        assert_eq!(vault.resolve("local://MCP/shop/client_secret").unwrap(), "");
+        assert_eq!(
+            vault.resolve("local://MCP/shop/client_id").unwrap(),
+            "vendetta-client"
+        );
+        // A renewal sends no secret then.
+        vault.put("local://MCP/shop/expires_at", "1");
+        assert!(tokens.token("shop", &base, None).is_ok());
+    }
+
+    #[test]
+    fn an_expiry_far_off_saturates() {
+        assert_eq!(expires(Some(Duration::MAX)), u64::MAX);
     }
 
     #[test]
