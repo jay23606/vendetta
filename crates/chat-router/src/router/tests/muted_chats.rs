@@ -349,6 +349,20 @@ fn only_a_team_updates_quiet_reply_is_routine_and_a_quiet_schedules_is_not() {
 }
 
 #[test]
+fn a_mark_a_send_left_set_does_not_outlive_its_tick() {
+    let (_directory, harness, mut router) = fixture("idle");
+    router.tick().unwrap();
+    {
+        let mut h = harness.lock();
+        h.quiet = true;
+        h.routine = true;
+    }
+    router.tick().unwrap();
+    let h = harness.lock();
+    assert!(!h.quiet && !h.routine, "every tick starts with both off");
+}
+
+#[test]
 fn any_turns_progress_goes_quietly_and_its_reply_does_not() {
     let (_directory, harness, mut router) = fixture("idle");
     router.tick().unwrap();
