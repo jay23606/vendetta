@@ -32,6 +32,7 @@ bin vendetta-diff
 bin vendetta-apps
 bin vendetta-resources
 bin vendetta-usage
+bin vendetta-local-secrets
 bin vendetta-master-autostart -
 data marketplace/vendetta
 runs git
