@@ -57,7 +57,8 @@ pub fn offered(plugins: &toml::Table) -> Proxies {
     };
     Proxies {
         claude: on(CLAUDE),
-        tools: on(TOOLS),
+        // On with no table: a coordinator runs it by default.
+        tools: !plugins.contains_key(TOOLS) || on(TOOLS),
         git: if on(GIT) {
             plugins[GIT]
                 .get("hosts")
@@ -631,13 +632,17 @@ mod tests {
             Proxies {
                 claude: true,
                 git: vec!["git.example.dev".into()],
-                tools: false,
+                tools: true,
             }
         );
-        let off: toml::Table =
-            toml::from_str("[claude-proxy]\nenabled = false\n[git-proxy]\n").unwrap();
+        // `tools` runs on a coordinator with no table, and not when it is off.
+        let off: toml::Table = toml::from_str(
+            "[claude-proxy]\nenabled = false\n[git-proxy]\n[tools]\nenabled = false\n",
+        )
+        .unwrap();
         assert!(!offered(&off).any());
-        assert!(!offered(&toml::Table::new()).any());
+        let bare = offered(&toml::Table::new());
+        assert!(bare.tools && !bare.claude && bare.git.is_empty());
     }
 
     #[test]

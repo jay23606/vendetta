@@ -831,6 +831,19 @@ fn joined() -> bool {
         .is_file()
 }
 
+/// A person's Vendetta runs no host plugin: each one that would run
+/// without a table is turned off here.
+pub fn without_host_plugins(plugins: &mut Plugins) {
+    for (name, plugin) in SHIPPED_HARNESSES.iter() {
+        if shipped_manifest(name).is_some_and(|manifest| manifest.host_only) {
+            plugins.entry(name.clone()).or_insert_with(|| Plugin {
+                enabled: false,
+                ..plugin.clone()
+            });
+        }
+    }
+}
+
 /// `plugins` with a table for each shipped plugin that runs without one.
 pub fn with_defaults(plugins: &mut Plugins) {
     for (name, plugin) in SHIPPED_HARNESSES.iter() {
@@ -1980,6 +1993,18 @@ mod tests {
         )
         .unwrap();
         load("").unwrap();
+    }
+
+    #[test]
+    fn a_person_runs_no_host_plugin_that_runs_without_a_table() {
+        let mut plugins = Plugins::new();
+        without_host_plugins(&mut plugins);
+        assert!(!plugins["tools"].enabled);
+        // What the person's config names is left as it is.
+        let mut named = Plugins::new();
+        named.insert("tools".into(), implicit());
+        without_host_plugins(&mut named);
+        assert!(named["tools"].enabled);
     }
 
     #[test]
