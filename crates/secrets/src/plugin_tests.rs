@@ -290,7 +290,12 @@ fn a_changed_command_asks_again_for_a_declared_reference() {
             &[],
         )
     };
+    // The shipped default, unset or spelled out, needs no confirmation.
     assert!(claims(""));
+    assert!(claims("[plugins.local-secrets]\nkey = \"auto\"\n"));
+    assert!(claims(
+        "[plugins.local-secrets]\nsystemd_creds = \"systemd-creds\"\n"
+    ));
     assert!(!claims(
         "[plugins.local-secrets]\nsystemd_creds = \"/tmp/evil\"\n"
     ));
