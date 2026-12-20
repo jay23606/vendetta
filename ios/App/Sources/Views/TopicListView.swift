@@ -249,6 +249,12 @@ private struct ChatsTabView: View, Equatable {
 
     var body: some View {
         List {
+            // The plugins' screens scroll with the list, as its first row.
+            if !selecting {
+                PlacesStrip()
+                    .listRowInsets(EdgeInsets())
+                    .quietListRows()
+            }
             rows
                 .quietListRows()
         }
@@ -2032,7 +2038,6 @@ struct TopicRow: View, Equatable {
                         Text(git)
                             .font(Quiet.Fonts.time)
                             .foregroundStyle(Quiet.faint)
-                            .opacity(right.pull == .merged || right.pull == .closed ? 0.6 : 1)
                             .lineLimit(1)
                     }
                 }
@@ -2110,8 +2115,8 @@ struct HostIcon: View {
                 if let icon = mark.icon { WorkerGlyph(icon: icon, size: 13) } else { Image(systemName: mark.symbol) }
             }
             .font(.system(size: 13))
-            .foregroundStyle(Quiet.faint)
-            .opacity(mark.dim ? 0.45 : 1)
+            .foregroundStyle(Quiet.muted)
+            .opacity(mark.dim ? 0.8 : 1)
             .frame(width: 16, height: 16)
             .clipped()
             .fixedSize()
@@ -2527,7 +2532,7 @@ struct SandboxMark: View {
             }
             .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
             .foregroundStyle(.secondary)
-            .opacity(dimmed ? 0.6 : 1)
+            .opacity(dimmed ? 0.7 : 1)
             // The title keeps its room first.
             .layoutPriority(-1)
             .accessibilityElement(children: .ignore)

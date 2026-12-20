@@ -525,6 +525,28 @@ fn waiting_app(flow: &Flow) -> App {
 }
 
 #[test]
+fn by_state_leaves_out_muted_agents_but_keeps_a_muted_approval() {
+    let flow = Flow::new();
+    let mut app = waiting_app(&flow);
+    for i in 0..3 {
+        let agent = &app.panes[i].agents[0];
+        let key = app
+            .teams
+            .key(agent)
+            .map(str::to_owned)
+            .unwrap_or_else(|| live_key(agent.provider.as_str(), agent.pid, &agent.session_id));
+        app.teams.muted.insert(key);
+    }
+    flow.key(&mut app, KeyCode::Char('U'));
+    let screen = rendered(&mut app, 100, 24);
+    // Agent 0 waits on an approval: it stays. The muted question and the muted worker go.
+    assert!(screen.contains("Agent 0"), "{screen}");
+    assert!(!screen.contains("Agent 1"), "{screen}");
+    assert!(!screen.contains("Agent 2"), "{screen}");
+    assert!(!screen.contains("WORKING"), "{screen}");
+}
+
+#[test]
 fn by_state_lists_what_needs_you_first_and_back_returns_to_the_lists() {
     let flow = Flow::new();
     let mut app = waiting_app(&flow);

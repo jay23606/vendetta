@@ -114,7 +114,7 @@ function ReviewRow({ topic }: { topic: string }) {
         {(line || project) && <span className="home-row__line">{[project, line].filter(Boolean).join(" · ")}</span>}
       </span>
       <span className="home-row__age num">{right.waited ?? ago(at)}</span>
-      {right.git && <span className={cx("row__git num", right.pull && right.pull !== "open" && "is-quiet")}>{right.git}</span>}
+      {right.git && <span className={"row__git num"}>{right.git}</span>}
     </a>
   );
 }

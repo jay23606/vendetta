@@ -170,6 +170,7 @@ describe("single keys", () => {
     expect(match(keys, "Alt+ArrowLeft")).toBe("back");
     expect(match(keys, "/")).toBe("searchChats");
     expect(match(keys, "Shift+R")).toBe("markAllRead");
+    expect(match(keys, "Shift+U")).toBe("toggleListBy");
     // The list pages' letters start a row's key: no action of their own.
     expect(match(keys, "A")).toBeUndefined();
     expect(match(keys, "Z")).toBeUndefined();

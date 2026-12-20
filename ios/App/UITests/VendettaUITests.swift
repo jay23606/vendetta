@@ -407,7 +407,7 @@ final class VendettaUITests: XCTestCase {
         for option in ["more-overview", "more-schedules", "more-history", "more-dock-settings"] {
             XCTAssertTrue(app.buttons[option].waitForExistence(timeout: 5), option)
         }
-        XCTAssertFalse(app.buttons["more-changes"].exists, "Review in the list replaces Changes")
+        XCTAssertTrue(app.buttons["more-changes"].exists, "every plugin screen stays one tap away")
         screenshot(app, "more-open")
         app.buttons["more-history"].tap()
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))

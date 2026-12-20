@@ -56,7 +56,7 @@ test("declutters header and rows and keeps live+exited unified", async () => {
   expect(head.querySelector(".chat__project")?.textContent).toMatch(/^vendetta · Claude/);
   expect(head.querySelector(".chat__update")).toBeNull();
   expect(head.querySelector(".chat__worker")).toBeNull();
-  expect(head.querySelector(".chat__name .row__host")).toHaveAccessibleName(/desk/);
+  expect(head.querySelector(".chat__title p .row__host")).toHaveAccessibleName(/desk/);
   expect(head.querySelector("p > .state-dot")).toBeNull();
   expect(head.querySelector("p .provider-icon")).toBeNull();
   expect(head.querySelector("p .q-counts")).not.toBeNull();

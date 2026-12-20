@@ -48,15 +48,18 @@ chat hold the rest. A chat's top bar shows its avatar, its host at the end of it
 below, its state and, for a manager, its team's counts by state.
 
 The web list groups **By state** (Needs you, Review, Working, then folded Snoozed and
-Settled) or **By project**, the tree with teams under their managers, pins, and per-project
+Settled; muted chats are left out, except one waiting on an approval) or **By project**, the tree with teams under their managers, pins, and per-project
 menus; a switch above the list picks one for this device. A project's header shows its chat count and one mark for its most urgent state. In the web client Ctrl+K is the
 one box for jumping and doing: empty, it lists what needs you, recent chats, and a few
 actions; typing searches chats, projects, and messages; `>` lists only actions, which
 include every screen. Ctrl+1 to 9 open the numbered chats. Row keys show while Alt is held.
+The desktop sidebar's footer lists every screen, the plugins' and the app's own, each with its
+status or count and its key (in the tooltip, and as a chip while Alt is held), then Settings.
 
 On the iPhone and iPad a tab bar holds Inbox (with how many agents need you), Tasks, Voice,
 and More: Schedules, History, Settings, and plugin pages such as the Overview. The Inbox header
-has the State and Projects switch, search, and New Agent. Swiping a row left shows Delete, Stop,
+has the State and Projects switch, a Mark all as read button (it asks first; grey with nothing unread), search, and New Agent; under it every plugin screen (Overview,
+Changes, Issues, Resources, Apps, Usage, …) is one tap away with its figure or count. Swiping a row left shows Delete, Stop,
 and Pin, and **More** for the rest of the row's menu; a full swipe deletes.
 
 **Row size** in Settings (Compact, Regular, or Large) sets how tall the list's rows are on

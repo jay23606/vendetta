@@ -52,6 +52,58 @@ test("the switch groups the list by state or by project, and remembers it", asyn
   await waitFor(() => expect(all(".sidebar .band").length).toBeGreaterThan(0));
 });
 
+test("the list's header has a Mark all as read button that confirms first and is disabled when nothing is unread", async () => {
+  const { user } = await openApp("#/", STATE);
+  const button = () => screen.getByRole("button", { name: "Mark all as read" });
+  await waitFor(() => expect(button()).toBeEnabled());
+  expect(button()).toHaveAttribute("title", "Mark all as read (Shift+R)");
+  await user.click(button());
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent(/Mark \d+ chats? as read/);
+  await user.click(within(dialog).getByRole("button", { name: "Mark as read" }));
+  await waitFor(() => expect(button()).toBeDisabled());
+});
+
+test("Shift+U flips the list between by state and by project, and remembers it", async () => {
+  const { user } = await openApp("#/", STATE);
+  const group = () => screen.getByRole("radiogroup", { name: "Group chats" });
+  await waitFor(() => expect(all(".sidebar .band").length).toBeGreaterThan(0));
+  await user.keyboard("{Shift>}U{/Shift}");
+  await waitFor(() => expect(within(group()).getByRole("radio", { name: "By project" })).toHaveAttribute("aria-checked", "true"));
+  expect(localStorage.getItem("vendetta.listBy")).toBe('"project"');
+  await user.keyboard("{Shift>}U{/Shift}");
+  await waitFor(() => expect(within(group()).getByRole("radio", { name: "By state" })).toHaveAttribute("aria-checked", "true"));
+  expect(localStorage.getItem("vendetta.listBy")).toBe('"state"');
+});
+
+test("a capital U typed in the palette's field or the message box types the letter and leaves the list alone", async () => {
+  const { user } = await openApp("#/topic/t1", STATE);
+  const by = () => within(screen.getByRole("radiogroup", { name: "Group chats" })).getByRole("radio", { name: "By state" });
+  await waitFor(() => expect(by()).toHaveAttribute("aria-checked", "true"));
+  // The search field opens the palette, whose own field takes the typing.
+  await user.keyboard("{Control>}k{/Control}");
+  const field = within(await screen.findByRole("dialog", { name: "Search" })).getByRole("combobox");
+  expect(field).toHaveFocus();
+  await user.keyboard("{Shift>}U{/Shift}");
+  expect(field).toHaveValue("U");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+  const box = document.querySelector<HTMLElement>(".composer [contenteditable], .composer textarea")!;
+  await user.click(box);
+  await user.keyboard("{Shift>}U{/Shift}");
+  expect(box.textContent || (box as HTMLTextAreaElement).value).toBe("U");
+  expect(by()).toHaveAttribute("aria-checked", "true");
+});
+
+test("the palette's Group by action shows the toggle's key, not Chats'", async () => {
+  const { user } = await openApp("#/", STATE);
+  await user.keyboard("{Control>}k{/Control}");
+  await user.keyboard(">group by");
+  const option = await screen.findByRole("option", { name: /Group by project/ });
+  expect(option).toHaveTextContent("Shift+U");
+  expect(option).not.toHaveTextContent(/\bL\b/);
+});
+
 test("a project header shows its chat count and one state mark, open or folded, never per-state counts", async () => {
   const { user } = await openApp("#/");
   const header = () => all<HTMLElement>(".sidebar .project").find((p) => p.dataset.project === "vendetta")!;
@@ -68,11 +120,13 @@ test("a project header shows its chat count and one state mark, open or folded, 
   expect(glance().querySelector(".project__total")).not.toBeNull();
 });
 
-test("the foot holds Tasks, Calendar, Schedules, Settings and the usage meters; Tasks and Calendar switch each other", async () => {
+test("the foot holds every screen with its figure, Settings and the usage meters; Tasks and Calendar switch each other", async () => {
   const { user } = await openApp("#/tasks", { prefs: { tasksCalendar: "false" } });
   const foot = () => within(document.querySelector<HTMLElement>(".sidebar__foot")!);
   const nav = () => within(screen.getByRole("navigation", { name: "Screens" }));
-  for (const name of [/^Tasks/, /^Calendar/, /^Schedules/]) expect(nav().getByRole("button", { name })).toBeInTheDocument();
+  for (const name of [/^Tasks/, /^Calendar/, /^Schedules/, /^Apps/, /^Changes/, /^Issues/]) expect(nav().getByRole("button", { name })).toBeInTheDocument();
+  // A plugin screen carries its badge.
+  expect(nav().getByRole("button", { name: /^Apps, \d/ })).toBeInTheDocument();
   expect(foot().getByRole("button", { name: "Settings" })).toBeInTheDocument();
   await waitFor(() => expect(document.querySelector(".sidebar__foot .foot-usage")).not.toBeNull());
   await waitFor(() => expect(nav().getByRole("button", { name: /^Tasks/ })).toHaveAttribute("aria-current", "page"));
@@ -84,6 +138,25 @@ test("the foot holds Tasks, Calendar, Schedules, Settings and the usage meters; 
   await user.click(nav().getByRole("button", { name: /^Tasks/ }));
   await waitFor(() => expect(nav().getByRole("button", { name: /^Tasks/ })).toHaveAttribute("aria-current", "page"));
   expect(screen.getByRole("radio", { name: "List" })).toHaveAttribute("aria-checked", "true");
+});
+
+test("the foot shows a plugin's status with its figure, marks the current plugin screen and Settings, and names each key in the tooltip", async () => {
+  const { user } = await openApp("#/", { before: () => mock("/resources?on=1&variant=full&move=0") });
+  const nav = () => within(screen.getByRole("navigation", { name: "Screens" }));
+  const resources = await waitFor(() => nav().getByRole("button", { name: /^Resources, \S/ }));
+  const figure = resources.querySelector(".foot-item__count")!;
+  expect(figure.textContent).toMatch(/\S/);
+  expect(resources).toHaveAccessibleName(`Resources, ${figure.textContent}`);
+  expect(resources).not.toHaveAttribute("aria-current");
+  // Every screen's tooltip carries its key, Settings' too.
+  expect(resources.title).toMatch(/^Resources \(.+\)$/);
+  expect(nav().getByRole("button", { name: "Settings" }).title).toMatch(/^Settings \(.+\)$/);
+  await user.click(resources);
+  await waitFor(() => expect(nav().getByRole("button", { name: /^Resources/ })).toHaveAttribute("aria-current", "page"));
+  expect(nav().getByRole("button", { name: "Settings" })).not.toHaveAttribute("aria-current");
+  await user.click(nav().getByRole("button", { name: "Settings" }));
+  await waitFor(() => expect(nav().getByRole("button", { name: "Settings" })).toHaveAttribute("aria-current", "page"));
+  expect(nav().getByRole("button", { name: /^Resources/ })).not.toHaveAttribute("aria-current");
 });
 
 test("the empty palette lists Needs you oldest first, Recent and Actions, and Ctrl+1 opens the first chat", async () => {

@@ -21,6 +21,8 @@ public struct StateChat: Codable, Equatable, Sendable {
     public var settled: Bool
     /// Its project's group, which names its project in By state.
     public var group: String?
+    /// Muted: By state leaves it out unless an approval waits.
+    public var muted: Bool
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -31,11 +33,12 @@ public struct StateChat: Codable, Equatable, Sendable {
         snoozedUntilMs = try values.decodeIfPresent(Int64.self, forKey: .snoozedUntilMs)
         settled = try values.decodeIfPresent(Bool.self, forKey: .settled) ?? false
         group = try values.decodeIfPresent(String.self, forKey: .group)
+        muted = try values.decodeIfPresent(Bool.self, forKey: .muted) ?? false
     }
 
     public init(
         topic: String, state: WireTopicState? = nil, unread: Bool = false, sinceMs: Int64? = nil, snoozedUntilMs: Int64? = nil,
-        settled: Bool = false, group: String? = nil
+        settled: Bool = false, group: String? = nil, muted: Bool = false
     ) {
         self.topic = topic
         self.state = state
@@ -44,6 +47,7 @@ public struct StateChat: Codable, Equatable, Sendable {
         self.snoozedUntilMs = snoozedUntilMs
         self.settled = settled
         self.group = group
+        self.muted = muted
     }
 }
 
