@@ -264,6 +264,10 @@ fn answered(
         vendetta_protocol::secrets::SECRET_CONFIG => {
             super::plugin_secrets::config(coordinator, plugin, params)
         }
+        // Its own items are the coordinator's, as a proxy's are.
+        method if vendetta_secrets::plugin_api::serves(method) => Some(
+            super::plugin_secrets::serve(coordinator, plugin, method, params.clone()),
+        ),
         "worker_set_icon" if !speaks_for_devices(plugin) => Some(Err(anyhow::anyhow!(
             "admin_only: only the admin's devices set a worker's icon, not the {plugin} plugin"
         ))),
