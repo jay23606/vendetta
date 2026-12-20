@@ -289,12 +289,18 @@ fn answered(
 
 /// The hello of a channel relaying `plugin`: with every `{ secret }`
 /// reference `coordinator.toml` names, which the worker confirms and reads.
-fn relay_hello(coordinator: &Coordinator, plugin: &str) -> Value {
-    json!({
+/// With `secrets`, the channel is for the plugin's secret calls alone, never
+/// its relayed connection.
+fn relay_hello(coordinator: &Coordinator, plugin: &str, secrets: bool) -> Value {
+    let mut hello = json!({
         "plugin": format!("relay:{plugin}"),
         "protocol": vendetta_protocol::PROTOCOL,
         "references": super::plugin_secrets::all_references(coordinator),
-    })
+    });
+    if secrets {
+        hello["secrets"] = json!(true);
+    }
+    hello
 }
 
 /// Tells the worker the coordinator's plugins relay to the references they
@@ -305,7 +311,7 @@ pub fn announce(coordinator: &Coordinator, plugin: &str) {
     let Some((_, link)) = pick(coordinator) else {
         return;
     };
-    let hello = relay_hello(coordinator, plugin);
+    let hello = relay_hello(coordinator, plugin, true);
     let _ = vendetta_instance::Builder::new()
         .name("coordinator announce".into())
         .spawn(move || {
@@ -353,8 +359,9 @@ pub fn secret_config(coordinator: &Coordinator, plugin: &str, params: Value) -> 
     )
 }
 
-/// One call of relayed plugin `plugin`'s to the worker its connections go to:
-/// a channel with the plugin's hello, one request, its answer.
+/// One secret call (`secret_config`, `secret_confirmed`) of plugin `plugin`'s
+/// to the worker its connections go to: a channel with the plugin's secrets
+/// hello, one request, its answer.
 pub fn worker_call(
     coordinator: &Coordinator,
     plugin: &str,
@@ -389,7 +396,7 @@ pub fn worker_call(
             other => bail!("coordinator_unreachable: worker {worker} answered {other:?}"),
         }
     };
-    call(0, "hello", relay_hello(coordinator, plugin))?;
+    call(0, "hello", relay_hello(coordinator, plugin, true))?;
     let answer = call(1, method, params);
     let _ = channel.shutdown(std::net::Shutdown::Both);
     answer
@@ -448,7 +455,7 @@ pub fn relay(stream: UnixStream, plugin: &str, coordinator: &Coordinator) -> Res
         &Frame::Request {
             id: 0,
             method: "hello".into(),
-            params: relay_hello(coordinator, plugin),
+            params: relay_hello(coordinator, plugin, false),
         },
     )?;
     match vendetta_protocol::read_frame(&mut from_worker)? {

@@ -2445,7 +2445,8 @@ own config's: each is read only once the owner confirms it (`secret_policy_confi
 the card of an agent's `secret_confirm`), and only by `coordinator-NAME`. A worker's
 own `[plugins.coordinator-NAME]` table names none. The coordinator's other plugins (its
 proxies) send `secret_config` to the coordinator, which asks the same worker over a
-`relay:NAME` channel served for `secret_config` alone.
+`relay:NAME` channel served for `secret_config` and `secret_confirmed` alone; for a relayed
+plugin its hello says `secrets: true`, so the plugin's live connection is left alone.
 
 A linked worker tells the coordinator its own paired devices at link and on every
 change, as `{"paired": {"devices": [...], "web_push": KEY}}` (its app's `app-devices.json`

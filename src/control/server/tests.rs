@@ -2204,7 +2204,9 @@ fn an_owner_call_from_a_tmux_pane_is_judged_by_its_configured_plugin() {
 
 /// The coordinator's plugin that reads a `local://` reference on the
 /// coordinator asks this worker whether the owner confirmed it, on a channel
-/// that names it `relay:tools` as the coordinator's `worker_call` does.
+/// that names it `relay:NAME` with `secrets` as the coordinator's `worker_call`
+/// does: `tools`, and `ntfy`, a relayed plugin whose live connection that
+/// channel leaves alone.
 #[test]
 fn a_coordinator_plugin_asks_whether_its_reference_is_confirmed() {
     vendetta_layers_testing::serve();
@@ -2214,7 +2216,7 @@ fn a_coordinator_plugin_asks_whether_its_reference_is_confirmed() {
     let hub = Arc::new(Mutex::new(Hub::default()));
     let stop = Arc::new(AtomicBool::new(false));
     let reference = "local://Agents/brave key";
-    let ask = || -> Value {
+    let ask = |plugin: &str| -> Value {
         let (server_stream, mut client_stream) = UnixStream::pair().unwrap();
         let mut reader = BufReader::new(client_stream.try_clone().unwrap());
         let (no_tmux, hub, supervision, stop) = (
@@ -2257,9 +2259,12 @@ fn a_coordinator_plugin_asks_whether_its_reference_is_confirmed() {
             0,
             "hello",
             json!({
-                "plugin": "relay:tools",
+                "plugin": format!("relay:{plugin}"),
                 "protocol": vendetta_protocol::PROTOCOL,
+                "secrets": true,
                 "references": [{"plugin": "coordinator-tools", "path": ["references", "mcp:brave"],
+                    "reference": reference, "command": [], "new": false},
+                    {"plugin": "coordinator-ntfy", "path": ["token"],
                     "reference": reference, "command": [], "new": false}],
             }),
         );
@@ -2272,7 +2277,8 @@ fn a_coordinator_plugin_asks_whether_its_reference_is_confirmed() {
         handle.join().unwrap();
         answer
     };
-    assert_eq!(ask()["confirmed"], false);
+    assert_eq!(ask("tools")["confirmed"], false);
+    assert_eq!(ask("ntfy")["confirmed"], false);
     let owner = |method: &str, params: Value| {
         vendetta_secrets::methods::serve(
             vendetta_people::secrets::worker(),
@@ -2286,5 +2292,6 @@ fn a_coordinator_plugin_asks_whether_its_reference_is_confirmed() {
     let pending = owner("secret_policy", json!({}))["config_pending"].clone();
     assert!(pending["hash"].is_string(), "{pending}");
     owner("secret_policy_confirm", json!({"hash": pending["hash"]}));
-    assert_eq!(ask()["confirmed"], true);
+    assert_eq!(ask("tools")["confirmed"], true);
+    assert_eq!(ask("ntfy")["confirmed"], true);
 }
