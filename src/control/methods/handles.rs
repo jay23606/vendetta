@@ -145,6 +145,10 @@ impl people::Handle for Control {
         Control::require_owner_or_worker(self, name)
     }
 
+    fn require_scheduler_or_owner(&self, name: &str) -> Result<()> {
+        Control::require_scheduler_or_owner(self, name)
+    }
+
     fn require_linked_owner(&self, name: &str) -> Result<()> {
         Control::require_linked_owner(self, name)
     }

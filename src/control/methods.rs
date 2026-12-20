@@ -960,6 +960,16 @@ impl Control {
         self.require_owner(name)
     }
 
+    /// The owner, a supervised plugin, the schedule worker of this state
+    /// directory (as its own record says), or this worker itself running a
+    /// schedule's turn: what marks a quiet schedule's turn needs.
+    pub(crate) fn require_scheduler_or_owner(&self, name: &str) -> Result<()> {
+        if self.scheduler_caller() || self.peer == Some(std::process::id()) {
+            return Ok(());
+        }
+        self.require_owner_or_worker(name)
+    }
+
     /// The owner, and over the coordinator's link only a worker the owner's:
     /// every link has the owner's rights here, so who is behind it is asked.
     pub(crate) fn require_linked_owner(&self, name: &str) -> Result<()> {
@@ -1142,12 +1152,13 @@ impl Control {
         self
     }
 
-    /// Someone other than the relay prompted this agent: its turn is not quiet.
-    fn prompted(&self, id: &str) {
+    /// Someone other than the relay prompted this agent: its turn is not
+    /// quiet, unless a schedule's prompt it was marked for (`by_schedule`).
+    fn prompted(&self, id: &str, by_schedule: bool) {
         if !self.relay
             && let Ok((_, _, conversation, _)) = self.message_target(id)
         {
-            vendetta_agents::agents::relay::end_quiet(&conversation);
+            vendetta_agents::agents::relay::prompted(&conversation, by_schedule);
         }
     }
 
@@ -1874,7 +1885,6 @@ impl Control {
                             &keyed,
                             chrono::Utc::now().timestamp_millis(),
                         );
-                        vendetta_agents::agents::scheduled_quiet::clear(&keyed);
                     }
                 }
                 let sent = self.call(
@@ -3126,6 +3136,35 @@ impl Control {
         })?;
         Ok(serde_json::to_value(
             vendetta_protocol::rpc::teams::TeamUpdatesSet { agent, on },
+        )?)
+    }
+
+    /// Marks the turn a quiet schedule's prompt starts in `agent`, or undoes
+    /// the mark when the prompt did not go out. The scheduler is a process of
+    /// its own, so the worker, which lists the turns, keeps the mark.
+    fn quiet_schedule(
+        &mut self,
+        args: &vendetta_protocol::rpc::teams::QuietSchedule,
+    ) -> Result<Value> {
+        self.require_scheduler_or_owner("quiet_schedule")?;
+        ensure!(
+            self.peer.is_none() || self.supervised_caller() || self.launcher().is_none(),
+            "owner_only: only the owner and the scheduler mark a schedule's quiet turn; an agent may not"
+        );
+        ensure!(!args.agent.is_empty(), "An agent needs a key");
+        if args.on {
+            vendetta_agents::agents::relay::begin_scheduled_quiet(
+                &args.agent,
+                chrono::Utc::now().timestamp_millis(),
+            );
+        } else {
+            vendetta_agents::agents::relay::end_scheduled_quiet(&args.agent);
+        }
+        Ok(serde_json::to_value(
+            vendetta_protocol::rpc::teams::QuietScheduled {
+                agent: args.agent.clone(),
+                on: args.on,
+            },
         )?)
     }
 
@@ -4856,7 +4895,7 @@ impl Control {
             .start;
         match vendetta_agents::agents::interactive::send_image(&agent, start, images, text) {
             Ok(()) => {
-                self.prompted(id);
+                self.prompted(id, false);
                 Ok(receipt(true)?)
             }
             Err(error) if vendetta_agents::agents::interactive::rejected(&error) => {

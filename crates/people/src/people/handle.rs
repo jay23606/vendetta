@@ -18,6 +18,8 @@ pub trait Handle: vendetta_agents::agents::handle::Handle {
     fn require_not_agent(&self, name: &str) -> Result<()>;
     fn require_owner(&self, name: &str) -> Result<()>;
     fn require_owner_or_worker(&self, name: &str) -> Result<()>;
+    /// As `require_owner_or_worker`, and the schedule worker too.
+    fn require_scheduler_or_owner(&self, name: &str) -> Result<()>;
     /// As `require_owner`, and over the coordinator's link only an owner's worker.
     fn require_linked_owner(&self, name: &str) -> Result<()>;
     fn server_key(&self) -> Result<String>;

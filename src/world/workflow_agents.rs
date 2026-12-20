@@ -163,6 +163,7 @@ fn a_workflows_agent_starts_where_trusted_and_its_schedule_runs_on_a_trigger() {
 
     // The webhooks plugin's trigger.
     assert_eq!(general().unwrap()["quiet"], false);
+    assert!(general().unwrap().get("quiet_schedule").is_none());
     let body = r#"{"action": "opened", "number": 42, "marker": "owned body 7a1c"}"#;
     let refused = world
         .call(
@@ -206,6 +207,11 @@ fn a_workflows_agent_starts_where_trusted_and_its_schedule_runs_on_a_trigger() {
     assert_eq!(
         general().unwrap()["quiet"],
         true,
-        "the quiet run alerts the owner"
+        "the quiet run stays quiet"
+    );
+    assert_eq!(
+        general().unwrap()["quiet_schedule"],
+        true,
+        "the schedule's quiet turn says so, as a team update's does not"
     );
 }

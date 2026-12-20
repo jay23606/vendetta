@@ -594,11 +594,13 @@ quiet or not: Telegram and Discord get it without a sound, and the apps no push.
 `quiet`, always present:
 
 - It turns true when the worker sends a team update to an agent that is not running,
-  so an update that joins a running turn never makes it quiet.
+  so an update that joins a running turn never makes it quiet. A quiet schedule's
+  run marks its turn too, through `quiet_schedule`, and the entry then carries
+  `quiet_schedule: true` (present only when true): that turn's reply is quiet and no routine team update.
 - It stays true through that turn and after it ends, until the agent's next turn
   starts: the first listing showing it running after one showed that turn over.
 - It turns false at once when the agent flags the turn (`notify_reply`) while it runs,
-  when anyone but the relay prompts it through `send_message` or `send_image` (so a
+  when anyone but the relay or the quiet schedule that marked it prompts it through `send_message` or `send_image` (so a
   turn the owner joins alerts), and when the update starts no turn within 60 s.
 - The worker keeps it in memory: after a restart it is false.
 
@@ -619,6 +621,7 @@ managers flags it.
 |---|---|
 | `mute_agents {agents, muted}` | Mutes or unmutes agents named by conversation or process key: `{agents: [conversation_key], muted}`, then `agents` and `history`. The chooser, supervised plugins, and callers no agent runs may name any agent; an agent only members of its own team (any of a member's managers may). Refuses, changing nothing, unknown keys. |
 | `set_team_updates {agent?, on}` | The owner's and supervised plugins' alone, as `set_pin` is; an agent is refused. Sets whether a manager's reply to a team update alerts the owner as any reply does (`on: true`), or is quiet unless it runs `vendetta agent notify` (`false`, the default). With `agent` (a conversation or process key) it is that manager's own setting, kept when the global one changes; without, it is the global setting, which leaves every manager's own as it is. Applies from the next update sent; a muted manager's updates are always quiet. Replies `{agent?, on}`, `agent` its conversation, `on` the effective value; then `teams` is emitted. Refuses an unknown key and an agent that leads no team. |
+| `quiet_schedule {agent, on}` | The owner's, supervised plugins' and the schedule worker's alone; an agent is refused. The scheduler is a process of its own, so it asks the worker, which lists the turns, to mark the turn a quiet schedule's prompt to `agent` (a conversation key) is about to start (`on: true`), or to undo the mark when the prompt did not go out (`false`). On a sandbox's agent it is forwarded to its sandbox. Replies `{agent, on}`. |
 | `agent_order {}` | Returns the owner's manual agent order: `{order: [conversation_key]}`. |
 | `set_agent_order {agents}` | Splices `agents` (sibling conversation or process keys) into the shared manual order in their given relative order: `{order: [conversation_key]}`, then emits `order`. Stored on the coordinator when joined (cached on each worker), else on the worker. |
 | `list_order {}` | The [list order](#list-order): `{master?, sections: [{project, rows: [{key, depth, band, managed_by?, elsewhere?}]}]}`, every agent `list_agents` lists and every conversation `list_history` lists that no live agent holds. `key` is its conversation key, else its process key; `master` the Master's. `project` is the project's name as `list_agents` gives it. `depth` (0 to 8) is how many managers above it a row is listed beneath, its manager the nearest row above it one level up; `band` is `pinned`, `declared`, `live`, or `exited`; `managed_by`, on a top-level row of a member none of whose managers share its project, its oldest manager's key; `elsewhere`, on a nested row whose agent's project differs from its manager's. Once `set_pin` or `set_agent_order` answers, `list_order` reads its change, and the `list_order` event it caused was sent before that answer. Any client. |

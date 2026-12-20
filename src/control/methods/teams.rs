@@ -4,8 +4,8 @@ use super::*;
 use vendetta_protocol::rpc::control::{TeamUpdate, Told};
 use vendetta_protocol::rpc::teams::{
     AgentOrder, AssignAgents, Choices, DeleteAgent, EphemeralAgents, GetAgentOrder, GetPins,
-    KeepAgents, MuteAgents, ReleaseAgents, SetAgentOrder, SetManagers, SetPin, SetTeamChoice,
-    SetTeamUpdates, Team, TeamChoiceSet, TeamEntry, Teams, TeamsView,
+    KeepAgents, MuteAgents, QuietSchedule, ReleaseAgents, SetAgentOrder, SetManagers, SetPin,
+    SetTeamChoice, SetTeamUpdates, Team, TeamChoiceSet, TeamEntry, Teams, TeamsView,
 };
 
 pub(super) const METHODS: &[Method] = &[
@@ -21,6 +21,7 @@ pub(super) const METHODS: &[Method] = &[
     ("pins", pins),
     ("set_pin", set_pin),
     ("set_team_updates", set_team_updates),
+    ("quiet_schedule", quiet_schedule),
     ("list_order", list_order),
     ("delete_agent", delete_agent),
     ("keep_agents", keep_agents),
@@ -194,6 +195,11 @@ fn pins(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
 fn set_pin(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let args: SetPin = serde_json::from_value(arguments)?;
     control.set_pin(&args)
+}
+
+fn quiet_schedule(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
+    let args: QuietSchedule = serde_json::from_value(arguments)?;
+    control.quiet_schedule(&args)
 }
 
 fn set_team_updates(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {

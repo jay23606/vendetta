@@ -393,7 +393,6 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
     vendetta_agents::agents::bindings::mark(&mut agents);
     let now_ms = chrono::Utc::now().timestamp_millis();
     vendetta_agents::agents::relay::observe_quiet(&mut agents, now_ms);
-    vendetta_agents::agents::scheduled_quiet::observe(&mut agents);
     vendetta_agents::agents::idle_members::observe(&mut agents, now_ms);
     vendetta_agents::agents::annotations::mark(&mut agents);
     if scan_id != 0

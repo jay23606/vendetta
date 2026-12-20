@@ -1105,7 +1105,7 @@ fn send_once(
             named.as_ref().map(|named| &named.naming),
         ) {
             Ok(submitted) => {
-                control.prompted(&args.id);
+                control.prompted(&args.id, schedule_sent(&args));
                 control.named(named, &agent.provider);
                 let mut receipt = Sent::submitted(&args.id);
                 // A command its bridge answered itself: its reply is this.
@@ -1187,7 +1187,7 @@ fn send_once(
         }
         Ok(result) => result?,
     }
-    control.prompted(&args.id);
+    control.prompted(&args.id, schedule_sent(&args));
     control.named(named, &agent.provider);
     let mut receipt = Sent::submitted(&args.id);
     if !slash {
@@ -1387,6 +1387,13 @@ fn set_agent_choice(control: &mut Control, name: &str, arguments: Value) -> Resu
     chosen(control, id, choice, queued)
 }
 
+/// Whether a schedule sent the prompt: what leaves a quiet schedule's turn quiet.
+fn schedule_sent(args: &SendMessage) -> bool {
+    args.origin
+        .as_ref()
+        .is_some_and(|origin| origin.kind == vendetta_agents::agents::prompts::OriginKind::Schedule)
+}
+
 /// The receipt of a change that reached the agent, its saved launch updated.
 fn chosen(
     control: &mut Control,
@@ -1394,7 +1401,7 @@ fn chosen(
     choice: vendetta_agents::agents::harnesses::Choice,
     queued: bool,
 ) -> Result<Value> {
-    control.prompted(&id);
+    control.prompted(&id, false);
     let identity = control
         .agents
         .get(&id)

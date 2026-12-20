@@ -581,34 +581,56 @@ fn dispatch_declared(
         .filter(|_| declared.provider == schedule.provider)
         .with_context(|| format!("declared_not_running: {id} has no conversation yet"))?;
     let quiet = schedule.source.as_ref().is_some_and(|source| source.quiet);
-    // A quiet run's prompt, as the team relay's, leaves the turn it starts quiet.
-    let mut control = crate::projects::handle::open(
-        host.clone(),
-        Open {
-            for_relay: quiet,
-            ..Default::default()
-        },
-    );
+    let mut control = crate::projects::handle::open(host.clone(), Open::default());
     let listed = agents(&mut *control)?;
     let found = exact_match(&listed, &schedule.provider, session)?;
     if found.is_none() && declared.idle_stopped && !declared.paused && declared.failed.is_none() {
-        if quiet && let Some(key) = declared.conversation_key() {
-            vendetta_agents::agents::relay::begin_quiet(key, chrono::Utc::now().timestamp_millis());
-            vendetta_agents::agents::scheduled_quiet::mark(key);
-        }
-        return wake_declared(&mut *control, schedule, &declared, session, &listed);
+        let marked = quiet
+            .then(|| declared.conversation_key())
+            .flatten()
+            .filter(|key| mark_quiet(key));
+        let result = wake_declared(&mut *control, schedule, &declared, session, &listed);
+        return unmark_unless_sent(marked, result);
     }
     let agent = found.with_context(|| not_running(&declared))?;
     // Marked before sending, so the turn it starts cannot outrun it; a turn already
     // running stays as it was.
-    if quiet
-        && agent["state"] != "running"
-        && let Some(key) = agent["conversation_key"].as_str()
+    let marked = agent["conversation_key"]
+        .as_str()
+        .filter(|_| quiet && agent["state"] != "running")
+        .filter(|key| mark_quiet(key));
+    let result = submit(&mut *control, schedule, agent, "live");
+    unmark_unless_sent(marked, result)
+}
+
+/// Asks the worker to mark the turn a quiet schedule's prompt is about to
+/// start in `key`'s agent: it lists the turns, and the scheduler is a process
+/// of its own. A worker that cannot be asked leaves the reply loud, never the
+/// prompt unsent.
+fn mark_quiet(key: &str) -> bool {
+    worker_client()
+        .and_then(|client| client.call("quiet_schedule", json!({"agent": key, "on": true})))
+        .is_ok()
+}
+
+/// Whether a run's prompt went out: it did not when the run failed or a guard
+/// held it back.
+fn went_out(result: &Result<Value>) -> bool {
+    result
+        .as_ref()
+        .is_ok_and(|receipt| receipt["suppressed"] != true)
+}
+
+/// Undoes a quiet mark when the prompt it was made for did not go out: the run
+/// failed or a guard held it back.
+fn unmark_unless_sent(marked: Option<&str>, result: Result<Value>) -> Result<Value> {
+    if let Some(key) = marked
+        && !went_out(&result)
+        && let Ok(client) = worker_client()
     {
-        vendetta_agents::agents::relay::begin_quiet(key, chrono::Utc::now().timestamp_millis());
-        vendetta_agents::agents::scheduled_quiet::mark(key);
+        let _ = client.call("quiet_schedule", json!({"agent": key, "on": false}));
     }
-    submit(&mut *control, schedule, agent, "live")
+    result
 }
 
 /// Declared agent `id` of `folder`, once the schedule's prompt is checked.
@@ -951,7 +973,14 @@ fn dispatch_declared_sandbox(
         .with_context(|| not_running(&declared))?;
     let receipt = json!({"provider": schedule.provider, "action": "live", "mode": "live",
         "requested_tmux_session": schedule.tmux_session, "sandbox": sandbox});
-    send_in_sandbox(&client, schedule, &agent, receipt)
+    // The sandbox's worker keeps its agents' quiet turns: it is asked, through the host.
+    let quiet = schedule.source.as_ref().is_some_and(|source| source.quiet);
+    let marked = agent["conversation_key"]
+        .as_str()
+        .filter(|_| quiet && agent["state"] != "running")
+        .filter(|key| mark_quiet(key));
+    let result = send_in_sandbox(&client, schedule, &agent, receipt);
+    unmark_unless_sent(marked, result)
 }
 
 fn dispatch_target(
@@ -1209,6 +1238,15 @@ fn await_startup(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_run_whose_prompt_failed_or_was_held_back_did_not_go_out() {
+        assert!(went_out(&Ok(json!({"submitted": true}))));
+        assert!(!went_out(&Ok(
+            json!({"submitted": false, "suppressed": true})
+        )));
+        assert!(!went_out(&Err(anyhow::anyhow!("not running"))));
+    }
 
     /// A plugin's Master schedule for the agent `master` lists, resolved for
     /// its resume.

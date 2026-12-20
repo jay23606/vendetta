@@ -215,6 +215,8 @@ pub fn route(control: &mut dyn Handle, name: &str, args: &Value) -> Result<Optio
         // A sandbox manager's own setting is the sandbox's; the global one is
         // the host's, which every running sandbox follows.
         "set_team_updates" => return set_team_updates(control, &links, args),
+        // The sandbox's own worker keeps its agents' quiet turns.
+        "quiet_schedule" => return keys_call(control, &links, name, args, &["agent"]),
         "release_agents" => return keys_call(control, &links, name, args, &["agents", "manager"]),
         "set_managers" => return keys_call(control, &links, name, args, &["agent", "managers"]),
         "assign_agents" => return keys_call(control, &links, name, args, &["members", "manager"]),
@@ -679,6 +681,12 @@ fn forward_keys(
             );
         }
         control.require_owner_or_worker(method)?;
+    }
+    if method == "quiet_schedule" {
+        if control.agent_caller() {
+            bail!("sandbox_unsupported: an agent never marks a sandbox's quiet turns");
+        }
+        control.require_scheduler_or_owner(method)?;
     }
     let name = *sandboxes.iter().next().unwrap();
     let mut args = args.clone();

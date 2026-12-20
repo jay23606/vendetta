@@ -502,6 +502,7 @@ mod tests {
             "project_set",
             "read_agent_tool",
             "read_final",
+            "quiet_schedule",
             "record_prompt",
             "release_agents",
             "resources_snapshot",

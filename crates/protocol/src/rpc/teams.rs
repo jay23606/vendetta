@@ -204,6 +204,31 @@ pub struct TeamUpdatesSet {
     pub on: bool,
 }
 
+/// A quiet schedule is about to prompt an agent, or did not: the worker keeps
+/// which turns are quiet, so the scheduler, a process of its own, asks it. The
+/// owner's and supervised plugins' alone.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QuietSchedule {
+    /// The agent's conversation key.
+    pub agent: String,
+    /// True before the prompt goes out: the turn it starts is quiet, and a
+    /// schedule's. False when it did not go out: the mark is undone.
+    pub on: bool,
+}
+
+request!(QuietSchedule = "quiet_schedule" => QuietScheduled);
+
+/// The agent whose quiet turn was marked, or unmarked.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default)]
+pub struct QuietScheduled {
+    #[serde(deserialize_with = "super::lenient")]
+    pub agent: String,
+    #[serde(deserialize_with = "super::lenient")]
+    pub on: bool,
+}
+
 /// Reads the owner's manual agent order (canonical conversation keys).
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]

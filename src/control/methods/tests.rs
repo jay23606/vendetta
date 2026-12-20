@@ -1272,6 +1272,41 @@ fn manager_updates_are_the_owners_global_or_per_manager_and_refuse_a_non_manager
 }
 
 #[test]
+fn a_quiet_schedules_turn_is_marked_and_unmarked_by_the_owner_and_no_agent() {
+    vendetta_layers_testing::serve();
+    let (_dir, mut control) = plugin_control(true);
+    let now = chrono::Utc::now().timestamp_millis();
+    let set = control
+        .call("quiet_schedule", json!({"agent": "sched-conv", "on": true}))
+        .unwrap();
+    assert_eq!(set, json!({"agent": "sched-conv", "on": true}));
+    assert!(vendetta_agents::agents::relay::quiet("sched-conv", now));
+    control
+        .call(
+            "quiet_schedule",
+            json!({"agent": "sched-conv", "on": false}),
+        )
+        .unwrap();
+    assert!(!vendetta_agents::agents::relay::quiet("sched-conv", now));
+    assert!(
+        control
+            .call("quiet_schedule", json!({"agent": "", "on": true}))
+            .is_err()
+    );
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let host =
+        vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+    let mut stranger = Control::new(host)
+        .peer(std::process::id() + 1)
+        .supervised(|| false);
+    let refused = stranger
+        .call("quiet_schedule", json!({"agent": "sched-conv", "on": true}))
+        .unwrap_err();
+    assert!(refused.to_string().contains("owner_only"), "{refused}");
+    assert!(!vendetta_agents::agents::relay::quiet("sched-conv", now));
+}
+
+#[test]
 fn an_agent_pins_by_its_conversation() {
     let live = json!({"agents": [{"process_key": "proc", "conversation_key": "conv"}]});
     let history = json!({"entries": [{"conversation_key": "past"}]});
