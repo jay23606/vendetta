@@ -299,37 +299,56 @@ fn relay_hello(coordinator: &Coordinator, plugin: &str) -> Value {
 
 /// Tells the worker the coordinator's plugins relay to the references they
 /// name now, as a relayed plugin's hello would, so `vendetta secret confirm`
-/// lists a plugin's new declaration without waiting for one. Best effort, on a
-/// thread of its own: a worker told nothing hears at its next hello.
-pub fn announce(coordinator: &Coordinator, plugin: &str) {
+/// lists a plugin's new declaration without waiting for one. The worker is
+/// told on a thread of its own; a declaration waits for it a few seconds
+/// (`wait`), so a `secret confirm` that follows it finds the reference. A
+/// worker told nothing hears at its next hello.
+pub fn announce(coordinator: &Coordinator, plugin: &str, wait: bool) {
     let Some((_, link)) = pick(coordinator) else {
         return;
     };
     let hello = relay_hello(coordinator, plugin);
-    let _ = vendetta_instance::Builder::new()
+    let (done, told) = std::sync::mpsc::channel::<()>();
+    let spawned = vendetta_instance::Builder::new()
         .name("coordinator announce".into())
         .spawn(move || {
-            let Ok(channel) = link.open_stream() else {
-                return;
-            };
-            let _ = channel.set_read_timeout(Some(Duration::from_secs(15)));
-            let (Ok(mut to_worker), Ok(clone)) = (channel.try_clone(), channel.try_clone()) else {
-                return;
-            };
-            let mut from_worker = BufReader::new(clone);
-            let sent = vendetta_protocol::write_frame(
-                &mut to_worker,
-                &Frame::Request {
-                    id: 0,
-                    method: "hello".into(),
-                    params: hello,
-                },
-            );
-            if sent.is_ok() {
-                let _ = vendetta_protocol::read_frame(&mut from_worker);
-            }
-            let _ = channel.shutdown(std::net::Shutdown::Both);
+            let _ = tell_worker(&link, hello);
+            let _ = done.send(());
         });
+    if wait && spawned.is_ok() {
+        let _ = told.recv_timeout(ANNOUNCE_WAIT);
+    }
+}
+
+/// How long a declaration waits for the worker to hear it.
+const ANNOUNCE_WAIT: Duration = Duration::from_secs(5);
+
+/// The worker that was picked to hear the plugins' references has just
+/// linked, or another took its place: each plugin that declared tells it again.
+pub fn announce_declared(coordinator: &Coordinator) {
+    for plugin in coordinator.plugin_secrets.declared_plugins() {
+        announce(coordinator, &plugin, false);
+    }
+}
+
+fn tell_worker(link: &Arc<super::link::Link>, hello: Value) -> Option<()> {
+    let channel = link.open_stream().ok()?;
+    let _ = channel.set_read_timeout(Some(Duration::from_secs(15)));
+    let mut to_worker = channel.try_clone().ok()?;
+    let mut from_worker = BufReader::new(channel.try_clone().ok()?);
+    let sent = vendetta_protocol::write_frame(
+        &mut to_worker,
+        &Frame::Request {
+            id: 0,
+            method: "hello".into(),
+            params: hello,
+        },
+    );
+    if sent.is_ok() {
+        let _ = vendetta_protocol::read_frame(&mut from_worker);
+    }
+    let _ = channel.shutdown(std::net::Shutdown::Both);
+    Some(())
 }
 
 /// `secret_config` from the coordinator's plugin `plugin` that is not

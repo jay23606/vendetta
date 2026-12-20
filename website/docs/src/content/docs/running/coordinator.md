@@ -623,7 +623,8 @@ A token in these tables can be a password manager reference,
 `token = { secret = "pass://Vendetta/ntfy" }`. The coordinator runs the providers
 `coordinator.toml` turns on (`[plugins.local-secrets]`, `local://VAULT/ITEM`, which start with it
 and need no worker) and reads their references itself, so a restart with no worker linked
-still reads them. Any other scheme (`pass://`) is read by the worker its app relays to, the
+still reads them. While `local-secrets` starts, a `local://` read waits for it, then fails; the Master's
+worker never answers one. Any other scheme (`pass://`) is read by the worker its app relays to, the
 Master's. You confirm every reference on that worker, whoever reads it: `vendetta secret confirm` there lists
 it as `coordinator-NAME · PATH` and confirms it, and an agent there that runs
 `vendetta secret confirm` shows it on a card in its chat. The

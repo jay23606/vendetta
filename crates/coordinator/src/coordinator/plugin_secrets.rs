@@ -104,6 +104,11 @@ impl State {
             .collect()
     }
 
+    /// The plugins that declared references.
+    pub fn declared_plugins(&self) -> Vec<String> {
+        self.declared.lock().unwrap().keys().cloned().collect()
+    }
+
     fn is_declared(&self, plugin: &str, reference: &SecretRef) -> bool {
         self.declared
             .lock()
@@ -197,7 +202,7 @@ impl Declared for Host<'_> {
                 )?;
             }
         }
-        plugins::announce(self.coordinator, plugin);
+        plugins::announce(self.coordinator, plugin, true);
         Ok(())
     }
 
