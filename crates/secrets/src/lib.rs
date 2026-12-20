@@ -2587,4 +2587,6 @@ fn audit_items(items: &[Resolved]) -> Vec<AuditItem> {
 }
 
 #[cfg(test)]
+mod plugin_tests;
+#[cfg(test)]
 mod tests;

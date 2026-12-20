@@ -106,11 +106,14 @@ fn check_fields(fields: &BTreeMap<String, SecretValue>) -> Result<()> {
     Ok(())
 }
 
-/// How long a save or update waits for a provider that has not declared yet.
-const DECLARING: Duration = Duration::from_secs(3);
+/// How long a save or update waits for a provider that has not declared yet
+/// (`VENDETTA_TEST_PLUGIN_PROVIDER_MS` in a test).
+fn declaring() -> Duration {
+    vendetta_protocol::timer("PLUGIN_PROVIDER", Duration::from_secs(3))
+}
 
 fn owning(provide: &dyn Provide, scheme: &str) -> Result<()> {
-    let until = std::time::Instant::now() + DECLARING;
+    let until = std::time::Instant::now() + declaring();
     let mut state = provide.provider(scheme);
     while state == Provider::None && std::time::Instant::now() < until {
         std::thread::sleep(Duration::from_millis(50));
@@ -287,5 +290,7 @@ pub fn serve(
     }
 }
 
+#[cfg(test)]
+pub(crate) mod fake;
 #[cfg(test)]
 mod tests;

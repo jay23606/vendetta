@@ -1,100 +1,6 @@
-use super::*;
+use super::{fake::Fake, *};
 use std::sync::Mutex;
-use vendetta_protocol::secrets::{Item, PluginReference, VaultName};
-
-/// An item's owner and fields.
-type Entry = (Option<String>, BTreeMap<String, String>);
-
-/// An in-memory provider that keeps owners, as `local-secrets` does.
-#[derive(Default)]
-struct Fake {
-    plain: bool,
-    /// (vault, title) -> (owner, fields)
-    items: Mutex<BTreeMap<(String, String), Entry>>,
-}
-
-impl Provide for Fake {
-    fn provider(&self, scheme: &str) -> Provider {
-        match (scheme, self.plain) {
-            ("local", false) => Provider::Owning,
-            ("local" | "pass", _) => Provider::Plain,
-            _ => Provider::None,
-        }
-    }
-    fn call(
-        &self,
-        _: &str,
-        method: &str,
-        args: Value,
-        on_behalf: Option<&str>,
-        _: &AtomicBool,
-    ) -> Result<Value> {
-        let mut items = self.items.lock().unwrap();
-        let item = |vault: &str, title: &str| Item {
-            id: title.into(),
-            vault: VaultName {
-                id: vault.into(),
-                name: vault.into(),
-            },
-            title: title.into(),
-            kind: "custom".into(),
-            fields: Vec::new(),
-            username: None,
-            urls: Vec::new(),
-        };
-        match method {
-            "describe" => {
-                let call: DescribeArgs = serde_json::from_value(args)?;
-                let key = (
-                    call.reference.vault().to_owned(),
-                    call.reference.item().to_owned(),
-                );
-                items
-                    .get(&key)
-                    .ok_or_else(|| coded(ErrorCode::NotFound, ""))?;
-                Ok(
-                    json!({"item": item(&key.0, &key.1), "field": call.reference.field_or_default()}),
-                )
-            }
-            "save" => {
-                let call: SaveArgs = serde_json::from_value(args)?;
-                let key = (call.vault.clone(), call.title.clone());
-                if items.contains_key(&key) {
-                    return Err(coded(ErrorCode::Exists, ""));
-                }
-                let fields = call
-                    .fields
-                    .iter()
-                    .map(|(k, v)| (k.clone(), v.expose().to_owned()))
-                    .collect();
-                items.insert(key, (on_behalf.map(str::to_owned), fields));
-                Ok(json!({"item": item(&call.vault, &call.title)}))
-            }
-            "update" => {
-                let call: UpdateArgs = serde_json::from_value(args)?;
-                let entry = items
-                    .get_mut(&(call.vault.clone(), call.item.clone()))
-                    .unwrap();
-                if on_behalf.is_none() || entry.0.as_deref() != on_behalf {
-                    return Err(coded(ErrorCode::Denied, ""));
-                }
-                for (k, v) in call.fields {
-                    entry.1.insert(k, v.expose().to_owned());
-                }
-                Ok(json!({"item": item(&call.vault, &call.item)}))
-            }
-            "reveal" => {
-                let call: RevealArgs = serde_json::from_value(args)?;
-                let entry = &items[&(call.vault, call.item)];
-                if on_behalf.is_some() && entry.0.as_deref() != on_behalf {
-                    return Err(coded(ErrorCode::Denied, ""));
-                }
-                Ok(json!({"value": entry.1[&call.field]}))
-            }
-            _ => unreachable!(),
-        }
-    }
-}
+use vendetta_protocol::secrets::PluginReference;
 
 #[derive(Default)]
 struct Declares(Mutex<BTreeMap<String, Vec<PluginReference>>>);
@@ -246,6 +152,8 @@ fn a_declared_reference_waits_for_the_owners_confirmation() {
 
 #[test]
 fn a_provider_without_update_holds_no_plugin_items() {
+    // SAFETY: first in the test, before any thread; nextest runs one test per process.
+    unsafe { std::env::set_var("VENDETTA_TEST_PLUGIN_PROVIDER_MS", "50") };
     let fake = Fake {
         plain: true,
         ..Default::default()
