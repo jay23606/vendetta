@@ -301,12 +301,12 @@
   background: var(--q-paper-2);
 }
 .q-mark.is-muted .q-mark__circle {
-  opacity: 0.42;
+  opacity: 0.7;
 }
 .q-mark.is-dim .q-mark__circle,
 .q-mark.is-dim .q-mark__ring,
 .q-mark.is-dim .q-mark__chip > * {
-  opacity: 0.45;
+  opacity: 0.7;
 }
 .q-mark.q-tile.has-pc .q-mark__circle {
   color: var(--pc);

@@ -237,7 +237,7 @@ export const TopicRow = memo(function TopicRow({
             {by === "state" && (lead ?? project) && <span className="row__project-name">{lead ?? project}{(team || line) && " · "}</span>}
             {team ? teamLine(team, line) : line}
           </span>
-          {!topic.master && right.git && <span className={cx("row__git num", right.pull && right.pull !== "open" && "is-quiet")}>{right.git}</span>}
+          {!topic.master && right.git && <span className={"row__git num"}>{right.git}</span>}
         </span>
       </span>
     </>
