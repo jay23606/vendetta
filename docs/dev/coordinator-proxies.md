@@ -28,6 +28,8 @@ These rules are the owner's: change them only when asked.
   agent started just after the link finds it. A connection waits up to 30 s (`PROXY_TOLD`) for the
   link and the coordinator's folder to have the socket, so it rides through a relink or restart;
   past that it is answered with an API error saying why.
+- Across a worker restart a `proxy-handover` holder keeps the sockets; its grace starts once the
+  old worker has exited, so a stop a slow control call holds never closes them.
 - A socket is removed only if it is still the one bound (by inode), so the worker's own proxy
   taking a target over keeps its own.
 - A worker keeps a proxy's reports only from the side that runs it for it now; the Claude proxy's
