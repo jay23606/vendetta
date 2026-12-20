@@ -209,7 +209,7 @@ fn describe(status: &Value, sources: &Value) -> String {
     let mut out = String::new();
     if status["plugin"] != "running" {
         out.push_str(
-            "The tools plugin is not running: add [plugins.tools] and restart the worker.\n",
+            "The tools plugin is not running: it is on unless [plugins.tools] is disabled (`enabled = false`).\n",
         );
         return out;
     }

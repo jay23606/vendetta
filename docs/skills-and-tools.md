@@ -106,8 +106,7 @@ vendetta mcp remove NAME
 
 - A server is a URL. Vendetta runs no server process and reads no harness config for one.
 - A header's value is a [secret reference](secrets.md), never the secret: `SCHEME://VAULT/ITEM/FIELD`,
-  alone or in braces inside short text (`'Authorization=Bearer {pass://Vault/Item}'`), each read when
-  a call is made. A literal is accepted only for a plain header (`Accept`, `Content-Type`, `User-Agent`, …). A
+  alone or in braces inside short text (`'Authorization=Bearer {pass://Vault/Item}'`), each read when the gateway's session to the server starts. A literal is accepted only for a plain header (`Accept`, `Content-Type`, `User-Agent`, …). A
   URL with a login in it is refused. `mcp add` with a reference ends by asking you to confirm
   the references at the terminal (`vendetta secret confirm`); until you do, the server is
   listed as waiting for you and nothing is sent to it.

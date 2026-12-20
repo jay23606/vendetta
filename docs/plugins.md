@@ -308,10 +308,9 @@ at `https://HOST/api/v3`, and the OAuth App made there.
 ```
 
 The plugin serves `local://VAULT/ITEM[/FIELD]` from sealed files on this host
-([Secrets](secrets.md#local-secrets)), with nothing to sign in to. Turn it on in the config of the host
-that holds the items: your worker's `config.toml`, or the coordinator's `coordinator.toml`
-([Coordinator](coordinator.md#the-coordinators-config)), where it starts with the
-coordinator, before any worker links.
+([Secrets](secrets.md#local-secrets)), with nothing to sign in to. It runs with no table on the
+coordinator (before any worker links) and on a worker with no coordinator; a worker that joined one
+runs it only with its own `[plugins.local-secrets]` table. `enabled = false` turns it off.
 
 ### Proton Pass
 

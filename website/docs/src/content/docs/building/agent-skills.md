@@ -14,9 +14,9 @@ What an agent can send its owner beyond a text reply, and how. Agents learn it f
 | `vendetta-pages` | Ready apps (`vendetta apps list`), and answering with an interactive HTML page |
 | `vendetta-alerts` | Alerts, timers, and Live Activities |
 
-`install.sh` puts them in `~/.agents/skills` and links them from `~/.claude/skills` and `~/.codex/skills` when those exist. Claude Code reads the `vendetta` skill from its Mod's folder. Command and configuration references are generated from the code and checked in CI: the [command reference](/running/commands/) and the [configuration reference](/running/configuration-keys/). The Mod and the omp extension add one line pointing at it to each root session's system prompt, never to a teammate's or a task agent's.
+The Vendetta skills ship in the library: every harness gets them through the shared folder the tools plugin keeps (`vendetta skill list` shows them as built in). Claude Code reads the `vendetta` skill from its Mod's folder. Command and configuration references are generated from the code and checked in CI: the [command reference](/running/commands/) and the [configuration reference](/running/configuration-keys/). The Mod and the omp extension add one line pointing at it to each root session's system prompt, never to a teammate's or a task agent's.
 
-An agent in a :term[sandbox project] gets these four skills, written at each start. The admin gives it another with `vendetta share TARGET --skill NAME`, on `everyone`, a person, or one project. See [Sharing](/running/people/#sharing).
+An agent in a :term[sandbox project] gets these four skills always. The admin gives it another with `vendetta share TARGET --skill NAME`, on `everyone`, a person, or one project. See [Sharing](/running/people/#sharing).
 
 The sources are in `integrations/skills/`.
 

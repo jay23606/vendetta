@@ -138,8 +138,9 @@ include_reply = false # Opt in to the start of each final reply in desktop and n
 # [plugins.proton-pass]
 # pass_cli = "~/.local/bin/pass-cli"   # default: pass-cli on PATH, else this
 # keyring = { application = "vendetta", credential = "proton-pass" }
-# Optional sealed local secrets (local://VAULT/ITEM): the vendetta-local-secrets plugin, items in
-# private encrypted files on this host. See docs/secrets.md.
+# Sealed local secrets (local://VAULT/ITEM): the vendetta-local-secrets plugin, items in
+# private encrypted files on this host. It runs with no table on a coordinator and on a worker
+# with none; a joined worker runs it only with this table. See docs/secrets.md.
 # [plugins.local-secrets]
 # key = "auto"   # "file" keeps the key in a private file even where a TPM could seal it
 [plugins.dashboard]
@@ -499,8 +500,8 @@ include_reply = false # Opt in to the start of each final reply in desktop and n
 # agy_userinfo_upstream = "https://www.googleapis.com" # http:// only to loopback.
 
 # Your library of skills and MCP servers, given to every agent of yours
-# (docs/skills-and-tools.md). With a coordinator, it keeps the library, so turn this on
-# in its coordinator.toml too. These are the defaults.
+# (docs/skills-and-tools.md). It runs with no table, on a coordinator (which keeps the
+# library) and on a worker; `enabled = false` turns it off. These are the defaults.
 # [plugins.tools]
 # tokens = "local://MCP" # Where `vendetta mcp login` keeps sign-ins; a vault that can update an item (local:// only).
 

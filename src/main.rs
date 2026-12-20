@@ -43,7 +43,7 @@ struct Cli {
 /// `vendetta tools`.
 #[derive(Subcommand)]
 enum ToolsCommand {
-    /// The gateway's servers, the other workers' gateways, and each place
+    /// The gateway's servers, and each place
     /// that takes tools with the sessions using each server; never a definition.
     Status {
         #[arg(long)]

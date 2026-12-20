@@ -185,7 +185,8 @@ pub struct Gets {
 }
 
 /// Adds an MCP server to the library: its URL, and header values that are
-/// secret references (`scheme://...`), never literals but for plain headers.
+/// secret references (`scheme://...`, alone or as `{scheme://...}` inside short
+/// text), never literals but for plain headers.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct McpAdd {

@@ -51,7 +51,8 @@ value.
 
 ## Local secrets
 
-`local://VAULT/ITEM[/FIELD]` is a vault kept by Vendetta itself, with no account:
+`local://VAULT/ITEM[/FIELD]` is a vault kept by Vendetta itself, with no account. It runs with no table
+on a coordinator and on a worker with none; a worker that joined a coordinator runs it only with this table:
 
 ```toml
 [plugins.local-secrets]
