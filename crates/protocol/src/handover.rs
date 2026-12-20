@@ -654,6 +654,7 @@ mod tests {
         let server = std::thread::spawn(move || {
             serve_handover(listener, &path, b"kept", &[], grace, None, Some(&pinned)).unwrap()
         });
+        // sleep-ok: the holder must not let go within a window past its grace.
         std::thread::sleep(grace * 4);
         let (meta, _) = connect_handover(&held).unwrap().expect("handed over");
         assert_eq!(meta, b"kept");

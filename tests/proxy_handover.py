@@ -1316,6 +1316,7 @@ upstream = "http://127.0.0.1:{upstream.server_address[1]}"
         os.kill(worker_proc.pid, signal.SIGSTOP)
         try:
             # Twice the grace: a holder counting from the handover has let go by now.
+            # sleep-ok: the holder must not let go within a window past its grace.
             time.sleep(2 * int(short_grace['VENDETTA_TEST_HANDOVER_MS']) / 1000)
             assert holder.exists(), 'the holder let go while the worker that handed over still runs'
         finally:
