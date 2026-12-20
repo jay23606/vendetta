@@ -22,7 +22,9 @@ const NAME: &str = "vendetta-local-secrets";
 const SEALED: &str = "key.cred";
 const PLAIN: &str = "key.bin";
 /// How long `systemd-creds` may take: a TPM answers in well under a second.
-const TOOL_LIMIT: Duration = Duration::from_secs(15);
+/// A first key runs it three times, so three limits stay under the plugin's
+/// 30 s deadline.
+const TOOL_LIMIT: Duration = Duration::from_secs(8);
 
 pub type Key = Zeroizing<[u8; LEN]>;
 

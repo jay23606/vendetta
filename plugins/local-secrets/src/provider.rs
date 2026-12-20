@@ -87,23 +87,27 @@ impl Provider {
     }
 
     fn status(&mut self) -> ProviderStatus {
-        let by = key::sealed_by(&self.root);
+        let root = self.root.clone();
         match self.store() {
             Err(error) => ProviderStatus::failed(NAME.to_owned(), &anyhow::anyhow!("{error}")),
-            Ok(store) => ProviderStatus {
-                name: NAME.to_owned(),
-                state: ProviderState::Ready,
-                account: Some(by.to_owned()),
-                vaults: store
-                    .names()
-                    .into_iter()
-                    .map(|name| VaultInfo {
-                        id: name.clone(),
-                        name,
-                        writable: true,
-                    })
-                    .collect(),
-            },
+            Ok(store) => {
+                // Read after the store opened: the first call makes the key.
+                let by = key::sealed_by(&root);
+                ProviderStatus {
+                    name: NAME.to_owned(),
+                    state: ProviderState::Ready,
+                    account: Some(by.to_owned()),
+                    vaults: store
+                        .names()
+                        .into_iter()
+                        .map(|name| VaultInfo {
+                            id: name.clone(),
+                            name,
+                            writable: true,
+                        })
+                        .collect(),
+                }
+            }
         }
     }
 
@@ -186,6 +190,13 @@ impl Provider {
         if call.title.trim().is_empty() {
             return Err(Fault::failed("a title is needed"));
         }
+        if call
+            .fields
+            .values()
+            .any(|value| value.expose().len() > MAX_VALUE)
+        {
+            return Err(fault::TOO_LARGE);
+        }
         let store = self.store()?;
         let mut vault = store.read(&call.vault)?.unwrap_or_default();
         if vault.items.iter().any(|item| item.title == call.title) {
@@ -228,6 +239,13 @@ impl Provider {
             .ok_or(fault::NOT_FOUND)?;
         if item.owner.as_deref() != Some(behalf) {
             return Err(fault::UPDATE_ONLY_FOR_PLUGINS);
+        }
+        if call
+            .fields
+            .values()
+            .any(|value| value.expose().len() > MAX_VALUE)
+        {
+            return Err(fault::TOO_LARGE);
         }
         for (name, value) in call.fields {
             item.fields.insert(name, value.into_inner());

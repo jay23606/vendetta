@@ -146,6 +146,10 @@ impl Store {
         file_bytes.extend_from_slice(MAGIC);
         file_bytes.extend_from_slice(&nonce);
         file_bytes.extend_from_slice(&buffer);
+        // A vault `read` would refuse is never written.
+        if file_bytes.len() as u64 > MAX_VAULT {
+            return Err(fault::TOO_LARGE);
+        }
         let temporary = self.dir.join(format!(".{name}.{}.tmp", std::process::id()));
         let written = (|| -> std::io::Result<()> {
             let mut file = fs::OpenOptions::new()

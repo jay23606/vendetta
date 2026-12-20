@@ -506,3 +506,46 @@ fn an_item_with_an_owner_is_invisible_to_every_call_but_its_plugin() {
     .unwrap();
     assert_eq!(own["value"], TOKEN);
 }
+
+#[test]
+fn a_value_or_a_vault_over_its_cap_is_refused_and_the_first_status_names_the_key() {
+    let dir = TempDir::new().unwrap();
+    let tools = TempDir::new().unwrap();
+    let mut sealed = Provider::new(
+        dir.path().join("sealed"),
+        Creds(Some(fake_creds(tools.path(), true))),
+    );
+    // The very first status names where the key is, as it was just made.
+    let status = call(&mut sealed, "status", json!({}), &worker(None)).unwrap();
+    assert_eq!(status["account"], "systemd-creds");
+    let big = "x".repeat(vendetta_protocol::secrets::MAX_VALUE + 1);
+    let refused = call(
+        &mut sealed,
+        "save",
+        json!({"vault": "MCP", "title": "big", "fields": {"v": big}, "reason": "test"}),
+        &worker(Some("tools")),
+    )
+    .unwrap_err();
+    assert_eq!(code(refused), ErrorCode::TooLarge);
+    // A vault past its cap is refused when written, so it never stops reading.
+    std::fs::create_dir_all(dir.path().join("plain")).unwrap();
+    let key = crate::key::open(&dir.path().join("plain"), &Creds(None)).unwrap();
+    let store = Store::new(dir.path().join("plain/v"), key).unwrap();
+    let chunk = "y".repeat(vendetta_protocol::secrets::MAX_VALUE);
+    let items = (0..600)
+        .map(|index| crate::vault::Item {
+            id: format!("i{index}"),
+            title: format!("t{index}"),
+            owner: None,
+            fields: [("f".to_owned(), chunk.clone())].into(),
+            username: None,
+            urls: Vec::new(),
+            created_ms: 0,
+            updated_ms: 0,
+        })
+        .collect();
+    let refused = store
+        .write("big", &crate::vault::Vault { items })
+        .unwrap_err();
+    assert_eq!(code(refused), ErrorCode::TooLarge);
+}
