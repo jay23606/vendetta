@@ -408,6 +408,7 @@ fn call_policy(method: &str) -> CallerPolicy {
         | "answer_agent_dialog"
         | "screen"
         | "resume_agent"
+        | "quiet_schedule"
         | "service_call" => CallerPolicy::OwnerWorkerOnly,
         _ => CallerPolicy::AnyWorker,
     }

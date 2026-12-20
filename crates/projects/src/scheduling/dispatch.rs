@@ -250,7 +250,26 @@ fn submitted_text(schedule: &Schedule) -> String {
     }
 }
 
+/// The run's prompt to `agent`, which is listed and takes input: a quiet
+/// schedule's turn is marked just before it goes, once the agent is live (a
+/// mark made earlier is dropped by a listing that does not show it yet), and
+/// unmarked when the prompt did not go out.
 fn submit(
+    control: &mut dyn Handle,
+    schedule: &Schedule,
+    agent: &Value,
+    mode: &str,
+) -> Result<Value> {
+    let quiet = schedule.source.as_ref().is_some_and(|source| source.quiet);
+    let marked = agent["conversation_key"]
+        .as_str()
+        .filter(|_| quiet && agent["state"] != "running")
+        .filter(|key| mark_quiet(key, &schedule.id));
+    let result = send_prompt(control, schedule, agent, mode);
+    unmark_unless_sent(marked, &schedule.id, result)
+}
+
+fn send_prompt(
     control: &mut dyn Handle,
     schedule: &Schedule,
     agent: &Value,
@@ -580,36 +599,28 @@ fn dispatch_declared(
         .as_deref()
         .filter(|_| declared.provider == schedule.provider)
         .with_context(|| format!("declared_not_running: {id} has no conversation yet"))?;
-    let quiet = schedule.source.as_ref().is_some_and(|source| source.quiet);
     let mut control = crate::projects::handle::open(host.clone(), Open::default());
     let listed = agents(&mut *control)?;
     let found = exact_match(&listed, &schedule.provider, session)?;
     if found.is_none() && declared.idle_stopped && !declared.paused && declared.failed.is_none() {
-        let marked = quiet
-            .then(|| declared.conversation_key())
-            .flatten()
-            .filter(|key| mark_quiet(key));
-        let result = wake_declared(&mut *control, schedule, &declared, session, &listed);
-        return unmark_unless_sent(marked, result);
+        return wake_declared(&mut *control, schedule, &declared, session, &listed);
     }
     let agent = found.with_context(|| not_running(&declared))?;
-    // Marked before sending, so the turn it starts cannot outrun it; a turn already
-    // running stays as it was.
-    let marked = agent["conversation_key"]
-        .as_str()
-        .filter(|_| quiet && agent["state"] != "running")
-        .filter(|key| mark_quiet(key));
-    let result = submit(&mut *control, schedule, agent, "live");
-    unmark_unless_sent(marked, result)
+    submit(&mut *control, schedule, agent, "live")
 }
 
 /// Asks the worker to mark the turn a quiet schedule's prompt is about to
 /// start in `key`'s agent: it lists the turns, and the scheduler is a process
 /// of its own. A worker that cannot be asked leaves the reply loud, never the
 /// prompt unsent.
-fn mark_quiet(key: &str) -> bool {
+fn mark_quiet(key: &str, schedule: &str) -> bool {
     worker_client()
-        .and_then(|client| client.call("quiet_schedule", json!({"agent": key, "on": true})))
+        .and_then(|client| {
+            client.call(
+                "quiet_schedule",
+                json!({"agent": key, "schedule": schedule, "on": true}),
+            )
+        })
         .is_ok()
 }
 
@@ -623,12 +634,19 @@ fn went_out(result: &Result<Value>) -> bool {
 
 /// Undoes a quiet mark when the prompt it was made for did not go out: the run
 /// failed or a guard held it back.
-fn unmark_unless_sent(marked: Option<&str>, result: Result<Value>) -> Result<Value> {
+fn unmark_unless_sent(
+    marked: Option<&str>,
+    schedule: &str,
+    result: Result<Value>,
+) -> Result<Value> {
     if let Some(key) = marked
         && !went_out(&result)
         && let Ok(client) = worker_client()
     {
-        let _ = client.call("quiet_schedule", json!({"agent": key, "on": false}));
+        let _ = client.call(
+            "quiet_schedule",
+            json!({"agent": key, "schedule": schedule, "on": false}),
+        );
     }
     result
 }
@@ -978,9 +996,9 @@ fn dispatch_declared_sandbox(
     let marked = agent["conversation_key"]
         .as_str()
         .filter(|_| quiet && agent["state"] != "running")
-        .filter(|key| mark_quiet(key));
+        .filter(|key| mark_quiet(key, &schedule.id));
     let result = send_in_sandbox(&client, schedule, &agent, receipt);
-    unmark_unless_sent(marked, result)
+    unmark_unless_sent(marked, &schedule.id, result)
 }
 
 fn dispatch_target(

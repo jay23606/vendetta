@@ -212,6 +212,8 @@ pub struct TeamUpdatesSet {
 pub struct QuietSchedule {
     /// The agent's conversation key.
     pub agent: String,
+    /// The schedule's ID: only its own prompt leaves the turn quiet.
+    pub schedule: String,
     /// True before the prompt goes out: the turn it starts is quiet, and a
     /// schedule's. False when it did not go out: the mark is undone.
     pub on: bool,

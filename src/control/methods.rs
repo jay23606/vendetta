@@ -964,7 +964,15 @@ impl Control {
     /// directory (as its own record says), or this worker itself running a
     /// schedule's turn: what marks a quiet schedule's turn needs.
     pub(crate) fn require_scheduler_or_owner(&self, name: &str) -> Result<()> {
-        if self.scheduler_caller() || self.peer == Some(std::process::id()) {
+        // Another worker, over the coordinator's link, is never either: every
+        // link has the owner's rights here, and this keeps a turn quiet.
+        ensure!(
+            !self.coordinator_link,
+            "owner_only: {name} is not for another worker"
+        );
+        // A socket peer with this worker's own PID is the worker, running a
+        // schedule; a link carries it too, but that is the owner's, checked below.
+        if self.scheduler_caller() || self.peer == Some(std::process::id()) && !self.sandbox_link {
             return Ok(());
         }
         self.require_owner_or_worker(name)
@@ -1152,9 +1160,26 @@ impl Control {
         self
     }
 
+    /// The schedule that sent a prompt, when the caller is one that decides
+    /// origins truly: the schedule worker, this worker running a schedule, or
+    /// a sandbox's host. An agent's or another worker's claim is no one's.
+    fn schedule_sent(
+        &self,
+        args: &vendetta_protocol::rpc::conversation::SendMessage,
+    ) -> Option<String> {
+        let origin = args.origin.as_ref()?;
+        let trusted = self.scheduler_caller()
+            || self.sandbox_link
+            || self.peer.is_none()
+            || self.peer == Some(std::process::id()) && !self.coordinator_link;
+        (trusted && origin.kind == vendetta_agents::agents::prompts::OriginKind::Schedule)
+            .then(|| origin.name.clone())
+            .flatten()
+    }
+
     /// Someone other than the relay prompted this agent: its turn is not
-    /// quiet, unless a schedule's prompt it was marked for (`by_schedule`).
-    fn prompted(&self, id: &str, by_schedule: bool) {
+    /// quiet, unless the prompt is its quiet schedule's own (`by_schedule`).
+    fn prompted(&self, id: &str, by_schedule: Option<&str>) {
         if !self.relay
             && let Ok((_, _, conversation, _)) = self.message_target(id)
         {
@@ -3097,7 +3122,12 @@ impl Control {
         &mut self,
         args: &vendetta_protocol::rpc::teams::SetTeamUpdates,
     ) -> Result<Value> {
-        self.require_owner_or_worker("set_team_updates")?;
+        if self.coordinator_link {
+            // Every link has the owner's rights here: who is behind it decides.
+            self.require_linked_owner("set_team_updates")?;
+        } else {
+            self.require_owner_or_worker("set_team_updates")?;
+        }
         ensure!(
             self.peer.is_none() || self.supervised_caller() || self.launcher().is_none(),
             "owner_only: only the owner sets Manager updates; an agent may not"
@@ -3152,10 +3182,12 @@ impl Control {
             "owner_only: only the owner and the scheduler mark a schedule's quiet turn; an agent may not"
         );
         ensure!(!args.agent.is_empty(), "An agent needs a key");
+        ensure!(!args.schedule.is_empty(), "A schedule needs its ID");
         if args.on {
             vendetta_agents::agents::relay::begin_scheduled_quiet(
                 &args.agent,
                 chrono::Utc::now().timestamp_millis(),
+                &args.schedule,
             );
         } else {
             vendetta_agents::agents::relay::end_scheduled_quiet(&args.agent);
@@ -4895,7 +4927,7 @@ impl Control {
             .start;
         match vendetta_agents::agents::interactive::send_image(&agent, start, images, text) {
             Ok(()) => {
-                self.prompted(id, false);
+                self.prompted(id, None);
                 Ok(receipt(true)?)
             }
             Err(error) if vendetta_agents::agents::interactive::rejected(&error) => {

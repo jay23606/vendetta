@@ -1277,20 +1277,26 @@ fn a_quiet_schedules_turn_is_marked_and_unmarked_by_the_owner_and_no_agent() {
     let (_dir, mut control) = plugin_control(true);
     let now = chrono::Utc::now().timestamp_millis();
     let set = control
-        .call("quiet_schedule", json!({"agent": "sched-conv", "on": true}))
+        .call(
+            "quiet_schedule",
+            json!({"agent": "sched-conv", "schedule": "nightly", "on": true}),
+        )
         .unwrap();
     assert_eq!(set, json!({"agent": "sched-conv", "on": true}));
     assert!(vendetta_agents::agents::relay::quiet("sched-conv", now));
     control
         .call(
             "quiet_schedule",
-            json!({"agent": "sched-conv", "on": false}),
+            json!({"agent": "sched-conv", "schedule": "nightly", "on": false}),
         )
         .unwrap();
     assert!(!vendetta_agents::agents::relay::quiet("sched-conv", now));
     assert!(
         control
-            .call("quiet_schedule", json!({"agent": "", "on": true}))
+            .call(
+                "quiet_schedule",
+                json!({"agent": "", "schedule": "nightly", "on": true})
+            )
             .is_err()
     );
     let dir = vendetta_layers_testing::tempdir().unwrap();
@@ -1300,10 +1306,92 @@ fn a_quiet_schedules_turn_is_marked_and_unmarked_by_the_owner_and_no_agent() {
         .peer(std::process::id() + 1)
         .supervised(|| false);
     let refused = stranger
-        .call("quiet_schedule", json!({"agent": "sched-conv", "on": true}))
+        .call(
+            "quiet_schedule",
+            json!({"agent": "sched-conv", "schedule": "nightly", "on": true}),
+        )
         .unwrap_err();
     assert!(refused.to_string().contains("owner_only"), "{refused}");
     assert!(!vendetta_agents::agents::relay::quiet("sched-conv", now));
+}
+
+/// What keeps a turn quiet is the scheduler's and the owner's alone: another
+/// worker over the coordinator's link, an agent's claimed origin, and a
+/// process with no terminal are none of them.
+#[test]
+fn nobody_but_the_scheduler_and_the_owner_keeps_a_turn_quiet() {
+    use vendetta_agents::agents::owner::{Gate, Owner};
+    use vendetta_agents::agents::prompts::{Origin, OriginKind};
+    use vendetta_protocol::rpc::conversation::SendMessage;
+    vendetta_layers_testing::serve();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let host =
+        vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+    let marks = json!({"agent": "conv", "schedule": "nightly", "on": true});
+    // Another worker over the coordinator's link has the owner's rights, and
+    // is refused all the same, an owner's worker included; as `set_team_updates` is.
+    for linked_owner in [false, true] {
+        let mut link = Control::new(host.clone())
+            .peer(std::process::id())
+            .supervised(|| false)
+            .owner(Owner::Always)
+            .coordinator_link(true)
+            .linked_owner(linked_owner);
+        let refused = link.call("quiet_schedule", marks.clone()).unwrap_err();
+        assert!(refused.to_string().contains("owner_only"), "{refused}");
+    }
+    let mut link = Control::new(host.clone())
+        .peer(std::process::id())
+        .supervised(|| false)
+        .owner(Owner::Always)
+        .coordinator_link(true);
+    let refused = link
+        .call("set_team_updates", json!({"on": true}))
+        .unwrap_err();
+    assert!(refused.to_string().contains("owner_only"), "{refused}");
+    // A process with no terminal that no scheduler record names is no owner.
+    let mut child = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let mut background = Control::new(host.clone())
+        .peer(child.id())
+        .supervised(|| false)
+        .owner(Owner::Gate(std::sync::Arc::new(Gate::new(child.id()))));
+    let refused = background.call("quiet_schedule", marks).unwrap_err();
+    assert!(refused.to_string().contains("owner_only"), "{refused}");
+    // Only a trusted caller's claimed schedule origin leaves a turn quiet.
+    let sent = SendMessage {
+        id: "a".into(),
+        text: "t".into(),
+        require_idle: false,
+        origin: Some(Origin::of(OriginKind::Schedule, Some("nightly".into()))),
+    };
+    assert_eq!(
+        background.schedule_sent(&sent),
+        None,
+        "a background process's"
+    );
+    let mut linked = Control::new(host.clone())
+        .peer(std::process::id())
+        .owner(Owner::Always)
+        .coordinator_link(true);
+    assert_eq!(linked.schedule_sent(&sent), None, "another worker's");
+    let _ = &mut linked;
+    let worker = Control::new(host.clone()).owner(Owner::Always);
+    assert_eq!(worker.schedule_sent(&sent).as_deref(), Some("nightly"));
+    let unnamed = SendMessage {
+        origin: Some(Origin::of(OriginKind::Schedule, None)),
+        ..sent.clone()
+    };
+    assert_eq!(worker.schedule_sent(&unnamed), None);
+    let dictated = SendMessage {
+        origin: Some(Origin::of(OriginKind::Dictation, Some("x".into()))),
+        ..sent
+    };
+    assert_eq!(worker.schedule_sent(&dictated), None);
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 #[test]

@@ -1130,7 +1130,7 @@ fn already_read(manager: &str, member: &str, anchor: &str, at_ms: i64) -> bool {
 /// A manager turn a team update started, which alerts nobody unless the
 /// manager flags it. Kept in the worker's memory only: a restart forgets it,
 /// so the reply alerts as any does.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Quiet {
     /// When the update was sent, in Unix milliseconds.
     sent_ms: i64,
@@ -1144,9 +1144,10 @@ struct Quiet {
     started_ms: Option<i64>,
     /// When a listing first showed it over, by the worker's clock.
     ended_seen_ms: i64,
-    /// A quiet schedule's turn, not a team update's: clients fold only the
-    /// update's reply into its routine run.
-    schedule: bool,
+    /// The quiet schedule that started the turn, not a team update: clients
+    /// fold only an update's reply into its routine run, and only that
+    /// schedule's own prompt leaves the turn quiet.
+    schedule: Option<String>,
 }
 
 vendetta_instance::instance_local! {
@@ -1181,16 +1182,16 @@ pub fn update_alerts(conversation: &str, process: &str) -> bool {
 /// A team update is about to go to `manager`, which is not running: the turn
 /// it starts is quiet.
 pub fn begin_quiet(manager: &str, now_ms: i64) {
-    begin(manager, now_ms, false);
+    begin(manager, now_ms, None);
 }
 
-/// A quiet schedule's prompt is about to go to `agent`: the turn it starts is
-/// quiet, and a schedule's, not a team update's.
-pub fn begin_scheduled_quiet(agent: &str, now_ms: i64) {
-    begin(agent, now_ms, true);
+/// The prompt of quiet schedule `schedule` is about to go to `agent`: the turn
+/// it starts is quiet, and a schedule's, not a team update's.
+pub fn begin_scheduled_quiet(agent: &str, now_ms: i64, schedule: &str) {
+    begin(agent, now_ms, Some(schedule.to_owned()));
 }
 
-fn begin(manager: &str, now_ms: i64, schedule: bool) {
+fn begin(manager: &str, now_ms: i64, schedule: Option<String>) {
     quiet_turns(|quiet| {
         quiet.insert(
             manager.to_owned(),
@@ -1207,11 +1208,16 @@ fn begin(manager: &str, now_ms: i64, schedule: bool) {
     });
 }
 
-/// Someone prompted `agent`: its turn is no quiet one, unless a schedule's
-/// prompt (`by_schedule`) reached a turn a quiet schedule started.
-pub fn prompted(agent: &str, by_schedule: bool) {
+/// Someone prompted `agent`: its turn is no quiet one, unless the prompt is
+/// the one of the quiet schedule `by_schedule` that started the turn.
+pub fn prompted(agent: &str, by_schedule: Option<&str>) {
     quiet_turns(|quiet| {
-        if !(by_schedule && quiet.get(agent).is_some_and(|turn| turn.schedule)) {
+        let own = quiet
+            .get(agent)
+            .and_then(|turn| turn.schedule.as_deref())
+            .zip(by_schedule)
+            .is_some_and(|(marked, sender)| marked == sender);
+        if !own {
             quiet.remove(agent);
         }
     });
@@ -1221,7 +1227,7 @@ pub fn prompted(agent: &str, by_schedule: bool) {
 /// other quiet turn of `agent` is left as it was.
 pub fn end_scheduled_quiet(agent: &str) {
     quiet_turns(|quiet| {
-        if quiet.get(agent).is_some_and(|turn| turn.schedule) {
+        if quiet.get(agent).is_some_and(|turn| turn.schedule.is_some()) {
             quiet.remove(agent);
         }
     });
@@ -1356,7 +1362,8 @@ pub fn observe_quiet(agents: &mut [serde_json::Value], now_ms: i64) {
             .to_owned();
         let quiet = !key.is_empty() && quiet(&key, now_ms);
         agent["quiet"] = serde_json::json!(quiet);
-        if quiet && quiet_turns(|turns| turns.get(&key).is_some_and(|turn| turn.schedule)) {
+        if quiet && quiet_turns(|turns| turns.get(&key).is_some_and(|turn| turn.schedule.is_some()))
+        {
             agent["quiet_schedule"] = serde_json::json!(true);
         }
     }
@@ -1381,26 +1388,33 @@ mod tests {
 
     #[test]
     fn a_quiet_schedules_turn_says_so_and_only_a_schedules_own_prompt_keeps_it() {
-        begin_scheduled_quiet("sched", 1_000);
+        begin_scheduled_quiet("sched", 1_000, "nightly");
         assert_eq!(scheduled("sched", 1_100), (true, true));
-        prompted("sched", true);
+        prompted("sched", Some("nightly"));
         assert_eq!(scheduled("sched", 1_200), (true, true), "its own prompt");
-        prompted("sched", false);
-        assert_eq!(scheduled("sched", 1_300), (false, false), "another's");
+        prompted("sched", Some("hourly"));
+        assert_eq!(
+            scheduled("sched", 1_300),
+            (false, false),
+            "another schedule's"
+        );
+        begin_scheduled_quiet("sched", 1_400, "nightly");
+        prompted("sched", None);
+        assert_eq!(scheduled("sched", 1_500), (false, false), "anyone else's");
         // A team update's turn is quiet and no schedule's, and a schedule's
         // prompt does not keep it.
         begin_quiet("sched", 2_000);
         assert_eq!(scheduled("sched", 2_100), (true, false));
-        prompted("sched", true);
+        prompted("sched", Some("nightly"));
         assert_eq!(scheduled("sched", 2_200), (false, false));
         // A team update's turn replaces a schedule's mark, and an undo of a
         // schedule's mark leaves a team update's.
-        begin_scheduled_quiet("sched", 3_000);
+        begin_scheduled_quiet("sched", 3_000, "nightly");
         begin_quiet("sched", 3_100);
         end_scheduled_quiet("sched");
         assert_eq!(scheduled("sched", 3_200), (true, false));
         end_quiet("sched");
-        begin_scheduled_quiet("sched", 4_000);
+        begin_scheduled_quiet("sched", 4_000, "nightly");
         end_scheduled_quiet("sched");
         assert_eq!(scheduled("sched", 4_100), (false, false), "undone");
     }

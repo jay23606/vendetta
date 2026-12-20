@@ -216,7 +216,20 @@ pub fn route(control: &mut dyn Handle, name: &str, args: &Value) -> Result<Optio
         // the host's, which every running sandbox follows.
         "set_team_updates" => return set_team_updates(control, &links, args),
         // The sandbox's own worker keeps its agents' quiet turns.
-        "quiet_schedule" => return keys_call(control, &links, name, args, &["agent"]),
+        "quiet_schedule" => {
+            let mut result = keys_call(control, &links, name, args, &["agent"])?;
+            // The answer names the agent as its sandbox's key.
+            if let (Some(result), Some((sandbox, _))) = (
+                result.as_mut(),
+                args["agent"].as_str().and_then(sandbox_identity),
+            ) {
+                result["agent"] = result["agent"]
+                    .as_str()
+                    .and_then(|inner| vendetta_protocol::sandbox_key(sandbox, inner))
+                    .map_or(Value::Null, Value::String);
+            }
+            return Ok(result);
+        }
         "release_agents" => return keys_call(control, &links, name, args, &["agents", "manager"]),
         "set_managers" => return keys_call(control, &links, name, args, &["agent", "managers"]),
         "assign_agents" => return keys_call(control, &links, name, args, &["members", "manager"]),
