@@ -64,6 +64,25 @@ test("Shift+U flips the list between by state and by project, and remembers it",
   expect(localStorage.getItem("vendetta.listBy")).toBe('"state"');
 });
 
+test("a capital U typed in the palette's field or the message box types the letter and leaves the list alone", async () => {
+  const { user } = await openApp("#/topic/t1", STATE);
+  const by = () => within(screen.getByRole("radiogroup", { name: "Group chats" })).getByRole("radio", { name: "By state" });
+  await waitFor(() => expect(by()).toHaveAttribute("aria-checked", "true"));
+  // The search field opens the palette, whose own field takes the typing.
+  await user.keyboard("{Control>}k{/Control}");
+  const field = within(await screen.findByRole("dialog", { name: "Search" })).getByRole("combobox");
+  expect(field).toHaveFocus();
+  await user.keyboard("{Shift>}U{/Shift}");
+  expect(field).toHaveValue("U");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+  const box = document.querySelector<HTMLElement>(".composer [contenteditable], .composer textarea")!;
+  await user.click(box);
+  await user.keyboard("{Shift>}U{/Shift}");
+  expect(box.textContent || (box as HTMLTextAreaElement).value).toBe("U");
+  expect(by()).toHaveAttribute("aria-checked", "true");
+});
+
 test("a project header shows its chat count and one state mark, open or folded, never per-state counts", async () => {
   const { user } = await openApp("#/");
   const header = () => all<HTMLElement>(".sidebar .project").find((p) => p.dataset.project === "vendetta")!;
