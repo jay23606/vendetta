@@ -43,6 +43,7 @@ import uuid
 from pathlib import Path
 
 import procs
+import real_harness
 
 FOLDERS = ('XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME')
 MARK = 'VENDETTA_OWN_FOLDERS'
@@ -238,6 +239,7 @@ def main(argv):
     git_before = read_lines(configs)
     real_state = os.environ.get('XDG_STATE_HOME') or os.path.join(os.environ.get('HOME', ''), '.local/state')
     real_include = os.path.join(real_state, 'vendetta/providers/gitconfig')
+    harness_before = real_harness.snapshot()
     root, env = (None, dict(os.environ)) if keep else own(real)
     # `--real` keeps the real runtime, config and data folders (rootless Podman's), not the
     # harnesses' configs: those get a home of the check's own either way.
@@ -271,6 +273,11 @@ def main(argv):
         shutil.rmtree(home, ignore_errors=True)
     own_paths = {str(root)} if root is not None else set()
     own_paths |= {state for state in states | used if state != real_state}
+    touched = real_harness.changed(harness_before)
+    if touched:
+        print(f'FAIL {" ".join(command)[:200]} changed {", ".join(touched)}, which no test may touch '
+              '(tests/fixtures/real_harness.py)', file=sys.stderr)
+        return code or 1
     leaks = git_leaks(git_before, read_lines(configs), own_paths, real_include)
     if leaks:
         shown = '\n  '.join(leaks[:20])

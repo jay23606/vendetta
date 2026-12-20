@@ -71,6 +71,14 @@ def main():
                                  f"import os; open({str(saw)!r}, 'w').write(os.environ['VENDETTA_TEST_HARNESS_HOME'])"]) == 0
         assert saw.read_text().startswith('/tmp/vt-h-'), saw.read_text()
         assert not Path(saw.read_text()).exists(), 'the check\'s home was left behind'
+        # A check that changes a harness config of the (fake) real home fails, whatever its own code.
+        fake = root / 'fake-home'
+        (fake / '.claude').mkdir(parents=True)
+        os.environ['HOME'] = str(fake)
+        assert own_folders.main(['--real', 'true']) == 0
+        code = own_folders.main(['--real', sys.executable, '-c',
+                                 f"open({str(fake / '.claude/settings.json')!r}, 'w').write('{{}}')"])
+        assert code == 1, code
     print('PASS an owned worker is refused a harness binary without the tools-home hook')
 
 
