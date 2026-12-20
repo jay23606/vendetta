@@ -301,6 +301,11 @@ def own_systemd_creds(env, config):
     if not (found and Path(found).parent.name.startswith('vt-g-')):
         made = own_folders.guard(env)
     text = Path(config).read_text()
+    # A worker that joined a coordinator runs no local-secrets of its own, and an explicit table
+    # would make it run one: the guard alone covers it.
+    joined = Path(env.get('XDG_STATE_HOME', '')) / 'vendetta/coordinator/enrollment.json'
+    if joined.is_file():
+        return made
     table = tomllib.loads(text).get('plugins', {}).get('local-secrets')
     if table is None:
         Path(config).write_text(text + '\n[plugins.local-secrets]\nkey = "file"\n')
