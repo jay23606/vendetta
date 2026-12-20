@@ -57,6 +57,10 @@ pub struct SkillReviewed {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ReviewedSkill {
     pub name: String,
+    /// Its folder within the source, empty when the source is the skill.
+    /// `confirm` names a file by this joined with its `path`.
+    #[serde(default)]
+    pub folder: String,
     pub description: String,
     pub hash: String,
     pub bytes: u64,
@@ -86,6 +90,8 @@ pub struct ReviewedFile {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Confirmed {
+    /// Relative to the source: the skill's `folder` joined with the file's
+    /// `path`.
     pub path: String,
     pub sha256: String,
 }

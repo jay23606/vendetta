@@ -23,6 +23,43 @@ pub struct Candidate {
     pub flags: Vec<Flag>,
     /// Where it was read: the folder to watch, for a live skill.
     pub folder: PathBuf,
+    /// Its folder within the source as the owner named it, empty when the
+    /// source is the skill: `--confirm` names a file by this joined with its
+    /// path in the skill.
+    pub within: String,
+}
+
+impl Candidate {
+    /// A file of this skill as `--confirm` names it: relative to the source.
+    pub fn confirm_path(&self, path: &str) -> String {
+        confirm_path(&self.within, path)
+    }
+
+    /// The pairs of `confirm` (paths relative to the source) that name this
+    /// skill's files, as paths within the skill.
+    pub fn own(&self, confirm: &[(String, String)]) -> Vec<(String, String)> {
+        confirm
+            .iter()
+            .filter_map(|(path, sha)| {
+                let inner = if self.within.is_empty() {
+                    path.as_str()
+                } else {
+                    path.strip_prefix(&self.within)?.strip_prefix('/')?
+                };
+                Some((inner.to_owned(), sha.clone()))
+            })
+            .collect()
+    }
+}
+
+/// `path` in a skill whose folder is `within` the source, as `--confirm`
+/// takes it.
+pub fn confirm_path(within: &str, path: &str) -> String {
+    if within.is_empty() {
+        path.to_owned()
+    } else {
+        format!("{within}/{path}")
+    }
 }
 
 /// A fetched source: the commit it was at, and the skills in it.
@@ -36,10 +73,17 @@ pub struct Fetched {
     _staged: Option<Staged>,
 }
 
-fn candidates(found: Vec<Found>) -> Result<Vec<Candidate>> {
+fn candidates(found: Vec<Found>, root: &Path) -> Result<Vec<Candidate>> {
     found
         .into_iter()
         .map(|skill| {
+            let within = skill
+                .folder
+                .strip_prefix(root)
+                .with_context(|| format!("The skill {} lies outside the source", skill.name))?
+                .to_str()
+                .with_context(|| format!("The skill {}: its folder is not UTF-8", skill.name))?
+                .to_owned();
             let files = files::read_folder(&skill.folder)
                 .with_context(|| format!("The skill {}", skill.name))?;
             Ok(Candidate {
@@ -48,6 +92,7 @@ fn candidates(found: Vec<Found>) -> Result<Vec<Candidate>> {
                 name: skill.name,
                 description: skill.description,
                 folder: skill.folder,
+                within,
                 files,
             })
         })
@@ -61,13 +106,14 @@ pub fn fetch(text: &str, git_ref: Option<&str>, staging: &Path) -> Result<Fetche
     std::fs::create_dir_all(staging)?;
     let source = Source::parse(text, git_ref)?;
     let staged = fetch::stage(&source, staging, true)?;
-    let found = discover::find(&staged.folder(), &staged.dir)
+    let root = staged.folder();
+    let found = discover::find(&root, &staged.dir)
         .with_context(|| format!("In {} at {}", source.text, staged.short_commit()))?;
     Ok(Fetched {
         text: source.text.clone(),
         git_ref: source.git_ref.clone(),
         commit: Some(staged.commit.clone()),
-        skills: candidates(found)?,
+        skills: candidates(found, &root)?,
         _staged: Some(staged),
     })
 }
@@ -97,7 +143,7 @@ pub fn read_live(text: &str) -> Result<Fetched> {
         text: folder.display().to_string(),
         git_ref: None,
         commit: None,
-        skills: candidates(discover::find(&folder, &folder)?)?,
+        skills: candidates(discover::find(&folder, &folder)?, &folder)?,
         _staged: None,
     })
 }
@@ -152,15 +198,18 @@ impl Fetched {
     }
 }
 
-/// A flagged file of `skill` the owner did not confirm refuses it.
+/// A flagged file of `skill` the owner did not confirm refuses it;
+/// `confirm` names files relative to the source.
 pub fn confirmed(skill: &Candidate, confirm: &[(String, String)]) -> Result<()> {
-    let open = scan::unconfirmed(&skill.flags, confirm);
+    let own = skill.own(confirm);
+    let open = scan::unconfirmed(&skill.flags, &own);
     if let Some(flag) = open.first() {
         anyhow::bail!(
-            "flagged: {}/{} {} (sha256 {}): confirm it by its path and digest",
-            skill.name,
+            "flagged: {} of {} {}: confirm it with --confirm {}:{}",
             flag.path,
+            skill.name,
             flag.reason,
+            skill.confirm_path(&flag.path),
             flag.sha256
         );
     }
@@ -256,5 +305,46 @@ mod tests {
         let sha = skill.flags[0].sha256.clone();
         confirmed(skill, &[(".env".into(), sha)]).unwrap();
         assert!(read_live("relative/dir").is_err());
+    }
+
+    #[test]
+    fn a_flagged_file_is_confirmed_by_its_path_in_the_folder_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["cloudflare", "other"] {
+            let folder = dir.path().join("all").join(name);
+            std::fs::create_dir_all(folder.join("references/turnstile")).unwrap();
+            std::fs::write(folder.join("SKILL.md"), format!("---\nname: {name}\n---\n")).unwrap();
+            std::fs::write(folder.join("references/turnstile/.env"), "A=1").unwrap();
+        }
+        let path = "references/turnstile/.env";
+
+        // A folder holding several: the path starts with the skill's folder,
+        // and the skill-relative one confirms nothing (it could be either's).
+        let all = read_live(&dir.path().join("all").display().to_string()).unwrap();
+        let skill = all.skills.iter().find(|s| s.name == "cloudflare").unwrap();
+        let sha = skill.flags[0].sha256.clone();
+        assert_eq!(skill.within, "cloudflare");
+        let full = skill.confirm_path(path);
+        assert_eq!(full, "cloudflare/references/turnstile/.env");
+        let error = confirmed(skill, &[(path.into(), sha.clone())]).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("--confirm {full}:{sha}")),
+            "{error}"
+        );
+        confirmed(skill, &[(full.clone(), sha.clone())]).unwrap();
+        let other = all.skills.iter().find(|s| s.name == "other").unwrap();
+        assert!(confirmed(other, &[(full.clone(), sha.clone())]).is_err());
+        assert_eq!(
+            skill.own(&[(full, sha.clone())]),
+            [(path.to_owned(), sha.clone())]
+        );
+
+        // A folder that is one skill: the path is the skill's own.
+        let one = read_live(&dir.path().join("all/cloudflare").display().to_string()).unwrap();
+        let skill = &one.skills[0];
+        assert_eq!(skill.confirm_path(path), path);
+        confirmed(skill, &[(path.into(), sha)]).unwrap();
     }
 }

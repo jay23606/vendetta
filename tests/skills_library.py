@@ -13,6 +13,7 @@ old copy; a live folder is read as it changes; a skill linked from a git checkou
 Usage, after cargo build --profile itest --locked: tests/skills_library.py
 """
 import json
+import re
 import os
 from pathlib import Path
 import stat
@@ -151,17 +152,27 @@ def main():
             (repo / 'skills/keyed/.env').write_text('A=1\n')
             git(repo, 'add', '.')
             git(repo, 'commit', '-qm', 'keyed')
+            # The prompt names it as --confirm takes it: relative to the source, which holds several.
             flagged = vendetta('skill', 'install', source, '--skill', 'keyed', '--yes', check=False)
-            assert flagged.returncode != 0 and '--confirm PATH:SHA256' in flagged.stderr, flagged.stderr
             digest = [file['sha256'] for skill_ in json.loads(vendetta('skill', 'review', source, '--json').stdout)['skills']
                       if skill_['name'] == 'keyed' for file in skill_['files'] if file['path'] == '.env'][0]
-            vendetta('skill', 'install', source, '--skill', 'keyed', '--yes', '--confirm', f'.env:{digest}')
+            assert flagged.returncode != 0 and f'--confirm keyed/.env:{digest}' in flagged.stderr, flagged.stderr
+            inner = vendetta('skill', 'install', source, '--skill', 'keyed', '--yes', '--confirm', f'.env:{digest}',
+                             check=False)
+            assert inner.returncode != 0 and 'keyed' not in listed(), inner.stderr
+            vendetta('skill', 'install', source, '--skill', 'keyed', '--yes', '--confirm', f'keyed/.env:{digest}')
             assert 'keyed' in listed()
 
             # A live folder is read as it changes.
             mine = root / 'mine'
             skill(root, 'mine', 'live one')
-            vendetta('skill', 'install', str(mine), '--live', '--yes')
+            (mine / 'notes').mkdir()
+            (mine / 'notes/.env').write_text('B=1\n')
+            # A folder that is one skill: the path is the skill's own.
+            flagged = vendetta('skill', 'install', str(mine), '--live', '--yes', check=False)
+            pasted = re.search(r'--confirm (notes/\.env:[0-9a-f]{64})', flagged.stderr)
+            assert flagged.returncode != 0 and pasted, flagged.stderr
+            vendetta('skill', 'install', str(mine), '--live', '--yes', '--confirm', pasted.group(1))
             live = shared / 'skills/mine/SKILL.md'
             wait_for(lambda: live.is_file() and 'live one' in live.read_text(), 'the live skill is delivered')
             skill(root, 'mine', 'live two')
