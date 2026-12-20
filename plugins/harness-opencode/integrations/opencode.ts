@@ -24,13 +24,20 @@ type Session = {
   prompt?: string;
   /** The newest turn cleared: a late reply to it or an older prompt names no turn. */
   superseded?: string;
+  /** The turn or prompt the last running spell ended on. */
+  ended?: string;
 };
 
 /** Ends the turn the next prompt may follow, keeping its id as the floor replies must clear. */
 function supersede(current: Session) {
-  if (current.turn !== undefined && (current.superseded === undefined || current.turn > current.superseded))
-    current.superseded = current.turn;
+  for (const id of [current.turn, current.ended])
+    if (id !== undefined && (current.superseded === undefined || id > current.superseded)) current.superseded = id;
   current.turn = undefined;
+}
+
+/** A running spell ends: what it answered is the newest the next prompt must clear. */
+function settle(current: Session) {
+  if (current.active) current.ended = current.turn ?? current.prompt ?? current.ended;
 }
 type Observation = {
   type: string; session: string; parent?: string; request?: string; status?: string; turn?: string;
@@ -522,12 +529,13 @@ const vendetta: Plugin = async ({ client, directory }) => {
       case "session.status":
       case "session.idle":
         if (event.status === "busy" || event.status === "retry") {
-          // From idle this may be a new turn no assistant message has named yet:
-          // it carries no id, never the last turn's.
-          if (!current.active) supersede(current);
+          // From idle a busy may be a new turn no assistant message has named yet:
+          // it carries no id, never the last turn's. A retry is always the same turn.
+          if (!current.active && event.status === "busy") supersede(current);
           current.active = true; current.completed = false; current.failed = false;
           current.detail = event.status === "retry" ? "Retrying provider request" : "Working";
         } else {
+          settle(current);
           current.completed ||= current.active;
           current.active = false;
           current.imageReserved = false;
@@ -552,6 +560,7 @@ const vendetta: Plugin = async ({ client, directory }) => {
       case "question.replied":
       case "question.rejected": current.questions.delete(event.request!); break;
       case "session.error":
+        settle(current);
         current.active = false; current.completed = true; current.failed = true;
         current.imageReserved = false;
         current.approvals.clear(); current.questions.clear();

@@ -68,8 +68,11 @@ impl Rollout {
         } else if record == "turn_context"
             && let Some(id) = turn_id(p)
         {
+            // The same turn's record again (it follows the prompt) opens nothing new.
+            if self.turn.as_deref() != Some(id.as_str()) {
+                self.opened = true;
+            }
             self.turn = Some(id);
-            self.opened = true;
             // The id of a turn already running is published as soon as it is known.
             if let Some(status) = self.status.as_mut().filter(|s| s.state == State::Running) {
                 status.turn = self.turn.clone();
@@ -307,6 +310,27 @@ mod tests {
             .observe(&json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}));
         rollout.observe(&event("user_message"));
         rollout.observe(&event("user_message"));
+        assert_eq!(rollout.status().unwrap().turn, None);
+        // The turn's record repeating its id after the prompt re-opens nothing.
+        let mut rollout = Rollout::default();
+        let context = json!({"type":"turn_context","payload":{"turn_id":"t1"}});
+        rollout
+            .observe(&json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}));
+        rollout.observe(&event("user_message"));
+        rollout.observe(&context);
+        rollout.observe(&event("user_message"));
+        assert_eq!(rollout.status().unwrap().turn, None);
+        // A usage limit ends the turn too.
+        let mut rollout = Rollout::default();
+        rollout
+            .observe(&json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}));
+        rollout.observe(&json!({"type":"event_msg","payload":{"type":"error","codex_error_info":"usage_limit_exceeded"}}));
+        let limited = rollout.status().unwrap();
+        assert_eq!(
+            (limited.state, limited.turn.as_deref()),
+            (State::Limited, Some("t1"))
+        );
+        rollout.observe(&json!({"type":"response_item","payload":{"type":"reasoning"}}));
         assert_eq!(rollout.status().unwrap().turn, None);
     }
 

@@ -275,6 +275,37 @@ test("opencode names the turn by the prompt its assistant message answers, never
   });
 });
 
+test("opencode keeps the turn through a retry and clears a late reply to a prompt that ended unanswered", async () => {
+  await withPlugin(async ({ emit, state }) => {
+    await emit("session.created", { info: { id: "root" } });
+    const user = (id: string) => emit("message.updated", { info: { id, sessionID: "root", role: "user" } });
+    const reply = (id: string, parentID: string) =>
+      emit("message.updated", { info: { id, sessionID: "root", role: "assistant", parentID } });
+    const status = (type: string) => emit("session.status", { sessionID: "root", status: { type } });
+    await user("msg_01");
+    await status("busy");
+    await reply("msg_02", "msg_01");
+    // A provider error and its retry are the same turn, and its later replies still name it.
+    await emit("session.error", { sessionID: "root" });
+    await status("retry");
+    expect(state()).toMatchObject({ state: "running", turn: "msg_01" });
+    await reply("msg_03", "msg_01");
+    expect(state().turn).toBe("msg_01");
+    await status("idle");
+    await user("msg_05");
+    // A prompt that ended unanswered: a late reply to it names no later turn.
+    await status("busy");
+    await status("idle");
+    await status("busy");
+    expect(state().turn).toBeUndefined();
+    await reply("msg_06", "msg_05");
+    expect(state().turn).toBeUndefined();
+    await user("msg_07");
+    await reply("msg_08", "msg_07");
+    expect(state()).toMatchObject({ state: "running", turn: "msg_07" });
+  });
+});
+
 test("opencode observes turn state and preserves concurrent permission/question precedence", async () => {
   await withPlugin(async ({ emit, state, history }) => {
     await emit("session.created", { info: { id: "root" } });

@@ -79,11 +79,7 @@ fn record(value: &mut Value) -> anyhow::Result<()> {
         // Its questions are answered off its screen, never as native ones.
         record.question_pending = Some(false);
         // The owner's prompt the turn answers, the same turn after a brief idle.
-        record.turn = value["transcriptPath"]
-            .as_str()
-            .filter(|_| value["hookEventName"] != "SessionStart")
-            .and_then(|path| last_prompt(Path::new(path)))
-            .or(record.turn.take());
+        record.turn = turn_of(value, record.state, record.turn.take());
         if ended_with_work(value) {
             record.background = value["transcriptPath"]
                 .as_str()
@@ -361,86 +357,100 @@ pub fn last_reply(transcript: &Path) -> Option<String> {
 /// How much of a transcript's end is read back for its last prompt, in
 /// chunks, never twice.
 const PROMPT_CHUNK: usize = 256 * 1024;
+/// The longest line read whole: a prompt or a cancelled step is short, and a
+/// longer one names no turn.
+const PROMPT_LINE: usize = 1024 * 1024;
+/// Where a conversation's last ended turn is noted, under its artifact folder.
+const ENDED: &str = "scratch/.vendetta-turn-ended";
+
+/// The turn a hook's record belongs to: the transcript's last prompt, or what
+/// the payload names. A turn a `Stop` ended is noted, and nothing that wakes
+/// the agent after it (background work, a timer, an error stop) runs under it
+/// again: only the owner's next prompt names another.
+fn turn_of(value: &Value, state: State, payload: Option<String>) -> Option<String> {
+    let turn = value["transcriptPath"]
+        .as_str()
+        .filter(|_| value["hookEventName"] != "SessionStart")
+        .and_then(|path| last_prompt(Path::new(path)))
+        .or(payload)?;
+    let marker = value["artifactDirectoryPath"]
+        .as_str()
+        .map(|folder| Path::new(folder).join(ENDED));
+    if value["hookEventName"] == "Stop" && state != State::Running {
+        if let Some(marker) = marker {
+            if let Some(parent) = marker.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(marker, &turn);
+        }
+        return Some(turn);
+    }
+    let ended = marker.and_then(|marker| std::fs::read_to_string(marker).ok());
+    (ended.as_deref() != Some(turn.as_str())).then_some(turn)
+}
 
 /// The id of the conversation's current turn: its last explicit prompt's
 /// step, as `Agy::turn_event` names it, read back from the transcript's end.
-/// None when a record that ends a turn (a final reply, a cancelled step) comes
-/// after it, as when background work or a timer woke the agent with no prompt
-/// of the owner's, or when it is past `TASKS_TAIL`: no id, never an old one.
+/// None when a cancelled step comes after it, or when it is past `TASKS_TAIL`
+/// or on a line longer than `PROMPT_LINE`: no id, never an old one.
 pub fn last_prompt(transcript: &Path) -> Option<String> {
     let mut file = std::fs::File::open(transcript).ok()?;
     let length = file.metadata().ok()?.len();
     let floor = length.saturating_sub(TASKS_TAIL);
     let mut end = length;
-    // The start of the line a chunk cut, read with the chunk before it.
-    let mut carried: Vec<u8> = Vec::new();
+    // The text after the chunk read next: the rest of the line its first piece starts.
+    let mut pending: Vec<u8> = Vec::new();
     let mut chunk = vec![0u8; PROMPT_CHUNK];
     while end > floor {
         let start = end.saturating_sub(PROMPT_CHUNK as u64).max(floor);
         let size = (end - start) as usize;
         file.seek(SeekFrom::Start(start)).ok()?;
         file.read_exact(&mut chunk[..size]).ok()?;
-        let mut data = chunk[..size].to_vec();
-        data.append(&mut carried);
-        let mut lines = data.split(|byte| *byte == b'\n');
-        // The first line is whole only at the file's start.
-        let first = lines.next()?;
-        let rest: Vec<&[u8]> = lines.collect();
-        for line in rest.into_iter().rev() {
-            match classify(line) {
-                Some(found) => return found,
-                None => continue,
+        let mut joined = Vec::with_capacity(size + pending.len());
+        joined.extend_from_slice(&chunk[..size]);
+        joined.append(&mut pending);
+        let mut pieces = joined.split(|byte| *byte == b'\n');
+        // Whole lines but the first, which this chunk may have cut.
+        let first = pieces.next()?;
+        let whole: Vec<&[u8]> = pieces.collect();
+        for line in whole.into_iter().rev() {
+            if let Some(found) = classify(line) {
+                return found;
             }
         }
         if start == 0 {
             return classify(first).flatten();
         }
-        if start == floor {
-            // The cut line is past the furthest read: nothing more is known.
+        if start == floor || first.len() > PROMPT_LINE {
             return None;
         }
-        carried = first.to_vec();
+        pending = first.to_vec();
         end = start;
-        // A line longer than the furthest read names no turn.
-        if carried.len() > TASKS_TAIL as usize {
-            return None;
-        }
     }
     None
 }
 
 /// What one transcript line says of the turn, read backwards: `Some(Some(id))`
-/// the owner's prompt that opened it, `Some(None)` a record that ended one
-/// first, `None` neither.
+/// the owner's prompt that opened it, `Some(None)` a cancelled step that ended
+/// it, `None` neither. Judged on the parsed record, never on text it holds.
 fn classify(line: &[u8]) -> Option<Option<String>> {
-    let user = contains(line, b"\"USER_INPUT\"");
-    if !user && !contains(line, b"\"PLANNER_RESPONSE\"") && !contains(line, b"\"CANCELED\"") {
+    let text = std::str::from_utf8(line).ok()?;
+    let prompt = text.contains("\"USER_INPUT\"") && text.contains("\"USER_EXPLICIT\"");
+    if !prompt && !text.contains("\"CANCELED\"") {
         return None;
     }
-    let record: Value = serde_json::from_slice(line).ok()?;
-    if user {
-        return (record["type"] == "USER_INPUT" && record["source"] == "USER_EXPLICIT")
-            .then(|| {
-                record["step_index"]
-                    .as_u64()
-                    .map(|step| format!("step-{step}"))
-            })
-            .flatten()
-            .map(Some);
+    let record: Value = serde_json::from_str(text).ok()?;
+    if record["status"] == "CANCELED" {
+        return Some(None);
     }
-    let final_reply = record["type"] == "PLANNER_RESPONSE"
-        && record["status"] == "DONE"
-        && record["content"]
-            .as_str()
-            .is_some_and(|text| !text.trim().is_empty())
-        && record["tool_calls"]
-            .as_array()
-            .is_none_or(|calls| calls.is_empty());
-    (final_reply || record["status"] == "CANCELED").then_some(None)
-}
-
-fn contains(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack.windows(needle.len()).any(|part| part == needle)
+    (record["type"] == "USER_INPUT" && record["source"] == "USER_EXPLICIT")
+        .then(|| {
+            record["step_index"]
+                .as_u64()
+                .map(|step| format!("step-{step}"))
+        })
+        .flatten()
+        .map(Some)
 }
 
 /// The reply's `vendetta://` links that open nothing, as the worker finds them.
@@ -711,50 +721,155 @@ mod tests {
         assert_eq!(last_prompt(&dir.path().join("none")), None);
     }
 
+    fn prompt(step: u64) -> String {
+        format!(
+            "{}\n",
+            json!({"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": step})
+        )
+    }
+
     #[test]
-    fn a_turn_woken_without_a_prompt_of_the_owners_has_no_id() {
+    fn a_cancelled_step_ends_the_turn_whatever_text_it_holds() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.jsonl");
-        let user = format!(
-            "{}\n",
-            json!({"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 4})
-        );
         let record = |value: Value| format!("{value}\n");
-        let paused = record(json!({"type": "PLANNER_RESPONSE", "status": "DONE",
-            "content": "asking", "tool_calls": [{"name": "ask_question"}]}));
         let done = record(json!({"type": "PLANNER_RESPONSE", "status": "DONE",
             "content": "all done", "tool_calls": []}));
-        let woken = record(json!({"type": "SYSTEM_MESSAGE", "content": "Task id \"t\" finished"}));
-        // A pause on a question is still the turn.
-        std::fs::write(&path, format!("{user}{paused}")).unwrap();
+        // A final reply is no end of its own: a links continuation runs on in the same turn.
+        std::fs::write(&path, format!("{}{done}", prompt(4))).unwrap();
         assert_eq!(last_prompt(&path).as_deref(), Some("step-4"));
-        // Its final reply ends it: what wakes the agent next is no prompt.
-        std::fs::write(&path, format!("{user}{done}{woken}")).unwrap();
-        assert_eq!(last_prompt(&path), None);
+        // A cancelled step ends it, even one that names USER_INPUT in its own text.
+        for cancelled in [
+            json!({"type": "PLANNER_RESPONSE", "status": "CANCELED"}),
+            json!({"type": "PLANNER_RESPONSE", "status": "CANCELED",
+                "tool_calls": [{"name": "grep", "args": {"Query": "USER_INPUT"}}]}),
+            json!({"type": "USER_INPUT", "source": "SYSTEM", "status": "CANCELED"}),
+            json!({"type": "USER_INPUT", "source": "USER_EXPLICIT", "status": "CANCELED",
+                "step_index": 7}),
+        ] {
+            std::fs::write(
+                &path,
+                format!(
+                    "{}{}{}",
+                    prompt(4),
+                    record(cancelled),
+                    record(json!({"type": "SYSTEM_MESSAGE"}))
+                ),
+            )
+            .unwrap();
+            assert_eq!(last_prompt(&path), None);
+        }
+        // A string mentioning a prompt in a step that is no prompt names no turn.
+        let mention =
+            record(json!({"type": "TOOL", "content": "\"USER_INPUT\" \"USER_EXPLICIT\""}));
+        std::fs::write(&path, format!("{}{mention}", prompt(4))).unwrap();
+        assert_eq!(last_prompt(&path).as_deref(), Some("step-4"));
+        // The owner's next prompt after a cancel is a turn again.
         let cancelled = record(json!({"type": "PLANNER_RESPONSE", "status": "CANCELED"}));
-        std::fs::write(&path, format!("{user}{cancelled}{woken}")).unwrap();
-        assert_eq!(last_prompt(&path), None);
-        // The owner's next prompt after it is a turn again.
-        let next = user.replace("\"step_index\":4", "\"step_index\":9");
-        std::fs::write(&path, format!("{user}{done}{woken}{next}")).unwrap();
+        std::fs::write(&path, format!("{}{cancelled}{}", prompt(4), prompt(9))).unwrap();
         assert_eq!(last_prompt(&path).as_deref(), Some("step-9"));
+    }
+
+    #[test]
+    fn a_turn_a_stop_ended_is_not_the_turn_of_what_wakes_the_agent_after() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        let artifacts = dir.path().join("brain");
+        std::fs::write(&path, prompt(4)).unwrap();
+        let event = |name: &str| {
+            json!({"hookEventName": name, "transcriptPath": path,
+                "artifactDirectoryPath": artifacts})
+        };
+        let turn = |name: &str, state| turn_of(&event(name), state, None);
+        assert_eq!(
+            turn("PreInvocation", State::Running).as_deref(),
+            Some("step-4")
+        );
+        // A Stop that continues the turn (a links retry) is no end.
+        assert_eq!(turn("Stop", State::Running).as_deref(), Some("step-4"));
+        assert_eq!(
+            turn("PreInvocation", State::Running).as_deref(),
+            Some("step-4")
+        );
+        // A Stop that ends it (done, an error, a quota) still names it...
+        assert_eq!(turn("Stop", State::Input).as_deref(), Some("step-4"));
+        // ...and a wake-up with no prompt of the owner's names none.
+        assert_eq!(turn("PreInvocation", State::Running), None);
+        assert_eq!(turn("PreToolUse", State::Running), None);
+        // The owner's next prompt is another turn.
+        std::fs::write(&path, format!("{}{}", prompt(4), prompt(9))).unwrap();
+        assert_eq!(
+            turn("PreInvocation", State::Running).as_deref(),
+            Some("step-9")
+        );
+    }
+
+    #[test]
+    fn a_hooks_turn_falls_back_to_its_payload_and_skips_the_transcript_at_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        std::fs::write(&path, prompt(4)).unwrap();
+        let payload = || Some("payload-1".to_owned());
+        let with = |name: &str, transcript: Option<&Path>| json!({"hookEventName": name, "transcriptPath": transcript});
+        // No transcript, or no prompt in it: the payload's own id.
+        assert_eq!(
+            turn_of(&with("PreInvocation", None), State::Running, payload()).as_deref(),
+            Some("payload-1")
+        );
+        std::fs::write(&path, "").unwrap();
+        assert_eq!(
+            turn_of(
+                &with("PreInvocation", Some(&path)),
+                State::Running,
+                payload()
+            )
+            .as_deref(),
+            Some("payload-1")
+        );
+        // A session's start reads no transcript.
+        std::fs::write(&path, prompt(4)).unwrap();
+        assert_eq!(
+            turn_of(&with("SessionStart", Some(&path)), State::Idle, None),
+            None
+        );
+        assert_eq!(
+            turn_of(
+                &with("PreInvocation", Some(&path)),
+                State::Running,
+                payload()
+            )
+            .as_deref(),
+            Some("step-4")
+        );
     }
 
     #[test]
     fn a_prompt_line_across_a_chunk_boundary_is_found_whole() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.jsonl");
-        let user = format!(
-            "{}\n",
-            json!({"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 2})
-        );
-        let filler = format!("{}\n", json!({"type": "TOOL", "content": "x".repeat(1000)}));
-        for pad in 0..40 {
-            let tail = filler.repeat(PROMPT_CHUNK / filler.len() + 1);
-            let text = format!("{}{user}{tail}", "p".repeat(pad * 7).to_string() + "\n");
-            std::fs::write(&path, text).unwrap();
-            assert_eq!(last_prompt(&path).as_deref(), Some("step-2"), "{pad}");
+        let user = prompt(2);
+        // The boundary, counted from the end, lands at each point of the prompt line.
+        for offset in 0..=user.len() {
+            let room = PROMPT_CHUNK - offset;
+            let content = "x".repeat(room - r#"{"type":"TOOL","content":""}"#.len() - 1);
+            let tail = format!("{}\n", json!({"type": "TOOL", "content": content}));
+            assert_eq!(tail.len(), room);
+            let head = format!("{}\n", json!({"type": "TOOL", "content": "h".repeat(999)}));
+            std::fs::write(&path, format!("{head}{user}{tail}")).unwrap();
+            assert_eq!(last_prompt(&path).as_deref(), Some("step-2"), "{offset}");
         }
+    }
+
+    #[test]
+    fn a_line_longer_than_the_limit_names_no_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        let big = format!(
+            "{}\n",
+            json!({"type": "TOOL", "content": "x".repeat(2 * PROMPT_LINE)})
+        );
+        std::fs::write(&path, format!("{}{big}", prompt(2))).unwrap();
+        assert_eq!(last_prompt(&path), None);
     }
 
     #[test]
