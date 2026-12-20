@@ -216,8 +216,10 @@ def main():
                              if line.startswith(f'Not taken, {name}: ')), None)
                 assert line and len(line) > len(f'Not taken, {name}: ') + 3, (name, servers_run.stderr)
             assert 'shop' in servers_run.stdout and 'plain' in servers_run.stdout, servers_run.stdout
-            assert 'harnessed' in skills_run.stdout, skills_run.stdout
-            vendetta('skill', 'install', str(omp / 'skills/already'), '--live', '--yes')
+            assert 'harnessed' in skills_run.stdout, (skills_run.stdout, skills_run.stderr)
+            # (A live install of a folder a harness scans is refused: import::refuse_harness_folder's test.)
+            skill(root / 'mine', 'already', 'already in the library')
+            vendetta('skill', 'install', str(root / 'mine/already'), '--live', '--yes')
             # A skill the library refuses leaves the harness as it was.
             refused = control.call('skill_import', {'skills': [
                 {'name': 'harnessed', 'folder': str(omp / 'skills/harnessed')},

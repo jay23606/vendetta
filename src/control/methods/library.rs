@@ -122,7 +122,16 @@ fn skip_set(control: &mut Control, name: &str, arguments: Value) -> Result<Value
 
 fn fetched(source: &str, git_ref: Option<&str>, live: bool) -> Result<Fetched> {
     if live {
-        let fetched = source::read_live(source)?;
+        source::read_live(source)
+    } else {
+        source::fetch(source, git_ref, &staging())
+    }
+}
+
+/// A live folder to install: never one a harness scans.
+fn installable(source: &str, git_ref: Option<&str>, live: bool) -> Result<Fetched> {
+    let fetched = fetched(source, git_ref, live)?;
+    if live {
         let home =
             std::path::PathBuf::from(vendetta_protocol::dirs::var_os("HOME").context("No HOME")?);
         let config = vendetta_protocol::dirs::var_os("XDG_CONFIG_HOME")
@@ -133,10 +142,8 @@ fn fetched(source: &str, git_ref: Option<&str>, live: bool) -> Result<Fetched> {
             &home,
             &config,
         )?;
-        Ok(fetched)
-    } else {
-        source::fetch(source, git_ref, &staging())
     }
+    Ok(fetched)
 }
 
 fn confirms(confirm: &[Confirmed]) -> Vec<(String, String)> {
@@ -231,7 +238,7 @@ fn put(skill: &Candidate, fetched: &Fetched, mode: &str, live: bool) -> Result<S
 fn skill_install(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
     control.require_owner_decision(name)?;
     let args: SkillInstall = serde_json::from_value(arguments)?;
-    let fetched = fetched(&args.source, args.git_ref.as_deref(), args.live)?;
+    let fetched = installable(&args.source, args.git_ref.as_deref(), args.live)?;
     if !args.live {
         let commit = args
             .commit
