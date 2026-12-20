@@ -15,6 +15,7 @@ pub mod hooks;
 pub mod install;
 pub mod native;
 mod plugin;
+mod real_home;
 pub mod rpc;
 mod run;
 pub mod served;
