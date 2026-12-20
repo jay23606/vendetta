@@ -93,7 +93,7 @@ function useActions(): PaletteAction[] {
       ...at(screen.id, `screen:${screen.id}`, screen.label, screen.icon(15), screen.run),
       detail: screen.status ? { text: screen.status.text, tone: screen.status.tone } : screen.count ? { text: String(screen.count) } : undefined,
     })),
-    by === "state" ? at("chats", "by-project", "Group by project", <ListTree size={15} />, () => store.setListBy("project")) : at("chats", "by-state", "Group by state", <Layers size={15} />, () => store.setListBy("state")),
+    by === "state" ? at("toggleListBy", "by-project", "Group by project", <ListTree size={15} />, () => store.setListBy("project")) : at("toggleListBy", "by-state", "Group by state", <Layers size={15} />, () => store.setListBy("state")),
     { key: "pins", label: "Edit pins", icon: <Pin size={15} />, run: () => store.editPins(true) },
     at("settings", "settings", "Settings", <Settings size={15} />, () => store.show({ kind: "settings" })),
     at("cheatSheet", "keys", "Keyboard shortcuts", <Keyboard size={15} />, () => store.openKeyboard("cheatSheet")),

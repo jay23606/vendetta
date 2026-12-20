@@ -83,6 +83,15 @@ test("a capital U typed in the palette's field or the message box types the lett
   expect(by()).toHaveAttribute("aria-checked", "true");
 });
 
+test("the palette's Group by action shows the toggle's key, not Chats'", async () => {
+  const { user } = await openApp("#/", STATE);
+  await user.keyboard("{Control>}k{/Control}");
+  await user.keyboard(">group by");
+  const option = await screen.findByRole("option", { name: /Group by project/ });
+  expect(option).toHaveTextContent("Shift+U");
+  expect(option).not.toHaveTextContent(/\bL\b/);
+});
+
 test("a project header shows its chat count and one state mark, open or folded, never per-state counts", async () => {
   const { user } = await openApp("#/");
   const header = () => all<HTMLElement>(".sidebar .project").find((p) => p.dataset.project === "vendetta")!;
