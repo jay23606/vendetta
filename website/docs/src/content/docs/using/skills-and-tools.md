@@ -24,7 +24,8 @@ commands, listing included, need you at a terminal: an agent can't run them for 
 
 The [coordinator](/running/coordinator/) holds the library. On a single host with no coordinator, the
 worker holds it. The `tools` and `local-secrets` plugins run with no table, on a coordinator and
-on a worker; `enabled = false` in their table turns one off.
+on a worker; `enabled = false` in their table turns one off. The coordinator runs
+`local-secrets` only as shipped: a changed command or `systemd_creds` is not trusted there.
 
 ## Who gets what
 
@@ -39,6 +40,9 @@ vendetta share host --unskip mcp:NAME
 People, sandbox projects and Everyone get what you pick with `vendetta share TARGET --skill NAME
 --mcp NAME --tool SERVER/TOOL`. `skill list` and `mcp list` end each row with who gets it: `host`
 (`host (skipped)`) and each target picked for it.
+
+A skip sets what your agents get from the gateway. Any process of your user can still reach a
+person's sandbox socket and the tools shared with it.
 
 A sandbox project gets its picks inside its container: the folder is mounted read-only at
 `/run/vendetta-tools`, its gateway socket is served by the project's link, and the container's own
@@ -126,7 +130,8 @@ vendetta mcp remove NAME
   only `local://` can hold it for now). It is renewed when due; if it cannot be, `mcp list`
   says `vendetta mcp login NAME` is needed. A server that takes no client registration needs
   `--oauth --client-id ID` at `mcp add`, with `--client-secret REFERENCE` if the client has a secret
-  (a reference, confirmed like a header's).
+  (a reference, confirmed like a header's). It refuses a sign-in endpoint it discovered that is
+  more private than the server itself, checked on the resolved address and on every redirect.
 - `--caller` (off by default) sends a server the calling agent's token in `X-Vendetta-Caller`, which
   a filler such as brave-mcp checks with the worker it runs beside to type a secret for that agent
   alone. It is accepted only for a server on this machine or your tailnet (100.64.0.0/10,

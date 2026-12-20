@@ -1118,6 +1118,14 @@ impl Connection {
             .and_then(|fields| fields.remove("owner_caller"))
             .and_then(|value| value.as_bool())
             .unwrap_or(false);
+        // A coordinator's channel for its plugin's secret calls alone, beside
+        // that plugin's live relayed connection, which it leaves alone.
+        let secrets_only = params
+            .as_object_mut()
+            .filter(|_| coordinator)
+            .and_then(|fields| fields.remove("secrets"))
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
         let hello: Hello = serde_json::from_value(params)?;
         if hello.protocol != PROTOCOL {
             respond(
@@ -1149,7 +1157,8 @@ impl Connection {
             }
             let name = crate::worker::relay::name(plugin);
             // Any other plugin of the coordinator's reads its `{ secret }` values here alone.
-            let Some(manifest) = vendetta_base::link::wire::relayed(plugin) else {
+            let relayed = vendetta_base::link::wire::relayed(plugin).filter(|_| !secrets_only);
+            let Some(manifest) = relayed else {
                 self.stage = Stage::Secrets { name };
                 return Ok(true);
             };

@@ -51,7 +51,7 @@ impl Provider {
     /// The vaults' store, its key opened at the first need.
     fn store(&mut self) -> Result<&Store, Fault> {
         if self.store.is_none() {
-            std::fs::create_dir_all(&self.root).map_err(|_| fault::STORE)?;
+            private_dir(&self.root).map_err(|_| fault::STORE)?;
             let key = key::open(&self.root, &self.creds)?;
             self.store = Some(Store::new(self.root.join("vaults"), key)?);
         }
@@ -68,10 +68,13 @@ impl Provider {
         if caller.kind != CallerKind::Worker {
             return Err(fault::WORKER_ONLY);
         }
-        let behalf = caller
-            .on_behalf
-            .as_deref()
-            .filter(|who| who.starts_with("plugin:"));
+        // A plugin's call, or the owner's side's; anyone else is refused,
+        // never taken as the owner's.
+        let behalf = match caller.on_behalf.as_deref() {
+            Some(who) if who.starts_with("plugin:") => Some(who),
+            Some(_) => return Err(fault::UNKNOWN_BEHALF),
+            None => None,
+        };
         match method {
             STATUS => answer(self.status()),
             SEARCH => answer(self.search(args(value)?, behalf)?),
@@ -255,6 +258,16 @@ impl Provider {
         store.write(&call.vault, &vault)?;
         Ok(Saved { item: shown })
     }
+}
+
+/// `dir`, made if missing, and 0700 whatever it was: it holds the key.
+fn private_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)?;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
 }
 
 /// Whether a call (on behalf of a plugin, or not) may see `item`: a plugin

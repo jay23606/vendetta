@@ -2664,6 +2664,13 @@ before = ["itest"]
 note = "Plugin secrets on a worker with no coordinator: a plugin's own local:// item saved, updated and read, another plugin refused, sealed at rest."
 
 [[test]]
+run = "python3 tests/local_secrets_agents.py"
+tier = "nightly"
+paths = ["plugins/local-secrets/src/provider.rs", "crates/secrets/src/policy.rs", "crates/secrets/src/methods.rs", "crates/secrets/src/plugin_api.rs", "crates/secrets/src/plugin_api/**", "tests/local_secrets_agents.py", "tests/fixtures/plugin_secrets_peers.py", "tests/secrets_world.py"]
+before = ["itest"]
+note = "A plugin's own local:// item on a worker with no coordinator: an agent with local://* and YOLO neither finds nor reads it; the owner's item it does."
+
+[[test]]
 run = "python3 tests/central_coordinator.py"
 tier = "nightly"
 paths = ["crates/library/**", "plugins/tools/**", "src/control/methods/library.rs", "src/tools/**", "crates/coordinator/src/coordinator/plugins.rs", "crates/plugins/src/lib.rs", "tests/central_coordinator.py", "tests/central_mcp.py", "tests/stand_in_mcp.py"]

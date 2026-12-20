@@ -88,6 +88,8 @@ impl Target {
 
 /// How long a bridge has to name its agent.
 const NAME_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+/// The longest naming line: a caller token is 1 KiB at most.
+const MAX_NAMING: u64 = 4096;
 /// How long a write to the gateway may block before its session ends.
 const WRITE_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -219,22 +221,45 @@ pub fn pass(
     confirm: &(dyn Fn(&str) -> bool + Sync),
     sessions: &Sessions,
 ) -> Result<()> {
+    pass_naming_within(bridge, connect, rules, confirm, sessions, NAME_WITHIN)
+}
+
+/// [`pass`], the naming given `naming` to come whole.
+fn pass_naming_within(
+    bridge: UnixStream,
+    connect: &dyn Fn() -> Result<UnixStream>,
+    rules: &Rules,
+    confirm: &(dyn Fn(&str) -> bool + Sync),
+    sessions: &Sessions,
+    naming: std::time::Duration,
+) -> Result<()> {
     let target = rules.get().0;
     let confirming = target.confirms_callers();
-    if confirming {
-        bridge.set_read_timeout(Some(NAME_WITHIN))?;
-    }
+    // The naming comes whole within its time, however slowly it trickles.
+    let cut = if confirming {
+        let end = bridge.try_clone()?;
+        Some(vendetta_protocol::bounded::CutOff::after(
+            naming,
+            move || {
+                let _ = end.shutdown(std::net::Shutdown::Both);
+            },
+        )?)
+    } else {
+        None
+    };
     let mut reader = BufReader::new(bridge.try_clone()?);
     let mut first = Vec::new();
     let refuse = |why: &str| {
         let _ = bridge.shutdown(std::net::Shutdown::Both);
         anyhow::anyhow!("{}: {why}", target.id)
     };
-    if (&mut reader)
-        .take(MAX_LINE + 1)
-        .read_until(b'\n', &mut first)?
-        == 0
-    {
+    let read = (&mut reader)
+        .take(if confirming { MAX_NAMING } else { MAX_LINE + 1 })
+        .read_until(b'\n', &mut first);
+    if cut.is_some_and(vendetta_protocol::bounded::CutOff::done) {
+        return Err(refuse("a session did not name its agent in time; refused"));
+    }
+    if read? == 0 {
         return Ok(());
     }
     if first.len() as u64 > MAX_LINE {
@@ -689,6 +714,35 @@ mod tests {
         let second = rules.set(&target("sandbox:shop"));
         assert!(second > first && first.is_some());
         assert_eq!(rules.set(&target("sandbox:shop")), None);
+    }
+
+    /// A bridge trickling its naming a byte at a time is cut off by the
+    /// naming's deadline, not kept open by each byte.
+    #[test]
+    fn a_trickled_naming_is_cut_off_by_its_deadline() {
+        let (mut bridge, far) = UnixStream::pair().unwrap();
+        let (_, connect, opened) = gateway();
+        thread::spawn(move || {
+            for _ in 0..100 {
+                if bridge.write_all(b" ").is_err() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50)); // sleep-ok: a trickling peer
+            }
+        });
+        let started = std::time::Instant::now();
+        let confirm = |_: &str| true;
+        let refused = pass_naming_within(
+            far,
+            &*connect,
+            &Rules::new(target("agents")),
+            &confirm,
+            &Sessions::default(),
+            std::time::Duration::from_millis(300),
+        );
+        assert!(refused.unwrap_err().to_string().contains("in time"));
+        assert!(started.elapsed() < std::time::Duration::from_secs(3));
+        assert!(!opened.load(std::sync::atomic::Ordering::SeqCst));
     }
 
     fn wait_until(mut done: impl FnMut() -> bool) {

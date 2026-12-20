@@ -105,6 +105,22 @@ impl Session {
         let _ = self.client.lock().unwrap().write_all(line.as_bytes());
     }
 
+    /// A request that got no answer: the agent hears only that, the owner's
+    /// log why (the addresses and names it tried stay off the agent's side).
+    fn unreachable(&self, id: &Value, failure: &anyhow::Error) {
+        eprintln!(
+            "vendetta-tools: {} could not be reached: {failure:#}",
+            self.name
+        );
+        self.send(&error(
+            id,
+            &format!(
+                "The MCP server {} could not be reached; the owner's log says why",
+                self.name
+            ),
+        ));
+    }
+
     /// The sign-in can't be used: the target hears only that the server
     /// would not start, and the connection ends, so its bridge tries again.
     /// Not logged: the picker says it, and a failed renewal is logged once.
@@ -404,11 +420,12 @@ fn relay_http(session: &Arc<Session>, stream: UnixStream, started: &dyn Fn(Outco
         if message["method"] == "initialize" {
             match session.post(&body, &id, None) {
                 Ok(status) if (200..300).contains(&status) => started(Outcome::Started),
-                Ok(_) => {}
-                Err(failure) => session.send(&error(
-                    &id,
-                    &format!("The server could not be reached: {failure:#}"),
-                )),
+                Ok(401) if session.oauth => started(Outcome::SignIn),
+                Ok(_) => started(Outcome::Failed),
+                Err(failure) => {
+                    started(Outcome::Failed);
+                    session.unreachable(&id, &failure);
+                }
             }
             continue;
         }
@@ -419,10 +436,7 @@ fn relay_http(session: &Arc<Session>, stream: UnixStream, started: &dyn Fn(Outco
                 if let Err(failure) = session.post(&body, &id, caller.as_deref())
                     && !id.is_null()
                 {
-                    session.send(&error(
-                        &id,
-                        &format!("The server could not be reached: {failure:#}"),
-                    ));
+                    session.unreachable(&id, &failure);
                 }
             });
     }
@@ -445,17 +459,31 @@ impl<R: BufRead> Chunked<R> {
     }
 }
 
+/// The longest chunk-size line: a size and its extensions.
+const MAX_SIZE_LINE: u64 = 1024;
+
+impl<R: BufRead> Chunked<R> {
+    /// One chunk-size line, read up to [`MAX_SIZE_LINE`] bytes: a server
+    /// sending an endless one is cut off.
+    fn size_line(&mut self) -> std::io::Result<String> {
+        let mut line = String::new();
+        (&mut self.inner).take(MAX_SIZE_LINE).read_line(&mut line)?;
+        if !line.ends_with('\n') && line.len() as u64 >= MAX_SIZE_LINE {
+            return Err(std::io::Error::other("A chunk size line too long"));
+        }
+        Ok(line)
+    }
+}
+
 impl<R: BufRead> Read for Chunked<R> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         if self.done {
             return Ok(0);
         }
         if self.left == 0 {
-            let mut size = String::new();
-            self.inner.read_line(&mut size)?;
+            let mut size = self.size_line()?;
             if size.trim().is_empty() {
-                size.clear();
-                self.inner.read_line(&mut size)?;
+                size = self.size_line()?;
             }
             let hex = size.trim().split(';').next().unwrap_or("");
             self.left = u64::from_str_radix(hex, 16)
@@ -476,6 +504,22 @@ impl<R: BufRead> Read for Chunked<R> {
             self.inner.read_exact(&mut end)?;
         }
         Ok(read)
+    }
+}
+
+#[cfg(test)]
+mod chunked_tests {
+    use super::*;
+
+    #[test]
+    fn chunks_are_read_and_an_endless_size_line_is_cut_off() {
+        let body = b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
+        let mut text = String::new();
+        Chunked::new(&body[..]).read_to_string(&mut text).unwrap();
+        assert_eq!(text, "hello world");
+        let endless = std::io::BufReader::new(std::io::repeat(b'0'));
+        let mut sink = Vec::new();
+        assert!(Chunked::new(endless).read_to_end(&mut sink).is_err());
     }
 }
 
@@ -613,5 +657,54 @@ mod send_tests {
         let mut caller = server("local://MCP/a/key");
         caller.headers[0].0 = "x-vendetta-caller".into();
         assert!(headers(&caller, &vault).is_err());
+    }
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::*;
+    use crate::gateway::vault::fake::Fake;
+    use std::io::BufRead;
+
+    /// An initialize that reaches no server marks the start failed, and the
+    /// agent hears no address of it.
+    #[test]
+    fn an_unreachable_server_fails_its_start_and_names_no_address() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let server = Server {
+            name: "gone".into(),
+            url: format!("http://127.0.0.1:{port}/mcp"),
+            headers: Vec::new(),
+            oauth: false,
+            caller: false,
+            hash: String::new(),
+        };
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let outcomes: Arc<Mutex<Vec<Outcome>>> = Arc::default();
+        let heard = outcomes.clone();
+        let vault: Arc<Fake> = Arc::default();
+        let tokens = Arc::new(Tokens::new(vault.clone(), "local://MCP"));
+        let serving = std::thread::spawn(move || {
+            serve(theirs, &server, &*vault, &tokens, &|outcome| {
+                heard.lock().unwrap().push(outcome)
+            })
+        });
+        (&ours)
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n")
+            .unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(&ours).read_line(&mut line).unwrap();
+        ours.shutdown(std::net::Shutdown::Both).unwrap();
+        let _ = serving.join();
+        assert!(line.contains("could not be reached"), "{line}");
+        assert!(
+            !line.contains("127.0.0.1") && !line.contains(&port.to_string()),
+            "{line}"
+        );
+        assert_eq!(*outcomes.lock().unwrap(), vec![Outcome::Failed]);
     }
 }

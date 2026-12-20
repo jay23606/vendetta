@@ -26,7 +26,7 @@ const MAX_VAULT: u64 = 8 * 1024 * 1024;
 
 /// One item. Fields hold the values; `owner` is the plugin that saved it
 /// (`plugin:NAME`), absent for what the owner or an agent saved.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Item {
     pub id: String,
     pub title: String,
@@ -41,9 +41,29 @@ pub struct Item {
     pub updated_ms: u64,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 pub struct Vault {
     pub items: Vec<Item>,
+}
+
+/// An item shown with its fields' names alone, never their values.
+impl std::fmt::Debug for Item {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("Item")
+            .field("id", &self.id)
+            .field("title", &self.title)
+            .field("owner", &self.owner)
+            .field("fields", &self.fields.keys().collect::<Vec<_>>())
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for Vault {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("Vault")
+            .field("items", &self.items)
+            .finish()
+    }
 }
 
 /// A vault name that is one file name and nothing else.
@@ -150,17 +170,17 @@ impl Store {
         if file_bytes.len() as u64 > MAX_VAULT {
             return Err(fault::TOO_LARGE);
         }
-        static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let temporary = self.dir.join(format!(
-            ".{name}.{}.{}.tmp",
-            std::process::id(),
-            CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
+        // A name no one can guess, made new, never through a link.
+        let mut unique = [0u8; 8];
+        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut unique)
+            .map_err(|_| fault::STORE)?;
+        let unique: String = unique.iter().map(|byte| format!("{byte:02x}")).collect();
+        let temporary = self.dir.join(format!(".{name}.{unique}.tmp"));
         let written = (|| -> std::io::Result<()> {
             let mut file = fs::OpenOptions::new()
                 .write(true)
-                .create(true)
-                .truncate(true)
+                .create_new(true)
+                .custom_flags(libc::O_NOFOLLOW)
                 .mode(0o600)
                 .open(&temporary)?;
             file.write_all(&file_bytes)?;

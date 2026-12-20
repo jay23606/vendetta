@@ -60,9 +60,13 @@ fn code(error: fault::Fault) -> ErrorCode {
 #[test]
 fn a_saved_item_is_encrypted_at_rest_and_the_files_are_private() {
     let dir = TempDir::new().unwrap();
+    let root = dir.path().join("local-secrets");
+    // A folder that was there before, open to all, is closed at first use.
+    fs::create_dir_all(&root).unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
     let mut provider = provider(dir.path());
     save(&mut provider, "MCP", "brave", None);
-    let root = dir.path().join("local-secrets");
+    assert_eq!(fs::metadata(&root).unwrap().mode() & 0o777, 0o700);
     let vault = root.join("vaults/MCP.vault");
     let bytes = fs::read(&vault).unwrap();
     assert_eq!(&bytes[..4], b"VLS1");
@@ -344,7 +348,11 @@ fn the_key_is_sealed_by_systemd_creds_where_there_is_a_tpm_else_a_file() {
     let root = dir.path().join("sealed");
     let mut sealed = Provider::new(root.clone(), Creds(Some(fake_creds(tools.path(), true))));
     save(&mut sealed, "MCP", "brave", None);
-    assert!(root.join("key.cred").exists());
+    assert_eq!(
+        fs::metadata(root.join("key.cred")).unwrap().mode() & 0o777,
+        0o600,
+        "the sealed key is private whatever mode the tool wrote"
+    );
     assert!(
         !root.join("key.bin").exists(),
         "no plain key beside the sealed one"
@@ -465,9 +473,10 @@ fn an_item_with_an_owner_is_invisible_to_every_call_but_its_plugin() {
             .map(|item| item["title"].as_str().unwrap().to_owned())
             .collect()
     };
-    // A call for nobody sees the unowned item alone; another plugin or a host sees none of
-    // the tools plugin's, and any of them is refused its value.
-    for behalf in [None, Some("host"), Some("webhooks")] {
+    // A call for nobody sees the unowned item alone; another plugin sees none of the tools
+    // plugin's, and either is refused its value. A host's call is refused outright
+    // (`a_call_on_behalf_of_anyone_but_a_plugin_is_refused`).
+    for behalf in [None, Some("webhooks")] {
         let who = match behalf {
             Some("webhooks") => Some(on_behalf_of("webhooks")),
             other => other.map(str::to_owned),
@@ -523,7 +532,7 @@ fn a_value_or_a_vault_over_its_cap_is_refused_and_the_first_status_names_the_key
         &mut sealed,
         "save",
         json!({"vault": "MCP", "title": "big", "fields": {"v": big}, "reason": "test"}),
-        &worker(Some("tools")),
+        &worker(Some(&on_behalf_of("tools"))),
     )
     .unwrap_err();
     assert_eq!(code(refused), ErrorCode::TooLarge);
@@ -580,4 +589,34 @@ fn a_key_made_meanwhile_by_another_is_the_key() {
     let first = crate::key::open(dir.path(), &Creds(None)).unwrap();
     let again = crate::key::open(dir.path(), &Creds(None)).unwrap();
     assert_eq!(*first, *again);
+}
+
+#[test]
+fn a_debug_print_of_a_vault_shows_no_value() {
+    let item = crate::vault::Item {
+        id: "i1".into(),
+        title: "brave".into(),
+        fields: [("access_token".to_owned(), TOKEN.to_owned())].into(),
+        ..Default::default()
+    };
+    let shown = format!("{:?}", crate::vault::Vault { items: vec![item] });
+    assert!(shown.contains("access_token") && shown.contains("brave"));
+    assert!(!shown.contains(TOKEN), "{shown}");
+}
+
+#[test]
+fn a_call_on_behalf_of_anyone_but_a_plugin_is_refused() {
+    let dir = TempDir::new().unwrap();
+    let mut provider = provider(dir.path());
+    save(&mut provider, "MCP", "brave", None);
+    for who in ["admin", "host", "alice@example", ""] {
+        let refused = call(
+            &mut provider,
+            "search",
+            json!({"query": "brave"}),
+            &worker(Some(who)),
+        )
+        .unwrap_err();
+        assert_eq!(code(refused), ErrorCode::Denied, "{who}");
+    }
 }

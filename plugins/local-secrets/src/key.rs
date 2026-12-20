@@ -133,6 +133,9 @@ pub fn open(dir: &Path, creds: &Creds) -> Result<Key, Fault> {
         }
         sealed_ok
     } {
+        // Whatever mode `systemd-creds` wrote it with, it is the owner's alone.
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&sealed, fs::Permissions::from_mode(0o600));
         // The credential must open before it is trusted with the only copy;
         // one that does not is removed, and the key falls back to a file.
         if creds

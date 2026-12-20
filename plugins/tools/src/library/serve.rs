@@ -63,6 +63,12 @@ pub fn supervisor() -> Admit {
     Arc::new(move |pid| pid == parent)
 }
 
+/// `provide.sock`'s slots and `library.sock`'s, apart: busy relays never
+/// starve the owner's calls.
+fn slots() -> (Arc<Slots>, Arc<Slots>) {
+    (Slots::new(LIMITS), Slots::new(LIMITS))
+}
+
 pub fn start(
     service: &Arc<Service>,
     gateway: &Arc<crate::gateway::Gateway>,
@@ -78,7 +84,7 @@ pub fn start(
         uid: unsafe { libc::getuid() },
         owner: String::new(),
     };
-    let slots = Slots::new(LIMITS);
+    let (slots, owners) = slots();
     let provided = provide
         .then(|| {
             let (service, gateway) = (service.clone(), gateway.clone());
@@ -110,7 +116,7 @@ pub fn start(
             }
         })
     };
-    let library = listen(&spot, LIBRARY, &slots, None, handler)?;
+    let library = listen(&spot, LIBRARY, &owners, None, handler)?;
     Ok(Served {
         provide: provided,
         library,
@@ -135,15 +141,24 @@ fn open(
     Value,
     Vec<vendetta_library::File>,
 )> {
-    stream.set_read_timeout(Some(FIRST))?;
+    // The first two frames whole within FIRST, however slowly they trickle.
+    let end = stream.try_clone()?;
+    let cut = vendetta_protocol::bounded::CutOff::after(FIRST, move || {
+        let _ = end.shutdown(std::net::Shutdown::Both);
+    })?;
     let mut reader = BufReader::new(stream.try_clone()?);
-    let (header, _) = read_frame(&mut reader)?;
-    let from = header["from"]
-        .as_str()
-        .filter(|from| !from.is_empty() && from.len() <= 64)
-        .context("The first line names the worker")?
-        .to_owned();
-    let (request, files) = read_frame(&mut reader)?;
+    let read = (|| -> Result<_> {
+        let (header, _) = read_frame(&mut reader)?;
+        let from = header["from"]
+            .as_str()
+            .filter(|from| !from.is_empty() && from.len() <= 64)
+            .context("The first line names the worker")?
+            .to_owned();
+        let (request, files) = read_frame(&mut reader)?;
+        Ok((from, request, files))
+    })();
+    ensure!(!cut.done(), "The first lines took too long");
+    let (from, request, files) = read?;
     Ok((reader, from, request, files))
 }
 
@@ -277,8 +292,7 @@ fn owned(
                     .as_str()
                     .context("login_begin names the redirect")?;
                 ensure!(
-                    redirect.starts_with("http://127.0.0.1:")
-                        || redirect.starts_with("http://localhost:"),
+                    loopback_redirect(redirect),
                     "A sign-in returns to a loopback address"
                 );
                 let entry = service
@@ -325,6 +339,8 @@ fn owned(
                     request["state"].as_str().unwrap_or_default(),
                     &gateway.tokens,
                 )?;
+                // Signed in again: what failed before no longer stands.
+                gateway.failed.lock().unwrap().remove(&name);
                 Ok((
                     json!({"entry": service.set_oauth(&name, true)?}),
                     Vec::new(),
@@ -465,5 +481,44 @@ mod tests {
         let result = ask(&dir.path().join(LIBRARY), "w", &json!({"op": "list"}), &[]);
         assert!(result.is_err());
         served.stop();
+    }
+}
+
+/// Whether a sign-in's redirect is plain http to this machine: parsed, so
+/// `http://127.0.0.1:80@evil.com/` is not.
+fn loopback_redirect(redirect: &str) -> bool {
+    vendetta_library::mcp::server_url(redirect).is_ok_and(|url| !url.tls && url.loopback())
+}
+
+#[cfg(test)]
+mod redirect_tests {
+    #[test]
+    fn a_sign_in_returns_only_to_this_machine() {
+        assert!(super::loopback_redirect("http://127.0.0.1:4321/callback"));
+        assert!(super::loopback_redirect("http://localhost:4321/callback"));
+        for bad in [
+            "http://127.0.0.1:80@evil.com/cb",
+            "http://127.0.0.1.evil.com:80/cb",
+            "https://127.0.0.1:1/cb",
+            "http://100.64.0.1:1/cb",
+        ] {
+            assert!(!super::loopback_redirect(bad), "{bad}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use std::sync::{Arc, atomic::AtomicUsize};
+
+    #[test]
+    fn relays_filling_their_slots_leave_the_owners_free() {
+        let (provide, library) = super::slots();
+        let target = Arc::new(AtomicUsize::new(0));
+        let held: Vec<_> = std::iter::from_fn(|| provide.take(&target, ""))
+            .take(1000)
+            .collect();
+        assert!(provide.take(&target, "").is_none() && !held.is_empty());
+        assert!(library.take(&Arc::new(AtomicUsize::new(0)), "").is_some());
     }
 }

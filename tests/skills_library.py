@@ -261,6 +261,19 @@ def main():
             assert kept == sorted(str(path.relative_to(dotfiles)) for path in dotfiles.rglob('*')
                                   if '.git' not in path.relative_to(dotfiles).parts), 'the checkout lost a file'
             assert git(dotfiles, 'status', '--porcelain').strip() == '', 'the checkout changed'
+            # One held by no harness (as `~/.agents/skills` is read by none) is reported kept too.
+            skill(dotfiles / 'skills', 'solo', 'only in dotfiles')
+            git(dotfiles, 'add', '.')
+            git(dotfiles, 'commit', '-q', '-m', 'solo')
+            twice = control.call('skill_import', {'skills': [
+                {'name': 'solo', 'folder': str(dotfiles / 'skills/solo')},
+                {'name': 'solo', 'folder': str(dotfiles / 'skills/solo')}]}, error=True, timeout=180)
+            assert 'named twice' in json.dumps(twice) and 'solo' not in listed(), twice
+            done = control.call('skill_import', {'skills': [
+                {'name': 'solo', 'folder': str(dotfiles / 'skills/solo')}]}, timeout=180)
+            assert done['harnesses']['agents']['skipped'] == [
+                {'name': 'solo', 'why': f'kept: in a git checkout ({dotfiles.resolve()})'}], done
+            assert (dotfiles / 'skills/solo/SKILL.md').is_file()
 
             # Remove takes it from the library and the folder.
             vendetta('skill', 'remove', 'pass', '--yes')
