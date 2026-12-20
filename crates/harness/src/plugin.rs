@@ -4,7 +4,7 @@
 
 use crate::*;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::{
     fs::File,
@@ -382,6 +382,17 @@ pub trait Plugin: Send + Sync {
             &self.declaration().name,
             self.hook_settings(),
             self.extension()?,
+        )
+    }
+
+    /// The folder this plugin keeps the tools it registers under, which
+    /// `VENDETTA_TEST_HARNESS_HOME` moves (`tools_import::test_home`): the
+    /// `tools-home` command prints it, and tests/fixtures/own_folders.py
+    /// refuses to start an owned worker whose binary answers another.
+    fn tools_home(&self) -> Result<std::path::PathBuf> {
+        crate::tools_import::test_home().map_or_else(
+            || Ok(std::env::var_os("HOME").context("HOME is not set")?.into()),
+            Ok,
         )
     }
 

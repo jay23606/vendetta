@@ -70,6 +70,10 @@ impl Plugin for OpenCode {
         Ok(Some(extension_in(&plugins_folder()?)))
     }
 
+    fn tools_home(&self) -> Result<std::path::PathBuf> {
+        tools::config_folder()
+    }
+
     fn tools_register(
         &self,
         request: &vendetta_harness::wire::RegisterRequest,

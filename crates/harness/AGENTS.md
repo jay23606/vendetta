@@ -9,5 +9,6 @@ Rules for `crates/harness` and the `plugins/harness-*` serving it; calls: `docs/
   a target's folder is the registration's marker.
 - Where `tools_register` and `tools_import` write is one home per harness plugin: the user's, or
   `VENDETTA_TEST_HARNESS_HOME` (`tools_import::test_home`, set for every owned worker by
-  `tests/fixtures/own_folders.py`). `tests/run.py` hashes the real configs before and after a run
+  `tests/fixtures/own_folders.py`, which first asks each plugin binary `tools-home` and refuses a
+  stale one). `tests/run.py` hashes the real configs before and after a run
   (`tests/fixtures/real_harness.py`) and fails it naming a changed file.

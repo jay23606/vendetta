@@ -439,6 +439,10 @@ impl Plugin for Omp {
         )
     }
 
+    fn tools_home(&self) -> Result<PathBuf> {
+        tools::agent_folder()
+    }
+
     fn tools_register(
         &self,
         request: &vendetta_harness::wire::RegisterRequest,

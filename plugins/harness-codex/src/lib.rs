@@ -29,6 +29,10 @@ use vendetta_protocol::{
 pub struct Codex;
 
 impl Plugin for Codex {
+    fn tools_home(&self) -> Result<std::path::PathBuf> {
+        tools::home()
+    }
+
     fn tools_register(
         &self,
         request: &vendetta_harness::wire::RegisterRequest,

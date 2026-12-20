@@ -25,6 +25,11 @@ It fails, too, when it adds to the user's global git config (`GIT_CONFIG_GLOBAL`
 folder of its processes, or a providers' `gitconfig` other than the real worker's: git config
 is per `HOME`, which checks share with the user.
 
+Before the check starts, each harness plugin binary in the build folder is asked where it keeps
+its tools (`vendetta-harness-NAME tools-home`): one that does not answer a folder under the check's
+`VENDETTA_TEST_HARNESS_HOME` (a build from before the hook) is refused, so no worker started on it
+registers in the user's files (tests/own_folders_stale.py).
+
 Processes are sampled from /proc; without it (macOS) from `ps` (procs.py).
 """
 
@@ -117,6 +122,35 @@ def note(env, core, real, states, used):
         states.add(state)
 
 
+def stale_binaries(env, bin_dir):
+    """The harness plugin binaries in `bin_dir` that do not keep their tools under the check's
+    own `VENDETTA_TEST_HARNESS_HOME`: one built before the hook, or answering another home. Each
+    is asked (`vendetta-harness-NAME tools-home`) with the worker's environment, so a stale one
+    is found before a worker starts it and registers in the user's files."""
+    home = os.path.realpath(env['VENDETTA_TEST_HARNESS_HOME'])
+    stale = []
+    for binary in sorted(Path(bin_dir).glob('vendetta-harness-*')):
+        if not (binary.is_file() and os.access(binary, os.X_OK)) or binary.suffix:
+            continue
+        try:
+            asked = subprocess.run([str(binary), 'tools-home'], env=env, capture_output=True, text=True,
+                                   timeout=20, stdin=subprocess.DEVNULL)
+            answer = os.path.realpath(asked.stdout.strip()) if asked.returncode == 0 and asked.stdout.strip() else ''
+        except (OSError, subprocess.SubprocessError):
+            answer = ''
+        if answer != home and not answer.startswith(home + os.sep):
+            stale.append(binary.name)
+    return stale
+
+
+def refuse_stale_binaries(env, bin_dir):
+    stale = stale_binaries(env, bin_dir)
+    if stale:
+        raise SystemExit(f'{", ".join(stale)} in {bin_dir} does not keep its tools under '
+                         'VENDETTA_TEST_HARNESS_HOME: rebuild the itest binaries (tests/fixtures/build.py), '
+                         'so no worker registers in the user\'s files.')
+
+
 def own(real):
     """A fresh root with the check's folders, and the environment naming them. The runtime
     folder's path stays short: sockets under it (Hyprland's) must fit in 108 bytes."""
@@ -196,6 +230,12 @@ def main(argv):
     real_state = os.environ.get('XDG_STATE_HOME') or os.path.join(os.environ.get('HOME', ''), '.local/state')
     real_include = os.path.join(real_state, 'vendetta/providers/gitconfig')
     root, env = (None, dict(os.environ)) if keep else own(real)
+    if root is not None and command[0] != 'cargo':
+        try:
+            refuse_stale_binaries(env, os.environ.get('VENDETTA_TEST_BIN') or Path(__file__).resolve().parents[2] / 'target/itest')
+        except SystemExit:
+            shutil.rmtree(root, ignore_errors=True)
+            raise
     token = uuid.uuid4().hex
     child = subprocess.Popen(command, env={**env, MARK: token})
     for name in ('SIGINT', 'SIGTERM', 'SIGHUP'):

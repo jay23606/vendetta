@@ -91,6 +91,10 @@ impl Plugin for Claude {
         "claude"
     }
 
+    fn tools_home(&self) -> Result<std::path::PathBuf> {
+        Ok(tools::Paths::current()?.config)
+    }
+
     fn tools_register(
         &self,
         request: &vendetta_harness::wire::RegisterRequest,
