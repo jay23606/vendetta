@@ -17,6 +17,20 @@ The [coordinator](coordinator.md) holds the library. On a single host with no co
 worker holds it. The `tools` and `local-secrets` plugins run with no table, on a coordinator and
 on a worker; `enabled = false` in their table turns one off.
 
+## Who gets what
+
+Your own agents, on every host and harness, get the whole library, later entries too. Leave
+something out for all of them with a skip, kept with the library:
+
+```sh
+vendetta share host --skip skill:NAME --skip mcp:NAME --skip tool:SERVER/TOOL
+vendetta share host --unskip mcp:NAME
+```
+
+People, sandbox projects and Everyone get what you pick with `vendetta share TARGET --skill NAME
+--mcp NAME --tool SERVER/TOOL`. `skill list` and `mcp list` end each row with who gets it: `host`
+(`host (skipped)`) and each target picked for it.
+
 ## Skills
 
 ```sh
@@ -24,7 +38,7 @@ vendetta skill review OWNER/REPO/FOLDER     # print it whole; installs nothing
 vendetta skill install OWNER/REPO/FOLDER    # review, confirm, install at that commit
 vendetta skill install ~/my-skill --live    # a folder of yours, read as you edit it
 vendetta skill update NAME                  # fetch, show what changed, move once confirmed
-vendetta skill list [--json]                # name, source, commit
+vendetta skill list [--json]                # name, source, commit, who gets it
 vendetta skill remove NAME
 ```
 

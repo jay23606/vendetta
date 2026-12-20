@@ -120,6 +120,28 @@ def main():
         called = session.call('tools/call', {'name': 'web_tool', 'arguments': {}})
         assert 'result' in called and not called['result'].get('isError'), called
 
+        # Who gets it, and a skip: the owner's own agents lose the server, then get it again.
+        assert listed()['stand']['gets'] == {'host': True, 'skipped': False, 'to': []}, listed()
+        said = vendetta('share', 'host', '--skip', 'mcp:stand').stdout
+        assert 'mcp:stand' in said, said
+        assert listed()['stand']['gets']['skipped'] is True and listed()['stand']['gets']['host'] is False
+        # The only server skipped, the folder stops offering the gateway, as when it is removed.
+        offered = lambda: 'vendetta' in json.loads((shared / '.mcp.json').read_text()).get('mcpServers', {})
+        wait_for(lambda: not offered(), 'a skipped server leaves the folder')
+        session.close()
+        refused = vendetta('share', 'host', '--skip', 'brave', check=False)
+        assert refused.returncode != 0, refused.stdout
+        refused = vendetta('share', 'host', '--mcp', 'stand', check=False)
+        assert refused.returncode != 0 and '--skip' in refused.stderr, refused.stderr
+        vendetta('share', 'host', '--unskip', 'mcp:stand')
+        wait_for(offered, 'the folder offers the gateway again')
+        wait_for(gateway.exists, 'the gateway socket is back')
+        session = Session(gateway, token)
+        session.call('initialize', {'protocolVersion': '2025-06-18'})
+        wait_for(lambda: [tool['name'] for tool in session.call('tools/list')['result']['tools']] == ['web_tool'],
+                 'the server\'s tools are back')
+        assert listed()['stand']['gets']['skipped'] is False
+
         # Removing the last server ends the gateway: the session ends and the entry goes.
         vendetta('mcp', 'remove', 'stand')
         assert listed() == {}

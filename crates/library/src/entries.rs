@@ -68,6 +68,10 @@ pub struct Library {
     pub skills: Vec<SkillEntry>,
     #[serde(default)]
     pub mcp: Vec<McpEntry>,
+    /// What the owner's own agents do not get, fleet-wide: `skill:NAME`,
+    /// `mcp:NAME`, `tool:SERVER/TOOL`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skip: Vec<String>,
 }
 
 /// What a worker is told: names, hashes, and sizes.
@@ -152,7 +156,38 @@ impl Library {
         Ok(self.mcp.remove(at))
     }
 
-    pub fn manifest(&self, skip: &[String]) -> Manifest {
+    /// Adds and removes skips; the revision moves when the list changed.
+    pub fn set_skip(&mut self, add: &[String], remove: &[String]) -> Result<()> {
+        for name in add {
+            let ok = name
+                .strip_prefix("skill:")
+                .or_else(|| name.strip_prefix("mcp:"))
+                .is_some_and(|rest| crate::discover::valid_name(rest))
+                || name.strip_prefix("tool:").is_some_and(|rest| {
+                    rest.split_once('/').is_some_and(|(server, tool)| {
+                        crate::discover::valid_name(server) && !tool.is_empty() && tool.len() <= 128
+                    })
+                });
+            ensure!(
+                ok,
+                "{name} is not a skip: skill:NAME, mcp:NAME or tool:SERVER/TOOL"
+            );
+        }
+        let before = self.skip.clone();
+        self.skip.retain(|name| !remove.contains(name));
+        for name in add {
+            if !self.skip.contains(name) {
+                self.skip.push(name.clone());
+            }
+        }
+        self.skip.sort();
+        if self.skip != before {
+            self.revision += 1;
+        }
+        Ok(())
+    }
+
+    pub fn manifest(&self) -> Manifest {
         Manifest {
             revision: self.revision,
             skills: self
@@ -166,7 +201,7 @@ impl Library {
                 })
                 .collect(),
             mcp: self.mcp.iter().map(|server| server.name.clone()).collect(),
-            skip: skip.to_vec(),
+            skip: self.skip.clone(),
         }
     }
 }
@@ -207,8 +242,11 @@ mod tests {
             })
             .unwrap();
         assert!(library.add_mcp(library.mcp[0].clone()).is_err());
-        let manifest = library.manifest(&["mcp:brave".into()]);
-        assert_eq!(manifest.revision, 4);
+        let manifest = {
+            library.set_skip(&["mcp:brave".into()], &[]).unwrap();
+            library.manifest()
+        };
+        assert_eq!(manifest.revision, 5);
         assert_eq!(manifest.skills[1].hash, "sha256:3");
         let text = serde_json::to_string(&manifest).unwrap();
         assert!(!text.contains("secret.example"), "{text}");
@@ -225,5 +263,23 @@ mod tests {
         library.put_skill(skill("a", "sha256:2"));
         library.save(&path).unwrap();
         assert_eq!(Library::load(&path).unwrap(), library);
+    }
+
+    #[test]
+    fn skips_are_checked_kept_sorted_and_move_the_revision_once() {
+        let mut library = Library::default();
+        for bad in ["brave", "skill:", "tool:brave", "mcp:A b", "other:x"] {
+            assert!(library.set_skip(&[bad.into()], &[]).is_err(), "{bad}");
+        }
+        library
+            .set_skip(&["mcp:b".into(), "skill:a".into(), "tool:s/t".into()], &[])
+            .unwrap();
+        assert_eq!(library.skip, ["mcp:b", "skill:a", "tool:s/t"]);
+        assert_eq!(library.revision, 1);
+        library.set_skip(&["mcp:b".into()], &[]).unwrap();
+        assert_eq!(library.revision, 1);
+        library.set_skip(&[], &["mcp:b".into()]).unwrap();
+        assert_eq!(library.skip, ["skill:a", "tool:s/t"]);
+        assert_eq!(library.manifest().skip, library.skip);
     }
 }

@@ -221,6 +221,17 @@ fn line(skill: &SkillRow) -> String {
     format!("{:<24} {from}", skill.name)
 }
 
+/// Who gets an entry, as `list` shows it.
+fn gets_text(gets: &vendetta_protocol::rpc::library::Gets) -> String {
+    let mut who = vec![if gets.skipped {
+        "host (skipped)".to_owned()
+    } else {
+        "host".to_owned()
+    }];
+    who.extend(gets.to.iter().cloned());
+    who.join(", ")
+}
+
 fn harness_import(client: &Client, op: serde_json::Value) -> Result<serde_json::Value> {
     client
         .call_timeout("tools_harness_import", op, FETCH_TIME)
@@ -544,7 +555,7 @@ pub fn run(command: Command) -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&listing)?);
             } else {
                 for skill in &listing.skills {
-                    println!("{}", line(skill));
+                    println!("{}  {}", line(skill), gets_text(&skill.gets));
                 }
             }
         }
@@ -738,7 +749,7 @@ pub fn run_mcp(command: McpCommand) -> Result<()> {
                 println!("No MCP servers: `vendetta mcp add NAME URL`");
             } else {
                 for server in &listing.servers {
-                    println!("{}", mcp_line(server));
+                    println!("{}  {}", mcp_line(server), gets_text(&server.gets));
                 }
             }
         }

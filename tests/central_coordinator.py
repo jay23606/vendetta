@@ -92,6 +92,16 @@ def main():
                  'the skill returns through the manifest into the host folder')
         print('PASS  a skill installed on the worker is the coordinator\'s and comes back through the manifest')
 
+        # A skip is kept with the library and reaches the worker through the manifest.
+        assert listed('skill')['greeter']['gets']['host'] is True
+        vendetta('share', 'host', '--skip', 'skill:greeter')
+        wait_for(lambda: not copy.exists(), 'a skipped skill leaves the host folder')
+        assert listed('skill')['greeter']['gets']['skipped'] is True
+        assert 'skill:greeter' in json.loads((libraries[0]).read_text())['skip']
+        vendetta('share', 'host', '--unskip', 'skill:greeter')
+        wait_for(copy.is_file, 'an unskipped skill returns')
+        print('PASS  a skip in the library leaves the skill out of the host folder and gives it back')
+
         # An MCP server local to the coordinator's host, called through the worker's relay.
         port_file = root / 'plain-port'
         stands.append(subprocess.Popen([sys.executable, str(STAND_IN), 'http', str(port_file), '-']))
@@ -157,14 +167,56 @@ def main():
         assert grants[0] == 'authorization_code' and 'refresh_token' in grants[1:], grants
         print('PASS  mcp login signed in, and the first use renewed the tokens')
 
+        # A server that registers no client: the owner's client id is used.
+        given_port = root / 'given-port'
+        given_state = root / 'given'
+        given_state.mkdir()
+        stands.append(subprocess.Popen([sys.executable, str(STAND_IN), 'oauth', str(given_port), str(given_state),
+                                        '3600', 'owner-client']))
+        wait_for(given_port.exists, 'the no-registration stand-in started')
+        other = f'http://127.0.0.1:{given_port.read_text()}/mcp'
+        vendetta('mcp', 'add', 'other', other)
+        refused = subprocess.run([str(BINARY), '--config', str(world.config), 'mcp', 'login', 'other'], env=env,
+                                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        assert refused.returncode != 0 and '--client-id' in refused.stderr, refused.stderr
+        vendetta('mcp', 'remove', 'other')
+        added = vendetta('mcp', 'add', 'other', other, '--oauth', '--client-id', 'owner-client')
+        assert 'mcp login other' in added.stdout, added.stdout
+        login = subprocess.Popen([str(BINARY), '--config', str(world.config), 'mcp', 'login', 'other'],
+                                 env={**env, 'PATH': f'{bin_dir}:{env["PATH"]}'}, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True, stdin=subprocess.DEVNULL)
+        try:
+            lines = []
+            while not any(line.startswith('http://') for line in lines):
+                line = login.stdout.readline()
+                assert line, login.stderr.read()
+                lines.append(line.strip())
+            address = urllib.parse.urlsplit(next(line for line in lines if line.startswith('http://')))
+            assert 'client_id=owner-client' in address.query, address.query
+            authorize = http.client.HTTPConnection(address.hostname, address.port, timeout=30)
+            authorize.request('GET', f'{address.path}?{address.query}')
+            back = authorize.getresponse()
+            assert back.status == 302, back.status
+            callback = urllib.parse.urlsplit(back.getheader('location'))
+            returned = http.client.HTTPConnection(callback.hostname, callback.port, timeout=30)
+            returned.request('GET', f'{callback.path}?{callback.query}')
+            assert returned.getresponse().status == 200
+            out, err = login.communicate(timeout=60)
+            assert login.returncode == 0 and 'Signed in to other' in out, (out, err)
+        finally:
+            if login.poll() is None:
+                login.kill()
+        assert (given_state / 'grants').read_text().split() == ['authorization_code']
+        print('PASS  a server with no registration signs in with the owner\'s client id')
+
         # The tokens are in the coordinator's sealed vault, nowhere else.
         vault = next((root / 'c/state').rglob('MCP.vault'), None)
         assert vault is not None and vault.read_bytes()[:4] == b'VLS1', list((root / 'c/state').rglob('*.vault'))
         assert not list((world.root / 'state').rglob('MCP.vault'))
-        issued = (oauth_state / 'issued').read_text().split()
+        issued = (oauth_state / 'issued').read_text().split() + (given_state / 'issued').read_text().split()
         session.close()
         for path in [*root.rglob('*'), *world.root.rglob('*')]:
-            if path.is_file() and not path.is_socket() and path != oauth_state / 'issued' and path != vault:
+            if path.is_file() and not path.is_socket() and path not in (oauth_state / 'issued', given_state / 'issued', vault):
                 data = path.read_bytes()
                 for token in issued:
                     assert token.encode() not in data, f'{path} holds a token'

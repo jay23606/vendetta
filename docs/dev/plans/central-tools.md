@@ -136,8 +136,8 @@ With no dual path:
 ## Who gets what
 
 - The owner's own agents, on every host and harness: the whole library, later entries too,
-  minus `[plugins.tools.host] skip = ["skill:NAME", "mcp:NAME", "tool:SERVER/TOOL"]`
-  (`vendetta share host --skip/--unskip`).
+  minus the skips kept in the library (`library.json`): `skill:NAME`, `mcp:NAME`,
+  `tool:SERVER/TOOL`, set with `vendetta share host --skip/--unskip`; fleet-wide.
 - People, sandbox projects, and Everyone: explicit picks with `vendetta share` from the
   library, as today.
 

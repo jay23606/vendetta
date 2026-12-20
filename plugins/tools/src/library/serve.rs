@@ -194,7 +194,7 @@ fn manifests(service: &Arc<Service>, stream: &mut UnixStream) -> Result<()> {
         let tick = service.tick();
         if tick != seen {
             seen = tick;
-            let manifest = service.manifest(&[]);
+            let manifest = service.manifest();
             let mut line = json!({"manifest": manifest}).to_string();
             line.push('\n');
             stream.write_all(line.as_bytes())?;
@@ -245,6 +245,18 @@ fn owned(
                         .context("add_mcp takes a request")?;
                 let entry = vendetta_library::mcp::from_add(&add)?;
                 Ok((json!({"entry": service.add_mcp(entry)?}), Vec::new()))
+            }
+            "set_skip" => {
+                let names = |key: &str| -> Vec<String> {
+                    request[key]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|name| name.as_str().map(str::to_owned))
+                        .collect()
+                };
+                let skip = service.set_skip(&names("add"), &names("remove"))?;
+                Ok((json!({"skip": skip}), Vec::new()))
             }
             "remove_mcp" => {
                 let name = request["name"]

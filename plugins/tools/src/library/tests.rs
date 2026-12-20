@@ -37,7 +37,7 @@ fn the_built_ins_are_always_listed_and_never_changed() {
     );
     assert!(
         service
-            .manifest(&[])
+            .manifest()
             .skills
             .iter()
             .all(|s| service.store.has(&s.hash))
@@ -85,10 +85,10 @@ fn a_skill_installs_updates_from_its_source_and_removes_with_its_copy() {
         .unwrap();
     assert_ne!(first.hash, second.hash);
     assert!(!service.store.has(&first.hash), "an old copy goes");
-    let revision = service.manifest(&[]).revision;
+    let revision = service.manifest().revision;
     service.remove_skill("pass").unwrap();
     assert!(!service.store.has(&second.hash));
-    assert!(service.manifest(&[]).revision > revision);
+    assert!(service.manifest().revision > revision);
     // Kept across a restart.
     service
         .put_skill(

@@ -31,10 +31,7 @@ pub struct Resolved {
 pub fn takes(target: &To, what: &What) -> bool {
     match target {
         To::Everyone | To::Person(_) => true,
-        To::Host => matches!(
-            what,
-            What::Skill(_) | What::Mcp(_) | What::Tool { .. } | What::Claude(Some(_))
-        ),
+        To::Host => matches!(what, What::Claude(Some(_))),
         To::Project { owner, .. } => match what {
             What::Voice => false,
             What::Claude(Some(_)) => true,

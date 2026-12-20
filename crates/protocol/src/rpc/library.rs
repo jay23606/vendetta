@@ -22,6 +22,7 @@ pub(crate) fn schemas() -> Vec<Typed> {
         typed::<McpLoginFinish>(),
         typed::<SkillImport>(),
         typed::<McpImport>(),
+        typed::<SkipSet>(),
     ]
 }
 
@@ -148,6 +149,7 @@ request!(SkillList = "skill_list" => SkillListing);
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SkillListing {
     pub revision: u64,
+    pub skip: Vec<String>,
     pub skills: Vec<SkillRow>,
 }
 
@@ -167,6 +169,19 @@ pub struct SkillRow {
     #[serde(default)]
     pub live: Option<String>,
     pub builtin: bool,
+    /// Who gets it, filled by `skill_list`.
+    #[serde(default)]
+    pub gets: Gets,
+}
+
+/// Who gets a library entry: the owner's own agents unless skipped, and
+/// each target picked for it (`everyone`, `person:NAME`, `project:NAME`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Gets {
+    pub host: bool,
+    pub skipped: bool,
+    #[serde(default)]
+    pub to: Vec<String>,
 }
 
 /// Adds an MCP server to the library: its URL, and header values that are
@@ -205,6 +220,7 @@ request!(McpList = "mcp_list" => McpListing);
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct McpListing {
     pub revision: u64,
+    pub skip: Vec<String>,
     pub servers: Vec<McpRow>,
 }
 
@@ -217,6 +233,28 @@ pub struct McpRow {
     pub headers: std::collections::BTreeMap<String, String>,
     /// Signed in with `vendetta mcp login`.
     pub oauth: bool,
+    /// Who gets it, filled by `mcp_list`.
+    #[serde(default)]
+    pub gets: Gets,
+}
+
+/// Skips (`skill:NAME`, `mcp:NAME`, `tool:SERVER/TOOL`) or unskips what the owner's own
+/// agents get of the library, on every host.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SkipSet {
+    #[serde(default)]
+    pub add: Vec<String>,
+    #[serde(default)]
+    pub remove: Vec<String>,
+}
+
+request!(SkipSet = "skip_set" => Skipped);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Skipped {
+    /// Every skip now.
+    pub skip: Vec<String>,
 }
 
 /// Begins signing in to an MCP server: the address to open in a browser,

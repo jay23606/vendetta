@@ -111,8 +111,19 @@ impl Service {
         view
     }
 
-    pub fn manifest(&self, skip: &[String]) -> Manifest {
-        self.view().manifest(skip)
+    pub fn manifest(&self) -> Manifest {
+        self.view().manifest()
+    }
+
+    /// Adds and removes what the owner's own agents skip.
+    pub fn set_skip(&self, add: &[String], remove: &[String]) -> Result<Vec<String>> {
+        let mut library = self.library.lock().unwrap();
+        library.set_skip(add, remove)?;
+        library.save(&self.path())?;
+        let skip = library.skip.clone();
+        drop(library);
+        self.touch();
+        Ok(skip)
     }
 
     /// The files kept under `hash`, which a worker asks for by it.

@@ -55,11 +55,8 @@ pub(super) fn check(to: &To, what: &What) -> Result<()> {
     match to {
         To::Everyone => {}
         To::Host => ensure!(
-            matches!(
-                what,
-                What::Skill(_) | What::Mcp(_) | What::Tool { .. } | What::Claude(Some(_))
-            ),
-            "sharing_not_here: your own agents take skills, MCP tools, and Claude's source only"
+            matches!(what, What::Claude(Some(_))),
+            "sharing_not_here: your own agents get all of the library and Claude's source; leave something out with `vendetta share host --skip`"
         ),
         To::Person(name) => ensure!(
             person_known(name)?,

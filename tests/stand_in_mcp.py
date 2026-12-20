@@ -10,12 +10,12 @@ http: `stand_in_mcp.py http PORT_FILE TOKEN` serves streamable HTTP on a
 loopback port (written to PORT_FILE), answering only requests that carry
 `Authorization: Bearer TOKEN` (any request when TOKEN is `-`), with a session id and SSE replies.
 
-oauth: `stand_in_mcp.py oauth PORT_FILE STATE_DIR [EXPIRES_IN]` serves the
+oauth: `stand_in_mcp.py oauth PORT_FILE STATE_DIR [EXPIRES_IN [CLIENT_ID]]` serves the
 same on `/mcp` to whoever carries an access token it granted, with OAuth
 metadata, client registration, an authorize endpoint that sends the browser
 back with a code (PKCE S256), and a token endpoint for that code and for the
 last refresh token it gave, rotating it each time; tokens last EXPIRES_IN
-seconds (3600). STATE_DIR gets `grants` (one line per grant: its type),
+seconds (3600); with CLIENT_ID it takes no registration and knows that client alone. STATE_DIR gets `grants` (one line per grant: its type),
 `issued` (every token, to look for where none belongs) and, while `revoked` is
 there, every token is refused.
 """
@@ -127,12 +127,13 @@ def serve_http(port_file, token):
     server.serve_forever()
 
 
-def serve_oauth(port_file, state_dir, expires_in='3600'):
+def serve_oauth(port_file, state_dir, expires_in='3600', given=''):
     names = ['shop_tool']
     lock = threading.Lock()
     tokens = {'access': set(), 'refresh': None}
     codes = {}
-    clients = set()
+    # With `given`, the server takes no registration: only the client `given` names exists.
+    clients = {given} if given else set()
 
     def revoked():
         return os.path.exists(os.path.join(state_dir, 'revoked'))
@@ -173,7 +174,7 @@ def serve_oauth(port_file, state_dir, expires_in='3600'):
                 self.reply(200, json.dumps({
                     'issuer': self.origin(), 'token_endpoint': self.origin() + '/token',
                     'authorization_endpoint': self.origin() + '/authorize',
-                    'registration_endpoint': self.origin() + '/register',
+                    **({} if given else {'registration_endpoint': self.origin() + '/register'}),
                     'code_challenge_methods_supported': ['S256'],
                     'token_endpoint_auth_methods_supported': ['none']}).encode())
             elif path == '/authorize':
@@ -192,7 +193,7 @@ def serve_oauth(port_file, state_dir, expires_in='3600'):
 
         def do_POST(self):
             body = self.rfile.read(int(self.headers.get('content-length', 0)))
-            if self.path == '/register':
+            if self.path == '/register' and not given:
                 with lock:
                     clients.add('stand-in-client')
                 self.reply(201, json.dumps({'client_id': 'stand-in-client'}).encode())
@@ -242,6 +243,6 @@ if __name__ == '__main__':
     if sys.argv[1] == 'stdio':
         stdio(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)
     elif sys.argv[1] == 'oauth':
-        serve_oauth(*sys.argv[2:5])
+        serve_oauth(*sys.argv[2:6])
     else:
         serve_http(sys.argv[2], sys.argv[3])

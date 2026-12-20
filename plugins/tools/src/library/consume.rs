@@ -82,7 +82,7 @@ impl Consumer {
                 let tick = service.tick();
                 if tick != seen || seen == u64::MAX {
                     seen = tick;
-                    let manifest = service.manifest(&[]);
+                    let manifest = service.manifest();
                     let present = manifest.skills.iter().map(|s| s.hash.clone()).collect();
                     *thread_held.lock().unwrap() = Held {
                         manifest: Some(manifest),
