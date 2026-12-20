@@ -15,7 +15,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
     sync::{Mutex, atomic::AtomicBool},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use vendetta_people::secrets::providers;
 use vendetta_protocol::secrets::{
@@ -221,6 +221,30 @@ impl Declared for Host<'_> {
     }
 }
 
+/// The scheme the coordinator's `local-secrets` serves.
+const LOCAL: &str = "local";
+
+fn local_wait() -> Duration {
+    vendetta_protocol::deadline("COORDINATOR_LOCAL", Duration::from_secs(20))
+}
+
+/// Waits for `served` while the provider starts or restarts, below the
+/// heartbeat (`VENDETTA_TEST_COORDINATOR_LOCAL_MS` in a test); then fails
+/// closed.
+fn await_served(served: &dyn Fn() -> bool, within: Duration, stop: &AtomicBool) -> Result<()> {
+    let until = Instant::now() + within;
+    while !served() {
+        if Instant::now() >= until || stop.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(coded(
+                ErrorCode::Unavailable,
+                "local:// is the coordinator's, and its local-secrets plugin is not serving it",
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(())
+}
+
 /// A reference `plugin` declared or its table names: read here when a
 /// coordinator provider serves its scheme and the owner confirmed it,
 /// else by the Master's worker.
@@ -231,10 +255,13 @@ fn read_known(
     wait: Duration,
     stop: &AtomicBool,
 ) -> Result<SecretValue> {
-    let served = providers::served()
-        .iter()
-        .any(|(scheme, _)| scheme == reference.scheme());
-    if !served {
+    let serves = |scheme: &str| providers::served().iter().any(|(held, _)| held == scheme);
+    // `local://` is the coordinator's own: it waits for its provider, and
+    // never goes to the Master's worker, whose `local://` is another vault.
+    if reference.scheme() == LOCAL {
+        await_served(&|| serves(LOCAL), local_wait(), stop)?;
+    }
+    if !serves(reference.scheme()) {
         let answer = plugins::secret_config(
             coordinator,
             plugin,
@@ -327,28 +354,30 @@ pub fn serve(
 /// here: `None` for any other scheme, which the Master's worker reads.
 pub fn config(coordinator: &Coordinator, plugin: &str, params: &Value) -> Option<Result<Value>> {
     let args: wire::ConfigSecretArgs = serde_json::from_value(params.clone()).ok()?;
-    providers::served()
-        .iter()
-        .any(|(scheme, _)| scheme == args.reference.scheme())
-        .then(|| {
-            if !config_names(coordinator, plugin, &args.reference) {
-                return Err(coded(
-                    ErrorCode::NotFound,
-                    &format!("[plugins.{plugin}] names no such secret"),
-                ));
-            }
-            let wait = args
-                .wait_ms
-                .map_or(Duration::from_secs(30), Duration::from_millis);
-            read_known(
-                coordinator,
-                plugin,
-                &args.reference,
-                wait,
-                &AtomicBool::new(false),
-            )
-            .map(|value| json!({"value": value}))
-        })
+    // `local://` is always answered here, served yet or not.
+    (args.reference.scheme() == LOCAL
+        || providers::served()
+            .iter()
+            .any(|(scheme, _)| scheme == args.reference.scheme()))
+    .then(|| {
+        if !config_names(coordinator, plugin, &args.reference) {
+            return Err(coded(
+                ErrorCode::NotFound,
+                &format!("[plugins.{plugin}] names no such secret"),
+            ));
+        }
+        let wait = args
+            .wait_ms
+            .map_or(Duration::from_secs(30), Duration::from_millis);
+        read_known(
+            coordinator,
+            plugin,
+            &args.reference,
+            wait,
+            &AtomicBool::new(false),
+        )
+        .map(|value| json!({"value": value}))
+    })
 }
 
 // A provider plugin's connection: the part of the control protocol it uses.
@@ -403,6 +432,20 @@ mod tests {
 
     /// What a coordinator plugin declared goes to the worker bound to the
     /// command `coordinator.toml` runs it with, so another one asks again.
+    #[test]
+    fn a_local_read_waits_for_its_provider_then_fails_closed() {
+        let stop = AtomicBool::new(false);
+        // Served late: the read waits for it.
+        let polls = std::sync::atomic::AtomicUsize::new(0);
+        let late = || polls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= 2;
+        assert!(await_served(&late, Duration::from_secs(5), &stop).is_ok());
+        // Never served: it fails closed once the wait is over.
+        let started = Instant::now();
+        let error = await_served(&|| false, Duration::from_millis(200), &stop).unwrap_err();
+        assert!(started.elapsed() < Duration::from_secs(5), "bounded");
+        assert!(format!("{error:#}").contains("not serving"), "{error:#}");
+    }
+
     #[test]
     fn declared_references_carry_the_plugins_command() {
         let dir = tempfile::tempdir().unwrap();
