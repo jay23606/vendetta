@@ -163,12 +163,6 @@ impl Shared for Teams {
         }
         self.next = offset + other.next;
         self.team_updates |= other.team_updates;
-        // An override the merged global value now matches is no override.
-        for team in self.managers.values_mut() {
-            if team.team_updates == Some(self.team_updates) {
-                team.team_updates = None;
-            }
-        }
     }
 
     fn dropped(&self, after: &Self) -> Vec<String> {
@@ -427,19 +421,28 @@ mod tests {
     }
 
     #[test]
-    fn a_merge_drops_an_override_the_merged_global_value_matches() {
+    fn a_merge_keeps_each_sides_overrides_and_ors_the_global_value() {
         let mut a = Teams::default();
         a.assign("m", &["a".into()]).unwrap();
         a.set_team_updates(None, true).unwrap();
         let mut b = Teams::default();
         b.assign("m", &["a".into()]).unwrap();
+        b.assign("n", &["c".into()]).unwrap();
         b.set_team_updates(Some("m"), true).unwrap();
+        b.set_team_updates(Some("n"), false).unwrap();
         a.merge(b);
         assert!(a.team_updates);
-        assert_eq!(a.managers["m"].team_updates, None);
-        // Turning the global value off then leaves the manager quiet.
+        assert_eq!(a.managers["m"].team_updates, Some(true));
+        assert_eq!(a.managers["n"].team_updates, Some(false));
+        // Turning the global value off leaves the overrides as they are.
         a.set_team_updates(None, false).unwrap();
-        assert!(!a.alerts("m"));
+        assert!(a.alerts("m") && !a.alerts("n"));
+        // Both sides' own: this side's wins.
+        let mut c = Teams::default();
+        c.assign("m", &["a".into()]).unwrap();
+        c.set_team_updates(Some("m"), false).unwrap();
+        a.merge(c);
+        assert_eq!(a.managers["m"].team_updates, Some(true));
     }
 
     #[test]

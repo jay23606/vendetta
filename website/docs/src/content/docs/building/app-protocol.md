@@ -1743,7 +1743,7 @@ event. Typing `/mute` or `/unmute` in the chat does the same.
 
 `team_updates {}` (`teams`) reads the global Manager updates setting and replies `{on}`;
 `set_team_updates {topic?, on}` (`set_team_updates`) sets it, or with a `topic`, the setting of the
-manager behind that chat (which overrides the global one, and is removed when it equals it), and replies
+manager behind that chat (which overrides the global one and stays when it changes), and replies
 `{on}`, the value now (a chat's effective one). It is allowed on another worker's chat, as `mute` is, and
 kept in the request ledger as any write. Every device gets the managers' `topic` events.
 

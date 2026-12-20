@@ -71,8 +71,8 @@ A manager's reply to a team update ([Managers](/using/master/#managers)) is quie
 shows in its chat, and alerts you only when the manager flags it. **Manager updates** in
 Settings (or `vendetta agent team-updates on`) makes every manager's reply alert like any
 reply. A manager's own **Notify on Team Updates** or **Quiet Team Updates** in its chat
-menu (or `vendetta agent team-updates AGENT on|off`) overrides the global setting; naming
-the global value removes the override. A muted manager, a muted sub-manager included,
+menu (or `vendetta agent team-updates AGENT on|off`) overrides the global setting, and
+stays when the global setting changes. A muted manager, a muted sub-manager included,
 always gets quiet updates: its replies never reach you or its managers unflagged. A change
 applies from the next update sent, not the turn under way. While a manager's updates are
 quiet, its routine replies fold into one "N routine team updates" row in its chat, which

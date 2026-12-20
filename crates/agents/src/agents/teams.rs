@@ -52,8 +52,8 @@ pub struct Team {
     /// names its own; a part left out is the workflows' `[team]`'s.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub choices: BTreeMap<String, crate::agents::harnesses::Choice>,
-    /// This manager's own setting for its replies to team updates, when it
-    /// differs from `Teams::team_updates`.
+    /// This manager's own setting for its replies to team updates, when the
+    /// owner set one: it wins over `Teams::team_updates`, whatever that is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team_updates: Option<bool>,
 }
@@ -347,27 +347,18 @@ impl Teams {
     }
 
     /// Sets whether replies to team updates alert the owner: `manager`'s own
-    /// setting, or with none the global one, which drops every override now
-    /// equal to it. A setting equal to the global one is no override.
-    /// Whether anything changed; refuses an agent that leads no team.
+    /// setting, always stored as an override, or with none the global one,
+    /// which leaves every override as it is. Whether anything changed;
+    /// refuses an agent that leads no team.
     pub fn set_team_updates(&mut self, manager: Option<&str>, on: bool) -> Result<bool> {
         let before = self.clone();
         match manager {
-            None => {
-                self.team_updates = on;
-                for team in self.managers.values_mut() {
-                    if team.team_updates == Some(on) {
-                        team.team_updates = None;
-                    }
-                }
-            }
+            None => self.team_updates = on,
             Some(manager) => {
-                let global = self.team_updates;
-                let team = self
-                    .managers
+                self.managers
                     .get_mut(manager)
-                    .context("That agent manages no team")?;
-                team.team_updates = (on != global).then_some(on);
+                    .context("That agent manages no team")?
+                    .team_updates = Some(on);
             }
         }
         Ok(*self != before)
@@ -779,23 +770,20 @@ mod tests {
         teams.assign("n", &keys(&["b"])).unwrap();
         assert!(!teams.alerts("m"), "off by default");
         assert!(!teams.alerts("nobody"));
-        // A manager's own setting differs from the global one.
+        // A manager's own setting is always stored, equal to the global one or not.
         assert!(teams.set_team_updates(Some("m"), true).unwrap());
         assert!(teams.alerts("m") && !teams.alerts("n"));
         assert!(!teams.set_team_updates(Some("m"), true).unwrap(), "again");
-        // Setting it to the global value removes the override.
         assert!(teams.set_team_updates(Some("m"), false).unwrap());
-        assert_eq!(teams.managers["m"].team_updates, None);
-        // The global value drops the overrides that now equal it, keeps the others.
-        teams.set_team_updates(Some("m"), true).unwrap();
+        assert_eq!(teams.managers["m"].team_updates, Some(false));
+        // The global value never touches an override.
         assert!(teams.set_team_updates(None, true).unwrap());
-        assert_eq!(teams.managers["m"].team_updates, None);
-        assert!(teams.alerts("m") && teams.alerts("n"));
-        teams.set_team_updates(Some("n"), false).unwrap();
-        assert_eq!(teams.managers["n"].team_updates, Some(false));
-        assert!(!teams.alerts("n") && teams.alerts("m"));
+        assert_eq!(teams.managers["m"].team_updates, Some(false));
+        assert!(!teams.alerts("m") && teams.alerts("n"));
+        teams.set_team_updates(Some("n"), true).unwrap();
         teams.set_team_updates(None, false).unwrap();
-        assert_eq!(teams.managers["n"].team_updates, None);
+        assert_eq!(teams.managers["n"].team_updates, Some(true));
+        assert!(teams.alerts("n") && !teams.alerts("m"));
         assert!(!teams.set_team_updates(None, false).unwrap(), "again");
         let error = teams.set_team_updates(Some("a"), true).unwrap_err();
         assert!(error.to_string().contains("manages no team"));

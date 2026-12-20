@@ -195,9 +195,8 @@ managers, never one further up.
 
 To be alerted to every such reply, turn on **Manager updates** in Settings, or run
 `vendetta agent team-updates on`. A manager can override it: **Notify on Team Updates** or
-**Quiet Team Updates** in its menu, or `vendetta agent team-updates AGENT on|off`. Setting a
-manager to the global value removes its override, and changing the global value removes the
-overrides that now equal it. A setting applies from the next update sent. A muted manager's
+**Quiet Team Updates** in its menu, or `vendetta agent team-updates AGENT on|off`. A
+manager's own setting stays when the global one changes. A setting applies from the next update sent. A muted manager's
 updates are always quiet, so its replies never reach you unflagged.
 
 A member waiting on approval is listed as needing approval and alerts you as well as its

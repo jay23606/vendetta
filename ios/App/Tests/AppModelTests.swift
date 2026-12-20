@@ -747,7 +747,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(set, true)
         let read = await model.teamUpdatesSetting()
         XCTAssertEqual(read, true)
-        XCTAssertTrue(MockSocket.teamUpdatesOwn.isEmpty, "a manager's own setting equal to the global one is removed")
+        XCTAssertEqual(MockSocket.teamUpdatesOwn["t-lead"], true, "a manager's own setting stays when the global one changes")
     }
 
     /// The search lists the chats and projects this device showed last first:

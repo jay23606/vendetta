@@ -1613,15 +1613,14 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
             case "team_updates":
                 value = ["on": .bool(Self.teamUpdates)]
             case "set_team_updates":
-                // As the server: a chat's own setting is removed when it equals the global one.
+                // As the server: a chat's own setting is always kept; the global one leaves it alone.
                 let on = frame["args"]["on"].bool == true
                 if let topic = frame["args"]["topic"].string {
-                    if on == Self.teamUpdates { Self.teamUpdatesOwn[topic] = nil } else { Self.teamUpdatesOwn[topic] = on }
+                    Self.teamUpdatesOwn[topic] = on
                     value = ["on": .bool(Self.teamUpdatesOn(topic))]
                     renamed = snapshot()["topics"].array?.first { $0["id"].string == topic }
                 } else {
                     Self.teamUpdates = on
-                    Self.teamUpdatesOwn = Self.teamUpdatesOwn.filter { $0.value != on }
                     value = ["on": .bool(on)]
                 }
             case "snooze", "unsnooze", "settle", "unsettle":
