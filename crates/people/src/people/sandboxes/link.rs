@@ -939,24 +939,22 @@ impl Link {
 
     /// What the tools plugin reported for this sandbox's target, as its worker
     /// is told: none before a first delivery, or while the plugin's report holds
-    /// it in error.
+    /// it in error. A person's worker has no tools plugin: the admin's plugin
+    /// serves the person's sandbox, so its folder's `state.json` is what was
+    /// delivered there.
     fn tools_report(&self) -> Option<Value> {
-        let kind = if vendetta_base::settings::person::is_person() {
-            "person"
-        } else {
-            "sandbox"
-        };
-        let id = format!("{kind}:{}", self.sandbox.name);
+        if vendetta_base::settings::person::is_person() {
+            return delivered_report(self.sandbox.claude_dir.as_deref()?, &self.sandbox.name);
+        }
+        let id = format!("sandbox:{}", self.sandbox.name);
         let heard = HEARD_TOOLS.lock().unwrap().get(&id).cloned()?;
-        Some(json!({"targets": [{
-            "id": id,
-            "kind": kind,
-            "state": "ready",
-            "dir": format!("{}/shared", crate::claude_proxy::TOOLS_MOUNT),
-            "revision": heard.revision?,
-            "skills": heard.skills,
-            "gateway": heard.gateway,
-        }]}))
+        Some(tools_target(
+            &id,
+            "sandbox",
+            heard.revision?,
+            json!(heard.skills),
+            json!(heard.gateway),
+        ))
     }
 
     pub fn op(&self, op: Op) -> Result<Value> {
@@ -1440,6 +1438,38 @@ struct HeardTools {
     revision: Option<u64>,
     skills: Option<String>,
     gateway: Option<bool>,
+}
+
+/// The one target a sandbox's worker is told, as it sees its folder.
+fn tools_target(id: &str, kind: &str, revision: u64, skills: Value, gateway: Value) -> Value {
+    json!({"targets": [{
+        "id": id,
+        "kind": kind,
+        "state": "ready",
+        "dir": format!("{}/shared", crate::claude_proxy::TOOLS_MOUNT),
+        "revision": revision,
+        "skills": skills,
+        "gateway": gateway,
+    }]})
+}
+
+/// A person's sandbox's report, from what the admin's plugin delivered to
+/// its folder (`claude_dir`): none before a first delivery.
+fn delivered_report(claude_dir: &std::path::Path, sandbox: &str) -> Option<Value> {
+    let state = std::fs::read(
+        claude_dir
+            .join(crate::claude_proxy::TOOLS_TOP)
+            .join("shared/state.json"),
+    )
+    .ok()?;
+    let state = serde_json::from_slice::<Value>(&state).ok()?;
+    Some(tools_target(
+        &format!("person:{sandbox}"),
+        "person",
+        state["revision"].as_u64()?,
+        state["skills"].clone(),
+        state["gateway"].clone(),
+    ))
 }
 
 /// The tools plugin's report, kept for the sandboxes' links to pass on.
@@ -2285,6 +2315,33 @@ for line in sys.stdin:
             Uncertain("x".into()).into()
         )));
         conn.close();
+    }
+
+    #[test]
+    fn a_persons_sandbox_is_told_what_the_admins_plugin_delivered_to_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(delivered_report(dir.path(), "shop"), None);
+        let shared = dir.path().join("vendetta-tools/shared");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(shared.join("state.json"), r#"{"skills":"a","mcp":"b"}"#).unwrap();
+        assert_eq!(
+            delivered_report(dir.path(), "shop"),
+            None,
+            "no revision yet"
+        );
+        std::fs::write(
+            shared.join("state.json"),
+            r#"{"revision":9,"skills":"sha256:ab","gateway":true}"#,
+        )
+        .unwrap();
+        let report = delivered_report(dir.path(), "shop").unwrap();
+        let target = &report["targets"][0];
+        assert_eq!(target["id"], "person:shop");
+        assert_eq!(target["kind"], "person");
+        assert_eq!(target["revision"], 9);
+        assert_eq!(target["skills"], "sha256:ab");
+        assert_eq!(target["gateway"], true);
+        assert_eq!(target["dir"], "/run/vendetta-tools/shared");
     }
 
     #[test]
