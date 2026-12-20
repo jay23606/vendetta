@@ -793,8 +793,6 @@ upstream = "http://127.0.0.1:{git_host.server_address[1]}"
                                  env=coordinator_env)
         stack.callback(stand.terminate)
         waiting.wait(stand_port_file.exists, lambda: 'the stand-in MCP server did not start')
-        run([str(BINARY), 'mcp', 'add', 'cstand', f'http://127.0.0.1:{stand_port_file.read_text()}/mcp'],
-            env=coordinator_env)
 
         def invite():
             return run([str(BINARY), 'coordinator', 'invite'], env=coordinator_env).stdout.strip()
@@ -812,6 +810,8 @@ upstream = "http://127.0.0.1:{git_host.server_address[1]}"
             return run([str(BINARY), '--config', str(arch_config), *arguments], env=arch_env, check=check,
                        timeout=timeout)
         arch_cli('coordinator', 'join', url, invite(), '--name', 'arch')
+        # The coordinator's library takes it through a joined worker, the owner's CLI there.
+        arch_cli('mcp', 'add', 'cstand', f'http://127.0.0.1:{stand_port_file.read_text()}/mcp')
         arch_control = owned_worker.Control(arch_env, 'fleet-vm-test')
         print('PASS an owned coordinator with the Claude, git, and tools proxies; worker arch joined')
 
@@ -1003,13 +1003,11 @@ config = json.loads(state.read_text())
 config['hasSeenAutoDefaultNudge'] = True
 state.write_text(json.dumps(config))
 EOF''')
-        shared = vt('share host --mcp cstand', check=False, tty=True)
-        assert shared.returncode == 0, f'share host --mcp cstand failed:\n{shared.stdout}\n{shared.stderr}'
-        # `share` returns once the plugin serves it: the gateway is already in the worker's
-        # agents' plugin, which Claude reads when it starts, so the agent created next has it.
-        handed = vm.ssh('grep -q \'"vendetta"\' ~/.local/state/vendetta/tools/host/vendetta-tools/shared/.mcp.json',
-                        check=False)
-        assert handed.returncode == 0, 'share host --mcp returned before vm\'s agents got the gateway'
+        # The owner's own agents get all of the library, so the gateway reaches the VM's host
+        # folder with no share; Claude reads it when it starts, so the agent created next has it.
+        waiting.wait(lambda: vm.ssh('grep -q \'"vendetta"\' ~/.local/state/vendetta/tools/host/vendetta-tools/shared/.mcp.json',
+                                    check=False).returncode == 0,
+                     lambda: 'the gateway never reached vm\'s host folder', timeout=120)
         done = vt('agent create --provider claude --cwd ~/projects/demo --prompt VM-PING-tools', check=False,
                   timeout=180)
         assert done.returncode == 0, f'agent create (tools) failed:\n{done.stdout}\n{done.stderr}'
