@@ -3,6 +3,7 @@
 //! limits applied before one enters (`scan`), the read-only content-addressed
 //! store (`store`), the wire frames that carry them (`wire`), finding skills in a fetched folder (`discover`), and the
 //! entries and manifest the coordinator keeps and pushes (`entries`).
+pub mod cli;
 pub mod discover;
 pub mod entries;
 pub mod files;

@@ -18,6 +18,11 @@ use std::{
 };
 use vendetta_library::{entries::Manifest, store::Store, wire};
 
+enum Sink {
+    Local(Arc<Service>),
+    Remote(PathBuf),
+}
+
 /// What the worker holds of the library now.
 #[derive(Clone, Debug, Default)]
 pub struct Held {
@@ -30,6 +35,8 @@ pub struct Held {
 
 pub struct Consumer {
     pub store: Arc<Store>,
+    /// Where a live skill's changes go: this plugin's own library, or the coordinator's.
+    sink: Sink,
     held: Arc<Mutex<Held>>,
     stop: Arc<AtomicBool>,
 }
@@ -65,6 +72,7 @@ impl Consumer {
     /// The library this plugin keeps itself, read directly.
     pub fn local(service: Arc<Service>) -> Self {
         let store = service.store.clone();
+        let sink = service.clone();
         let held = Arc::new(Mutex::new(Held::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let (thread_held, thread_stop) = (held.clone(), stop.clone());
@@ -85,7 +93,12 @@ impl Consumer {
                 service.wait_change(seen, Duration::from_millis(500));
             }
         });
-        Self { store, held, stop }
+        Self {
+            store,
+            sink: Sink::Local(sink),
+            held,
+            stop,
+        }
     }
 
     /// The coordinator's library, through `socket`, kept in `store`.
@@ -108,6 +121,7 @@ impl Consumer {
         let stop = Arc::new(AtomicBool::new(false));
         let (thread_held, thread_stop) = (held.clone(), stop.clone());
         let thread_store = store.clone();
+        let sink = Sink::Remote(socket.clone());
         std::thread::spawn(move || {
             while !thread_stop.load(Ordering::Acquire) {
                 if let Err(error) =
@@ -119,7 +133,23 @@ impl Consumer {
                 sleep_unless(&thread_stop, RETRY);
             }
         });
-        Self { store, held, stop }
+        Self {
+            store,
+            sink,
+            held,
+            stop,
+        }
+    }
+
+    /// Sends a live skill's files to the library that holds it.
+    pub fn put_live(&self, name: &str, files: &[vendetta_library::File]) -> Result<()> {
+        match &self.sink {
+            Sink::Local(service) => service.put_live("local", name, files),
+            Sink::Remote(socket) => {
+                let stream = connect(socket)?;
+                wire::call(stream, &json!({"op": "put_live", "name": name}), files).map(drop)
+            }
+        }
     }
 }
 

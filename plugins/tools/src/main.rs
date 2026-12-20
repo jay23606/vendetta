@@ -228,6 +228,8 @@ fn run() -> Result<()> {
     client.call("report_health", json!({"state": "running"}))?;
     let reloads = share::reload::Reloads::start(client.clone())?;
     let mut targets: BTreeMap<String, Live> = BTreeMap::new();
+    let mut watch = library::live::Watch::default();
+    let mut watched = Instant::now() - RESYNC;
     let mut synced = Instant::now() - RESYNC;
     let mut reported = String::new();
     let report_every = vendetta_tools::timer("TOOLS_REPORT", REPORT);
@@ -283,6 +285,14 @@ fn run() -> Result<()> {
                         target,
                         share: share::Served::default(),
                     });
+            }
+        }
+        if watched.elapsed() >= vendetta_tools::share::REREAD {
+            watched = Instant::now();
+            for (name, error) in watch.tick(&dir.join("live.json"), &|name, files| {
+                consumer.put_live(name, files)
+            }) {
+                eprintln!("vendetta-tools: live skill {name}: {error:#}");
             }
         }
         let held = consumer.snapshot();

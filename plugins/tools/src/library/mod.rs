@@ -6,6 +6,7 @@
 //! the skills' files from the coordinator's (`consume`).
 pub mod builtin;
 pub mod consume;
+pub mod live;
 pub mod serve;
 
 use anyhow::{Context, Result, bail, ensure};

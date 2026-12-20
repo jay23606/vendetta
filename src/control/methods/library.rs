@@ -189,7 +189,7 @@ fn skill_install(control: &mut Control, name: &str, arguments: Value) -> Result<
     for skill in picks {
         let entry = put(skill, &fetched, "install", args.live)?;
         if args.live {
-            live::watch(&entry.name, &skill.folder)?;
+            live::watch(&entry.name, &skill.folder, &confirmed)?;
         }
         installed.push(row(&entry));
     }
@@ -247,7 +247,8 @@ fn skill_list(_control: &mut Control, _name: &str, arguments: Value) -> Result<V
 }
 
 /// The folders this worker reads live, which its tools plugin watches
-/// (`plugins/tools/src/library/live.rs`): `tools/live.json`, `{NAME: PATH}`.
+/// (`plugins/tools/src/library/live.rs`): `tools/live.json`, `{NAME: {path,
+/// confirmed: [[PATH, SHA256]]}}`.
 mod live {
     use super::*;
 
@@ -255,16 +256,23 @@ mod live {
         vendetta_protocol::state_directory().join("tools/live.json")
     }
 
-    fn read() -> std::collections::BTreeMap<String, String> {
+    fn read() -> std::collections::BTreeMap<String, Value> {
         std::fs::read(path())
             .ok()
             .and_then(|raw| serde_json::from_slice(&raw).ok())
             .unwrap_or_default()
     }
 
-    pub(super) fn watch(name: &str, folder: &std::path::Path) -> Result<()> {
+    pub(super) fn watch(
+        name: &str,
+        folder: &std::path::Path,
+        confirmed: &[(String, String)],
+    ) -> Result<()> {
         let mut live = read();
-        live.insert(name.to_owned(), folder.display().to_string());
+        live.insert(
+            name.to_owned(),
+            json!({"path": folder.display().to_string(), "confirmed": confirmed}),
+        );
         vendetta_protocol::write_private(&path(), &serde_json::to_vec(&live)?)
     }
 
