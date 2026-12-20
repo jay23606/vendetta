@@ -203,15 +203,16 @@ in_git_tree() {
 remove_old_skills() (
     set -euo pipefail
     local skill link folder
+    local claude="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
     for skill in vendetta vendetta-teams vendetta-pages vendetta-alerts; do
-        for link in "$HOME/.claude/skills/$skill" "$HOME/.codex/skills/$skill"; do
+        for link in "$claude/skills/$skill" "$HOME/.codex/skills/$skill"; do
             if [[ -L "$link" && "$(readlink -- "$link")" == "$HOME/.agents/skills/$skill" ]] \
                 && ! in_git_tree "$(dirname -- "$link")"; then
                 rm -f -- "$link"
             fi
         done
     done
-    folder="$HOME/.claude/skills/vendetta"
+    folder="$claude/skills/vendetta"
     if [[ -d "$folder" && ! -L "$folder" ]] && ! in_git_tree "$folder"; then
         if [[ "${1-}" == whole ]] && grep -qx '  "name": "vendetta",' "$folder/.claude-plugin/plugin.json" 2>/dev/null; then
             rm -rf -- "${folder:?}"

@@ -114,6 +114,19 @@ def old_skills():
                        check=True, env={**os.environ, "HOME": str(home)}, capture_output=True)
         assert (dotfiles / "claude/vendetta-pages").is_symlink(), "a link in a git checkout went"
         assert (dotfiles / "claude/vendetta/SKILL.md").is_file(), "a folder in a git checkout went"
+        # CLAUDE_CONFIG_DIR is Claude's folder: its links and skill file go, ~/.claude's stay.
+        config = Path(temporary) / "claude-config"
+        (config / "skills/vendetta").mkdir(parents=True)
+        (config / "skills/vendetta/SKILL.md").write_text("name: vendetta\n")
+        (home / ".claude/skills").unlink()
+        (home / ".claude/skills").mkdir()
+        (home / ".claude/skills/vendetta").mkdir()
+        (home / ".claude/skills/vendetta/SKILL.md").write_text("name: vendetta\n")
+        subprocess.run(["bash", "-c", 'source "$1"; remove_old_skills', "skills", str(ROOT / "install.sh")],
+                       check=True, env={**os.environ, "HOME": str(home), "CLAUDE_CONFIG_DIR": str(config)},
+                       capture_output=True)
+        assert not (config / "skills/vendetta/SKILL.md").exists(), "CLAUDE_CONFIG_DIR's old skill file stayed"
+        assert (home / ".claude/skills/vendetta/SKILL.md").is_file(), "~/.claude was touched under CLAUDE_CONFIG_DIR"
     print("PASS: the install removes only Vendetta's own old links, never under ~/.agents or in a git tree")
 
 

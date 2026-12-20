@@ -65,9 +65,15 @@ pub(crate) fn reload(
     let Some(seen) = changed(&kept, request) else {
         return Ok(vendetta_harness::wire::Reloaded::default());
     };
-    let client = vendetta_protocol::Client::from_env("harness-opencode-reload")?;
-    let listed =
-        client.call_timeout("list_agents", json!({}), std::time::Duration::from_secs(3))?;
+    // Inside a 5 s call: the connect and the worker's hello share the 3 s, not the 60 s a plain client waits.
+    let wait = std::time::Duration::from_secs(3);
+    let socket = std::env::var_os(vendetta_protocol::SOCKET_ENV)
+        .context("the worker's control socket is not set")?;
+    let stream =
+        vendetta_protocol::bounded::connect(Path::new(&socket), std::time::Instant::now() + wait)?;
+    let client =
+        vendetta_protocol::Client::over_bounded(stream, "harness-opencode-reload", wait, 4 << 20)?;
+    let listed = client.call_timeout("list_agents", json!({}), wait)?;
     // Remembered once the sessions are named: a failed listing asks again.
     let _ = remember(&kept, &seen);
     Ok(restarting(&listed))
