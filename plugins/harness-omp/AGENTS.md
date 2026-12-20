@@ -60,7 +60,10 @@ The owner's rules: change them only when asked; add new ones here.
   replaces only its own logins' lists, an empty one too. Each list names omp's default
   (`DEFAULT_MODEL_PER_PROVIDER`), which a start with no model runs
   (`agents::harnesses::login_model`).
-- `--plugin-dir` on the worker's shared tools plugin when it exists.
+- Central tools (`src/tools.rs`): a target's skills folder is a `skills.customDirectories` entry in
+  `config.yml`, edited with `yaml-edit` so comments, order and formatting stay (tested on a config like
+  the owner's), and its gateway the `vendetta` entry of `mcp.json`, never replacing an owner's server of
+  that name. omp's extension can add a skills folder at load but no MCP server, hence the config.
 
 ## Shared logins
 

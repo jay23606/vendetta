@@ -8,8 +8,8 @@ Rules for `plugins/harness-agy`: the Antigravity CLI (`agy`).
   They name no workspace or title: those come from `src/index.rs`, agy's SQLite index
   (`conversation_summaries.db`), read-only, waiting at most 200 ms on agy's lock. A
   title lands there after the last transcript write, hence `index_titles`.
-- `src/install.rs`: `~/.gemini/config/plugins/vendetta/` (hooks, links into the tools plugin's
-  shared plugin); in agy's `settings.json`, `trustedWorkspaces` and no survey.
+- `src/install.rs`: `~/.gemini/config/plugins/vendetta/` (hooks; `tools_register` adds the
+  links to a target's `skills` and `.mcp.json`, and only links into registered folders are ever removed); in agy's `settings.json`, `trustedWorkspaces` and no survey.
 - `src/screen.rs` reads agy's screen for what hooks never say; `src/blocker.rs` reads pickers;
   `screens/` holds real captures the tests read.
 - `src/cached.rs`: `agy usage` and `agy models`, run in the background; while agy's token file
