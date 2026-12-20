@@ -190,18 +190,21 @@ fn bind() -> Result<Listening> {
 
 /// One line of at most [`MAX_HEADER`] bytes, read a byte at a time.
 fn header(stream: &mut UnixStream) -> Result<serde_json::Value> {
-    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    // The whole line by one deadline, however slowly it trickles.
+    let mut within = vendetta_protocol::bounded::Within::new(
+        &*stream,
+        std::time::Instant::now() + Duration::from_secs(10),
+    );
     let mut line = Vec::new();
     let mut byte = [0u8; 1];
     loop {
-        ensure!(stream.read(&mut byte)? == 1, "The connection ended early");
+        ensure!(within.read(&mut byte)? == 1, "The connection ended early");
         if byte[0] == b'\n' {
             break;
         }
         line.push(byte[0]);
         ensure!(line.len() <= MAX_HEADER, "The first line is too long");
     }
-    stream.set_read_timeout(None)?;
     Ok(serde_json::from_slice(&line)?)
 }
 

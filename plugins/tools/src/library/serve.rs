@@ -141,15 +141,24 @@ fn open(
     Value,
     Vec<vendetta_library::File>,
 )> {
-    stream.set_read_timeout(Some(FIRST))?;
+    // The first two frames whole within FIRST, however slowly they trickle.
+    let end = stream.try_clone()?;
+    let cut = vendetta_protocol::bounded::CutOff::after(FIRST, move || {
+        let _ = end.shutdown(std::net::Shutdown::Both);
+    })?;
     let mut reader = BufReader::new(stream.try_clone()?);
-    let (header, _) = read_frame(&mut reader)?;
-    let from = header["from"]
-        .as_str()
-        .filter(|from| !from.is_empty() && from.len() <= 64)
-        .context("The first line names the worker")?
-        .to_owned();
-    let (request, files) = read_frame(&mut reader)?;
+    let read = (|| -> Result<_> {
+        let (header, _) = read_frame(&mut reader)?;
+        let from = header["from"]
+            .as_str()
+            .filter(|from| !from.is_empty() && from.len() <= 64)
+            .context("The first line names the worker")?
+            .to_owned();
+        let (request, files) = read_frame(&mut reader)?;
+        Ok((from, request, files))
+    })();
+    ensure!(!cut.done(), "The first lines took too long");
+    let (from, request, files) = read?;
     Ok((reader, from, request, files))
 }
 

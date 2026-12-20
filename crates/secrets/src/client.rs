@@ -5,7 +5,7 @@
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, os::unix::net::UnixStream, path::PathBuf, time::Duration};
+use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 use vendetta_protocol::{
     Frame,
     secrets::{
@@ -99,10 +99,16 @@ impl Client {
     }
 
     fn exchange(&self, method: &str, params: Value, wait: Duration) -> Result<Value> {
-        let stream = UnixStream::connect(&self.socket)
+        // The whole exchange by one deadline, however slowly the host answers.
+        let deadline = std::time::Instant::now() + wait + MARGIN;
+        let stream = vendetta_protocol::bounded::connect(&self.socket, deadline)
             .map_err(|_| anyhow!("secrets_failed: the Vendetta host is unavailable"))?;
         stream.set_read_timeout(Some(wait + MARGIN))?;
         stream.set_write_timeout(Some(MARGIN))?;
+        let end = stream.try_clone()?;
+        let cut = vendetta_protocol::bounded::CutOff::after(wait + MARGIN, move || {
+            let _ = end.shutdown(std::net::Shutdown::Both);
+        })?;
         let mut writer = stream.try_clone()?;
         let mut reader = std::io::BufReader::new(stream);
         let mut ask = |id: u64, method: &str, params: Value| -> Result<Value> {
@@ -134,7 +140,11 @@ impl Client {
             "hello",
             json!({"plugin": self.plugin, "protocol": vendetta_protocol::PROTOCOL}),
         )?;
-        ask(2, method, params)
+        let answer = ask(2, method, params);
+        if cut.done() {
+            bail!("secrets_failed: the Vendetta host did not answer in time");
+        }
+        answer
     }
 
     /// The value `reference` names: an item this plugin saved, or one it
