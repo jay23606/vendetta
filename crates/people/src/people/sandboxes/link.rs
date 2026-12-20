@@ -449,6 +449,28 @@ struct Dirty {
 }
 
 impl Dirty {
+    /// Whether anything is said to have changed.
+    fn any(&self) -> bool {
+        let Self {
+            agents,
+            history,
+            teams,
+            prompts,
+            projects,
+            activity,
+            notes,
+            transcripts,
+        } = self;
+        *agents
+            || *history
+            || *teams
+            || *prompts
+            || *projects
+            || *activity
+            || *notes
+            || !transcripts.is_empty()
+    }
+
     fn all() -> Self {
         Self {
             agents: true,
@@ -755,7 +777,7 @@ impl Link {
     /// Files its worker's new notes for its chats under the host's keys
     /// (`accepted_notes`), and says whether any were. The first read only
     /// takes the newest number: what was written before the link is not
-    /// news, and a restarted sandbox's numbers begin again.
+    /// news, and numbers that went back begin again the same way.
     fn read_notes(&self) -> bool {
         let Ok(read) = self
             .call("agent_notes", json!({}), REFRESH_CALL)
@@ -764,18 +786,8 @@ impl Link {
             return false;
         };
         let newest = read.notes.iter().map(|note| note.id).max().unwrap_or(0);
-        let after = {
-            let mut seen = self.notes_seen.lock().unwrap();
-            let after = match *seen {
-                Some(seen) if seen <= newest => seen,
-                Some(_) => 0,
-                None => {
-                    *seen = Some(newest);
-                    return false;
-                }
-            };
-            *seen = Some(newest);
-            after
+        let Some(after) = notes_after(&mut self.notes_seen.lock().unwrap(), newest) else {
+            return false;
         };
         let known: BTreeSet<String> = {
             let snapshot = self.snapshot.lock().unwrap();
@@ -1351,11 +1363,7 @@ fn refresh_loop(link: &Link, links: &Links, conn: &Arc<Conn>) {
         let dirty = {
             let (lock, signal) = &link.dirty;
             let mut dirty = lock.lock().unwrap();
-            let idle = !(dirty.agents
-                || dirty.history
-                || dirty.teams
-                || dirty.prompts
-                || !dirty.transcripts.is_empty());
+            let idle = !dirty.any();
             // A new link reads everything at once, whatever was said before;
             // a failed first read is tried again only every REFRESH.
             if idle && tried {
@@ -1365,13 +1373,7 @@ fn refresh_loop(link: &Link, links: &Links, conn: &Arc<Conn>) {
                     .0;
             }
             let mut taken = std::mem::take(&mut *dirty);
-            let said = taken.agents
-                || taken.history
-                || taken.teams
-                || taken.prompts
-                || taken.projects
-                || taken.activity
-                || !taken.transcripts.is_empty();
+            let said = taken.any();
             // Nothing said it changed, or events never leave it quiet long
             // enough: reread all now and then anyway.
             let due = vendetta_protocol::timer("LINK_REFRESH", REFRESH);
@@ -1560,6 +1562,16 @@ fn serve_host_call(link: &Link, links: &Links, call: u64) {
 }
 
 type ActivityRead = vendetta_protocol::rpc::activity::Activity;
+
+/// The number after which a read's notes are news, given the newest taken
+/// before (`seen`, then the newest now): none at the first read, and none
+/// when the numbers went back (a restarted sandbox, or one that said a number
+/// it never reached), so nothing is shown twice.
+fn notes_after(seen: &mut Option<u64>, newest: u64) -> Option<u64> {
+    let after = seen.filter(|seen| *seen <= newest);
+    *seen = Some(newest);
+    after
+}
 
 /// The notes a sandbox's worker wrote that the host shows, as `(host key,
 /// text)`: only for a chat of an agent the sandbox itself lists, under that
@@ -1951,6 +1963,46 @@ mod scripted;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A note number that went back, however far it went first, starts
+    /// afresh: nothing is shown again.
+    #[test]
+    fn note_numbers_that_go_back_start_afresh() {
+        let mut seen = None;
+        assert_eq!(
+            notes_after(&mut seen, 3),
+            None,
+            "the first read is not news"
+        );
+        assert_eq!(notes_after(&mut seen, 5), Some(3));
+        assert_eq!(notes_after(&mut seen, u64::MAX), Some(5));
+        assert_eq!(notes_after(&mut seen, 1), None, "replayed from the start");
+        assert_eq!(notes_after(&mut seen, 2), Some(1));
+    }
+
+    /// Every field of what changed wakes the refresh, notes too.
+    #[test]
+    fn a_note_alone_wakes_the_refresh() {
+        let none = Dirty {
+            agents: false,
+            history: false,
+            teams: false,
+            prompts: false,
+            projects: false,
+            activity: false,
+            notes: false,
+            transcripts: BTreeSet::new(),
+        };
+        assert!(!none.any());
+        assert!(
+            Dirty {
+                notes: true,
+                ..none
+            }
+            .any()
+        );
+        assert!(Dirty::all().any());
+    }
 
     pub(super) fn sandbox(name: &str) -> Sandbox {
         Sandbox {
