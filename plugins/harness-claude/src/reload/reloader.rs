@@ -170,6 +170,38 @@ impl Reloader {
         );
     }
 
+    /// The reload of `key` for `asked` was sent, or refused before it went out.
+    /// Content that landed while it was in flight (`queue` replaced the entry's)
+    /// is not the content it asked for: the entry stays to be sent again, and
+    /// is never confirmed as loaded for it.
+    pub fn sent(&mut self, key: &str, asked: &Applied, refused: bool, before: Option<String>) {
+        let Some(entry) = self.pending.get_mut(key) else {
+            return;
+        };
+        if &entry.applied != asked {
+            entry.idle_since = None;
+            entry.dispatched = None;
+            entry.refusals = 0;
+            return;
+        }
+        // Refused before it went out: waits for idle again, until it has
+        // been refused too often while reading idle.
+        if refused {
+            entry.idle_since = None;
+            entry.refusals += 1;
+            if entry.refusals >= REFUSALS {
+                eprintln!(
+                    "vendetta-harness-claude: the reload of {key} was refused {REFUSALS} times"
+                );
+                self.give_up(key);
+            }
+            return;
+        }
+        // Out, or uncertain: the plugin reload restarts the Mod, whose reply is
+        // lost with it. Never sent again; the Mod confirms it.
+        entry.dispatched = Some((Instant::now(), before));
+    }
+
     /// The conversations waiting for a reload: `reload_pending`.
     pub fn forced(&self) -> BTreeSet<String> {
         self.pending
@@ -366,6 +398,27 @@ mod tests {
                 .len(),
             2
         );
+    }
+
+    #[test]
+    fn a_reload_sent_for_old_content_never_confirms_the_newer_content() {
+        let mut state = Reloader::default();
+        let live = session("a", true);
+        state.queue(&live, &content("sha256:1", true));
+        // The send for v1 is in flight when v2 lands.
+        let asked = state.pending["a"].applied.clone();
+        state.queue(&live, &content("sha256:2", true));
+        state.sent("a", &asked, false, Some("helper".into()));
+        let entry = &state.pending["a"];
+        assert_eq!(entry.applied, content("sha256:2", true));
+        assert!(
+            entry.dispatched.is_none(),
+            "v2 was marked sent with no reload for it"
+        );
+        // Its own send then counts.
+        let asked = entry.applied.clone();
+        state.sent("a", &asked, false, Some("helper".into()));
+        assert!(state.pending["a"].dispatched.is_some());
     }
 
     #[test]

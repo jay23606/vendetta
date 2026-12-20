@@ -10,7 +10,7 @@ mod reloader;
 
 use anyhow::Result;
 pub use reloader::Applied;
-use reloader::{CONFIRM, REFUSALS, Reloader, SETTLED, Session};
+use reloader::{CONFIRM, Reloader, SETTLED, Session};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
@@ -179,28 +179,9 @@ fn pass(shared: &Shared) -> Result<()> {
             json!({"id": pending.id, "text": text, "require_idle": true}),
             SEND,
         );
+        let refused = matches!(&sent, Ok(receipt) if receipt["submitted"] != true);
         let mut state = shared.state.lock().unwrap();
-        let reloader = &mut state.reloader;
-        let Some(entry) = reloader.pending.get_mut(&key) else {
-            continue;
-        };
-        match sent {
-            // Refused before it went out: waits for idle again, until it has
-            // been refused too often while reading idle.
-            Ok(receipt) if receipt["submitted"] != true => {
-                entry.idle_since = None;
-                entry.refusals += 1;
-                if entry.refusals >= REFUSALS {
-                    eprintln!(
-                        "vendetta-harness-claude: the reload of {key} was refused {REFUSALS} times"
-                    );
-                    reloader.give_up(&key);
-                }
-            }
-            // Out, or uncertain: the plugin reload restarts the Mod, whose
-            // reply is lost with it. Never sent again; the Mod confirms it.
-            _ => entry.dispatched = Some((Instant::now(), before)),
-        }
+        state.reloader.sent(&key, &pending.applied, refused, before);
     }
     // Confirmations: the Mod registered again after the command.
     let mut state = shared.state.lock().unwrap();
