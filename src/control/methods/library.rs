@@ -128,15 +128,15 @@ fn fetched(source: &str, git_ref: Option<&str>, live: bool) -> Result<Fetched> {
     }
 }
 
-/// A live folder to install: never one a harness scans.
+/// A live folder to install: no folder it holds a skill in is one a harness scans
+/// (a parent such as `~/.claude` holds them below it).
 fn installable(source: &str, git_ref: Option<&str>, live: bool) -> Result<Fetched> {
     let fetched = fetched(source, git_ref, live)?;
     if live {
-        let home =
-            std::path::PathBuf::from(vendetta_protocol::dirs::var_os("HOME").context("No HOME")?);
-        let config = vendetta_protocol::dirs::var_os("XDG_CONFIG_HOME")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| home.join(".config"));
+        let (home, config) = vendetta_library::import::homes()?;
+        for skill in &fetched.skills {
+            vendetta_library::import::refuse_harness_folder(&skill.folder, &home, &config)?;
+        }
         vendetta_library::import::refuse_harness_folder(
             std::path::Path::new(&fetched.text),
             &home,
@@ -408,11 +408,7 @@ fn mcp_login_finish(control: &mut Control, name: &str, arguments: Value) -> Resu
 fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
     control.require_owner_decision(name)?;
     let args: SkillImport = serde_json::from_value(arguments)?;
-    let home =
-        std::path::PathBuf::from(vendetta_protocol::dirs::var_os("HOME").context("No HOME")?);
-    let config = vendetta_protocol::dirs::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| home.join(".config"));
+    let (home, config) = vendetta_library::import::homes()?;
     let roots = vendetta_library::import::scanned(&home, &config);
     let library = library()?;
     // All or none before anything is written.

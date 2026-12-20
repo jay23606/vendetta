@@ -250,11 +250,7 @@ fn import_skills(
     yes: bool,
 ) -> Result<()> {
     let client = worker()?;
-    let home =
-        std::path::PathBuf::from(vendetta_protocol::dirs::var_os("HOME").context("No HOME")?);
-    let config = vendetta_protocol::dirs::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| home.join(".config"));
+    let (home, config) = crate::import::homes()?;
     let listed = harness_import(&client, serde_json::json!({"op": "list"}))?;
     let (mut found, clashes) =
         crate::import::found(&listed["results"], &home.join(".agents/skills"));

@@ -255,10 +255,42 @@ pub fn scanned(home: &Path, config: &Path) -> Vec<PathBuf> {
     ]
 }
 
-/// Every folder a harness reads skills from: the ones `scanned` names and omp's.
+/// The owner's home and config folders: an empty `XDG_CONFIG_HOME` is unset.
+pub fn homes() -> Result<(PathBuf, PathBuf)> {
+    let home = PathBuf::from(
+        vendetta_protocol::dirs::var_os("HOME").ok_or_else(|| anyhow::anyhow!("No HOME"))?,
+    );
+    let config = vendetta_protocol::dirs::var_os("XDG_CONFIG_HOME")
+        .filter(|folder| !folder.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".config"));
+    Ok((home, config))
+}
+
+/// Every folder a harness reads skills from: the ones `scanned` names, omp's,
+/// and where the harnesses' own variables move them.
 pub fn harness_skills(home: &Path, config: &Path) -> Vec<PathBuf> {
+    harness_skills_in(home, config, &vendetta_protocol::dirs::var_os)
+}
+
+/// [`harness_skills`], reading each variable through `env`.
+pub fn harness_skills_in(
+    home: &Path,
+    config: &Path,
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+) -> Vec<PathBuf> {
     let mut folders = scanned(home, config);
     folders.push(home.join(".omp/agent/skills"));
+    for variable in [
+        "CLAUDE_CONFIG_DIR",
+        "CODEX_HOME",
+        "PI_CODING_AGENT_DIR",
+        "OPENCODE_CONFIG_DIR",
+    ] {
+        if let Some(folder) = env(variable).filter(|folder| !folder.is_empty()) {
+            folders.push(PathBuf::from(folder).join("skills"));
+        }
+    }
     folders
 }
 
@@ -526,6 +558,33 @@ mod tests {
         assert_eq!(kept.others, [(0, true), (1, false)]);
         let refused = plan(&found[0], &hashes, Some("held"), Some("codex")).unwrap_err();
         assert!(refused.contains("already in the library"), "{refused}");
+    }
+
+    #[test]
+    fn the_harnesses_own_variables_move_the_folders_they_scan() {
+        let home = tempfile::tempdir().unwrap();
+        let config = home.path().join(".config");
+        let env = |name: &str| -> Option<std::ffi::OsString> {
+            match name {
+                "CLAUDE_CONFIG_DIR" => Some("/c/claude".into()),
+                "CODEX_HOME" => Some("/c/codex".into()),
+                "PI_CODING_AGENT_DIR" => Some("/c/omp".into()),
+                "OPENCODE_CONFIG_DIR" => Some("/c/opencode".into()),
+                _ => Some("".into()),
+            }
+        };
+        let folders = harness_skills_in(home.path(), &config, &env);
+        for moved in ["claude", "codex", "omp", "opencode"] {
+            assert!(
+                folders.contains(&PathBuf::from(format!("/c/{moved}/skills"))),
+                "{moved}"
+            );
+        }
+        // An empty variable is unset.
+        assert_eq!(
+            harness_skills_in(home.path(), &config, &|_| Some("".into())).len(),
+            5
+        );
     }
 
     #[test]
