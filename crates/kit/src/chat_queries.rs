@@ -227,6 +227,7 @@ pub fn snippet(text: &str, query: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::AgentState;
     use serde_json::{Value, json};
 
     #[test]
@@ -293,6 +294,24 @@ mod tests {
         let run = |id: &str| hits.iter().find(|h| h.id == id).unwrap().run.clone();
         assert_eq!(run("2").as_deref(), Some("1"));
         assert_eq!(run("3"), None);
+    }
+
+    #[test]
+    fn a_routine_team_update_leaves_a_managers_row_time_and_preview_alone() {
+        let topic = json!({"id": "t", "title": "t", "state": "idle", "master": false, "manager": true,
+            "read": "0", "created_ms": 1, "muted": false, "kept": false, "ephemeral": false, "reload_pending": false});
+        let card = json!({"id": "3", "topic": "t", "from": "owner", "ts": 500, "kind": "text", "text": "Vendetta team update", "format": "plain",
+            "origin": {"kind": "worker", "name": "Team update"}});
+        let work = json!({"id": "4", "topic": "t", "from": "agent", "ts": 510, "kind": "text", "text": "", "format": "progress", "responses": ["a"]});
+        let reply = json!({"id": "5", "topic": "t", "from": "agent", "ts": 520, "kind": "text", "text": "Routine.", "format": "markdown", "quiet": true, "routine": true});
+        let earlier = json!({"id": "1", "topic": "t", "from": "agent", "ts": 100, "kind": "text", "text": "Earlier answer", "format": "markdown"});
+        let mut chat = Chat::new();
+        chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
+            "root_read": "0", "queues": [], "topics": [topic], "messages": [earlier, card, work, reply]}));
+        let topic = chat.state.topics["t"].clone();
+        assert_eq!(chat.activity(&topic), 100);
+        let preview = chat.row_preview(Some("t"), AgentState::Idle).unwrap();
+        assert!(preview.contains("Earlier answer"), "{preview}");
     }
 
     #[test]

@@ -1299,24 +1299,32 @@ impl Chat {
     }
 
     /// When a chat was last active, as the list orders it: its newest
-    /// message's time, else when it was made.
+    /// message's time outside a folded routine run, else when it was made.
     pub fn activity(&self, topic: &Topic) -> i64 {
-        self.list(&topic.id)
-            .iter()
-            .rev()
-            .find(|m| !m.routine)
-            .map_or(topic.created_ms, |m| m.ts)
+        self.latest(&topic.id).map_or(topic.created_ms, |m| m.ts)
     }
 
     /// What a chat's row says under its title while its agent is in
-    /// `state`, from its newest message; none while it has none.
+    /// `state`, from its newest message outside a folded routine run (its
+    /// newest at all when it holds only those); none while it has none.
     pub fn row_preview(&self, topic: Option<&str>, state: AgentState) -> Option<String> {
         let list = self.list(&key(topic));
-        list.iter()
-            .rev()
-            .find(|m| !m.routine)
+        self.latest(&key(topic))
             .or(list.last())
             .map(|m| m.row_preview(state))
+    }
+
+    /// A chat's newest message that no folded routine run holds: the card, its
+    /// work and its routine replies leave the row as they were.
+    fn latest(&self, k: &str) -> Option<&Message> {
+        let list = self.list(k);
+        let spans = crate::rows::routine_spans(list);
+        list.iter().enumerate().rev().find_map(|(at, m)| {
+            let held = spans
+                .iter()
+                .any(|&(first, end, _)| (first..end).contains(&at));
+            (!held && !m.routine).then_some(m)
+        })
     }
 
     /// The cards above a chat's composer for messages sent while its agent works (`queued`).

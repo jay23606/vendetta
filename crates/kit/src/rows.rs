@@ -251,7 +251,7 @@ fn part(message: &Message) -> Part {
 /// reply and nothing else of the manager's, and adjacent turns that fold are
 /// one run. A turn without a routine reply stays open: it is still running,
 /// or the manager flagged its reply.
-fn routine_spans(messages: &[Message]) -> Vec<(usize, usize, usize)> {
+pub(crate) fn routine_spans(messages: &[Message]) -> Vec<(usize, usize, usize)> {
     let mut spans: Vec<(usize, usize, usize)> = Vec::new();
     let mut at = 0;
     while at < messages.len() {
