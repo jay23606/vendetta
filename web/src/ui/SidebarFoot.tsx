@@ -1,17 +1,38 @@
-// The sidebar's foot: Tasks, Calendar, Schedules and Settings, and the plan's usage meters.
+// The sidebar's foot: every screen (Usage, Resources, Apps, Tasks and the rest, with their figures and badges), Settings, and the plan's usage meters.
 import { Settings } from "lucide-react";
 import { useCallback, useState } from "react";
 import { shortLimit } from "../kit/usage";
 import { store } from "../model/store";
 import { cx, providerName } from "./common";
 import { useMasterUsage } from "./plugin/UsagePart";
+import { HintChip, useActionKey, useHint } from "./shortcuts";
 import { type Screen, NavStatus } from "./screens";
 import { Meter, UsageDialog } from "./Usage";
 
-const FOOT = ["tasks", "calendar", "schedules"];
+/** A screen in the foot: its icon, name and figure; its key in the tooltip, and as a chip while Alt is held. */
+function FootScreen({ screen }: { screen: Screen }) {
+  const key = useActionKey(screen.id);
+  const chip = useHint(screen.id);
+  const detail = screen.status ? screen.status.text : screen.count ? String(screen.count) : undefined;
+  return (
+    <button
+      type="button"
+      className={cx("foot-item", screen.current && "is-current")}
+      data-action={screen.id}
+      aria-label={detail ? `${screen.label}, ${detail}` : screen.label}
+      aria-current={screen.current ? "page" : undefined}
+      title={key ? `${screen.label} (${key})` : screen.label}
+      onClick={screen.run}
+    >
+      <span className="foot-item__icon" aria-hidden>{screen.icon(13)}</span>
+      {screen.label}
+      {screen.status ? <NavStatus status={screen.status} className="foot-item__count" /> : !!screen.count && <span className="foot-item__count num" aria-hidden>{screen.count}</span>}
+      {chip && <HintChip keys={chip} />}
+    </button>
+  );
+}
 
 export function SidebarFoot({ screens }: { screens: Screen[] }) {
-  const shown = FOOT.flatMap((id) => screens.filter((s) => s.id === id));
   const { topic, info } = useMasterUsage();
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
@@ -19,11 +40,8 @@ export function SidebarFoot({ screens }: { screens: Screen[] }) {
   return (
     <footer className="sidebar__foot">
       <nav className="sidebar__screens" aria-label="Screens">
-        {shown.map((screen) => (
-          <button key={screen.id} type="button" className={cx("foot-item", screen.current && "is-current")} data-action={screen.id} aria-current={screen.current ? "page" : undefined} onClick={screen.run}>
-            {screen.label}
-            {screen.status ? <NavStatus status={screen.status} className="foot-item__count" /> : !!screen.count && <span className="foot-item__count num">{screen.count}</span>}
-          </button>
+        {screens.map((screen) => (
+          <FootScreen key={screen.id} screen={screen} />
         ))}
         <button type="button" className="foot-item" data-action="settings" aria-label="Settings" title="Settings" onClick={() => store.show({ kind: "settings" })}>
           <Settings size={14} aria-hidden />

@@ -89,9 +89,9 @@
   --q-paper-2: #1e1e20;
   --q-paper-3: #2a2a2d;
   --q-ink: #d9d9dc;
-  --q-ink-2: #a3a3a7;
-  --q-muted: #76767a;
-  --q-faint: #58585c;
+  --q-ink-2: #b0b0b4;
+  --q-muted: #9c9ca1;
+  --q-faint: #85858a;
   --q-rule: transparent;
   --q-rule-2: #2a2a2d;
 
@@ -100,8 +100,8 @@
   --color-paper-2: oklch(19.5% 0.005 264);
   --color-paper-3: oklch(24% 0.006 264);
   --color-ink: oklch(88% 0.003 264);
-  --color-ink-2: oklch(71% 0.005 264);
-  --color-muted: oklch(58% 0.008 264);
+  --color-ink-2: oklch(76% 0.005 264);
+  --color-muted: oklch(68% 0.008 264);
   --color-rule: transparent;
   --color-rule-2: oklch(25% 0.006 264);
 
@@ -173,8 +173,8 @@
   --color-paper-2: oklch(97% 0.002 264);
   --color-paper-3: oklch(93.5% 0.003 264);
   --color-ink: oklch(26% 0.005 264);
-  --color-ink-2: oklch(42% 0.006 264);
-  --color-muted: oklch(62% 0.008 264);
+  --color-ink-2: oklch(40% 0.006 264);
+  --color-muted: oklch(52% 0.008 264);
   --color-rule: transparent;
   --color-rule-2: oklch(93% 0.003 264);
   --tone-live: #5a9271;
@@ -198,9 +198,9 @@
   --q-paper-2: #f6f6f7;
   --q-paper-3: #ececee;
   --q-ink: #2a2a2d;
-  --q-ink-2: #55555a;
-  --q-muted: #86868b;
-  --q-faint: #b0b0b4;
+  --q-ink-2: #47474c;
+  --q-muted: #64646a;
+  --q-faint: #6f6f74;
   --q-rule: transparent;
   --q-rule-2: #ececee;
 }
@@ -211,8 +211,8 @@
     --color-paper-2: oklch(97% 0.002 264);
     --color-paper-3: oklch(93.5% 0.003 264);
     --color-ink: oklch(26% 0.005 264);
-    --color-ink-2: oklch(42% 0.006 264);
-    --color-muted: oklch(62% 0.008 264);
+    --color-ink-2: oklch(40% 0.006 264);
+    --color-muted: oklch(52% 0.008 264);
     --color-rule: transparent;
     --color-rule-2: oklch(93% 0.003 264);
     --tone-live: #5a9271;
@@ -236,9 +236,9 @@
     --q-paper-2: #f6f6f7;
     --q-paper-3: #ececee;
     --q-ink: #2a2a2d;
-    --q-ink-2: #55555a;
-    --q-muted: #86868b;
-    --q-faint: #b0b0b4;
+    --q-ink-2: #47474c;
+    --q-muted: #64646a;
+    --q-faint: #6f6f74;
     --q-rule: transparent;
     --q-rule-2: #ececee;
   }
