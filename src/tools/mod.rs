@@ -99,6 +99,19 @@ pub fn register_host() {
     vendetta_agents::agents::harness_tools::desired(hosts);
 }
 
+/// A container's host reported its one target (`kind` `sandbox` or `person`,
+/// `dir` as seen inside): its harnesses register exactly that, and the
+/// registration of a target that left the report goes.
+pub fn register_inside(report: &ToolsReport) {
+    let targets = report
+        .targets
+        .iter()
+        .filter(|target| matches!(target.kind.as_str(), "sandbox" | "person"))
+        .filter_map(|target| Some((target.id.clone(), target.dir.clone()?.into())))
+        .collect();
+    vendetta_agents::agents::harness_tools::desired(targets);
+}
+
 /// The plugin ended: its report goes with it.
 pub fn forget() {
     REPORT.forget();

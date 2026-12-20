@@ -328,7 +328,7 @@ sandbox's Vendetta version into its `~/.claude/skills`, so a recreate onto a new
 them up to date. A skill of one of those names that an agent wrote itself stays.
 
 A sandbox's Claude loads the plugin of the skills and MCP tools on its project's
-[Sharing list](/running/people/#sharing), from `/run/vendetta-claude/shared`
+[Sharing list](/running/people/#sharing), from `/run/vendetta-tools/shared`, which its own harnesses register
 ([plugins](/running/plugins/#skills-and-mcp-tools-you-share)): one MCP server, `vendetta`, lists
 the tools picked for it, and their servers run on the host, never inside. A sandbox's own
 skill or server of the same name is not replaced: `vendetta tools status` lists it, and you

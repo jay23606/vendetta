@@ -28,19 +28,16 @@ User docs: `docs/skills-and-tools.md`. The Claude login is the Claude proxy's.
   sends `X-Vendetta-Caller` to loopback servers alone.
 - A plugin never reads or writes another plugin's files.
 - Names a target sees stick while the tool stays allowed; changes arrive as
-  `notifications/tools/list_changed`, never a reload.
+  `notifications/tools/list_changed`.
 
 ### Changes without restart
 
-- Skills reach people by an idle session's plugin reload. Claude lists new skills to the model
-  only with a typed prompt, so the Mod appends one row (`$.session.append`, never the owner's
-  input) naming skills that came or went, before the next Vendetta prompt, unless Claude listed
-  them first.
-- When the gateway is delivered to or taken from a target, the plugin asks
-  `/reload-plugins --force` in that person's sessions that predate it, each once idle (never
-  working, asking, or awaiting approval), confirmed by the Mod registering again, then one note
-  in its chat; never resent, never another person's session. A session it cannot reach is
-  told once to restart, never again.
+- Delivered tools reach sessions through `list_changed`; skills and the gateway entry through
+  the harness's own rescan or reload, which the worker asks of each harness (`tools_reload`) after
+  the plugin reports a folder. This plugin never reaches a harness or a session.
+- A container's folder is `vendetta-tools/` inside its target's folder (`shared`, `store`),
+  mounted read-only at `/run/vendetta-tools`; its sockets are in `mcp/`, served by its link at
+  `/run/vendetta-link/tools`. The host tells the container's worker the revision (`tools_report`).
 
 ## Validation
 

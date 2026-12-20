@@ -138,9 +138,8 @@ it returns once the tools plugin serves the change (up to 30 s), so an agent sta
   A sandbox gets Codex's and Antigravity's sockets; the sandbox image runs neither CLI yet.
 - **MCP tools**: the row opens a picker of every tool, grouped by worker and server, with
   search and an All switch per server ([MCP gateway](plugins.md#skills-and-mcp-tools-you-share)).
-  They reach running chats at once. A chat that gets its first shared tool, or
-  loses its last, reloads once it is idle, and its chat says so. A person whose Vendetta is
-  unreachable reloads when it is back.
+  They reach running chats at once. A chat whose harness cannot take a first or last tool
+  without a restart is told so once.
 - **Passwords**: a shared vault or item shows in their agents' search; every read is a
   request the project's owner approves, as yours are. In Ana's projects Ana approves; in
   yours, you do, whoever started the agent. A save goes only into a shared vault, each one

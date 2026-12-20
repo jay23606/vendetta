@@ -2190,9 +2190,15 @@ impl Session {
                 Ok(serde_json::to_value(vendetta_protocol::rpc::ui::Done {})?)
             })(),
             "tools_report" => (|| -> Result<Value> {
-                tools_role(peer, "tools_report")?;
                 let args: vendetta_protocol::rpc::ui::ToolsReport =
                     serde_json::from_value(params).context("tools_report takes {targets}")?;
+                // In a container, its host's link reports its target's folder
+                // (rule 49): its own harnesses register exactly that.
+                if control.from_sandbox_link() && vendetta_base::settings::sandboxes::inside() {
+                    crate::tools::register_inside(&args);
+                    return Ok(serde_json::to_value(vendetta_protocol::rpc::ui::Done {})?);
+                }
+                tools_role(peer, "tools_report")?;
                 let in_use = crate::tools::in_use_all();
                 let changed = crate::tools::report(&args)?;
                 *tools_reported = true;

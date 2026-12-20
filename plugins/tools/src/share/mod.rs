@@ -3,7 +3,6 @@
 //! (`deliver`), and its servers reached through the target's gateway socket,
 //! which relays to the gateway on the coordinator (`crate::gateway::relay`).
 pub mod deliver;
-pub mod reload;
 
 use crate::gateway::{
     Gateway,
@@ -165,9 +164,8 @@ impl Sharing {
 
     /// Brings one target's folder and gateway socket to what is given it.
     /// Returns whether the servers it offers changed from what it offered
-    /// before, this plugin's first delivery judged by what is on disk: its
-    /// sessions that predate them reload once idle. A change in its tools
-    /// alone is told to its sessions, which list them again.
+    /// before, this plugin's first delivery judged by what is on disk. A
+    /// change in its tools alone is told to its sessions, which list them again.
     #[allow(clippy::too_many_arguments)]
     pub fn sync(
         &self,
@@ -178,6 +176,7 @@ impl Sharing {
         given: &[(String, String)],
         store: &vendetta_library::store::Store,
         bridge_path: &std::path::Path,
+        revision: u64,
     ) -> bool {
         let mut changed = false;
         let skills: Vec<deliver::Skill> = given
@@ -191,7 +190,7 @@ impl Sharing {
         };
         let (skill_digest, server_digest) = deliver::digests(&skills, &servers);
         let names: Vec<String> = servers.iter().map(|name| (*name).to_owned()).collect();
-        let key = (names, skill_digest, server_digest);
+        let key = (names, skill_digest, format!("{server_digest}{revision}"));
         if served.delivered.as_ref() != Some(&key) || served.error.is_some() {
             let place = deliver::Place {
                 dir: &spot.dir,
@@ -202,7 +201,7 @@ impl Sharing {
                 .offered
                 .clone()
                 .or_else(|| deliver::delivered_servers(&spot.dir));
-            match deliver::sync(&place, store, &skills, &servers) {
+            match deliver::sync(&place, store, &skills, &servers, revision) {
                 Ok(_) => {
                     let now: BTreeSet<String> = key.0.iter().cloned().collect();
                     changed = before.is_some_and(|before| before != now);

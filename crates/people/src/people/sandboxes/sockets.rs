@@ -25,8 +25,8 @@ use std::{
 use vendetta_link::Pipes;
 
 /// Where the reporter serves them inside a sandbox: `claude/…` is what the
-/// Claude proxy's target folder holds, `git/…` the git proxy's,
-/// `providers/ID/…` each provider's (`people::connections`).
+/// Claude proxy's target folder holds, `tools/…` the gateway's sockets,
+/// `git/…` the git proxy's, `providers/ID/…` each provider's (`people::connections`).
 pub const ROOT: &str = "/run/vendetta-link";
 /// The most sockets one sandbox is served.
 pub const MAX_SOCKETS: usize = 64;
@@ -35,7 +35,7 @@ pub const MAX_SOCKETS: usize = 64;
 /// ending `.sock`, short enough for a socket path under [`ROOT`].
 pub fn valid_name(name: &str) -> bool {
     let mut parts = name.split('/');
-    matches!(parts.next(), Some("claude" | "git" | "providers"))
+    matches!(parts.next(), Some("claude" | "tools" | "git" | "providers"))
         && name.len() <= 80
         && name.ends_with(".sock")
         && parts.clone().count() >= 1
@@ -52,17 +52,22 @@ pub fn valid_name(name: &str) -> bool {
 #[derive(Clone, Default)]
 pub struct Folders {
     pub claude: Option<PathBuf>,
+    /// The folder of the gateway's sockets (`mcp`, in the Claude target's).
+    pub tools: Option<PathBuf>,
     pub git: Option<PathBuf>,
     /// Its providers' folder: one folder per provider.
     pub providers: Option<PathBuf>,
 }
 
 /// The host's side: the sockets of a sandbox's proxy targets, by name. A
-/// target folder's sockets are at its top and in `shared/mcp`; a provider's
-/// at its top.
+/// target folder's sockets are at its top.
 pub fn scan(folders: &Folders) -> BTreeMap<String, PathBuf> {
     let mut targets: Vec<(String, PathBuf)> = Vec::new();
-    for (kind, dir) in [("claude", &folders.claude), ("git", &folders.git)] {
+    for (kind, dir) in [
+        ("claude", &folders.claude),
+        ("tools", &folders.tools),
+        ("git", &folders.git),
+    ] {
         if let Some(dir) = dir {
             targets.push((kind.to_owned(), dir.clone()));
         }
@@ -83,8 +88,8 @@ pub fn scan(folders: &Folders) -> BTreeMap<String, PathBuf> {
     }
     let mut found = BTreeMap::new();
     for (kind, dir) in &targets {
-        for sub in ["", "shared/mcp"] {
-            let folder = dir.join(sub);
+        {
+            let folder = dir.clone();
             let Ok(entries) = std::fs::read_dir(&folder) else {
                 continue;
             };
@@ -95,11 +100,7 @@ pub fn scan(folders: &Folders) -> BTreeMap<String, PathBuf> {
                 let Some(file) = entry.file_name().to_str().map(str::to_owned) else {
                     continue;
                 };
-                let name = if sub.is_empty() {
-                    format!("{kind}/{file}")
-                } else {
-                    format!("{kind}/{sub}/{file}")
-                };
+                let name = format!("{kind}/{file}");
                 if is_socket && valid_name(&name) && found.len() < MAX_SOCKETS {
                     found.insert(name, entry.path());
                 }
@@ -258,7 +259,7 @@ mod tests {
     fn names_are_plain_and_under_a_proxy() {
         for good in [
             "claude/claude.sock",
-            "claude/shared/mcp/0123abcd.sock",
+            "tools/0123abcd.sock",
             "git/git.sock",
             "providers/github/git.sock",
         ] {
@@ -284,11 +285,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let claude = dir.path().join("claude");
         let git = dir.path().join("git");
-        std::fs::create_dir_all(claude.join("shared/mcp")).unwrap();
+        let tools = dir.path().join("mcp");
+        std::fs::create_dir_all(&tools).unwrap();
         std::fs::create_dir_all(claude.join("shared/plugin")).unwrap();
         std::fs::create_dir_all(&git).unwrap();
         let _a = UnixListener::bind(claude.join("claude.sock")).unwrap();
-        let _b = UnixListener::bind(claude.join("shared/mcp/abc.sock")).unwrap();
+        let _b = UnixListener::bind(tools.join("abc.sock")).unwrap();
         let _c = UnixListener::bind(claude.join("shared/plugin/deep.sock")).unwrap();
         let _d = UnixListener::bind(git.join("git.sock")).unwrap();
         std::fs::write(git.join("gitconfig"), "").unwrap();
@@ -296,16 +298,13 @@ mod tests {
         std::os::unix::fs::symlink(git.join("git.sock"), claude.join("link.sock")).unwrap();
         let found = scan(&Folders {
             claude: Some(claude.clone()),
+            tools: Some(tools.clone()),
             git: Some(git.clone()),
             providers: None,
         });
         assert_eq!(
             found.keys().collect::<Vec<_>>(),
-            [
-                "claude/claude.sock",
-                "claude/shared/mcp/abc.sock",
-                "git/git.sock"
-            ]
+            ["claude/claude.sock", "git/git.sock", "tools/abc.sock"]
         );
         assert_eq!(found["git/git.sock"], git.join("git.sock"));
         assert!(scan(&Folders::default()).is_empty());

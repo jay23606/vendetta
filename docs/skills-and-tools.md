@@ -31,6 +31,11 @@ People, sandbox projects and Everyone get what you pick with `vendetta share TAR
 --mcp NAME --tool SERVER/TOOL`. `skill list` and `mcp list` end each row with who gets it: `host`
 (`host (skipped)`) and each target picked for it.
 
+A sandbox project gets its picks inside its container: the folder is mounted read-only at
+`/run/vendetta-tools`, its gateway socket is served by the project's link, and the container's own
+harnesses (Claude, omp, Codex, OpenCode, Antigravity) register it, as yours do on the host. An image
+from before this needs `vendetta sandbox update-all`.
+
 ## Skills
 
 ```sh

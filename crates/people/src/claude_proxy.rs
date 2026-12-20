@@ -35,6 +35,10 @@ pub fn admin_name() -> String {
 
 /// Where a sandbox sees its target's folder: what the admin shares.
 pub const MOUNT: &str = "/run/vendetta-claude";
+/// The folder of a target's folder the tools plugin fills, and where a
+/// sandbox sees it, read-only.
+pub const TOOLS_TOP: &str = "vendetta-tools";
+pub const TOOLS_MOUNT: &str = "/run/vendetta-tools";
 use vendetta_base::proxies::LINK;
 /// The `vendetta` a sandbox's processes run, which runs the MCP bridge there.
 pub(crate) const SANDBOX_BRIDGE: &str = "/usr/local/bin/vendetta";
@@ -154,6 +158,10 @@ pub(crate) fn prepare_sandbox(dir: &Path, admin: bool) -> Result<()> {
             dir.display()
         );
     }
+    // What the tools plugin fills is mounted whether or not it has yet.
+    let tools = dir.join(TOOLS_TOP);
+    std::fs::create_dir_all(&tools)?;
+    std::fs::set_permissions(&tools, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
     Ok(())
 }
 

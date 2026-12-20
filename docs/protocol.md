@@ -2163,11 +2163,12 @@ sandbox, person or project gets what the [sharing store](#sharing) picked for it
 `mcp:NAME` (every tool a server lists, later ones too) and `tool:SERVER/TOOL`.
 
 The plugin that shares tools (its manifest's `shares_tools`; Vendetta ships `tools`) writes, in
-each [target](#claude-proxy)'s folder, `shared/`: a Claude plugin the target's Claude loads
-(`CLAUDE_CODE_PLUGIN_DIRS`) and the worker's own omp agents load with `--plugin-dir`, with
-`skills/NAME` linked into a read-only store `shared/store/HASH` and, while the target may use a
-server, one MCP entry `vendetta` that runs `vendetta mcp-bridge SOCKET` on the target's
-gateway socket (`shared/mcp/*.sock`). A worker with a coordinator takes the library from it:
+each [target](#claude-proxy)'s folder, `vendetta-tools/`: `shared/` is a plugin in Claude's layout that
+every harness loads through its own registration (`tools_register`), with `skills/NAME` linked,
+relatively, into a read-only store `store/HASH` beside it and, while the target may use a server,
+one MCP entry `vendetta` that runs `vendetta mcp-bridge SOCKET` on the target's gateway socket
+(`mcp/*.sock`, beside `vendetta-tools`). A container mounts `vendetta-tools` read-only at
+`/run/vendetta-tools` and its link serves the sockets at `/run/vendetta-link/tools`. A worker with a coordinator takes the library from it:
 its plugin follows the manifest `{revision, skills: [{name, hash, bytes, description}], mcp:
 [names], skip}` and fetches a skill's files by hash, through the worker's `coordinator/tools.sock`
 (first line `{"to": "coordinator"}`) over the [coordinator's link](#the-coordinators-proxies).
@@ -2211,24 +2212,12 @@ brave-mcp types a secret for that agent alone; no call off this host carries one
 | `skip_set {add, remove}` | the owner | Leaves out (`add`) or gives again (`remove`) library entries for the owner's own agents on every host: `skill:NAME`, `mcp:NAME`, `tool:SERVER/TOOL`. The list lives with the library and reaches workers in the manifest. `{skip}`, every skip now. |
 | `share_items_report {skills, mcp}` | the plugin that shares tools | The library's names and states, whole: `skills: [{id, name, description, source, state: "ok", reason}]`, `mcp: [{id, name, transport: "http", tools?, source, state: "ok"\|"failed", reason}]`, `tools` the names its last listing gave; `failed` is a server that would not answer, whose sign-in is missing (`vendetta mcp login NAME`) or whose references wait for you (`vendetta secret confirm`). Kept until the next report or its connection ends. Publishes `sharing` and `proxy`. |
 
-Each target's `shared/state.json` is `{skills, mcp}` digests. In each sandbox, the Claude
-harness plugin (`harness-claude`) watches it: when the skills change, each idle Claude session
-runs `/reload-plugins` (its conversation and cache stay). When the gateway comes or goes, sessions
-that started before are stale until the admin's reload runs `/reload-plugins --force` in each, once
-idle, never in a session working, asking, or awaiting approval, and never again for the same
-change, across a restart of the plugin too. Done is the Mod registering again; then the chat
-gets the note "Reloaded to pick up new tools from NAME" ([`agent_note`](#annotations-and-notes)),
-or once, for a session the reload could not reach, "Restart this conversation to use the new
-tools from NAME". A session waiting for it carries the `reload_pending` annotation. A tool
-that comes, changes, or goes needs no reload: the gateway tells Claude
-`notifications/tools/list_changed`.
-
-The admin's reload: once the plugin delivered or took away a target's gateway, it calls
-`claude-shared` `reload {from}` on the worker of that target's sandboxes, the admin's own or the
-person's (`at: {person}`), which hands it to every sandbox it links (`at: {sandboxes: "all"}`)
-and follows their notes into its own chats for a day. A person it cannot reach is asked again at
-the next look, and so is each sandbox it names `unreachable`, with `reload {from, sandboxes}`,
-until it answers; a call that may have run is never sent again.
+Each target's `vendetta-tools/shared/state.json` is `{skills, mcp, revision}`: digests, and the manifest
+revision it reflects. A container's host reads it over the container's link and tells the
+container's worker, at link start and at each revision change, `tools_report {targets: [{id, kind:
+"sandbox"\|"person", dir: "/run/vendetta-tools/shared", revision}]}` for that container alone; the
+worker, accepting it only from its host's link, has its own harnesses register exactly that target
+and remove it once a target leaves the report. A session told to restart is told once.
 
 The `claude-shared` service (`remote` host and admin; in a sandbox any caller of its own, on a host only plugins and the admin's worker):
 

@@ -8,7 +8,7 @@ use clap::Parser;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
@@ -79,6 +79,14 @@ impl Target {
             // SAFETY: getuid has no failure mode.
             uid: unsafe { libc::getuid() },
             owner: self.instance.clone().unwrap_or_default(),
+        }
+    }
+
+    fn place(&self) -> share::deliver::Place<'_> {
+        share::deliver::Place {
+            dir: &self.dir,
+            inside: &self.inside,
+            bridge: &self.bridge,
         }
     }
 
@@ -188,8 +196,8 @@ fn report(targets: &BTreeMap<String, Live>, held: &library::consume::Held) -> Va
             "sandbox": live.target.sandbox,
             "state": if live.share.error.is_some() { "error" } else { "ready" },
             "error": live.share.error,
-            "dir": live.target.dir.join(share::deliver::DIR),
-            "inside": live.target.inside.join(share::deliver::DIR),
+            "dir": live.target.place().root(),
+            "inside": live.target.place().inside_root(),
             "revision": live.share.revision,
             // Each upstream's sessions using it now; counts only.
             "mcp_in_use": live.share.in_use(),
@@ -296,7 +304,6 @@ fn run() -> Result<()> {
     let mut served_library = (0u64, None::<String>);
     client.subscribe(&[Topic::Proxy, Topic::Sandboxes, Topic::People])?;
     client.call("report_health", json!({"state": "running"}))?;
-    let reloads = share::reload::Reloads::start(client.clone())?;
     let mut targets: BTreeMap<String, Live> = BTreeMap::new();
     let mut watch = library::live::Watch::default();
     let mut watched = Instant::now() - RESYNC;
@@ -392,7 +399,6 @@ fn run() -> Result<()> {
         if let Some(items) = sharing.refresh(&skills, &servers, gateway.as_deref()) {
             client.call("share_items_report", items)?;
         }
-        let mut reload = BTreeSet::new();
         for live in targets.values_mut() {
             let before = (live.share.error.clone(), live.share.revision);
             // Before any manifest was heard, what is delivered stays.
@@ -401,7 +407,7 @@ fn run() -> Result<()> {
             };
             let given = given(&live.target, manifest);
             let (relay, has_servers) = relay_of(&live.target, manifest);
-            if sharing.sync(
+            sharing.sync(
                 &mut live.share,
                 &live.target.spot(),
                 &relay,
@@ -409,15 +415,13 @@ fn run() -> Result<()> {
                 &given,
                 &consumer.store,
                 &live.target.bridge,
-            ) {
-                reload.insert(live.target.instance.clone());
-            }
+                manifest.revision,
+            );
             live.share.revision = live.share.error.is_none().then_some(manifest.revision);
             if (live.share.error.clone(), live.share.revision) != before {
                 report_at = Instant::now() - report_every;
             }
         }
-        reloads.ask(reload);
         if report_at.elapsed() >= report_every {
             report_at = Instant::now();
             let value = report(&targets, &held);

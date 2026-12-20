@@ -112,6 +112,37 @@ struct Conn {
     served: Mutex<BTreeMap<String, PathBuf>>,
 }
 
+/// The tools report a sandbox is told (docs/protocol.md, "Harness tools"): its
+/// one target's folder as it sees it, and the revision the tools plugin
+/// delivered there. Sent when the link starts and whenever it changes, so
+/// the sandbox's own harnesses register exactly that.
+#[derive(Default)]
+struct ToolsPush {
+    sent: Option<Value>,
+    /// A refusal waits before it is tried again: an image that does not know the call.
+    retry_at: Option<Instant>,
+}
+
+impl ToolsPush {
+    fn push(&mut self, link: &Link) {
+        let Some(report) = link.tools_report() else {
+            return;
+        };
+        if self.sent.as_ref() == Some(&report)
+            || self.retry_at.is_some_and(|at| Instant::now() < at)
+        {
+            return;
+        }
+        match link.call("tools_report", report.clone(), Duration::from_secs(5)) {
+            Ok(_) => {
+                self.sent = Some(report);
+                self.retry_at = None;
+            }
+            Err(_) => self.retry_at = Some(Instant::now() + Duration::from_secs(5)),
+        }
+    }
+}
+
 /// Op ids live on this pseudo-channel in `pending`.
 const OPS: u32 = u32::MAX;
 
@@ -844,6 +875,30 @@ impl Link {
         self.lease()?.call(method, params, timeout)
     }
 
+    /// What the tools plugin has delivered to this sandbox's folder, as its
+    /// worker is told: none before a first delivery, or with no folder.
+    fn tools_report(&self) -> Option<Value> {
+        let dir = self.sandbox.claude_dir.as_ref()?;
+        let state = std::fs::read(
+            dir.join(crate::claude_proxy::TOOLS_TOP)
+                .join("shared/state.json"),
+        )
+        .ok()?;
+        let revision = serde_json::from_slice::<Value>(&state).ok()?["revision"].as_u64()?;
+        let kind = if vendetta_base::settings::person::is_person() {
+            "person"
+        } else {
+            "sandbox"
+        };
+        Some(json!({"targets": [{
+            "id": format!("{kind}:{}", self.sandbox.name),
+            "kind": kind,
+            "state": "ready",
+            "dir": format!("{}/shared", crate::claude_proxy::TOOLS_MOUNT),
+            "revision": revision,
+        }]}))
+    }
+
     pub fn op(&self, op: Op) -> Result<Value> {
         self.conn()?.op(op)
     }
@@ -1058,25 +1113,29 @@ fn read(link: Arc<Link>, links: Arc<Links>, conn: Arc<Conn>, stdout: Reading) {
         let folders = if link.sandbox.attached {
             super::sockets::Folders {
                 claude: None,
+                tools: None,
                 git: None,
                 providers: None,
             }
         } else {
             super::sockets::Folders {
                 claude: link.sandbox.claude_dir.clone(),
+                tools: link.sandbox.claude_dir.as_ref().map(|dir| dir.join("mcp")),
                 git: link.sandbox.git_dir.clone(),
                 providers: Some(link.sandbox.directory.join("providers")),
             }
         };
         conn.serve(&folders);
         {
-            let conn = conn.clone();
+            let (conn, link) = (conn.clone(), link.clone());
             vendetta_instance::Builder::new()
                 .name("link sockets".into())
                 .spawn(move || {
+                    let mut tools = ToolsPush::default();
                     while !conn.closed.load(Ordering::Acquire) {
                         thread::sleep(vendetta_protocol::timer("LINK_SOCKETS", SOCKETS));
                         conn.serve(&folders);
+                        tools.push(&link);
                     }
                 })
                 .context("Start the link's socket thread")?;
@@ -2112,6 +2171,27 @@ for line in sys.stdin:
             Uncertain("x".into()).into()
         )));
         conn.close();
+    }
+
+    #[test]
+    fn a_sandbox_is_told_its_one_target_once_the_plugin_delivered_to_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut box_ = sandbox("shop");
+        box_.claude_dir = Some(dir.path().to_owned());
+        let link = Link::new(box_);
+        assert_eq!(link.tools_report(), None);
+        let shared = dir.path().join("vendetta-tools/shared");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(shared.join("state.json"), r#"{"skills":"a","mcp":"b"}"#).unwrap();
+        assert_eq!(link.tools_report(), None, "no revision yet");
+        std::fs::write(shared.join("state.json"), r#"{"revision":7}"#).unwrap();
+        let report = link.tools_report().unwrap();
+        let target = &report["targets"][0];
+        assert_eq!(target["id"], "sandbox:shop");
+        assert_eq!(target["kind"], "sandbox");
+        assert_eq!(target["dir"], "/run/vendetta-tools/shared");
+        assert_eq!(target["revision"], 7);
+        assert_eq!(report["targets"].as_array().unwrap().len(), 1);
     }
 
     #[test]
