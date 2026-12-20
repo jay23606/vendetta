@@ -279,6 +279,30 @@ fn a_target_lists_its_picks_calls_them_and_hears_of_changes() {
     // Another target names its own: alone there, the tool is plain.
     let other = again.view("w/sandbox:n", &allow(&["tool:two/search"]));
     assert!(other.find("search").is_some(), "{other:?}");
+    // The worker narrows what the target may use: the open session loses
+    // `two` at once, and a call to it is refused.
+    writeln!(
+        client.writer,
+        "{}",
+        json!({"relay": {"target": "sandbox:m", "allow": ["mcp:one"], "skip": []}})
+    )
+    .unwrap();
+    let narrowed = client.call(8, "tools/list", json!({}));
+    assert!(
+        narrowed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|tool| tool["name"] != "two__search" && tool["name"] != "search")
+    );
+    let refused = client.call(9, "tools/call", json!({"name": "two__search"}));
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Unknown tool"),
+        "{refused}"
+    );
     gateway.stop();
 }
 

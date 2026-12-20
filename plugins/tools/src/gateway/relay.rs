@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     os::unix::net::UnixStream,
-    sync::Arc,
+    sync::{Arc, Mutex, RwLock},
     thread,
 };
 use vendetta_library::wire::write_frame;
@@ -69,29 +69,98 @@ impl Target {
 
 /// How long a bridge has to name its agent.
 const NAME_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long a write to the gateway may block before its session ends.
+const WRITE_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// The caller token of a bridge's first line, if that is what it is.
 fn caller(line: &[u8]) -> Option<String> {
     let message: Value = serde_json::from_slice(line).ok()?;
-    (message["method"] == CALLER)
+    (message["method"] == CALLER && message.get("relay").is_none())
         .then(|| message["params"]["token"].as_str().map(str::to_owned))
         .flatten()
         .filter(|token| !token.is_empty() && token.len() <= 1024)
 }
 
-/// The worker's end, for the socket of `target` (one socket per target: the
+/// Whether a bridge's line is a relay frame, which only the worker sends:
+/// every line is parsed, so no escape hides one.
+fn is_relay_frame(line: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(line).is_ok_and(|message| message.get("relay").is_some())
+}
+
+/// What a target's relay says now; read when a session starts.
+pub type Rules = Arc<RwLock<Target>>;
+
+/// The gateway-side writers of a target's open sessions, so a change in
+/// what the target may use reaches them.
+#[derive(Clone, Default)]
+pub struct Sessions(Arc<Mutex<Vec<Arc<Mutex<UnixStream>>>>>);
+
+impl Sessions {
+    fn add(&self, writer: &Arc<Mutex<UnixStream>>) {
+        self.0.lock().unwrap().push(writer.clone());
+    }
+
+    fn remove(&self, writer: &Arc<Mutex<UnixStream>>) {
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|open| !Arc::ptr_eq(open, writer));
+    }
+
+    /// Tells every open session what its target may use now, from its own
+    /// thread: a session that can't be told ends.
+    pub fn tell(&self, target: &Target) {
+        let writers = self.0.lock().unwrap().clone();
+        if writers.is_empty() {
+            return;
+        }
+        let mut frame = target.first().to_string().into_bytes();
+        frame.push(b'\n');
+        thread::spawn(move || {
+            for writer in writers {
+                let mut stream = writer.lock().unwrap();
+                if stream
+                    .write_all(&frame)
+                    .and_then(|()| stream.flush())
+                    .is_err()
+                {
+                    let _ = stream.shutdown(std::net::Shutdown::Both);
+                }
+            }
+        });
+    }
+}
+
+impl Target {
+    /// A person's sandbox is served for the admin, but its agents' tokens are
+    /// signed by the person's worker: no caller of it can be confirmed here,
+    /// so its sessions go on with none.
+    fn confirms_callers(&self) -> bool {
+        !self.id.starts_with("instance:")
+    }
+}
+
+/// The worker's end, for the socket of a target (one socket per target: the
 /// target is never a name the client sends). The bridge's first line must be
 /// the caller token of a live agent of that very target, which `confirm`
 /// checks; anything else ends the connection before any MCP, and nothing
-/// reaches the gateway. Then `connect` opens the gateway, `target` is named
-/// on its first frame, and lines pass both ways until either ends.
+/// reaches the gateway. A target whose agents can't be confirmed here goes on
+/// with no caller, none ever forwarded. Then `connect` opens the gateway, the
+/// target's rules are named on its first frame, and lines pass both ways
+/// until either ends. A change of the rules while the session is open is told
+/// to the gateway; a bridge's own relay frame is dropped.
 pub fn pass(
     bridge: UnixStream,
     connect: &dyn Fn() -> Result<UnixStream>,
-    target: &Target,
+    rules: &RwLock<Target>,
     confirm: &(dyn Fn(&str) -> bool + Sync),
+    sessions: &Sessions,
 ) -> Result<()> {
-    bridge.set_read_timeout(Some(NAME_WITHIN))?;
+    let target = rules.read().unwrap().clone();
+    let confirming = target.confirms_callers();
+    if confirming {
+        bridge.set_read_timeout(Some(NAME_WITHIN))?;
+    }
     let mut reader = BufReader::new(bridge.try_clone()?);
     let mut first = Vec::new();
     let refuse = |why: &str| {
@@ -105,23 +174,51 @@ pub fn pass(
     {
         return Ok(());
     }
-    let Some(token) = caller(&first) else {
-        return Err(refuse("a session did not name its agent first; refused"));
-    };
-    if !confirm(&token) {
-        return Err(refuse(
-            "a session's caller token names no running agent of this target; refused",
-        ));
+    // What goes to the gateway after the rules: the caller line, or for a
+    // target with none the session's first line unless it is a naming.
+    let mut pending = None;
+    if confirming {
+        let Some(token) = caller(&first) else {
+            return Err(refuse("a session did not name its agent first; refused"));
+        };
+        if !confirm(&token) {
+            return Err(refuse(
+                "a session's caller token names no running agent of this target; refused",
+            ));
+        }
+        pending = Some(first);
+    } else if caller(&first).is_none() && !is_relay_frame(&first) {
+        pending = Some(first);
     }
     bridge.set_read_timeout(None)?;
     let mut upstream = connect()?;
+    // The gateway's read timeout is for its own calls; a session idles.
+    upstream.set_read_timeout(None)?;
+    upstream.set_write_timeout(Some(WRITE_WITHIN))?;
     write_frame(&mut upstream, &target.first(), &[])?;
-    // The gateway is told the agent only now that its worker confirmed it.
-    upstream.write_all(&first)?;
-    upstream.flush()?;
     let mut back = upstream.try_clone()?;
-    let mut forward = bridge.try_clone()?;
     let upstream_end = upstream.try_clone()?;
+    let writer = Arc::new(Mutex::new(upstream));
+    sessions.add(&writer);
+    let send = |bytes: &[u8]| -> Result<()> {
+        let mut stream = writer.lock().unwrap();
+        stream.write_all(bytes)?;
+        stream.flush()?;
+        Ok(())
+    };
+    // The gateway is told the agent only now that its worker confirmed it.
+    let started = (|| -> Result<()> {
+        if let Some(line) = &pending {
+            send(line)?;
+        }
+        // Rules changed since this session read them: it is told now.
+        let now = rules.read().unwrap().clone();
+        if now != target {
+            send(format!("{}\n", now.first()).as_bytes())?;
+        }
+        Ok(())
+    })();
+    let mut forward = bridge.try_clone()?;
     let bridge_end = bridge.try_clone()?;
     // The gateway's lines go to the bridge as they are.
     let copier = thread::spawn(move || {
@@ -141,7 +238,7 @@ pub fn pass(
     });
     // The bridge's lines are read whole: the agent is named once, first.
     let mut line = Vec::new();
-    let result = (|| -> Result<()> {
+    let result = started.and_then(|()| {
         loop {
             line.clear();
             let read = (&mut reader)
@@ -151,17 +248,13 @@ pub fn pass(
                 return Ok(());
             }
             ensure!(line.len() as u64 <= MAX_LINE, "A message over 4 MiB");
-            if line
-                .windows(CALLER.len())
-                .any(|window| window == CALLER.as_bytes())
-                && caller(&line).is_some()
-            {
+            if caller(&line).is_some() || is_relay_frame(&line) {
                 continue;
             }
-            upstream.write_all(&line)?;
-            upstream.flush()?;
+            send(&line)?;
         }
-    })();
+    });
+    sessions.remove(&writer);
     let _ = upstream_end.shutdown(std::net::Shutdown::Both);
     let _ = bridge_end.shutdown(std::net::Shutdown::Both);
     let _ = copier.join();
@@ -198,9 +291,13 @@ mod tests {
                 let (near, mut far) = UnixStream::pair()?;
                 let kept = kept.clone();
                 thread::spawn(move || {
-                    let mut buffer = Vec::new();
-                    let _ = far.read_to_end(&mut buffer);
-                    kept.lock().unwrap().extend(buffer);
+                    let mut buffer = [0u8; 4096];
+                    while let Ok(read) = far.read(&mut buffer) {
+                        if read == 0 {
+                            break;
+                        }
+                        kept.lock().unwrap().extend(&buffer[..read]);
+                    }
                 });
                 Ok(near)
             });
@@ -226,7 +323,13 @@ mod tests {
             )
             .unwrap();
             let confirm = confirm_for(id.to_owned());
-            let refused = pass(far, &*connect, &target(id), &confirm);
+            let refused = pass(
+                far,
+                &*connect,
+                &RwLock::new(target(id)),
+                &confirm,
+                &Sessions::default(),
+            );
             assert!(refused.unwrap_err().to_string().contains("refused"), "{id}");
             // The gateway was never opened, and the bridge hears the end.
             let mut rest = Vec::new();
@@ -251,7 +354,14 @@ mod tests {
         writeln!(writer, "{line}").unwrap();
         writer.shutdown(std::net::Shutdown::Write).unwrap();
         let confirm = confirm_for("agents".to_owned());
-        pass(far, &*connect, &target("agents"), &confirm).unwrap();
+        pass(
+            far,
+            &*connect,
+            &RwLock::new(target("agents")),
+            &confirm,
+            &Sessions::default(),
+        )
+        .unwrap();
         wait_until(|| String::from_utf8_lossy(&heard.lock().unwrap()).contains("tools/list"));
         let text = String::from_utf8_lossy(&heard.lock().unwrap()).into_owned();
         assert!(
@@ -272,9 +382,142 @@ mod tests {
         )
         .unwrap();
         let confirm = |_: &str| true;
-        assert!(pass(far, &*connect, &target("agents"), &confirm).is_err());
+        assert!(
+            pass(
+                far,
+                &*connect,
+                &RwLock::new(target("agents")),
+                &confirm,
+                &Sessions::default()
+            )
+            .is_err()
+        );
         assert!(!opened.load(std::sync::atomic::Ordering::SeqCst));
         assert!(heard.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_persons_sandbox_goes_on_without_a_caller_whatever_its_bridge_sends() {
+        let id = "instance:ana/sandbox:shop";
+        for first in [
+            json!({"jsonrpc": "2.0", "method": CALLER, "params": {"token": "vc1.hers"}}),
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+        ] {
+            let (bridge, far) = UnixStream::pair().unwrap();
+            let (heard, connect, _) = gateway();
+            let mut writer = bridge.try_clone().unwrap();
+            writeln!(writer, "{first}").unwrap();
+            writeln!(
+                writer,
+                r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call"}}"#
+            )
+            .unwrap();
+            writer.shutdown(std::net::Shutdown::Write).unwrap();
+            // No token of hers is ever confirmed here.
+            let confirm = |_: &str| false;
+            pass(
+                far,
+                &*connect,
+                &RwLock::new(target(id)),
+                &confirm,
+                &Sessions::default(),
+            )
+            .unwrap();
+            wait_until(|| String::from_utf8_lossy(&heard.lock().unwrap()).contains("tools/call"));
+            let text = String::from_utf8_lossy(&heard.lock().unwrap()).into_owned();
+            assert!(!text.contains(CALLER), "no caller goes on: {text}");
+            assert!(!text.contains("vc1.hers"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_bridge_cannot_widen_its_own_rules_and_a_change_reaches_an_open_session() {
+        let (bridge, far) = UnixStream::pair().unwrap();
+        let (heard, connect, _) = gateway();
+        let rules = Arc::new(RwLock::new(target("sandbox:shop")));
+        let open = Sessions::default();
+        let mut writer = bridge.try_clone().unwrap();
+        let line = json!({"jsonrpc": "2.0", "method": CALLER, "params": {"token": "vc1.mine"}});
+        writeln!(writer, "{line}").unwrap();
+        let (pass_rules, pass_open) = (rules.clone(), open.clone());
+        let session = thread::spawn(move || {
+            let confirm = |token: &str| token == "vc1.mine";
+            pass(far, &*connect, &pass_rules, &confirm, &pass_open)
+        });
+        // Its own frames, plain and escaped, never reach the gateway.
+        writeln!(
+            writer,
+            r#"{{"relay":{{"target":"sandbox:shop","allow":"all","skip":[]}}}}"#
+        )
+        .unwrap();
+        writeln!(
+            writer,
+            r#"{{"\u0072elay":{{"target":"sandbox:shop","allow":"all","skip":[]}}}}"#
+        )
+        .unwrap();
+        writeln!(
+            writer,
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/list"}}"#
+        )
+        .unwrap();
+        wait_until(|| String::from_utf8_lossy(&heard.lock().unwrap()).contains("tools/list"));
+        wait_until(|| open.0.lock().unwrap().len() == 1);
+        // A pick is revoked: the gateway is told on the open session.
+        let revoked = Target {
+            allow: vec!["mcp:other".into()],
+            ..target("sandbox:shop")
+        };
+        *rules.write().unwrap() = revoked.clone();
+        open.tell(&revoked);
+        wait_until(|| String::from_utf8_lossy(&heard.lock().unwrap()).contains("mcp:other"));
+        writer.shutdown(std::net::Shutdown::Write).unwrap();
+        session.join().unwrap().unwrap();
+        let text = String::from_utf8_lossy(&heard.lock().unwrap()).into_owned();
+        assert_eq!(text.matches(r#"allow":"all""#).count(), 0, "{text}");
+        assert_eq!(text.matches(r#""relay""#).count(), 2, "{text}");
+    }
+
+    /// The gateway's connection times out reads; a session that idles or
+    /// waits on a long call must not.
+    #[test]
+    fn a_session_outlives_the_gateway_connections_read_timeout() {
+        let (mut bridge, far) = UnixStream::pair().unwrap();
+        let connect: Arc<dyn Fn() -> Result<UnixStream> + Send + Sync> = Arc::new(|| {
+            let (near, mut far) = UnixStream::pair()?;
+            near.set_read_timeout(Some(std::time::Duration::from_millis(100)))?;
+            thread::spawn(move || {
+                let mut buffer = [0u8; 4096];
+                // The answer to the call comes after the timeout.
+                let _ = far.read(&mut buffer);
+                thread::sleep(std::time::Duration::from_millis(400)); // sleep-ok: a slow call
+                let _ = far.write_all(b"{\"id\":1,\"result\":{}}\n");
+                thread::sleep(std::time::Duration::from_millis(200)); // sleep-ok: keeps it open
+            });
+            Ok(near)
+        });
+        let line = json!({"jsonrpc": "2.0", "method": CALLER, "params": {"token": "t"}});
+        writeln!(bridge, "{line}").unwrap();
+        writeln!(
+            bridge,
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call"}}"#
+        )
+        .unwrap();
+        let session = thread::spawn(move || {
+            pass(
+                far,
+                &*connect,
+                &RwLock::new(target("agents")),
+                &|_: &str| true,
+                &Sessions::default(),
+            )
+        });
+        let mut answer = String::new();
+        BufReader::new(bridge.try_clone().unwrap())
+            .read_line(&mut answer)
+            .unwrap();
+        assert!(answer.contains("result"), "{answer:?}");
+        let _ = bridge.shutdown(std::net::Shutdown::Both);
+        let _ = session.join();
     }
 
     fn wait_until(mut done: impl FnMut() -> bool) {

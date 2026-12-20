@@ -173,6 +173,14 @@ pub fn serve(
         let Ok(message) = serde_json::from_slice::<Value>(&line) else {
             continue;
         };
+        // The worker's relay says what its target may use now: the gate's
+        // view follows, and a call to what is no longer allowed is refused.
+        if let Some(relay) = message.get("relay") {
+            let allow = super::Allow::of(relay);
+            gateway.relay_gate(&gate.id, allow.clone());
+            gate.set_view(gateway.view(&gate.id, &allow));
+            continue;
+        }
         let method = message["method"].as_str();
         // The worker's relay names the agent, after confirming it.
         if method == Some(CALLER) {

@@ -16,7 +16,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     os::unix::net::UnixStream,
     sync::{
-        Arc,
+        Arc, RwLock,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
@@ -65,6 +65,9 @@ pub struct Served {
     /// The servers its folder offers, as last delivered.
     offered: Option<BTreeSet<String>>,
     relay: Option<Listener>,
+    /// What its relay says now, and the sessions open on it.
+    rules: Option<relay::Rules>,
+    open: relay::Sessions,
     /// Its sessions through the relay now.
     sessions: Arc<AtomicUsize>,
     pub error: Option<String>,
@@ -183,6 +186,33 @@ impl Sharing {
         revision: u64,
     ) -> bool {
         let mut changed = false;
+        // What it may use reaches the sessions it has open at once, and
+        // the ones that start later.
+        let now = if has_servers {
+            target.clone()
+        } else {
+            Target {
+                id: target.id.clone(),
+                allow: Vec::new(),
+                all: false,
+                skip: Vec::new(),
+            }
+        };
+        let rules = served
+            .rules
+            .get_or_insert_with(|| Arc::new(RwLock::new(now.clone())))
+            .clone();
+        let moved = {
+            let mut current = rules.write().unwrap();
+            let moved = *current != now;
+            if moved {
+                *current = now.clone();
+            }
+            moved
+        };
+        if moved {
+            served.open.tell(&now);
+        }
         let skills: Vec<deliver::Skill> = given
             .iter()
             .map(|(name, hash)| (name.as_str(), hash.as_str()))
@@ -227,7 +257,7 @@ impl Sharing {
         }
         if has_servers {
             if served.relay.is_none() {
-                match self.listen_relay(spot, target, &served.sessions) {
+                match self.listen_relay(spot, &rules, &served.sessions, &served.open) {
                     Ok(listener) => served.relay = Some(listener),
                     Err(error) => {
                         eprintln!("vendetta-tools: {}: the gateway: {error:#}", spot.id);
@@ -245,15 +275,17 @@ impl Sharing {
     fn listen_relay(
         &self,
         spot: &Spot,
-        target: &Target,
+        rules: &relay::Rules,
         sessions: &Arc<AtomicUsize>,
+        open: &relay::Sessions,
     ) -> Result<Listener> {
         let (connect, callers, id) = (self.connect.clone(), self.callers.clone(), spot.id.clone());
-        let (target, sessions) = (target.clone(), sessions.clone());
+        let (rules, sessions, open) = (rules.clone(), sessions.clone(), open.clone());
         let handler: Handler = Arc::new(move |stream| {
             sessions.fetch_add(1, Ordering::Relaxed);
-            let confirm = |token: &str| callers(&target.id, token);
-            let result = relay::pass(stream, &*connect, &target, &confirm);
+            let target_id = rules.read().unwrap().id.clone();
+            let confirm = |token: &str| callers(&target_id, token);
+            let result = relay::pass(stream, &*connect, &rules, &confirm, &open);
             sessions.fetch_sub(1, Ordering::Relaxed);
             if let Err(error) = result {
                 crate::listen::quiet_error(&format!("{id} gateway"), &error);
