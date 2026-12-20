@@ -1240,3 +1240,48 @@ fn scanner_tracks_turn_start_across_working_and_completed_hooks() {
         .unwrap();
     assert_eq!(seen, vec![(Activity::Completed, 1012, None)]);
 }
+
+#[test]
+fn a_quiet_reply_a_sandbox_recorded_alerts_the_owner_of_no_one() {
+    vendetta_layers_testing::serve();
+    let settings = Settings::default();
+    let router = Router {
+        settings: &settings,
+        master: None,
+        control: None,
+        relay: None,
+        feed: None,
+    };
+    let route = |quiet: bool| {
+        let mut awaiting = Awaiting::default();
+        router.route(
+            Happened {
+                process: "process".into(),
+                key: "conversation".into(),
+                provider: "fixture",
+                activity: Activity::Completed,
+                title: "Manager",
+                project: "demo",
+                master: false,
+                pane: "",
+                session: "",
+                session_file: None,
+                detail: "",
+                updated_ms: 1,
+                expiry: EXPIRY,
+                turn_started_ms: None,
+                background: 0,
+                muted: false,
+                quiet,
+            },
+            &mut awaiting,
+        );
+        awaiting.held.len()
+    };
+    assert_eq!(route(false), 1, "a reply alerts");
+    assert_eq!(
+        route(true),
+        0,
+        "a quiet one, as its sandbox saw it, does not"
+    );
+}

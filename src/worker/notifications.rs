@@ -700,6 +700,7 @@ pub(crate) fn run(
                             .count(),
                         // A host agent: the host's mutes say.
                         muted: false,
+                        quiet: false,
                     };
                     // A turn told its managers while background work runs holds back
                     // nothing: the owner hears of it once that work ends.
@@ -738,6 +739,7 @@ pub(crate) fn run(
                 turn_started_ms: None,
                 background: 0,
                 muted,
+                quiet: entry.route.quiet,
             };
             if router.route(happened, &mut awaiting) {
                 transitions.alerted(
@@ -786,6 +788,7 @@ pub(crate) fn run(
                     turn_started_ms: alert.turn_started_ms,
                     background: alert.background,
                     muted: alert.muted,
+                    quiet: false,
                 },
                 &mut awaiting,
             );
@@ -2130,6 +2133,9 @@ struct Happened<'a> {
     /// host's mutes do not hold (an owner's mute of one in no host team is
     /// the sandbox's, #262).
     muted: bool,
+    /// Its reply is a quiet one where it runs (a sandbox's manager answering
+    /// a team update that sandbox sent): the host alerts nobody for it.
+    quiet: bool,
 }
 
 /// The members an exited manager leaves in its team.
@@ -2263,10 +2269,11 @@ impl Router<'_> {
         });
         // A manager's reply to a team update alerts nobody unless it flagged it.
         let quiet = happened.activity == Activity::Completed
-            && vendetta_agents::agents::relay::quiet(
-                &happened.key,
-                chrono::Utc::now().timestamp_millis(),
-            );
+            && (happened.quiet
+                || vendetta_agents::agents::relay::quiet(
+                    &happened.key,
+                    chrono::Utc::now().timestamp_millis(),
+                ));
         // A manager that exits with members left, in no team itself, tells
         // the owner: nobody else hears of them now.
         if exited && manager.is_none() && !muted && !master {
@@ -2316,7 +2323,7 @@ impl Router<'_> {
         let recorded = activity.zip(scope).map(|(control, scope)| {
             (
                 control,
-                activity_entry(&happened, kind, &text, &anchor, scope),
+                activity_entry(&happened, kind, &text, &anchor, scope, quiet),
             )
         });
         if silent {
@@ -2490,6 +2497,7 @@ fn activity_entry(
     text: &str,
     anchor: &str,
     scope: vendetta_agents::agents::command_feed::Scope,
+    quiet: bool,
 ) -> vendetta_protocol::rpc::activity::ActivityEntry {
     use vendetta_protocol::rpc::activity::{ActivityEntry, ActivityKind, ActivityRoute};
     ActivityEntry {
@@ -2517,6 +2525,7 @@ fn activity_entry(
             member: scope.member,
             manager: scope.manager,
             master: scope.master,
+            quiet,
         },
     }
 }

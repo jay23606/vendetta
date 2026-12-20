@@ -729,9 +729,11 @@ title, text, anchor, route}`. `kind` is `finished`, `question`, `approval`,
 `error`, `limited`, or `exited`; `at_ms` when the agent's state changed. `text` is a finished
 turn's reply, what a question or error says, or a limited agent's detail with its reset, one plain paragraph of at most 400
 characters, empty when unknown; `anchor` the reply's anchor, as reply links take it.
-`route {owner, managers, muted, member, manager, master}`: whether the owner was
+`route {owner, managers, muted, member, manager, master, quiet}`: whether the owner was
 alerted, the manager keys it was relayed to, whether the owner muted it, whether it
-is a team member, a manager, or the Master.
+is a team member, a manager, or the Master. `quiet` (present only when true) marks a
+manager's reply to a team update its worker sent quietly; a worker reading the feed
+from a sandbox alerts nobody for it.
 
 Subscribe to `activity`, read `activity {after: 0}`, then on each `activity`
 event (or `resync`) read `activity {after: SEQ}` with the last answer's `seq`. On

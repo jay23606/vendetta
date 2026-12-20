@@ -79,4 +79,35 @@ pub struct ActivityRoute {
     pub manager: bool,
     /// The agent is the Master.
     pub master: bool,
+    /// A manager's reply to a team update its worker sent quietly: the
+    /// worker hearing it from a sandbox alerts nobody for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quiet: bool,
+}
+
+#[cfg(test)]
+mod quiet_tests {
+    use super::*;
+
+    #[test]
+    fn a_route_says_quiet_only_when_it_is() {
+        let quiet = ActivityRoute {
+            quiet: true,
+            ..ActivityRoute::default()
+        };
+        let sent = serde_json::to_value(&quiet).unwrap();
+        assert_eq!(sent["quiet"], true);
+        assert_eq!(
+            serde_json::from_value::<ActivityRoute>(sent).unwrap(),
+            quiet
+        );
+        let plain = serde_json::to_value(ActivityRoute::default()).unwrap();
+        assert!(plain.get("quiet").is_none(), "{plain}");
+        let older = serde_json::from_value::<ActivityRoute>(
+            serde_json::json!({"owner": true, "managers": [], "muted": false, "member": false,
+                "manager": false, "master": false}),
+        )
+        .unwrap();
+        assert!(!older.quiet);
+    }
 }
