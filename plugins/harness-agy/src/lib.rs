@@ -208,6 +208,10 @@ impl Plugin for Agy {
         install::uninstall()
     }
 
+    fn tools_home(&self) -> Result<PathBuf> {
+        install::tools_plugin_dir()
+    }
+
     fn tools_register(
         &self,
         request: &vendetta_harness::wire::RegisterRequest,
