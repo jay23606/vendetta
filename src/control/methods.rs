@@ -1832,6 +1832,8 @@ impl Control {
             vendetta_agents::agents::prompts::OriginKind::Worker,
             Some(name.to_owned()),
         ));
+        // The key quiet turns are kept under: the listed conversation's.
+        let mut keyed = manager.to_owned();
         let result = (|| -> Result<Option<String>> {
             // A manager recording its conversation moves to a new handle:
             // refused before anything was typed, it is found again.
@@ -1854,18 +1856,22 @@ impl Control {
                     return Ok(Some("The manager is not running".into()));
                 };
                 let id = agent["id"].as_str().unwrap_or_default().to_owned();
+                keyed = agent["conversation_key"]
+                    .as_str()
+                    .unwrap_or(manager)
+                    .to_owned();
                 // Marked before sending, so the turn it starts cannot outrun it.
+                let mut loud = false;
                 if update && !quiet && agent["state"] != "running" {
                     if vendetta_agents::agents::relay::update_alerts(
-                        agent["conversation_key"].as_str().unwrap_or(manager),
+                        &keyed,
                         agent["process_key"].as_str().unwrap_or_default(),
                     ) {
-                        // The turn it starts is no quiet one, whatever the last was.
-                        vendetta_agents::agents::relay::end_quiet(manager);
+                        loud = true;
                     } else {
                         quiet = true;
                         vendetta_agents::agents::relay::begin_quiet(
-                            manager,
+                            &keyed,
                             chrono::Utc::now().timestamp_millis(),
                         );
                     }
@@ -1875,6 +1881,11 @@ impl Control {
                     json!({"id": id, "text": text, "require_idle": false}),
                 )?;
                 if sent["submitted"] == true {
+                    if loud {
+                        // The turn it starts is no quiet one, whatever the last
+                        // was; the last one's reply is left as it was until then.
+                        vendetta_agents::agents::relay::end_quiet(&keyed);
+                    }
                     return Ok(None);
                 }
                 let reason = sent["reason"]
@@ -1896,7 +1907,7 @@ impl Control {
         self.naming = None;
         let refused = result.unwrap_or_else(|error| Some(format!("{error:#}")));
         if quiet && refused.is_some() {
-            vendetta_agents::agents::relay::end_quiet(manager);
+            vendetta_agents::agents::relay::end_quiet(&keyed);
         }
         refused
     }
