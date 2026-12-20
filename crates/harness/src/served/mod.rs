@@ -36,6 +36,8 @@ pub(crate) struct Kit {
     pub(crate) plugin: &'static dyn Plugin,
     pub(crate) id: String,
     pub(crate) capabilities: Capabilities,
+    /// Whether registrations and removals are refused unless this worker owns the home.
+    pub(crate) guarded: bool,
 }
 
 impl Deref for Kit {
@@ -52,6 +54,14 @@ impl fmt::Display for Kit {
 }
 
 impl Kit {
+    /// Fails when this plugin may not write the home's harness configs.
+    pub(crate) fn ensure_writable(&self) -> Result<()> {
+        if self.guarded {
+            crate::real_home::ensure_writable()?;
+        }
+        Ok(())
+    }
+
     /// The transcript of conversation `id`, by `hint` or under its roots.
     pub(crate) fn resolve(&self, id: &str, hint: Option<&Path>) -> Result<Option<PathBuf>> {
         Ok(sessions::locate(self, id, hint)?.map(|(path, _)| path))
@@ -94,6 +104,14 @@ pub struct Served {
 }
 
 impl Served {
+    /// Serves `plugin` without the home guard, for conformance runs that
+    /// write only the folders they are given.
+    pub fn unguarded(plugin: &'static dyn Plugin) -> Self {
+        let mut served = Self::new(plugin);
+        served.kit.guarded = false;
+        served
+    }
+
     pub fn new(plugin: &'static dyn Plugin) -> Self {
         let declaration = plugin.declaration();
         Self {
@@ -101,6 +119,7 @@ impl Served {
                 plugin,
                 id: declaration.id.to_string(),
                 capabilities: Capabilities::declared(&declaration.capabilities),
+                guarded: true,
             },
             indexes: Mutex::default(),
             watching: Arc::default(),
