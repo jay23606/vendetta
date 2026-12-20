@@ -216,8 +216,11 @@ pub fn serve(
         // view follows, and a call to what is no longer allowed is refused.
         if let Some(relay) = message.get("relay") {
             let allow = super::Allow::of(relay);
-            gateway.relay_gate(&gate.id, allow.clone());
-            gate.set_view(gateway.view(&gate.id, &allow));
+            let (_, applied) =
+                gateway.apply_rules(&gate.id, allow.clone(), super::relay::generation_of(relay));
+            if applied {
+                gate.set_view(gateway.view(&gate.id, &allow));
+            }
             continue;
         }
         let method = message["method"].as_str();

@@ -307,6 +307,20 @@ fn a_target_lists_its_picks_calls_them_and_hears_of_changes() {
 }
 
 #[test]
+fn rules_older_than_the_newest_are_never_applied() {
+    let dir = tempfile::tempdir().unwrap();
+    let gateway = gateway(dir.path(), Arc::default());
+    let (_, applied) = gateway.apply_rules("w/sandbox:m", allow(&["mcp:one"]), 20);
+    assert!(applied);
+    // A session that read the rules before the revoke is late with them.
+    let (_, applied) = gateway.apply_rules("w/sandbox:m", allow(&["mcp:one", "mcp:two"]), 10);
+    assert!(!applied);
+    let (_, applied) = gateway.apply_rules("w/sandbox:m", allow(&[]), 30);
+    assert!(applied);
+    gateway.stop();
+}
+
+#[test]
 fn the_owners_own_agents_get_everything_but_what_they_skip() {
     let dir = tempfile::tempdir().unwrap();
     let (one, two) = (stand("one", &["search", "get"]), stand("two", &["other"]));

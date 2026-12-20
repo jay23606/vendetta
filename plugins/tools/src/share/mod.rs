@@ -16,7 +16,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     os::unix::net::UnixStream,
     sync::{
-        Arc, RwLock,
+        Arc,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
@@ -66,7 +66,7 @@ pub struct Served {
     offered: Option<BTreeSet<String>>,
     relay: Option<Listener>,
     /// What its relay says now, and the sessions open on it.
-    rules: Option<relay::Rules>,
+    rules: Option<Arc<relay::Rules>>,
     open: relay::Sessions,
     /// Its sessions through the relay now.
     sessions: Arc<AtomicUsize>,
@@ -200,18 +200,10 @@ impl Sharing {
         };
         let rules = served
             .rules
-            .get_or_insert_with(|| Arc::new(RwLock::new(now.clone())))
+            .get_or_insert_with(|| relay::Rules::new(now.clone()))
             .clone();
-        let moved = {
-            let mut current = rules.write().unwrap();
-            let moved = *current != now;
-            if moved {
-                *current = now.clone();
-            }
-            moved
-        };
-        if moved {
-            served.open.tell(&now);
+        if let Some(generation) = rules.set(&now) {
+            served.open.tell(&now, generation);
         }
         let skills: Vec<deliver::Skill> = given
             .iter()
@@ -275,7 +267,7 @@ impl Sharing {
     fn listen_relay(
         &self,
         spot: &Spot,
-        rules: &relay::Rules,
+        rules: &Arc<relay::Rules>,
         sessions: &Arc<AtomicUsize>,
         open: &relay::Sessions,
     ) -> Result<Listener> {
@@ -283,7 +275,7 @@ impl Sharing {
         let (rules, sessions, open) = (rules.clone(), sessions.clone(), open.clone());
         let handler: Handler = Arc::new(move |stream| {
             sessions.fetch_add(1, Ordering::Relaxed);
-            let target_id = rules.read().unwrap().id.clone();
+            let target_id = rules.get().0.id;
             let confirm = |token: &str| callers(&target_id, token);
             let result = relay::pass(stream, &*connect, &rules, &confirm, &open);
             sessions.fetch_sub(1, Ordering::Relaxed);
@@ -302,6 +294,8 @@ impl Sharing {
 
     /// The target is gone or its plugin ends: its gateway socket stops.
     pub fn stop(served: Served) {
+        // Its sessions end with it: a removed target keeps no open one.
+        served.open.close();
         if let Some(listener) = served.relay {
             stop_listener(listener);
         }

@@ -44,9 +44,17 @@ pub fn serve(
     stream.set_read_timeout(None)?;
     let id = format!("{from}/{target}");
     let allow = Allow::of(relay);
-    let gate = gateway.relay_gate(&id, allow.clone());
-    gate.set_view(gateway.view(&id, &allow));
+    let (gate, applied) = gateway.apply_rules(&id, allow.clone(), generation_of(relay));
+    // A stale first frame leaves the gate as the newer rules made it.
+    if applied {
+        gate.set_view(gateway.view(&id, &allow));
+    }
     session::serve(stream, reader, gate, gateway.clone())
+}
+
+/// The generation a relay frame carries: later rules have a larger one.
+pub fn generation_of(relay: &Value) -> u64 {
+    relay["gen"].as_u64().unwrap_or(0)
 }
 
 /// What a target's relay says: its id, and what it may use.
@@ -60,11 +68,14 @@ pub struct Target {
 }
 
 impl Target {
-    fn first(&self) -> Value {
+    /// The frame naming the target's rules; `generation` orders it against
+    /// the others the gateway hears of this target.
+    fn frame(&self, generation: u64) -> Value {
         json!({"relay": {
             "target": self.id,
             "allow": if self.all { json!("all") } else { json!(self.allow) },
             "skip": self.skip,
+            "gen": generation,
         }})
     }
 }
@@ -88,37 +99,72 @@ fn is_relay_frame(line: &[u8]) -> bool {
     serde_json::from_slice::<Value>(line).is_ok_and(|message| message.get("relay").is_some())
 }
 
-/// What a target's relay says now; read when a session starts.
-pub type Rules = Arc<RwLock<Target>>;
+/// What a target's relay says now, with the generation of that change; read
+/// when a session starts. A later change has a larger generation, which the
+/// gateway checks, so a frame that arrives late never undoes a revoke.
+#[derive(Debug)]
+pub struct Rules(RwLock<(Target, u64)>);
+
+impl Rules {
+    pub fn new(target: Target) -> Arc<Self> {
+        Arc::new(Self(RwLock::new((target, 0))))
+    }
+
+    pub fn get(&self) -> (Target, u64) {
+        self.0.read().unwrap().clone()
+    }
+
+    /// Takes `now`; its new generation when it differs from what was held.
+    pub fn set(&self, now: &Target) -> Option<u64> {
+        let mut held = self.0.write().unwrap();
+        if held.0 == *now {
+            return None;
+        }
+        // Strictly later, and later than any a restarted plugin gave before.
+        let clock = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_micros() as u64);
+        held.1 = clock.max(held.1 + 1);
+        held.0 = now.clone();
+        Some(held.1)
+    }
+}
 
 /// The gateway-side writers of a target's open sessions, so a change in
 /// what the target may use reaches them.
 #[derive(Clone, Default)]
-pub struct Sessions(Arc<Mutex<Vec<Arc<Mutex<UnixStream>>>>>);
+pub struct Sessions(Arc<Mutex<Vec<(Arc<Mutex<UnixStream>>, UnixStream)>>>);
 
 impl Sessions {
-    fn add(&self, writer: &Arc<Mutex<UnixStream>>) {
-        self.0.lock().unwrap().push(writer.clone());
+    /// `end` is the same socket, to end it without waiting for the writer.
+    fn add(&self, writer: &Arc<Mutex<UnixStream>>, end: UnixStream) {
+        self.0.lock().unwrap().push((writer.clone(), end));
     }
 
     fn remove(&self, writer: &Arc<Mutex<UnixStream>>) {
         self.0
             .lock()
             .unwrap()
-            .retain(|open| !Arc::ptr_eq(open, writer));
+            .retain(|(open, _)| !Arc::ptr_eq(open, writer));
     }
 
-    /// Tells every open session what its target may use now, from its own
-    /// thread: a session that can't be told ends.
-    pub fn tell(&self, target: &Target) {
-        let writers = self.0.lock().unwrap().clone();
-        if writers.is_empty() {
-            return;
-        }
-        let mut frame = target.first().to_string().into_bytes();
+    /// Tells every open session what its target may use now, each from a
+    /// thread of its own (a stalled one holds up no other, and the gateway
+    /// takes the newest generation whatever order they arrive in): a
+    /// session that can't be told ends.
+    pub fn tell(&self, target: &Target, generation: u64) {
+        let mut frame = target.frame(generation).to_string().into_bytes();
         frame.push(b'\n');
-        thread::spawn(move || {
-            for writer in writers {
+        let writers: Vec<_> = self
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(w, _)| w.clone())
+            .collect();
+        for writer in writers {
+            let frame = frame.clone();
+            thread::spawn(move || {
                 let mut stream = writer.lock().unwrap();
                 if stream
                     .write_all(&frame)
@@ -127,8 +173,15 @@ impl Sessions {
                 {
                     let _ = stream.shutdown(std::net::Shutdown::Both);
                 }
-            }
-        });
+            });
+        }
+    }
+
+    /// Ends every open session: its target is gone.
+    pub fn close(&self) {
+        for (_, end) in self.0.lock().unwrap().drain(..) {
+            let _ = end.shutdown(std::net::Shutdown::Both);
+        }
     }
 }
 
@@ -153,11 +206,11 @@ impl Target {
 pub fn pass(
     bridge: UnixStream,
     connect: &dyn Fn() -> Result<UnixStream>,
-    rules: &RwLock<Target>,
+    rules: &Rules,
     confirm: &(dyn Fn(&str) -> bool + Sync),
     sessions: &Sessions,
 ) -> Result<()> {
-    let target = rules.read().unwrap().clone();
+    let target = rules.get().0;
     let confirming = target.confirms_callers();
     if confirming {
         bridge.set_read_timeout(Some(NAME_WITHIN))?;
@@ -196,30 +249,37 @@ pub fn pass(
     // The gateway's read timeout is for its own calls; a session idles.
     upstream.set_read_timeout(None)?;
     upstream.set_write_timeout(Some(WRITE_WITHIN))?;
-    write_frame(&mut upstream, &target.first(), &[])?;
+    // The rules as they are now, after the confirmation took its time: a
+    // revoke made meanwhile is the one the gateway hears.
+    let (now, generation) = rules.get();
+    write_frame(&mut upstream, &now.frame(generation), &[])?;
+    // The gateway is told the agent only now that its worker confirmed it,
+    // and before the session can be written to by anything else.
+    if let Some(line) = &pending {
+        upstream.write_all(line)?;
+        upstream.flush()?;
+    }
     let mut back = upstream.try_clone()?;
     let upstream_end = upstream.try_clone()?;
     let writer = Arc::new(Mutex::new(upstream));
-    sessions.add(&writer);
+    sessions.add(&writer, upstream_end.try_clone()?);
     let send = |bytes: &[u8]| -> Result<()> {
         let mut stream = writer.lock().unwrap();
         stream.write_all(bytes)?;
         stream.flush()?;
         Ok(())
     };
-    // The gateway is told the agent only now that its worker confirmed it.
+    // Rules changed before it was registered to hear of changes: told now.
     let started = (|| -> Result<()> {
-        if let Some(line) = &pending {
-            send(line)?;
-        }
-        // Rules changed since this session read them: it is told now.
-        let now = rules.read().unwrap().clone();
-        if now != target {
-            send(format!("{}\n", now.first()).as_bytes())?;
+        let (later, later_generation) = rules.get();
+        if later_generation != generation {
+            send(format!("{}\n", later.frame(later_generation)).as_bytes())?;
         }
         Ok(())
     })();
     let mut forward = bridge.try_clone()?;
+    // A bridge that stops reading is cut, not waited for.
+    forward.set_write_timeout(Some(WRITE_WITHIN))?;
     let bridge_end = bridge.try_clone()?;
     // The gateway's lines go to the bridge as they are.
     let copier = thread::spawn(move || {
@@ -328,7 +388,7 @@ mod tests {
             let refused = pass(
                 far,
                 &*connect,
-                &RwLock::new(target(id)),
+                &Rules::new(target(id)),
                 &confirm,
                 &Sessions::default(),
             );
@@ -365,7 +425,7 @@ mod tests {
         pass(
             far,
             &*connect,
-            &RwLock::new(target("agents")),
+            &Rules::new(target("agents")),
             &confirm,
             &Sessions::default(),
         )
@@ -395,7 +455,7 @@ mod tests {
             pass(
                 far,
                 &*connect,
-                &RwLock::new(target("agents")),
+                &Rules::new(target("agents")),
                 &confirm,
                 &Sessions::default()
             )
@@ -427,7 +487,7 @@ mod tests {
             pass(
                 far,
                 &*connect,
-                &RwLock::new(target(id)),
+                &Rules::new(target(id)),
                 &confirm,
                 &Sessions::default(),
             )
@@ -443,7 +503,7 @@ mod tests {
     fn a_bridge_cannot_widen_its_own_rules_and_a_change_reaches_an_open_session() {
         let (bridge, far) = UnixStream::pair().unwrap();
         let (heard, connect, _) = gateway();
-        let rules = Arc::new(RwLock::new(target("sandbox:shop")));
+        let rules = Rules::new(target("sandbox:shop"));
         let open = Sessions::default();
         let mut writer = bridge.try_clone().unwrap();
         let line = json!({"jsonrpc": "2.0", "method": CALLER, "params": {"token": "vc1.mine"}});
@@ -476,8 +536,8 @@ mod tests {
             allow: vec!["mcp:other".into()],
             ..target("sandbox:shop")
         };
-        *rules.write().unwrap() = revoked.clone();
-        open.tell(&revoked);
+        let generation = rules.set(&revoked).unwrap();
+        open.tell(&revoked, generation);
         wait_until(|| String::from_utf8_lossy(&heard.lock().unwrap()).contains("mcp:other"));
         writer.shutdown(std::net::Shutdown::Write).unwrap();
         session.join().unwrap().unwrap();
@@ -515,7 +575,7 @@ mod tests {
             pass(
                 far,
                 &*connect,
-                &RwLock::new(target("agents")),
+                &Rules::new(target("agents")),
                 &|_: &str| true,
                 &Sessions::default(),
             )
@@ -527,6 +587,69 @@ mod tests {
         assert!(answer.contains("result"), "{answer:?}");
         let _ = bridge.shutdown(std::net::Shutdown::Both);
         let _ = session.join();
+    }
+
+    #[test]
+    fn rules_changed_while_a_caller_is_confirmed_are_the_ones_the_gateway_hears() {
+        let (bridge, far) = UnixStream::pair().unwrap();
+        let (heard, connect, _) = gateway();
+        let rules = Rules::new(Target {
+            allow: vec!["mcp:old".into()],
+            ..target("sandbox:shop")
+        });
+        let mut writer = bridge.try_clone().unwrap();
+        let line = json!({"jsonrpc": "2.0", "method": CALLER, "params": {"token": "vc1.mine"}});
+        writeln!(writer, "{line}").unwrap();
+        writer.shutdown(std::net::Shutdown::Write).unwrap();
+        // The revoke lands while the worker is still confirming the agent.
+        let revoking = rules.clone();
+        let confirm = move |_: &str| {
+            revoking.set(&target("sandbox:shop"));
+            true
+        };
+        pass(far, &*connect, &rules, &confirm, &Sessions::default()).unwrap();
+        wait_until(|| String::from_utf8_lossy(&heard.lock().unwrap()).contains(CALLER));
+        let text = String::from_utf8_lossy(&heard.lock().unwrap()).into_owned();
+        assert!(
+            !text.contains("mcp:old"),
+            "the stale rules never reached it: {text}"
+        );
+        // The caller line comes right after the rules, before anything else.
+        assert!(
+            text.find("relay").unwrap() < text.find(CALLER).unwrap(),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_closed_target_ends_its_open_sessions() {
+        let (mut bridge, far) = UnixStream::pair().unwrap();
+        let (_, connect, _) = gateway();
+        let rules = Rules::new(target("sandbox:shop"));
+        let open = Sessions::default();
+        let line = json!({"jsonrpc": "2.0", "method": CALLER, "params": {"token": "t"}});
+        writeln!(bridge, "{line}").unwrap();
+        let (pass_rules, pass_open) = (rules.clone(), open.clone());
+        let session =
+            thread::spawn(move || pass(far, &*connect, &pass_rules, &|_: &str| true, &pass_open));
+        wait_until(|| open.0.lock().unwrap().len() == 1);
+        open.close();
+        let _ = session.join();
+        let mut rest = Vec::new();
+        let _ = bridge.read_to_end(&mut rest);
+        assert!(open.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_later_generation_is_larger_whatever_the_clock_does() {
+        let rules = Rules::new(target("sandbox:shop"));
+        let first = rules.set(&Target {
+            allow: vec!["mcp:a".into()],
+            ..target("sandbox:shop")
+        });
+        let second = rules.set(&target("sandbox:shop"));
+        assert!(second > first && first.is_some());
+        assert_eq!(rules.set(&target("sandbox:shop")), None);
     }
 
     fn wait_until(mut done: impl FnMut() -> bool) {

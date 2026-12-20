@@ -113,6 +113,8 @@ pub struct Gate {
     sessions: Mutex<Vec<Weak<session::Session>>>,
     /// A gate is kept this long before its first session registers.
     born: Instant,
+    /// The newest rules generation applied to it: an older frame is stale.
+    generation: Mutex<u64>,
 }
 
 impl Gate {
@@ -122,6 +124,7 @@ impl Gate {
             view: RwLock::default(),
             sessions: Mutex::default(),
             born: Instant::now(),
+            generation: Mutex::new(0),
         })
     }
 
@@ -144,13 +147,8 @@ impl Gate {
         }
         // Off the caller's thread: one session that reads slowly holds
         // up neither the worker's heartbeat nor the other sessions.
-        let sessions = self.live_sessions();
-        if !sessions.is_empty() {
-            thread::spawn(move || {
-                for session in sessions {
-                    session.list_changed();
-                }
-            });
+        for session in self.live_sessions() {
+            thread::spawn(move || session.list_changed());
         }
         true
     }
@@ -369,12 +367,24 @@ impl Gateway {
     /// The gate of the relay `id`, made when none is open, with what it
     /// allows now. Every session of that target shares it.
     pub fn relay_gate(&self, id: &str, allow: Allow) -> Arc<Gate> {
+        self.apply_rules(id, allow, 0).0
+    }
+
+    /// The gate of the relay `id` with the rules of `generation`, and whether
+    /// they were taken: rules older than the newest one applied to that gate
+    /// (a late frame from a session that read them before a revoke) are not.
+    pub fn apply_rules(&self, id: &str, allow: Allow, generation: u64) -> (Arc<Gate>, bool) {
         let mut relays = self.relays.lock().unwrap();
         let (gate, kept) = relays
             .entry(id.to_owned())
             .or_insert_with(|| (Gate::new(id), allow.clone()));
+        let mut newest = gate.generation.lock().unwrap();
+        if generation < *newest {
+            return (gate.clone(), false);
+        }
+        *newest = generation;
         *kept = allow;
-        gate.clone()
+        (gate.clone(), true)
     }
 
     /// Recomputes each open relay's view, forgets the ones nobody uses, and

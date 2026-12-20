@@ -148,6 +148,8 @@ fn open(
 }
 
 fn reply(stream: &mut UnixStream, header: &Value, files: &[vendetta_library::File]) -> Result<()> {
+    // A reader that stopped reading ends this reply, not the thread forever.
+    stream.set_write_timeout(Some(KEEPALIVE * 2))?;
     write_frame(stream, header, files)
 }
 

@@ -35,6 +35,8 @@ const RESYNC: Duration = Duration::from_secs(10);
 /// `VENDETTA_TEST_TOOLS_REPORT_MS` in a test.
 const REPORT: Duration = Duration::from_secs(2);
 /// How long before declaring the servers' references is tried again after it failed.
+/// The longest a call to the worker may wait: under the heartbeat.
+const CALL: Duration = Duration::from_secs(15);
 const RETRY_DECLARE: Duration = Duration::from_secs(5);
 
 #[derive(Parser)]
@@ -352,7 +354,7 @@ fn run() -> Result<()> {
                 on_coordinator || vendetta_base::enrollment::enrolled() == joined,
                 "enrollment changed: the library moves, so the plugin starts again"
             );
-            let answer = client.call("tools_targets", json!({}))?;
+            let answer = client.call_timeout("tools_targets", json!({}), CALL)?;
             let wanted: Vec<Target> = serde_json::from_value(answer["targets"].clone())
                 .context("The worker's targets")?;
             let wanted: BTreeMap<String, Target> = wanted
@@ -425,7 +427,7 @@ fn run() -> Result<()> {
             gateway.tick();
         }
         if let Some(items) = sharing.refresh(&skills, &servers, gateway.as_deref()) {
-            client.call("share_items_report", items)?;
+            client.call_timeout("share_items_report", items, CALL)?;
         }
         for live in targets.values_mut() {
             let before = (live.share.error.clone(), live.share.revision);
@@ -455,7 +457,7 @@ fn run() -> Result<()> {
             let value = report(&targets, &held);
             let text = value.to_string();
             if text != reported {
-                client.call("tools_report", value)?;
+                client.call_timeout("tools_report", value, CALL)?;
                 reported = text;
             }
         }
