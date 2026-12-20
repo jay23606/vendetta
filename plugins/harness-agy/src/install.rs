@@ -1,9 +1,7 @@
 //! `install` writes Vendetta's agy plugin, `~/.gemini/config/plugins/vendetta`:
 //! its manifest and its `hooks.json`, each event running this program's
-//! `hook`, and links to the skills and MCP tools the owner shares with this
-//! worker's own agents (the tools plugin's `tools/host/shared/plugin`, which
-//! Claude takes as its plugin folder). agy loads every plugin there; nothing
-//! else of agy's is changed.
+//! `hook`; `tools_register` adds links in it to a target's skills and MCP
+//! entry. agy loads every plugin there; nothing else of agy's is changed.
 //! Launches trust their workspace in agy's settings first, as its trust
 //! dialog would.
 
@@ -71,9 +69,6 @@ pub fn install(executable: &Path) -> Result<()> {
     for (path, contents) in &files {
         changed |= vendetta_harness::install::install_extension_file(path, contents, Some(0o644))?;
     }
-    for (name, target) in shared(&vendetta_protocol::state_directory()) {
-        changed |= link(&dir.join(name), &target)?;
-    }
     if changed {
         println!(
             "Installed {}. New agy sessions load it; restart running ones to report their status.",
@@ -91,12 +86,7 @@ pub fn uninstall() -> Result<()> {
         println!("Vendetta's Antigravity integration is not installed.");
         return Ok(());
     }
-    for (name, _) in shared(&vendetta_protocol::state_directory()) {
-        let path = dir.join(name);
-        if path.is_symlink() {
-            std::fs::remove_file(&path).with_context(|| format!("Remove {}", path.display()))?;
-        }
-    }
+    unlink_registered(&dir)?;
     for name in ["hooks.json", "plugin.json"] {
         let path = dir.join(name);
         if path.exists() {
@@ -109,15 +99,63 @@ pub fn uninstall() -> Result<()> {
     Ok(())
 }
 
-/// The plugin's links into the tools plugin's shared folder for this worker's
-/// own agents: its skills, and its MCP entry, whose `mcpServers` agy reads as
-/// Claude does. agy skips a link to nothing, until the tools plugin writes it.
-fn shared(state: &Path) -> [(&'static str, PathBuf); 2] {
-    let plugin = state.join("tools/host/shared/plugin");
+/// The plugin's links for a target's folder `dir`: its skills, and its MCP
+/// entry, whose `mcpServers` agy reads as Claude does.
+fn shared(dir: &Path) -> [(&'static str, PathBuf); 2] {
     [
-        ("skills", plugin.join("skills")),
-        ("mcp_config.json", plugin.join(".mcp.json")),
+        ("skills", dir.join("skills")),
+        ("mcp_config.json", dir.join(".mcp.json")),
     ]
+}
+
+/// Whether the link at `path` points into a folder Vendetta registered.
+fn registered_link(path: &Path) -> bool {
+    std::fs::read_link(path).is_ok_and(|target| {
+        target.parent().is_some_and(|folder| {
+            vendetta_harness::tools_import::registered_folder(&folder.to_string_lossy())
+        })
+    })
+}
+
+/// Removes the plugin's links into registered folders; any other file or
+/// link there is the owner's.
+fn unlink_registered(plugin: &Path) -> Result<()> {
+    for (name, _) in shared(Path::new("")) {
+        let path = plugin.join(name);
+        if registered_link(&path) {
+            std::fs::remove_file(&path).with_context(|| format!("Remove {}", path.display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Registers target folder `dir` in the plugin folder `plugin`: its skills and
+/// MCP entry linked, replacing a link into another registered folder; with
+/// `gone`, removes the links to it. Whether it changed anything.
+pub fn register_in(plugin: &Path, dir: &Path, gone: bool) -> Result<bool> {
+    let mut changed = false;
+    for (name, target) in shared(dir) {
+        let path = plugin.join(name);
+        if gone {
+            if std::fs::read_link(&path).is_ok_and(|current| current == target) {
+                std::fs::remove_file(&path)?;
+                changed = true;
+            }
+        } else {
+            // A link into a folder that is gone, or into another registered one, is replaced.
+            if registered_link(&path) {
+                changed |= link(&path, &target)?;
+            } else if path.symlink_metadata().is_err() {
+                std::fs::create_dir_all(plugin)?;
+                changed |= link(&path, &target)?;
+            }
+        }
+    }
+    Ok(changed)
+}
+
+pub fn register(dir: &Path, gone: bool) -> Result<bool> {
+    register_in(&plugin_dir()?, dir, gone)
 }
 
 /// Points `path` at `target`; a file or folder there that is not a link is
@@ -231,26 +269,39 @@ mod tests {
     }
 
     #[test]
-    fn shared_tools_are_linked_and_the_owners_files_stay() {
-        let dir = tempfile::tempdir().unwrap();
-        let [(name, target), (mcp, mcp_target)] = shared(Path::new("/state"));
+    fn a_registered_folder_is_linked_and_the_owners_files_stay() {
+        let root = tempfile::tempdir().unwrap();
+        let plugin = root.path().join("plugin");
+        let first = root.path().join("state/tools/host/shared");
+        let second = root.path().join("other/tools/host/shared");
+        std::fs::create_dir_all(&first).unwrap();
+        assert!(register_in(&plugin, &first, false).unwrap());
+        assert!(!register_in(&plugin, &first, false).unwrap());
         assert_eq!(
-            (name, target.to_str().unwrap()),
-            ("skills", "/state/tools/host/shared/plugin/skills")
+            std::fs::read_link(plugin.join("skills")).unwrap(),
+            first.join("skills")
         );
         assert_eq!(
-            mcp_target,
-            Path::new("/state/tools/host/shared/plugin/.mcp.json")
+            std::fs::read_link(plugin.join("mcp_config.json")).unwrap(),
+            first.join(".mcp.json")
         );
-        let path = dir.path().join(mcp);
-        assert!(link(&path, &mcp_target).unwrap());
-        assert!(!link(&path, &mcp_target).unwrap());
-        assert!(link(&path, Path::new("/elsewhere")).unwrap());
-        assert_eq!(std::fs::read_link(&path).unwrap(), Path::new("/elsewhere"));
-        let owners = dir.path().join(name);
-        std::fs::create_dir(&owners).unwrap();
-        assert!(!link(&owners, &target).unwrap());
-        assert!(owners.is_dir() && !owners.is_symlink());
+        // Another registered folder takes the links over.
+        assert!(register_in(&plugin, &second, false).unwrap());
+        assert_eq!(
+            std::fs::read_link(plugin.join("skills")).unwrap(),
+            second.join("skills")
+        );
+        // Removing the first, which holds no link now, changes nothing.
+        assert!(!register_in(&plugin, &first, true).unwrap());
+        assert!(register_in(&plugin, &second, true).unwrap());
+        assert!(!plugin.join("skills").exists() && !plugin.join("mcp_config.json").is_symlink());
+        // The owner's own file or folder is never replaced or removed.
+        std::fs::create_dir(plugin.join("skills")).unwrap();
+        std::fs::write(plugin.join("mcp_config.json"), "{}").unwrap();
+        assert!(!register_in(&plugin, &first, false).unwrap());
+        assert!(!register_in(&plugin, &first, true).unwrap());
+        unlink_registered(&plugin).unwrap();
+        assert!(plugin.join("skills").is_dir() && plugin.join("mcp_config.json").is_file());
     }
 
     #[test]

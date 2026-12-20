@@ -11,6 +11,41 @@ mod commands;
 pub mod hook;
 pub mod index;
 mod install;
+
+/// What `tools_register` answers once the links are as asked.
+fn registered(
+    request: &vendetta_harness::wire::RegisterRequest,
+) -> vendetta_harness::wire::Registered {
+    vendetta_harness::wire::Registered {
+        registered: !request.gone,
+        removed: request.gone,
+        how: "links in ~/.gemini/config/plugins/vendetta".into(),
+        clashes: Vec::new(),
+    }
+}
+
+/// agy keeps no skills or MCP servers of the owner's for the library to take:
+/// it lists none, and a name to remove is not found.
+fn imported(request: &vendetta_harness::wire::ImportRequest) -> vendetta_harness::wire::Imported {
+    use vendetta_harness::wire::{ImportDone, ImportList, ImportRequest, Imported, Skipped};
+    match request {
+        ImportRequest::List => Imported::List(ImportList {
+            harness: "agy".into(),
+            ..Default::default()
+        }),
+        ImportRequest::Remove { skills, servers } => Imported::Done(ImportDone {
+            skipped: skills
+                .iter()
+                .chain(servers)
+                .map(|name| Skipped {
+                    name: name.clone(),
+                    why: "not found".into(),
+                })
+                .collect(),
+            ..Default::default()
+        }),
+    }
+}
 mod screen;
 mod status;
 mod usage;
@@ -169,6 +204,21 @@ impl Plugin for Agy {
 
     fn uninstall(&self) -> Result<()> {
         install::uninstall()
+    }
+
+    fn tools_register(
+        &self,
+        request: &vendetta_harness::wire::RegisterRequest,
+    ) -> Result<vendetta_harness::wire::Registered> {
+        install::register(&request.dir, request.gone)?;
+        Ok(registered(request))
+    }
+
+    fn tools_import(
+        &self,
+        request: &vendetta_harness::wire::ImportRequest,
+    ) -> Result<vendetta_harness::wire::Imported> {
+        Ok(imported(request))
     }
 
     fn status_records(&self) -> Option<Box<dyn vendetta_harness::StatusRecords>> {
