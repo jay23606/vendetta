@@ -196,7 +196,9 @@ in_git_tree() {
 
 # Vendetta's own skills come from its library now. Only what is unmistakably Vendetta's
 # goes: the links in ~/.claude/skills and ~/.codex/skills named for its skills that point
-# at the same names under ~/.agents/skills, and the Mod's ~/.claude/skills/vendetta folder.
+# at the same names under ~/.agents/skills, and the old skill file in the Mod's
+# ~/.claude/skills/vendetta folder; the folder itself goes only with `whole` (uninstall),
+# since an install keeps the Mod running until `vendetta install claude` refreshes it.
 # Nothing under ~/.agents, and nothing in a git work tree.
 remove_old_skills() (
     set -euo pipefail
@@ -210,9 +212,16 @@ remove_old_skills() (
         done
     done
     folder="$HOME/.claude/skills/vendetta"
-    if [[ -d "$folder" && ! -L "$folder" ]] && grep -qx 'name: vendetta' "$folder/SKILL.md" 2>/dev/null \
-        && ! in_git_tree "$folder"; then
-        rm -rf -- "${folder:?}"
+    if [[ -d "$folder" && ! -L "$folder" ]] && ! in_git_tree "$folder"; then
+        if [[ "${1-}" == whole ]] && grep -qx '  "name": "vendetta",' "$folder/.claude-plugin/plugin.json" 2>/dev/null; then
+            rm -rf -- "${folder:?}"
+        elif grep -qx 'name: vendetta' "$folder/SKILL.md" 2>/dev/null; then
+            if [[ "${1-}" == whole ]]; then
+                rm -rf -- "${folder:?}"
+            else
+                rm -f -- "$folder/SKILL.md"
+            fi
+        fi
     fi
 )
 
@@ -844,7 +853,7 @@ uninstall() (
         [[ -x "$bin/vendetta-harness-$id" ]] || continue
         "$bin/vendetta-harness-$id" uninstall || printf 'Could not remove the %s integration: vendetta-harness-%s uninstall\n' "$id" "$id" >&2
     done
-    remove_old_skills
+    remove_old_skills whole
     # Every binary an install puts beside vendetta, then vendetta.
     local kind entry rest
     while read -r kind entry rest; do
