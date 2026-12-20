@@ -86,6 +86,7 @@ final class ProjectSummaryTests: XCTestCase {
             facts.renaming = busy["renaming"].bool ?? false
             facts.muting = busy["muting"].bool ?? false
             facts.keeping = busy["keeping"].bool ?? false
+            facts.teamUpdating = busy["team_updating"].bool ?? false
             facts.header = f["header"].bool ?? false
             all.append(facts)
         }

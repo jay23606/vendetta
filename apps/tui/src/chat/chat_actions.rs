@@ -17,6 +17,8 @@ pub(crate) enum Act {
     Interrupt,
     /// Pinned first in the list, or not.
     Mute(bool),
+    /// A manager's replies to team updates alert the owner, or are quiet.
+    TeamUpdates(bool),
     Keep(bool),
     /// Listed first in its project, or its team, on every device; or not.
     Pin(bool),
@@ -106,6 +108,8 @@ pub(crate) fn entries(
             "interrupt" => continue,
             "mute" => Act::Mute(true),
             "unmute" => Act::Mute(false),
+            "teamUpdatesOn" => Act::TeamUpdates(true),
+            "teamUpdatesOff" => Act::TeamUpdates(false),
             "keep" => Act::Keep(true),
             "unkeep" => Act::Keep(false),
             "pin" => Act::Pin(true),
@@ -371,6 +375,11 @@ impl ChatView {
                 "mute",
                 json!({"topic": topic, "muted": muted}),
                 subject(muted),
+            ),
+            Act::TeamUpdates(on) => agent(
+                "set_team_updates",
+                json!({"topic": topic, "on": on}),
+                subject(on),
             ),
             Act::Keep(kept) => agent(
                 "keep",

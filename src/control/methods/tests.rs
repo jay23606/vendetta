@@ -996,7 +996,7 @@ fn each_method_has_one_handler() {
     for (name, _) in METHODS.iter().flat_map(|methods| methods.iter()) {
         assert!(seen.insert(*name), "{name} is served twice");
     }
-    assert_eq!(seen.len(), 154);
+    assert_eq!(seen.len(), 155);
 }
 
 #[test]
@@ -1217,6 +1217,58 @@ fn pins_are_the_owners_and_refuse_an_unknown_agent() {
         vendetta_agents::agents::pins::current().projects,
         ["ios", "web"]
     );
+}
+
+#[test]
+fn manager_updates_are_the_owners_global_or_per_manager_and_refuse_a_non_manager() {
+    vendetta_layers_testing::serve();
+    let (_dir, mut control) = plugin_control(true);
+    vendetta_agents::agents::teams::update(|teams| teams.assign("mgr", &["member".to_owned()]))
+        .unwrap();
+    let view = control.call("teams", json!({})).unwrap();
+    assert_eq!(view["team_updates"], json!(false), "{view}");
+    assert_eq!(view["teams"][0]["team_updates"], json!(false), "{view}");
+    let set = control
+        .call("set_team_updates", json!({"agent": "mgr", "on": true}))
+        .unwrap();
+    assert_eq!(set, json!({"agent": "mgr", "on": true}));
+    let view = control.call("teams", json!({})).unwrap();
+    assert_eq!(view["team_updates"], json!(false), "{view}");
+    assert_eq!(view["teams"][0]["team_updates"], json!(true), "{view}");
+    // The global value, then back: the override equal to it is dropped.
+    let set = control
+        .call("set_team_updates", json!({"on": true}))
+        .unwrap();
+    assert_eq!(set, json!({"on": true}));
+    assert_eq!(
+        vendetta_agents::agents::teams::current().managers["mgr"].team_updates,
+        None
+    );
+    let set = control
+        .call("set_team_updates", json!({"agent": "mgr", "on": false}))
+        .unwrap();
+    assert_eq!(set, json!({"agent": "mgr", "on": false}));
+    for refused in [
+        json!({"agent": "member", "on": true}),
+        json!({"agent": "nowhere", "on": true}),
+    ] {
+        assert!(
+            control.call("set_team_updates", refused.clone()).is_err(),
+            "{refused}"
+        );
+    }
+    // A caller that is not the owner, as an agent is not, is refused.
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let host =
+        vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+    let mut stranger = Control::new(host)
+        .peer(std::process::id())
+        .supervised(|| false);
+    let refused = stranger
+        .call("set_team_updates", json!({"on": false}))
+        .unwrap_err();
+    assert!(refused.to_string().contains("owner_only"), "{refused}");
+    assert!(vendetta_agents::agents::teams::current().team_updates);
 }
 
 #[test]

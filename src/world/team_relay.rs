@@ -633,6 +633,80 @@ fn a_sub_managers_member_reaches_it_alone_and_its_flagged_turn_the_manager_above
 }
 
 #[test]
+fn manager_updates_let_a_managers_reply_alert_but_never_a_muted_ones() {
+    let team = Team::start("", &["manager", "sub", "finisher", "deep"]);
+    team.assign("manager", &["finisher", "sub"]);
+    team.mute(&["deep"]);
+    team.assign("sub", &["deep"]);
+    let key = &team.key;
+    let quiet = |name: &str| team.listed(name)["quiet"].clone();
+    // The default keeps today's quiet turn.
+    assert_eq!(
+        team.as_owner("teams", json!({})).unwrap()["team_updates"],
+        false
+    );
+    let before = team.typed("manager").len();
+    team.turn("finisher", "OFF_REPLY");
+    let notice = team.typed_after("manager", before, "the quiet notice", |text| {
+        text.contains(NOTICE)
+    });
+    assert!(
+        notice.contains("alerts nobody unless you run `vendetta agent notify`"),
+        "{notice}"
+    );
+    wait("manager reads quiet", || quiet("manager") == true);
+    team.turn("manager", "QUIET_REPLY");
+    wait("manager is idle", || team.state("manager") == "idle");
+
+    // On: the manager's turn is no quiet one, and says so.
+    let set = team
+        .as_owner("set_team_updates", json!({"on": true}))
+        .unwrap();
+    assert_eq!(set, json!({"on": true}));
+    assert_eq!(team.listed("manager")["team_updates"], true);
+    let before = team.typed("manager").len();
+    team.turn("finisher", "ON_REPLY");
+    let notice = team.typed_after("manager", before, "the alerting notice", |text| {
+        text.contains(NOTICE)
+    });
+    assert!(
+        notice.ends_with("Your reply to this update alerts the owner as any reply does.")
+            && !notice.contains("vendetta agent notify"),
+        "{notice}"
+    );
+    assert_eq!(quiet("manager"), false, "{}", team.listed("manager"));
+    team.turn("manager", "LOUD_REPLY");
+    wait("the reply alerts", || !team.alerted("manager").is_empty());
+
+    // A muted sub-manager stays quiet with the setting on.
+    let before = team.typed("sub").len();
+    team.turn("deep", "DEEP_REPLY");
+    let notice = team.typed_after("sub", before, "the sub-manager's notice", |text| {
+        text.contains(NOTICE)
+    });
+    assert!(
+        notice.contains("which sends it to your managers"),
+        "{notice}"
+    );
+    wait("sub reads quiet", || quiet("sub") == true);
+    assert_eq!(team.listed("sub")["team_updates"], true);
+    assert!(team.alerted("sub").is_empty());
+
+    // One manager's own setting overrides the global one.
+    team.as_owner(
+        "set_team_updates",
+        json!({"agent": key["manager"], "on": false}),
+    )
+    .unwrap();
+    let before = team.typed("manager").len();
+    team.turn("finisher", "OVERRIDE_REPLY");
+    team.typed_after("manager", before, "the overridden notice", |text| {
+        text.contains(NOTICE) && text.contains("alerts nobody unless you run")
+    });
+    wait("manager reads quiet again", || quiet("manager") == true);
+}
+
+#[test]
 fn a_member_of_two_managers_reaches_each_and_the_owner_only_when_neither_takes_it() {
     let team = Team::start("", &["manager", "co", "finisher"]);
     team.assign("manager", &["finisher"]);

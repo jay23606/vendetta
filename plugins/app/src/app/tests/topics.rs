@@ -31,6 +31,47 @@ fn topics_persist_metadata_but_not_messages() {
 }
 
 #[test]
+fn a_managers_team_updates_setting_shows_on_its_topic_and_a_change_reemits_it() {
+    let (_directory, hub, mut app) = hub();
+    let manager = topic(&mut app).thread.unwrap();
+    let mut state = hub.lock();
+    let place = |on| {
+        HashMap::from([(
+            manager.clone(),
+            Placement {
+                manager: true,
+                team_updates: Some(on),
+                ..Default::default()
+            },
+        )])
+    };
+    let (epoch, seq) = (state.epoch.clone(), state.seq);
+    state.set_teams(place(false));
+    state.set_teams(place(true));
+    let shown: Vec<Value> = state
+        .events_after(&epoch, seq)
+        .unwrap()
+        .iter()
+        .map(|event| serde_json::from_str::<Value>(event).unwrap())
+        .filter(|event| event["type"] == "topic")
+        .map(|event| event["topic"].clone())
+        .collect();
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert_eq!(shown[0]["team_updates"], false);
+    assert_eq!(shown[1]["team_updates"], true);
+    // Released from managing, the topic carries none.
+    state.set_teams(HashMap::new());
+    let snapshot = state.snapshot_json();
+    let topic = snapshot["topics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|topic| topic["id"] == manager.as_str())
+        .unwrap();
+    assert!(topic.get("team_updates").is_none(), "{topic}");
+}
+
+#[test]
 fn a_chats_team_place_shows_on_its_topic_and_changes_reemit_it() {
     let (_directory, hub, mut app) = hub();
     let manager = topic(&mut app).thread.unwrap();
@@ -48,6 +89,7 @@ fn a_chats_team_place_shows_on_its_topic_and_changes_reemit_it() {
             Placement {
                 manager: true,
                 managers: Vec::new(),
+                ..Default::default()
             },
         ),
         (
@@ -55,6 +97,7 @@ fn a_chats_team_place_shows_on_its_topic_and_changes_reemit_it() {
             Placement {
                 manager: false,
                 managers: vec![manager.clone(), "t-missing".into()],
+                ..Default::default()
             },
         ),
         // A chat this hub does not have is never named as a manager.
@@ -63,6 +106,7 @@ fn a_chats_team_place_shows_on_its_topic_and_changes_reemit_it() {
             Placement {
                 manager: false,
                 managers: vec!["t-missing".into()],
+                ..Default::default()
             },
         ),
     ]));
@@ -102,6 +146,7 @@ fn a_chats_team_place_shows_on_its_topic_and_changes_reemit_it() {
         Placement {
             manager: true,
             managers: Vec::new(),
+            ..Default::default()
         },
     )]));
     let released: Vec<Value> = state
@@ -634,6 +679,7 @@ fn a_router_opened_chat_shows_under_its_listed_manager_from_its_first_frame() {
         Placement {
             manager: false,
             managers: vec![lead.clone()],
+            ..Default::default()
         },
     )]));
     state.set_teams(HashMap::new());

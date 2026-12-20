@@ -654,6 +654,12 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         joined.append("\(manager)>\(member)")
     }
 
+    /// The global Manager updates setting, and the managers' own (by chat) that differ from it.
+    nonisolated(unsafe) static var teamUpdates = false
+    nonisolated(unsafe) static var teamUpdatesOwn: [String: Bool] = [:]
+    /// Whether a manager's replies to team updates alert the owner: its own setting, else the global one.
+    static func teamUpdatesOn(_ id: String) -> Bool { teamUpdatesOwn[id] ?? teamUpdates }
+
     /// Muted chats, as the worker keeps them: Release lead started Fix flaky
     /// tests, so it started muted.
     nonisolated(unsafe) static var muted: Set<String> = [
@@ -1604,6 +1610,20 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
                 if muted { Self.muted.insert(topic) } else { Self.muted.remove(topic) }
                 value = ["conversation_key": .string("conv-\(topic)"), "muted": .bool(muted)]
                 renamed = snapshot()["topics"].array?.first { $0["id"].string == topic }
+            case "team_updates":
+                value = ["on": .bool(Self.teamUpdates)]
+            case "set_team_updates":
+                // As the server: a chat's own setting is removed when it equals the global one.
+                let on = frame["args"]["on"].bool == true
+                if let topic = frame["args"]["topic"].string {
+                    if on == Self.teamUpdates { Self.teamUpdatesOwn[topic] = nil } else { Self.teamUpdatesOwn[topic] = on }
+                    value = ["on": .bool(Self.teamUpdatesOn(topic))]
+                    renamed = snapshot()["topics"].array?.first { $0["id"].string == topic }
+                } else {
+                    Self.teamUpdates = on
+                    Self.teamUpdatesOwn = Self.teamUpdatesOwn.filter { $0.value != on }
+                    value = ["on": .bool(on)]
+                }
             case "snooze", "unsnooze", "settle", "unsettle":
                 // As the server: the chat's topic event follows the answer.
                 let topic = frame["args"]["topic"].string ?? ""

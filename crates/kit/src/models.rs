@@ -148,6 +148,10 @@ pub struct Topic {
     pub group: Option<String>,
     pub master: bool,
     pub manager: bool,
+    /// A manager's replies to team updates alert the owner (its effective
+    /// Manager updates setting); absent on any other chat.
+    #[serde(default)]
+    pub team_updates: Option<bool>,
     /// Its managers' chats, oldest first.
     pub managers: Vec<String>,
     /// The newest message read on any device.
@@ -251,6 +255,7 @@ impl Topic {
             group: topic.group,
             master: topic.master,
             manager: topic.manager,
+            team_updates: topic.team_updates,
             managers: topic.managers,
             read: topic.read.parse().unwrap_or(0),
             created_ms: topic.created_ms,
@@ -392,6 +397,9 @@ pub struct Message {
     /// A worker's note, or a muted chat's message: shown, never unread.
     #[serde(default)]
     pub quiet: bool,
+    /// A manager's unflagged reply to a team update while its updates are quiet.
+    #[serde(default)]
+    pub routine: bool,
     pub transcript: Option<String>,
     pub interrupted: bool,
     pub responses: Option<Vec<String>>,
@@ -544,6 +552,7 @@ impl Message {
             refusal: None,
             history: message.history,
             quiet: message.quiet,
+            routine: message.routine,
             transcript: message.transcript,
             interrupted: message.interrupted,
             responses: some_vec(message.responses),
@@ -646,6 +655,26 @@ impl Message {
 
     pub fn is_own(&self) -> bool {
         self.from == Sender::Owner && self.origin.is_none() && self.note.is_none()
+    }
+
+    /// Whether it adds to a chat's unread count: an agent's own, loud, final message.
+    pub fn counts_unread(&self) -> bool {
+        self.from == Sender::Agent
+            && self.numeric_id() > 0
+            && !self.history
+            && !self.quiet
+            && self.responses.as_ref().is_none_or(Vec::is_empty)
+            && !matches!(
+                self.format,
+                Format::Progress | Format::ProgressCard | Format::ProgressUpdate
+            )
+    }
+
+    /// Whether it counts in a muted chat: only what sounds despite the mute,
+    /// an approval, alert or timer that is not itself quiet.
+    pub fn counts_unread_muted(&self) -> bool {
+        self.counts_unread()
+            && (self.approval.is_some() || self.alert.is_some() || self.timer.is_some())
     }
 
     pub fn numeric_id(&self) -> u64 {

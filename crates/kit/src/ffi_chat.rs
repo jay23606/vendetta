@@ -94,6 +94,8 @@ pub struct KitMessage {
     pub history: bool,
     /// A worker's note, or a muted chat's message: never unread.
     pub quiet: bool,
+    /// A manager's unflagged reply to a team update while its updates are quiet.
+    pub routine: bool,
     pub transcript: Option<String>,
     pub interrupted: bool,
     pub responses: Option<Vec<String>>,
@@ -225,6 +227,7 @@ impl Pack {
         self.ostr(m.refusal.as_ref().map(name).as_deref());
         self.bool(m.history);
         self.bool(m.quiet);
+        self.bool(m.routine);
         self.ostr(m.transcript.as_deref());
         self.bool(m.interrupted);
         self.opt(m.responses.as_ref(), |p, list| {
@@ -306,6 +309,8 @@ pub struct KitTopic {
     pub group: Option<String>,
     pub master: bool,
     pub manager: bool,
+    /// A manager's replies to team updates alert the owner; none on any other chat.
+    pub team_updates: Option<bool>,
     pub managers: Vec<String>,
     pub read: u64,
     pub created_ms: i64,
@@ -372,6 +377,7 @@ fn topic(t: &Topic) -> KitTopic {
         group: t.group.clone(),
         master: t.master,
         manager: t.manager,
+        team_updates: t.team_updates,
         managers: t.managers.clone(),
         read: t.read,
         created_ms: t.created_ms,
@@ -1247,6 +1253,19 @@ pub struct KitAsked {
     pub replies: Vec<String>,
 }
 
+/// A run of routine team updates, folded under its first card, whose ID it
+/// carries; messages packed.
+#[derive(uniffi::Record)]
+pub struct KitRoutineRun {
+    pub id: String,
+    pub updates: u32,
+    /// "1 routine team update" or "N routine team updates".
+    pub title: String,
+    pub messages: Vec<u8>,
+    /// Each message's row, in `messages`' order (`row_look::run_looks`).
+    pub looks: Vec<crate::row_look::MessageLook>,
+}
+
 /// What a chat draws (`rows::ChatRows`); messages packed.
 #[derive(uniffi::Record)]
 pub struct KitChatRows {
@@ -1258,6 +1277,7 @@ pub struct KitChatRows {
     pub rows: Vec<KitRow>,
     pub status: Option<Vec<u8>>,
     pub threads: Vec<KitQuestionThread>,
+    pub routine: Vec<KitRoutineRun>,
     pub interrupted: Vec<String>,
 }
 
@@ -1314,6 +1334,17 @@ fn kit_rows(list: &[Message], day_starts: &[i64], drawn: rows::ChatRows) -> KitC
                 },
                 titles: t.titles(),
                 note: t.menus().last().and_then(crate::row_look::asked_note),
+            })
+            .collect(),
+        routine: drawn
+            .routine
+            .iter()
+            .map(|run| KitRoutineRun {
+                id: run.id.clone(),
+                updates: run.updates as u32,
+                title: run.title(),
+                messages: pack(&run.messages),
+                looks: crate::row_look::run_looks(list, run, &day),
             })
             .collect(),
         interrupted: drawn.interrupted,
@@ -1412,6 +1443,7 @@ fn from_kit(m: KitMessage) -> Option<Message> {
             .collect(),
         blobs: m.blobs.into_iter().map(wire_blob).collect(),
         quiet: m.quiet,
+        routine: m.routine,
         delivery: m.delivery.as_deref().and_then(named),
         receipt: m.receipt.as_deref().and_then(named),
         cancellable: m.cancellable,

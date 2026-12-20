@@ -121,6 +121,7 @@ pub fn typed_methods() -> Vec<Typed> {
         typed::<rpc::teams::GetListOrder>(),
         typed::<rpc::teams::GetPins>(),
         typed::<rpc::teams::SetPin>(),
+        typed::<rpc::teams::SetTeamUpdates>(),
         typed::<rpc::desktop::OpenProject>(),
         typed::<rpc::overview::Overview>(),
         typed::<rpc::deletions::PlanHistoryDeletion>(),

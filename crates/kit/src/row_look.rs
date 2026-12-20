@@ -124,6 +124,10 @@ pub fn days(drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Vec<bool> {
 /// day in the reader's zone ([`day_of`]).
 pub fn looks(list: &[Message], drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Vec<MessageLook> {
     let mut runs = vec![(false, false); drawn.shown.len()];
+    // A folded routine run stands in its card's place: an open message beside
+    // it is no part of its sender run.
+    let folded = |message: &Message| drawn.routine.iter().any(|run| run.id == message.id);
+    let same = |a: &Message, b: &Message| !folded(a) && !folded(b) && same_run(a, b, &day);
     for (index, row) in drawn.rows.iter().enumerate() {
         let at = row.messages[0];
         let message = &drawn.shown[at];
@@ -131,8 +135,8 @@ pub fn looks(list: &[Message], drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Ve
         let before = index.checked_sub(1).and_then(|i| single(drawn.rows.get(i)));
         let after = single(drawn.rows.get(index + 1));
         runs[at] = (
-            before.is_none_or(|b| !same_run(b, message, &day)),
-            after.is_none_or(|a| !same_run(message, a, &day)),
+            before.is_none_or(|b| !same(b, message)),
+            after.is_none_or(|a| !same(message, a)),
         );
     }
     let mut ids: Option<HashMap<&str, &Message>> = None;
@@ -150,6 +154,35 @@ pub fn looks(list: &[Message], drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Ve
         })
         .collect();
     looks
+}
+
+/// A folded run's messages' rows, in `run.messages`' order, as a shown message's
+/// (`looks`): grouped with their neighbours in the run.
+pub fn run_looks(
+    list: &[Message],
+    run: &crate::rows::RoutineRun,
+    day: impl Fn(i64) -> i64,
+) -> Vec<MessageLook> {
+    let messages = &run.messages;
+    let mut ids: Option<HashMap<&str, &Message>> = None;
+    messages
+        .iter()
+        .enumerate()
+        .map(|(i, message)| {
+            let first = i
+                .checked_sub(1)
+                .is_none_or(|b| !same_run(&messages[b], message, &day));
+            let last = messages
+                .get(i + 1)
+                .is_none_or(|a| !same_run(message, a, &day));
+            let target = message.reply_to.as_deref().and_then(|id| {
+                ids.get_or_insert_with(|| list.iter().map(|m| (m.id.as_str(), m)).collect())
+                    .get(id)
+                    .copied()
+            });
+            look(message, target, first, last)
+        })
+        .collect()
 }
 
 /// The action a message's buttons take, while they show to someone.

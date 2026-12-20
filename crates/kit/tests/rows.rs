@@ -168,3 +168,75 @@ fn a_run_is_one_sender_a_few_minutes_apart_on_one_day() {
     assert!(rows::same_run(by("a4"), by("a5"), day));
     assert!(!rows::same_run(by("a4"), by("a5"), hour));
 }
+
+#[test]
+fn routine_team_updates_fold_into_runs_that_never_cut_at_the_window() {
+    let fixture = fixture("routine");
+    let chats: Vec<(String, Vec<Message>)> = fixture["chats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["name"].as_str().unwrap().to_owned(), held(&c["messages"])))
+        .collect();
+    let messages = |name: &str| &chats.iter().find(|(n, _)| n == name).unwrap().1;
+    for case in fixture["cases"].as_array().unwrap() {
+        let list = messages(case["chat"].as_str().unwrap());
+        let drawn = rows::chat_rows(
+            list,
+            &RowsOptions {
+                rows: case["rows"].as_u64().unwrap() as usize,
+                show_thinking: true,
+                show_tool_calls: true,
+                show_live_diffs: true,
+                running: false,
+                mode: vendetta_kit::transcript::ViewMode::All,
+            },
+        );
+        if case["expect"].is_null() {
+            // Whatever the window, a run is whole or absent, and only a card-less
+            // routine reply (1011) ever shows outside one.
+            for rows in 1..=14 {
+                let drawn = rows::chat_rows(
+                    list,
+                    &RowsOptions {
+                        rows,
+                        show_thinking: true,
+                        show_tool_calls: true,
+                        show_live_diffs: true,
+                        running: false,
+                        mode: vendetta_kit::transcript::ViewMode::All,
+                    },
+                );
+                for message in drawn.shown.iter().filter(|m| m.routine) {
+                    assert_eq!(message.id, "1011", "{rows} rows show {}", message.id);
+                }
+                for run in &drawn.routine {
+                    let expected = if run.id == "1001" { 2 } else { 1 };
+                    assert_eq!(run.updates, expected, "{rows} rows cut {}", run.id);
+                }
+            }
+            continue;
+        }
+        let actual = json!({
+            "start": drawn.start,
+            "shown": ids(drawn.shown.iter()),
+            "runs": drawn.routine.iter().map(|run| json!({
+                "id": run.id, "updates": run.updates, "title": run.title(),
+                "messages": ids(run.messages.iter()),
+            })).collect::<Vec<_>>(),
+        });
+        assert_eq!(actual, case["expect"], "{case}");
+        if case["chat"] == "routine" && case["rows"].as_u64() == Some(60) {
+            // The open card after a folded run begins a run of its own.
+            let looks = vendetta_kit::row_look::looks(list, &drawn, |ts| ts / 86_400_000);
+            let at = drawn.shown.iter().position(|m| m.id == "1006").unwrap();
+            assert!(looks[at].first, "1006 joined the folded run before it");
+            let folded = drawn.shown.iter().position(|m| m.id == "1001").unwrap();
+            assert!(looks[folded].last, "1001 joined the card after it");
+        }
+        for run in &drawn.routine {
+            let looks = vendetta_kit::row_look::run_looks(list, run, |ts| ts / 86_400_000);
+            assert_eq!(looks.len(), run.messages.len(), "{}", run.id);
+        }
+    }
+}

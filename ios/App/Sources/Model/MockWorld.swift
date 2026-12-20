@@ -175,6 +175,7 @@ extension MockSocket {
         ]
         // As the router names it from the conversation key (command mode's `looking_at`).
         topic["conversation"] = .string(conversationHash(id))
+        if teams[id] != nil { topic["team_updates"] = .bool(teamUpdatesOn(id)) }
         let managers = Self.managers(of: id)
         if !managers.isEmpty { topic["managers"] = .array(managers.map(JSON.string)) }
         if interrupted.contains(id), topic["state"] == "running" { topic["state"] = "idle" }
@@ -524,6 +525,17 @@ extension MockSocket {
         messages.append(message(95, "t-boss", "agent", 4, "The Video manager pushed its fixes; two members are still working."))
         for (index, text) in ["Linked the notes page.", "Built the docs.", "Fixed two anchors.", "Waiting on the changelog."].enumerated() {
             messages.append(message(96 + index, "t-notes", "agent", 3.5 + Double(index) * 0.1, text))
+        }
+        // MUX_ROUTINE=1: the manager's quiet team updates, two cards answered only in routine replies,
+        // which the chat folds into one run.
+        if ProcessInfo.processInfo.environment["MUX_ROUTINE"] == "1" {
+            let card = ["origin": ["kind": "worker", "name": "Team update"]] as [String: JSON]
+            for (index, text) in ["Notes member finished its turn.", "Audit member finished its turn."].enumerated() {
+                let at = 4.2 + Double(index) * 0.2
+                messages.append(message(100 + index * 3, "t-boss", "owner", at, "Vendetta team update\n- \(text)", card))
+                messages.append(message(101 + index * 3, "t-boss", "agent", at + 0.05, "Checking the member.", ["format": "progress", "responses": ["Checking the member"]]))
+                messages.append(message(102 + index * 3, "t-boss", "agent", at + 0.1, "Nothing needs you: \(text)", ["format": "markdown", "quiet": true, "routine": true]))
+            }
         }
         // A muted member's unread messages: its row counts them, its project's total does not.
         for (index, text) in ["Checked the changelog.", "Release notes drafted.", "Two links in the notes are dead."].enumerated() {

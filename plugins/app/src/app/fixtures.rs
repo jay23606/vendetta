@@ -32,6 +32,7 @@ fn topic(id: &str, name: &str, group: Option<&str>, read: u64) -> wire::Topic {
         group: group.map(str::to_owned),
         master: name == "Master",
         manager: false,
+        team_updates: None,
         managers: Vec::new(),
         read: read.to_string(),
         created_ms: 1_700_000_000_000,
@@ -333,7 +334,7 @@ fn history_matching() -> Value {
                 ],
             },
             "queues": {},
-            "unread": {"t1": 3},
+            "unread": {"t1": 2},
         },
     })
 }
@@ -936,16 +937,25 @@ fn muted() -> Value {
         message.quiet = true;
         message
     };
+    let mut approval = message("502", Some("t1"), Sender::Agent, "Approval needed.");
+    approval.approval = Some(wire::Approval {
+        tool: "Bash".into(),
+        title: Some("List the call sites".into()),
+        code: None,
+        path: None,
+        old: None,
+        new: None,
+        reason: None,
+        decision: None,
+        answerable: Some(wire::Answerable::NOW),
+    });
     let frames = vec![
         snapshot("a", 1, vec![chat], vec![]),
         event(
             2,
             json!({"type": "message", "message": quiet("501", "Done with the parser.")}),
         ),
-        event(
-            3,
-            json!({"type": "message", "message": message("502", Some("t1"), Sender::Agent, "Approval needed.")}),
-        ),
+        event(3, json!({"type": "message", "message": approval})),
         event(
             4,
             json!({"type": "message", "message": quiet("503", "Which branch?")}),
@@ -1158,7 +1168,7 @@ fn progress() -> Value {
                 ],
             },
             "queues": {},
-            "unread": {"t1": 1},
+            "unread": {"t1": 0},
         },
         "progress": {"t1": {"102": {"rev": 7, "responses": revisions[6].responses}}},
         "requests": [{"topic": "t1", "id": "102"}],
@@ -1222,7 +1232,7 @@ fn progress_catch_up() -> Value {
                 ],
             },
             "queues": {},
-            "unread": {"t1": 1},
+            "unread": {"t1": 0},
         },
         "progress": {"t1": {"102": {"rev": 5, "responses": next.responses}}},
     })

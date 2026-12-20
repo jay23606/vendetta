@@ -616,12 +616,7 @@ export function unread(state: ChatState, topic?: string): number {
   return engines.get(state)?.unread(topic) ?? 0;
 }
 
-/** An exited agent's chat with unread messages the badge counts: listed with exited agents hidden until they are read, so a finished task's reply waits there. */
-export function unreadExited(state: ChatState, topic: Topic): boolean {
-  return topic.state === "exited" && !topic.muted && unread(state, topic.id) > 0;
-}
-
-/** Unread across agent chats and Master, but for muted ones; the root command chat is not shown. */
+/** Unread across agent chats and Master, as the kit counts it (a muted chat counts only what needs the owner); the root command chat is not shown. */
 export function totalUnread(state: ChatState): number {
   return engines.get(state)?.totalUnread() ?? 0;
 }
@@ -811,6 +806,19 @@ export interface ChatRows {
   looks: Map<string, MessageLook>;
   /** Each row starts a day: the row before it ends on another. */
   days: boolean[];
+  /** Routine team update runs, each by the shown message it stands in for. */
+  routine: Map<string, RoutineRun>;
+}
+
+/** A manager's routine team updates drawn as one collapsed row (`rows::RoutineRun`). */
+export interface RoutineRun {
+  id: string;
+  updates: number;
+  /** "3 routine team updates". */
+  title: string;
+  messages: Message[];
+  /** How each of `messages` draws, as the kit decides it, by message id. */
+  looks: Map<string, MessageLook>;
 }
 
 type KitThread = { id: string; run: Message[]; ending: Resolution; receiptLine?: AnswerReceipt; asked: { question: Wire.Question; replies: string[] }[]; titles: string[] };
@@ -871,7 +879,7 @@ export function dayStarts(messages: readonly Message[]): number[] {
   return starts.slice(Math.max(0, pastIndex(starts, oldest) - 1), Math.min(starts.length, pastIndex(starts, newest) + 1));
 }
 
-const NO_ROWS: ChatRows = { start: 0, earlier: false, shown: [], rows: [], interrupted: new Set(), looks: new Map(), days: [] };
+const NO_ROWS: ChatRows = { start: 0, earlier: false, shown: [], rows: [], interrupted: new Set(), looks: new Map(), days: [], routine: new Map() };
 
 /** What a chat draws: the window of its newest `options.rows` rows, each running turn's responses on their own, albums, question threads, the running turn's status, and where "Interrupted" marks go. */
 export function rows(state: ChatState, topic: string | undefined, options: RowsOptions): ChatRows {
@@ -886,6 +894,7 @@ export function rows(state: ChatState, topic: string | undefined, options: RowsO
     status: Message | null;
     threads: KitThread[];
     interrupted: string[];
+    routine: (Omit<RoutineRun, "looks"> & { looks: MessageLook[] })[];
   };
   const shown = threaded(drawn.shown, drawn.threads);
   return {
@@ -897,6 +906,7 @@ export function rows(state: ChatState, topic: string | undefined, options: RowsO
     interrupted: new Set(drawn.interrupted),
     looks: new Map(shown.map((m, i) => [m.id, drawn.looks[i]])),
     days: drawn.rows.map((row) => row.day),
+    routine: new Map(drawn.routine.map((run) => [run.id, { ...run, looks: new Map(run.messages.map((m, i) => [m.id, run.looks[i]])) }])),
   };
 }
 
@@ -1147,6 +1157,8 @@ export interface SearchHit {
   message: Message;
   /** The message's text around the query, plain, as the list previews it. */
   snippet: string;
+  /** The routine run it sits in, folded: its id. */
+  run?: string;
 }
 
 /** Text as a search compares it, ignoring case and diacritics, from the shared kit; text with nothing that folds further is only lowercased, without crossing into it. */
@@ -1170,10 +1182,10 @@ export function search(state: ChatState, query: string, options: { topic?: strin
   const engine = engines.get(state);
   if (!engine) return [];
   const scoped = options.topic !== undefined;
-  const hits = JSON.parse(engine.searchMessages(query, scoped, options.topic ?? undefined, options.limit ?? 50)) as { topic?: string; id: string; snippet: string }[];
+  const hits = JSON.parse(engine.searchMessages(query, scoped, options.topic ?? undefined, options.limit ?? 50)) as { topic?: string; id: string; snippet: string; run?: string }[];
   return hits.flatMap((hit) => {
     const message = find(state, hit.topic, hit.id);
-    return message ? [{ ...(hit.topic ? { topic: hit.topic } : {}), message, snippet: hit.snippet }] : [];
+    return message ? [{ ...(hit.topic ? { topic: hit.topic } : {}), message, snippet: hit.snippet, ...(hit.run ? { run: hit.run } : {}) }] : [];
   });
 }
 

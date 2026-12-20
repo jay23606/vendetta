@@ -261,3 +261,50 @@ struct ToolRunLine: View {
         }
     }
 }
+
+/// A manager's routine team updates folded into one line, "3 routine team updates", styled
+/// as a tool run's; a tap shows the messages as the chat draws them, and again folds them.
+struct RoutineRunRow: View {
+    @Environment(AppModel.self) private var model
+    let run: RoutineRun
+    let open: Bool
+    let readOnly: Bool
+    let toggle: () -> Void
+    let reading: (Message) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Text(run.title).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(Quiet.faint)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .frame(minHeight: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(open ? "Folds the updates" : "Shows the updates")
+            .accessibilityIdentifier("routine-run-\(run.id)")
+            if open { messages }
+        }
+        .padding(.top, 8)
+    }
+
+    @ViewBuilder private var messages: some View {
+        VStack(spacing: 2) {
+            ForEach(run.messages, id: \.id) { message in
+                if let look = run.looks[message.id] {
+                    MessageRow(
+                        message: message, look: look, latest: false, running: false,
+                        reply: { _ in }, open: reading, toggle: {}, thread: nil, place: .none,
+                        collapsed: false, shared: nil, readOnly: readOnly, speaking: false)
+                }
+            }
+        }
+    }
+}

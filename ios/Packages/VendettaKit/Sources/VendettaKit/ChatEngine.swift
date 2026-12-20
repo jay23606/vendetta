@@ -272,7 +272,7 @@ extension Message {
             buttons: buttons.map { $0.map { KitChoice(text: $0.text, data: $0.data, role: $0.role?.rawValue) } },
             replyPrompt: replyPrompt, replyTo: replyTo, blobs: blobs.map(\.kit), clientId: clientId, edited: edited,
             delivery: delivery?.rawValue, receipt: receipt?.rawValue, cancellable: cancellable == true, error: error, reason: reason, refusal: refusal?.rawValue,
-            history: history == true, quiet: quiet == true, transcript: transcript, interrupted: interrupted == true, responses: responses,
+            history: history == true, quiet: quiet == true, routine: routine == true, transcript: transcript, interrupted: interrupted == true, responses: responses,
             thinking: thinking?.map(UInt32.init), progress: progress.flatMap(encoded),
             progressUpdate: progressUpdate.flatMap(encoded), progressItem: progressItem.flatMap(encoded), question: question.flatMap(encoded),
             answered: answered.flatMap(encoded), approval: approval.flatMap(encoded), secret: secret.flatMap(encoded), links: links, same: same, alert: alert?.rawValue, page: page,
@@ -479,6 +479,7 @@ struct Pack {
         message.refusal = ostr().flatMap(WireRefusal.init(rawValue:))
         message.history = bool() ? true : nil
         message.quiet = bool() ? true : nil
+        message.routine = bool() ? true : nil
         message.transcript = ostr()
         message.interrupted = bool() ? true : nil
         message.responses = ostrs()

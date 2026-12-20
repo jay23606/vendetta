@@ -4,8 +4,8 @@ use super::*;
 use vendetta_protocol::rpc::control::{TeamUpdate, Told};
 use vendetta_protocol::rpc::teams::{
     AgentOrder, AssignAgents, Choices, DeleteAgent, EphemeralAgents, GetAgentOrder, GetPins,
-    KeepAgents, MuteAgents, ReleaseAgents, SetAgentOrder, SetManagers, SetPin, SetTeamChoice, Team,
-    TeamChoiceSet, TeamEntry, Teams, TeamsView,
+    KeepAgents, MuteAgents, ReleaseAgents, SetAgentOrder, SetManagers, SetPin, SetTeamChoice,
+    SetTeamUpdates, Team, TeamChoiceSet, TeamEntry, Teams, TeamsView,
 };
 
 pub(super) const METHODS: &[Method] = &[
@@ -20,6 +20,7 @@ pub(super) const METHODS: &[Method] = &[
     ("set_agent_order", set_agent_order),
     ("pins", pins),
     ("set_pin", set_pin),
+    ("set_team_updates", set_team_updates),
     ("list_order", list_order),
     ("delete_agent", delete_agent),
     ("keep_agents", keep_agents),
@@ -91,9 +92,11 @@ fn teams(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> 
                 manager: manager.clone(),
                 members: team.members.clone(),
                 choices: choices(&team.choices),
+                team_updates: teams.alerts(manager),
             })
             .collect(),
         managers,
+        team_updates: teams.team_updates,
     })?)
 }
 
@@ -191,6 +194,11 @@ fn pins(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
 fn set_pin(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let args: SetPin = serde_json::from_value(arguments)?;
     control.set_pin(&args)
+}
+
+fn set_team_updates(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
+    let args: SetTeamUpdates = serde_json::from_value(arguments)?;
+    control.set_team_updates(&args)
 }
 
 fn list_order(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {

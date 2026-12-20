@@ -819,6 +819,8 @@ final class AppModel {
     var interrupted: [String: Date] = [:]
     /// Chats being muted or unmuted, until the server answers.
     var muting: Set<String> = [] { didSet { busyChanged(oldValue, muting) } }
+    /// Managers' chats whose Team Updates setting is on its way, until the server answers.
+    var teamUpdating: Set<String> = [] { didSet { busyChanged(oldValue, teamUpdating) } }
     /// Chats, or history entries without one by conversation key, being kept
     /// or no longer, until the server answers.
     var keeping: Set<String> = [] { didSet { busyChanged(oldValue, keeping) } }
@@ -1118,6 +1120,7 @@ final class AppModel {
             facts.renaming = renaming.contains(id)
             facts.muting = muting.contains(id)
             facts.keeping = keeping.contains(id)
+            facts.teamUpdating = teamUpdating.contains(id)
             // The chat's header: what is on its way alone.
             var header = facts
             header.header = true
@@ -1166,7 +1169,8 @@ final class AppModel {
                 names: Dictionary(
                     topic.managers.compactMap { manager in listing.topics[manager].map { (manager, $0.title) } },
                     uniquingKeysWith: { first, _ in first }),
-                pending: (interrupting.contains(id) ? [.interrupt] : []) + (restarting.contains(id) ? [.restart] : []))
+                pending: (interrupting.contains(id) ? [.interrupt] : []) + (restarting.contains(id) ? [.restart] : [])
+                    + (teamUpdating.contains(id) ? [.teamUpdatesOn] : []))
             guard menuFacts[id] != facts else { continue }
             menuFacts[id] = facts
             changed.append((feed, facts))

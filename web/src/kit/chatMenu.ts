@@ -14,6 +14,10 @@ export type ChatAction =
   | "unpin"
   | "mute"
   | "unmute"
+  | "teamUpdatesOn"
+  | "teamUpdatesOff"
+  /** Only in `pending`: either team-updates item is waiting on Vendetta. */
+  | "teamUpdates"
   | "snooze"
   | "unsnooze"
   | "settle"

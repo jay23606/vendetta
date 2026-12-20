@@ -114,7 +114,7 @@ fn a_manager_starts_with_its_team_is_briefed_once_and_members_move() {
     let teams = world.call("teams", json!({})).unwrap()["teams"].clone();
     assert_eq!(
         teams,
-        json!([{"manager": lead, "members": [key(&a), key(&b)], "choices": {"fixture": {"model": "team-model"}}}])
+        json!([{"manager": lead, "members": [key(&a), key(&b)], "choices": {"fixture": {"model": "team-model"}}, "team_updates": false}])
     );
     let placed = world.agents();
     assert_eq!(
@@ -473,7 +473,7 @@ fn a_managers_agents_join_its_team_muted_on_its_choices_and_it_deletes_only_its_
     wait("the created agent joins", || {
         world.call("teams", json!({})).unwrap()["teams"]
             == json!([{"manager": lead, "members": [a.key(), new],
-                       "choices": {"fixture": {"model": "team-model"}}}])
+                       "choices": {"fixture": {"model": "team-model"}}, "team_updates": false}])
     });
     // What it adopts joins without telling it; `team` is its own.
     let adopted = as_manager("assign_agents", json!({"members": [c.key()]})).unwrap();
@@ -769,7 +769,7 @@ fn nested_teams_start_brief_refuse_cycles_and_delete_bottom_up() {
     );
     assert_eq!(
         by_manager(&teams, &sub_key),
-        json!({"manager": sub_key, "members": [], "choices": {}})
+        json!({"manager": sub_key, "members": [], "choices": {}, "team_updates": false})
     );
     let team = world.call("team", json!({"manager": lead})).unwrap();
     for member in team["members"].as_array().unwrap() {

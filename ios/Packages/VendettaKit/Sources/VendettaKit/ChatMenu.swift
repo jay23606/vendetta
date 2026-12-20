@@ -10,6 +10,8 @@ public enum ChatAction: String, CaseIterable, Sendable {
     /// device, or no longer.
     case pin, unpin
     case mute, unmute
+    /// A manager's replies to its team's updates alert the owner, or are quiet.
+    case teamUpdatesOn, teamUpdatesOff
     /// Hides the chat until a time the owner picks, or brings it back.
     case snooze, unsnooze
     /// Done with the chat, or back to it.
@@ -54,7 +56,7 @@ public enum ChatAction: String, CaseIterable, Sendable {
 extension KitMenuChat {
     /// A chat the engine does not hold, or the root chat: nothing known of it.
     public static let unknown = KitMenuChat(
-        master: false, manager: false, managers: [], muted: false, kept: false, ephemeral: false, snoozed: false, settled: false, declared: false,
+        master: false, manager: false, teamUpdates: false, managers: [], muted: false, kept: false, ephemeral: false, snoozed: false, settled: false, declared: false,
         startable: false, starting: false, retry: false, running: false, exited: false, shared: nil, stopping: false,
         update: false)
 }

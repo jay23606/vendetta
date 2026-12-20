@@ -32,6 +32,7 @@ pub fn is_read(kind: &str, action: &str) -> bool {
                 | "info"
                 | "commands"
                 | "team_choices"
+                | "team_updates"
         ),
         "schedule" => matches!(action, "list" | "history" | "preview"),
         "task" => action == "list",

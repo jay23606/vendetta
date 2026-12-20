@@ -6,6 +6,7 @@ use crate::markdown::without_tool_calls;
 use crate::models::{Format, Kind, Message, Sender};
 use crate::transcript::{self, ViewMode};
 use serde::Serialize;
+use vendetta_app_wire as wire;
 
 /// How the chat shows its messages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,6 +118,30 @@ impl QuestionThread {
     }
 }
 
+/// Turns a manager's quiet team updates started, which it answered only in
+/// routine replies: the Team update cards, what the manager did between, and
+/// its routine replies, adjacent, shown as one collapsed row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoutineRun {
+    /// The shown message it stands in for: the run's first card, so its ID is
+    /// the run's, which a client keys its expanded state by.
+    pub id: String,
+    /// How many team updates it holds.
+    pub updates: usize,
+    /// Every message of the run, in order, as an expanded run shows them.
+    pub messages: Vec<Message>,
+}
+
+impl RoutineRun {
+    /// The row's words: "3 routine team updates".
+    pub fn title(&self) -> String {
+        match self.updates {
+            1 => "1 routine team update".to_owned(),
+            n => format!("{n} routine team updates"),
+        }
+    }
+}
+
 /// What the chat draws.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChatRows {
@@ -131,13 +156,15 @@ pub struct ChatRows {
     pub status: Option<Message>,
     /// Question threads, each by the shown message it stands in for.
     pub threads: Vec<QuestionThread>,
+    /// Routine team updates, each run by the shown message it stands in for.
+    pub routine: Vec<RoutineRun>,
     /// The shown messages an "Interrupted" mark goes under.
     pub interrupted: Vec<String>,
 }
 
 /// What the chat draws of `messages`, a chat's whole list.
 pub fn chat_rows(messages: &[Message], options: &RowsOptions) -> ChatRows {
-    let start = window_start(messages, options);
+    let start = whole_runs(messages, window_start(messages, options));
     let mut expanded: Vec<Message> = messages[start..]
         .iter()
         .flat_map(|m| shown_of(m, options))
@@ -153,6 +180,7 @@ pub fn chat_rows(messages: &[Message], options: &RowsOptions) -> ChatRows {
         .then(|| expanded.iter().rfind(|m| m.is_status()).cloned())
         .flatten();
     let albums = grouping_images(expanded.iter().filter(|m| !m.is_status()));
+    let (albums, routine) = routine_runs(albums);
     let (shown, threads) = question_threads(albums);
     let rows = (0..shown.len())
         .map(|index| Row {
@@ -168,8 +196,140 @@ pub fn chat_rows(messages: &[Message], options: &RowsOptions) -> ChatRows {
         rows,
         status,
         threads,
+        routine,
         interrupted,
     }
+}
+
+/// What a message is to a routine run.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    /// A Team update card: it starts a turn.
+    Card,
+    /// A manager's routine reply: it ends one.
+    Reply,
+    /// What an agent does within a turn: responses, steps, Progress.
+    Between,
+    /// Anything else: an owner's message, a flagged reply, a question, an
+    /// approval, a note. It ends a run, and a turn that holds it is not routine.
+    Other,
+}
+
+fn part(message: &Message) -> Part {
+    if message.from == Sender::Owner {
+        return match &message.origin {
+            Some(origin)
+                if origin.kind == wire::OriginKind::Worker
+                    && origin.name.as_deref() == Some("Team update") =>
+            {
+                Part::Card
+            }
+            _ => Part::Other,
+        };
+    }
+    if message.from != Sender::Agent {
+        return Part::Other;
+    }
+    if message.routine && message.format == Format::Markdown {
+        Part::Reply
+    } else if message.is_in_between()
+        || message.is_status()
+        || matches!(
+            message.format,
+            Format::ProgressCard | Format::ProgressUpdate
+        )
+    {
+        Part::Between
+    } else {
+        Part::Other
+    }
+}
+
+/// The runs of `messages` that fold, as `(first, end, updates)` indexes: each
+/// turn is a Team update card and what follows it up to the next card or a
+/// message that is not the manager's work; it folds when it holds a routine
+/// reply and nothing else of the manager's, and adjacent turns that fold are
+/// one run. A turn without a routine reply stays open: it is still running,
+/// or the manager flagged its reply.
+pub(crate) fn routine_spans(messages: &[Message]) -> Vec<(usize, usize, usize)> {
+    let mut spans: Vec<(usize, usize, usize)> = Vec::new();
+    let mut at = 0;
+    while at < messages.len() {
+        if part(&messages[at]) != Part::Card {
+            at += 1;
+            continue;
+        }
+        let mut end = at + 1;
+        let mut replies = 0;
+        while end < messages.len() {
+            match part(&messages[end]) {
+                Part::Card | Part::Other => break,
+                Part::Reply => replies += 1,
+                // After the reply, work belongs to what comes next: a turn
+                // with no card, or one still running.
+                Part::Between if replies > 0 => break,
+                Part::Between => {}
+            }
+            end += 1;
+        }
+        // A turn that ended on something else, a flagged reply or a question,
+        // still holds it out of the run; the loop ends it there.
+        if replies > 0 {
+            match spans.last_mut() {
+                Some(last) if last.1 == at => {
+                    last.1 = end;
+                    last.2 += 1;
+                }
+                _ => spans.push((at, end, 1)),
+            }
+        }
+        at = end;
+    }
+    spans
+}
+
+/// Where a window starting at `start` begins instead so no run is cut: a
+/// run reaching past the start comes whole.
+fn whole_runs(messages: &[Message], start: usize) -> usize {
+    if start == 0 {
+        return 0;
+    }
+    routine_spans(messages)
+        .into_iter()
+        .find(|&(first, end, _)| first < start && start < end)
+        .map_or(start, |(first, _, _)| first)
+}
+
+/// Folds each run of routine team updates into its first message, which
+/// stands in for the run.
+pub fn routine_runs(messages: Vec<Message>) -> (Vec<Message>, Vec<RoutineRun>) {
+    let spans = routine_spans(&messages);
+    if spans.is_empty() {
+        return (messages, Vec::new());
+    }
+    let mut shown = Vec::new();
+    let mut runs = Vec::new();
+    let mut next = spans.iter().peekable();
+    let mut index = 0;
+    while index < messages.len() {
+        match next.peek() {
+            Some(&&(first, end, updates)) if first == index => {
+                runs.push(RoutineRun {
+                    id: messages[first].id.clone(),
+                    updates,
+                    messages: messages[first..end].to_vec(),
+                });
+                shown.push(messages[first].clone());
+                index = end;
+                next.next();
+            }
+            _ => {
+                shown.push(messages[index].clone());
+                index += 1;
+            }
+        }
+    }
+    (shown, runs)
 }
 
 /// What the chat shows of one message: `Message::displayed`, without

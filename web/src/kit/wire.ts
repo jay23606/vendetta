@@ -634,6 +634,12 @@ export interface Message {
 	 * pushes, counts as unread, or badges.
 	 */
 	quiet?: boolean;
+	/**
+	 * A manager's reply to a team update it did not flag, while its updates
+	 * are quiet: `quiet` too. Clients fold each run of these, with the team
+	 * updates that started them, into one row.
+	 */
+	routine?: boolean;
 	/** Web links in the text, in order and without repeats. */
 	links?: string[];
 	/**
@@ -1118,6 +1124,12 @@ export interface Topic {
 	master: boolean;
 	/** The agent manages a team: the chats whose `managers` name it. */
 	manager: boolean;
+	/**
+	 * On a manager's chat: its replies to team updates alert the owner as
+	 * any reply does (its own Manager updates setting, else the global one);
+	 * absent on any other chat.
+	 */
+	team_updates?: boolean;
 	/** The chats of the managers whose teams this agent is in, oldest first. */
 	managers?: string[];
 	/** The newest message read on any device. */
@@ -1857,6 +1869,15 @@ export interface AgentChoiceChange {
  */
 export interface TeamChoices {
 	choices: Record<string, LaunchChoice>;
+}
+
+/**
+ * `agents team_updates` and `set_team_updates`: whether a manager's replies to
+ * team updates alert the owner as any reply does; the global setting for
+ * `team_updates`, and the one `set_team_updates` set (a chat's effective one).
+ */
+export interface TeamUpdates {
+	on: boolean;
 }
 
 /** What an owner's attachment is. */

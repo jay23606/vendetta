@@ -41,7 +41,7 @@ wire_types! {
     ListBand, Pinned, WorkerAddress, WorkerState, Older, OlderResult, Welcome, HistoryEntry,
     ProjectChoices, ProjectChoice, ProjectPlace, PlaceKind, ProjectRefusal, ProjectCheckout,
     StaleBuild, TopicCheckout, LaunchChoice, LaunchProvider, LaunchModel, AgentChoiceChange,
-    TeamChoices, UploadKind, Upload, UploadStart, UploadChunk, UploadCancel, UploadStatus,
+    TeamChoices, TeamUpdates, UploadKind, Upload, UploadStart, UploadChunk, UploadCancel, UploadStatus,
     CreatedAgent, RetriedStart, StartPhase, Start, LaunchOptions, OverviewAgent, OverviewMessage,
     OverviewTask, ProjectColors, ProjectColor, TodoProgress,
 }

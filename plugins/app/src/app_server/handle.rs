@@ -847,7 +847,14 @@ pub(super) fn handle(
                 if kind == "agents"
                     && !matches!(
                         action.as_str(),
-                        "mute" | "reorder" | "pin" | "snooze" | "unsnooze" | "settle" | "unsettle"
+                        "mute"
+                            | "reorder"
+                            | "pin"
+                            | "snooze"
+                            | "unsnooze"
+                            | "settle"
+                            | "unsettle"
+                            | "set_team_updates"
                     )
                 {
                     for topic in named_chats(args) {
@@ -948,6 +955,7 @@ fn changes(kind: &str, action: &str) -> bool {
                 | "info"
                 | "commands"
                 | "team_choices"
+                | "team_updates"
         ),
         _ => true,
     }
@@ -1162,6 +1170,10 @@ fn command_request(
         ("team", team_args(shared, args)?)
     } else if kind == "agents" && action == "set_team_choice" {
         ("set_team_choice", set_team_choice_args(shared, args)?)
+    } else if kind == "agents" && action == "team_updates" {
+        ("teams", json!({}))
+    } else if kind == "agents" && action == "set_team_updates" {
+        ("set_team_updates", set_team_updates_args(shared, args)?)
     } else if kind == "agents" {
         agents_call(action, args)?
     } else {
@@ -1417,6 +1429,15 @@ pub(super) fn spawn_call(
                     )
                     .context("Invalid team choices")?
                 );
+            } else if method == "teams" {
+                // `agents team_updates`: the global setting; nothing else reads `teams` here.
+                value = json!(wire::TeamUpdates {
+                    on: value["team_updates"] == true
+                });
+            } else if method == "set_team_updates" {
+                value = json!(wire::TeamUpdates {
+                    on: value["on"] == true
+                });
             } else if method == "project_colors" {
                 value = json!(project_colors(&value));
             }

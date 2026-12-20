@@ -1045,6 +1045,8 @@ extension ChatAction {
         case .unpin: "pin.slash"
         case .mute: "bell.slash"
         case .unmute: "bell"
+        case .teamUpdatesOn: "bell.badge"
+        case .teamUpdatesOff: "bell.slash"
         case .snooze: "moon"
         case .unsnooze: "moon.zzz"
         case .settle: "checkmark.circle"
@@ -1338,6 +1340,7 @@ struct ChatActions: ViewModifier {
         case .read: model.markRead(chats: [topic.id])
         case .pin, .unpin: Task { await model.setPinned(topic: topic.id, action == .pin) }
         case .mute, .unmute: Task { await model.setMuted(topic: topic.id, action == .mute) }
+        case .teamUpdatesOn, .teamUpdatesOff: Task { await model.setTeamUpdates(topic: topic.id, action == .teamUpdatesOn) }
         case .keep, .unkeep: Task { await model.setKept(topic: topic.id, action == .keep) }
         case .ephemeral, .notEphemeral: Task { await model.setEphemeral(topic: topic.id, action == .ephemeral) }
         case .snooze: model.askSnooze(topic.id)

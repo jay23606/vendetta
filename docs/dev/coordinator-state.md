@@ -18,6 +18,7 @@ These rules are the owner's: change them only when asked.
 - Teams and mutes are the coordinator's while a worker is joined: one copy, keys wrapped as their
   worker's, changes refused while it is down, reads from the worker's copy. A worker's own
   housekeeping (renames, ended processes) touches only its own keys.
+- The teams copy also holds the global Manager updates setting (`Teams.team_updates`, not a key: a link's first merge ORs it) and each team's override (`Team.team_updates`).
 - `shared_set` is refused when it drops a team managed on another worker or that team's members there.
 - A joined worker's team and mute changes are made on the copy last heard, held in memory with its
   version (never the file, which a failed write leaves behind).

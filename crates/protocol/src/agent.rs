@@ -191,6 +191,10 @@ pub struct AgentInfo {
     /// An idle manager with an agent beneath it, at any depth, still at work.
     #[serde(default)]
     pub team_working: bool,
+    /// On a manager: its replies to team updates alert the owner as any
+    /// reply does (the effective setting, its own else the global one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_updates: Option<bool>,
     /// The project sandbox it runs in; absent for the host's own agents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<Sandbox>,

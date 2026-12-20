@@ -95,6 +95,19 @@ extension Array {
     }
 }
 
+/// A manager's run of routine team updates, folded in one row under its first card.
+public struct RoutineRun: Equatable, Sendable, Identifiable {
+    /// The shown message it stands in for, the run's first card: its expanded state is keyed by it.
+    public var id: String
+    public var updates: Int
+    /// "1 routine team update" or "N routine team updates".
+    public var title: String
+    /// Every message of the run, in order.
+    public var messages: [Message]
+    /// What each message's row shows, by its ID, as the kit decides it.
+    public var looks: [String: MessageLook]
+}
+
 /// What a chat draws of its messages, as the kit works it out (`rows::chat_rows`).
 public struct ChatRows: Equatable, Sendable {
     /// Where the window starts among the chat's messages.
@@ -108,8 +121,15 @@ public struct ChatRows: Equatable, Sendable {
     public var status: Message?
     /// Question threads by the shown message each stands in for.
     public var threads: [String: QuestionThread]
+    /// Routine team update runs by the shown message each stands in for.
+    public var routine: [String: RoutineRun]
     /// The shown messages an "Interrupted" mark goes under.
     public var interrupted: Set<String>
+    /// The run, by its ID, that folds the message, when one does.
+    public func run(holding message: String) -> String? {
+        routine.values.first { run in run.messages.contains { $0.id == message } }?.id
+    }
+
     /// What each shown message's row shows, by its ID, as the kit decides it (`row_look`).
     public var looks: [String: MessageLook]
     /// Each row starts a day, the row before it ending on another.
@@ -142,6 +162,14 @@ public struct ChatRows: Equatable, Sendable {
                 note: thread.note, receiptLine: thread.receiptLine)
         }
         self.threads = threads
+        var routine: [String: RoutineRun] = [:]
+        for run in kit.routine where routine[run.id] == nil {
+            let messages = Pack.messages(run.messages)
+            routine[run.id] = RoutineRun(
+                id: run.id, updates: Int(run.updates), title: run.title, messages: messages,
+                looks: Dictionary(zip(messages.map(\.id), run.looks), uniquingKeysWith: { first, _ in first }))
+        }
+        self.routine = routine
         interrupted = Set(kit.interrupted)
     }
 }
@@ -153,6 +181,11 @@ extension ChatState {
     public func rows(_ topic: String?, _ options: RowsOptions) -> ChatRows {
         let starts = options.dayStarts(messages[Self.key(topic)] ?? [])
         return ChatRows(kit: engine.engine.rows(topic: topic, options: options.kit(dayStarts: starts)))
+    }
+
+    /// The routine run that folds a message when the chat draws `options.rows` rows, for a jump to it to open first.
+    public func run(holding message: String, _ topic: String?, _ options: RowsOptions) -> String? {
+        rows(topic, options).run(holding: message)
     }
 
     /// How many rows a chat's messages from `index` on draw, as the window counts them.

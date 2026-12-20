@@ -15,6 +15,12 @@ vendetta_instance::instance_local! {
     static TURNS: Mutex<Option<HashMap<Key, (i64, Option<String>)>>> = Mutex::new(None);
 }
 
+vendetta_instance::instance_local! {
+    /// The turn id and start of each turn a brief idle ended: the same id
+    /// running again is that turn resuming, not a new one.
+    static ENDED: Mutex<Option<HashMap<Key, (String, i64)>>> = Mutex::new(None);
+}
+
 /// When the turn `signal` runs began, while it runs one: not while it runs
 /// only for background work its ended turn left, which says when that ended.
 pub(super) fn started(key: Key, signal: &Signal, now: i64) -> Option<i64> {
@@ -22,10 +28,21 @@ pub(super) fn started(key: Key, signal: &Signal, now: i64) -> Option<i64> {
     let turns = turns.get_or_insert_with(HashMap::new);
     // A new turn id while running is a new turn, with no idle between: its
     // start is its first record's time.
-    let known = turns
+    let mut known = turns
         .get(&key)
         .filter(|(_, id)| renewed(id.as_deref(), signal).not())
         .map(|(at, _)| *at);
+    let mut ended = ENDED.lock().unwrap();
+    let ended = ended.get_or_insert_with(HashMap::new);
+    if known.is_none()
+        && signal.state == State::Running
+        && signal.background.is_none()
+        && let Some(id) = signal.turn.as_deref()
+        && let Some((was, at)) = ended.remove(&key)
+        && was == id
+    {
+        known = Some(at);
+    }
     let id = signal
         .turn
         .clone()
@@ -36,8 +53,14 @@ pub(super) fn started(key: Key, signal: &Signal, now: i64) -> Option<i64> {
             turns.insert(key, (at, id));
         }
         None => {
-            turns.remove(&key);
+            // A turn with an id that idles may resume under it.
+            if let Some((at, Some(id))) = turns.remove(&key) {
+                ended.insert(key, (id, at));
+            }
         }
+    }
+    if ended.len() > LIMIT {
+        ended.retain(|(pid, start, _), _| !crate::agents::history::process_exited(*pid, start));
     }
     if turns.len() > LIMIT {
         turns.retain(|(pid, start, _), _| !crate::agents::history::process_exited(*pid, start));
@@ -198,6 +221,37 @@ mod tests {
         assert_eq!(
             started(key, &turn(State::Approval, 2_500, "b"), 2_600),
             None
+        );
+    }
+
+    #[test]
+    fn a_turn_idling_briefly_resumes_with_its_start_under_the_same_id() {
+        let key: Key = (u32::MAX - 9, "start".into(), "turns-test-idle".into());
+        let turn = |state, updated_ms, id: &str| Signal {
+            turn: Some(id.into()),
+            ..signal(state, updated_ms)
+        };
+        assert_eq!(
+            started(key.clone(), &turn(State::Running, 1_000, "a"), 1_100),
+            Some(1_000)
+        );
+        assert_eq!(
+            started(key.clone(), &turn(State::Idle, 1_500, "a"), 1_600),
+            None
+        );
+        // The same turn running again keeps its start.
+        assert_eq!(
+            started(key.clone(), &turn(State::Running, 1_700, "a"), 1_800),
+            Some(1_000)
+        );
+        // Another id after an idle is a new turn.
+        assert_eq!(
+            started(key.clone(), &turn(State::Idle, 2_000, "a"), 2_100),
+            None
+        );
+        assert_eq!(
+            started(key, &turn(State::Running, 2_200, "b"), 2_300),
+            Some(2_200)
         );
     }
 }

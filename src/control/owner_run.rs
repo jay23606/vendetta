@@ -527,6 +527,7 @@ mod tests {
             "set_managers",
             "set_pin",
             "set_team_choice",
+            "set_team_updates",
             "start_declared",
             "start_master",
             "start_scheduler",

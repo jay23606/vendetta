@@ -24,11 +24,11 @@ final class MuteTests: XCTestCase {
         return state
     }
 
-    func testMutedChatsCountUnreadInTheListButNotTowardTheBadge() {
+    func testMutedChatsCountNoMessagesUnread() {
         var state = state()
         XCTAssertEqual(state.topics["t1"]?.muted, true)
         XCTAssertEqual(state.topics["lead"]?.muted, false)
-        XCTAssertEqual(state.unread("t1"), 2)
+        XCTAssertEqual(state.unread("t1"), 0, "a muted chat counts only an approval, alert or timer")
         XCTAssertEqual(state.totalUnread, 1)
         // Unmuted, its unread counts again.
         _ = state.apply(["type": "topic", "seq": 6, "topic": topic("t1", "tests", "running", group: "g1", managers: ["lead"])])

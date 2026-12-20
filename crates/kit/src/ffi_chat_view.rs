@@ -10,6 +10,7 @@ use std::collections::HashMap;
 pub struct KitMenuChat {
     pub master: bool,
     pub manager: bool,
+    pub team_updates: bool,
     pub managers: Vec<String>,
     pub muted: bool,
     pub kept: bool,
@@ -75,6 +76,7 @@ pub fn chat_menu(
     let chat = chat_menu::Chat {
         master: chat.master,
         manager: chat.manager,
+        team_updates: chat.team_updates,
         managers: chat.managers,
         muted: chat.muted,
         kept: chat.kept,

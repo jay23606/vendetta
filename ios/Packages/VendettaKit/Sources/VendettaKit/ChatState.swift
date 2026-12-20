@@ -164,12 +164,15 @@ public struct SearchHit: Equatable, Sendable, Identifiable {
     /// The message as one plain line, as the chat list previews it, from just
     /// before the match when it comes later, as the kit cuts it.
     public var snippet: String
+    /// The folded routine run holding it: its ID, for expanding it.
+    public var run: String?
     public var id: String { message.id }
 
-    public init(topic: String?, message: Message, snippet: String) {
+    public init(topic: String?, message: Message, snippet: String, run: String? = nil) {
         self.topic = topic
         self.message = message
         self.snippet = snippet
+        self.run = run
     }
 }
 

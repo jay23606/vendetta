@@ -3,7 +3,9 @@
 //! Read would mark, and the messages a search finds with their snippets.
 use crate::chat::{Chat, ROOT};
 use crate::fold;
+use crate::models::Message;
 use crate::switcher::rank_hits;
+use std::collections::HashMap;
 
 /// A message a search found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,6 +17,31 @@ pub struct Hit {
     pub ts: i64,
     /// Its text around the query, plain, as the list previews it.
     pub snippet: String,
+    /// The folded routine run holding it (its first card's ID), which a
+    /// client expands to show it.
+    pub run: Option<String>,
+}
+
+/// The routine run folding message `id` of a chat's `list`, found once per chat.
+fn routine_run_of<'a>(
+    runs: &mut HashMap<&'a str, Vec<crate::rows::RoutineRun>>,
+    key: &'a str,
+    list: &[Message],
+    id: &str,
+) -> Option<String> {
+    if !list.iter().any(|m| m.routine) {
+        return None;
+    }
+    let runs = runs
+        .entry(key)
+        .or_insert_with(|| crate::rows::routine_runs(list.to_vec()).1);
+    runs.iter()
+        .find(|run| {
+            run.messages
+                .iter()
+                .any(|m| m.id == id || m.id.split_once('~').is_some_and(|(base, _)| base == id))
+        })
+        .map(|run| run.id.clone())
 }
 
 impl Chat {
@@ -103,6 +130,7 @@ impl Chat {
             .iter()
             .map(|(k, _)| self.state.topics.get(*k).is_some_and(|t| t.muted))
             .collect();
+        let mut runs: HashMap<&str, Vec<crate::rows::RoutineRun>> = HashMap::new();
         rank_hits(&times, &muted, limit)
             .into_iter()
             .map(|i| {
@@ -112,8 +140,10 @@ impl Chat {
                 } else {
                     &message.text
                 };
+                let run = routine_run_of(&mut runs, key, self.list(key), &message.id);
                 Hit {
                     topic: (key != ROOT).then(|| key.to_owned()),
+                    run,
                     id: message.id.clone(),
                     ts: message.ts,
                     snippet: snippet(text, query),
@@ -197,10 +227,11 @@ pub fn snippet(text: &str, query: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::AgentState;
     use serde_json::{Value, json};
 
     #[test]
-    fn a_muted_chat_with_unread_counts_as_its_own_but_not_in_the_total() {
+    fn a_muted_chat_counts_only_what_sounds_despite_the_mute() {
         let topic = |id: &str, muted: bool| {
             json!({"id": id, "title": id, "state": "idle", "master": false, "manager": false,
                    "read": "0", "created_ms": 1, "muted": muted, "kept": false, "ephemeral": false,
@@ -210,11 +241,77 @@ mod tests {
         let mut chat = Chat::new();
         chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
             "root_read": "0", "queues": [], "topics": [topic("loud", false), topic("quiet", true)],
-            "messages": [message("1", "loud"), message("2", "quiet"), message("3", "quiet")]}));
+            "messages": [message("1", "loud"), message("2", "quiet"), message("3", "quiet"),
+                {"id": "4", "topic": "quiet", "from": "agent", "ts": 1, "kind": "text", "text": "Run?", "format": "plain",
+                 "approval": {"answerable": {"by": "now"}, "code": "ls", "title": "List", "tool": "Bash"}}]}));
         let mut counts = chat.unread_counts();
         counts.sort();
-        assert_eq!(counts, vec![("loud".into(), 1), ("quiet".into(), 2)]);
+        assert_eq!(counts, vec![("loud".into(), 1), ("quiet".into(), 1)]);
         assert_eq!(chat.total_unread(), 1);
+    }
+
+    #[test]
+    fn progress_quiet_and_routine_messages_neither_count_nor_mark_nor_set_the_row() {
+        let topic = json!({"id": "t", "title": "t", "state": "idle", "master": false, "manager": true,
+            "read": "0", "created_ms": 1, "muted": false, "kept": false, "ephemeral": false, "reload_pending": false});
+        let msg = |id: &str, ts: i64, extra: Value| {
+            let mut m = json!({"id": id, "topic": "t", "from": "agent", "ts": ts, "kind": "text", "text": "x", "format": "markdown"});
+            m.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            m
+        };
+        let mut chat = Chat::new();
+        chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
+            "root_read": "0", "queues": [], "topics": [topic],
+            "messages": [
+                msg("1", 10, json!({})),
+                msg("2", 20, json!({"format": "progress", "text": "", "responses": ["a"]})),
+                msg("3", 30, json!({"quiet": true, "routine": true})),
+            ]}));
+        assert_eq!(chat.unread(Some("t")), 1);
+        assert_eq!(chat.unread_upto(Some("t")), Some(1));
+        let topic = chat.state.topics["t"].clone();
+        assert_eq!(chat.activity(&topic), 20);
+        chat.mark_all_read(Some("t"));
+        assert_eq!(chat.unread(Some("t")), 0);
+        assert!(chat.markable(None).is_empty());
+    }
+
+    #[test]
+    fn a_search_names_the_folded_run_holding_a_hit() {
+        let topic = json!({"id": "t", "title": "t", "state": "idle", "master": false, "manager": true,
+            "read": "0", "created_ms": 1, "muted": false, "kept": false, "ephemeral": false, "reload_pending": false});
+        let card = json!({"id": "1", "topic": "t", "from": "owner", "ts": 1, "kind": "text", "text": "Vendetta team update", "format": "plain",
+            "origin": {"kind": "worker", "name": "Team update"}});
+        let reply = json!({"id": "2", "topic": "t", "from": "agent", "ts": 2, "kind": "text", "text": "Routine zebra reply.", "format": "markdown",
+            "quiet": true, "routine": true});
+        let open = json!({"id": "3", "topic": "t", "from": "agent", "ts": 3, "kind": "text", "text": "Flagged zebra.", "format": "markdown"});
+        let mut chat = Chat::new();
+        chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
+            "root_read": "0", "queues": [], "topics": [topic], "messages": [card, reply, open]}));
+        let hits = chat.search("zebra", Some(Some("t")), 10);
+        let run = |id: &str| hits.iter().find(|h| h.id == id).unwrap().run.clone();
+        assert_eq!(run("2").as_deref(), Some("1"));
+        assert_eq!(run("3"), None);
+    }
+
+    #[test]
+    fn a_routine_team_update_leaves_a_managers_row_time_and_preview_alone() {
+        let topic = json!({"id": "t", "title": "t", "state": "idle", "master": false, "manager": true,
+            "read": "0", "created_ms": 1, "muted": false, "kept": false, "ephemeral": false, "reload_pending": false});
+        let card = json!({"id": "3", "topic": "t", "from": "owner", "ts": 500, "kind": "text", "text": "Vendetta team update", "format": "plain",
+            "origin": {"kind": "worker", "name": "Team update"}});
+        let work = json!({"id": "4", "topic": "t", "from": "agent", "ts": 510, "kind": "text", "text": "", "format": "progress", "responses": ["a"]});
+        let reply = json!({"id": "5", "topic": "t", "from": "agent", "ts": 520, "kind": "text", "text": "Routine.", "format": "markdown", "quiet": true, "routine": true});
+        let earlier = json!({"id": "1", "topic": "t", "from": "agent", "ts": 100, "kind": "text", "text": "Earlier answer", "format": "markdown"});
+        let mut chat = Chat::new();
+        chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
+            "root_read": "0", "queues": [], "topics": [topic], "messages": [earlier, card, work, reply]}));
+        let topic = chat.state.topics["t"].clone();
+        assert_eq!(chat.activity(&topic), 100);
+        let preview = chat.row_preview(Some("t"), AgentState::Idle).unwrap();
+        assert!(preview.contains("Earlier answer"), "{preview}");
     }
 
     #[test]

@@ -450,12 +450,12 @@ final class AppModelTests: XCTestCase {
         // A row and the home screen's Mark All Read, as they read their chats' feeds.
         let rows = Redraws {
             _ = model.feed("t-coach").homeUnread
-            _ = model.hasUnread(chats: ["t-audit"])
+            _ = model.hasUnread(chats: ["t-docs"])
             _ = model.unreadChats
         }
         let before = model.listing
         for n in 0..<6 {
-            arrive(n % 2 == 0 ? "t-audit" : "t-coach", n)
+            arrive(n % 2 == 0 ? "t-docs" : "t-coach", n)
             try? await Task.sleep(nanoseconds: 300_000_000)
         }
         let arrived = await wait { model.state.messages["t-coach"]?.last?.text == "Update 5" }
@@ -470,15 +470,15 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(redrawn)
         XCTAssertEqual(model.listing, Listing(model.state), "shown again, it holds every new message")
         XCTAssertEqual(model.feed("t-coach").homeUnread, model.feed("t-coach").unread)
-        XCTAssertTrue(model.hasUnread(chats: ["t-audit"]))
+        XCTAssertTrue(model.hasUnread(chats: ["t-docs"]))
         XCTAssertGreaterThan(rows.count, 0)
         // Showing: a burst within a second redraws it at most twice, and it ends current.
         let shown = list.count
         for n in 6..<16 {
-            arrive("t-audit", n)
+            arrive("t-docs", n)
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
-        let burst = await wait { model.state.messages["t-audit"]?.last?.text == "Update 15" }
+        let burst = await wait { model.state.messages["t-docs"]?.last?.text == "Update 15" }
         XCTAssertTrue(burst)
         try? await Task.sleep(nanoseconds: 1_300_000_000)
         XCTAssertLessThanOrEqual(list.count - shown, 2)
@@ -721,6 +721,33 @@ final class AppModelTests: XCTestCase {
         let moved = HistoryEntry.sections(model.history.map(model.shown))
         XCTAssertTrue(moved.live.contains { $0.topic == "t-running" })
         XCTAssertFalse(moved.muted.contains { $0.topic == "t-running" })
+    }
+
+    /// A manager's menu offers Notify on Team Updates, then Quiet Team Updates once they notify;
+    /// the global setting reads and writes through the app, and a chat's own follows the topic event.
+    func testAManagersTeamUpdatesSettingIsTheGlobalOneOrItsOwn() async throws {
+        let seeded = (MockSocket.teamUpdates, MockSocket.teamUpdatesOwn)
+        defer { (MockSocket.teamUpdates, MockSocket.teamUpdatesOwn) = seeded }
+        MockSocket.teamUpdates = false
+        MockSocket.teamUpdatesOwn = [:]
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let titles = { (id: String) in
+            ChatAction.items(.row, for: model.listing.topics[id]).flatMap { $0 }.filter { [.teamUpdatesOn, .teamUpdatesOff].contains($0.action) }.map(\.title)
+        }
+        XCTAssertEqual(titles("t-lead"), ["Notify on Team Updates"])
+        XCTAssertEqual(titles("t-running"), [], "a member leads no team")
+        await model.setTeamUpdates(topic: "t-lead", true)
+        let on = await wait { titles("t-lead") == ["Quiet Team Updates"] }
+        XCTAssertTrue(on)
+        let global = await model.teamUpdatesSetting()
+        XCTAssertEqual(global, false)
+        let set = await model.setTeamUpdatesSetting(true)
+        XCTAssertEqual(set, true)
+        let read = await model.teamUpdatesSetting()
+        XCTAssertEqual(read, true)
+        XCTAssertTrue(MockSocket.teamUpdatesOwn.isEmpty, "a manager's own setting equal to the global one is removed")
     }
 
     /// The search lists the chats and projects this device showed last first:
@@ -1187,15 +1214,16 @@ final class AppModelTests: XCTestCase {
         let model = model()
         model.start()
         _ = await wait { model.isOnline && model.synced }
-        // Release lead started Fix flaky tests, so it started muted: its unread
-        // stays in the list but not on the badge.
+        // Release lead started Fix flaky tests, so it started muted: its messages
+        // count unread nowhere, in its row or on the badge.
         XCTAssertEqual(model.state.topics["t-running"]?.muted, true)
-        XCTAssertGreaterThan(model.state.unread("t-running"), 0)
+        XCTAssertEqual(model.state.unread("t-running"), 0)
         let unmutedUnread = model.state.topics.values.filter { !$0.muted }.reduce(0) { $0 + model.state.unread($1.id) }
         XCTAssertEqual(model.state.totalUnread, unmutedUnread)
         await model.setMuted(topic: "t-running", false)
         let unmuted = await wait { model.state.topics["t-running"]?.muted == false }
         XCTAssertTrue(unmuted)
+        XCTAssertGreaterThan(model.state.unread("t-running"), 0)
         XCTAssertEqual(model.state.totalUnread, unmutedUnread + model.state.unread("t-running"))
         XCTAssertTrue(model.muting.isEmpty)
         await model.setMuted(topic: "t-coach", true)

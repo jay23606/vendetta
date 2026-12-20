@@ -140,6 +140,7 @@ impl App {
             picture: None,
             unread: Vec::new(),
             master: false,
+            muted: false,
             snoozed_until_ms: None,
             settled: None,
             pr_settled: None,

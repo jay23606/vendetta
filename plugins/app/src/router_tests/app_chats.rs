@@ -190,7 +190,7 @@ fn app_quiet_turns_push_nothing_for_their_reply_but_do_for_their_question() {
         "the reply shows"
     );
     assert!(receiver.try_recv().is_err(), "no push for a quiet reply");
-    assert!(hub.lock().unread() > 0, "it still counts unread");
+    assert_eq!(hub.lock().unread(), 0, "a quiet reply never counts unread");
     harness.lock().agents[0]["state"] = json!("input");
     pending_question(&harness);
     router.tick().unwrap();

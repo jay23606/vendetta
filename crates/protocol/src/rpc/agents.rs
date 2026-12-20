@@ -708,6 +708,10 @@ pub struct HistoryListing {
     pub master: bool,
     pub manager: bool,
     pub managers: Vec<String>,
+    /// On a manager: its replies to team updates alert the owner as any
+    /// reply does (the effective setting).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_updates: Option<bool>,
     pub muted: bool,
     pub kept: bool,
     pub team_working: bool,

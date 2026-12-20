@@ -27,6 +27,7 @@ struct ChatBarMenuItems: View {
         let chat = topic.map { info ?? Topic(id: $0, title: "", state: .unknown) }
         let pending: [ChatAction] = topic.map { topic in
             (model.interrupting.contains(topic) ? [.interrupt] : []) + (model.muting.contains(topic) ? [.mute] : [])
+                + (model.teamUpdating.contains(topic) ? [.teamUpdatesOn] : [])
                 + (model.keeping.contains(topic) ? [.keep] : []) + (model.restarting.contains(topic) ? [.restart] : [])
         } ?? []
         let sections = ChatAction.items(
@@ -116,6 +117,7 @@ struct ChatBarMenuItems: View {
         case .snooze: model.askSnooze(topic)
         case .unsnooze: Task { await model.setSnoozed(topic: topic, until: nil) }
         case .settle, .unsettle: Task { await model.setSettled(topic: topic, action == .settle) }
+        case .teamUpdatesOn, .teamUpdatesOff: Task { await model.setTeamUpdates(topic: topic, action == .teamUpdatesOn) }
         case .keep, .unkeep: Task { await model.setKept(topic: topic, action == .keep) }
         case .ephemeral, .notEphemeral: Task { await model.setEphemeral(topic: topic, action == .ephemeral) }
         case .start:

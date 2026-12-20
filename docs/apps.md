@@ -68,6 +68,9 @@ A chat's menu holds, among others:
   reply brings it back sooner; **Unsnooze** brings it back now. **Settle** moves a chat you are
   done with to the folded Settled section; **Unsettle** returns it. The web palette offers the
   same for the chat in view.
+- **Notify on Team Updates** / **Quiet Team Updates** (on a manager): whether its replies to
+  its team's updates alert you, over the Manager updates setting in Settings
+  ([manager updates](notifications.md#manager-updates)).
 - **Mark as Read**, **Mute**, **Keep**, **Make Ephemeral**: see [unread](notifications.md#unread),
   [muted agents](notifications.md#muted-agents), and
   [keeping and deleting](agents.md#keeping-and-deleting).

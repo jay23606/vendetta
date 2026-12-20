@@ -545,8 +545,7 @@ fn deliver(
             });
     }
     // A muted sub-manager's flagged reply reaches the managers above it.
-    let above = !teams.managers_of(&batch.manager).is_empty()
-        && crate::agents::mutes::current().contains(&batch.manager);
+    let above = reach(&teams, &batch.manager);
     let shown: Vec<Event<()>> = events
         .iter()
         .map(|told| with_change(told.event.copy()))
@@ -607,8 +606,7 @@ fn remind(
                 )
             });
     }
-    let above =
-        !teams.managers_of(manager).is_empty() && crate::agents::mutes::current().contains(manager);
+    let above = reach(&teams, manager);
     let refused = match control.as_deref_mut() {
         Some(control) => control.tell_team_update(
             manager,
@@ -660,8 +658,7 @@ fn tell_idle(
         if idle.is_empty() {
             continue;
         }
-        let above = !teams.managers_of(&manager).is_empty()
-            && crate::agents::mutes::current().contains(&manager);
+        let above = reach(&teams, &manager);
         if let Some(reason) = control.tell_team_update(&manager, &idle_notice(&idle, above, now_ms))
         {
             eprintln!("Manager relay: idle members not told: {reason}");
@@ -672,7 +669,7 @@ fn tell_idle(
 /// A team update listing members idle with nothing to do.
 pub(super) fn idle_notice(
     idle: &[crate::agents::idle_members::Stretch],
-    above: bool,
+    above: impl Into<Reach>,
     now_ms: i64,
 ) -> String {
     let mut text = String::from(NOTICE_HEADER);
@@ -700,7 +697,7 @@ pub(super) fn idle_notice(
             idle.len() - WAITING_LISTED
         ));
     }
-    text.push_str(footer(above));
+    text.push_str(footer(above.into()));
     text
 }
 
@@ -717,7 +714,7 @@ const REMINDER_LINE: &str = "Reminder: you have not acted on these members since
      Act on each now: answer it, send it its next task, or release or delete it.\n";
 
 /// A team update reminding a manager of members' events it has not acted on.
-pub(super) fn reminder<T>(events: &[Event<T>], above: bool, now_ms: i64) -> String {
+pub(super) fn reminder<T>(events: &[Event<T>], above: impl Into<Reach>, now_ms: i64) -> String {
     notice(events, &[], above, now_ms).replacen(
         NOTICE_HEADER,
         &format!("{NOTICE_HEADER}{REMINDER_LINE}"),
@@ -839,9 +836,10 @@ const WAITING_LINE: &str = "Still waiting on you, idle since you were told:";
 pub(super) fn notice<T>(
     events: &[Event<T>],
     waiting: &[Event<()>],
-    above: bool,
+    above: impl Into<Reach>,
     now_ms: i64,
 ) -> String {
+    let above = above.into();
     // Less room for replies, then fewer events listed, until it fits what
     // `send_message` takes.
     let mut room = REPLIES_BYTES;
@@ -871,7 +869,7 @@ pub fn limited(text: &mut String, detail: &str) {
 fn notice_with<T>(
     events: &[Event<T>],
     waiting: &[Event<()>],
-    above: bool,
+    above: Reach,
     now_ms: i64,
     mut room: usize,
     listed: usize,
@@ -942,15 +940,49 @@ fn notice_with<T>(
     text
 }
 
-/// What a team update ends with: who its reply reaches.
-fn footer(above: bool) -> &'static str {
-    if above {
-        "\n\nYour reply to this update reaches nobody unless you run `vendetta agent notify` \
-         in this turn, which sends it to your managers; do when they must know, grouped and \
-         summarized with these links."
+/// Where a manager's reply to a team update goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Reach {
+    /// Nobody, unless the manager flags it for the owner.
+    Owner,
+    /// Nobody, unless flagged: then the managers above the muted manager.
+    Managers,
+    /// The owner, as any reply does.
+    Alerts,
+}
+
+impl From<bool> for Reach {
+    /// `true`: the manager is a muted member itself.
+    fn from(above: bool) -> Self {
+        if above { Self::Managers } else { Self::Owner }
+    }
+}
+
+/// Where `manager`'s reply to the update about to be sent goes.
+fn reach(teams: &crate::agents::teams::Teams, manager: &str) -> Reach {
+    if update_alerts(manager, "") {
+        Reach::Alerts
     } else {
-        "\n\nYour reply to this update alerts nobody unless you run `vendetta agent notify` \
-         in this turn; do when the owner must know, grouped and summarized with these links."
+        // A muted sub-manager's flagged reply reaches the managers above it.
+        (!teams.managers_of(manager).is_empty()
+            && crate::agents::mutes::current().contains(manager))
+        .into()
+    }
+}
+
+/// What a team update ends with: who its reply reaches.
+fn footer(reach: Reach) -> &'static str {
+    match reach {
+        Reach::Alerts => "\n\nYour reply to this update alerts the owner as any reply does.",
+        Reach::Managers => {
+            "\n\nYour reply to this update reaches nobody unless you run `vendetta agent notify` \
+             in this turn, which sends it to your managers; do when they must know, grouped and \
+             summarized with these links."
+        }
+        Reach::Owner => {
+            "\n\nYour reply to this update alerts nobody unless you run `vendetta agent notify` \
+             in this turn; do when the owner must know, grouped and summarized with these links."
+        }
     }
 }
 
@@ -1127,6 +1159,22 @@ fn quiet_turns<T>(change: impl FnOnce(&mut HashMap<String, Quiet>) -> T) -> T {
     change(quiet.get_or_insert_with(HashMap::new))
 }
 
+/// Whether the turn a team update starts in the manager with these keys
+/// alerts the owner as any reply does: its setting is on and it is not
+/// muted, which always gets a quiet turn.
+pub fn update_alerts(conversation: &str, process: &str) -> bool {
+    if crate::agents::mutes::muted(&crate::agents::mutes::current(), conversation, process) {
+        return false;
+    }
+    let teams = crate::agents::teams::current();
+    let key = if teams.is_manager(conversation) || process.is_empty() {
+        conversation
+    } else {
+        process
+    };
+    teams.alerts(key)
+}
+
 /// A team update is about to go to `manager`, which is not running: the turn
 /// it starts is quiet.
 pub fn begin_quiet(manager: &str, now_ms: i64) {
@@ -1176,6 +1224,13 @@ pub fn flag(agent: &str) -> bool {
     })
 }
 
+/// An agent's state pauses its turn rather than ending it: an approval, a
+/// bridge gone quiet, a question waiting.
+fn paused(agent: &serde_json::Value) -> bool {
+    matches!(agent["state"].as_str(), Some("approval" | "unknown"))
+        || agent["state"] == "input" && agent["question_pending"] == true
+}
+
 /// Follows each quiet turn through a full `list_agents` listing, and marks
 /// every entry `quiet`: true from the update's sending until the agent's next
 /// turn starts, unless flagged or prompted by another.
@@ -1212,15 +1267,42 @@ pub fn observe_quiet(agents: &mut [serde_json::Value], now_ms: i64) {
                 // record time can repeat the end's (a Codex line without a
                 // timestamp, two records in one millisecond), so a later turn
                 // start says so too.
-                let bound = turn.started_ms.unwrap_or(turn.ended_ms);
-                if updated_ms > turn.ended_ms || turn_started_ms.is_some_and(|at| at > bound) {
-                    quiet.remove(key);
+                //
+                // With the quiet turn's own start known, only a later start is
+                // the next turn: a listing that showed the turn idle for a
+                // moment mid-turn (a long turn's tool calls) is not its end.
+                match turn.started_ms {
+                    Some(bound) if turn_started_ms.is_some_and(|at| at > bound) => {
+                        quiet.remove(key);
+                    }
+                    Some(bound) if turn_started_ms == Some(bound) => {
+                        // Still that turn, running again: its end is not yet seen.
+                        turn.ended = false;
+                        turn.ended_seen_ms = now_ms;
+                    }
+                    Some(_) => {}
+                    None if updated_ms > turn.ended_ms
+                        || turn_started_ms.is_some_and(|at| at > turn.ended_ms) =>
+                    {
+                        quiet.remove(key);
+                    }
+                    None => {}
                 }
             } else if running {
+                if turn_started_ms
+                    .zip(turn.started_ms)
+                    .is_some_and(|(at, bound)| at > bound)
+                {
+                    // A later start than the quiet turn's own: the next turn.
+                    quiet.remove(key);
+                    continue;
+                }
                 turn.ran = true;
                 if let Some(at) = turn_started_ms {
                     turn.started_ms = Some(turn.started_ms.map_or(at, |known| known.max(at)));
                 }
+            } else if paused(agent) {
+                // An approval or a question holds the turn, never ends it.
             } else if turn.ran || changed {
                 if !turn.ended {
                     turn.ended_seen_ms = now_ms;
@@ -1500,6 +1582,17 @@ mod tests {
         assert!(
             sub.contains("which sends it to your managers") && !sub.contains("owner must know")
         );
+        // A manager whose updates alert is told its reply alerts, with no notify to run.
+        let loud = notice(&many, &[], Reach::Alerts, 0);
+        assert!(
+            loud.ends_with("Your reply to this update alerts the owner as any reply does.")
+                && !loud.contains("vendetta agent notify"),
+            "{loud}"
+        );
+        assert!(
+            notice(&many, &[], false, 0)
+                .contains("alerts nobody unless you run `vendetta agent notify`")
+        );
     }
 
     #[test]
@@ -1702,6 +1795,48 @@ mod tests {
         begin_quiet("q", 50_000);
         observe_quiet(&mut [], 50_100);
         assert!(!quiet("q", 50_200));
+    }
+
+    #[test]
+    fn a_long_quiet_turn_stays_quiet_through_a_listing_that_shows_it_idle() {
+        let observe = |state: &str, updated_ms: i64, started_ms: i64, now_ms: i64| {
+            let mut agents = vec![serde_json::json!({"conversation_key": "long",
+                "state": state, "updated_ms": updated_ms, "turn_started_ms": started_ms})];
+            observe_quiet(&mut agents, now_ms);
+            agents[0]["quiet"] == true
+        };
+        begin_quiet("long", 60_000);
+        assert!(observe("running", 60_200, 60_200, 60_300));
+        // A moment between tool calls lists it idle.
+        assert!(observe("idle", 60_500, 60_200, 60_600));
+        // Running again, with newer records but the same turn.
+        assert!(observe("running", 61_800, 60_200, 61_900));
+        assert!(observe("running", 61_900, 60_200, 61_000 + QUIET_START_MS));
+        // A turn that started later is the next.
+        assert!(!observe("running", 62_500, 62_500, 62_600));
+    }
+
+    #[test]
+    fn a_quiet_turn_paused_for_approval_stays_open_and_can_still_be_flagged() {
+        let observe = |state: &str, updated_ms: i64, started_ms: Option<i64>, now_ms: i64| {
+            let mut agents = vec![serde_json::json!({"conversation_key": "p",
+                "state": state, "updated_ms": updated_ms, "turn_started_ms": started_ms})];
+            observe_quiet(&mut agents, now_ms);
+            agents[0]["quiet"] == true
+        };
+        begin_quiet("p", 1_000);
+        assert!(observe("running", 1_200, Some(1_200), 1_300));
+        // Waiting on an approval longer than the hold: still the same turn.
+        assert!(observe("approval", 1_400, None, 1_500));
+        assert!(observe(
+            "approval",
+            1_400,
+            None,
+            1_500 + QUIET_START_MS + 5_000
+        ));
+        assert!(observe("running", 90_000, Some(1_200), 90_100));
+        assert!(flag("p"), "the resumed turn can still be flagged");
+        end_quiet("p");
     }
 
     #[test]
