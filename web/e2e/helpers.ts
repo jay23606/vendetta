@@ -18,7 +18,8 @@ export async function open(page: Page, route = "#/", prefs: Record<string, strin
     localStorage.setItem("vendetta.credentials", JSON.stringify({ server: `ws://${location.host}/v1`, token: "mock-token" }));
     // The tests of the project tree start there; By state, the default, is a pref away (`listBy`).
     localStorage.setItem("vendetta.listBy", JSON.stringify("project"));
-    for (const [k, v] of Object.entries(prefs)) localStorage.setItem(`vendetta.${k}`, v);
+    // The follow-the-screen project tree is set where a spec tests it.
+    for (const [k, v] of Object.entries({ followProjects: "false", ...prefs })) localStorage.setItem(`vendetta.${k}`, v);
   }, prefs);
   await page.goto("/" + route);
   await page.reload();

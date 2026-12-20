@@ -589,13 +589,9 @@
   color: var(--tone-alarm);
 }
 
-/* By project: the header's name is muted and its counts faint; team rails are a faint rule. */
+/* By project: the header's name is muted and its counts faint. */
 .project__name {
   color: var(--q-muted);
-}
-.team-rail,
-.team-rail.has-pc {
-  background: var(--q-rule-2);
 }
 
 /* Home: the usage meters keep their width beside the label. */

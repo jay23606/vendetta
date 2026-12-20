@@ -41,8 +41,10 @@ export type ListBy = "state" | "project";
  * A project's chat count, faint, and the one state mark that matters most (what needs the
  * owner first), whether it is open or folded. The label and tooltip say every count.
  */
-function StateCounts({ summary, className }: { summary?: ProjectSummary; className?: string }) {
+function StateCounts({ summary, className, collapsed = false }: { summary?: ProjectSummary; className?: string; collapsed?: boolean }) {
   if (!summary) return null;
+  // A folded project hides its rows: the figure tells how many of its agents are working.
+  const running = (summary.counts.running ?? 0) + (summary.counts.team_working ?? 0);
   const urgent = COUNTED_STATES.find((state) => summary.counts[state]);
   const total = COUNTED_STATES.reduce((sum, state) => sum + (summary.counts[state] ?? 0), 0) + summary.exited;
   return (
@@ -53,6 +55,12 @@ function StateCounts({ summary, className }: { summary?: ProjectSummary; classNa
         </span>
       )}
       {urgent && <StateGlyph state={urgent} size={9} />}
+      {collapsed && running > 0 && (
+        <span className="project__running num" title={`${running} running`} aria-hidden>
+          <StateGlyph state="running" size={7} />
+          {running}
+        </span>
+      )}
     </span>
   );
 }
@@ -120,9 +128,11 @@ function useProjectMenu(project: string, pinned: boolean, onNewAgent: (project: 
   return { menu, layer };
 }
 
-function ProjectHeader({ section, summary, collapsed, pinned, onNewAgent }: { section: chat.TreeSection; summary?: ProjectSummary; collapsed: boolean; pinned: boolean; onNewAgent: (project: string) => void }) {
+function ProjectHeader({ section, summary, collapsed, focus, pinned, onNewAgent }: { section: chat.TreeSection; summary?: ProjectSummary; collapsed: boolean; /** What the list follows, for a hand fold to hold against. */ focus: string; pinned: boolean; onNewAgent: (project: string) => void }) {
   const { menu, layer } = useProjectMenu(section.title, pinned, onNewAgent, section.group);
   const current = useApp((s) => s.route.kind === "project" && s.route.project === section.title);
+  const follow = useApp((s) => s.followProjects);
+  const flip = () => (follow ? store.setProjectOpen(section.id, collapsed, focus) : store.toggleProject(section.id));
   return (
     <div className={cx("project", current && "is-current")} data-project={section.title} onContextMenu={menu.fromContext}>
       {/* The chevron folds or unfolds on its own; the header opens the project, or folds/unfolds it when already open. */}
@@ -132,7 +142,7 @@ function ProjectHeader({ section, summary, collapsed, pinned, onNewAgent }: { se
         aria-expanded={!collapsed}
         aria-label={collapsed ? `Show ${section.title}'s agents` : `Hide ${section.title}'s agents`}
         title={collapsed ? `Show ${section.title}'s agents` : `Hide ${section.title}'s agents`}
-        onClick={() => store.toggleProject(section.id)}
+        onClick={flip}
       >
         <ChevronDown size={14} className={cx("project__chevron", collapsed && "is-folded")} aria-hidden />
       </button>
@@ -142,11 +152,9 @@ function ProjectHeader({ section, summary, collapsed, pinned, onNewAgent }: { se
         aria-current={current ? "page" : undefined}
         title={current ? (collapsed ? `Show ${section.title}'s agents` : `Hide ${section.title}'s agents`) : `Open ${section.title}`}
         onClick={() => {
-          if (current) {
-            store.toggleProject(section.id);
-            return;
-          }
-          if (collapsed) store.toggleProject(section.id);
+          if (current) return flip();
+          if (follow) store.revealProject(section.title);
+          else if (collapsed) store.toggleProject(section.id);
           store.show({ kind: "project", project: section.title });
         }}
       >
@@ -154,7 +162,7 @@ function ProjectHeader({ section, summary, collapsed, pinned, onNewAgent }: { se
         {pinned && <Pin size={11} className="project__pin" aria-label="Pinned" />}
         {summary?.fileNeed && <FileNeedTag need={summary.fileNeed} />}
         {section.group?.sandbox && <SandboxMark sandbox={section.group.sandbox} named={false} className="project__sandbox" />}
-        <StateCounts summary={summary} className="project__counts" />
+        <StateCounts summary={summary} className="project__counts" collapsed={collapsed} />
       </button>
       <ProjectLinks project={section.title} />
       <NewHere project={section.title} group={section.group} onNewAgent={onNewAgent} />
@@ -254,7 +262,10 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
   const [opened, setOpened] = useState<SectionKind[]>([]);
   const bandOpen = (band: { kind: SectionKind; folded: boolean; topics: { topic: { id: string } }[] }) =>
     !band.folded || opened.includes(band.kind) || band.topics.some((t) => t.topic.id === selected);
-  const folded = (section: chat.TreeSection) => !query && s.collapsedProjects.includes(section.id);
+  // The project on screen takes the tree; with none on screen every project is a header (`store.projectFolded`).
+  const follow = s.followProjects;
+  const { ids: focusIds, key: focus } = store.projectFocus();
+  const folded = (section: chat.TreeSection) => !query && store.projectFolded(section.id);
   // Folded teams show only their managers, but a search shows every match.
   const filtering = !!query.trim();
   // A project's chats beneath it, whatever checkout or worktree each runs in.
@@ -266,6 +277,8 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
   const rowsOf = (section: chat.TreeSection) => shownRows.get(section.id)?.rows ?? section.rows;
   const limitOf = (section: chat.TreeSection) => {
     if (searching || s.projectLimit <= 0) return rowsOf(section).length;
+    // Following the screen, its project lists every agent: the others are folded.
+    if (follow && focusIds.has(section.id)) return rowsOf(section).length;
     // The chat on screen is always listed, past the limit too.
     return Math.max(s.projectLimit, rowsOf(section).findIndex((row) => row.topic.id === selected) + 1);
   };
@@ -337,7 +350,7 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
           const limit = limitOf(section);
           return (
             <section key={section.id} className="group" aria-label={section.title} data-flip={`group:${section.id}`}>
-              <ProjectHeader section={section} summary={summaryOf.get(section.id)} collapsed={hidden} pinned={s.state.pinned.projects.includes(section.title)} onNewAgent={onNewAgent} />
+              <ProjectHeader section={section} summary={summaryOf.get(section.id)} collapsed={hidden} focus={focus} pinned={s.state.pinned.projects.includes(section.title)} onNewAgent={onNewAgent} />
               {!hidden &&
                 (() => {
                   const visible = rowsOf(section).slice(0, limit);

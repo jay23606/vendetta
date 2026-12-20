@@ -54,7 +54,7 @@ below, its state and, for a manager, its team's counts by state.
 
 The web list groups **By state** (Needs you, Review, Working, then folded Snoozed and
 Settled; muted chats are left out, except one waiting on an approval) or **By project**, the tree with teams under their managers, pins, and per-project
-menus; a switch above the list picks one for this device. A project's header shows its chat count and one mark for its most urgent state. In the web client Ctrl+K is the
+menus; a switch above the list picks one for this device. A project's header shows its chat count and one mark for its most urgent state. In the web client, with Settings → Projects follow the open chat on (the default), the open chat's project lists all its agents and the other projects fold to their headers; at home every project is folded, so Esc out of a chat leaves a short list of projects to move between. A folded header shows how many of its agents are running beside its other marks. A project's chevron folds or opens it by hand until you open a chat in another project or go home. A manager's chevron, under its row, folds its team and shows the members' states while folded. With the setting off, projects fold only by hand, each listing the per-project number of agents set in Settings before See all. In the web client Ctrl+K is the
 one box for jumping and doing: empty, it lists what needs you, recent chats, and a few
 actions; typing searches chats, projects, and messages; `>` lists only actions, which
 include every screen. Ctrl+1 to 9 open the numbered chats. Row keys show while Alt is held.
