@@ -18,7 +18,8 @@ what it found, copies it into the library, checks the copy, and only then remove
 harnesses. A skill several harnesses link (`~/.agents/skills` linked from Claude's and Codex's
 folders, say) is one import; the folder itself goes only when it lies in a harness's skills
 folder, never a repository checkout a link points to. A server with a secret in a header is
-never copied: it says to save the secret and add the server with `vendetta mcp add`.
+never copied: it says to save the secret and add the server with `vendetta mcp add`. Both
+commands, listing included, need you at a terminal: an agent can't run them for you.
 
 The [coordinator](/running/coordinator/) holds the library. On a single host with no coordinator, the
 worker holds it. The `tools` and `local-secrets` plugins run with no table, on a coordinator and
