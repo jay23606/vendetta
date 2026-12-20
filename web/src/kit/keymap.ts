@@ -26,6 +26,7 @@ export type ActionId =
   | "newAgent"
   | "selectAgents"
   | "markAllRead"
+  | "toggleListBy"
   | "talkToMaster"
   | "command"
   | "nextChat"

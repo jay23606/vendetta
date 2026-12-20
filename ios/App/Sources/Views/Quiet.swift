@@ -3,8 +3,7 @@ import SwiftUI
 import UIKit
 
 /// The quiet look's tokens: ink on paper, hairlines, and colour only for meaning.
-/// The values match the web client's `tokens.css`; `REDESIGN-SPEC.md` says where
-/// each one comes from.
+/// Text tokens: `ink2` and `muted` meet 4.5:1 on paper and paper2 in both modes, `faint` 3:1.
 enum Quiet {
     // MARK: Surfaces and ink, dark measured from Linear's inbox
 
@@ -27,13 +26,13 @@ enum Quiet {
     /// `ink2` for UIKit text, such as a message's runs.
     static let ink2UI = dynamicUI(0x55555a, 0xa3a3a7)
     /// A read row's title, meta, times, section labels.
-    static let muted = dynamic(0x86868b, 0x76767a)
+    static let muted = dynamic(0x6b6b70, 0x909094)
     /// `muted` for UIKit, such as the composer's placeholder.
-    static let mutedUI = dynamicUI(0x86868b, 0x76767a)
+    static let mutedUI = dynamicUI(0x6b6b70, 0x909094)
     /// A read row's second line.
-    static let faint = dynamic(0xb0b0b4, 0x58585c)
+    static let faint = dynamic(0x8a8a8f, 0x7c7c80)
     /// `faint` for UIKit, as a message's time.
-    static let faintUI = dynamicUI(0xb0b0b4, 0x58585c)
+    static let faintUI = dynamicUI(0x8a8a8f, 0x7c7c80)
     /// Hairlines.
     static let rule = dynamic(0xf1f1f3, 0x1f1f21)
     /// Outlines, leaders, and pending steps.
@@ -727,7 +726,7 @@ struct RowMark: View {
                     if let state { StateGlyph(state: state, size: size * 0.35) }
                 }
                 .frame(width: size, height: size)
-                .opacity(dimmed ? 0.55 : 1)
+                .opacity(dimmed ? 0.7 : 1)
             } else {
                 circled(size)
             }
@@ -751,7 +750,7 @@ struct RowMark: View {
                     }
                 }
                 .frame(width: size, height: size)
-                .opacity(dimmed ? 0.55 : 1)
+                .opacity(dimmed ? 0.7 : 1)
             if let team {
                 Image(systemName: "person.2.fill")
                     .font(.system(size: size * 0.17, weight: .bold))

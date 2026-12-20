@@ -26,7 +26,7 @@ import { NewChat } from "./NewChat";
 import { PinsDialog } from "./PinsDialog";
 import { highlight, siblingsOf, teamProps, TopicRow } from "./TopicRow";
 import { chatTarget, deleteConfirmation, removeFromManager, resumeConfirmation } from "./chatActions";
-import { HintChip, revealList, useActionKey, useShortcut } from "./shortcuts";
+import { HintChip, revealList, useActionKey, useHint, useShortcut } from "./shortcuts";
 import { type Screen, ScreenKeys, useScreens } from "./screens";
 import { SidebarFoot } from "./SidebarFoot";
 
@@ -682,6 +682,11 @@ export function Sidebar() {
     store.paletteArmed = "mark-all-read";
     store.openSearch(">mark all");
   });
+  useShortcut("toggleListBy", () => {
+    revealList();
+    setTab("chats");
+    store.toggleListBy();
+  });
   useShortcut("talkToMaster", () => store.startVoiceMode(store.masterTopic), talkOn);
   useShortcut("command", () => store.enterCommand(), !!voiceOn);
   const switcherKey = useActionKey("switcher");
@@ -694,6 +699,8 @@ export function Sidebar() {
       confirm: "Mark as read",
       onConfirm: () => void store.markAllRead(),
     });
+  const listByKey = useActionKey("toggleListBy");
+  const listByHint = useHint("toggleListBy");
   // Pulled down, the chat list reconnects at once and the history rereads, as on iOS.
   const pull = usePullToRefresh(() => (tab === "history" ? store.refreshHistory() : store.reconnectNow()), { scroller: list });
   const onResume = (entry: HistoryEntry) => setConfirm(resumeConfirmation(entry));
@@ -745,12 +752,13 @@ export function Sidebar() {
           />
         )}
         {tab === "chats" ? (
-          <span className="list-by" role="radiogroup" aria-label="Group chats">
+          <span className="list-by" role="radiogroup" aria-label="Group chats" title={listByKey ? `By state / By project (${listByKey})` : undefined}>
             {(["state", "project"] as const).map((value) => (
               <button key={value} type="button" role="radio" aria-checked={by === value} className={cx("list-by__option", by === value && "is-on")} onClick={() => setBy(value)}>
                 {value === "state" ? "By state" : "By project"}
               </button>
             ))}
+            {listByHint && <HintChip keys={listByHint} />}
           </span>
         ) : (
           <span className="list-by">

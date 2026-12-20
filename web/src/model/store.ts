@@ -2032,6 +2032,11 @@ export class AppStore {
     this.changed();
   }
 
+  /** Flips the list between By state and By project, remembered. */
+  toggleListBy() {
+    this.setListBy(this.listBy === "state" ? "project" : "state");
+  }
+
   /** Whether the Tasks screen shows its calendar instead of its list, remembered. */
   tasksCalendar = readLocal<boolean>("tasksCalendar", false);
   setTasksCalendar(value: boolean) {

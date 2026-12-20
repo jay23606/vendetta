@@ -64,6 +64,46 @@ test("the list's header has a Mark all as read button that confirms first and is
   await waitFor(() => expect(button()).toBeDisabled());
 });
 
+test("Shift+U flips the list between by state and by project, and remembers it", async () => {
+  const { user } = await openApp("#/", STATE);
+  const group = () => screen.getByRole("radiogroup", { name: "Group chats" });
+  await waitFor(() => expect(all(".sidebar .band").length).toBeGreaterThan(0));
+  await user.keyboard("{Shift>}U{/Shift}");
+  await waitFor(() => expect(within(group()).getByRole("radio", { name: "By project" })).toHaveAttribute("aria-checked", "true"));
+  expect(localStorage.getItem("vendetta.listBy")).toBe('"project"');
+  await user.keyboard("{Shift>}U{/Shift}");
+  await waitFor(() => expect(within(group()).getByRole("radio", { name: "By state" })).toHaveAttribute("aria-checked", "true"));
+  expect(localStorage.getItem("vendetta.listBy")).toBe('"state"');
+});
+
+test("a capital U typed in the palette's field or the message box types the letter and leaves the list alone", async () => {
+  const { user } = await openApp("#/topic/t1", STATE);
+  const by = () => within(screen.getByRole("radiogroup", { name: "Group chats" })).getByRole("radio", { name: "By state" });
+  await waitFor(() => expect(by()).toHaveAttribute("aria-checked", "true"));
+  // The search field opens the palette, whose own field takes the typing.
+  await user.keyboard("{Control>}k{/Control}");
+  const field = within(await screen.findByRole("dialog", { name: "Search" })).getByRole("combobox");
+  expect(field).toHaveFocus();
+  await user.keyboard("{Shift>}U{/Shift}");
+  expect(field).toHaveValue("U");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
+  const box = document.querySelector<HTMLElement>(".composer [contenteditable], .composer textarea")!;
+  await user.click(box);
+  await user.keyboard("{Shift>}U{/Shift}");
+  expect(box.textContent || (box as HTMLTextAreaElement).value).toBe("U");
+  expect(by()).toHaveAttribute("aria-checked", "true");
+});
+
+test("the palette's Group by action shows the toggle's key, not Chats'", async () => {
+  const { user } = await openApp("#/", STATE);
+  await user.keyboard("{Control>}k{/Control}");
+  await user.keyboard(">group by");
+  const option = await screen.findByRole("option", { name: /Group by project/ });
+  expect(option).toHaveTextContent("Shift+U");
+  expect(option).not.toHaveTextContent(/\bL\b/);
+});
+
 test("a project header shows its chat count and one state mark, open or folded, never per-state counts", async () => {
   const { user } = await openApp("#/");
   const header = () => all<HTMLElement>(".sidebar .project").find((p) => p.dataset.project === "vendetta")!;

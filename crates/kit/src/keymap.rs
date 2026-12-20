@@ -27,6 +27,7 @@ pub enum ActionId {
     NewAgent,
     SelectAgents,
     MarkAllRead,
+    ToggleListBy,
     TalkToMaster,
     Command,
     NextChat,
@@ -127,6 +128,13 @@ pub const ACTIONS: &[Action] = {
             "Mark all as read",
             "Chats",
             &["Shift+R"],
+        ),
+        a(
+            ToggleListBy,
+            "toggleListBy",
+            "By state / By project",
+            "Chats",
+            &["Shift+U"],
         ),
         a(
             TalkToMaster,
@@ -774,7 +782,7 @@ mod tests {
 
     #[test]
     fn the_table_binds_every_action_without_conflicts() {
-        assert_eq!(ACTIONS.len(), 28);
+        assert_eq!(ACTIONS.len(), 29);
         for (i, a) in ACTIONS.iter().enumerate() {
             assert_eq!(ActionId::from_name(a.name), Some(a.id));
             assert_eq!(a.id.as_str(), a.name);
@@ -797,6 +805,8 @@ mod tests {
         assert_eq!(matching(&keys, "?"), Some("cheatSheet"));
         assert_eq!(matching(&keys, "Backspace"), Some("back"));
         assert_eq!(matching(&keys, "Alt+Shift+ArrowDown"), Some("nextWaiting"));
+        assert_eq!(matching(&keys, "Shift+U"), Some("toggleListBy"));
+        assert_eq!(matching(&keys, "U"), None);
         assert_eq!(matching(&keys, "A"), None);
         assert_eq!(matching(&keys, "Mod+Y"), None);
     }
@@ -856,6 +866,19 @@ mod tests {
             title: title.into(),
             key: key.map(Into::into),
         }
+    }
+
+    #[test]
+    fn shift_u_toggles_the_list_and_leaves_plain_u_to_a_plugin_screen() {
+        let navs = [nav("nav:usage/usage", "Usage", Some("u"))];
+        let taken = bound_letters(&Overrides::new(), false);
+        assert!(!taken.contains("u"));
+        let letters = nav_letters(&navs, &taken, &none());
+        assert_eq!(letters["nav:usage/usage"], "u");
+        let keys = resolve(&Overrides::new(), false, &navs, &letters);
+        assert_eq!(matching(&keys, "U"), Some("nav:usage/usage"));
+        assert_eq!(matching(&keys, "Shift+U"), Some("toggleListBy"));
+        assert!(conflicts(&keys).is_empty());
     }
 
     #[test]
