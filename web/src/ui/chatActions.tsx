@@ -412,12 +412,10 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     // Read on a swipe marks only this chat read: its own unread decides it, not its team's.
     const context = { window: hasOpen, interrupt, voice: voiceOn && !!allows(topic.shared, "send"), voiceMode: voiceOn, unreachable: away, pinned, under, pending: pendingKey ? (pendingKey.split(" ") as ChatAction[]) : [], unread: unreadCount > 0 };
     const [leading, trailing] = chatMenu(topic, context, {}, "swipes");
-    // A full swipe still runs the first action as it always has: Snooze and Settle follow the rest. What does not fit a phone's row folds into More.
-    const lifecycle = (item: ChatMenuItem) => ["snooze", "unsnooze", "settle", "unsettle"].includes(item.action);
-    const ordered = [...trailing.filter((item) => !lifecycle(item)), ...trailing.filter(lifecycle)];
-    const shown = ordered.length > SWIPE_FITS ? ordered.slice(0, SWIPE_FITS - 1).map(swipe) : ordered.map(swipe);
+    // The kit orders them so a full swipe still deletes; what does not fit a phone's row folds into More.
+    const shown = trailing.length > SWIPE_FITS ? trailing.slice(0, SWIPE_FITS - 1).map(swipe) : trailing.map(swipe);
     const more: SwipeAction = { label: "More", icon: <MoreHorizontal size={18} />, onSelect: (at) => now.current.openAt(at ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 }) };
-    return { leading: leading.map(swipe), trailing: ordered.length > SWIPE_FITS ? [...shown, more] : shown };
+    return { leading: leading.map(swipe), trailing: trailing.length > SWIPE_FITS ? [...shown, more] : shown };
   }, [topic, controlPhase, controlLabel, forcing, stopping, deleting, hasOpen, interrupt, voiceOn, away, pinned, under, pendingKey, unreadCount]);
   return {
     swipes,

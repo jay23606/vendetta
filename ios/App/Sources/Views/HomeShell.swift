@@ -34,9 +34,16 @@ struct StateGroup: Identifiable, Equatable {
     var folds: Bool
 }
 
+/// The By Project list as the kit orders it: each project's Needs you blocks first, the blocks of snoozed and
+/// settled chats left out and shown after the projects as the kit's folded sections.
+struct ProjectLayout: Equatable {
+    var tree = Tree()
+    var away: [StateGroup] = []
+}
+
 enum HomeGroups {
-    /// The sections for what the home list shows. Worked out by the model, never while drawing.
-    @MainActor static func byState(_ listing: Listing, model: AppModel, now: Date = Date()) -> [StateGroup] {
+    /// What the kit reads of every chat the home list shows.
+    @MainActor private static func chats(_ listing: Listing, model: AppModel) -> [StateChat] {
         var chats: [StateChat] = []
         for topic in listing.topics.values where !topic.master {
             let feed = model.feed(topic.id)
@@ -46,19 +53,61 @@ enum HomeGroups {
                     unread: feed.homeUnread > 0, sinceMs: feed.lines.sinceMs ?? topic.createdMs,
                     snoozedUntilMs: topic.snoozedUntilMs, settled: topic.settled != nil, group: topic.group))
         }
-        let out = ListSections.sections(.state, list: listing.list, chats: chats, nowMs: Int64(now.timeIntervalSince1970 * 1000))
-        return out.sections.filter { !$0.rows.isEmpty }.map { section in
-            var projects: [String: String] = [:]
-            // Faint at the start of line 2: its project, then its manager's name when it has one.
-            for row in section.rows {
-                let manager = row.managedBy.flatMap { listing.topics[$0]?.title }
-                let words = [row.projectName, manager].compactMap { $0 }
-                if !words.isEmpty { projects[row.topic] = words.joined(separator: " · ") }
-            }
-            return StateGroup(
-                id: section.kind.rawValue, title: section.title, topics: section.rows.map(\.topic), projects: projects,
-                folds: section.folded)
+        return chats
+    }
+
+    private static func ms(_ now: Date) -> Int64 { Int64(now.timeIntervalSince1970 * 1000) }
+
+    /// A kit section as the list draws it.
+    private static func group(_ section: ListSectionOut, rows: [SectionRow], listing: Listing) -> StateGroup {
+        var projects: [String: String] = [:]
+        // Faint at the start of line 2: its project, then its manager's name when it has one.
+        for row in rows {
+            let manager = row.managedBy.flatMap { listing.topics[$0]?.title }
+            let words = [row.projectName, manager].compactMap { $0 }
+            if !words.isEmpty { projects[row.topic] = words.joined(separator: " · ") }
         }
+        return StateGroup(id: section.kind.rawValue, title: section.title, topics: rows.map(\.topic), projects: projects, folds: section.folded)
+    }
+
+    /// The sections for what the home list shows. Worked out by the model, never while drawing.
+    @MainActor static func byState(_ listing: Listing, model: AppModel, now: Date = Date()) -> [StateGroup] {
+        let out = ListSections.sections(.state, list: listing.list, chats: chats(listing, model: model), nowMs: ms(now))
+        return out.sections.filter { !$0.rows.isEmpty }.map { group($0, rows: $0.rows, listing: listing) }
+    }
+
+    /// Snoozed or settled, as against an ended chat that is merely over.
+    private static func parked(_ topic: Topic?, _ now: Int64) -> Bool {
+        guard let topic else { return false }
+        return topic.settled != nil || (topic.snoozedUntilMs ?? 0) > now
+    }
+
+    /// The project tree with each project's Needs you blocks first and parked chats' blocks out of it. Teams, pins,
+    /// folds and ended chats stay as the tree has them: an ended chat nobody settled keeps its place.
+    @MainActor static func byProject(_ listing: Listing, model: AppModel, now: Date = Date()) -> ProjectLayout {
+        let tree = listing.tree(exited: true, starting: model.resumingTopics, once: true).withStatuses(groups: listing.groups)
+        let at = ms(now)
+        let out = ListSections.sections(.project, list: listing.list, chats: chats(listing, model: model), nowMs: at)
+        var layout = ProjectLayout(tree: tree)
+        for section in out.sections where section.kind == .snoozed || section.kind == .settled {
+            let rows = section.rows.filter { parked(listing.topics[$0.topic], at) }
+            if !rows.isEmpty { layout.away.append(group(section, rows: rows, listing: listing)) }
+        }
+        let kit = Dictionary(
+            out.sections.filter { $0.kind == .project }.map { section in (section.id, Set(section.rows.map { $0.topic })) }, uniquingKeysWith: { first, _ in first })
+        let asking: Set<AgentState> = [.question, .approval, .limited]
+        for index in layout.tree.sections.indices {
+            guard let listed = kit[layout.tree.sections[index].id] else { continue }
+            let kept = layout.tree.sections[index].rows.filter { block in
+                listed.contains(block.topic.id) || ([block.topic] + block.members).contains { !parked($0, at) }
+            }
+            let asks = kept.filter { block in
+                ([block.topic] + block.members).contains { asking.contains(model.shownState($0)) && !parked($0, at) }
+            }
+            let asked = Set(asks.map(\.id))
+            layout.tree.sections[index].rows = asks + kept.filter { !asked.contains($0.id) }
+        }
+        return layout
     }
 }
 

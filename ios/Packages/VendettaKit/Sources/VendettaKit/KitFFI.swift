@@ -27633,6 +27633,16 @@ public func pageWaitingText(delivery: String?, reason: String?) -> String  {
 })
 }
 /**
+ * A harness's permission mode in words, or nothing for the default one.
+ */
+public func permissionModeLabel(mode: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_permission_mode_label(
+        FfiConverterString.lower(mode),$0
+    )
+})
+}
+/**
  * An arrow's head in pixels: tip, two barbs, and where its line ends.
  */
 public func photoEditArrowHead(from: KitPoint, to: KitPoint, width: Double) -> [KitPoint]  {
@@ -28969,26 +28979,6 @@ public func videoFramePlayStart(time: Double, duration: Double, durationMs: Int6
 })
 }
 /**
- * A view mode's name when it is stored: `reply`, `normal`, or `all`; anything else reads as Normal.
- */
-public func viewModeName(name: String) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_view_mode_name(
-        FfiConverterString.lower(name),$0
-    )
-})
-}
-/**
- * Whether a view mode shows every tool call expanded.
- */
-public func viewModeOpensTools(name: String) -> Bool  {
-    return try!  FfiConverterBool.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_view_mode_opens_tools(
-        FfiConverterString.lower(name),$0
-    )
-})
-}
-/**
  * What ending a call this way says; none for an ending the owner chose or heard.
  */
 public func voiceCallEnding(reason: String) -> String?  {
@@ -29585,6 +29575,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_page_waiting_text() != 25356) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_permission_mode_label() != 62595) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_photo_edit_arrow_head() != 62260) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -29973,12 +29966,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_video_frame_play_start() != 9374) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_view_mode_name() != 30803) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_view_mode_opens_tools() != 47189) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_voice_call_ending() != 14190) {

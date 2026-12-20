@@ -54,10 +54,10 @@ one box for jumping and doing: empty, it lists what needs you, recent chats, and
 actions; typing searches chats, projects, and messages; `>` lists only actions, which
 include every screen. Ctrl+1 to 9 open the numbered chats. Row keys show while Alt is held.
 
-On the iPhone and iPad, the home screen's and a project's options sit behind one round
-button at the bottom right: New Agent, Chats, plugin pages such as the Overview, Tasks,
-Schedules, and Settings. Closed, it shows how many agents need you. On a phone the web client
-has a tab bar instead: Inbox (with how many need you), Tasks, Voice, and More.
+On the iPhone and iPad a tab bar holds Inbox (with how many agents need you), Tasks, Voice,
+and More: Schedules, History, Settings, and plugin pages such as the Overview. The Inbox header
+has the State and Projects switch, search, and New Agent. Swiping a row left shows Delete, Stop,
+and Pin, and **More** for the rest of the row's menu; a full swipe deletes.
 
 A chat's menu holds, among others:
 
@@ -84,7 +84,7 @@ A chat's menu holds, among others:
   `Worked 9m · 17 tools · +14 −2`; **All** opens every call), and **Changes**, **Team** and
   **Usage**. The view is kept per device. **Changes** lists the chat's changes first when it has
   several (title and +/−), then reads the change one hunk at a
-  time: switch between uncommitted work and the branch, step with the arrows or a swipe,
+  time: switch between This turn, uncommitted work and the branch, step with the arrows or a swipe,
   long-press a line to comment, and **Send N comments** sends every comment on the change as one
   message.
 - Above the composer: the agent's model, effort and context use as one line (a tap opens

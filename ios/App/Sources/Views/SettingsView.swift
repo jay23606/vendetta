@@ -184,7 +184,7 @@ struct SettingsView: View {
         .accessibilityIdentifier("show-live-diffs")
         .quietSettingsRow()
         .onChange(of: showLiveDiffs) { _, on in model.setLiveDiffs(on) }
-        note("Each project lists this many agents before See all. What agents write between your prompt and their final reply, when hidden, folds into one row that still shows what they are working on; final replies are outlined. Thinking shows dimmed under its own label and tool calls one line each between replies; these settings are this device's alone. Live diffs show each file an agent edits as a card while it works, and the app asks for them only when on.")
+        note("Each project lists this many agents before See all. How much of a turn a chat shows is its view: Reply, Normal or All, from the chat's title menu. Thinking shows dimmed under its own label and tool calls one line each between replies; these settings are this device's alone. Live diffs show each file an agent edits as a card while it works, and the app asks for them only when on.")
     }
 
     private func note(_ text: LocalizedStringKey) -> some View {

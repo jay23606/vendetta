@@ -532,8 +532,8 @@ pub fn bar(topic: &Chat, c: &Context) -> Vec<Vec<Item>> {
 }
 
 /// A row's swipe actions: Read toward the leading edge while it has
-/// something unread; Snooze, Settle, Delete, Stop or Pause, Pin or Unpin, and
-/// a voice note toward the trailing one. Snooze and Settle stay on any chat but the Master; a shared chat otherwise
+/// something unread; Delete first (a full swipe deletes), Stop or Pause, Pin or Unpin, Snooze,
+/// Settle and a voice note toward the trailing one. Snooze and Settle stay on any chat but the Master; a shared chat otherwise
 /// keeps only its voice note while the sharer answers; a read-only one, only Read. The apps word Stop by its
 /// stop control while a stop is on its way.
 pub fn swipes(topic: &Chat, c: &Context) -> [Vec<Item>; 2] {
@@ -541,7 +541,7 @@ pub fn swipes(topic: &Chat, c: &Context) -> [Vec<Item>; 2] {
     let manages = topic.shared.is_none();
     let away = c.unreachable;
     let leading = if c.unread { vec!["read"] } else { vec![] };
-    let mut trailing = lifecycle(topic);
+    let mut trailing = vec![];
     if !away {
         if manages && !topic.master {
             trailing.push("delete");
@@ -552,9 +552,11 @@ pub fn swipes(topic: &Chat, c: &Context) -> [Vec<Item>; 2] {
         if manages && !topic.master {
             trailing.push(if c.pinned { "unpin" } else { "pin" });
         }
-        if drives && c.voice && !topic.starting {
-            trailing.push("voiceNote");
-        }
+    }
+    // Snooze and Settle follow, so a full swipe still deletes.
+    trailing.extend(lifecycle(topic));
+    if !away && drives && c.voice && !topic.starting {
+        trailing.push("voiceNote");
     }
     [leading, trailing].map(|side| {
         side.into_iter()

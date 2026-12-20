@@ -117,11 +117,16 @@ memory; restarting it drops them. An agent in a sandbox can't sound one.
 ## Live Activities
 
 On an iPhone with push set up ([The iPhone app](https://docs.vendetta.sh/running/iphone-app/)),
-the lock screen and Dynamic Island show a status activity: how many agents need you
-(else how many work), a row per busy project in its colour, the question or approval
-waiting longest (its text only with `preview` on), and how much of your plan's usage is
-left per window, in the attention colour under 20%. With nothing going on it says "All
-quiet". **Settings → Notifications → Live Activities** turns it off on that iPhone.
+the lock screen and Dynamic Island show a status activity for the whole fleet: a ring with
+one segment per agent in its state's colour, "2 need you" (else "3 working", "2 ready", or
+"All quiet") with the working and ready counts and the machines they run on, and the
+question and the approval waiting longest. Each shows its agent and wait, its text only with
+`preview` on, up to two answer buttons for a question and Open; Allow sits behind Face ID.
+An answer sends what the chat's card sends, and one that does not go through says so on the
+activity. With no ask waiting it shows one plain line of busy projects, such as
+"atlas-api 2 · infra 1 · shop 1", and how much of your plan's usage is left per window,
+in the attention colour under 20%. Only a question, an approval, or an alert makes a
+sound; a reply arrives silently. **Settings → Notifications → Live Activities** turns it off on that iPhone.
 
 An agent can show its own, such as a training's set and rest countdown, ranked above the
 status activity and ended with the agent. At most four show at once; tap one to open its

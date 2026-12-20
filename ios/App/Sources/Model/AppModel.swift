@@ -464,6 +464,8 @@ final class AppModel {
     /// The By State list's sections, worked out when the home list's chats, their states, unread or newest
     /// messages change, never while drawing.
     private(set) var stateGroups: [StateGroup] = []
+    /// The By Project list as the kit orders it, worked out with the counts.
+    private(set) var projectLayout = ProjectLayout()
     /// The chat whose snooze time is being chosen.
     var snoozing: SnoozePick?
     @ObservationIgnored private var snoozeWake: Task<Void, Never>?
@@ -476,6 +478,7 @@ final class AppModel {
         snoozeWake = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(max(0, next - now) * 1_000_000) + 500_000_000)
             guard !Task.isCancelled else { return }
+            self?.summarize()
             self?.regroup()
         }
     }
@@ -502,7 +505,10 @@ final class AppModel {
         didSet {
             guard oldValue && !homeCovered else { return }
             showLateListing()
-            defer { regroup() }
+            defer {
+                summarize()
+                regroup()
+            }
             if homeListing != listing { homeListing = listing }
             if homeLanes != lanes { homeLanes = lanes }
             for feed in feeds.values { feed.showHome() }
@@ -1219,9 +1225,10 @@ final class AppModel {
 
     /// Counts the projects again, from the home list's chats and history's ended conversations.
     private func summarize() {
-        let tree = homeListing.tree(exited: true, starting: resumingTopics, once: true)
+        let layout = HomeGroups.byProject(homeListing, model: self)
+        if layout != projectLayout { projectLayout = layout }
         let next = Dictionary(
-            ProjectSummary.list(tree: tree, history: history, held: Array(homeListing.topics.keys)).map { ($0.name, $0) },
+            ProjectSummary.list(tree: layout.tree, history: history, held: Array(homeListing.topics.keys)).map { ($0.name, $0) },
             uniquingKeysWith: { first, _ in first })
         if next != summaries { summaries = next }
     }

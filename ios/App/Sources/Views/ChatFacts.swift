@@ -46,15 +46,16 @@ struct ComposerSettings: View {
     var permission: String? = nil
     var open: () -> Void
 
-    /// The mode in words: `acceptEdits` reads `accept edits`; the default one is left out.
-    static func words(_ mode: String?) -> String? {
-        switch mode {
-        case nil, "", "default": nil
-        case "acceptEdits": "accept edits"
-        case "bypassPermissions": "bypass"
-        case let other?:
-            other.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).lowercased()
-        }
+    /// The mode in words, from the kit: the default one reads as nothing. Each name crosses once,
+    /// so drawing the line never calls the kit.
+    @MainActor private static var worded: [String: String?] = [:]
+
+    @MainActor static func words(_ mode: String?) -> String? {
+        guard let mode, !mode.isEmpty else { return nil }
+        if let known = worded[mode] { return known }
+        let label = permissionModeLabel(mode: mode)
+        worded[mode] = .some(label)
+        return label
     }
 
     private var line: String? {

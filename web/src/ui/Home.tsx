@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import * as chat from "../kit/chatState";
 import { rowRight } from "../kit/lists";
+import { useMinute } from "./minute";
 import { sectionOf, useSections } from "./sections";
 import { when } from "../kit/overview";
 import { type FileNeed, fileNeed, fileNeedSpoken, homeTree } from "../kit/projects";
@@ -100,7 +101,8 @@ function ReviewRow({ topic }: { topic: string }) {
   const unread = useApp((s) => chat.unread(s.state, topic) > 0);
   const at = useApp((s) => chat.activity(s.state, s.state.topics[topic]));
   const git = useApp((s) => s.state.topics[topic]?.git);
-  const right = useMemo(() => rowRight(at || undefined, Date.now(), git), [at, git]);
+  const minute = useMinute();
+  const right = useMemo(() => rowRight(at || undefined, Date.now(), git), [at, git, minute]);
   const project = useProjectOf(topic);
   return (
     <a className={cx("home-row", unread && "is-unread")} href={`#/topic/${encodeURIComponent(topic)}`}>

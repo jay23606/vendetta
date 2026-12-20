@@ -151,6 +151,11 @@ extension Array where Element == Topic {
 public struct Tree: Equatable, Sendable {
     public var master: Topic?
     public var sections: [TreeSection]
+
+    public init(master: Topic? = nil, sections: [TreeSection] = []) {
+        self.master = master
+        self.sections = sections
+    }
 }
 
 public struct SearchHit: Equatable, Sendable, Identifiable {
