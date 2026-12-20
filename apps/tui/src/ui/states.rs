@@ -181,7 +181,8 @@ impl App {
                     live_key(agent.provider.as_str(), agent.pid, &agent.session_id)
                 });
             let state = waiting_state(agent);
-            let unread = if self.teams.muted.contains(&key) {
+            let muted = self.teams.muted.contains(&key);
+            let unread = if muted {
                 0
             } else {
                 self.chat_unread(&unread, &key)
@@ -196,6 +197,7 @@ impl App {
                 // The Master takes neither.
                 settled: !master && kept.as_ref().is_some_and(|k| k.settled),
                 group: None,
+                muted,
             });
             let title = if agent.title.is_empty() {
                 crate::harnesses::name(agent.provider.as_str())

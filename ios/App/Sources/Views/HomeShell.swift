@@ -51,7 +51,7 @@ enum HomeGroups {
                 StateChat(
                     topic: topic.id, state: WireTopicState(rawValue: model.shownState(topic).rawValue),
                     unread: feed.homeUnread > 0, sinceMs: feed.lines.sinceMs ?? topic.createdMs,
-                    snoozedUntilMs: topic.snoozedUntilMs, settled: topic.settled != nil, group: topic.group))
+                    snoozedUntilMs: topic.snoozedUntilMs, settled: topic.settled != nil, group: topic.group, muted: topic.muted))
         }
         return chats
     }
