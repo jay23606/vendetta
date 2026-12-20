@@ -402,6 +402,17 @@ fn a_removal_from_a_harness_is_the_owners_decision_and_a_supervised_plugin_canno
         .unwrap_err()
         .to_string();
     assert!(!listed.starts_with("owner_only:"), "{listed}");
+    // Every running harness answers for itself: one that registers nothing says so,
+    // and the others are not held up by it.
+    let all = plugin
+        .call("tools_harness_import", json!({"op": "list"}))
+        .unwrap();
+    let results = all["results"].as_object().unwrap();
+    assert!(!results.is_empty());
+    for (harness, answer) in results {
+        let error = answer["error"].as_str().unwrap_or_default();
+        assert!(error.contains("unsupported"), "{harness}: {answer}");
+    }
     // One that relays the owner's decisions removes.
     let (_dir, control) = plugin_control(true);
     let mut relay = control.relays_owner(|| true);

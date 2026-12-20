@@ -264,11 +264,6 @@ pub fn launch_environment(provider: &str, logins: &vendetta_base::logins::Logins
         environment.extend(sandbox_login_environment(provider, &proxy));
         return environment;
     }
-    // The skills and tools the owner picked for this worker's own agents.
-    let plugin = crate::claude_proxy::host_tools_dir().join("shared/plugin");
-    if provider == "claude" && plugin.join(".claude-plugin/plugin.json").is_file() {
-        environment.push(format!("CLAUDE_CODE_PLUGIN_DIRS={}", plugin.display()));
-    }
     let dir = dir();
     let coordinator =
         |login| logins.get(&login) == Some(&vendetta_base::logins::Login::Coordinator);
@@ -314,10 +309,7 @@ pub fn launch_environment(provider: &str, logins: &vendetta_base::logins::Logins
 }
 
 /// The arguments an agent this worker starts on its host takes after its own:
-/// Codex's base URLs on the bridge while it takes the coordinator's login;
-/// omp, which reads no variable for it, loads the plugin of the skills and
-/// tools the owner picked for this worker's agents with `--plugin-dir`, as
-/// Claude does through `CLAUDE_CODE_PLUGIN_DIRS`.
+/// Codex's base URLs on the bridge while it takes the coordinator's login.
 pub fn launch_arguments(provider: &str, logins: &vendetta_base::logins::Logins) -> Vec<String> {
     if vendetta_base::settings::sandboxes::inside() {
         return match sandbox_bridge(provider) {
@@ -331,10 +323,6 @@ pub fn launch_arguments(provider: &str, logins: &vendetta_base::logins::Logins) 
         && let Some(bridge) = crate::login_bridge::ensure()
     {
         return codex_login_arguments(&bridge);
-    }
-    let plugin = crate::claude_proxy::host_tools_dir().join("shared/plugin");
-    if provider == "omp" && plugin.join(".claude-plugin/plugin.json").is_file() {
-        return vec!["--plugin-dir".into(), plugin.display().to_string()];
     }
     Vec::new()
 }

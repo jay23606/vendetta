@@ -78,6 +78,15 @@ pub fn report(report: &ToolsReport) -> Result<bool> {
     Ok(REPORT.keep(report))
 }
 
+/// The host target's folder, `tools/host/shared`, in every running harness:
+/// registered while it exists, removed once it is gone. The other targets'
+/// folders are in sandboxes and containers, where their own harnesses
+/// register them.
+pub fn register_host() {
+    let dir = vendetta_protocol::state_directory().join("tools/host/shared");
+    vendetta_agents::agents::harness_tools::desired(vec![("host".to_owned(), dir)]);
+}
+
 /// The plugin ended: its report goes with it.
 pub fn forget() {
     REPORT.forget();
