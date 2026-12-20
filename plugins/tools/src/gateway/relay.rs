@@ -136,10 +136,13 @@ impl Rules {
     }
 }
 
+/// A session's write side, shared with its senders, and the end that closes it.
+type Open = (Arc<Mutex<UnixStream>>, UnixStream);
+
 /// The gateway-side writers of a target's open sessions, so a change in
 /// what the target may use reaches them.
 #[derive(Clone, Default)]
-pub struct Sessions(Arc<Mutex<Vec<(Arc<Mutex<UnixStream>>, UnixStream)>>>);
+pub struct Sessions(Arc<Mutex<Vec<Open>>>);
 
 impl Sessions {
     /// `end` is the same socket, to end it without waiting for the writer.
