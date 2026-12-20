@@ -3,8 +3,7 @@ import SwiftUI
 import UIKit
 
 /// The quiet look's tokens: ink on paper, hairlines, and colour only for meaning.
-/// The values match the web client's `tokens.css`; `REDESIGN-SPEC.md` says where
-/// each one comes from.
+/// Text tokens: `ink2` and `muted` meet 4.5:1 on paper and paper2 in both modes, `faint` 3:1.
 enum Quiet {
     // MARK: Surfaces and ink, dark measured from Linear's inbox
 

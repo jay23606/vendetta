@@ -58,7 +58,6 @@ struct TopicListView: View {
                 ConnectionBanner()
                 HomeHeader(
                     grouping: $grouping, selecting: $selecting, compose: { newAgent = .init() })
-                if !selecting { PlacesStrip() }
             }
             .background(Quiet.paper)
         }
@@ -250,6 +249,12 @@ private struct ChatsTabView: View, Equatable {
 
     var body: some View {
         List {
+            // The plugins' screens scroll with the list, as its first row.
+            if !selecting {
+                PlacesStrip()
+                    .listRowInsets(EdgeInsets())
+                    .quietListRows()
+            }
             rows
                 .quietListRows()
         }
@@ -2033,7 +2038,6 @@ struct TopicRow: View, Equatable {
                         Text(git)
                             .font(Quiet.Fonts.time)
                             .foregroundStyle(Quiet.faint)
-                            .opacity(right.pull == .merged || right.pull == .closed ? 0.8 : 1)
                             .lineLimit(1)
                     }
                 }
@@ -2112,7 +2116,7 @@ struct HostIcon: View {
             }
             .font(.system(size: 13))
             .foregroundStyle(Quiet.muted)
-            .opacity(mark.dim ? 0.7 : 1)
+            .opacity(mark.dim ? 0.8 : 1)
             .frame(width: 16, height: 16)
             .clipped()
             .fixedSize()

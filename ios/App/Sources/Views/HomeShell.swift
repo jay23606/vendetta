@@ -250,6 +250,12 @@ struct HomeHeader: View {
 struct PlacesStrip: View {
     @Environment(AppModel.self) private var model
 
+    /// "Label, figure": the status text or the badge count after the name.
+    static func spoken(_ entry: UiContribution) -> String {
+        if let status = entry.status { return "\(entry.label), \(status.text)" }
+        return entry.badge > 0 ? "\(entry.label), \(entry.badge)" : entry.label
+    }
+
     var body: some View {
         let entries = model.uiSlot("nav")
         if !entries.isEmpty {
@@ -260,7 +266,7 @@ struct PlacesStrip: View {
                             model.run(entry)
                         } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: UiSymbol.system(entry.symbol)).font(.system(size: 13))
+                                Image(systemName: UiSymbol.system(entry.symbol)).font(.system(size: 13)).accessibilityHidden(true)
                                 Text(entry.label).font(Quiet.Fonts.meta).lineLimit(1)
                                 if let status = entry.status {
                                     DockStatus(status: status)
@@ -270,10 +276,11 @@ struct PlacesStrip: View {
                             }
                             .foregroundStyle(Quiet.ink2)
                             .padding(.horizontal, 8)
-                            .frame(minHeight: 36)
+                            .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(Self.spoken(entry))
                         .accessibilityIdentifier("place-\(entry.name)")
                     }
             }
@@ -293,7 +300,8 @@ struct PlacesFlow: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let laid = arrange(bounds.width, subviews)
         for (view, origin) in zip(subviews, laid.origins) {
-            view.place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: .unspecified)
+            let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            view.place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: ProposedViewSize(width: size.width, height: size.height))
         }
     }
 
@@ -301,12 +309,13 @@ struct PlacesFlow: Layout {
         var origins: [CGPoint] = []
         var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            // A child wider than the column is proposed the column, so its label truncates.
+            let size = view.sizeThatFits(ProposedViewSize(width: width.isFinite ? width : nil, height: nil))
             if x > 0, x + size.width > width { x = 0; y += row; row = 0 }
             origins.append(CGPoint(x: x, y: y))
+            widest = max(widest, x + size.width)
             x += size.width + 2
             row = max(row, size.height)
-            widest = max(widest, x)
         }
         return (CGSize(width: min(widest, width), height: y + row), origins)
     }

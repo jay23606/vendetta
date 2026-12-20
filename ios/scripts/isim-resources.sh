@@ -73,9 +73,9 @@ menu() {
 home() {
   until_says Master
   [ -n "${BEFORE:-}" ] || until_has place-resources
-  look home; to "shot $out/home.png; tapid place-resources"; [ -z "${BEFORE:-}" ] || return 0
+  look $case_name; to "shot $out/$case_name.png; tapid place-resources"; [ -z "${BEFORE:-}" ] || return 0
   until_has ui-section-studio
-  look home-page
+  look $case_name-page
 }
 live() {
   open
@@ -171,6 +171,18 @@ check says menu "88%"
 check has menu-page ui-section-studio
 # The home list carries the plugin screens under its header: Resources with its figure opens the page.
 check has home place-resources
+check has home place-forges
+# Issues' count badge, and a tap target 44 pt tall.
+check says home "4$"
+check grep -qE "x 44\) id=place-forges" "$out/home.txt"
+check has home place-changes
+# The iPad's narrow list column wraps the strip onto a second line: every screen still shows.
+check has home-wide place-resources
+check has home-wide place-changes
+check says home-wide "88%"
+check has home-wide-page ui-section-studio
+check says home "Issues"
+check says home "Changes"
 check says home "88%"
 check has home-page ui-section-studio
 # The figures move, and nothing else does.
