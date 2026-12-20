@@ -2681,3 +2681,10 @@ run = "python3 tests/deploy_round.py"
 tier = "gate"
 paths = ["scripts/deploy/**", "tests/deploy_round.py"]
 note = "Dry-runs scripts/deploy/round.sh and config validation against a fake [deploy] config and git repo."
+
+[[test]]
+run = "python3 tests/skills_library.py"
+tier = "nightly"
+paths = ["crates/library/**", "plugins/tools/**", "src/control/methods/library.rs", "src/tools/**", "crates/coordinator/src/coordinator/tools.rs", "tests/skills_library.py"]
+before = ["itest"]
+note = "The skill library: review, pinned install, update, flagged-file confirmation, live folders, remove."
