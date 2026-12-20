@@ -11,15 +11,17 @@ use std::{
 };
 
 /// Whether `entry` is a target's folder as Vendetta registers it:
-/// `…/tools/TARGET/shared`.
+/// `…/tools/TARGET/shared`, or `…/vendetta-tools/shared` in a container.
 pub fn registered_folder(entry: &str) -> bool {
     let path = Path::new(entry);
-    path.file_name().is_some_and(|name| name == "shared")
-        && path
-            .parent()
-            .and_then(Path::parent)
-            .and_then(Path::file_name)
-            .is_some_and(|name| name == "tools")
+    let named = |path: Option<&Path>, name: &str| {
+        path.and_then(Path::file_name)
+            .is_some_and(|got| got == name)
+    };
+    named(Some(path), "shared")
+        && (named(path.parent().and_then(Path::parent), "tools")
+            // A sandbox's or person's container sees its folder here.
+            || named(path.parent(), "vendetta-tools"))
 }
 
 /// The skills of target folder `dir` that the owner has of the same name in
@@ -428,5 +430,22 @@ mod tests {
             clashes.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
             ["pass"]
         );
+    }
+
+    #[test]
+    fn a_hosts_and_a_containers_folder_are_vendettas_and_others_are_not() {
+        for yes in [
+            "/home/a/.local/state/vendetta/tools/agents/shared",
+            "/run/vendetta-tools/shared",
+        ] {
+            assert!(registered_folder(yes), "{yes}");
+        }
+        for no in [
+            "/home/a/mine/shared",
+            "/run/other/shared",
+            "/run/vendetta-tools",
+        ] {
+            assert!(!registered_folder(no), "{no}");
+        }
     }
 }

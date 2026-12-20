@@ -225,6 +225,7 @@ impl Harness for Echo {
             removed: request.gone,
             how: format!("echo {}", request.dir.display()),
             clashes: Vec::new(),
+            paths: Vec::new(),
         })
     }
     fn tools_import(&self, request: &ImportRequest) -> Result<Imported> {

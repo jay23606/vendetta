@@ -879,10 +879,11 @@ pub struct ToolsTargetState {
     /// The manifest revision the folder reflects.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<u64>,
-    /// A digest of the folder's skill names and hashes.
+    /// A digest over the folder's skill names and content hashes, sorted
+    /// (`sha256:<hex>`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skills: Option<String>,
-    /// Whether the folder's `.mcp.json` names the gateway.
+    /// Whether `.mcp.json` names the gateway.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gateway: Option<bool>,
     /// The Claude sessions using each server now, at most 256 servers.
@@ -921,11 +922,14 @@ pub struct ToolsState {
 pub struct ToolsRegistration {
     pub target: String,
     pub harness: String,
-    /// `registered`, `removed`, `unsupported` or `error`.
+    /// `registered`, `unsupported` or `error`.
     pub state: String,
     /// How the harness loads the folder.
     #[serde(default)]
     pub how: String,
+    /// The harness files the registration touches.
+    #[serde(default)]
+    pub paths: Vec<String>,
     /// The owner's own skills it left alone.
     #[serde(default)]
     pub clashes: Vec<String>,

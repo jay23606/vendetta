@@ -25,7 +25,7 @@ pub const EVENTS: &[&str] = &[
 /// Per-event seconds; the slowest event asks the worker twice, 3 s each.
 const TIMEOUT: u64 = 10;
 
-fn plugin_dir() -> Result<PathBuf> {
+pub fn plugin_dir() -> Result<PathBuf> {
     Ok(crate::index::gemini_home(None)
         .context("No home folder")?
         .join("config/plugins/vendetta"))

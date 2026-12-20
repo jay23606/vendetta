@@ -460,7 +460,7 @@ pub struct LiveLimits {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RegisterRequest {
-    /// The target's name: `host`, `sandbox:NAME` or `person:NAME`.
+    /// The target's id as the tools plugin names it.
     pub target: String,
     /// The target's folder, absolute.
     pub dir: PathBuf,
@@ -483,6 +483,45 @@ pub struct Registered {
     /// whose name is already the owner's own in a folder it reads).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clashes: Vec<Skipped>,
+    /// The harness's files this registration edits or links in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<PathBuf>,
+}
+
+/// A target's folder changed (`tools_reload`): sessions that loaded it
+/// earlier take it up. `revision` is the report's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReloadRequest {
+    pub target: String,
+    /// The target's folder, as in `tools_register`.
+    pub dir: PathBuf,
+    pub revision: u64,
+    /// A digest over the folder's skill names and content hashes, sorted
+    /// (`sha256:<hex>`).
+    pub skills: String,
+    /// Whether `.mcp.json` names the gateway.
+    pub gateway: bool,
+}
+
+/// What a `tools_reload` did. `needed` is false for a harness whose next
+/// start reads the folder and has no running session to tell.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reloaded {
+    pub needed: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sessions: Vec<ReloadSession>,
+}
+
+/// One session a reload names: `reloading` now, `pending` until it is idle,
+/// or `restart` (it cannot reload and must be restarted; said once per
+/// session, never once per revision).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReloadSession {
+    pub conversation_key: String,
+    pub state: String,
 }
 
 /// A name left alone, and why.

@@ -32,9 +32,11 @@ User docs: `docs/skills-and-tools.md`. The Claude login is the Claude proxy's.
 
 ### Changes without restart
 
-- Delivered tools reach sessions through `list_changed`; skills and the gateway entry through
-  the harness's own rescan or reload, which the worker asks of each harness (`tools_reload`) after
-  the plugin reports a folder. This plugin never reaches a harness or a session.
+- The plugin only reports folders (`tools_report`); the worker registers them and calls each
+  harness's `tools_reload` when a target's revision moves (`docs/protocol.md`, "Harness tools").
+  Claude lists new skills to the model only with a typed prompt, so the Mod appends one row
+  (`$.session.append`, never the owner's input) naming skills that came or went, before the next
+  Vendetta prompt, unless Claude listed them first.
 - A container's folder is `vendetta-tools/` inside its target's folder (`shared`, `store`),
   mounted read-only at `/run/vendetta-tools`; its sockets are in `mcp/`, served by its link at
   `/run/vendetta-link/tools`. The host tells the container's worker the revision (`tools_report`).

@@ -112,6 +112,20 @@ mod tools {
         wire::{ImportRequest, ImportState, Imported, RegisterRequest, Registered},
     };
 
+    #[test]
+    fn every_running_opencode_session_is_told_to_restart_and_no_other() {
+        let listed = serde_json::json!({"agents": [
+            {"provider": "opencode", "conversation_key": "a"},
+            {"provider": "claude", "conversation_key": "b"},
+            {"provider": "opencode", "conversation_key": "c", "shared": {"by": "ana"}}]});
+        let said = crate::tools::restarting(&listed);
+        assert!(said.needed);
+        assert_eq!(said.sessions.len(), 1);
+        assert_eq!(said.sessions[0].conversation_key, "a");
+        assert_eq!(said.sessions[0].state, "restart");
+        assert!(!crate::tools::restarting(&serde_json::json!({"agents": []})).needed);
+    }
+
     /// OpenCode, its tools calls answered in a temporary config folder.
     struct InTemp(PathBuf);
 

@@ -398,6 +398,13 @@ pub trait Plugin: Send + Sync {
         anyhow::bail!("unsupported: this harness does not register tools")
     }
 
+    /// A registered target's folder changed (`revision`): its sessions that
+    /// loaded the folder earlier reload once idle, or are told once to
+    /// restart. Answers `needed: false` when the next start reads it.
+    fn tools_reload(&self, _request: &crate::wire::ReloadRequest) -> Result<crate::wire::Reloaded> {
+        Ok(crate::wire::Reloaded::default())
+    }
+
     /// The owner's skills and MCP servers in the harness's own config
     /// (`List`), or the removal of those the owner confirmed (`Remove`),
     /// which keeps every other entry and the file's formatting.

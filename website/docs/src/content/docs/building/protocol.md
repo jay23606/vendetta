@@ -532,22 +532,26 @@ worker takes a logo only as a square, static SVG of at most 32 KiB: no script,
 
 A target's folder of skills and gateway entry (`tools/TARGET/vendetta-tools/shared/`: `.claude-plugin/plugin.json`,
 `skills/NAME`, `.mcp.json`) reaches every harness through two calls on the harness socket
-(`crates/harness`, contract 6), so the tools plugin and the harness plugins never meet.
+(`crates/harness`, contract 7), so the tools plugin and the harness plugins never meet.
 Both are idempotent, and both keep every other entry of the harness's config and its formatting; removal
 touches only what Vendetta added, never an owner's entry of the same name. The tools plugin never touches a
 harness's files, and no harness plugin reads another plugin's.
 
-`tools_register {target, dir, gone?}` (`target`: the tools target's id; `dir` absolute, the report's `dir`)
+`tools_register {target, dir, gone?}` (`target`: the tools target's id; `dir` absolute, the report's `dir`: on a host the target's folder, in a sandbox or person's container the folder it is mounted at, `/run/vendetta-tools/shared`)
 registers the folder where the harness loads skills and MCP servers, in its user config or its
 Vendetta extension, so sessions the owner starts by hand get it too; with `gone: true`, or once
 `dir` no longer exists, it removes that target's registration. It answers
-`{registered: true | removed: true, how, clashes?: [{name, why}]}`: `how` says how the harness
+`{registered: true | removed: true, how, paths, clashes?: [{name, why}]}`: `paths` lists the harness files the registration touches, `how` says how the harness
 loads the folder (`vendetta tools status` shows it), and `clashes` names the owner's own
 skills, and a server named `vendetta`, of the names the folder holds, found by name in the harness's own
 config while registering (a check, never a source). Nothing is replaced or filtered: the folder is the
 same for every harness, and the owner settles a clash with `import`, a rename or a skip. The worker calls it on each running harness after
 the tools plugin's `tools_report`, and again when a harness plugin starts. It never writes a skill into a
 folder another harness also scans, but for Codex's links, which the link itself marks.
+
+A folder that is not there yet, or is read-only, still registers; the harness loads it once it appears. A container's worker registers the targets of the host's `tools_report` for that container only, and removes one only when it leaves the report.
+
+`tools_reload {target, dir, revision, skills, gateway}` tells a harness the folder changed: `skills` is a `sha256:` digest over the folder's skill names and content hashes, sorted, and `gateway` whether `.mcp.json` names the gateway. It decides from these alone, never from the folder's files. It answers `{needed, sessions: [{conversation_key, state}]}` with `state` `reloading`, `pending` or `restart`; a session that must restart (Claude without its Mod, any OpenCode session) is noted once per conversation, not once per revision. A harness that picks changes up on its own answers `needed: false`.
 
 `tools_import {op: "list"}` answers `{harness, skills, servers}`: each skill `{name, description,
 path, real_path, files, bytes}` (`path` is the entry in the harness's folder, often a link; `real_path` is where it resolves, the same for every harness linking one skill), each server `{name, state, url?, headers?, hint?}`. `state` is `importable`
@@ -2201,9 +2205,9 @@ brave-mcp types a secret for that agent alone; no call off this host carries one
 | Method | Callers | Result |
 |---|---|---|
 | `tools_targets {}` | the plugin that shares tools | `{targets}`: [`proxy_targets`](#claude-proxy)' targets that take tools (`bridge` set), with their `shared` picks. |
-| `tools_report {library, targets}` | the plugin that shares tools | `library`: `{revision, connected}`, the manifest it holds. Each target's `{id, kind, instance, sandbox, state: "ready"\|"error", error, dir, inside, revision, skills, gateway, mcp_in_use, served}`: `dir` its `shared/` folder, `inside` the same as the target's processes see it, `revision` changes whenever the folder's content does, `skills` a digest of its skill names and hashes, `gateway` whether its `.mcp.json` names the gateway, `mcp_in_use` `{vendetta: count}` its sessions on the gateway now, `served` `{skills, mcp, tools}` the picks it serves now; kept until the next report or its connection ends. |
+| `tools_report {library, targets}` | the plugin that shares tools | `library`: `{revision, connected}`, the manifest it holds. Each target's `{id, kind, instance, sandbox, state: "ready"\|"error", error, dir, inside, revision, skills, gateway, mcp_in_use, served}`: `dir` its `shared/` folder, `inside` the same as the target's processes see it, `revision` changes whenever the folder's content does, `skills` a `sha256:` digest over its skills' names and hashes (sorted), `gateway` whether its `.mcp.json` names the gateway, `mcp_in_use` `{vendetta: count}` its sessions on the gateway now, `served` `{skills, mcp, tools}` the picks it serves now; kept until the next report or its connection ends. |
 | `tools_caller {target, token}` | the plugin that shares tools | `{}` when `token`, a [`secret_caller`](#secrets) token a session on target `target`'s gateway named itself with, names a live agent of that target (`agents`: this worker's own; `sandbox:NAME`: that sandbox's); else `secrets_denied`. |
-| `tools_status {}` | any | The latest `tools_report` with `plugin: "running"` and `pending`, the targets whose picks it does not serve yet (none in error), and `registrations`, each running harness's registration of each host target (`{target, harness, state: registered\|removed\|unsupported\|error, how, clashes: [NAME], error?}`), or `plugin: "unavailable"`. `vendetta share` waits for none pending. |
+| `tools_status {}` | any | The latest `tools_report` with `plugin: "running"` and `pending`, the targets whose picks it does not serve yet (none in error), and `registrations`, each running harness's registration of each host target (`{target, harness, state: registered\|unsupported\|error, how, paths, clashes: [NAME], error?}`), or `plugin: "unavailable"`. `vendetta share` waits for none pending. |
 | `skill_review {source, ref?, live}` | any | `{source, ref, commit, skills: [{name, description, hash, bytes, files: [{path, sha256, bytes, text, flagged}], installed, changes}]}`: the source fetched and read whole (`live`: a folder of this host), installing nothing. |
 | `skill_install {source, ref?, commit?, names, confirm, live}` | the owner (`owner_only`) | Installs `names` (the source's skills when empty) at `commit`, the one reviewed: refused with `changed: ...` when the source moved, and when a flagged file is not in `confirm` (`[{path, sha256}]`, by digest). `{installed: [skill row]}`. |
 | `skill_update {name, commit, confirm}` | the owner | Moves a skill to `commit` of its source after the same checks. The row. |
@@ -2220,18 +2224,31 @@ brave-mcp types a secret for that agent alone; no call off this host carries one
 | `share_items_report {skills, mcp}` | the plugin that shares tools | The library's names and states, whole: `skills: [{id, name, description, source, state: "ok", reason}]`, `mcp: [{id, name, transport: "http", tools?, source, state: "ok"\|"failed", reason}]`, `tools` the names its last listing gave; `failed` is a server that would not answer, whose sign-in is missing (`vendetta mcp login NAME`) or whose references wait for you (`vendetta secret confirm`). Kept until the next report or its connection ends. Publishes `sharing` and `proxy`. |
 
 Each target's `vendetta-tools/shared/state.json` is `{skills, mcp, gateway, revision}`: digests, whether the gateway is offered, and a revision that
-changes whenever the folder's content does (the library's or the target's picks). A container's host reads it over the container's link and tells the
+changes whenever the folder's content does (the library's or the target's picks). Only the host reads
+it; no harness does. A container's host reads it over the container's link and tells the
 container's worker, at link start and at each revision change, `tools_report {targets: [{id, kind:
 "sandbox"\|"person", dir: "/run/vendetta-tools/shared", revision, skills, gateway}]}` for that container alone; the
 worker, accepting it only from its host's link, has its own harnesses register exactly that target
-and remove it once a target leaves the report. A session told to restart is told once.
+and remove it once a target leaves the report.
 
-The `claude-shared` service (`remote` host and admin; in a sandbox any caller of its own, on a host only plugins and the admin's worker):
+When a target's `revision` in the tools plugin's report moves, the worker calls `tools_reload`
+([harness tools](#harness-tools)) on each harness that registered it, as the host's worker for the
+host's sessions and a sandbox's own worker for its sessions. A harness never reads the folder's
+state: the call's `skills` and `gateway` are all it decides from. Claude, when either differs from the
+last it applied for that target (kept per target, across a restart of the plugin too), runs
+`/reload-plugins --force` in each live session once idle (the conversation stays; the next message
+is not cached), never in a session working, asking, or awaiting approval, and never again for the
+same content; a revision that moved only for tools changes nothing and answers `needed: false`. Done is the Mod registering again; then the chat gets the note "Reloaded to pick up
+new tools" ([`agent_note`](#annotations-and-notes)), or once, for a session the reload could not
+reach, "Restart this conversation to use the new tools". A session waiting carries the
+`reload_pending` annotation. A harness that loads its config once (OpenCode) names every running session `restart`; the worker notes each once per session, never once per
+revision. A tool that comes, changes, or goes needs no reload: the gateway tells Claude
+`notifications/tools/list_changed`.
 
-| Method | Inside a sandbox | On a host |
-|---|---|---|
-| `reload {from?, sandboxes?}` | `{sessions: [{conversation_key, state: "reloading"\|"pending"\|"restart"}]}`: each session that predates the servers waits to reload once idle; one with no Mod connection is told to restart. Finding none, it takes a server delivered within 30 s as this request's. | `{sessions, unreachable: [sandbox]}`, each sandbox's sessions keyed as this worker names them: every sandbox it links, or those `sandboxes` names (at most 256). `unreachable` names those the request certainly did not reach; one it may have reached is left out. |
-| `status {after?}` | `{stale, pending, notes}`, its notes after `after`. | `{stale, pending}`: counts as followed. |
+A sandbox's notes and annotations reach the host's chats over the sandbox's link: its `Notes`
+event makes the host read `agent_notes` once, and only notes for chats of agents the sandbox lists
+are filed, under that sandbox's key, one line each (people (`docs/dev/people.md`)). Annotations arrive
+with its agent listing.
 
 ## Tailscale
 

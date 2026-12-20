@@ -2195,7 +2195,8 @@ impl Session {
                 // In a container, its host's link reports its target's folder
                 // (rule 49): its own harnesses register exactly that.
                 if control.is_sandbox_link() && vendetta_base::settings::sandboxes::inside() {
-                    crate::tools::register_inside(&args);
+                    crate::tools::report(&args)?;
+                    crate::tools::register_reported();
                     return Ok(serde_json::to_value(vendetta_protocol::rpc::ui::Done {})?);
                 }
                 tools_role(peer, "tools_report")?;
@@ -2203,7 +2204,7 @@ impl Session {
                 let changed = crate::tools::report(&args)?;
                 *tools_reported = true;
                 // The plugin's folders are in place: the harnesses register them.
-                crate::tools::register_host();
+                crate::tools::register_reported();
                 if changed && crate::tools::in_use_all() != in_use {
                     hub.lock().unwrap().publish(&Event::Sharing);
                 }

@@ -250,7 +250,7 @@ The `claude-proxy` plugin serves your Claude login to every sandbox without copy
 Each sandbox gets its own Unix socket (in `~/.local/state/vendetta/sandboxes/NAME/claude`),
 which the sandbox's link to your worker serves inside at `/run/vendetta-link/claude/claude.sock`:
 each connection is carried over the link, so a sandbox on another host reaches it the same
-way. What you share with it is mounted at `/run/vendetta-claude`. Claude inside runs its native socket
+way. What you share with it is mounted at `/run/vendetta-tools`. Claude inside runs its native socket
 mode (`ANTHROPIC_UNIX_SOCKET`, with `CLAUDE_CODE_OAUTH_TOKEN=ssh-placeholder` and
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, set in the image), sends no credential, and
 contacts nothing else. The proxy adds your current token and forwards only Claude's model

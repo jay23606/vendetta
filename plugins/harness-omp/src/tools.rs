@@ -104,15 +104,21 @@ pub(crate) fn directories(text: &str, keep: &Path, gone: bool) -> Result<Option<
 }
 
 /// The gateway entry the folder's `.mcp.json` holds, as omp's `mcp.json` takes it.
-fn gateway(dir: &Path) -> Result<Value> {
-    let text = fs::read_to_string(dir.join(".mcp.json"))
-        .with_context(|| format!("{}/.mcp.json", dir.display()))?;
+/// `None` while the folder or its `.mcp.json` is not there yet.
+fn gateway(dir: &Path) -> Result<Option<Value>> {
+    let text = match fs::read_to_string(dir.join(".mcp.json")) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(error).with_context(|| format!("{}/.mcp.json", dir.display()));
+        }
+    };
     let entry = config_edit::parse(&text)?["mcpServers"]["vendetta"].clone();
     anyhow::ensure!(
         entry.is_object(),
         "the folder's .mcp.json has no vendetta server"
     );
-    Ok(entry)
+    Ok(Some(entry))
 }
 
 /// Whether an `mcp.json` entry named `vendetta` is the gateway's.
@@ -159,8 +165,9 @@ pub(crate) fn register(agent: &Path, request: &RegisterRequest) -> Result<Regist
             .transpose()?
     } else if own.is_null() || gateway_entry(own) {
         let entry = gateway(&request.dir)?;
-        (*own != entry)
-            .then(|| {
+        entry
+            .filter(|entry| own != entry)
+            .map(|entry| {
                 config_edit::set(
                     held.as_deref().unwrap_or_default(),
                     &["mcpServers", "vendetta"],
@@ -180,6 +187,7 @@ pub(crate) fn register(agent: &Path, request: &RegisterRequest) -> Result<Regist
         removed: request.gone,
         how: HOW.into(),
         clashes,
+        paths: vec![config, file],
     })
 }
 

@@ -631,7 +631,7 @@ mod tools {
         }
         fn tools_register(&self, request: &RegisterRequest) -> anyhow::Result<Registered> {
             crate::install::register_in(&self.0, &request.dir, request.gone)?;
-            Ok(crate::registered(request))
+            Ok(crate::registered(request, self.0.clone()))
         }
         fn tools_import(&self, request: &ImportRequest) -> anyhow::Result<Imported> {
             Ok(crate::imported(request))

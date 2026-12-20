@@ -342,6 +342,10 @@ impl Harness for Served {
         central::register(&self.kit, request)
     }
 
+    fn tools_reload(&self, request: &ReloadRequest) -> Result<Reloaded> {
+        central::reload(&self.kit, request)
+    }
+
     fn tools_import(&self, request: &ImportRequest) -> Result<Imported> {
         central::import(&self.kit, request)
     }

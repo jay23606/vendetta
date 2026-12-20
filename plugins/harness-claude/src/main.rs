@@ -9,7 +9,6 @@
 mod bridge;
 mod complete;
 mod install;
-mod shared;
 mod talk;
 
 use std::process::ExitCode;
@@ -39,9 +38,9 @@ fn main() -> ExitCode {
         Some("workflows") => vendetta_harness::native::workflows(),
         Some("complete") => complete::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         Some("talk") => talk::run(&std::env::args().skip(2).collect::<Vec<_>>()),
-        // Served to the worker: the harness, and beside it the shared tools.
+        // Served to the worker: the harness, and beside it the reloads.
         None => {
-            shared::start();
+            vendetta_harness_claude::reload::start();
             return vendetta_harness::run(&vendetta_harness_claude::Claude);
         }
         _ => return vendetta_harness::run(&vendetta_harness_claude::Claude),

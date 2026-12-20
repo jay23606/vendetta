@@ -3,26 +3,16 @@
 //! worker's arguments are checked here once, so a plugin sees only valid ones.
 
 use super::Kit;
-use crate::wire::{ImportRequest, Imported, RegisterRequest, Registered};
+use crate::wire::{ImportRequest, Imported, RegisterRequest, Registered, ReloadRequest, Reloaded};
 use anyhow::{Result, ensure};
 
 /// The most names one removal carries.
 const MOST_NAMES: usize = 4096;
 
-/// A target's name: `host`, `sandbox:NAME` or `person:NAME`.
+/// A target's id as the tools plugin names it (`agents`, `sandbox:NAME`,
+/// `person:NAME`): one path-free word.
 fn valid_target(target: &str) -> bool {
-    let name = |text: &str| {
-        !text.is_empty()
-            && text.len() <= 64
-            && text
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-    };
-    target == "host"
-        || target
-            .strip_prefix("sandbox:")
-            .or_else(|| target.strip_prefix("person:"))
-            .is_some_and(name)
+    target.len() <= 128 && valid_name(target)
 }
 
 /// A skill's or server's name: one path-free, shell-free word.
@@ -38,7 +28,7 @@ pub fn valid_name(name: &str) -> bool {
 pub(super) fn register(kit: &Kit, request: &RegisterRequest) -> Result<Registered> {
     ensure!(
         valid_target(&request.target),
-        "invalid: a target is host, sandbox:NAME or person:NAME"
+        "invalid: a target is the tools plugin's id of one"
     );
     ensure!(
         request.dir.is_absolute() && !request.dir.to_string_lossy().contains('\0'),
@@ -54,6 +44,31 @@ pub(super) fn register(kit: &Kit, request: &RegisterRequest) -> Result<Registere
         "{kit} {} a registration it was asked to {}",
         if done.removed { "removed" } else { "kept" },
         if request.gone { "remove" } else { "keep" },
+    );
+    Ok(done)
+}
+
+pub(super) fn reload(kit: &Kit, request: &ReloadRequest) -> Result<Reloaded> {
+    ensure!(
+        valid_target(&request.target),
+        "invalid: a target is the tools plugin's id of one"
+    );
+    ensure!(
+        request.dir.is_absolute() && !request.dir.to_string_lossy().contains('\0'),
+        "invalid: a target's folder must be absolute"
+    );
+    let done = kit.tools_reload(request)?;
+    ensure!(
+        done.sessions.len() <= 4096
+            && done.sessions.iter().all(|session| {
+                !session.conversation_key.is_empty()
+                    && matches!(session.state.as_str(), "reloading" | "pending" | "restart")
+            }),
+        "{kit} answered a reload with a session that is not reloading, pending or restart"
+    );
+    ensure!(
+        done.needed || done.sessions.is_empty(),
+        "{kit} named sessions to reload but said none was needed"
     );
     Ok(done)
 }

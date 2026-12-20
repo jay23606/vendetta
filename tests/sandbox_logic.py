@@ -736,6 +736,24 @@ listen = "{relay_socket}"
                  'an unpicked skill and the gateway stayed', timeout=60, every=2)
             # The change moved the folder's revision, which the host reports over the link.
             assert folder_revision() > before, 'the revision stayed with the folder changed'
+            # The sandbox's own Claude plugin followed the revision and reloaded (or, with no Mod,
+            # told) each session's chat. That note crosses the link as an event and shows on the
+            # host under the chat's host-side key, never on a host chat.
+            def reload_notes():
+                keys = {agent['conversation_key'] for agent in sandbox_agents(owner)}
+                return [note for note in owner.call('agent_notes')['notes']
+                        if note['conversation_key'] in keys
+                        and note['text'] in ('Reloaded to pick up new tools',
+                                             'Restart this conversation to use the new tools')]
+            notes = wait(reload_notes, 'the sandbox\'s reload note never reached the host', timeout=60, every=2)
+            assert len({note['conversation_key'] for note in notes}) == len(notes), notes
+            host_keys = {agent['conversation_key'] for agent in owner.call('list_agents')['agents']
+                         if not agent.get('sandbox')}
+            assert not [note for note in owner.call('agent_notes')['notes']
+                        if note['conversation_key'] in host_keys
+                        and note['text'] in ('Reloaded to pick up new tools',
+                                             'Restart this conversation to use the new tools')], \
+                'a note landed on a host chat'
             print('PASS a skill and a server picked for the admin\'s sandbox projects reach the sandbox in a '
                   'read-only folder its harnesses register; the server\'s address never does, and unpicking takes both')
 

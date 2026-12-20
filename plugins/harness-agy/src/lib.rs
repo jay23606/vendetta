@@ -15,12 +15,14 @@ mod install;
 /// What `tools_register` answers once the links are as asked.
 fn registered(
     request: &vendetta_harness::wire::RegisterRequest,
+    plugin: std::path::PathBuf,
 ) -> vendetta_harness::wire::Registered {
     vendetta_harness::wire::Registered {
         registered: !request.gone,
         removed: request.gone,
         how: "links in ~/.gemini/config/plugins/vendetta".into(),
         clashes: Vec::new(),
+        paths: vec![plugin],
     }
 }
 
@@ -211,7 +213,7 @@ impl Plugin for Agy {
         request: &vendetta_harness::wire::RegisterRequest,
     ) -> Result<vendetta_harness::wire::Registered> {
         install::register(&request.dir, request.gone)?;
-        Ok(registered(request))
+        Ok(registered(request, install::plugin_dir()?))
     }
 
     fn tools_import(

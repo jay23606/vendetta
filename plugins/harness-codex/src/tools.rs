@@ -133,8 +133,13 @@ fn gateway(text: &str, dir: &Path, gone: bool) -> Result<Option<String>> {
             document.remove("mcp_servers");
         }
     } else {
-        let json: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(dir.join(".mcp.json"))?)?;
+        // The folder, or its `.mcp.json`, may not be there yet.
+        let text = match fs::read_to_string(dir.join(".mcp.json")) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let json: serde_json::Value = serde_json::from_str(&text)?;
         let entry = &json["mcpServers"]["vendetta"];
         let command = entry["command"]
             .as_str()
@@ -193,6 +198,7 @@ pub(crate) fn register(home: &Path, request: &RegisterRequest) -> Result<Registe
         removed: request.gone,
         how: HOW.into(),
         clashes,
+        paths: vec![home.join("skills"), config],
     })
 }
 
