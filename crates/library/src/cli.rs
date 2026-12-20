@@ -6,8 +6,8 @@ use clap::Subcommand;
 use std::time::Duration;
 use vendetta_protocol::Client;
 use vendetta_protocol::rpc::library::{
-    Confirmed, ReviewedSkill, SkillInstall, SkillList, SkillRemove, SkillReview, SkillReviewed,
-    SkillRow, SkillUpdate,
+    Confirmed, McpAdd, McpList, McpRemove, McpRow, ReviewedSkill, SkillInstall, SkillList,
+    SkillRemove, SkillReview, SkillReviewed, SkillRow, SkillUpdate,
 };
 
 /// How long a fetch may take through the worker.
@@ -380,6 +380,82 @@ pub fn run(command: Command) -> Result<()> {
             }
             worker()?.request(&SkillRemove { name: name.clone() })?;
             println!("Removed {name}");
+        }
+    }
+    Ok(())
+}
+
+#[derive(Subcommand)]
+pub enum McpCommand {
+    /// Add an MCP server (a URL) for every agent of yours. A header's value is
+    /// a secret reference such as `local://MCP/brave#key`, never the secret.
+    Add {
+        name: String,
+        url: String,
+        /// `NAME=REFERENCE`, once per header.
+        #[arg(long = "header", value_name = "NAME=REFERENCE")]
+        headers: Vec<String>,
+    },
+    /// Remove a server from the library, for every agent.
+    #[command(visible_alias = "uninstall")]
+    Remove { name: String },
+    /// The library's servers.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+fn mcp_line(server: &McpRow) -> String {
+    let login = if server.oauth { "  signed in" } else { "" };
+    format!("{:<24} {}{login}", server.name, server.url)
+}
+
+pub fn run_mcp(command: McpCommand) -> Result<()> {
+    match command {
+        McpCommand::Add { name, url, headers } => {
+            let headers = headers
+                .iter()
+                .map(|text| {
+                    let (name, value) = text
+                        .split_once('=')
+                        .with_context(|| format!("{text}: --header takes NAME=REFERENCE"))?;
+                    Ok((name.to_owned(), value.to_owned()))
+                })
+                .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
+            let references = headers
+                .values()
+                .any(|value| crate::mcp::is_reference(value));
+            let added = worker()?.request(&McpAdd { name, url, headers })?;
+            println!("Added {}", mcp_line(&added));
+            if references {
+                // Its references wait for the owner's word, like the config's.
+                use std::io::IsTerminal;
+                if std::io::stdin().is_terminal() {
+                    let status = std::process::Command::new(std::env::current_exe()?)
+                        .args(["secret", "confirm"])
+                        .status()?;
+                    anyhow::ensure!(status.success(), "`vendetta secret confirm` did not finish");
+                } else {
+                    println!("Confirm its references: `vendetta secret confirm`");
+                }
+            }
+        }
+        McpCommand::Remove { name } => {
+            worker()?.request(&McpRemove { name: name.clone() })?;
+            println!("Removed {name}");
+        }
+        McpCommand::List { json } => {
+            let listing = worker()?.request(&McpList {})?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&listing)?);
+            } else if listing.servers.is_empty() {
+                println!("No MCP servers: `vendetta mcp add NAME URL`");
+            } else {
+                for server in &listing.servers {
+                    println!("{}", mcp_line(server));
+                }
+            }
         }
     }
     Ok(())

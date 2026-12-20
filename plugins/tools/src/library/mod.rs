@@ -20,7 +20,7 @@ use std::{
 use vendetta_library::{
     File,
     discover::valid_name,
-    entries::{Library, Live, Manifest, SkillEntry},
+    entries::{Library, Live, Manifest, McpEntry, SkillEntry},
     files,
     store::Store,
 };
@@ -229,6 +229,25 @@ impl Service {
             hash: None,
         };
         self.put_skill(from, &request, files).map(drop)
+    }
+
+    pub fn add_mcp(&self, mut entry: McpEntry) -> Result<McpEntry> {
+        entry.installed_ms = vendetta_protocol::now_ms_i64();
+        let mut library = self.library.lock().unwrap();
+        library.add_mcp(entry.clone())?;
+        library.save(&self.path())?;
+        drop(library);
+        self.touch();
+        Ok(entry)
+    }
+
+    pub fn remove_mcp(&self, name: &str) -> Result<()> {
+        let mut library = self.library.lock().unwrap();
+        library.remove_mcp(name)?;
+        library.save(&self.path())?;
+        drop(library);
+        self.touch();
+        Ok(())
     }
 
     pub fn remove_skill(&self, name: &str) -> Result<()> {

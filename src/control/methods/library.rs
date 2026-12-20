@@ -8,14 +8,15 @@ use super::*;
 use std::time::Duration;
 use vendetta_library::{
     File,
-    entries::{Library, SkillEntry},
+    entries::{Library, McpEntry, SkillEntry},
     files,
     source::{self, Candidate, Fetched},
     wire,
 };
 use vendetta_protocol::rpc::library::{
-    Confirmed, ReviewedFile, ReviewedSkill, SkillInstall, SkillList, SkillListing, SkillRemove,
-    SkillReview, SkillReviewed, SkillRow, SkillUpdate, SkillsInstalled,
+    Confirmed, McpAdd, McpList, McpListing, McpRemove, McpRow, ReviewedFile, ReviewedSkill,
+    SkillInstall, SkillList, SkillListing, SkillRemove, SkillReview, SkillReviewed, SkillRow,
+    SkillUpdate, SkillsInstalled,
 };
 use vendetta_protocol::rpc::plugins::Done;
 
@@ -25,6 +26,9 @@ pub(super) const METHODS: &[Method] = &[
     ("skill_update", skill_update),
     ("skill_remove", skill_remove),
     ("skill_list", skill_list),
+    ("mcp_add", mcp_add),
+    ("mcp_remove", mcp_remove),
+    ("mcp_list", mcp_list),
 ];
 
 /// How long one call to the library may take: a skill's files cross it.
@@ -243,6 +247,42 @@ fn skill_list(_control: &mut Control, _name: &str, arguments: Value) -> Result<V
     Ok(serde_json::to_value(SkillListing {
         revision: library.revision,
         skills: library.skills.iter().map(row).collect(),
+    })?)
+}
+
+fn mcp_row(entry: &McpEntry) -> McpRow {
+    McpRow {
+        name: entry.name.clone(),
+        url: entry.url.clone(),
+        headers: entry.headers.clone(),
+        oauth: entry.oauth,
+    }
+}
+
+fn mcp_add(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    control.require_owner_decision(name)?;
+    let args: McpAdd = serde_json::from_value(arguments)?;
+    // Refused here too, so the owner sees the reason before the library does.
+    vendetta_library::mcp::entry(&args.name, &args.url, args.headers.clone())?;
+    let (reply, _) = call(json!({"op": "add_mcp", "request": args}), &[])?;
+    let entry: McpEntry =
+        serde_json::from_value(reply["entry"].clone()).context("The library's entry")?;
+    Ok(serde_json::to_value(mcp_row(&entry))?)
+}
+
+fn mcp_remove(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    control.require_owner_decision(name)?;
+    let args: McpRemove = serde_json::from_value(arguments)?;
+    call(json!({"op": "remove_mcp", "name": args.name}), &[])?;
+    Ok(serde_json::to_value(Done {})?)
+}
+
+fn mcp_list(_control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
+    let _: McpList = serde_json::from_value(arguments)?;
+    let library = library()?;
+    Ok(serde_json::to_value(McpListing {
+        revision: library.revision,
+        servers: library.mcp.iter().map(mcp_row).collect(),
     })?)
 }
 

@@ -15,6 +15,9 @@ pub(crate) fn schemas() -> Vec<Typed> {
         typed::<SkillUpdate>(),
         typed::<SkillRemove>(),
         typed::<SkillList>(),
+        typed::<McpAdd>(),
+        typed::<McpRemove>(),
+        typed::<McpList>(),
     ]
 }
 
@@ -160,4 +163,48 @@ pub struct SkillRow {
     #[serde(default)]
     pub live: Option<String>,
     pub builtin: bool,
+}
+
+/// Adds an MCP server to the library: its URL, and header values that are
+/// secret references (`scheme://...`), never literals but for plain headers.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct McpAdd {
+    pub name: String,
+    pub url: String,
+    #[serde(default)]
+    pub headers: std::collections::BTreeMap<String, String>,
+}
+
+request!(McpAdd = "mcp_add" => McpRow);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct McpRemove {
+    pub name: String,
+}
+
+request!(McpRemove = "mcp_remove" => Done);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct McpList {}
+
+request!(McpList = "mcp_list" => McpListing);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct McpListing {
+    pub revision: u64,
+    pub servers: Vec<McpRow>,
+}
+
+/// One server of the library. `headers` hold references, never values.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct McpRow {
+    pub name: String,
+    pub url: String,
+    #[serde(default)]
+    pub headers: std::collections::BTreeMap<String, String>,
+    /// Signed in with `vendetta mcp login`.
+    pub oauth: bool,
 }

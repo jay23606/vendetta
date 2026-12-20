@@ -203,6 +203,20 @@ fn owned(service: &Arc<Service>, mut stream: UnixStream) -> Result<()> {
                 service.remove_skill(name)?;
                 Ok((json!({"ok": true}), Vec::new()))
             }
+            "add_mcp" => {
+                let add: vendetta_protocol::rpc::library::McpAdd =
+                    serde_json::from_value(request["request"].clone())
+                        .context("add_mcp takes a request")?;
+                let entry = vendetta_library::mcp::entry(&add.name, &add.url, add.headers)?;
+                Ok((json!({"entry": service.add_mcp(entry)?}), Vec::new()))
+            }
+            "remove_mcp" => {
+                let name = request["name"]
+                    .as_str()
+                    .context("remove_mcp names the server")?;
+                service.remove_mcp(name)?;
+                Ok((json!({"ok": true}), Vec::new()))
+            }
             other => bail!("{other}: not a library operation"),
         }
     })();

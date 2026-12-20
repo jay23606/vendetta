@@ -527,6 +527,7 @@ mod tests {
             "set_agent_order",
             "skill_list",
             "skill_review",
+            "mcp_list",
             "set_managers",
             "set_pin",
             "set_team_choice",
