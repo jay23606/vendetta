@@ -152,6 +152,35 @@ def main():
         wait_for(lambda: 'vendetta' not in json.loads((shared / '.mcp.json').read_text()).get('mcpServers', {})
                  if (shared / '.mcp.json').exists() else True, 'the folder stops offering the gateway')
         session.close()
+
+        # Header reference reporting: pending, already confirmed, not a secret, and two servers.
+        gw_out = vendetta('mcp', 'add', 'gateway', url,
+                          '--header', 'Authorization=Bearer {test://Vault/Gateway}').stdout
+        assert 'gateway' in gw_out and 'test://Vault/Gateway' in gw_out and 'pending' in gw_out, gw_out
+        assert 'vendetta secret confirm' in gw_out, gw_out
+
+        brave_out = vendetta('mcp', 'add', 'brave', url,
+                             '--header', 'Authorization=Bearer {test://Vault/Brave}',
+                             '--header', 'Accept=application/json').stdout
+        assert 'brave' in brave_out and 'test://Vault/Brave' in brave_out and 'pending' in brave_out, brave_out
+        assert 'vendetta secret confirm' in brave_out, brave_out
+        assert 'Accept' in brave_out and 'not a secret' in brave_out, brave_out
+        assert 'gateway' not in brave_out, brave_out
+
+        # Confirm gateway and brave, then add a pending third server `other` and re-add brave:
+        # brave's own reference must report `already confirmed` and never print `other`.
+        pending = json.loads(vendetta('secret', 'confirm', '--json').stdout)
+        vendetta('secret', 'confirm', '--hash', pending['hash'])
+        vendetta('mcp', 'add', 'other', url, '--header', 'Authorization=Bearer {test://Vault/Other}')
+        vendetta('mcp', 'remove', 'brave')
+        brave_again = vendetta('mcp', 'add', 'brave', url,
+                               '--header', 'Authorization=Bearer {test://Vault/Brave}').stdout
+        assert 'brave' in brave_again and 'test://Vault/Brave' in brave_again, brave_again
+        assert 'already confirmed' in brave_again and 'pending' not in brave_again, brave_again
+        assert 'other' not in brave_again, brave_again
+
+        for extra in ('gateway', 'brave', 'other'):
+            vendetta('mcp', 'remove', extra)
     finally:
         if stand:
             stand.terminate()

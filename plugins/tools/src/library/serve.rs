@@ -263,7 +263,11 @@ fn owned(
                     serde_json::from_value(request["request"].clone())
                         .context("add_mcp takes a request")?;
                 let entry = vendetta_library::mcp::from_add(&add)?;
-                Ok((json!({"entry": service.add_mcp(entry)?}), Vec::new()))
+                let added = service.add_mcp(entry)?;
+                if let Err(error) = gateway.vault.declare(&super::references(&service.view())) {
+                    eprintln!("vendetta-tools: declaring the servers' references: {error}");
+                }
+                Ok((json!({"entry": added}), Vec::new()))
             }
             "set_skip" => {
                 let names = |key: &str| -> Vec<String> {
@@ -282,6 +286,9 @@ fn owned(
                     .as_str()
                     .context("remove_mcp names the server")?;
                 service.remove_mcp(name)?;
+                if let Err(error) = gateway.vault.declare(&super::references(&service.view())) {
+                    eprintln!("vendetta-tools: declaring the servers' references: {error}");
+                }
                 Ok((json!({"ok": true}), Vec::new()))
             }
             "login_begin" => {
