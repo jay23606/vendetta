@@ -547,6 +547,7 @@ fn rows_json(list: &[Message], day_starts: &[i64], drawn: &rows::ChatRows) -> St
         "routine": drawn.routine.iter().map(|run| json!({
             "id": run.id, "updates": run.updates, "title": run.title(),
             "messages": run.messages.iter().map(message).collect::<Vec<_>>(),
+            "looks": crate::row_look::run_looks(list, run, &day),
         })).collect::<Vec<_>>(),
         "interrupted": drawn.interrupted,
     });

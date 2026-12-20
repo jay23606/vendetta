@@ -12552,17 +12552,25 @@ public struct KitRoutineRun {
      */
     public var title: String
     public var messages: Data
+    /**
+     * Each message's row, in `messages`' order (`row_look::run_looks`).
+     */
+    public var looks: [MessageLook]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(id: String, updates: UInt32, 
         /**
          * "1 routine team update" or "N routine team updates".
-         */title: String, messages: Data) {
+         */title: String, messages: Data, 
+        /**
+         * Each message's row, in `messages`' order (`row_look::run_looks`).
+         */looks: [MessageLook]) {
         self.id = id
         self.updates = updates
         self.title = title
         self.messages = messages
+        self.looks = looks
     }
 }
 
@@ -12585,6 +12593,9 @@ extension KitRoutineRun: Equatable, Hashable {
         if lhs.messages != rhs.messages {
             return false
         }
+        if lhs.looks != rhs.looks {
+            return false
+        }
         return true
     }
 
@@ -12593,6 +12604,7 @@ extension KitRoutineRun: Equatable, Hashable {
         hasher.combine(updates)
         hasher.combine(title)
         hasher.combine(messages)
+        hasher.combine(looks)
     }
 }
 
@@ -12608,7 +12620,8 @@ public struct FfiConverterTypeKitRoutineRun: FfiConverterRustBuffer {
                 id: FfiConverterString.read(from: &buf), 
                 updates: FfiConverterUInt32.read(from: &buf), 
                 title: FfiConverterString.read(from: &buf), 
-                messages: FfiConverterData.read(from: &buf)
+                messages: FfiConverterData.read(from: &buf), 
+                looks: FfiConverterSequenceTypeMessageLook.read(from: &buf)
         )
     }
 
@@ -12617,6 +12630,7 @@ public struct FfiConverterTypeKitRoutineRun: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value.updates, into: &buf)
         FfiConverterString.write(value.title, into: &buf)
         FfiConverterData.write(value.messages, into: &buf)
+        FfiConverterSequenceTypeMessageLook.write(value.looks, into: &buf)
     }
 }
 
@@ -13685,6 +13699,10 @@ public struct KitSearchHit {
      * Its text around the query, plain, as the list previews it.
      */
     public var snippet: String
+    /**
+     * The folded routine run holding it: its ID, for expanding it.
+     */
+    public var run: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -13694,11 +13712,15 @@ public struct KitSearchHit {
          */ts: Int64, 
         /**
          * Its text around the query, plain, as the list previews it.
-         */snippet: String) {
+         */snippet: String, 
+        /**
+         * The folded routine run holding it: its ID, for expanding it.
+         */run: String?) {
         self.topic = topic
         self.id = id
         self.ts = ts
         self.snippet = snippet
+        self.run = run
     }
 }
 
@@ -13721,6 +13743,9 @@ extension KitSearchHit: Equatable, Hashable {
         if lhs.snippet != rhs.snippet {
             return false
         }
+        if lhs.run != rhs.run {
+            return false
+        }
         return true
     }
 
@@ -13729,6 +13754,7 @@ extension KitSearchHit: Equatable, Hashable {
         hasher.combine(id)
         hasher.combine(ts)
         hasher.combine(snippet)
+        hasher.combine(run)
     }
 }
 
@@ -13744,7 +13770,8 @@ public struct FfiConverterTypeKitSearchHit: FfiConverterRustBuffer {
                 topic: FfiConverterOptionString.read(from: &buf), 
                 id: FfiConverterString.read(from: &buf), 
                 ts: FfiConverterInt64.read(from: &buf), 
-                snippet: FfiConverterString.read(from: &buf)
+                snippet: FfiConverterString.read(from: &buf), 
+                run: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -13753,6 +13780,7 @@ public struct FfiConverterTypeKitSearchHit: FfiConverterRustBuffer {
         FfiConverterString.write(value.id, into: &buf)
         FfiConverterInt64.write(value.ts, into: &buf)
         FfiConverterString.write(value.snippet, into: &buf)
+        FfiConverterOptionString.write(value.run, into: &buf)
     }
 }
 
