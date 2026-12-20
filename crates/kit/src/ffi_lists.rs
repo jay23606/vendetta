@@ -186,6 +186,8 @@ pub struct KitSearchHit {
     pub ts: i64,
     /// Its text around the query, plain, as the list previews it.
     pub snippet: String,
+    /// The folded routine run holding it: its ID, for expanding it.
+    pub run: Option<String>,
 }
 
 #[uniffi::export]
@@ -244,6 +246,7 @@ impl ChatEngine {
                     id: h.id,
                     ts: h.ts,
                     snippet: h.snippet,
+                    run: h.run,
                 })
                 .collect()
         })

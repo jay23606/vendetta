@@ -226,5 +226,9 @@ fn routine_team_updates_fold_into_runs_that_never_cut_at_the_window() {
             })).collect::<Vec<_>>(),
         });
         assert_eq!(actual, case["expect"], "{case}");
+        for run in &drawn.routine {
+            let looks = vendetta_kit::row_look::run_looks(list, run, |ts| ts / 86_400_000);
+            assert_eq!(looks.len(), run.messages.len(), "{}", run.id);
+        }
     }
 }

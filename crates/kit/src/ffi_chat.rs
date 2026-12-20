@@ -1262,6 +1262,8 @@ pub struct KitRoutineRun {
     /// "1 routine team update" or "N routine team updates".
     pub title: String,
     pub messages: Vec<u8>,
+    /// Each message's row, in `messages`' order (`row_look::run_looks`).
+    pub looks: Vec<crate::row_look::MessageLook>,
 }
 
 /// What a chat draws (`rows::ChatRows`); messages packed.
@@ -1342,6 +1344,7 @@ fn kit_rows(list: &[Message], day_starts: &[i64], drawn: rows::ChatRows) -> KitC
                 updates: run.updates as u32,
                 title: run.title(),
                 messages: pack(&run.messages),
+                looks: crate::row_look::run_looks(list, run, &day),
             })
             .collect(),
         interrupted: drawn.interrupted,

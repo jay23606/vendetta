@@ -214,7 +214,7 @@ impl WebChatEngine {
         self.chat.markable(ids.as_deref())
     }
 
-    /// Messages a search finds, ranked, as JSON `[{topic?, id, snippet}]`:
+    /// Messages a search finds, ranked, as JSON `[{topic?, id, snippet, run?}]`:
     /// with `scoped`, only `topic`'s chat (none: the root chat).
     #[wasm_bindgen(js_name = searchMessages)]
     pub fn search_messages(
@@ -230,6 +230,8 @@ impl WebChatEngine {
             topic: Option<&'a str>,
             id: &'a str,
             snippet: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            run: Option<&'a str>,
         }
         let scope = scoped.then_some(topic.as_deref());
         let hits = self.chat.search(query, scope, limit as usize);
@@ -239,6 +241,7 @@ impl WebChatEngine {
                 topic: h.topic.as_deref(),
                 id: &h.id,
                 snippet: &h.snippet,
+                run: h.run.as_deref(),
             })
             .collect();
         serde_json::to_string(&out).unwrap_or_default()
