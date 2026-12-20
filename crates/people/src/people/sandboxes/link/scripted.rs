@@ -410,6 +410,7 @@ fn a_teams_read_that_failed_is_made_again_while_other_events_come() {
     // Agents events keep coming; the failed read is tried again regardless.
     for _ in 0..3 {
         linked.sandbox.event(Event::Agents);
+        // sleep-ok: the events must arrive spaced while the failed read waits to be retried
         thread::sleep(Duration::from_millis(50));
     }
     wait("the read tried again", || {

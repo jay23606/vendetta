@@ -1235,14 +1235,14 @@ fn manager_updates_are_the_owners_global_or_per_manager_and_refuse_a_non_manager
     let view = control.call("teams", json!({})).unwrap();
     assert_eq!(view["team_updates"], json!(false), "{view}");
     assert_eq!(view["teams"][0]["team_updates"], json!(true), "{view}");
-    // The global value, then back: the override equal to it is dropped.
+    // The global value leaves the override as it is.
     let set = control
         .call("set_team_updates", json!({"on": true}))
         .unwrap();
     assert_eq!(set, json!({"on": true}));
     assert_eq!(
         vendetta_agents::agents::teams::current().managers["mgr"].team_updates,
-        None
+        Some(true)
     );
     let set = control
         .call("set_team_updates", json!({"agent": "mgr", "on": false}))
