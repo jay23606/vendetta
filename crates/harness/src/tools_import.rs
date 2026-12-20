@@ -316,8 +316,6 @@ mod tests {
         assert!(!remove_skill(&folder, "plain").unwrap());
     }
 
-    use super::*;
-
     fn strings(words: &[&str]) -> Vec<String> {
         words.iter().map(|w| w.to_string()).collect()
     }

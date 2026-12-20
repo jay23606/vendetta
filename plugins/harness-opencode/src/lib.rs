@@ -2,7 +2,7 @@
 //! questions and images answered through the plugin `install` puts in its
 //! config folder; its transcripts are not read.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::path::{Path, PathBuf};
 use vendetta_harness::{Extension, ExtensionFile, Plugin, ResumeTarget, Unattended};
 use vendetta_protocol::{Capability, Declaration, Detect, HarnessIcon, Logo, ProviderId};

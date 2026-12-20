@@ -93,7 +93,7 @@ pub(crate) fn directories(text: &str, keep: &Path, gone: bool) -> Result<Option<
         list.push(wanted);
     }
     // What this call added and emptied goes again; a `skills` of the owner's other keys stays.
-    if gone && list.len() == 0 {
+    if gone && list.is_empty() {
         skills.remove("customDirectories");
         if skills.keys().count() == 0 {
             root.remove("skills");
