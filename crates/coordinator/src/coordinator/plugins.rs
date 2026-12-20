@@ -318,7 +318,7 @@ pub fn announce(coordinator: &Coordinator, plugin: &str, wait: bool) {
         return;
     };
     // Each announcement is numbered as its snapshot is taken, the two together; they are told one
-    // at a time per plugin, and one older than what was told already is dropped, so an older
+    // at a time, and one older than what was told already is dropped, so an older
     // snapshot never lands last.
     let (number, hello) = {
         static ORDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -326,7 +326,7 @@ pub fn announce(coordinator: &Coordinator, plugin: &str, wait: bool) {
         let number = ANNOUNCED.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         (number, relay_hello(coordinator, plugin, true))
     };
-    let told_last = told_last(plugin);
+    let told_last = told_last();
     let (done, told) = std::sync::mpsc::channel::<()>();
     let spawned = vendetta_instance::Builder::new()
         .name("coordinator announce".into())
@@ -345,17 +345,14 @@ pub fn announce(coordinator: &Coordinator, plugin: &str, wait: bool) {
     }
 }
 
-/// The number of the last announcement made, and for each plugin the last one told.
+/// The number of the last announcement made.
 static ANNOUNCED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-fn told_last(plugin: &str) -> Arc<std::sync::Mutex<u64>> {
-    static TOLD: std::sync::Mutex<std::collections::BTreeMap<String, Arc<std::sync::Mutex<u64>>>> =
-        std::sync::Mutex::new(std::collections::BTreeMap::new());
-    TOLD.lock()
-        .unwrap()
-        .entry(plugin.to_owned())
-        .or_default()
-        .clone()
+/// The last announcement told, one for every plugin: each carries all the
+/// references, and the worker replaces its list by the last it hears.
+fn told_last() -> Arc<std::sync::Mutex<u64>> {
+    static TOLD: std::sync::OnceLock<Arc<std::sync::Mutex<u64>>> = std::sync::OnceLock::new();
+    TOLD.get_or_init(Default::default).clone()
 }
 
 /// How long a declaration waits for the worker to hear it.
@@ -364,8 +361,9 @@ const ANNOUNCE_WAIT: Duration = Duration::from_secs(5);
 /// The worker that was picked to hear the plugins' references has just
 /// linked, or another took its place: each plugin that declared tells it again.
 pub fn announce_declared(coordinator: &Coordinator) {
-    for plugin in coordinator.plugin_secrets.declared_plugins() {
-        announce(coordinator, &plugin, false);
+    // Every announcement carries all the references: one tells them.
+    if let Some(plugin) = coordinator.plugin_secrets.declared_plugins().first() {
+        announce(coordinator, plugin, false);
     }
 }
 
@@ -762,5 +760,16 @@ mod tests {
         for plugin in ["ntfy", "telegram", "discord", "webhooks"] {
             assert!(!super::speaks_for_devices(plugin), "{plugin}");
         }
+    }
+}
+
+#[cfg(test)]
+mod announce_order {
+    #[test]
+    fn one_counter_orders_every_plugin_s_announcement() {
+        // Each announcement carries all references and the worker keeps the last it hears, so
+        // plugin B's newer one must not be overwritten by plugin A's older one.
+        let (first, second) = (super::told_last(), super::told_last());
+        assert!(std::sync::Arc::ptr_eq(&first, &second));
     }
 }
