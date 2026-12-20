@@ -328,17 +328,17 @@ fn import_skills(names: Vec<String>, given: Vec<String>, yes: bool) -> Result<()
     Ok(())
 }
 
+/// A server some harness holds, and which ones.
+struct Wanted {
+    url: String,
+    headers: std::collections::BTreeMap<String, String>,
+    who: Vec<String>,
+}
+
 fn import_servers(names: Vec<String>, yes: bool) -> Result<()> {
     let client = worker()?;
     let listed = harness_import(&client, serde_json::json!({"op": "list"}))?;
-    let mut take: std::collections::BTreeMap<
-        String,
-        (
-            String,
-            std::collections::BTreeMap<String, String>,
-            Vec<String>,
-        ),
-    > = std::collections::BTreeMap::new();
+    let mut take: std::collections::BTreeMap<String, Wanted> = std::collections::BTreeMap::new();
     for (harness, reply) in listed["results"].as_object().into_iter().flatten() {
         for server in reply["servers"].as_array().into_iter().flatten() {
             let Some(name) = server["name"].as_str() else {
@@ -357,12 +357,19 @@ fn import_servers(names: Vec<String>, yes: bool) -> Result<()> {
                         .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
                         .collect();
                     match take.get_mut(name) {
-                        Some((same, _, who)) if *same == url => who.push(harness.clone()),
+                        Some(same) if same.url == url => same.who.push(harness.clone()),
                         Some(_) => eprintln!(
                             "Skipped {name} in {harness}: another harness holds a different {name}"
                         ),
                         None => {
-                            take.insert(name.to_owned(), (url, headers, vec![harness.clone()]));
+                            take.insert(
+                                name.to_owned(),
+                                Wanted {
+                                    url,
+                                    headers,
+                                    who: vec![harness.clone()],
+                                },
+                            );
                         }
                     }
                 }
@@ -380,9 +387,9 @@ fn import_servers(names: Vec<String>, yes: bool) -> Result<()> {
         println!("No servers to import");
         return Ok(());
     }
-    for (name, (url, headers, who)) in &take {
-        println!("{name}  {url}  (in {})", who.join(", "));
-        for (header, value) in headers {
+    for (name, wanted) in &take {
+        println!("{name}  {}  (in {})", wanted.url, wanted.who.join(", "));
+        for (header, value) in &wanted.headers {
             println!("  {header}: {value}");
         }
     }
@@ -393,11 +400,11 @@ fn import_servers(names: Vec<String>, yes: bool) -> Result<()> {
         bail!("Not imported");
     }
     let mut imported = Vec::new();
-    for (name, (url, headers, _)) in take {
+    for (name, wanted) in take {
         match client.request(&McpAdd {
             name: name.clone(),
-            url,
-            headers,
+            url: wanted.url,
+            headers: wanted.headers,
         }) {
             Ok(row) => {
                 println!("Imported {}", mcp_line(&row));

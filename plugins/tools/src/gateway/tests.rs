@@ -8,10 +8,16 @@ use std::{
 /// A streamable-HTTP MCP server on a loopback port: its tools come from a
 /// list the test changes, a call answers with its name and the server's mark,
 /// and each request's headers are kept.
+/// The headers of each request a stand-in server got.
+type Seen = Arc<Mutex<Vec<Vec<(String, String)>>>>;
+
+/// One server of a test library: its name, stand-in, and headers.
+type Entry<'a> = (&'a str, &'a Stand, &'a [(&'a str, &'a str)]);
+
 struct Stand {
     port: u16,
     tools: Arc<Mutex<Vec<String>>>,
-    seen: Arc<Mutex<Vec<Vec<(String, String)>>>>,
+    seen: Seen,
 }
 
 fn stand(mark: &str, tools: &[&str]) -> Stand {
@@ -24,7 +30,7 @@ fn stand(mark: &str, tools: &[&str]) -> Stand {
             .map(|tool| (*tool).to_owned())
             .collect::<Vec<_>>(),
     ));
-    let seen: Arc<Mutex<Vec<Vec<(String, String)>>>> = Arc::default();
+    let seen: Seen = Arc::default();
     let (kept, record, mark) = (tools.clone(), seen.clone(), mark.to_owned());
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
@@ -83,9 +89,7 @@ fn stand(mark: &str, tools: &[&str]) -> Stand {
     Stand { port, tools, seen }
 }
 
-fn library(
-    servers: &[(&str, &Stand, &[(&str, &str)])],
-) -> Vec<vendetta_library::entries::McpEntry> {
+fn library(servers: &[Entry]) -> Vec<vendetta_library::entries::McpEntry> {
     servers
         .iter()
         .map(

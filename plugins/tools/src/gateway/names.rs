@@ -87,6 +87,10 @@ pub fn assign(before: &Names, wanted: &[Wanted]) -> Names {
     names
 }
 
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,8 +133,4 @@ mod tests {
         assert_eq!(names.len(), 2);
         assert!(names.keys().all(|name| name.len() <= MAX));
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
