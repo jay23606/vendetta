@@ -1224,6 +1224,13 @@ pub fn flag(agent: &str) -> bool {
     })
 }
 
+/// An agent's state pauses its turn rather than ending it: an approval, a
+/// bridge gone quiet, a question waiting.
+fn paused(agent: &serde_json::Value) -> bool {
+    matches!(agent["state"].as_str(), Some("approval" | "unknown"))
+        || agent["state"] == "input" && agent["question_pending"] == true
+}
+
 /// Follows each quiet turn through a full `list_agents` listing, and marks
 /// every entry `quiet`: true from the update's sending until the agent's next
 /// turn starts, unless flagged or prompted by another.
@@ -1270,6 +1277,7 @@ pub fn observe_quiet(agents: &mut [serde_json::Value], now_ms: i64) {
                     }
                     Some(bound) if turn_started_ms == Some(bound) => {
                         // Still that turn, running again: its end is not yet seen.
+                        turn.ended = false;
                         turn.ended_seen_ms = now_ms;
                     }
                     Some(_) => {}
@@ -1281,10 +1289,20 @@ pub fn observe_quiet(agents: &mut [serde_json::Value], now_ms: i64) {
                     None => {}
                 }
             } else if running {
+                if turn_started_ms
+                    .zip(turn.started_ms)
+                    .is_some_and(|(at, bound)| at > bound)
+                {
+                    // A later start than the quiet turn's own: the next turn.
+                    quiet.remove(key);
+                    continue;
+                }
                 turn.ran = true;
                 if let Some(at) = turn_started_ms {
                     turn.started_ms = Some(turn.started_ms.map_or(at, |known| known.max(at)));
                 }
+            } else if paused(agent) {
+                // An approval or a question holds the turn, never ends it.
             } else if turn.ran || changed {
                 if !turn.ended {
                     turn.ended_seen_ms = now_ms;
@@ -1796,6 +1814,29 @@ mod tests {
         assert!(observe("running", 61_900, 60_200, 61_000 + QUIET_START_MS));
         // A turn that started later is the next.
         assert!(!observe("running", 62_500, 62_500, 62_600));
+    }
+
+    #[test]
+    fn a_quiet_turn_paused_for_approval_stays_open_and_can_still_be_flagged() {
+        let observe = |state: &str, updated_ms: i64, started_ms: Option<i64>, now_ms: i64| {
+            let mut agents = vec![serde_json::json!({"conversation_key": "p",
+                "state": state, "updated_ms": updated_ms, "turn_started_ms": started_ms})];
+            observe_quiet(&mut agents, now_ms);
+            agents[0]["quiet"] == true
+        };
+        begin_quiet("p", 1_000);
+        assert!(observe("running", 1_200, Some(1_200), 1_300));
+        // Waiting on an approval longer than the hold: still the same turn.
+        assert!(observe("approval", 1_400, None, 1_500));
+        assert!(observe(
+            "approval",
+            1_400,
+            None,
+            1_500 + QUIET_START_MS + 5_000
+        ));
+        assert!(observe("running", 90_000, Some(1_200), 90_100));
+        assert!(flag("p"), "the resumed turn can still be flagged");
+        end_quiet("p");
     }
 
     #[test]
