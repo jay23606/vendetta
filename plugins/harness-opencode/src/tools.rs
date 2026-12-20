@@ -135,7 +135,7 @@ pub(crate) fn restarting(listed: &Value) -> vendetta_harness::wire::Reloaded {
 pub(crate) fn register(config: &Path, request: &RegisterRequest) -> Result<Registered> {
     let file = config.join("plugins/.vendetta/tools.json");
     let held = read(&file)?;
-    let mut dirs: Vec<String> = held
+    let dirs: Vec<String> = held
         .as_deref()
         .and_then(|text| serde_json::from_str::<Value>(text).ok())
         .and_then(|value| {
@@ -147,8 +147,20 @@ pub(crate) fn register(config: &Path, request: &RegisterRequest) -> Result<Regis
         })
         .unwrap_or_default();
     let dir = request.dir.to_str().context("the folder must be UTF-8")?;
-    dirs.retain(|entry| entry != dir && Path::new(entry).exists());
-    if !request.gone {
+    // This folder stays where it is, so the same folders give the same text.
+    let mut kept: Vec<String> = Vec::new();
+    for entry in dirs {
+        let keep = if entry == dir {
+            !request.gone
+        } else {
+            Path::new(&entry).exists()
+        };
+        if keep && !kept.contains(&entry) {
+            kept.push(entry);
+        }
+    }
+    let mut dirs = kept;
+    if !request.gone && !dirs.iter().any(|entry| entry == dir) {
         dirs.push(dir.to_owned());
     }
     let text = format!(

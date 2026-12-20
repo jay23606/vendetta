@@ -76,16 +76,18 @@ pub(crate) fn directories(text: &str, keep: &Path, gone: bool) -> Result<Option<
         .collect();
     for (index, entry) in held.iter().enumerate().rev() {
         let Some(entry) = entry else { continue };
-        let ours = Path::new(entry)
+        // Vendetta's entry is its folder's `skills`; the folder, not that
+        // subfolder, tells whether the target is gone.
+        let folder = Path::new(entry)
             .parent()
-            .is_some_and(|folder| tools_import::registered_folder(&folder.to_string_lossy()));
+            .filter(|folder| tools_import::registered_folder(&folder.to_string_lossy()));
         if entry == wanted {
             if gone {
                 list.remove(index);
             } else {
                 present = true;
             }
-        } else if ours && !Path::new(entry).exists() {
+        } else if folder.is_some_and(|folder| !folder.exists()) {
             list.remove(index);
         }
     }
