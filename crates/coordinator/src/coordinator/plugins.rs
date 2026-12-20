@@ -317,17 +317,45 @@ pub fn announce(coordinator: &Coordinator, plugin: &str, wait: bool) {
     let Some((_, link)) = pick(coordinator) else {
         return;
     };
-    let hello = relay_hello(coordinator, plugin, true);
+    // Each announcement is numbered as its snapshot is taken, the two together; they are told one
+    // at a time per plugin, and one older than what was told already is dropped, so an older
+    // snapshot never lands last.
+    let (number, hello) = {
+        static ORDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _order = ORDER.lock().unwrap();
+        let number = ANNOUNCED.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        (number, relay_hello(coordinator, plugin, true))
+    };
+    let told_last = told_last(plugin);
     let (done, told) = std::sync::mpsc::channel::<()>();
     let spawned = vendetta_instance::Builder::new()
         .name("coordinator announce".into())
         .spawn(move || {
-            let _ = tell_worker(&link, hello);
+            {
+                let mut last = told_last.lock().unwrap();
+                if number > *last {
+                    *last = number;
+                    let _ = tell_worker(&link, hello);
+                }
+            }
             let _ = done.send(());
         });
     if wait && spawned.is_ok() {
         let _ = told.recv_timeout(ANNOUNCE_WAIT);
     }
+}
+
+/// The number of the last announcement made, and for each plugin the last one told.
+static ANNOUNCED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn told_last(plugin: &str) -> Arc<std::sync::Mutex<u64>> {
+    static TOLD: std::sync::Mutex<std::collections::BTreeMap<String, Arc<std::sync::Mutex<u64>>>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
+    TOLD.lock()
+        .unwrap()
+        .entry(plugin.to_owned())
+        .or_default()
+        .clone()
 }
 
 /// How long a declaration waits for the worker to hear it.

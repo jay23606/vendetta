@@ -61,12 +61,15 @@ on a coordinator and on a worker with none; a worker that joined a coordinator r
 
 A vault is one file under `~/.local/state/vendetta/local-secrets/vaults/`, mode 0600 in a
 0700 folder, sealed with ChaCha20-Poly1305. Its key is made once and, where `systemd-creds`
-finds a TPM, sealed to it (`key.cred`); otherwise it is a private file (`key.bin`). A key
+finds a TPM, sealed with `systemd-creds` to this host and its TPM (`key.cred`); otherwise it is a private file (`key.bin`). A key
 that cannot be opened is `locked`: Vendetta never makes another beside it. Back the folder
-up with the key; sealed to a TPM, a vault does not open on another machine.
+up with the key; sealed that way, a vault does not open on another machine.
 
-Save what an agent or you hold with `vendetta secret save --vault MCP` as for any vault;
-agents see it only if `[secrets] agent_vaults` names it. Vendetta's own plugins keep items
+Save what an agent or you hold with `vendetta secret save --vault local://MCP` as for any vault;
+agents see it only if `[secrets] agent_vaults` names it. At your terminal on a worker that joined a
+coordinator the same command saves into the coordinator's `local://`, which no agent sees or
+saves into; name it in a server's header (`mcp add … --header 'Authorization=Bearer {local://MCP/ITEM}'`)
+and confirm it with `vendetta secret confirm`. Vendetta's own plugins keep items
 there too: the tools plugin saves each MCP sign-in under `local://MCP` (`[plugins.tools] tokens`),
 which only that plugin reads or changes. Another plugin saving an item under the same title gets `secrets_exists`, so it can learn that a title is taken but never read or change the item. A coordinator's `local://` holds what the
 coordinator's plugins keep and is read by them and its config's `{ secret }` references, never by

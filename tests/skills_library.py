@@ -228,10 +228,21 @@ def main():
             assert 'already' in json.dumps(refused), refused
             assert omp_skills() == ['already', 'harnessed'] and 'harnessed' not in listed()
             done = control.call('skill_import', {'skills': [
-                {'name': 'harnessed', 'folder': str(omp / 'skills/harnessed')}]}, timeout=180)
+                {'name': 'harnessed', 'folder': str(omp / 'skills/harnessed'),
+                 'remove': [str(omp / 'skills/harnessed')]}]}, timeout=180)
             assert [row['name'] for row in done['installed']] == ['harnessed'], done
             assert 'harnessed' in listed() and omp_skills() == ['already'], (done, omp_skills())
             assert done['harnesses']['omp']['removed']['skills'] == ['harnessed'], done
+            # A name the library holds copies nothing, refuses --from, and removes only the listed copy
+            # (this one differs from the library's), by its path.
+            before = {name: row['hash'] for name, row in listed().items()}
+            refused = vendetta('skill', 'import', 'already', '--from', 'omp', '--yes', check=False)
+            assert refused.returncode != 0 and 'already in the library' in refused.stderr, refused.stderr
+            assert omp_skills() == ['already']
+            held_run = vendetta('skill', 'import', 'already', '--yes')
+            assert 'differs from the library' in held_run.stdout and 'will be removed' in held_run.stdout, held_run.stdout
+            assert omp_skills() == [] and {name: row['hash'] for name, row in listed().items()} == before
+            skill(omp / 'skills', 'already', 'in a harness')
             # A server the library takes goes from the harness; one it refuses, a blocked one and a
             # stdio one stay.
             done = control.call('mcp_import', {'names': ['shop', 'plain', 'locked', 'tool']}, timeout=180)
@@ -268,9 +279,10 @@ def main():
             twice = control.call('skill_import', {'skills': [
                 {'name': 'solo', 'folder': str(dotfiles / 'skills/solo')},
                 {'name': 'solo', 'folder': str(dotfiles / 'skills/solo')}]}, error=True, timeout=180)
-            assert 'named twice' in json.dumps(twice) and 'solo' not in listed(), twice
+            assert 'twice' in json.dumps(twice) and 'solo' not in listed(), twice
             done = control.call('skill_import', {'skills': [
-                {'name': 'solo', 'folder': str(dotfiles / 'skills/solo')}]}, timeout=180)
+                {'name': 'solo', 'folder': str(dotfiles / 'skills/solo'),
+                 'remove': [str(dotfiles / 'skills/solo')]}]}, timeout=180)
             assert done['harnesses']['agents']['skipped'] == [
                 {'name': 'solo', 'why': f'kept: in a git checkout ({dotfiles.resolve()})'}], done
             assert (dotfiles / 'skills/solo/SKILL.md').is_file()

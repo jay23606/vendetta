@@ -8,16 +8,20 @@ sandbox projects get what you pick for them with [`vendetta share`](people.md#sh
 Vendetta keeps the library. It never reads a harness's own folders or configs for them; what is
 already there comes in once, with `vendetta skill import` and `vendetta mcp import`: each shows
 what it found, copies it into the library, checks the copy, and only then removes it from your
-harnesses. When harnesses hold different folders of one name, the first found is imported and the rest
-are reported; `--from claude|codex|omp|opencode|agy|agents` takes that source's instead. A skill several harnesses link (`~/.agents/skills` linked from Claude's and Codex's
+harnesses. Copies of one name that differ are refused unless `--from claude|codex|omp|opencode|agy|agents`
+names the one to take; identical copies are one import. Before you confirm, every other copy is listed
+with its path, `same, will be removed` or `differs, will be removed`, and exactly those paths go. A name
+the library already holds (after `vendetta skill install --live`, say) copies nothing: each harness copy is
+listed against the library's, only those go, and `--from` is refused. A skill several harnesses link (`~/.agents/skills` linked from Claude's and Codex's
 folders, say) is one import; the folder itself goes only when it lies in a harness's skills
 folder, never a repository checkout a link points to. A server with a secret in a header is
 never copied: it says to save the secret and add the server with `vendetta mcp add`. Both
 commands, listing included, need you at a terminal: an agent can't run them for you.
 
 The [coordinator](coordinator.md) holds the library. On a single host with no coordinator, the
-worker holds it. The `tools` and `local-secrets` plugins run with no table, on a coordinator and
-on a worker; `enabled = false` in their table turns one off. The coordinator runs
+worker holds it. The `tools` plugin runs with no table, on a coordinator and on a worker;
+`local-secrets` runs with no table on a coordinator and on a worker with none, and on a worker that
+joined one only with its own table; `enabled = false` in a plugin's table turns it off. The coordinator runs
 `local-secrets` only as shipped: a changed command or `systemd_creds` is not trusted there.
 
 ## Who gets what
@@ -123,7 +127,8 @@ vendetta mcp remove NAME
   only `local://` can hold it for now). It is renewed when due; if it cannot be, `mcp list`
   says `vendetta mcp login NAME` is needed. A server that takes no client registration needs
   `--oauth --client-id ID` at `mcp add`, with `--client-secret REFERENCE` if the client has a secret
-  (a reference, confirmed like a header's). It refuses a sign-in endpoint it discovered that is
+  (a reference, confirmed like a header's). The sign-in record stores `reach`, the ceiling class of
+  address its endpoints may resolve to. It refuses a sign-in endpoint it discovered that is
   more private than the server itself, checked on the resolved address and on every redirect.
 - `--caller` (off by default) sends a server the calling agent's token in `X-Vendetta-Caller`, which
   a filler such as brave-mcp checks with the worker it runs beside to type a secret for that agent

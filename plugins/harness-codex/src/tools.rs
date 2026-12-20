@@ -311,6 +311,7 @@ pub(crate) fn import(home: &Path, request: &ImportRequest) -> Result<Imported> {
         ImportRequest::Remove {
             skills: names,
             servers,
+            paths: listed,
         } => {
             let mut done = ImportDone {
                 removed: ImportRemoved::default(),
@@ -324,7 +325,7 @@ pub(crate) fn import(home: &Path, request: &ImportRequest) -> Result<Imported> {
                 if ours(&skills.join(name)).is_some() {
                     done.skipped.push(skip(name, "Vendetta's own"));
                 } else {
-                    tools_import::remove_skill(&skills, name)?.record(name, &mut done);
+                    tools_import::remove_listed(&skills, name, listed)?.record(name, &mut done);
                 }
             }
             let mut edited = document.clone();

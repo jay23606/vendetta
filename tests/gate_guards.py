@@ -361,7 +361,29 @@ def tools_cases():
               {'python3 tests/central_mcp.py', 'python3 tests/skills_library.py'} <= chosen, sorted(chosen))
 
 
+def creds_cases():
+    """No test reaches the real systemd-creds: own_folders.py puts a guard first on the PATH of everything
+    a check starts, and no test names the real program by path."""
+    import own_folders
+    env = {'PATH': os.environ.get('PATH', '')}
+    folder = own_folders.guard(env)
+    try:
+        found = subprocess.run(['sh', '-c', 'command -v systemd-creds; systemd-creds --user has-tpm2'],
+                               env=env, capture_output=True, text=True)
+        lines = found.stdout.split()
+        check('a check starts with the guard systemd-creds first on PATH',
+              lines[:1] == [str(folder / 'systemd-creds')] and found.returncode != 0, found.stdout)
+        check('the guard records what asked it', (folder / 'calls').read_text() == '--user has-tpm2\n')
+    finally:
+        import shutil
+        shutil.rmtree(folder, ignore_errors=True)
+    named = [str(path.relative_to(ROOT)) for path in (ROOT / 'tests').rglob('*.py')
+             if path.name != 'gate_guards.py' and 'bin/systemd-creds' in path.read_text()]
+    check('no test names the real systemd-creds by path', not named, named)
+
+
 def main():
+    creds_cases()
     tools_cases()
     sleeps_cases()
     after_cases()

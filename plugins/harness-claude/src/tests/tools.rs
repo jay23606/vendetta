@@ -210,6 +210,10 @@ fn an_import_removes_what_was_confirmed_and_keeps_the_rest_of_the_file() {
         &ImportRequest::Remove {
             skills: vec!["proton-pass".into(), "vendetta".into()],
             servers: vec!["brave".into(), "wrapped".into()],
+            paths: vec![
+                paths.config.join("skills/proton-pass"),
+                paths.config.join("skills/vendetta"),
+            ],
         },
     )
     .unwrap();
@@ -239,6 +243,7 @@ fn a_server_stays_when_claude_is_missing_fails_or_leaves_it() {
             &ImportRequest::Remove {
                 skills: vec![],
                 servers: vec!["brave".into()],
+                paths: vec![],
             },
         )
         .unwrap() else {
@@ -287,6 +292,7 @@ fn removing_servers_is_one_batch_bounded_below_the_calls_deadline() {
         &ImportRequest::Remove {
             skills: Vec::new(),
             servers: vec!["brave".into(), "wrapped".into()],
+            paths: vec![],
         },
     )
     .unwrap() else {

@@ -3,6 +3,7 @@
 //! `secrets-SCHEME` (`providers`), the admin's over a person's link, and what
 //! the sharing store gives an agent's sandbox project.
 
+mod coordinated;
 pub mod providers;
 mod synced;
 
@@ -111,6 +112,14 @@ impl Providers for Served {
             served.push((synced::SCHEME.into(), synced::PLUGIN.into()));
             served.sort();
         }
+        if coordinated::forwarded()
+            && !served
+                .iter()
+                .any(|(scheme, _)| scheme == coordinated::SCHEME)
+        {
+            served.push((coordinated::SCHEME.into(), coordinated::PLUGIN.into()));
+            served.sort();
+        }
         served
     }
     fn asleep(&self, scheme: &str) -> bool {
@@ -122,6 +131,17 @@ impl Providers for Served {
         }
         if self.admin_serves(scheme, asker.project.as_deref()) {
             return from_admin(scheme, STATUS, &serde_json::json!({}), asker, stop);
+        }
+        if scheme == coordinated::SCHEME && coordinated::forwarded() {
+            if !coordinated::owner(asker) {
+                return Ok(ProviderStatus {
+                    name: "Local".into(),
+                    state: vendetta_protocol::secrets::ProviderState::Ready,
+                    account: None,
+                    vaults: Vec::new(),
+                });
+            }
+            return coordinated::call(STATUS, &serde_json::json!({}), asker);
         }
         providers::status(scheme, !asker.quiet, stop)
     }
@@ -137,6 +157,12 @@ impl Providers for Served {
         }
         if self.admin_serves(scheme, asker.project.as_deref()) {
             return from_admin(scheme, SEARCH, args, asker, stop);
+        }
+        if scheme == coordinated::SCHEME && coordinated::forwarded() {
+            if !coordinated::owner(asker) {
+                return Ok(SearchResult { items: Vec::new() });
+            }
+            return coordinated::call(SEARCH, args, asker);
         }
         providers::search(scheme, args, !asker.quiet, stop)
     }
@@ -192,6 +218,10 @@ impl Providers for Served {
         }
         if self.admin_serves(scheme, asker.project.as_deref()) {
             let saved: Saved = from_admin(scheme, SAVE, args, asker, stop)?;
+            return Ok(saved.item);
+        }
+        if scheme == coordinated::SCHEME && coordinated::forwarded() {
+            let saved: Saved = coordinated::call(SAVE, args, asker)?;
             return Ok(saved.item);
         }
         Ok(providers::save(scheme, args, stop)?.item)

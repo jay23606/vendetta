@@ -28,7 +28,7 @@ plugin can ask but never decide.
 | `scopes` | Linux: each agent in its own systemd user scope with CPU, IO, task, and memory limits, stopped with whatever the agent left running once it exits | `[plugins.scopes]` | [Agent scopes](#agent-scopes) |
 | `webhooks` | URLs that run a schedule when a service calls them | `[plugins.webhooks]` and its `hooks` | [Webhooks](webhooks.md) |
 | `claude-proxy` | Your Claude login for sandbox projects, yours and people's, through Unix sockets of their own, never a copy | `[plugins.claude-proxy]` | [Claude proxy](#claude-proxy), [sandboxes](sandboxes.md#your-claude-login) |
-| `tools` | Your library of skills and MCP servers, given to your agents on every host and shared with people and sandbox projects | `[plugins.tools]` | [Skills and MCP servers](#skills-and-mcp-servers) |
+| `tools` | Your library of skills and MCP servers, given to your agents on every host and shared with people and sandbox projects | On with no table, on a coordinator and on a worker; `[plugins.tools] enabled = false` turns it off | [Skills and MCP servers](#skills-and-mcp-servers) |
 | `git-proxy` | Your git login for the hosts you list, for sandbox projects, yours and people's, through a socket of their own, never a copy | `[plugins.git-proxy]` and its `hosts` | [Git proxy](#git-proxy), [sandboxes](sandboxes.md#your-git-login) |
 | `github` | Your own GitHub account, connected from Settings → Connections (or `vendetta providers connect github`): your repositories for new projects, and github.com git for you and your sandboxes from your token | `[plugins.github] client_id` | [GitHub](#github), [providers](plugin-authoring.md#providers) |
 | `personal-hub` | Your [Personal Hub](tasks.md) tasks for the chooser, apps, and HUD as the [`tasks` service](protocol.md#tasks), and its reminders and captures as the Master's schedules | `[plugins.personal-hub]` with your `vault` | [Tasks](tasks.md), [protocol](protocol.md#personal-hub) |
@@ -41,7 +41,7 @@ plugin can ask but never decide.
 | `forges` | Issues and pull requests from GitHub, GitLab, and Forgejo for your projects' repositories, beside the Overview: filter, copy a link, send one to an agent, or start an agent on it | `[plugins.forges]` and its `hosts` | [Forges](#forges) |
 | `tailscale` | Your app endpoint and each person's on the tailnet: by port, and at its own name (`vendetta.TAILNET`, `vendetta-ana.TAILNET`) | `[plugins.tailscale]` | [Tailscale](#tailscale) |
 | `proton-pass` | Your Proton Pass vaults for [secrets](protocol.md#secrets) (`pass://VAULT/ITEM`), through `pass-cli` with a token of its own | `[plugins.proton-pass]` | [Proton Pass](#proton-pass) |
-| `local-secrets` | Tokens and passwords sealed in files on this host, as [secrets](protocol.md#secrets) (`local://VAULT/ITEM`); on a coordinator it holds what the coordinator's plugins keep | `[plugins.local-secrets]` | [Local secrets](#local-secrets) |
+| `local-secrets` | Tokens and passwords sealed in files on this host, as [secrets](protocol.md#secrets) (`local://VAULT/ITEM`); on a coordinator it holds what the coordinator's plugins keep | On with no table, on a coordinator and on a worker with none; a worker that joined one runs it only with `[plugins.local-secrets]` | [Local secrets](#local-secrets) |
 | `harness-omp` | omp's agents: launched, resumed, and changed to another model live, their transcripts read, their questions, images, and reports answered through the extension `vendetta install omp` puts in `~/.omp/agent/extensions` | On when installed and `omp` is on `PATH` (looked for at start and at each config reload); with a `[plugins.harness-omp]` table, whatever `PATH` holds; `[plugins.harness-omp] enabled = false` turns it off | [Provider integrations](install.md#provider-integrations) |
 | `harness-opencode` | OpenCode's agents: launched and resumed, their questions and images answered through the plugin `vendetta install opencode` puts in its config folder | On when installed and `opencode` is on `PATH` (looked for at start and at each config reload); with a `[plugins.harness-opencode]` table, whatever `PATH` holds; `[plugins.harness-opencode] enabled = false` turns it off | [Provider integrations](install.md#provider-integrations) |
 | `harness-agy` | Antigravity CLI's agents and their state, from the hooks of the plugin `vendetta install agy` puts in `~/.gemini/config/plugins/vendetta/` | On when installed and `agy` is on `PATH` (looked for at start and at each config reload); with a `[plugins.harness-agy]` table, whatever `PATH` holds; `[plugins.harness-agy] enabled = false` turns it off | [Provider integrations](install.md#provider-integrations) |
@@ -316,7 +316,7 @@ runs it only with its own `[plugins.local-secrets]` table. `enabled = false` tur
 
 ```toml
 [plugins.proton-pass]
-# pass_cli = "~/.local/bin/pass-cli"   # default: pass-cli on PATH, else this
+# pass_cli = "~/.local/bin/pass-cli"   # default: pass-cli on PATH, else this; any other program waits for `vendetta secret confirm`
 # keyring = { application = "vendetta", credential = "proton-pass" }  # its token's attributes in your keyring
 ```
 

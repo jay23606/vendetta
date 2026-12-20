@@ -810,9 +810,11 @@ upstream = "http://127.0.0.1:{git_host.server_address[1]}"
             return run([str(BINARY), '--config', str(arch_config), *arguments], env=arch_env, check=check,
                        timeout=timeout)
         arch_cli('coordinator', 'join', url, invite(), '--name', 'arch')
-        # The coordinator's library takes it through a joined worker, the owner's CLI there.
-        arch_cli('mcp', 'add', 'cstand', f'http://127.0.0.1:{stand_port_file.read_text()}/mcp')
         arch_control = owned_worker.Control(arch_env, 'fleet-vm-test')
+        # The coordinator's library takes it through a joined worker, the owner's CLI there, once linked.
+        waiting.wait(lambda: arch_control.call('coordinator_status')['state'] == 'linked',
+                     'worker arch linked to the coordinator', 60)
+        arch_cli('mcp', 'add', 'cstand', f'http://127.0.0.1:{stand_port_file.read_text()}/mcp')
         print('PASS an owned coordinator with the Claude, git, and tools proxies; worker arch joined')
 
         # The fresh host.

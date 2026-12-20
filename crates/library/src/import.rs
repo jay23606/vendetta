@@ -7,73 +7,64 @@ use anyhow::{Result, bail, ensure};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// A skill to import: where it really is, and every harness entry that
-/// resolves to it.
+/// One folder a skill name is held in: where it really is, and every harness
+/// entry that resolves to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Found {
-    pub name: String,
-    pub description: String,
+pub struct Place {
     /// The folder it resolves to.
     pub real: PathBuf,
     /// `(harness, entry)`: each entry a harness lists, often a link.
     pub entries: Vec<(String, PathBuf)>,
 }
 
+/// A skill name the harnesses and `~/.agents/skills` hold, in each folder that
+/// holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub name: String,
+    pub description: String,
+    pub copies: Vec<Place>,
+}
+
 /// The skills `results` (`tools_harness_import` with `op: "list"`:
 /// `{HARNESS: {skills: [{name, description, path, real_path}]} | {error}}`)
-/// and the folder `agents` hold, one each by real path. A name two different
-/// folders hold is reported in the second return, not imported: the first
-/// found is taken, or the one `from` names (a harness, or `agents`).
-pub fn found(results: &Value, agents: &Path, from: Option<&str>) -> (Vec<Found>, Vec<String>) {
+/// and the folder `agents` hold: each name once, with every folder that holds
+/// it (a folder several harnesses link is one copy). Whether copies of a name
+/// differ is [`plan`]'s to say, from their content. A folder two names point
+/// at is reported in the second return, not imported.
+pub fn found(results: &Value, agents: &Path) -> (Vec<Found>, Vec<String>) {
     let mut found: Vec<Found> = Vec::new();
     let mut clashes = Vec::new();
     let mut take = |name: &str, description: &str, harness: &str, entry: PathBuf, real: PathBuf| {
         if !valid_name(name) {
             return;
         }
-        if let Some(same) = found.iter_mut().find(|skill| skill.real == real) {
-            if same.name == name {
-                same.entries.push((harness.to_owned(), entry));
+        if let Some((same, copy)) = found.iter_mut().find_map(|skill| {
+            let at = skill.copies.iter().position(|copy| copy.real == real)?;
+            Some((skill.name.clone(), &mut skill.copies[at]))
+        }) {
+            if same == name {
+                copy.entries.push((harness.to_owned(), entry));
             } else {
                 clashes.push(format!(
-                    "{} and {name} are the same folder, {}: import {} and remove the other by hand",
-                    same.name,
-                    real.display(),
-                    same.name
+                    "{same} and {name} are the same folder, {}: import {same} and remove the other by hand",
+                    real.display()
                 ));
             }
             return;
         }
-        if let Some(at) = found.iter().position(|skill| skill.name == name) {
-            let other = &found[at];
-            let (kept, left) = if from == Some(harness) {
-                (real.clone(), other.real.clone())
-            } else {
-                (other.real.clone(), real.clone())
-            };
-            clashes.push(format!(
-                "{name} is in {} and in {}: importing {}; `--from` names the source to take instead",
-                other.real.display(),
-                real.display(),
-                kept.display()
-            ));
-            let _ = left;
-            if from == Some(harness) {
-                found[at] = Found {
-                    name: name.to_owned(),
-                    description: description.to_owned(),
-                    real,
-                    entries: vec![(harness.to_owned(), entry)],
-                };
-            }
-            return;
-        }
-        found.push(Found {
-            name: name.to_owned(),
-            description: description.to_owned(),
+        let copy = Place {
             real,
             entries: vec![(harness.to_owned(), entry)],
-        });
+        };
+        match found.iter_mut().find(|skill| skill.name == name) {
+            Some(skill) => skill.copies.push(copy),
+            None => found.push(Found {
+                name: name.to_owned(),
+                description: description.to_owned(),
+                copies: vec![copy],
+            }),
+        }
     };
     for (harness, reply) in results.as_object().into_iter().flatten() {
         for skill in reply["skills"].as_array().into_iter().flatten() {
@@ -104,6 +95,82 @@ pub fn found(results: &Value, agents: &Path, from: Option<&str>) -> (Vec<Found>,
     }
     found.sort_by(|a, b| a.name.cmp(&b.name));
     (found, clashes)
+}
+
+/// What importing one name does, from the content of each copy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+    /// The copy the library takes; none when it already holds the name.
+    pub chosen: Option<usize>,
+    /// Every other copy, with whether it is the same as the one the library
+    /// holds or takes: each goes from its harness, the owner confirming.
+    pub others: Vec<(usize, bool)>,
+}
+
+/// `skill`'s copies against their content `hashes` (one per copy) and the
+/// library's hash of the name when it holds one. Copies that differ are
+/// refused unless `from` (a harness or `agents`) names the one to take. A name
+/// the library holds copies nothing, and `from` is refused.
+pub fn plan(
+    skill: &Found,
+    hashes: &[String],
+    library: Option<&str>,
+    from: Option<&str>,
+) -> std::result::Result<Plan, String> {
+    let name = &skill.name;
+    if let Some(held) = library {
+        if from.is_some() {
+            return Err(format!(
+                "{name} is already in the library, which is the copy: `--from` takes a copy into it, and none is taken"
+            ));
+        }
+        return Ok(Plan {
+            chosen: None,
+            others: hashes
+                .iter()
+                .enumerate()
+                .map(|(at, hash)| (at, hash == held))
+                .collect(),
+        });
+    }
+    let mut distinct: Vec<&String> = hashes.iter().collect();
+    distinct.sort();
+    distinct.dedup();
+    let held_by = |harness: &str| {
+        skill
+            .copies
+            .iter()
+            .position(|copy| copy.entries.iter().any(|(who, _)| who == harness))
+    };
+    let chosen = if distinct.len() > 1 {
+        let places = skill
+            .copies
+            .iter()
+            .map(|copy| copy.real.display().to_string())
+            .collect::<Vec<_>>()
+            .join(" and ");
+        match from {
+            None => {
+                return Err(format!(
+                    "{name} differs between {places}: `--from` names the harness whose copy to import"
+                ));
+            }
+            Some(harness) => held_by(harness).ok_or_else(|| {
+                format!("{name} differs between {places}, and {harness} holds none of them")
+            })?,
+        }
+    } else {
+        from.and_then(held_by).unwrap_or(0)
+    };
+    Ok(Plan {
+        chosen: Some(chosen),
+        others: hashes
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| *at != chosen)
+            .map(|(at, hash)| (at, *hash == hashes[chosen]))
+            .collect(),
+    })
 }
 
 /// A server some harness holds that can be taken.
@@ -188,10 +255,42 @@ pub fn scanned(home: &Path, config: &Path) -> Vec<PathBuf> {
     ]
 }
 
-/// Every folder a harness reads skills from: the ones `scanned` names and omp's.
+/// The owner's home and config folders: an empty `XDG_CONFIG_HOME` is unset.
+pub fn homes() -> Result<(PathBuf, PathBuf)> {
+    let home = PathBuf::from(
+        vendetta_protocol::dirs::var_os("HOME").ok_or_else(|| anyhow::anyhow!("No HOME"))?,
+    );
+    let config = vendetta_protocol::dirs::var_os("XDG_CONFIG_HOME")
+        .filter(|folder| !folder.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".config"));
+    Ok((home, config))
+}
+
+/// Every folder a harness reads skills from: the ones `scanned` names, omp's,
+/// and where the harnesses' own variables move them.
 pub fn harness_skills(home: &Path, config: &Path) -> Vec<PathBuf> {
+    harness_skills_in(home, config, &vendetta_protocol::dirs::var_os)
+}
+
+/// [`harness_skills`], reading each variable through `env`.
+pub fn harness_skills_in(
+    home: &Path,
+    config: &Path,
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+) -> Vec<PathBuf> {
     let mut folders = scanned(home, config);
     folders.push(home.join(".omp/agent/skills"));
+    for variable in [
+        "CLAUDE_CONFIG_DIR",
+        "CODEX_HOME",
+        "PI_CODING_AGENT_DIR",
+        "OPENCODE_CONFIG_DIR",
+    ] {
+        if let Some(folder) = env(variable).filter(|folder| !folder.is_empty()) {
+            folders.push(PathBuf::from(folder).join("skills"));
+        }
+    }
     folders
 }
 
@@ -325,19 +424,23 @@ mod tests {
             "codex": {"skills": [{"name": "pass", "path": codex.join("pass"), "real_path": real}]},
             "omp": {"error": "not running"},
         });
-        let (found, clashes) = found(&results, &agents, None);
+        let (found, clashes) = found(&results, &agents);
         assert!(clashes.is_empty(), "{clashes:?}");
         assert_eq!(found.len(), 2);
         let pass = found.iter().find(|skill| skill.name == "pass").unwrap();
         // Claude's, Codex's and the agents folder's entries, one folder.
-        let mut who: Vec<&str> = pass
+        assert_eq!(pass.copies.len(), 1);
+        let mut who: Vec<&str> = pass.copies[0]
             .entries
             .iter()
             .map(|(harness, _)| harness.as_str())
             .collect();
         who.sort();
         assert_eq!(who, ["agents", "claude", "codex"]);
-        assert_eq!(pass.real, real.canonicalize().unwrap_or(real.clone()));
+        assert_eq!(
+            pass.copies[0].real,
+            real.canonicalize().unwrap_or(real.clone())
+        );
     }
 
     #[test]
@@ -404,7 +507,7 @@ mod tests {
     }
 
     #[test]
-    fn a_name_two_folders_hold_is_not_imported_twice() {
+    fn copies_that_differ_are_refused_unless_from_names_one() {
         let home = tempfile::tempdir().unwrap();
         let (one, two) = (
             skill(&home.path().join("a"), "x"),
@@ -414,13 +517,74 @@ mod tests {
             "claude": {"skills": [{"name": "x", "path": one, "real_path": one}]},
             "codex": {"skills": [{"name": "x", "path": two, "real_path": two}]},
         });
-        let (found, clashes) = found(&results, &home.path().join("none"), None);
+        let (found, clashes) = found(&results, &home.path().join("none"));
+        assert!(clashes.is_empty());
         assert_eq!(found.len(), 1);
-        assert_eq!(clashes.len(), 1);
-        assert_eq!(found[0].real, one, "the first found is taken");
-        // `--from` takes another's.
-        let (found, _) = super::found(&results, &home.path().join("none"), Some("codex"));
-        assert_eq!(found[0].real, two);
+        assert_eq!(found[0].copies.len(), 2);
+        let hashes = ["h1".to_owned(), "h2".to_owned()];
+        // Differing copies: refused without `--from`, or when it names a harness with none.
+        let refused = plan(&found[0], &hashes, None, None).unwrap_err();
+        assert!(
+            refused.contains("differs") && refused.contains("--from"),
+            "{refused}"
+        );
+        assert!(plan(&found[0], &hashes, None, Some("omp")).is_err());
+        // `--from` takes that harness's; the other is listed as differing.
+        let taken = plan(&found[0], &hashes, None, Some("codex")).unwrap();
+        assert_eq!(taken.chosen, Some(1));
+        assert_eq!(taken.others, [(0, false)]);
+        // Identical copies are one import; the other is listed as the same.
+        let same = ["h".to_owned(), "h".to_owned()];
+        let one_import = plan(&found[0], &same, None, None).unwrap();
+        assert_eq!(one_import.chosen, Some(0));
+        assert_eq!(one_import.others, [(1, true)]);
+    }
+
+    #[test]
+    fn a_name_the_library_holds_copies_nothing_and_refuses_from() {
+        let home = tempfile::tempdir().unwrap();
+        let (one, two) = (
+            skill(&home.path().join("a"), "x"),
+            skill(&home.path().join("b"), "x"),
+        );
+        let results = json!({
+            "claude": {"skills": [{"name": "x", "path": one, "real_path": one}]},
+            "codex": {"skills": [{"name": "x", "path": two, "real_path": two}]},
+        });
+        let (found, _) = found(&results, &home.path().join("none"));
+        let hashes = ["held".to_owned(), "other".to_owned()];
+        let kept = plan(&found[0], &hashes, Some("held"), None).unwrap();
+        assert_eq!(kept.chosen, None);
+        assert_eq!(kept.others, [(0, true), (1, false)]);
+        let refused = plan(&found[0], &hashes, Some("held"), Some("codex")).unwrap_err();
+        assert!(refused.contains("already in the library"), "{refused}");
+    }
+
+    #[test]
+    fn the_harnesses_own_variables_move_the_folders_they_scan() {
+        let home = tempfile::tempdir().unwrap();
+        let config = home.path().join(".config");
+        let env = |name: &str| -> Option<std::ffi::OsString> {
+            match name {
+                "CLAUDE_CONFIG_DIR" => Some("/c/claude".into()),
+                "CODEX_HOME" => Some("/c/codex".into()),
+                "PI_CODING_AGENT_DIR" => Some("/c/omp".into()),
+                "OPENCODE_CONFIG_DIR" => Some("/c/opencode".into()),
+                _ => Some("".into()),
+            }
+        };
+        let folders = harness_skills_in(home.path(), &config, &env);
+        for moved in ["claude", "codex", "omp", "opencode"] {
+            assert!(
+                folders.contains(&PathBuf::from(format!("/c/{moved}/skills"))),
+                "{moved}"
+            );
+        }
+        // An empty variable is unset.
+        assert_eq!(
+            harness_skills_in(home.path(), &config, &|_| Some("".into())).len(),
+            5
+        );
     }
 
     #[test]

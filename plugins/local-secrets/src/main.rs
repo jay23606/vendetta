@@ -1,7 +1,7 @@
 //! Vendetta's own sealed secrets, supervised by the worker or the coordinator:
 //! serves `secrets-local` (docs/protocol.md, "Secrets") to its host alone.
 //! Items live in a private file per vault, sealed under a key that
-//! `systemd-creds` keeps for the TPM where there is one, else a private file.
+//! `systemd-creds` seals to this host and its TPM where there is one, else a private file.
 //! Values travel only in a call's answer; nothing is logged.
 mod fault;
 mod key;
@@ -40,8 +40,8 @@ struct Settings {
     #[serde(rename = "enabled")]
     #[schemars(skip)]
     _enabled: Option<bool>,
-    /// Where the key comes from: `auto` seals it to the TPM through
-    /// `systemd-creds` where this host has one and keeps it in a private file
+    /// Where the key comes from: `auto` seals it with `systemd-creds` to this
+    /// host and its TPM where it has one and keeps it in a private file
     /// otherwise; `file` always keeps a private file.
     #[schemars(extend("default" = "auto"))]
     key: Option<KeySource>,

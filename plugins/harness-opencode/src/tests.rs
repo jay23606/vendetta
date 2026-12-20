@@ -242,6 +242,7 @@ mod tools {
             &ImportRequest::Remove {
                 skills: vec!["proton-pass".into()],
                 servers: vec!["brave".into(), "wrapped".into()],
+                paths: vec![config.join("skills/proton-pass")],
             },
         )
         .unwrap();

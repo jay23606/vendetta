@@ -543,6 +543,11 @@ pub enum ImportRequest {
         skills: Vec<String>,
         #[serde(default)]
         servers: Vec<String>,
+        /// The exact entries to take out, as `list` gave them (`path`): a
+        /// skill is removed only when its entry in the harness's folder is
+        /// one of these, never by name alone.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        paths: Vec<PathBuf>,
     },
 }
 
