@@ -203,7 +203,7 @@ impl Session {
                 .map(|(_, value)| String::from_utf8_lossy(value).into_owned())
         };
         if let Some(session) = header("mcp-session-id")
-            && !session.contains(['\r', '\n'])
+            && header_safe(&session)
         {
             *self.id.lock().unwrap() = Some(session);
         }
@@ -270,7 +270,7 @@ impl Session {
         };
         for message in messages {
             if let Some(version) = message["result"]["protocolVersion"].as_str()
-                && !version.contains(['\r', '\n'])
+                && header_safe(version)
             {
                 *self.version.lock().unwrap() = Some(version.to_owned());
             }
