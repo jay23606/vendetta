@@ -379,6 +379,30 @@ fn the_key_is_sealed_by_systemd_creds_where_there_is_a_tpm_else_a_file() {
 }
 
 #[test]
+fn a_seal_that_does_not_open_is_removed_and_the_key_falls_back_to_a_file() {
+    let dir = TempDir::new().unwrap();
+    let tools = TempDir::new().unwrap();
+    let script = tools.path().join("systemd-creds");
+    fs::write(
+        &script,
+        "#!/bin/sh\ncase \"$1\" in\n has-tpm2) exit 0;;\n encrypt) shift; for last; do :; done; base64 > \"$last\";;\n *) exit 1;;\nesac\n",
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let root = dir.path().join("broken");
+    fs::create_dir_all(&root).unwrap();
+    crate::key::open(&root, &Creds(Some(script))).unwrap();
+    assert!(!root.join("key.cred").exists(), "the bad seal is gone");
+    assert!(root.join("key.bin").exists());
+    assert!(
+        fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .all(|entry| !entry.file_name().to_string_lossy().ends_with(".tmp"))
+    );
+}
+
+#[test]
 fn a_store_reports_the_vaults_it_holds() {
     let dir = TempDir::new().unwrap();
     let key = crate::key::open(dir.path(), &Creds(None)).unwrap();

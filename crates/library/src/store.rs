@@ -46,8 +46,11 @@ pub fn remove_tree(path: &Path) -> Result<()> {
     }
 }
 
+/// Unique per call, so two threads writing at once never share a folder.
 fn temporary(beside: &Path, name: &str) -> PathBuf {
-    beside.join(format!("{TEMPORARY}{name}-{}", std::process::id()))
+    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    beside.join(format!("{TEMPORARY}{name}-{}-{call}", std::process::id()))
 }
 
 /// Writes `files` as a read-only tree at `at`, which must not exist; made in
@@ -222,6 +225,27 @@ mod tests {
                 bytes: b"#!/bin/sh\n".to_vec(),
             },
         ]
+    }
+
+    #[test]
+    fn two_threads_putting_at_once_never_share_a_temporary_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = std::sync::Arc::new(Store::new(dir.path().join("store")));
+        let names: Vec<_> = (0..8)
+            .map(|index| {
+                let store = store.clone();
+                std::thread::spawn(move || {
+                    for round in 0..20 {
+                        store
+                            .put(&skill(&format!("skill {index} {round}")), None)
+                            .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for thread in names {
+            thread.join().unwrap();
+        }
     }
 
     #[test]

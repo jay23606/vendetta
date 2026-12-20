@@ -119,25 +119,32 @@ pub fn open(dir: &Path, creds: &Creds) -> Result<Key, Fault> {
     }
     let key = random()?;
     if creds.has_tpm() && creds.seal(&*key, &sealed) {
-        // The credential must open before it is trusted with the only copy.
-        let opened = creds.open(&sealed).ok_or(fault::LOCKED)?;
-        if opened.as_slice() == *key {
+        // The credential must open before it is trusted with the only copy;
+        // one that does not is removed, and the key falls back to a file.
+        if creds
+            .open(&sealed)
+            .is_some_and(|opened| opened.as_slice() == *key)
+        {
             return Ok(key);
         }
         let _ = fs::remove_file(&sealed);
     }
+    // Written whole beside its place, then linked in: a crash leaves no
+    // half key, and a key made meanwhile is kept.
+    let partial = dir.join(format!(".key.{}.tmp", std::process::id()));
+    let _ = fs::remove_file(&partial);
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(&plain)
+        .open(&partial)
         .map_err(|_| fault::STORE)?;
-    file.write_all(&*key).map_err(|_| fault::STORE)?;
-    file.sync_all().map_err(|_| fault::STORE)?;
-    let mut mode = fs::metadata(&plain)
-        .map_err(|_| fault::STORE)?
-        .permissions();
-    mode.set_mode(0o600);
+    let written = file
+        .write_all(&*key)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| fs::hard_link(&partial, &plain));
+    let _ = fs::remove_file(&partial);
+    written.map_err(|_| fault::STORE)?;
     Ok(key)
 }
 
