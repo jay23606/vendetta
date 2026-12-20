@@ -722,6 +722,11 @@ listen = "{relay_socket}"
             leaked = run([*inside, 'grep', '-rl', url.split('//')[1].split('/')[0], tools, '/home/agent'],
                          check=False).stdout
             assert not leaked.strip(), f'the server\'s address reached the sandbox: {leaked}'
+            def folder_revision():
+                text = run([*inside, 'cat', f'{tools}/shared/state.json'], check=False).stdout
+                return json.loads(text)['revision'] if text.strip() else 0
+            before = folder_revision()
+            assert before > 0, 'the folder carries no revision'
             # Unpicked, the skill and the gateway entry go.
             for item in ('skill:sandbox-notes', 'mcp:stand'):
                 client.call('sharing_set', {'to': f'project:{name}', 'what': item, 'on': False})
@@ -729,6 +734,8 @@ listen = "{relay_socket}"
                              check=False).returncode != 0
                  and 'vendetta' not in run([*inside, 'cat', f'{tools}/shared/.mcp.json'], check=False).stdout,
                  'an unpicked skill and the gateway stayed', timeout=60, every=2)
+            # The change moved the folder's revision, which the host reports over the link.
+            assert folder_revision() > before, 'the revision stayed with the folder changed'
             print('PASS a skill and a server picked for the admin\'s sandbox projects reach the sandbox in a '
                   'read-only folder its harnesses register; the server\'s address never does, and unpicking takes both')
 

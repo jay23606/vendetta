@@ -187,7 +187,7 @@ DIAGNOSE = r'''PATH=$HOME/.local/bin:$PATH
 echo '## worker'; journalctl --user -u vendetta-notify -n 80 --no-pager -o cat
 echo '## agents'; vendetta agent list
 echo '## shim'; cat /var/log/macshim.log 2>/dev/null
-echo '## tools'; vendetta tools status 2>&1 | tail -40; cat ~/.local/state/vendetta/tools/host/shared/plugin/.mcp.json; ls -la ~/.local/state/vendetta/tools/host/shared/mcp/
+echo '## tools'; vendetta tools status 2>&1 | tail -40; cat ~/.local/state/vendetta/tools/host/vendetta-tools/shared/.mcp.json; ls -la ~/.local/state/vendetta/tools/host/mcp/
 echo '## worker tools'; journalctl --user -u vendetta-notify --no-pager -o cat | grep -i 'tools\|gateway\|mcp' | tail -40
 for log in $(ls -d ~/.cache/claude-cli-nodejs/*/mcp-logs-* 2>/dev/null); do echo "## $log"; tail -c 3000 "$log"/* ; done
 for socket in $(ls -d /tmp/tmux-$(id -u)/* "$XDG_RUNTIME_DIR"/vendetta/*tmux* 2>/dev/null); do
@@ -1006,7 +1006,7 @@ EOF''')
         assert shared.returncode == 0, f'share host --mcp cstand@coordinator failed:\n{shared.stdout}\n{shared.stderr}'
         # `share` returns once the plugin serves it: the gateway is already in the worker's
         # agents' plugin, which Claude reads when it starts, so the agent created next has it.
-        handed = vm.ssh('grep -q \'"vendetta"\' ~/.local/state/vendetta/tools/host/shared/plugin/.mcp.json',
+        handed = vm.ssh('grep -q \'"vendetta"\' ~/.local/state/vendetta/tools/host/vendetta-tools/shared/.mcp.json',
                         check=False)
         assert handed.returncode == 0, 'share host --mcp returned before vm\'s agents got the gateway'
         done = vt('agent create --provider claude --cwd ~/projects/demo --prompt VM-PING-tools', check=False,

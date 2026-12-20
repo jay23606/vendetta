@@ -2219,8 +2219,8 @@ brave-mcp types a secret for that agent alone; no call off this host carries one
 | `skip_set {add, remove}` | the owner | Leaves out (`add`) or gives again (`remove`) library entries for the owner's own agents on every host: `skill:NAME`, `mcp:NAME`, `tool:SERVER/TOOL`. The list lives with the library and reaches workers in the manifest. `{skip}`, every skip now. |
 | `share_items_report {skills, mcp}` | the plugin that shares tools | The library's names and states, whole: `skills: [{id, name, description, source, state: "ok", reason}]`, `mcp: [{id, name, transport: "http", tools?, source, state: "ok"\|"failed", reason}]`, `tools` the names its last listing gave; `failed` is a server that would not answer, whose sign-in is missing (`vendetta mcp login NAME`) or whose references wait for you (`vendetta secret confirm`). Kept until the next report or its connection ends. Publishes `sharing` and `proxy`. |
 
-Each target's `vendetta-tools/shared/state.json` is `{skills, mcp, revision}`: digests, and the manifest
-revision it reflects. A container's host reads it over the container's link and tells the
+Each target's `vendetta-tools/shared/state.json` is `{skills, mcp, revision}`: digests, and a revision that
+changes whenever the folder's content does (the library's or the target's picks). A container's host reads it over the container's link and tells the
 container's worker, at link start and at each revision change, `tools_report {targets: [{id, kind:
 "sandbox"\|"person", dir: "/run/vendetta-tools/shared", revision}]}` for that container alone; the
 worker, accepting it only from its host's link, has its own harnesses register exactly that target

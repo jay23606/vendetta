@@ -402,7 +402,7 @@ pub fn own_targets() -> bool {
 /// The tools target of the agents this worker starts on its own host.
 pub const HOST_TOOLS: &str = "agents";
 
-/// Its folder: `<state>/tools/host`, whose `shared/plugin` their Claude loads.
+/// Its folder: `<state>/tools/host`, whose `vendetta-tools/shared` their Claude loads.
 pub(crate) fn host_tools_dir() -> PathBuf {
     vendetta_protocol::state_directory().join("tools/host")
 }

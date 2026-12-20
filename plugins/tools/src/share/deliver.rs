@@ -250,13 +250,21 @@ pub fn sync(
         write(&mcp_path, mcp.as_bytes(), 0o600)?;
     }
     let (skill_digest, server_digest) = digests(skills, servers);
-    let state =
-        json!({"skills": skill_digest, "mcp": server_digest, "revision": revision}).to_string();
+    let state = json!({"skills": skill_digest, "mcp": server_digest, "revision": changes(
+        &skill_digest, &server_digest, revision)})
+    .to_string();
     let state_path = root.join("state.json");
     if std::fs::read(&state_path).ok().as_deref() != Some(state.as_bytes()) {
         write(&state_path, state.as_bytes(), 0o600)?;
     }
     Ok((skill_digest, server_digest))
+}
+
+/// The folder's revision: it differs whenever what the folder holds does,
+/// the library's revision or the target's picks.
+fn changes(skills: &str, servers: &str, library: u64) -> u64 {
+    let hash = Sha256::digest(format!("{skills}\n{servers}\n{library}"));
+    u64::from_be_bytes(hash[..8].try_into().expect("eight bytes")) >> 1
 }
 
 /// The servers a target's folder offers now, as last delivered: `None`

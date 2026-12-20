@@ -449,7 +449,7 @@ Existing, changed:
 - `tests/sandboxes.py --runtime podman --people`: Claude and Git per project (a person's
   project with Claude while the person has none, and none from a person's list taken away),
   the target folders always mounted.
-- `tests/shared_tools.py`, `tests/claude_shared.py`: picks from the store; Everyone reaching
+- `tests/shared_tools.py`: picks from the store; Everyone reaching
   the admin's sandboxes; auto reload after `sharing_set mcp:` with no `instance_reload`.
 - `tests/voice_people.py`: Voice from the store, off refuses at once, no restart.
 - `tests/providers.py`: no `given` nodes on a person's worker.
