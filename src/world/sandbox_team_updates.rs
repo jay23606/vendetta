@@ -4,8 +4,9 @@
 //!   and only the owner does;
 //! - the host's global setting reaches the sandbox, and a sandbox that
 //!   strays from it is brought back;
-//! - its quiet reply to a team update stays silent on the host, and a loud
-//!   one alerts.
+//! - the turn a team update starts is listed quiet unless its setting is on,
+//!   and its quiet reply, heard of through the activity feed, alerts nobody
+//!   on the host while a loud one does.
 
 use super::sandbox::Host;
 use super::wait;
@@ -23,6 +24,8 @@ struct Pair {
     /// The sandbox's fixture agents, held: one ends when dropped.
     manager_agent: super::Agent,
     member_agent: super::Agent,
+    /// A second member: a turn's news is told once per member and reply.
+    other_agent: super::Agent,
     /// Kept subscribed: a worker keeps notifications only while one is.
     _listener: vendetta_protocol::Client,
 }
@@ -40,7 +43,7 @@ fn pair() -> Pair {
     );
     host.create(NAME);
     let repo = &host.repos[NAME];
-    for _ in 0..2 {
+    for _ in 0..3 {
         host.worker
             .call(
                 "create_agent",
@@ -49,25 +52,26 @@ fn pair() -> Pair {
             .unwrap();
     }
     let mut agents = Vec::new();
-    wait("two sandbox agents idle", || {
+    wait("three sandbox agents idle", || {
         agents = host
             .agents(NAME)
             .into_iter()
             .filter(|agent| agent["state"] == "idle" && agent["session_id"] != "")
             .collect();
-        agents.len() == 2
+        agents.len() == 3
     });
     let owner = host.worker.owner();
     let as_owner = |method: &str, params: Value| host.worker.as_agent(&owner, method, params);
-    let (manager, member) = (agents[0].clone(), agents[1].clone());
+    let (manager, member, other) = (agents[0].clone(), agents[1].clone(), agents[2].clone());
     as_owner(
         "assign_agents",
-        json!({"manager": manager["conversation_key"], "members": [member["conversation_key"]]}),
+        json!({"manager": manager["conversation_key"],
+               "members": [member["conversation_key"], other["conversation_key"]]}),
     )
     .unwrap();
     as_owner(
         "mute_agents",
-        json!({"agents": [member["conversation_key"]], "muted": true}),
+        json!({"agents": [member["conversation_key"], other["conversation_key"]], "muted": true}),
     )
     .unwrap();
     let pid = |agent: &Value| agent["sandbox"]["pid"].as_u64().unwrap() as u32;
@@ -79,6 +83,7 @@ fn pair() -> Pair {
         _listener: listener,
         manager_agent: inside.agent_at(pid(&manager)),
         member_agent: inside.agent_at(pid(&member)),
+        other_agent: inside.agent_at(pid(&other)),
         manager_pid: pid(&manager),
         manager: manager["conversation_key"].clone(),
         member: member["conversation_key"].clone(),
@@ -142,6 +147,15 @@ impl Pair {
         inside.status(agent, json!({"state": "idle", "detail": "Done"}));
         // Its notifications heard the turn end before another begins.
         inside.seen_ended(agent);
+        wait("the agent listed idle", || {
+            inside.call("list_agents", json!({})).is_ok_and(|listing| {
+                listing["agents"].as_array().is_some_and(|agents| {
+                    agents
+                        .iter()
+                        .any(|listed| listed["pid"] == agent.pid && listed["state"] == "idle")
+                })
+            })
+        });
     }
 }
 
@@ -226,7 +240,8 @@ fn a_sandbox_follows_the_hosts_global_setting_and_a_sandbox_that_strays_returns(
         pair.inside_global() == json!(true)
     });
 
-    // A manager's override is computed against the host's global setting.
+    // A manager's own setting is stored whatever the global one is, and no
+    // change of the global one touches it.
     pair.as_owner(
         "set_team_updates",
         json!({"agent": pair.manager, "on": false}),
@@ -234,6 +249,14 @@ fn a_sandbox_follows_the_hosts_global_setting_and_a_sandbox_that_strays_returns(
     .unwrap();
     wait("the override listed", || pair.shown() == json!(false));
     assert_eq!(pair.inside_global(), json!(true));
+    for global in [false, true] {
+        pair.as_owner("set_team_updates", json!({"on": global}))
+            .unwrap();
+        wait("the sandbox follows", || {
+            pair.inside_global() == json!(global)
+        });
+        assert_eq!(pair.shown(), json!(false), "the override stays");
+    }
 
     // A refused call changes nothing in a sandbox.
     let refused = pair.as_owner("set_team_updates", json!({"on": "yes"}));
@@ -274,7 +297,7 @@ fn a_sandbox_managers_turn_for_a_team_update_is_quiet_unless_its_setting_is_on()
     )
     .unwrap();
     let before = pair.typed(pair.manager_pid).len();
-    pair.turn(&pair.member_agent, "MEMBER_TWO");
+    pair.turn(&pair.other_agent, "MEMBER_TWO");
     wait("the manager told again", || told(before));
     wait("its turn is no quiet one", || quiet() == Some(json!(false)));
 }
@@ -366,7 +389,7 @@ fn a_sandbox_managers_quiet_reply_stays_silent_on_the_host_through_the_activity_
     )
     .unwrap();
     let before = pair.typed(pair.manager_pid).len();
-    pair.turn(&pair.member_agent, "MEMBER_TWO");
+    pair.turn(&pair.other_agent, "MEMBER_TWO");
     wait("the manager told again", || told(before));
     journal_turn(&pair, &pair.manager_agent, "LOUD_MANAGER");
     wait("the loud reply alerts", || {

@@ -1285,3 +1285,49 @@ fn a_quiet_reply_a_sandbox_recorded_alerts_the_owner_of_no_one() {
         "a quiet one, as its sandbox saw it, does not"
     );
 }
+
+#[test]
+fn a_quiet_turns_end_is_no_alert_and_the_next_question_or_approval_still_is() {
+    vendetta_layers_testing::serve();
+    let settings = Settings::default();
+    let router = Router {
+        settings: &settings,
+        master: None,
+        control: None,
+        relay: None,
+        feed: None,
+    };
+    let route = |activity: Activity, quiet: bool, awaiting: &mut Awaiting| {
+        router.route(
+            Happened {
+                process: "process".into(),
+                key: "conversation".into(),
+                provider: "fixture",
+                activity,
+                title: "Manager",
+                project: "demo",
+                master: false,
+                pane: "",
+                session: "",
+                session_file: None,
+                detail: "",
+                updated_ms: 1,
+                expiry: EXPIRY,
+                turn_started_ms: None,
+                background: 0,
+                muted: false,
+                quiet,
+            },
+            awaiting,
+        )
+    };
+    let mut awaiting = Awaiting::default();
+    // Its end says it alerted nobody, so the caller keeps no note of it that
+    // would hold back what follows.
+    assert!(!route(Activity::Completed, true, &mut awaiting));
+    assert!(awaiting.held.is_empty());
+    for next in [Activity::Approval, Activity::Input] {
+        assert!(route(next, true, &mut awaiting), "{next:?}");
+    }
+    assert_eq!(awaiting.held.len(), 2, "both alert the owner");
+}

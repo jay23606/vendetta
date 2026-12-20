@@ -370,6 +370,9 @@ pub struct Link {
     /// When the host last pushed its global Manager updates setting here,
     /// while that has not taken.
     team_updates_tried: Mutex<Option<Instant>>,
+    /// Counts the host's changes of that setting, so a push that failed
+    /// meanwhile is not held back by them.
+    team_updates_moved: AtomicU64,
     /// A host's sandbox: the fingerprint of the folders last copied in on
     /// this link, copied again when they change or it relinks.
     copied: Mutex<Option<String>>,
@@ -438,6 +441,7 @@ impl Link {
             snapshot: Mutex::default(),
             dirty: (Mutex::new(Dirty::all()), Condvar::new()),
             team_updates_tried: Mutex::new(None),
+            team_updates_moved: AtomicU64::new(0),
             activity_seq: Mutex::new(None),
             copied: Mutex::new(None),
             platform: Mutex::new((None, None)),
@@ -499,6 +503,7 @@ impl Link {
     /// The host's global Manager updates setting changed: its sandbox reads
     /// its own again and follows it, within its own bounded call.
     pub(crate) fn mark_teams(&self) {
+        self.team_updates_moved.fetch_add(1, Ordering::AcqRel);
         *self.team_updates_tried.lock().unwrap() = None;
         self.dirty.0.lock().unwrap().teams = true;
         self.dirty.1.notify_one();
@@ -507,33 +512,31 @@ impl Link {
     /// Brings the sandbox's global Manager updates setting to the host's,
     /// which its own managers' replies follow unless one overrides it. Only
     /// the host that owns the sandbox does: an attached one has its own host.
-    /// `read` asks the sandbox now; otherwise what it last said is compared,
-    /// and a failed push waits [`SYNC_RETRY`] unless the host's setting moved.
-    pub(crate) fn sync_team_updates(&self, read: bool) {
+    /// What the sandbox last said is compared; a failed push waits
+    /// [`SYNC_RETRY`] from when it failed, unless the host's setting moved.
+    pub(crate) fn sync_team_updates(&self) {
         if self.sandbox.attached {
             return;
         }
         let host = vendetta_agents::agents::teams::current().team_updates;
-        let theirs = if read {
-            self.call("teams", json!({}), REFRESH_CALL)
-                .ok()
-                .and_then(|listing| listing["team_updates"].as_bool())
-        } else {
-            self.snapshot.lock().unwrap().team_updates
-        };
-        if theirs.is_none_or(|theirs| theirs == host) {
-            return;
-        }
-        if !read
-            && self
-                .team_updates_tried
-                .lock()
-                .unwrap()
-                .is_some_and(|at| at.elapsed() < vendetta_protocol::scaled(SYNC_RETRY))
+        if self
+            .snapshot
+            .lock()
+            .unwrap()
+            .team_updates
+            .is_none_or(|theirs| theirs == host)
         {
             return;
         }
-        *self.team_updates_tried.lock().unwrap() = Some(Instant::now());
+        if self
+            .team_updates_tried
+            .lock()
+            .unwrap()
+            .is_some_and(|at| at.elapsed() < vendetta_protocol::scaled(SYNC_RETRY))
+        {
+            return;
+        }
+        let moved = self.team_updates_moved.load(Ordering::Acquire);
         match self.call("set_team_updates", json!({"on": host}), REFRESH_CALL) {
             Ok(_) => {
                 self.snapshot.lock().unwrap().team_updates = Some(host);
@@ -543,6 +546,11 @@ impl Link {
                 self.dirty.1.notify_one();
             }
             Err(error) => {
+                // Stamped once the call has returned, so its own time counts
+                // for nothing; not over a host change that came meanwhile.
+                if self.team_updates_moved.load(Ordering::Acquire) == moved {
+                    *self.team_updates_tried.lock().unwrap() = Some(Instant::now());
+                }
                 eprintln!("Sandbox {}: Manager updates: {error:#}", self.sandbox.name);
             }
         }
@@ -613,16 +621,20 @@ impl Link {
         {
             self.snapshot.lock().unwrap().overview = Some(overview);
         }
-        if dirty.teams
-            && let Ok(listing) = self.call("teams", json!({}), REFRESH_CALL)
-        {
-            let mut teams = listing["teams"].as_array().cloned().unwrap_or_default();
-            teams.truncate(MAX_AGENTS);
-            let mut snapshot = self.snapshot.lock().unwrap();
-            snapshot.team_updates = listing["team_updates"].as_bool();
-            if snapshot.teams != teams {
-                snapshot.teams = teams;
-                events.push(Event::Teams);
+        if dirty.teams {
+            match self.call("teams", json!({}), REFRESH_CALL) {
+                Ok(listing) => {
+                    let mut teams = listing["teams"].as_array().cloned().unwrap_or_default();
+                    teams.truncate(MAX_AGENTS);
+                    let mut snapshot = self.snapshot.lock().unwrap();
+                    snapshot.team_updates = listing["team_updates"].as_bool();
+                    if snapshot.teams != teams {
+                        snapshot.teams = teams;
+                        events.push(Event::Teams);
+                    }
+                }
+                // Read again, whatever else is happening meanwhile.
+                Err(_) => self.dirty.0.lock().unwrap().teams = true,
             }
         }
         if dirty.prompts
@@ -1216,6 +1228,7 @@ fn mismatch(name: &str, speaks: &str) -> String {
 fn refresh_loop(link: &Link, links: &Links, conn: &Arc<Conn>) {
     let gap = vendetta_protocol::scaled(REFRESH_GAP);
     let mut last = Instant::now() - gap;
+    let mut last_full = Instant::now();
     let mut tried = false;
     while !conn.closed.load(Ordering::Acquire) {
         let dirty = {
@@ -1235,9 +1248,21 @@ fn refresh_loop(link: &Link, links: &Links, conn: &Arc<Conn>) {
                     .0;
             }
             let mut taken = std::mem::take(&mut *dirty);
-            if idle && !taken.agents && !taken.history && taken.transcripts.is_empty() {
-                // Nothing said it changed: reread all now and then anyway.
+            let said = taken.agents
+                || taken.history
+                || taken.teams
+                || taken.prompts
+                || taken.projects
+                || taken.activity
+                || !taken.transcripts.is_empty();
+            // Nothing said it changed, or events never leave it quiet long
+            // enough: reread all now and then anyway.
+            let due = vendetta_protocol::timer("LINK_REFRESH", REFRESH);
+            if !said || last_full.elapsed() >= due {
+                let transcripts = std::mem::take(&mut taken.transcripts);
                 taken = Dirty::all();
+                taken.transcripts = transcripts;
+                last_full = Instant::now();
             }
             taken
         };
@@ -1250,7 +1275,7 @@ fn refresh_loop(link: &Link, links: &Links, conn: &Arc<Conn>) {
         let first = !conn.fresh.load(Ordering::Acquire);
         let dirty = if first { Dirty::all() } else { dirty };
         let took = link.refresh(links, dirty);
-        link.sync_team_updates(false);
+        link.sync_team_updates();
         if took && first {
             // Its agents are this link's now: it runs.
             conn.fresh.store(true, Ordering::Release);

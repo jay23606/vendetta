@@ -741,10 +741,10 @@ fn host_team_call_in(
     }
 }
 
-/// `set_team_updates`: naming a sandbox manager it is forwarded, once its
-/// sandbox's global setting is the host's, so the sandbox compares the
-/// manager's against the host's; naming none, the host commits its own, then
-/// each of its sandboxes is marked to follow, within its own refresh.
+/// `set_team_updates`: naming a sandbox manager it is forwarded, and its
+/// sandbox stores that manager's own setting whatever its global one is;
+/// naming none, the host commits its own, then each of its sandboxes is
+/// marked to follow, within its own refresh.
 fn set_team_updates(
     control: &mut dyn Handle,
     links: &Arc<Links>,
@@ -758,7 +758,6 @@ fn set_team_updates(
             bail!("owner_only: only the owner sets Manager updates; an agent may not");
         }
         control.require_owner_or_worker("set_team_updates")?;
-        link(links, name)?.sync_team_updates(true);
         let mut result = keys_call(control, links, "set_team_updates", args, &["agent"])?;
         // The answer names the manager as its sandbox's key.
         if let Some(result) = result.as_mut() {

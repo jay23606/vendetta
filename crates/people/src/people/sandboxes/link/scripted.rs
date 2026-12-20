@@ -368,7 +368,51 @@ fn the_owning_host_brings_a_sandbox_to_its_global_manager_updates_setting_and_an
         attached.sandbox.asked("teams").len() > 1
     });
     assert!(attached.sandbox.asked("set_team_updates").is_empty());
-    // A per-manager set's read-first sync leaves it alone too.
-    attached.link.sync_team_updates(true);
+    attached.link.sync_team_updates();
     assert!(attached.sandbox.asked("set_team_updates").is_empty());
+}
+
+#[test]
+fn a_failed_push_of_the_global_setting_waits_before_trying_again_unless_the_host_moved() {
+    let linked = linked(&[
+        ("teams", Ok(json!({"teams": [], "team_updates": true}))),
+        ("set_team_updates", Err("busy".into())),
+    ]);
+    running(&linked);
+    wait("the first push", || {
+        !linked.sandbox.asked("set_team_updates").is_empty()
+    });
+    // Its refreshes go on, and the push is not made again for a while.
+    linked.sandbox.event(Event::Teams);
+    wait("its teams read again", || {
+        linked.sandbox.asked("teams").len() > 1
+    });
+    linked.sandbox.event(Event::Teams);
+    wait("its teams read once more", || {
+        linked.sandbox.asked("teams").len() > 2
+    });
+    assert_eq!(linked.sandbox.asked("set_team_updates").len(), 1);
+    // A change of the host's setting tries at once.
+    linked.link.mark_teams();
+    wait("the push again", || {
+        linked.sandbox.asked("set_team_updates").len() > 1
+    });
+}
+
+#[test]
+fn a_teams_read_that_failed_is_made_again_while_other_events_come() {
+    let linked = linked(&[("teams", Err("busy".into()))]);
+    running(&linked);
+    wait("the first teams read", || {
+        !linked.sandbox.asked("teams").is_empty()
+    });
+    let first = linked.sandbox.asked("teams").len();
+    // Agents events keep coming; the failed read is tried again regardless.
+    for _ in 0..3 {
+        linked.sandbox.event(Event::Agents);
+        thread::sleep(Duration::from_millis(50));
+    }
+    wait("the read tried again", || {
+        linked.sandbox.asked("teams").len() > first
+    });
 }

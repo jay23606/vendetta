@@ -2333,7 +2333,8 @@ impl Router<'_> {
             if let Some((control, entry)) = recorded {
                 control.record_activity(entry);
             }
-            return true;
+            // A quiet turn's end is no alert, nor does it hold back the next.
+            return !quiet;
         }
         let alert = (!exited)
             .then(|| {
