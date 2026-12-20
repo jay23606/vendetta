@@ -327,20 +327,29 @@ fn copied(sandbox: &Sandbox) -> Vec<(PathBuf, &'static str)> {
     folders
 }
 
-/// Each regular file under `folder`, relative, sorted: sockets and links
-/// stay behind.
+/// Each regular file under `folder`, relative, sorted. A link is followed
+/// (a skill is a link into `store/`), so the copy holds the files it points
+/// at while they stay inside `folder`; sockets, links out of it and anything
+/// else stay behind.
 fn files(folder: &Path) -> Vec<PathBuf> {
-    fn walk(root: &Path, at: &Path, found: &mut Vec<PathBuf>) {
+    /// Links deeper than this are not followed, so a loop ends.
+    const DEPTH: usize = 12;
+    fn walk(root: &Path, inside: &Path, at: &Path, depth: usize, found: &mut Vec<PathBuf>) {
         let Ok(entries) = std::fs::read_dir(at) else {
             return;
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            let Ok(kind) = entry.file_type() else {
+            let Ok(kind) = std::fs::metadata(&path).map(|meta| meta.file_type()) else {
                 continue;
             };
+            if !std::fs::canonicalize(&path).is_ok_and(|real| real.starts_with(inside)) {
+                continue;
+            }
             if kind.is_dir() {
-                walk(root, &path, found);
+                if depth < DEPTH {
+                    walk(root, inside, &path, depth + 1, found);
+                }
             } else if kind.is_file()
                 && let Ok(relative) = path.strip_prefix(root)
             {
@@ -349,7 +358,10 @@ fn files(folder: &Path) -> Vec<PathBuf> {
         }
     }
     let mut found = Vec::new();
-    walk(folder, folder, &mut found);
+    let Ok(inside) = std::fs::canonicalize(folder) else {
+        return found;
+    };
+    walk(folder, &inside, folder, 0, &mut found);
     found.sort();
     found
 }
@@ -512,19 +524,24 @@ mod tests {
     }
 
     #[test]
-    fn copied_folders_leave_sockets_and_links_behind() {
+    fn copied_folders_follow_links_inside_and_leave_sockets_and_links_out_behind() {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path();
         std::fs::create_dir_all(folder.join("shared/skills/a")).unwrap();
         std::fs::write(folder.join("gitconfig"), "x").unwrap();
         std::fs::write(folder.join("shared/skills/a/SKILL.md"), "y").unwrap();
         std::os::unix::fs::symlink("/etc/passwd", folder.join("link")).unwrap();
+        std::fs::create_dir_all(folder.join("store/h")).unwrap();
+        std::fs::write(folder.join("store/h/SKILL.md"), "z").unwrap();
+        std::os::unix::fs::symlink("../../store/h", folder.join("shared/skills/b")).unwrap();
         let _socket = std::os::unix::net::UnixListener::bind(folder.join("git.sock")).unwrap();
         assert_eq!(
             files(folder),
             [
                 PathBuf::from("gitconfig"),
-                PathBuf::from("shared/skills/a/SKILL.md")
+                PathBuf::from("shared/skills/a/SKILL.md"),
+                PathBuf::from("shared/skills/b/SKILL.md"),
+                PathBuf::from("store/h/SKILL.md"),
             ]
         );
     }

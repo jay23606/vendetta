@@ -2201,7 +2201,7 @@ brave-mcp types a secret for that agent alone; no call off this host carries one
 | Method | Callers | Result |
 |---|---|---|
 | `tools_targets {}` | the plugin that shares tools | `{targets}`: [`proxy_targets`](#claude-proxy)' targets that take tools (`bridge` set), with their `shared` picks. |
-| `tools_report {library, targets}` | the plugin that shares tools | `library`: `{revision, connected}`, the manifest it holds. Each target's `{id, kind, instance, sandbox, state: "ready"\|"error", error, dir, inside, revision, mcp_in_use, served}`: `dir` its `shared/` folder, `inside` the same as the target's processes see it, `revision` the manifest revision it reflects, `mcp_in_use` `{vendetta: count}` its sessions on the gateway now, `served` `{skills, mcp, tools}` the picks it serves now; kept until the next report or its connection ends. |
+| `tools_report {library, targets}` | the plugin that shares tools | `library`: `{revision, connected}`, the manifest it holds. Each target's `{id, kind, instance, sandbox, state: "ready"\|"error", error, dir, inside, revision, skills, gateway, mcp_in_use, served}`: `dir` its `shared/` folder, `inside` the same as the target's processes see it, `revision` changes whenever the folder's content does, `skills` a digest of its skill names and hashes, `gateway` whether its `.mcp.json` names the gateway, `mcp_in_use` `{vendetta: count}` its sessions on the gateway now, `served` `{skills, mcp, tools}` the picks it serves now; kept until the next report or its connection ends. |
 | `tools_caller {target, token}` | the plugin that shares tools | `{}` when `token`, a [`secret_caller`](#secrets) token a session on target `target`'s gateway named itself with, names a live agent of that target (`agents`: this worker's own; `sandbox:NAME`: that sandbox's); else `secrets_denied`. |
 | `tools_status {}` | any | The latest `tools_report` with `plugin: "running"` and `pending`, the targets whose picks it does not serve yet (none in error), and `registrations`, each running harness's registration of each host target (`{target, harness, state: registered\|removed\|unsupported\|error, how, clashes: [NAME], error?}`), or `plugin: "unavailable"`. `vendetta share` waits for none pending. |
 | `skill_review {source, ref?, live}` | any | `{source, ref, commit, skills: [{name, description, hash, bytes, files: [{path, sha256, bytes, text, flagged}], installed, changes}]}`: the source fetched and read whole (`live`: a folder of this host), installing nothing. |
@@ -2219,10 +2219,10 @@ brave-mcp types a secret for that agent alone; no call off this host carries one
 | `skip_set {add, remove}` | the owner | Leaves out (`add`) or gives again (`remove`) library entries for the owner's own agents on every host: `skill:NAME`, `mcp:NAME`, `tool:SERVER/TOOL`. The list lives with the library and reaches workers in the manifest. `{skip}`, every skip now. |
 | `share_items_report {skills, mcp}` | the plugin that shares tools | The library's names and states, whole: `skills: [{id, name, description, source, state: "ok", reason}]`, `mcp: [{id, name, transport: "http", tools?, source, state: "ok"\|"failed", reason}]`, `tools` the names its last listing gave; `failed` is a server that would not answer, whose sign-in is missing (`vendetta mcp login NAME`) or whose references wait for you (`vendetta secret confirm`). Kept until the next report or its connection ends. Publishes `sharing` and `proxy`. |
 
-Each target's `vendetta-tools/shared/state.json` is `{skills, mcp, revision}`: digests, and a revision that
+Each target's `vendetta-tools/shared/state.json` is `{skills, mcp, gateway, revision}`: digests, whether the gateway is offered, and a revision that
 changes whenever the folder's content does (the library's or the target's picks). A container's host reads it over the container's link and tells the
 container's worker, at link start and at each revision change, `tools_report {targets: [{id, kind:
-"sandbox"\|"person", dir: "/run/vendetta-tools/shared", revision}]}` for that container alone; the
+"sandbox"\|"person", dir: "/run/vendetta-tools/shared", revision, skills, gateway}]}` for that container alone; the
 worker, accepting it only from its host's link, has its own harnesses register exactly that target
 and remove it once a target leaves the report. A session told to restart is told once.
 

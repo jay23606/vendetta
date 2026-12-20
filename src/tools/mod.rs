@@ -48,6 +48,8 @@ fn valid(report: &Value) -> bool {
                                     | "dir"
                                     | "inside"
                                     | "revision"
+                                    | "skills"
+                                    | "gateway"
                                     | "mcp_in_use"
                                     | "served"
                             )

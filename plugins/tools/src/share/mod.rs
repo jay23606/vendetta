@@ -70,6 +70,10 @@ pub struct Served {
     pub error: Option<String>,
     /// The manifest revision its folder reflects.
     pub revision: Option<u64>,
+    /// The digest of its folder's skill names and hashes, and whether
+    /// `.mcp.json` names the gateway.
+    pub skills: Option<String>,
+    pub gateway: Option<bool>,
 }
 
 impl Served {
@@ -206,6 +210,8 @@ impl Sharing {
                     let now: BTreeSet<String> = key.0.iter().cloned().collect();
                     changed = before.is_some_and(|before| before != now);
                     served.offered = Some(now);
+                    served.skills = Some(key.1.clone());
+                    served.gateway = Some(has_servers);
                     served.delivered = Some(key);
                     served.error = None;
                 }

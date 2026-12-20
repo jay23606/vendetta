@@ -199,6 +199,8 @@ fn report(targets: &BTreeMap<String, Live>, held: &library::consume::Held) -> Va
             "dir": live.target.place().root(),
             "inside": live.target.place().inside_root(),
             "revision": live.share.revision,
+            "skills": live.share.skills,
+            "gateway": live.share.gateway,
             // Each upstream's sessions using it now; counts only.
             "mcp_in_use": live.share.in_use(),
             // Synced each turn: what `vendetta share` waits for.

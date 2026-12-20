@@ -99,8 +99,10 @@ pub type Skill<'a> = (&'a str, &'a str);
 
 /// The digests that tell a target's sessions what changed.
 pub fn digests(skills: &[Skill], servers: &[&str]) -> (String, String) {
+    let mut sorted: Vec<&Skill> = skills.iter().collect();
+    sorted.sort();
     let mut skill_digest = Sha256::new();
-    for (name, hash) in skills {
+    for (name, hash) in sorted {
         skill_digest.update(format!("{name}={hash}\n"));
     }
     let mut server_digest = Sha256::new();
@@ -108,7 +110,7 @@ pub fn digests(skills: &[Skill], servers: &[&str]) -> (String, String) {
         server_digest.update(format!("{server}\n"));
     }
     (
-        hex(&skill_digest.finalize())[..16].to_owned(),
+        format!("sha256:{}", hex(&skill_digest.finalize())),
         hex(&server_digest.finalize())[..16].to_owned(),
     )
 }
@@ -250,9 +252,10 @@ pub fn sync(
         write(&mcp_path, mcp.as_bytes(), 0o600)?;
     }
     let (skill_digest, server_digest) = digests(skills, servers);
-    let state = json!({"skills": skill_digest, "mcp": server_digest, "revision": changes(
-        &skill_digest, &server_digest, revision)})
-    .to_string();
+    let state =
+        json!({"skills": skill_digest, "mcp": server_digest, "gateway": !servers.is_empty(),
+        "revision": changes(&skill_digest, &server_digest, revision)})
+        .to_string();
     let state_path = root.join("state.json");
     if std::fs::read(&state_path).ok().as_deref() != Some(state.as_bytes()) {
         write(&state_path, state.as_bytes(), 0o600)?;

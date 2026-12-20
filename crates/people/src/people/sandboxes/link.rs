@@ -884,7 +884,8 @@ impl Link {
                 .join("shared/state.json"),
         )
         .ok()?;
-        let revision = serde_json::from_slice::<Value>(&state).ok()?["revision"].as_u64()?;
+        let state = serde_json::from_slice::<Value>(&state).ok()?;
+        let revision = state["revision"].as_u64()?;
         let kind = if vendetta_base::settings::person::is_person() {
             "person"
         } else {
@@ -896,6 +897,8 @@ impl Link {
             "state": "ready",
             "dir": format!("{}/shared", crate::claude_proxy::TOOLS_MOUNT),
             "revision": revision,
+            "skills": state["skills"],
+            "gateway": state["gateway"],
         }]}))
     }
 
@@ -2184,13 +2187,19 @@ for line in sys.stdin:
         std::fs::create_dir_all(&shared).unwrap();
         std::fs::write(shared.join("state.json"), r#"{"skills":"a","mcp":"b"}"#).unwrap();
         assert_eq!(link.tools_report(), None, "no revision yet");
-        std::fs::write(shared.join("state.json"), r#"{"revision":7}"#).unwrap();
+        std::fs::write(
+            shared.join("state.json"),
+            r#"{"revision":7,"skills":"sha256:ab","gateway":true}"#,
+        )
+        .unwrap();
         let report = link.tools_report().unwrap();
         let target = &report["targets"][0];
         assert_eq!(target["id"], "sandbox:shop");
         assert_eq!(target["kind"], "sandbox");
         assert_eq!(target["dir"], "/run/vendetta-tools/shared");
         assert_eq!(target["revision"], 7);
+        assert_eq!(target["skills"], "sha256:ab");
+        assert_eq!(target["gateway"], true);
         assert_eq!(report["targets"].as_array().unwrap().len(), 1);
     }
 
