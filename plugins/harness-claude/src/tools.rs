@@ -2,7 +2,8 @@
 //! loads in place, through `CLAUDE_CODE_PLUGIN_DIRS` in the user's
 //! `settings.json` `env` (read by sessions the owner starts by hand, with
 //! the folder's skills as `shared:NAME` and its `.mcp.json` as the gateway);
-//! `import` reads the owner's own skills and `mcpServers` in `.claude.json`.
+//! `import` reads the owner's own skills and `mcpServers` in `.claude.json`
+//! and removes servers through `claude mcp remove`, never by editing it.
 //! Edits keep every other entry and the file's formatting.
 
 use anyhow::{Context, Result};
@@ -19,6 +20,8 @@ use vendetta_harness::{
 };
 
 const VARIABLE: &str = "CLAUDE_CODE_PLUGIN_DIRS";
+/// The longest one `claude mcp remove` runs.
+const REMOVE_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 const HOW: &str = "settings env CLAUDE_CODE_PLUGIN_DIRS";
 
 /// Where Claude keeps what `tools` reads and edits.
@@ -27,6 +30,9 @@ pub(crate) struct Paths {
     pub config: PathBuf,
     /// Claude's state file, with the owner's MCP servers.
     pub state: PathBuf,
+    /// The `claude` program that removes servers (Claude rewrites its state
+    /// file while running, so Vendetta never edits it).
+    pub claude: PathBuf,
 }
 
 impl Paths {
@@ -39,11 +45,13 @@ impl Paths {
             match std::env::var_os("CLAUDE_CONFIG_DIR").filter(|value| !value.is_empty()) {
                 Some(config) => Self {
                     state: PathBuf::from(&config).join(".claude.json"),
+                    claude: "claude".into(),
                     config: config.into(),
                 },
                 None => Self {
                     config: home()?.join(".claude"),
                     state: home()?.join(".claude.json"),
+                    claude: "claude".into(),
                 },
             },
         )
@@ -96,6 +104,30 @@ pub(crate) fn register(paths: &Paths, request: &RegisterRequest) -> Result<Regis
     })
 }
 
+/// `claude mcp remove -s user NAME`, ended after `REMOVE_LIMIT`.
+fn remove_server(claude: &Path, name: &str) -> Result<()> {
+    let mut child = std::process::Command::new(claude)
+        .args(["mcp", "remove", "-s", "user", name])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .context("claude could not start")?;
+    let end = std::time::Instant::now() + REMOVE_LIMIT;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            anyhow::ensure!(status.success(), "claude mcp remove failed: {status}");
+            return Ok(());
+        }
+        if std::time::Instant::now() >= end {
+            let _ = child.kill();
+            let _ = child.wait();
+            anyhow::bail!("claude mcp remove timed out");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+}
+
 pub(crate) fn import(paths: &Paths, request: &ImportRequest) -> Result<Imported> {
     let skills = paths.config.join("skills");
     let state = read(&paths.state)?;
@@ -134,27 +166,29 @@ pub(crate) fn import(paths: &Paths, request: &ImportRequest) -> Result<Imported>
                     done.skipped.push(skip(name, "not found"));
                 }
             }
-            let mut text = state.clone();
             let held = config_edit::parse(state.as_deref().unwrap_or_default())?;
+            let mut asked = Vec::new();
             for name in servers {
                 if name == "vendetta" {
                     done.skipped.push(skip(name, "Vendetta's own"));
                 } else if held["mcpServers"].get(name).is_none() {
                     done.skipped.push(skip(name, "not found"));
                 } else {
-                    text = Some(config_edit::remove(
-                        text.as_deref().unwrap_or_default(),
-                        &["mcpServers", name],
-                    )?);
-                    done.removed.servers.push(name.clone());
+                    match remove_server(&paths.claude, name) {
+                        Ok(()) => asked.push(name),
+                        Err(error) => done.skipped.push(skip(name, &format!("{error:#}"))),
+                    }
                 }
             }
-            if text != state {
-                config_edit::write_if_changed(
-                    &paths.state,
-                    state.as_deref(),
-                    text.as_deref().unwrap_or_default(),
-                )?;
+            // Claude's own word is not taken: the file is read again.
+            let after = config_edit::parse(read(&paths.state)?.as_deref().unwrap_or_default())?;
+            for name in asked {
+                if after["mcpServers"].get(name).is_none() {
+                    done.removed.servers.push(name.clone());
+                } else {
+                    done.skipped
+                        .push(skip(name, "claude left the server in place"));
+                }
             }
             Ok(Imported::Done(done))
         }

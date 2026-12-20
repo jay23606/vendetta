@@ -32,7 +32,27 @@ fn paths(directory: &Path) -> Paths {
     Paths {
         config: directory.join("claude"),
         state: directory.join("claude.json"),
+        claude: directory.join("no-claude"),
     }
+}
+
+/// A `claude` that drops the named server from the state file, as Claude does.
+const STUB_REMOVES: &str = "python3 -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d[\"mcpServers\"].pop(sys.argv[2]);json.dump(d,open(p,\"w\"),indent=2)' \"$STATE\" \"$5\"";
+
+/// A `claude` script that checks its arguments and then runs `body`.
+fn stub(directory: &Path, body: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = directory.join("stub-claude");
+    fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\n[ \"$1 $2 $3 $4\" = \"mcp remove -s user\" ] || exit 2\nSTATE={}\n{body}\n",
+            directory.join("claude.json").display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    path
 }
 
 const SETTINGS: &str = "{\n    // the owner's\n    \"model\": \"opus\",\n    \"env\": {\n        \"A\": \"1\",\n        \"CLAUDE_CODE_PLUGIN_DIRS\": \"/mine/plugin\"\n    },\n    \"hooks\": {}\n}\n";
@@ -40,7 +60,8 @@ const SETTINGS: &str = "{\n    // the owner's\n    \"model\": \"opus\",\n    \"e
 const STATE: &str = "{\n  \"numStartups\": 7,\n  \"mcpServers\": {\n    \"brave\": {\"type\": \"http\", \"url\": \"https://b.example/mcp\"},\n    \"plane\": {\"type\": \"http\", \"url\": \"https://p.example/mcp\", \"headers\": {\"Authorization\": \"Bearer sk-abc\"}},\n    \"fs\": {\"type\": \"stdio\", \"command\": \"node\", \"args\": [\"fs.js\"]},\n    \"wrapped\": {\"type\": \"stdio\", \"command\": \"npx\", \"args\": [\"-y\", \"mcp-remote\", \"https://w.example/mcp\"]}\n  },\n  \"projects\": {}\n}\n";
 
 fn seed(directory: &Path) -> Paths {
-    let paths = paths(directory);
+    let mut paths = paths(directory);
+    paths.claude = stub(directory, STUB_REMOVES);
     fs::create_dir_all(paths.config.join("skills/proton-pass")).unwrap();
     fs::write(
         paths.config.join("skills/proton-pass/SKILL.md"),
@@ -178,11 +199,38 @@ fn an_import_removes_what_was_confirmed_and_keeps_the_rest_of_the_file() {
     )
     .unwrap();
     let text = fs::read_to_string(&paths.state).unwrap();
-    assert!(text.starts_with("{\n  \"numStartups\": 7,\n  \"mcpServers\": {\n"));
+    assert!(text.contains("\"numStartups\": 7"));
     assert!(
         text.contains("\"plane\"") && text.contains("\"fs\"") && text.contains("\"projects\": {}")
     );
     assert!(!text.contains("brave") && !text.contains("wrapped"));
     assert!(!paths.config.join("skills/proton-pass").exists());
     assert!(paths.config.join("skills/vendetta/SKILL.md").exists());
+}
+
+#[test]
+fn a_server_stays_when_claude_is_missing_fails_or_leaves_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut paths = seed(directory.path());
+    let before = fs::read_to_string(&paths.state).unwrap();
+    for claude in [
+        directory.path().join("no-claude"),
+        stub(directory.path(), "exit 1"),
+        stub(directory.path(), "exit 0"),
+    ] {
+        paths.claude = claude;
+        let Imported::Done(done) = import(
+            &paths,
+            &ImportRequest::Remove {
+                skills: vec![],
+                servers: vec!["brave".into()],
+            },
+        )
+        .unwrap() else {
+            panic!("done")
+        };
+        assert!(done.removed.servers.is_empty());
+        assert_eq!(done.skipped.len(), 1, "{done:?}");
+        assert_eq!(fs::read_to_string(&paths.state).unwrap(), before);
+    }
 }

@@ -23,8 +23,8 @@ added. Sessions the owner starts by hand are covered by each.
   not have. The YAML edit keeps comments and order (`yaml-edit`).
 - Codex: `skills.config` only switches a skill on or off, and `plugin add` copies a plugin into a cache, so
   neither loads a folder in place. omp reads `~/.codex/skills` only with `skills.enableCodexUser`
-  (default off); with it on, a skill that reaches omp through its own registration and a Codex link shows
-  once, with no warning (omp tells the same real path apart). A name the owner already has in
+  (default off); with it on, a skill that reaches omp through its own registration and a Codex link can
+  show twice (omp 18.12.6 listed it once, matching by real path). A name the owner already has in
   `~/.codex/skills` is never replaced: it shows as a clash in `vendetta tools status`.
 - OpenCode: the first start after the plugin changes waits about a minute for its npm install.
 - Antigravity: the links are the only registration; the owner's own `skills` folder or `mcp_config.json`
