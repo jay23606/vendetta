@@ -3842,6 +3842,7 @@ Arguments:
 ```text
 Options:
       --confirm <CONFIRM>  Confirm a flagged file, `PATH:SHA256`
+      --from <SOURCE>      When harnesses hold different folders of one name, take this one's: `claude`, `codex`, `omp`, `opencode`, `agy` or `agents` (`~/.agents/skills`). The first found when not given
       --yes                
 ```
 

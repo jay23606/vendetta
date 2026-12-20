@@ -8,7 +8,8 @@ sandbox projects get what you pick for them with [`vendetta share`](people.md#sh
 Vendetta keeps the library. It never reads a harness's own folders or configs for them; what is
 already there comes in once, with `vendetta skill import` and `vendetta mcp import`: each shows
 what it found, copies it into the library, checks the copy, and only then removes it from your
-harnesses. A skill several harnesses link (`~/.agents/skills` linked from Claude's and Codex's
+harnesses. When harnesses hold different folders of one name, the first found is imported and the rest
+are reported; `--from claude|codex|omp|opencode|agy|agents` takes that source's instead. A skill several harnesses link (`~/.agents/skills` linked from Claude's and Codex's
 folders, say) is one import; the folder itself goes only when it lies in a harness's skills
 folder, never a repository checkout a link points to. A server with a secret in a header is
 never copied: it says to save the secret and add the server with `vendetta mcp add`. Both
