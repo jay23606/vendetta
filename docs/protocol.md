@@ -318,10 +318,12 @@ present only while it runs a turn: when the worker first saw that turn running, 
 approvals and questions, and after a worker restart when its status record last changed
 state; a harness that names its turns starts a new turn when the name changes, with no idle
 between); `permission_mode`, the harness's permission mode (`default`, `plan`, …), kept
-across records that omit it. Only Claude reports both, from its Mod (read at each turn's
+across records that omit it. Claude reports both, from its Mod (read at each turn's
 start and every beat). Codex's and Agy's hooks pass `turn_id` and `permission_mode` through
-when their payload carries those snake_case fields (Agy's camelCase ones are not read);
-omp and opencode report neither, so their turns start on the state turning to running.
+when their payload carries those snake_case fields (Agy's camelCase ones are not read).
+Codex's rollout names each turn, agy's names it by the prompt's step, omp's extension numbers
+each prompt, and opencode's names it by the prompt's message id, so a turn that reads idle
+for a moment keeps its start in each.
 And its place in tmux:
 `pane`, `pane_index`, `window`, `window_index`, `window_name`, `project`,
 `tmux_session_id`, `managed`, and `sessions`. A window linked into several

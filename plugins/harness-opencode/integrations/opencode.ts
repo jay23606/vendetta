@@ -13,18 +13,25 @@ import type { QuestionRequest, OpencodeClient, OpencodeClientConfig } from "@ope
 type Activity = "started" | "working" | "input" | "approval" | "completed" | "error" | "stopped";
 type Signal = {
   provider: string; pid: number; process_start: string; session_id: string;
-  state: string; activity: Activity; detail: string; updated_ms: number;
+  state: string; activity: Activity; detail: string; updated_ms: number; turn?: string;
 };
 type Session = {
   active: boolean; completed: boolean; failed: boolean; detail: string; imageReserved: boolean;
   approvals: Set<string>; questions: Set<string>;
+  /** The id of the owner's latest prompt: the turn it starts, across a brief idle. */
+  turn?: string;
 };
 type Observation = {
-  type: string; session: string; parent?: string; request?: string; status?: string;
+  type: string; session: string; parent?: string; request?: string; status?: string; turn?: string;
 };
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
+}
+
+/** A turn id as a status carries it: a short token, never free text. */
+function turnId(value: unknown): value is string {
+  return typeof value === "string" && /^[\w.:-]{1,64}$/.test(value);
 }
 
 function identifier(value: unknown): value is string {
@@ -413,10 +420,11 @@ const vendetta: Plugin = async ({ client, directory }) => {
       : current.failed ? "error" : current.completed ? "completed" : "started";
     const detail = ended ? "Session ended" : current.approvals.size ? "Permission requested"
       : current.questions.size ? "Question needs an answer" : current.detail;
-    const signature = `${session}:${state}:${activity}:${detail}`;
+    const signature = `${session}:${state}:${activity}:${detail}:${current.turn ?? ""}`;
     if (signature === last) return;
     const signal = { provider: "opencode", pid: process.pid, process_start: processStart,
-      session_id: session, state, activity, question_pending: !ended && current.questions.size > 0, detail, updated_ms: Date.now() };
+      session_id: session, state, activity, question_pending: !ended && current.questions.size > 0, detail, updated_ms: Date.now(),
+      ...(current.turn ? { turn: current.turn } : {}) };
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       atomic(destination, signal);
@@ -508,6 +516,7 @@ const vendetta: Plugin = async ({ client, directory }) => {
           if (!current.failed) current.detail = current.completed ? "Turn complete · ready for you" : "Ready for a prompt";
         }
         break;
+      case "prompt": current.turn = event.turn; return;
       case "permission.asked": current.approvals.add(event.request!); break;
       case "permission.replied": current.approvals.delete(event.request!); break;
       case "question.asked": current.questions.add(event.request!); break;
@@ -576,6 +585,10 @@ const vendetta: Plugin = async ({ client, directory }) => {
           if (identifier(p.sessionID) && record(p.status)
             && (p.status.type === "busy" || p.status.type === "retry" || p.status.type === "idle"))
             return await enqueue({ type, session: p.sessionID, status: p.status.type });
+        } else if (type === "message.updated") {
+          // A prompt's own message id names its turn; replies and tools do not.
+          if (record(p.info) && p.info.role === "user" && identifier(p.info.sessionID) && turnId(p.info.id))
+            return await enqueue({ type: "prompt", session: p.info.sessionID, turn: p.info.id });
         } else if (type === "session.idle" || type === "session.error" || type === "tui.session.select") {
           if (identifier(p.sessionID)) return await enqueue({ type, session: p.sessionID });
         } else if (type === "permission.asked" || type === "question.asked") {

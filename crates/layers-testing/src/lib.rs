@@ -168,6 +168,7 @@ impl vendetta_harness::StatusRecords for WatchedRecords {
             detail: "Working".into(),
             updated_ms: 1,
             limit_resets_ms: None,
+            turn: None,
         })
     }
 }

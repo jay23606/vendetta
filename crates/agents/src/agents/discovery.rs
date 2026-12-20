@@ -623,7 +623,7 @@ impl Monitor {
                 signal.updated_ms = hook.updated_ms;
                 signal.limit_resets_ms = hook.limit_resets_ms;
                 signal.permission_mode = hook.permission_mode.clone();
-                signal.turn = hook.turn.clone();
+                signal.turn = hook.turn.clone().filter(|id| turns::token(id));
                 signal.auth_failed = hook.auth_failed;
                 signal.background = hook.background_since_ms.map(|since_ms| {
                     vendetta_protocol::agent::BackgroundWork {

@@ -16,6 +16,8 @@ pub(crate) struct Rollout {
     /// When the account's usage limit resets, as its newest exhausted rate-limit
     /// window says: the latest reset of the windows at 100%.
     exhausted_until_ms: Option<i64>,
+    /// The id Codex gave the turn its records belong to.
+    turn: Option<String>,
 }
 
 /// The detail of an agent at its usage limit.
@@ -40,10 +42,24 @@ impl StatusRecords for Rollout {
     }
 }
 
+/// The turn id a record names: a short token, never free text.
+fn turn_id(payload: &Value) -> Option<String> {
+    let id = payload["turn_id"].as_str()?;
+    (!id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b)))
+    .then(|| id.to_owned())
+}
+
 impl Rollout {
     fn event(&mut self, value: &Value) {
         let p = &value["payload"];
         let kind = p["type"].as_str().unwrap_or_default();
+        if matches!(kind, "task_started" | "turn_started") || value["type"] == "turn_context" {
+            self.turn = turn_id(p);
+        }
         let mut next = None;
         let mut question_pending = false;
         match value["type"].as_str().unwrap_or_default() {
@@ -129,6 +145,7 @@ impl Rollout {
                 state,
                 question_pending,
                 detail,
+                turn: self.turn.clone(),
                 updated_ms: value["timestamp"]
                     .as_str()
                     .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
@@ -174,6 +191,27 @@ mod tests {
         assert_eq!(state(&rollout), State::Input);
         rollout.observe(&json!({"type":"event_msg","payload":{"type":"turn_aborted"}}));
         assert_eq!(state(&rollout), State::Idle);
+    }
+
+    #[test]
+    fn a_status_carries_the_turn_id_its_rollout_names() {
+        let mut rollout = Rollout::default();
+        let event = |kind: &str, turn: &str| json!({"type":"event_msg","payload":{"type":kind,"turn_id":turn}});
+        rollout.observe(&event("task_started", "t1"));
+        assert_eq!(rollout.status().unwrap().turn.as_deref(), Some("t1"));
+        // Records of the turn that name none keep it, through its end.
+        rollout.observe(&json!({"type":"response_item","payload":{"type":"reasoning"}}));
+        rollout.observe(&event("task_complete", "t1"));
+        let ended = rollout.status().unwrap();
+        assert_eq!(
+            (ended.state, ended.turn.as_deref()),
+            (State::Input, Some("t1"))
+        );
+        rollout.observe(&event("task_started", "t2"));
+        assert_eq!(rollout.status().unwrap().turn.as_deref(), Some("t2"));
+        // An id that is not a short token is none.
+        rollout.observe(&event("task_started", "not a token"));
+        assert_eq!(rollout.status().unwrap().turn, None);
     }
 
     #[test]

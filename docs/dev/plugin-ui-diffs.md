@@ -56,8 +56,8 @@ sit in a folder of its own beside the repo's, replaced each turn, removed with t
 and on plugin start. Every git call has a 10 s limit and the whole read 30 s; past 20,000
 changed or new files or 64 MiB the work tree is "too large", and a file over 1 MiB is left
 out and counted. The view builds the tree now the same way and diffs the two. The worker's
-`turn_started_ms` moves on the harness's turn id (Claude's `turn.start`; Codex's and Agy's
-hooks when their payload has `turn_id`) and otherwise on the state turning to running. Each
+`turn_started_ms` moves on the harness's turn id (Claude's `turn.start`; Codex's rollout and
+hooks; agy's last prompt step; omp's prompt; opencode's prompt message) and otherwise on the state turning to running. Each
 snapshot has a folder of its own, removed with its last holder; sandbox agents are never
 snapshotted.
 

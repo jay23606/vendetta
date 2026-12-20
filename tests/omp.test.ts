@@ -404,6 +404,26 @@ test.each([
   } finally { await f.close(); }
 });
 
+test("omp names the turn a prompt starts, kept across an idle and a retry, new for the next prompt", async () => {
+  const f = await interactiveFixture();
+  const state = () => JSON.parse(readFileSync(f.stateFile, "utf8"));
+  try {
+    await f.emit("before_agent_start", {});
+    await f.emit("agent_start");
+    const turn = state().turn;
+    expect(turn).toMatch(/^[\w.:-]{1,64}$/);
+    await f.emit("agent_end", { messages: [] });
+    expect(state()).toMatchObject({ state: "input", turn });
+    // The loop running again with no new prompt (a retry) is the same turn.
+    await f.emit("agent_start");
+    expect(state()).toMatchObject({ state: "running", turn });
+    await f.emit("agent_end", { messages: [] });
+    await f.emit("before_agent_start", {});
+    await f.emit("agent_start");
+    expect(state().turn).not.toBe(turn);
+  } finally { await f.close(); }
+});
+
 test("omp nonterminal agent_end preserves active approval and native question", async () => {
   const f = await interactiveFixture();
   const state = () => JSON.parse(readFileSync(f.stateFile, "utf8"));

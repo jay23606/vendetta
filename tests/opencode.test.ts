@@ -227,6 +227,30 @@ exec /bin/cat '${response}'
 });
 
 
+test("opencode names the turn by its latest prompt message, kept across an idle", async () => {
+  await withPlugin(async ({ emit, state }) => {
+    await emit("session.created", { info: { id: "root" } });
+    const prompt = (id: string) => emit("message.updated", { info: { id, sessionID: "root", role: "user" } });
+    await prompt("msg_one");
+    await emit("session.status", { sessionID: "root", status: { type: "busy" } });
+    expect(state()).toMatchObject({ state: "running", turn: "msg_one" });
+    // A reply or a tool message names no turn.
+    await emit("message.updated", { info: { id: "msg_reply", sessionID: "root", role: "assistant" } });
+    await emit("session.status", { sessionID: "root", status: { type: "idle" } });
+    expect(state()).toMatchObject({ state: "input", turn: "msg_one" });
+    await emit("session.status", { sessionID: "root", status: { type: "busy" } });
+    expect(state()).toMatchObject({ state: "running", turn: "msg_one" });
+    await emit("session.status", { sessionID: "root", status: { type: "idle" } });
+    await prompt("msg_two");
+    await emit("session.status", { sessionID: "root", status: { type: "busy" } });
+    expect(state()).toMatchObject({ state: "running", turn: "msg_two" });
+    // Free text is no turn id.
+    await prompt("two words with PRIVATE text");
+    await emit("session.status", { sessionID: "root", status: { type: "idle" } });
+    expect(state().turn).toBe("msg_two");
+  });
+});
+
 test("opencode observes turn state and preserves concurrent permission/question precedence", async () => {
   await withPlugin(async ({ emit, state, history }) => {
     await emit("session.created", { info: { id: "root" } });

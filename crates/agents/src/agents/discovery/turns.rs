@@ -68,6 +68,16 @@ pub(super) fn started(key: Key, signal: &Signal, now: i64) -> Option<i64> {
     shown
 }
 
+/// A turn id a record may carry: a short token, never free text. Records the
+/// extensions write themselves are read as they are.
+pub(super) fn token(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+}
+
 /// A running record names another turn than the one kept.
 fn renewed(kept: Option<&str>, signal: &Signal) -> bool {
     signal.state == State::Running
@@ -225,6 +235,16 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_id_is_a_short_token() {
+        for id in ["t1", "msg_01HZ", "step-4", "019a-b.c:d"] {
+            assert!(token(id), "{id}");
+        }
+        assert!(!token(""));
+        assert!(!token("two words"));
+        assert!(!token(&"a".repeat(65)));
+    }
+
+    #[test]
     fn a_turn_idling_briefly_resumes_with_its_start_under_the_same_id() {
         let key: Key = (u32::MAX - 9, "start".into(), "turns-test-idle".into());
         let turn = |state, updated_ms, id: &str| Signal {
@@ -253,5 +273,98 @@ mod tests {
             started(key, &turn(State::Running, 2_200, "b"), 2_300),
             Some(2_200)
         );
+    }
+
+    /// One listing of a manager's quiet turn through the worker's turn starts,
+    /// as the relay reads it: whether it is still quiet.
+    fn listed(key: &Key, conversation: &str, signal: &Signal, now: i64) -> bool {
+        let started = started(key.clone(), signal, now);
+        let state = match signal.state {
+            State::Running => "running",
+            State::Input => "input",
+            _ => "idle",
+        };
+        let mut agents = vec![serde_json::json!({"conversation_key": conversation,
+            "state": state, "updated_ms": signal.updated_ms, "turn_started_ms": started})];
+        crate::agents::relay::observe_quiet(&mut agents, now);
+        agents[0]["quiet"] == true
+    }
+
+    #[test]
+    fn a_quiet_turn_stays_quiet_through_an_idle_when_its_harness_names_the_turn() {
+        // Codex's task id, agy's prompt step, omp's prompt, opencode's message.
+        for (n, id) in ["turn-1", "step-4", "t1k-1", "msg_01"]
+            .into_iter()
+            .enumerate()
+        {
+            let conversation = format!("turns-quiet-{n}");
+            let key: Key = (
+                u32::MAX - 20 - n as u32,
+                "start".into(),
+                conversation.clone(),
+            );
+            let turn = |state, updated_ms, id: &str| Signal {
+                turn: Some(id.into()),
+                ..signal(state, updated_ms)
+            };
+            crate::agents::relay::begin_quiet(&conversation, 1_000);
+            assert!(listed(
+                &key,
+                &conversation,
+                &turn(State::Running, 1_200, id),
+                1_300
+            ));
+            // The harness reads idle in the middle of the turn, then running again.
+            assert!(listed(
+                &key,
+                &conversation,
+                &turn(State::Idle, 1_500, id),
+                1_600
+            ));
+            assert!(listed(
+                &key,
+                &conversation,
+                &turn(State::Running, 1_800, id),
+                1_900
+            ));
+            // Its next prompt is another turn: loud.
+            assert!(listed(
+                &key,
+                &conversation,
+                &turn(State::Input, 2_000, id),
+                2_100
+            ));
+            assert!(!listed(
+                &key,
+                &conversation,
+                &turn(State::Running, 2_500, "next"),
+                2_600
+            ));
+        }
+    }
+
+    #[test]
+    fn a_harness_naming_no_turn_gets_a_new_start_after_an_idle() {
+        let conversation = "turns-quiet-none";
+        let key: Key = (u32::MAX - 30, "start".into(), conversation.into());
+        crate::agents::relay::begin_quiet(conversation, 1_000);
+        assert!(listed(
+            &key,
+            conversation,
+            &signal(State::Running, 1_200),
+            1_300
+        ));
+        assert!(listed(
+            &key,
+            conversation,
+            &signal(State::Idle, 1_500),
+            1_600
+        ));
+        assert!(!listed(
+            &key,
+            conversation,
+            &signal(State::Running, 1_800),
+            1_900
+        ));
     }
 }

@@ -78,6 +78,10 @@ fn record(value: &mut Value) -> anyhow::Result<()> {
     if let Some(mut record) = vendetta_harness::hooks::observe(&Agy, &raw)? {
         // Its questions are answered off its screen, never as native ones.
         record.question_pending = Some(false);
+        // The owner's prompt the turn answers, the same turn after a brief idle.
+        record.turn = value["transcriptPath"]
+            .as_str()
+            .and_then(|path| last_prompt(Path::new(path)));
         if ended_with_work(value) {
             record.background = value["transcriptPath"]
                 .as_str()
@@ -352,6 +356,27 @@ pub fn last_reply(transcript: &Path) -> Option<String> {
     })?
 }
 
+/// The id of the conversation's current turn: its last prompt's step, from
+/// its transcript's tail. None when the tail holds no prompt (a long turn).
+pub fn last_prompt(transcript: &Path) -> Option<String> {
+    let mut file = std::fs::File::open(transcript).ok()?;
+    let length = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(length.saturating_sub(TAIL)))
+        .ok()?;
+    let mut tail = Vec::new();
+    file.take(TAIL).read_to_end(&mut tail).ok()?;
+    tail.split(|byte| *byte == b'\n').rev().find_map(|line| {
+        let record: Value = serde_json::from_slice(line).ok()?;
+        (record["type"] == "USER_INPUT")
+            .then(|| {
+                record["step_index"]
+                    .as_u64()
+                    .map(|step| format!("step-{step}"))
+            })
+            .flatten()
+    })
+}
+
 /// The reply's `vendetta://` links that open nothing, as the worker finds them.
 fn broken_links(reply: &str) -> Vec<(String, String)> {
     if !reply.to_ascii_lowercase().contains("vendetta://") {
@@ -589,6 +614,36 @@ mod tests {
         )
         .unwrap();
         assert_eq!(last_reply(&path), None);
+    }
+
+    #[test]
+    fn the_turn_is_the_last_prompts_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        let line =
+            |kind: &str, step: u64| format!("{}\n", json!({"type": kind, "step_index": step}));
+        std::fs::write(
+            &path,
+            [line("USER_INPUT", 0), line("PLANNER_RESPONSE", 1)].concat(),
+        )
+        .unwrap();
+        assert_eq!(last_prompt(&path).as_deref(), Some("step-0"));
+        // Tool steps and a brief idle between change nothing; another prompt does.
+        std::fs::write(
+            &path,
+            [
+                line("USER_INPUT", 0),
+                line("PLANNER_RESPONSE", 1),
+                line("USER_INPUT", 4),
+                line("PLANNER_RESPONSE", 5),
+            ]
+            .concat(),
+        )
+        .unwrap();
+        assert_eq!(last_prompt(&path).as_deref(), Some("step-4"));
+        std::fs::write(&path, line("PLANNER_RESPONSE", 1)).unwrap();
+        assert_eq!(last_prompt(&path), None);
+        assert_eq!(last_prompt(&dir.path().join("none")), None);
     }
 
     #[test]

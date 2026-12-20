@@ -869,6 +869,11 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
   let cwd = "";
   let sessionFile = "";
   let active = false;
+  // The turn a prompt starts, which a brief idle or a retry does not end: the
+  // same id running again is that turn resuming. omp names none itself.
+  let turn = "";
+  let turns = 0;
+  const nextTurn = () => { turn = `t${Date.now().toString(36)}-${++turns}`; };
   let phase: Activity = "started";
   let detail = "Ready for a prompt";
   // The last turn ended on its login refused, until another starts.
@@ -1348,6 +1353,7 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
       backgroundKey = JSON.stringify(work);
       const signal = { provider: "omp", pid: process.pid, process_start,
       session_id: session, state, activity, question_pending: asking, detail: message, updated_ms: Date.now(),
+      ...(turn ? { turn } : {}),
       ...(work.length ? { background: work } : {}),
       ...(state === "limited" && resets ? { limit_resets_ms: resets } : {}),
       // omp reads its stored login again for each request: signing in again
@@ -1461,7 +1467,9 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
   // workflows follow the note, for this session's role and project.
   const workflows = workflowReader();
   pi.on("before_agent_start", async (event, ctx) => {
-    if (!root(ctx) || !Array.isArray(event.systemPrompt)) return;
+    if (!root(ctx)) return;
+    nextTurn();
+    if (!Array.isArray(event.systemPrompt)) return;
     const text = await workflows();
     const wanted = [ownerNote, ...(text ? [text] : [])].filter((part) => !event.systemPrompt.includes(part));
     if (!wanted.length) return;
@@ -1470,6 +1478,7 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
   pi.on("agent_start", (_event, ctx) => {
     if (!root(ctx)) return;
     refused = false; resets = undefined;
+    if (!turn) nextTurn();
     active = true; phase = "working"; detail = "Working"; publish();
   });
   pi.on("agent_end", (event, ctx) => {
