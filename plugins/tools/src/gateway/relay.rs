@@ -234,6 +234,9 @@ pub fn pass(
     {
         return Ok(());
     }
+    if first.len() as u64 > MAX_LINE {
+        return Err(refuse("a message over 4 MiB"));
+    }
     // What goes to the gateway after the rules: the caller line, or for a
     // target with none the session's first line unless it is a naming.
     let mut pending = None;
@@ -593,6 +596,26 @@ mod tests {
         assert!(answer.contains("result"), "{answer:?}");
         let _ = bridge.shutdown(std::net::Shutdown::Both);
         let _ = session.join();
+    }
+
+    #[test]
+    fn a_first_line_over_the_limit_is_refused_on_a_target_that_names_no_caller() {
+        let (mut bridge, far) = UnixStream::pair().unwrap();
+        let (heard, connect, _) = gateway();
+        thread::spawn(move || {
+            let big = vec![b'a'; MAX_LINE as usize + 10];
+            let _ = bridge.write_all(&big);
+            let _ = bridge.write_all(b"\n");
+        });
+        let result = pass(
+            far,
+            &*connect,
+            &Rules::new(target("instance:bob/sandbox:shop")),
+            &|_: &str| true,
+            &Sessions::default(),
+        );
+        assert!(result.is_err());
+        assert!(heard.lock().unwrap().is_empty());
     }
 
     #[test]
