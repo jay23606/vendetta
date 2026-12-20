@@ -324,6 +324,21 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_registration_shows_its_reason_with_both_folders() {
+        let why = "refused: this worker's state folder is /data/state/vendetta, and it is not the home's default, \
+                   so it may not change the home's harness configs";
+        let status = json!({"plugin": "running", "library": {}, "targets": [], "registrations": [
+            {"harness": "claude", "target": "host", "state": "error", "error": why}]});
+        let text = describe(&status, &json!({}));
+        assert!(
+            text.contains("claude")
+                && text.contains("error")
+                && text.contains("/data/state/vendetta"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn reports_are_kept_only_in_their_shape() {
         let good = json!({"targets": [{"id": "sandbox:m", "kind": "sandbox", "instance": null,
             "sandbox": "m", "state": "ready", "error": null, "mcp_in_use": {"web": 1}}]});

@@ -21,6 +21,9 @@ use std::{
 use vendetta_harness::wire::{ReloadSession, Reloaded};
 use vendetta_protocol::{Client, Heartbeat};
 
+/// How long a note or a mark may wait for the worker: below the plugin's heartbeat.
+const CALL_WAIT: Duration = Duration::from_secs(5);
+
 /// The harness whose sessions it reloads.
 const PROVIDER: &str = "claude";
 /// How often the pass runs; `VENDETTA_TEST_SHARED_TICK_MS` in a test.
@@ -252,10 +255,11 @@ fn hand_on(shared: &Shared) {
             (marks, notes, state.reloader.kept.clone())
         };
     if !marks.is_empty() {
-        match shared
-            .client
-            .call("annotate_agents", json!({"set": marks.clone()}))
-        {
+        match shared.client.call_timeout(
+            "annotate_agents",
+            json!({"set": marks.clone()}),
+            CALL_WAIT,
+        ) {
             Ok(_) => {
                 let mut state = shared.state.lock().unwrap();
                 for mark in &marks {
@@ -272,10 +276,11 @@ fn hand_on(shared: &Shared) {
     }
     for (key, text) in notes {
         // A note is written once; one the worker refused is not retried.
-        if let Err(error) = shared
-            .client
-            .call("agent_note", json!({"conversation_key": key, "text": text}))
-        {
+        if let Err(error) = shared.client.call_timeout(
+            "agent_note",
+            json!({"conversation_key": key, "text": text}),
+            CALL_WAIT,
+        ) {
             eprintln!("vendetta-harness-claude: a chat's note: {error:#}");
         }
     }

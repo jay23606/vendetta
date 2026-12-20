@@ -163,8 +163,21 @@ pub fn register_in(plugin: &Path, dir: &Path, gone: bool) -> Result<bool> {
     Ok(changed)
 }
 
-pub fn register(dir: &Path, gone: bool) -> Result<bool> {
-    register_in(&tools_plugin_dir()?, dir, gone)
+/// The plugin's entries that are the owner's own (a file, a folder, or a link
+/// to somewhere Vendetta did not register): left as they are, so not linked.
+pub fn clashes(plugin: &Path) -> Vec<vendetta_harness::wire::Skipped> {
+    shared(Path::new(""))
+        .into_iter()
+        .filter_map(|(name, _)| {
+            let path = plugin.join(name);
+            (path.symlink_metadata().is_ok() && !registered_link(&path)).then(|| {
+                vendetta_harness::wire::Skipped {
+                    name: name.to_owned(),
+                    why: format!("{} is the owner's own", path.display()),
+                }
+            })
+        })
+        .collect()
 }
 
 /// Points `path` at `target`; a file or folder there that is not a link is
@@ -309,8 +322,13 @@ mod tests {
         std::fs::write(plugin.join("mcp_config.json"), "{}").unwrap();
         assert!(!register_in(&plugin, &first, false).unwrap());
         assert!(!register_in(&plugin, &first, true).unwrap());
+        assert_eq!(clashes(&plugin).len(), 2);
         unlink_registered(&plugin).unwrap();
         assert!(plugin.join("skills").is_dir() && plugin.join("mcp_config.json").is_file());
+        std::fs::remove_dir(plugin.join("skills")).unwrap();
+        std::fs::remove_file(plugin.join("mcp_config.json")).unwrap();
+        assert!(register_in(&plugin, &first, false).unwrap());
+        assert!(clashes(&plugin).is_empty());
     }
 
     #[test]

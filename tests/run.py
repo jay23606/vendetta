@@ -623,7 +623,7 @@ def check(config):
     return 1 if problems else 0
 
 
-def main():
+def gate(before):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--changed', nargs='?', const='main', metavar='BASE')
     parser.add_argument('--run', action='store_true')
@@ -643,7 +643,6 @@ def main():
     parser.add_argument('paths', nargs='*')
     args = parser.parse_args()
     config = load()
-    before = real_harness.snapshot()
     if args.trend:
         return print_trend()
     if args.record_impact:
@@ -1018,6 +1017,18 @@ def over_budget_message(over):
 def skipped_build(entry, done):
     """Whether the check never ran because a build it needs failed."""
     return any(done.get(name) is False for name in entry.get('before', []))
+
+
+def main():
+    """Runs the checks; whatever ends them, a change to the harnesses' own configs is named."""
+    before = real_harness.snapshot()
+    try:
+        return gate(before)
+    except BaseException:
+        for name in real_harness.changed(before):
+            print(f'failed: a check changed {name}, which no test may touch (tests/fixtures/real_harness.py)',
+                  file=sys.stderr)
+        raise
 
 
 if __name__ == '__main__':

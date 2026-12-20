@@ -2181,6 +2181,8 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
   "python3 tests/voice_people.py",
 ]
 "crates/people/src/people/sharing/reported.rs" = [
+  "python3 tests/people_overview.py",
+  "python3 tests/skills_library.py",
 ]
 "crates/people/src/people/sharing/{address.rs,catalog.rs,cli.rs,methods.rs,resolve.rs}" = [
   "python3 tests/people_overview.py",

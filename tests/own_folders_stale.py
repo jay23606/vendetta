@@ -71,6 +71,34 @@ def main():
                                  f"import os; open({str(saw)!r}, 'w').write(os.environ['VENDETTA_TEST_HARNESS_HOME'])"]) == 0
         assert saw.read_text().startswith('/tmp/vt-h-'), saw.read_text()
         assert not Path(saw.read_text()).exists(), 'the check\'s home was left behind'
+        # A check that changes a harness config of the (fake) real home fails, whatever its own code.
+        fake = root / 'fake-home'
+        (fake / '.claude').mkdir(parents=True)
+        os.environ['HOME'] = str(fake)
+        assert own_folders.main(['--real', 'true']) == 0
+        code = own_folders.main(['--real', sys.executable, '-c',
+                                 f"open({str(fake / '.claude/settings.json')!r}, 'w').write('{{}}')"])
+        assert code == 1, code
+        # An exception ends the check without its report: the change is named all the same.
+        settings = fake / '.claude/settings.json'
+        settings.unlink()
+        real_sample = own_folders.sample
+
+        def cut(*arguments):
+            if settings.exists():
+                raise RuntimeError('cut short')
+            real_sample(*arguments)
+
+        own_folders.sample = cut
+        try:
+            own_folders.main(['--real', sys.executable, '-c',
+                              f"import time; open({str(settings)!r}, 'w').write('{{}}'); time.sleep(5)"])
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError('the check was not cut short')
+        finally:
+            own_folders.sample = real_sample
     print('PASS an owned worker is refused a harness binary without the tools-home hook')
 
 

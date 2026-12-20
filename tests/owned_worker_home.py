@@ -14,16 +14,20 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned_worker  # noqa: E402
 
-FILTER = re.compile(r"startswith\(\(\s*'TMUX',\s*'VENDETTA")
+# Any `startswith(...)` naming a 'VENDETTA prefix, however the other prefixes come first.
+FILTER = re.compile(r"startswith\([^\n]*'VENDETTA'?[,)]")
 
 
 def main():
     # Every env filter that strips VENDETTA* names the one variable it keeps.
     bare = []
     for path in sorted(Path(__file__).resolve().parent.glob('*.py')):
+        if path.name == Path(__file__).name:
+            continue
         lines = path.read_text().splitlines()
         for number, line in enumerate(lines):
-            if FILTER.search(line) and 'VENDETTA_TEST_HARNESS_HOME' not in line:
+            # The keep may sit on the filter's next line.
+            if FILTER.search(line) and 'VENDETTA_TEST_HARNESS_HOME' not in '\n'.join(lines[number:number + 3]):
                 bare.append(f'{path.name}:{number + 1}')
     assert not bare, f'an env filter strips VENDETTA_TEST_HARNESS_HOME: {bare}'
 

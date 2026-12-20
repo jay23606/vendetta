@@ -152,7 +152,12 @@ fn a_skill_the_folder_lost_loses_its_link_and_an_owners_own_vendetta_server_stay
     )
     .unwrap();
     let dir = target(root.path());
-    register(&home, &request(&dir, false)).unwrap();
+    let done = register(&home, &request(&dir, false)).unwrap();
+    assert!(
+        done.clashes.iter().any(|clash| clash.name == "vendetta"),
+        "{:?}",
+        done.clashes
+    );
     fs::remove_dir_all(dir.join("skills/beta")).unwrap();
     register(&home, &request(&dir, false)).unwrap();
     assert!(
@@ -284,4 +289,14 @@ fn no_servers_shared_links_the_skills_and_takes_the_gateway_entry_out() {
         "{held}"
     );
     assert!(home.join("skills/alpha").exists() && home.join("skills/beta").exists());
+}
+
+#[test]
+fn an_empty_mcp_json_names_no_gateway_and_is_no_error() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("codex");
+    fs::create_dir_all(&home).unwrap();
+    let dir = target(root.path());
+    fs::write(dir.join(".mcp.json"), "").unwrap();
+    assert!(register(&home, &request(&dir, false)).is_ok());
 }

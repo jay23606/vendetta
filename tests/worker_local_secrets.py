@@ -27,11 +27,11 @@ FIRST, SECOND = 'pp-fixture-access-Kd83nQ1v', 'pp-fixture-renewed-Zp40mW7x'
 
 
 def main():
-    root = Path(tempfile.mkdtemp(prefix='worker-local-secrets-'))
+    root = Path(tempfile.mkdtemp(prefix='wls-'))
     code = 1
     try:
         env = {key: value for key, value in os.environ.items()
-               if (not key.startswith(('TMUX', 'VENDETTA', 'PROTON_PASS')) or key == 'VENDETTA_TEST_HARNESS_HOME') and key != 'DBUS_SESSION_BUS_ADDRESS'
+               if (not key.startswith(('TMUX', 'VENDETTA', 'PROTON_PASS')) or key in ('VENDETTA_TEST_HARNESS_HOME', 'VENDETTA_OWN_FOLDERS')) and key != 'DBUS_SESSION_BUS_ADDRESS'
                and not key.lower().endswith('_proxy')}
         for folder in ('state', 'run', 'config'):
             (root / folder).mkdir(mode=0o700)

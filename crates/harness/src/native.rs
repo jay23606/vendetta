@@ -18,6 +18,30 @@ use vendetta_protocol::State;
 /// The states a native record's detail names, as `{id}-native-{state}`.
 pub const STATES: [&str; 6] = ["running", "idle", "input", "approval", "limited", "unknown"];
 
+/// Whether `key` names a process of this worker's own host: a sandbox's,
+/// another person's or another worker's key (what the worker wraps around a
+/// key it relays) does not, and a tools reload leaves its sessions alone.
+pub fn local_key(key: &str) -> bool {
+    vendetta_protocol::sandbox_identity(key).is_none()
+        && vendetta_protocol::worker_identity(key).is_none()
+        && vendetta_protocol::peer_identity(key).is_none()
+}
+
+#[cfg(test)]
+mod local_key_tests {
+    use super::local_key;
+    use vendetta_protocol::{peer_key, process_key, sandbox_key, worker_key};
+
+    #[test]
+    fn only_a_hosts_own_keys_are_local() {
+        let own = process_key("boot", "claude", 7, "1");
+        assert!(local_key(&own));
+        assert!(!local_key(&sandbox_key("box", &own).unwrap()));
+        assert!(!local_key(&peer_key("ana", &own).unwrap()));
+        assert!(!local_key(&worker_key("0123456789abcdef", &own).unwrap()));
+    }
+}
+
 /// The start of the name of every native record harness `id`'s helpers of
 /// root `root`, started at `start`, keep: `{id}-native-{root}-{start}-`,
 /// then `{helper}-{helper_start}.json`.

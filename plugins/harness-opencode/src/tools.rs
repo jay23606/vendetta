@@ -35,9 +35,12 @@ pub(crate) fn tools_folder() -> Result<PathBuf> {
 /// OpenCode's config folder.
 pub(crate) fn config_folder() -> Result<PathBuf> {
     Ok(
-        if let Some(path) = std::env::var_os("OPENCODE_CONFIG_DIR") {
+        if let Some(path) = std::env::var_os("OPENCODE_CONFIG_DIR").filter(|path| !path.is_empty())
+        {
             PathBuf::from(path)
-        } else if let Some(path) = std::env::var_os("XDG_CONFIG_HOME") {
+        } else if let Some(path) =
+            std::env::var_os("XDG_CONFIG_HOME").filter(|path| !path.is_empty())
+        {
             PathBuf::from(path).join("opencode")
         } else {
             PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?)
@@ -55,13 +58,54 @@ fn read(path: &Path) -> Result<Option<String>> {
 }
 
 /// OpenCode reads its config once at a session's start, so every running
-/// session predates a change to the folder: each is named `restart`; the
-/// worker tells it once per session.
-pub(crate) fn reload() -> Result<vendetta_harness::wire::Reloaded> {
-    let client = vendetta_protocol::Client::from_env("harness-opencode-reload")?;
-    let listed =
-        client.call_timeout("list_agents", json!({}), std::time::Duration::from_secs(3))?;
+/// session predates a change to the skills or the gateway entry: each is named
+/// `restart`; the worker tells it once per session. A revision that changed
+/// neither (the content last seen for the target) names nobody.
+pub(crate) fn reload(
+    request: &vendetta_harness::wire::ReloadRequest,
+) -> Result<vendetta_harness::wire::Reloaded> {
+    let kept = vendetta_protocol::state_directory().join("harness-opencode/applied.json");
+    let Some(seen) = changed(&kept, request) else {
+        return Ok(vendetta_harness::wire::Reloaded::default());
+    };
+    // Inside a 5 s call: the connect and the worker's hello share the 3 s, not the 60 s a plain client waits.
+    let wait = std::time::Duration::from_secs(3);
+    let socket = std::env::var_os(vendetta_protocol::SOCKET_ENV)
+        .context("the worker's control socket is not set")?;
+    let stream =
+        vendetta_protocol::bounded::connect(Path::new(&socket), std::time::Instant::now() + wait)?;
+    let client =
+        vendetta_protocol::Client::over_bounded(stream, "harness-opencode-reload", wait, 4 << 20)?;
+    let listed = client.call_timeout("list_agents", json!({}), wait)?;
+    // Remembered once the sessions are named: a failed listing asks again.
+    let _ = remember(&kept, &seen);
     Ok(restarting(&listed))
+}
+
+type Seen = std::collections::BTreeMap<String, String>;
+
+/// What was seen per target with `request`'s content, when it differs from
+/// the last one seen for its target (or none was kept, or it cannot be read).
+pub(crate) fn changed(
+    kept: &Path,
+    request: &vendetta_harness::wire::ReloadRequest,
+) -> Option<Seen> {
+    let now = format!("{} {}", request.skills, request.gateway);
+    let mut seen: Seen = fs::read(kept)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    if seen.get(&request.target) == Some(&now) {
+        return None;
+    }
+    seen.insert(request.target.clone(), now);
+    Some(seen)
+}
+
+pub(crate) fn remember(kept: &Path, seen: &Seen) -> Result<()> {
+    fs::create_dir_all(kept.parent().context("a file")?)?;
+    fs::write(kept, serde_json::to_vec(seen)?)?;
+    Ok(())
 }
 
 /// The sessions of OpenCode in a `list_agents` listing, as `restart`.
@@ -71,6 +115,11 @@ pub(crate) fn restarting(listed: &Value) -> vendetta_harness::wire::Reloaded {
         .into_iter()
         .flatten()
         .filter(|agent| agent["provider"] == "opencode" && agent.get("shared").is_none())
+        .filter(|agent| {
+            agent["process_key"]
+                .as_str()
+                .is_none_or(vendetta_harness::native::local_key)
+        })
         .filter_map(|agent| agent["conversation_key"].as_str())
         .map(|key| vendetta_harness::wire::ReloadSession {
             conversation_key: key.to_owned(),

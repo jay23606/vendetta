@@ -136,6 +136,10 @@ impl ToolsPush {
         {
             return;
         }
+        // A host's sandbox is told once the files it reloads from are copied in.
+        if !link.files_current() {
+            return;
+        }
         match link.call("tools_report", report.clone(), Duration::from_secs(5)) {
             Ok(_) => {
                 self.sent = Some(report);
@@ -1008,6 +1012,16 @@ impl Link {
             conn.close();
         }
         *self.copied.lock().unwrap() = None;
+    }
+
+    /// Whether the files the sandbox reloads from are the ones on this host:
+    /// always for a mount or an attached sandbox, else once copied in.
+    fn files_current(&self) -> bool {
+        if self.sandbox.mounts() || self.sandbox.attached {
+            return true;
+        }
+        self.copied.lock().unwrap().as_deref()
+            == Some(super::ssh_hosts::fingerprint(&self.sandbox).as_str())
     }
 
     /// A host's sandbox's copied folders, again when they changed.
@@ -2342,6 +2356,23 @@ for line in sys.stdin:
         assert_eq!(target["skills"], "sha256:ab");
         assert_eq!(target["gateway"], true);
         assert_eq!(target["dir"], "/run/vendetta-tools/shared");
+    }
+
+    #[test]
+    fn a_copied_in_sandbox_is_told_only_once_its_files_are_there() {
+        let claude = tempfile::tempdir().unwrap();
+        std::fs::write(claude.path().join("settings.json"), "{}").unwrap();
+        let mut copied = sandbox("far");
+        copied.no_binds = true;
+        copied.claude_dir = Some(claude.path().to_path_buf());
+        let link = Link::new(copied);
+        assert!(!link.files_current(), "nothing copied yet");
+        *link.copied.lock().unwrap() = Some(super::super::ssh_hosts::fingerprint(&link.sandbox));
+        assert!(link.files_current());
+        std::fs::write(claude.path().join("settings.json"), "{\"new\": 1}").unwrap();
+        assert!(!link.files_current(), "the files changed since the copy");
+        // A mounted sandbox sees the host's files itself.
+        assert!(Link::new(sandbox("near")).files_current());
     }
 
     #[test]

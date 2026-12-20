@@ -111,20 +111,33 @@ pub fn write_if_changed(path: &Path, old: Option<&str>, text: &str) -> Result<bo
         .file_name()
         .context("The config has no name")?
         .to_string_lossy();
-    let partial = directory.join(format!(".{name}.{}.partial", std::process::id()));
+    // Its own name per call (process, counter, clock): another writer's file, or one a
+    // dead process left, is never ours to open or remove.
+    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let unique = format!(
+        "{}-{}-{:x}",
+        std::process::id(),
+        CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos())
+    );
+    let partial = directory.join(format!(".{name}.{unique}.partial"));
+    let mut created = false;
     let written = (|| -> Result<()> {
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
             .open(&partial)?;
+        created = true;
         file.write_all(text.as_bytes())?;
         file.set_permissions(std::fs::Permissions::from_mode(mode))?;
         file.sync_all()?;
         std::fs::rename(&partial, path)?;
         Ok(())
     })();
-    if written.is_err() {
+    if written.is_err() && created {
         let _ = std::fs::remove_file(&partial);
     }
     written.with_context(|| format!("write {}", path.display()))?;
@@ -137,6 +150,35 @@ mod tests {
     use serde_json::json;
 
     const OWNERS: &str = "{\n    // the owner's note\n    \"model\": \"opus\",\n    \"env\": {\n        \"A\": \"1\"\n    },\n    \"hooks\": {}\n}\n";
+
+    #[test]
+    fn writers_in_threads_and_a_stale_partial_do_not_collide() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("mcp.json");
+        // What a dead process with this pid left.
+        let stale = folder
+            .path()
+            .join(format!(".mcp.json.{}.partial", std::process::id()));
+        std::fs::write(&stale, "stale").unwrap();
+        std::thread::scope(|scope| {
+            for n in 0..8 {
+                let path = path.clone();
+                scope.spawn(move || {
+                    for round in 0..20 {
+                        write_if_changed(&path, None, &format!("{{\"n\": {}}}\n", n * 100 + round))
+                            .unwrap();
+                    }
+                });
+            }
+        });
+        assert!(path.is_file());
+        assert_eq!(std::fs::read_to_string(&stale).unwrap(), "stale");
+        let left: Vec<_> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .flatten()
+            .collect();
+        assert_eq!(left.len(), 2, "{left:?}");
+    }
 
     #[test]
     fn a_write_is_atomic_keeps_the_mode_and_leaves_no_copy() {

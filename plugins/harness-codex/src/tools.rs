@@ -128,7 +128,12 @@ fn gateway(text: &str, dir: &Path, gone: bool) -> Result<Option<String>> {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.into()),
         };
-        let json: serde_json::Value = serde_json::from_str(&text)?;
+        // A file with nothing in it names no server.
+        let json: serde_json::Value = if text.trim().is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::from_str(&text)?
+        };
         entry = json["mcpServers"]["vendetta"].clone();
         gone = !entry.is_object();
     }
@@ -190,10 +195,35 @@ fn same(held: &Item, table: &Table) -> bool {
             == Some(table["args"].to_string().replace(' ', ""))
 }
 
+/// Whether the owner's own `[mcp_servers.vendetta]` stands in the way of the
+/// gateway entry `dir`'s `.mcp.json` names.
+fn owner_server_clashes(text: &str, dir: &Path) -> bool {
+    let named = fs::read_to_string(dir.join(".mcp.json"))
+        .ok()
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
+        .is_some_and(|json| json["mcpServers"]["vendetta"].is_object());
+    named
+        && text.parse::<DocumentMut>().is_ok_and(|document| {
+            document
+                .get("mcp_servers")
+                .and_then(|servers| servers.get("vendetta"))
+                .is_some_and(|held| !gateway_entry(held))
+        })
+}
+
 pub(crate) fn register(home: &Path, request: &RegisterRequest) -> Result<Registered> {
-    let clashes = link_skills(&home.join("skills"), &request.dir, request.gone)?;
+    let mut clashes = link_skills(&home.join("skills"), &request.dir, request.gone)?;
     let config = home.join("config.toml");
     let text = read(&config)?;
+    if !request.gone && owner_server_clashes(text.as_deref().unwrap_or_default(), &request.dir) {
+        clashes.push(Skipped {
+            name: "vendetta".into(),
+            why: format!(
+                "an MCP server of that name is already in {}",
+                config.display()
+            ),
+        });
+    }
     // Without a config there is nothing of the owner's to keep, and nothing to take out.
     if let Some(next) = gateway(
         text.as_deref().unwrap_or_default(),

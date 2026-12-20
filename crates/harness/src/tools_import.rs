@@ -80,7 +80,7 @@ pub fn skills_in(folder: &Path, skip: impl Fn(&str, &Path) -> bool) -> Vec<Impor
             }
             let (files, bytes) = size(&path);
             Some(ImportSkill {
-                description: description(&fs::read_to_string(&skill).ok()?),
+                description: description(&read_head(&skill)?),
                 name,
                 real_path: fs::canonicalize(&path).ok()?,
                 path,
@@ -93,10 +93,21 @@ pub fn skills_in(folder: &Path, skip: impl Fn(&str, &Path) -> bool) -> Vec<Impor
     skills
 }
 
+/// A skill's `SKILL.md` is read up to this many bytes.
+const MOST_SKILL_TEXT: u64 = 256 << 10;
+/// A skill's folder is read this deep.
+const MOST_DEPTH: usize = 16;
+
+/// The files and bytes under `folder`, links followed: at most `MOST_FILES`
+/// files and `MOST_DEPTH` levels, and no folder twice, so a link loop ends.
 fn size(folder: &Path) -> (u64, u64) {
     let (mut files, mut bytes) = (0, 0);
-    let mut pending = vec![folder.to_owned()];
-    while let Some(next) = pending.pop() {
+    let mut seen = std::collections::HashSet::new();
+    let mut pending = vec![(folder.to_owned(), 0)];
+    while let Some((next, depth)) = pending.pop() {
+        if depth > MOST_DEPTH || !fs::canonicalize(&next).is_ok_and(|real| seen.insert(real)) {
+            continue;
+        }
         let Ok(entries) = fs::read_dir(&next) else {
             continue;
         };
@@ -105,7 +116,7 @@ fn size(folder: &Path) -> (u64, u64) {
                 continue;
             };
             if metadata.is_dir() {
-                pending.push(entry.path());
+                pending.push((entry.path(), depth + 1));
             } else {
                 files += 1;
                 bytes += metadata.len();
@@ -116,6 +127,18 @@ fn size(folder: &Path) -> (u64, u64) {
         }
     }
     (files, bytes)
+}
+
+/// `path`'s text, up to `MOST_SKILL_TEXT` bytes.
+fn read_head(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut text = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take(MOST_SKILL_TEXT)
+        .read_to_end(&mut text)
+        .ok()?;
+    Some(String::from_utf8_lossy(&text).into_owned())
 }
 
 /// The `description` of a `SKILL.md`'s frontmatter, on one line.
@@ -198,6 +221,10 @@ pub fn remove_skill(folder: &Path, name: &str) -> Result<Removal> {
     };
     if let Some(checkout) = work_tree(folder) {
         return Ok(Removal::Kept(checkout));
+    }
+    // A folder that is a checkout of its own (`NAME/.git`) is the owner's work, not a copy.
+    if metadata.is_dir() && path.join(".git").exists() {
+        return Ok(Removal::Kept(path));
     }
     if metadata.file_type().is_symlink() || metadata.is_file() {
         fs::remove_file(&path)
@@ -394,6 +421,37 @@ mod tests {
         assert_eq!(remove_skill(&folder, "plain").unwrap(), Removal::Removed);
         assert!(!folder.join("plain").exists());
         assert_eq!(remove_skill(&folder, "plain").unwrap(), Removal::Missing);
+    }
+
+    #[test]
+    fn a_skill_folder_that_is_a_checkout_of_its_own_stays() {
+        let root = tempfile::tempdir().unwrap();
+        let skill = root.path().join("my-skill");
+        fs::create_dir_all(skill.join(".git")).unwrap();
+        fs::write(skill.join("SKILL.md"), "x").unwrap();
+        assert!(matches!(
+            remove_skill(root.path(), "my-skill").unwrap(),
+            Removal::Kept(_)
+        ));
+        assert!(skill.join("SKILL.md").is_file());
+    }
+
+    #[test]
+    fn a_link_loop_ends_and_a_big_skill_text_is_read_in_part() {
+        let root = tempfile::tempdir().unwrap();
+        let skill = root.path().join("loop");
+        fs::create_dir_all(skill.join("a")).unwrap();
+        fs::write(skill.join("a/f"), "12345").unwrap();
+        std::os::unix::fs::symlink(&skill, skill.join("a/back")).unwrap();
+        fs::write(
+            skill.join("SKILL.md"),
+            format!("---\ndescription: d\n---\n{}", "x".repeat(1 << 20)),
+        )
+        .unwrap();
+        let listed = skills_in(root.path(), |_, _| false);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].description, "d");
+        assert!(listed[0].files >= 2 && listed[0].files < 100);
     }
 
     #[test]
