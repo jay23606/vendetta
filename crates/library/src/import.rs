@@ -22,8 +22,9 @@ pub struct Found {
 /// The skills `results` (`tools_harness_import` with `op: "list"`:
 /// `{HARNESS: {skills: [{name, description, path, real_path}]} | {error}}`)
 /// and the folder `agents` hold, one each by real path. A name two different
-/// folders hold is reported in the second return, not imported.
-pub fn found(results: &Value, agents: &Path) -> (Vec<Found>, Vec<String>) {
+/// folders hold is reported in the second return, not imported: the first
+/// found is taken, or the one `from` names (a harness, or `agents`).
+pub fn found(results: &Value, agents: &Path, from: Option<&str>) -> (Vec<Found>, Vec<String>) {
     let mut found: Vec<Found> = Vec::new();
     let mut clashes = Vec::new();
     let mut take = |name: &str, description: &str, harness: &str, entry: PathBuf, real: PathBuf| {
@@ -43,12 +44,28 @@ pub fn found(results: &Value, agents: &Path) -> (Vec<Found>, Vec<String>) {
             }
             return;
         }
-        if let Some(other) = found.iter().find(|skill| skill.name == name) {
+        if let Some(at) = found.iter().position(|skill| skill.name == name) {
+            let other = &found[at];
+            let (kept, left) = if from == Some(harness) {
+                (real.clone(), other.real.clone())
+            } else {
+                (other.real.clone(), real.clone())
+            };
             clashes.push(format!(
-                "{name} is in {} and in {}: import one, then rename the other",
+                "{name} is in {} and in {}: importing {}; `--from` names the source to take instead",
                 other.real.display(),
-                real.display()
+                real.display(),
+                kept.display()
             ));
+            let _ = left;
+            if from == Some(harness) {
+                found[at] = Found {
+                    name: name.to_owned(),
+                    description: description.to_owned(),
+                    real,
+                    entries: vec![(harness.to_owned(), entry)],
+                };
+            }
             return;
         }
         found.push(Found {
@@ -270,7 +287,7 @@ mod tests {
             "codex": {"skills": [{"name": "pass", "path": codex.join("pass"), "real_path": real}]},
             "omp": {"error": "not running"},
         });
-        let (found, clashes) = found(&results, &agents);
+        let (found, clashes) = found(&results, &agents, None);
         assert!(clashes.is_empty(), "{clashes:?}");
         assert_eq!(found.len(), 2);
         let pass = found.iter().find(|skill| skill.name == "pass").unwrap();
@@ -351,9 +368,13 @@ mod tests {
             "claude": {"skills": [{"name": "x", "path": one, "real_path": one}]},
             "codex": {"skills": [{"name": "x", "path": two, "real_path": two}]},
         });
-        let (found, clashes) = found(&results, &home.path().join("none"));
+        let (found, clashes) = found(&results, &home.path().join("none"), None);
         assert_eq!(found.len(), 1);
         assert_eq!(clashes.len(), 1);
+        assert_eq!(found[0].real, one, "the first found is taken");
+        // `--from` takes another's.
+        let (found, _) = super::found(&results, &home.path().join("none"), Some("codex"));
+        assert_eq!(found[0].real, two);
     }
 
     #[test]

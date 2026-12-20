@@ -299,7 +299,7 @@ fn a_sandboxs_note_for_its_own_chat_shows_on_the_host_and_one_for_another_agent_
     let host_chat = vendetta_protocol::conversation_key("hostboot", "claude", 8, "5", "h1");
     let process = vendetta_protocol::process_key("boot", "claude", 7, "9");
     let agent = json!({"process_key": process,
-        "conversation_key": inner, "annotations": {"claude-shared": {"reload_pending": true}}});
+        "conversation_key": inner, "annotations": {"claude": {"reload_pending": true}}});
     let unnamed = json!({"process_key": vendetta_protocol::process_key("boot", "claude", 7, "10")});
     let process = vendetta_protocol::process_key("boot", "claude", 7, "10");
     let linked = linked(&[
@@ -316,7 +316,7 @@ fn a_sandboxs_note_for_its_own_chat_shows_on_the_host_and_one_for_another_agent_
     });
     // Its worker's annotations arrive with its listing, keys as the sandbox has them.
     assert_eq!(
-        linked.link.agents_and_teams().0[0]["annotations"]["claude-shared"]["reload_pending"],
+        linked.link.agents_and_teams().0[0]["annotations"]["claude"]["reload_pending"],
         true
     );
     let wrapped = vendetta_protocol::sandbox_key("m", &inner).unwrap();

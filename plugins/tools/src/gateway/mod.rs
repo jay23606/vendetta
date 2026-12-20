@@ -171,6 +171,7 @@ impl Gate {
     }
 
     /// Each upstream's sessions using it now; counts only.
+    #[cfg(test)]
     pub fn in_use(&self) -> BTreeMap<String, usize> {
         let mut counts = BTreeMap::new();
         for session in self.live_sessions() {
@@ -407,17 +408,6 @@ impl Gateway {
         };
         servers.retain(|name| !allow.skips(name, None) || !allow.all);
         servers
-    }
-
-    /// The open relays' sessions using each upstream now; counts only.
-    pub fn in_use(&self) -> BTreeMap<String, usize> {
-        let mut counts = BTreeMap::new();
-        for (gate, _) in self.relays.lock().unwrap().values() {
-            for (name, count) in gate.in_use() {
-                *counts.entry(name).or_default() += count;
-            }
-        }
-        counts
     }
 
     /// Keeps each upstream in `wanted` listed and lets the rest go.

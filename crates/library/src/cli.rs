@@ -68,6 +68,11 @@ pub enum Command {
         /// Confirm a flagged file, `PATH:SHA256`.
         #[arg(long = "confirm")]
         confirm: Vec<String>,
+        /// When harnesses hold different folders of one name, take this one's:
+        /// `claude`, `codex`, `omp`, `opencode`, `agy` or `agents` (`~/.agents/skills`).
+        /// The first found when not given.
+        #[arg(long, value_name = "SOURCE")]
+        from: Option<String>,
         #[arg(long)]
         yes: bool,
     },
@@ -238,7 +243,12 @@ fn harness_import(client: &Client, op: serde_json::Value) -> Result<serde_json::
         .context("Asking the harnesses")
 }
 
-fn import_skills(names: Vec<String>, given: Vec<String>, yes: bool) -> Result<()> {
+fn import_skills(
+    names: Vec<String>,
+    given: Vec<String>,
+    from: Option<String>,
+    yes: bool,
+) -> Result<()> {
     let client = worker()?;
     let home =
         std::path::PathBuf::from(vendetta_protocol::dirs::var_os("HOME").context("No HOME")?);
@@ -246,8 +256,11 @@ fn import_skills(names: Vec<String>, given: Vec<String>, yes: bool) -> Result<()
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| home.join(".config"));
     let listed = harness_import(&client, serde_json::json!({"op": "list"}))?;
-    let (mut found, clashes) =
-        crate::import::found(&listed["results"], &home.join(".agents/skills"));
+    let (mut found, clashes) = crate::import::found(
+        &listed["results"],
+        &home.join(".agents/skills"),
+        from.as_deref(),
+    );
     found.retain(|skill| names.is_empty() || names.contains(&skill.name));
     for clash in &clashes {
         eprintln!("Skipped: {clash}");
@@ -426,8 +439,9 @@ pub fn run(command: Command) -> Result<()> {
         Command::Import {
             names,
             confirm,
+            from,
             yes,
-        } => import_skills(names, confirm, yes)?,
+        } => import_skills(names, confirm, from, yes)?,
         Command::Review {
             source,
             git_ref,
