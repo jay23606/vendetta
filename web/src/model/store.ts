@@ -876,13 +876,60 @@ export class AppStore {
     this.unfold(new Set(chat.tree(this.view, "", true).sections.filter((s) => s.title === project).map((s) => s.id)), new Set());
   }
 
+  /** Opens `projects` in the list. Following the screen, that is lifting the owner's fold of them; the manual folds are left as they were. */
   private unfold(projects: ReadonlySet<string>, managers: ReadonlySet<string>) {
-    const collapsed = this.collapsedProjects.filter((p) => !projects.has(p));
+    let changed = false;
+    if (this.followProjects) {
+      const held = this.projectOverride.open;
+      if ([...projects].some((id) => id in held)) {
+        const open = Object.fromEntries(Object.entries(held).filter(([id]) => !projects.has(id)));
+        this.projectOverride = { focus: this.projectOverride.focus, open };
+        changed = true;
+      }
+    } else {
+      const collapsed = this.collapsedProjects.filter((p) => !projects.has(p));
+      if (collapsed.length !== this.collapsedProjects.length) {
+        writeLocal("collapsedProjects", (this.collapsedProjects = collapsed));
+        changed = true;
+      }
+    }
     const folded = this.foldedTeams.filter((m) => !managers.has(m));
-    if (collapsed.length === this.collapsedProjects.length && folded.length === this.foldedTeams.length) return;
-    if (collapsed.length !== this.collapsedProjects.length) writeLocal("collapsedProjects", (this.collapsedProjects = collapsed));
-    if (folded.length !== this.foldedTeams.length) writeLocal("foldedTeams", (this.foldedTeams = folded));
-    this.changed();
+    if (folded.length !== this.foldedTeams.length) {
+      writeLocal("foldedTeams", (this.foldedTeams = folded));
+      changed = true;
+    }
+    if (changed) this.changed();
+  }
+
+  /** The sections the screen puts first: those listing the chat on screen, or the project page's. None at home and elsewhere. */
+  projectFocus(): { ids: ReadonlySet<string>; key: string } {
+    const route = this.route;
+    const topic = route.kind === "topic" ? route.topic : undefined;
+    const project = route.kind === "project" ? route.project : undefined;
+    const view = this.view;
+    const memo = this.focusMemo;
+    if (memo && memo.view === view && memo.topic === topic && memo.project === project) return memo.focus;
+    const ids = new Set(
+      !topic && !project ? [] : chat.tree(view, "", true).sections.filter((s) => (topic ? s.topics.some((t) => t.id === topic) : s.title === project)).map((s) => s.id),
+    );
+    const focus = { ids, key: [...ids].sort().join("|") };
+    this.focusMemo = { view, topic, project, focus };
+    return focus;
+  }
+  private focusMemo?: { view: chat.ChatState; topic?: string; project?: string; focus: { ids: ReadonlySet<string>; key: string } };
+
+  /** Whether the list shows a project's section folded: by the screen's focus and the owner's hand on it, or by the manual folds when not following. */
+  projectFolded(section: string): boolean {
+    if (!this.followProjects) return this.collapsedProjects.includes(section);
+    const { ids, key } = this.projectFocus();
+    const held = this.projectOverride.focus === key ? this.projectOverride.open[section] : undefined;
+    return held === undefined ? !ids.has(section) : !held;
+  }
+
+  /** The hand fold of a project ends once the screen's focus moves on, wherever the list is. */
+  private syncOverride() {
+    if (this.projectOverride.focus === this.projectFocus().key || !Object.keys(this.projectOverride.open).length) return;
+    this.projectOverride = { focus: "", open: {} };
   }
 
   /** The icon worker `id` is drawn with: the owner's pick, else its OS's. */
@@ -943,6 +990,7 @@ export class AppStore {
     if (this.voiceLink() || this.conversationLink() || this.pushLink()) return;
     const before = this.route;
     this.route = parseRoute(location.hash);
+    this.syncOverride();
     // Ending the line goes back to where the owner was.
     if (this.route.kind === "command" && before.kind !== "command") this.commandFrom = before;
     if (this.route.kind === "command") this.enterCommand();
@@ -2212,12 +2260,6 @@ export class AppStore {
     const held = this.projectOverride.focus === focus ? this.projectOverride.open : {};
     this.projectOverride = { focus, open: { ...held, [section]: open } };
     this.changed();
-  }
-
-  /** The list follows the screen again once the focus has moved on. */
-  dropStaleOverride(focus: string) {
-    if (this.projectOverride.focus === focus || !Object.keys(this.projectOverride.open).length) return;
-    this.projectOverride = { focus: "", open: {} };
   }
 
   setShowLiveDiffs(value: boolean) {

@@ -1,6 +1,6 @@
 // The By project tree following the screen (the "Projects follow the open chat" option) and the fold buttons.
 import { expect, test } from "vitest";
-import { all, go, mock, openApp, screen, waitFor, within } from "../test/app";
+import { all, go, mock, openApp, reloadApp, screen, showHistory, waitFor, within } from "../test/app";
 
 const groupRows = (name: string) => all(".row", screen.getByRole("region", { name }));
 const header = (name: string) => all(".sidebar .project").find((el) => el.dataset.project === name)!;
@@ -95,4 +95,68 @@ test("a manager's team folds from a chevron on its row; no rail is drawn", async
   expect(button).toHaveAttribute("title", button.getAttribute("aria-label")!);
   await user.click(button);
   await waitFor(() => expect(manager.querySelector(".team-fold")).toHaveAccessibleName(/^Show \d+ agents?$/));
+});
+
+/** The topics the sidebar's rows open, top to bottom. */
+const visibleTopics = () => all<HTMLAnchorElement>(".sidebar .row__link").map((a) => decodeURIComponent(a.getAttribute("href")!.replace("#/topic/", "")));
+const here = () => decodeURIComponent(location.hash.replace("#/topic/", ""));
+
+test("a fresh device follows the open chat", async () => {
+  await openApp("#/");
+  localStorage.removeItem("vendetta.followProjects");
+  await reloadApp();
+  await waitFor(() => expect(projects().length).toBeGreaterThan(1));
+  for (const name of projects()) expect(groupRows(name)).toHaveLength(0);
+});
+
+test("Alt+ArrowDown steps over the visible rows, whatever the manual folds say", async () => {
+  const { user } = await openApp("#/topic/t4", { prefs: { ...follow, collapsedProjects: JSON.stringify(["g-shop"]) } });
+  await mock("/topics?group=g-shop&n=4");
+  await waitFor(() => expect(groupRows("acme-art.shop").length).toBeGreaterThan(1));
+  const list = visibleTopics();
+  const next = list[list.indexOf("t4") + 1];
+  expect(next).toBeTruthy();
+  await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+  await waitFor(() => expect(here()).toBe(next));
+  // The rows beneath it are those of its own project, not the next one's.
+  expect(list.slice(list.indexOf("t4"), list.indexOf("t4") + 2).every((id) => all(".row", screen.getByRole("region", { name: "acme-art.shop" })).some((r) => r.querySelector(`a[href="#/topic/${id}"]`)))).toBe(true);
+});
+
+test("a project folded by hand while its chat is open is skipped by Alt+ArrowDown", async () => {
+  const { user } = await openApp("#/topic/t4", { prefs: follow });
+  await waitFor(() => expect(groupRows("acme-art.shop").length).toBeGreaterThan(0));
+  await user.click(fold("acme-art.shop"));
+  await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(0));
+  const rows = visibleTopics();
+  await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+  await waitFor(() => expect(here()).not.toBe("t4"));
+  expect(rows).toContain(here());
+});
+
+test("Ctrl+K to a chat in a project folded by hand opens it, and keeps the manual folds for the option off", async () => {
+  const { user } = await openApp("#/topic/t4", { prefs: { ...follow, collapsedProjects: JSON.stringify(["g-mux"]) } });
+  await waitFor(() => expect(groupRows("acme-art.shop").length).toBeGreaterThan(0));
+  await user.click(fold("acme-art.shop"));
+  await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(0));
+  await user.keyboard("{Control>}k{/Control}");
+  const dialog = within(await screen.findByRole("dialog", { name: "Search" }));
+  await user.type(dialog.getByRole("combobox"), "Product photos");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(here()).toBe("t5"));
+  await waitFor(() => expect(groupRows("acme-art.shop").length).toBeGreaterThan(0));
+  expect(JSON.parse(localStorage.getItem("vendetta.collapsedProjects")!)).toEqual(["g-mux"]);
+});
+
+test("a fold by hand ends when the chat moves to another project, even with History showing", async () => {
+  const { user } = await openApp("#/topic/t4", { prefs: follow });
+  await waitFor(() => expect(groupRows("acme-art.shop").length).toBeGreaterThan(0));
+  await user.click(fold("acme-art.shop"));
+  await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(0));
+  await showHistory(user);
+  go("#/topic/t1");
+  await waitFor(() => expect(location.hash).toBe("#/topic/t1"));
+  go("#/topic/t4");
+  await waitFor(() => expect(location.hash).toBe("#/topic/t4"));
+  await user.click(screen.getByRole("button", { name: "Chats" }));
+  await waitFor(() => expect(groupRows("acme-art.shop").length).toBeGreaterThan(0));
 });

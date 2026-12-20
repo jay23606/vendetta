@@ -153,7 +153,8 @@ function ProjectHeader({ section, summary, collapsed, focus, pinned, onNewAgent 
         title={current ? (collapsed ? `Show ${section.title}'s agents` : `Hide ${section.title}'s agents`) : `Open ${section.title}`}
         onClick={() => {
           if (current) return flip();
-          if (collapsed && !follow) store.toggleProject(section.id);
+          if (follow) store.revealProject(section.title);
+          else if (collapsed) store.toggleProject(section.id);
           store.show({ kind: "project", project: section.title });
         }}
       >
@@ -261,18 +262,10 @@ function ChatsList({ by, query, scope, onNewAgent, onResume, onConfirm }: { by: 
   const [opened, setOpened] = useState<SectionKind[]>([]);
   const bandOpen = (band: { kind: SectionKind; folded: boolean; topics: { topic: { id: string } }[] }) =>
     !band.folded || opened.includes(band.kind) || band.topics.some((t) => t.topic.id === selected);
-  // The project on screen takes the tree; with none on screen every project is a header. A hand fold lasts while the focus stays.
-  const shownProject = route.kind === "project" ? route.project : undefined;
-  const focusIds = new Set(tree.sections.filter((section) => (selected ? section.topics.some((t) => t.id === selected) : section.title === shownProject && !!shownProject)).map((section) => section.id));
-  const focus = [...focusIds].sort().join("|");
-  useEffect(() => store.dropStaleOverride(focus), [focus]);
+  // The project on screen takes the tree; with none on screen every project is a header (`store.projectFolded`).
   const follow = s.followProjects;
-  const folded = (section: chat.TreeSection) => {
-    if (query) return false;
-    if (!follow) return s.collapsedProjects.includes(section.id);
-    const held = s.projectOverride.focus === focus ? s.projectOverride.open[section.id] : undefined;
-    return held === undefined ? !focusIds.has(section.id) : !held;
-  };
+  const { ids: focusIds, key: focus } = store.projectFocus();
+  const folded = (section: chat.TreeSection) => !query && store.projectFolded(section.id);
   // Folded teams show only their managers, but a search shows every match.
   const filtering = !!query.trim();
   // A project's chats beneath it, whatever checkout or worktree each runs in.

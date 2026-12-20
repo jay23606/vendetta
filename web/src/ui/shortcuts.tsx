@@ -185,10 +185,10 @@ export function ActionHint({ action, className }: { action: BindingId; className
   return keys ? <HintChip keys={keys} className={className} /> : null;
 }
 
-/** Chats in the list's order, exited ones too as the list shows them, members beneath their managers unless their team is folded. */
+/** Chats in the list's order, exited ones too as the list shows them, members beneath their managers unless their team or project is folded. */
 export function orderedTopics(): string[] {
   const tree = chat.tree(store.view, "", true);
-  const ids = [...(tree.master ? [tree.master.id] : []), ...tree.sections.flatMap((s) => (store.collapsedProjects.includes(s.id) ? [] : foldTeams(s.rows, store.foldedTeams).rows.map((r) => r.topic.id)))];
+  const ids = [...(tree.master ? [tree.master.id] : []), ...tree.sections.flatMap((s) => (store.projectFolded(s.id) ? [] : foldTeams(s.rows, store.foldedTeams).rows.map((r) => r.topic.id)))];
   return [...new Set(ids)];
 }
 

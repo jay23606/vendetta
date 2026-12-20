@@ -1204,7 +1204,7 @@ a.team-tag--member:hover {
 /*
  * A chat's row: one line, its picture with a coloured state ring and bottom-right harness chip,
  * its title cut with an ellipsis, and at its end the unread count and host icon; managers wear a
- * thin team toggle strip directly below the title area.
+ * small fold chevron button directly below the title area.
  */
 .row--chat {
   --q-mark: 36px;
