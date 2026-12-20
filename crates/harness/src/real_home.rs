@@ -13,7 +13,7 @@ use anyhow::{Result, bail};
 /// custom `XDG_STATE_HOME`, a temp or nested folder) is refused, links
 /// resolved, so macOS's `/private/tmp` is `/tmp`. The refusal shows in
 /// `vendetta tools status`.
-pub(crate) fn ensure_writable() -> Result<()> {
+pub fn ensure_writable() -> Result<()> {
     let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
     let scratch: Vec<PathBuf> = [
         std::env::temp_dir(),
@@ -26,7 +26,7 @@ pub(crate) fn ensure_writable() -> Result<()> {
     .collect();
     let home = PathBuf::from(var("HOME").unwrap_or_default());
     judge(&Facts {
-        test_home: var("VENDETTA_TEST_HARNESS_HOME").is_some(),
+        test_home: vendetta_protocol::test_harness_home().is_some(),
         person: var(vendetta_protocol::PERSON_ENV).is_some(),
         default: resolved(&home.join(".local/state/vendetta")),
         state: resolved(&vendetta_protocol::state_directory()),

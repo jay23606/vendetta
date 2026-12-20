@@ -272,7 +272,12 @@ pub fn scanned(home: &Path, config: &Path) -> Vec<PathBuf> {
 }
 
 /// The owner's home and config folders: an empty `XDG_CONFIG_HOME` is unset.
+/// Under `VENDETTA_TEST_HARNESS_HOME` both are the test's, as the harness plugins' are.
 pub fn homes() -> Result<(PathBuf, PathBuf)> {
+    if let Some(home) = vendetta_protocol::test_harness_home() {
+        let config = home.join(".config");
+        return Ok((home, config));
+    }
     let home = PathBuf::from(
         vendetta_protocol::dirs::var_os("HOME").ok_or_else(|| anyhow::anyhow!("No HOME"))?,
     );
@@ -286,6 +291,10 @@ pub fn homes() -> Result<(PathBuf, PathBuf)> {
 /// Every folder a harness reads skills from: the ones `scanned` names, omp's,
 /// and where the harnesses' own variables move them.
 pub fn harness_skills(home: &Path, config: &Path) -> Vec<PathBuf> {
+    // A test's home holds every folder: the harnesses' variables name the owner's.
+    if vendetta_protocol::test_harness_home().is_some() {
+        return harness_skills_in(home, config, &|_| None);
+    }
     harness_skills_in(home, config, &vendetta_protocol::dirs::var_os)
 }
 
@@ -410,6 +419,69 @@ pub fn check_name(name: &str, folder: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// The child of `a_test_home_replaces_the_real_home_for_every_import_path`.
+    #[test]
+    fn child_homes() {
+        if std::env::var_os("VENDETTA_TEST_HOMES_CHILD").is_none() {
+            return;
+        }
+        let (home, config) = super::homes().unwrap();
+        let scanned = super::scanned(&home, &config);
+        let all = super::harness_skills(&home, &config);
+        println!("HOMES {}", home.display());
+        println!("CONFIG {}", config.display());
+        println!("SCANNED {}", scanned.len());
+        println!(
+            "ALL {}",
+            all.iter()
+                .map(|f| f.display().to_string())
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+    }
+
+    #[test]
+    fn a_test_home_replaces_the_real_home_for_every_import_path() {
+        let fake = tempfile::tempdir().unwrap();
+        let test = tempfile::tempdir().unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "import::tests::child_homes",
+                "--exact",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("VENDETTA_TEST_HOMES_CHILD", "1")
+            .env("VENDETTA_TEST_DIRS", "inherit")
+            .env("HOME", fake.path())
+            .env("XDG_CONFIG_HOME", fake.path().join("cfg"))
+            .env("CLAUDE_CONFIG_DIR", fake.path().join("claude"))
+            .env("CODEX_HOME", fake.path().join("codex"))
+            .env("VENDETTA_TEST_HARNESS_HOME", test.path())
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        let line = |key: &str| {
+            text.lines()
+                .find_map(|line| {
+                    line.split_once(&format!("{key} "))
+                        .map(|(_, rest)| rest.to_owned())
+                })
+                .unwrap_or_else(|| panic!("no {key}: {text}"))
+        };
+        assert_eq!(line("HOMES"), test.path().display().to_string());
+        assert_eq!(
+            line("CONFIG"),
+            test.path().join(".config").display().to_string()
+        );
+        let all = line("ALL");
+        assert!(all.contains(&test.path().join(".agents/skills").display().to_string()));
+        assert!(
+            !all.contains(&fake.path().display().to_string()),
+            "a folder of the real home is read: {all}"
+        );
+    }
+
     use super::*;
     use serde_json::json;
 

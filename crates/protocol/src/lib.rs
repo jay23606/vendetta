@@ -65,7 +65,9 @@ pub use chats::{
     CHATS, chats_directory, data_directory, in_chats, is_master_directory, master_directory,
 };
 pub use client::{Client, Uncertain, uncertain};
-pub use config::{CONFIG_ENV, Icons, PERSON_ENV, config_path};
+pub use config::{
+    CONFIG_ENV, Icons, PERSON_ENV, TEST_HARNESS_HOME_ENV, config_path, test_harness_home,
+};
 pub use dictation::Dictation;
 pub use harness::{
     Blocker, Capability, DIALOG_CANCEL, DIALOG_ESCAPE, DIALOG_LEAVE, Declaration, Detect, Dialog,

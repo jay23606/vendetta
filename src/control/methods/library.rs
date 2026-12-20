@@ -410,6 +410,14 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
     let args: SkillImport = serde_json::from_value(arguments)?;
     let (home, config) = vendetta_library::import::homes()?;
     let roots = vendetta_library::import::scanned(&home, &config);
+    // Every removal below is of the owner's real files unless a test's home is set.
+    if args
+        .skills
+        .iter()
+        .any(|wanted| wanted.remove_real || !wanted.remove.is_empty())
+    {
+        vendetta_harness::real_home::ensure_writable()?;
+    }
     let library = library()?;
     // All or none before anything is written.
     let mut picks = Vec::new();

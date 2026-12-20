@@ -76,16 +76,24 @@ pub(super) fn reload(kit: &Kit, request: &ReloadRequest) -> Result<Reloaded> {
 
 pub(super) fn import(kit: &Kit, request: &ImportRequest) -> Result<Imported> {
     if let ImportRequest::Remove {
-        skills, servers, ..
+        skills,
+        servers,
+        paths,
     } = request
     {
         ensure!(
-            skills.len() <= MOST_NAMES && servers.len() <= MOST_NAMES,
+            skills.len() <= MOST_NAMES && servers.len() <= MOST_NAMES && paths.len() <= MOST_NAMES,
             "invalid: more than {MOST_NAMES} names"
         );
         ensure!(
             skills.iter().chain(servers).all(|name| valid_name(name)),
             "invalid: a name to remove is not a skill or server name"
+        );
+        ensure!(
+            paths
+                .iter()
+                .all(|path| path.is_absolute() && !path.to_string_lossy().contains('\0')),
+            "invalid: a path to remove is not absolute"
         );
         kit.ensure_writable()?;
     }
@@ -110,4 +118,45 @@ pub(super) fn import(kit: &Kit, request: &ImportRequest) -> Result<Imported> {
         _ => anyhow::bail!("{kit} answered a tools_import {request:?} with the other kind"),
     }
     Ok(answer)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Plugin, harness::Harness, served::Served, wire::ImportRequest};
+    use serde_json::json;
+
+    struct Stub;
+
+    impl Plugin for Stub {
+        fn id(&self) -> &'static str {
+            "stub"
+        }
+        fn declaration(&self) -> vendetta_protocol::Declaration {
+            serde_json::from_value(json!({
+                "id": "stub", "name": "Stub",
+                "icon": {"glyph": "S", "fallback": "Stub", "color": "#000000"},
+                "capabilities": ["tools"],
+                "detect": {"names": ["stub"]},
+            }))
+            .unwrap()
+        }
+    }
+
+    #[test]
+    fn a_removal_names_at_most_so_many_absolute_paths() {
+        let served = Served::unguarded(&Stub);
+        let remove = |paths: Vec<std::path::PathBuf>| {
+            served.tools_import(&ImportRequest::Remove {
+                skills: Vec::new(),
+                servers: Vec::new(),
+                paths,
+            })
+        };
+        let relative = remove(vec!["skills/x".into()]).unwrap_err().to_string();
+        assert!(relative.contains("not absolute"), "{relative}");
+        let many = remove(vec!["/x".into(); super::MOST_NAMES + 1])
+            .unwrap_err()
+            .to_string();
+        assert!(many.contains("more than"), "{many}");
+    }
 }
