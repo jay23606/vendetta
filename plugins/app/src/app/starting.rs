@@ -315,7 +315,7 @@ impl State {
     /// The server's own line in a chat, as an agent message.
     pub(crate) fn notice(&mut self, topic: &str, text: &str) {
         let id = self.next_id();
-        let message = wire::Message::new(
+        let mut message = wire::Message::new(
             id.to_string(),
             Some(topic.to_owned()),
             Sender::Agent,
@@ -323,6 +323,7 @@ impl State {
             Kind::Text,
             text.into(),
         );
+        message.quiet = self.chat_muted(topic);
         self.push_message(message);
     }
 

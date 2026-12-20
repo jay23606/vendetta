@@ -459,3 +459,32 @@ fn only_a_final_reply_is_routine_and_quiet_or_progress_never_counts_unread() {
     assert!(!reads::counts_unread(&quiet));
     assert!(reads::counts_unread(&reply()));
 }
+
+#[test]
+fn everything_a_quiet_turn_sends_but_an_alert_is_quiet_and_its_final_reply_routine() {
+    let (_directory, hub, mut app) = hub();
+    let destination = topic(&mut app);
+    let topic = destination.thread.clone();
+    app.set_quiet(true);
+    let stored = |id: &str| hub.lock().message(&topic, id).unwrap().clone();
+    let reply = app
+        .send_tracked(
+            &destination,
+            &rendered(json!({"text":"Done.","format":"markdown"})),
+        )
+        .unwrap();
+    let footer = app
+        .send_tracked(
+            &destination,
+            &rendered(json!({"text":"Tasks","format":"styled"})),
+        )
+        .unwrap();
+    assert!(stored(&reply).quiet && stored(&reply).routine);
+    assert!(stored(&footer).quiet && !stored(&footer).routine);
+    assert_eq!(hub.lock().unread(), 0);
+    // A muted chat's server notice counts nothing either.
+    let key = topic.clone().unwrap();
+    hub.lock().muted.insert(key.clone());
+    hub.lock().notice(&key, "Starting.");
+    assert_eq!(hub.lock().unread(), 0);
+}

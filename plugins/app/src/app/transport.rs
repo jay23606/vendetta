@@ -219,11 +219,14 @@ impl App {
             if let Some(line) = quiet_turn_skip(&state, &body) {
                 eprintln!("{line}");
             }
-            // A quiet turn's final reply is routine: shown, never pushed or
-            // unread, and clients fold it with the update that started it.
+            // Whatever a quiet turn sends but an alert stays out of unread; its
+            // final reply is routine, which clients fold with the update that
+            // started it.
+            if !self.alerting {
+                body.quiet = true;
+            }
             if is_final_reply(&body, self.note, self.alerting) {
                 body.routine = true;
-                body.quiet = true;
             }
         }
         state.push_message(body);
