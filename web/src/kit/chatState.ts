@@ -817,14 +817,8 @@ export interface RoutineRun {
   /** "3 routine team updates". */
   title: string;
   messages: Message[];
-}
-
-/**
- * How a message inside an expanded run draws. The kit looks only at shown messages, so a run's own
- * (cards, the manager's work, its routine replies) get the plain look of their kind.
- */
-export function routineLook(m: Message): MessageLook {
-  return { kind: m.origin && m.from === "owner" ? "origin" : m.thought ? "thinking" : "bubble", first: true, last: true, quote: null, quoteFrom: null, collapse: m.format === "markdown" ? "start" : m.format === "progress" ? "end" : null, short: null, footer: false, edited: false };
+  /** How each of `messages` draws, as the kit decides it, by message id. */
+  looks: Map<string, MessageLook>;
 }
 
 type KitThread = { id: string; run: Message[]; ending: Resolution; receiptLine?: AnswerReceipt; asked: { question: Wire.Question; replies: string[] }[]; titles: string[] };
@@ -900,7 +894,7 @@ export function rows(state: ChatState, topic: string | undefined, options: RowsO
     status: Message | null;
     threads: KitThread[];
     interrupted: string[];
-    routine: RoutineRun[];
+    routine: (Omit<RoutineRun, "looks"> & { looks: MessageLook[] })[];
   };
   const shown = threaded(drawn.shown, drawn.threads);
   return {
@@ -912,7 +906,7 @@ export function rows(state: ChatState, topic: string | undefined, options: RowsO
     interrupted: new Set(drawn.interrupted),
     looks: new Map(shown.map((m, i) => [m.id, drawn.looks[i]])),
     days: drawn.rows.map((row) => row.day),
-    routine: new Map(drawn.routine.map((run) => [run.id, run])),
+    routine: new Map(drawn.routine.map((run) => [run.id, { ...run, looks: new Map(run.messages.map((m, i) => [m.id, run.looks[i]])) }])),
   };
 }
 
@@ -1163,6 +1157,8 @@ export interface SearchHit {
   message: Message;
   /** The message's text around the query, plain, as the list previews it. */
   snippet: string;
+  /** The routine run it sits in, folded: its id. */
+  run?: string;
 }
 
 /** Text as a search compares it, ignoring case and diacritics, from the shared kit; text with nothing that folds further is only lowercased, without crossing into it. */
@@ -1186,10 +1182,10 @@ export function search(state: ChatState, query: string, options: { topic?: strin
   const engine = engines.get(state);
   if (!engine) return [];
   const scoped = options.topic !== undefined;
-  const hits = JSON.parse(engine.searchMessages(query, scoped, options.topic ?? undefined, options.limit ?? 50)) as { topic?: string; id: string; snippet: string }[];
+  const hits = JSON.parse(engine.searchMessages(query, scoped, options.topic ?? undefined, options.limit ?? 50)) as { topic?: string; id: string; snippet: string; run?: string }[];
   return hits.flatMap((hit) => {
     const message = find(state, hit.topic, hit.id);
-    return message ? [{ ...(hit.topic ? { topic: hit.topic } : {}), message, snippet: hit.snippet }] : [];
+    return message ? [{ ...(hit.topic ? { topic: hit.topic } : {}), message, snippet: hit.snippet, ...(hit.run ? { run: hit.run } : {}) }] : [];
   });
 }
 

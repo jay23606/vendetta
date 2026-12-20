@@ -280,6 +280,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   );
   // Which routine runs are open, by run id: local to this view.
   const [routineOpen, setRoutineOpen] = useState<ReadonlySet<string>>(new Set());
+  const routineOpenRef = useRef(routineOpen);
+  routineOpenRef.current = routineOpen;
   const { start, rows } = drawn;
   const messages = drawn.shown;
   /** How the window counts rows, for a jump to an older reply. */
@@ -300,15 +302,22 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   // Running only for background work its ended turn left: no turn's timer, the worker's time since it ended.
   const background = running && info?.backgroundJobs !== undefined ? { jobs: info.backgroundJobs, sinceMs: info.backgroundSinceMs } : undefined;
   const gallery = useMemo(() => chatMedia(list, topic), [list, topic]);
-  const found = useMemo(() => {
+  const { found, foundRuns } = useMemo(() => {
+    const runs = new Map<string, string>();
     const q = finding?.trim().toLowerCase();
-    if (!q || q.length < 2) return [];
+    if (!q || q.length < 2) return { found: [] as string[], foundRuns: runs };
     const fold = (t: string) => t.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
     const needle = fold(q);
     // A resolved question finds what each of its menus asked, and a receipt that stands for them all they hold.
     const asked = (m: Message) => (m.questionRun ?? []).filter((r) => r.id !== m.id && (m.answered || isResolvedMenu(r))).map((r) => "\n" + r.text).join("");
-    return messages.filter((m) => fold(m.text + "\n" + (m.transcript ?? "") + asked(m)).includes(needle)).map((m) => m.id);
-  }, [finding, messages]);
+    const shownHits = messages.filter((m) => fold(m.text + "\n" + (m.transcript ?? "") + asked(m)).includes(needle)).map((m) => ({ id: m.id, ts: m.ts }));
+    // A hit inside a folded routine run: the kit names the run to open.
+    const inRuns = chat.search(store.state, q, { topic: topic ?? null, limit: 500 }).flatMap((hit) => (hit.run ? [{ id: hit.message.id, ts: hit.message.ts, run: hit.run }] : []));
+    for (const hit of inRuns) runs.set(hit.id, hit.run);
+    const all = [...shownHits, ...inRuns].sort((a, b) => a.ts - b.ts || Number(a.id) - Number(b.id));
+    return { found: all.map((h) => h.id), foundRuns: runs };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finding, messages, topic, list]);
 
   // Approvals in a row share one panel.
   const places = useMemo(() => groupPlaces(rows.map((row) => ("message" in row ? row.message : {}))), [rows]);
@@ -501,16 +510,32 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     return () => clearTimeout(timer);
   }, [flash]);
 
-  const jumpTo = useCallback((id: string) => {
+  const scrollTo = useCallback((id: string) => {
     const el = scroller.current?.querySelector(`[data-message="${CSS.escape(id)}"]`);
     el?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, []);
+  // A hit inside a folded run opens the run first, then scrolls once it draws.
+  const afterOpen = useRef<string | undefined>(undefined);
+  const jumpTo = useCallback((id: string, run?: string) => {
+    if (run && !routineOpenRef.current.has(run)) {
+      afterOpen.current = id;
+      setRoutineOpen((open) => new Set(open).add(run));
+      return;
+    }
+    scrollTo(id);
+  }, [scrollTo]);
+  useEffect(() => {
+    if (!afterOpen.current) return;
+    const id = afterOpen.current;
+    afterOpen.current = undefined;
+    scrollTo(id);
+  }, [routineOpen, scrollTo]);
 
   useEffect(() => {
     // A new search starts at the newest match.
     setMatch(Math.max(0, found.length - 1));
-    if (found.length) jumpTo(found[found.length - 1]);
-  }, [found, jumpTo]);
+    if (found.length) jumpTo(found[found.length - 1], foundRuns.get(found[found.length - 1]));
+  }, [found, foundRuns, jumpTo]);
 
   const onReply = useCallback((m: Message) => setReplyTo(m), []);
   const onRead = useCallback((m: Message) => setReading(m), []);
@@ -836,7 +861,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
             if (!found.length) return;
             const next = (match + step + found.length) % found.length;
             setMatch(next);
-            jumpTo(found[next]);
+            jumpTo(found[next], foundRuns.get(found[next]));
           }}
           done={() => setFinding(null)}
         />
@@ -926,7 +951,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                 )}
                 {run ? (
                   <RoutineRunRow run={run} open={routineOpen.has(run.id)} onToggle={() => setRoutineOpen((open) => { const next = new Set(open); if (!next.delete(run.id)) next.add(run.id); return next; })}>
-                    {run.messages.map((m) => render(m, chat.routineLook(m)))}
+                    {run.messages.map((m) => render(m, run.looks.get(m.id)))}
                   </RoutineRunRow>
                 ) : (
                   "message" in row && render(row.message)

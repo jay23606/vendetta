@@ -53,3 +53,15 @@ test("an alert in a muted chat counts on its row, not in the tab", async () => {
   expect(row("Resumed audit").querySelector("a")).toHaveAttribute("aria-description", expect.stringContaining("1 unread"));
   expect(titleCount()).toBe(before);
 });
+
+test("a search hit inside a folded run opens the run and shows the hit", async () => {
+  const { user } = await openApp("#/");
+  await openRow(user, "Docs lead");
+  const main = screen.getByRole("main", { name: "Docs lead" });
+  const line = await within(main).findByRole("button", { name: /2 routine team updates/ });
+  expect(within(main).queryByText(NOTE)).toBeNull();
+  await user.click(within(main).getByRole("button", { name: "Search in chat" }));
+  await user.type(await within(main).findByRole("textbox", { name: "Search in chat" }), "changelog draft; nothing");
+  await waitFor(() => expect(line).toHaveAttribute("aria-expanded", "true"));
+  expect(await within(main).findByText(NOTE)).toBeInTheDocument();
+});
