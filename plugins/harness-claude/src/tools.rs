@@ -41,6 +41,13 @@ impl Paths {
         let home = || -> Result<PathBuf> {
             Ok(std::env::var_os("HOME").context("HOME is not set")?.into())
         };
+        if let Some(home) = vendetta_harness::tools_import::test_home() {
+            return Ok(Self {
+                config: home.join(".claude"),
+                state: home.join(".claude.json"),
+                claude: "claude".into(),
+            });
+        }
         Ok(
             match std::env::var_os("CLAUDE_CONFIG_DIR").filter(|value| !value.is_empty()) {
                 Some(config) => Self {

@@ -249,3 +249,18 @@ fn a_server_stays_when_claude_is_missing_fails_or_leaves_it() {
         assert_eq!(fs::read_to_string(&paths.state).unwrap(), before);
     }
 }
+
+#[test]
+fn a_tests_own_home_holds_claudes_tools_folders_whatever_else_names_them() {
+    // SAFETY: nextest runs each test in its own process.
+    unsafe {
+        std::env::set_var("VENDETTA_TEST_HARNESS_HOME", "/t/home");
+        std::env::set_var("CLAUDE_CONFIG_DIR", "/elsewhere");
+    }
+    let paths = crate::tools::Paths::current().unwrap();
+    assert_eq!(paths.config, std::path::PathBuf::from("/t/home/.claude"));
+    assert_eq!(
+        paths.state,
+        std::path::PathBuf::from("/t/home/.claude.json")
+    );
+}

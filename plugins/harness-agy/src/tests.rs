@@ -650,3 +650,17 @@ mod tools {
         );
     }
 }
+
+#[test]
+fn a_tests_own_home_holds_agys_tools_plugin_and_not_its_hooks() {
+    // SAFETY: nextest runs each test in its own process.
+    unsafe { std::env::set_var("VENDETTA_TEST_HARNESS_HOME", "/t/home") };
+    assert_eq!(
+        crate::install::tools_plugin_dir().unwrap(),
+        std::path::PathBuf::from("/t/home/.gemini/config/plugins/vendetta")
+    );
+    assert_ne!(
+        crate::install::plugin_dir().unwrap(),
+        crate::install::tools_plugin_dir().unwrap()
+    );
+}

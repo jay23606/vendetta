@@ -133,6 +133,10 @@ def own(real):
             if not entry.startswith('vendetta'):
                 (runtime / entry).symlink_to(real / entry)
     env['XDG_RUNTIME_DIR'] = str(runtime)
+    # Where the harnesses' plugins register skills and servers: a home of its own, never the user's.
+    harness_home = root / 'h'
+    harness_home.mkdir(mode=0o700)
+    env['VENDETTA_TEST_HARNESS_HOME'] = str(harness_home)
     # The slot locks stay shared with every other checkout, where tests/slot keeps them.
     env.setdefault('VENDETTA_SLOT_LOCKS', os.path.join(os.environ.get('XDG_RUNTIME_DIR') or '/tmp', 'vendetta-slots'))
     return root, env

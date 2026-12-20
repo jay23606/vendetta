@@ -255,6 +255,9 @@ pub(crate) fn import(agent: &Path, request: &ImportRequest) -> Result<Imported> 
 
 /// The folder omp keeps its config in: `PI_CODING_AGENT_DIR`, else `~/.omp/agent`.
 pub(crate) fn agent_folder() -> Result<PathBuf> {
+    if let Some(home) = vendetta_harness::tools_import::test_home() {
+        return Ok(home.join(".omp/agent"));
+    }
     crate::agent_dir(
         std::env::var_os("PI_CODING_AGENT_DIR"),
         std::env::var_os("HOME"),

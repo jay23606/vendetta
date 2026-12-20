@@ -219,3 +219,16 @@ fn an_import_keeps_the_other_servers_and_formatting() {
             .any(|s| s.name == "plane" && s.state == ImportState::Blocked)
     );
 }
+
+#[test]
+fn a_tests_own_home_holds_omps_tools_folders_whatever_else_names_them() {
+    // SAFETY: nextest runs each test in its own process.
+    unsafe {
+        std::env::set_var("VENDETTA_TEST_HARNESS_HOME", "/t/home");
+        std::env::set_var("PI_CODING_AGENT_DIR", "/elsewhere");
+    }
+    assert_eq!(
+        crate::tools::agent_folder().unwrap(),
+        std::path::PathBuf::from("/t/home/.omp/agent")
+    );
+}

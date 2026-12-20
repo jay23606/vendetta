@@ -232,3 +232,16 @@ fn an_import_lists_variables_as_blocked_and_removes_only_what_was_confirmed() {
     assert!(text.contains("[mcp_servers.plane]") && text.contains("[projects.\"/w\"]"));
     assert!(!home.join("skills/proton-pass").exists() && home.join("skills/.system").is_dir());
 }
+
+#[test]
+fn a_tests_own_home_holds_codexs_tools_folders_whatever_else_names_them() {
+    // SAFETY: nextest runs each test in its own process.
+    unsafe {
+        std::env::set_var("VENDETTA_TEST_HARNESS_HOME", "/t/home");
+        std::env::set_var("CODEX_HOME", "/elsewhere");
+    }
+    assert_eq!(
+        crate::tools::home().unwrap(),
+        std::path::PathBuf::from("/t/home/.codex")
+    );
+}

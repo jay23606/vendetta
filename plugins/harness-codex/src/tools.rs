@@ -24,6 +24,9 @@ const HOW: &str = "links in ~/.codex/skills and [mcp_servers.vendetta]";
 
 /// Codex's home: `CODEX_HOME`, else `~/.codex`.
 pub(crate) fn home() -> Result<PathBuf> {
+    if let Some(home) = vendetta_harness::tools_import::test_home() {
+        return Ok(home.join(".codex"));
+    }
     Ok(
         match std::env::var_os("CODEX_HOME").filter(|home| !home.is_empty()) {
             Some(home) => PathBuf::from(home),

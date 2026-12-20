@@ -783,7 +783,9 @@ impl Link {
                 .agents
                 .iter()
                 .chain(snapshot.history.iter().flatten())
-                .filter_map(|entry| entry["conversation_key"].as_str().map(str::to_owned))
+                // A chat is keyed by its process until its provider names a conversation.
+                .flat_map(|entry| [&entry["conversation_key"], &entry["process_key"]])
+                .filter_map(|key| key.as_str().map(str::to_owned))
                 .collect()
         };
         let fresh: Vec<Note> = read

@@ -347,7 +347,26 @@ fn print_harnesses(answers: &serde_json::Value) {
     for (harness, reply) in answers.as_object().into_iter().flatten() {
         match reply["error"].as_str() {
             Some(error) => eprintln!("{harness}: could not remove its entries: {error}"),
-            None => println!("{harness}: entries removed"),
+            None => {
+                // Only what the harness actually took out, and what it kept and why.
+                let removed: Vec<&str> = reply["removed"]["skills"]
+                    .as_array()
+                    .into_iter()
+                    .chain(reply["removed"]["servers"].as_array())
+                    .flatten()
+                    .filter_map(|name| name.as_str())
+                    .collect();
+                if !removed.is_empty() {
+                    println!("{harness}: removed {}", removed.join(", "));
+                }
+                for row in reply["skipped"].as_array().into_iter().flatten() {
+                    println!(
+                        "{harness}: {}: {}",
+                        row["name"].as_str().unwrap_or_default(),
+                        row["why"].as_str().unwrap_or_default()
+                    );
+                }
+            }
         }
     }
 }

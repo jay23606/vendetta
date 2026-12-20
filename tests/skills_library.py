@@ -8,7 +8,7 @@ and is refused when the source moved, without --yes or a terminal, and to a
 caller that is not the owner; a flagged file installs only confirmed by its
 path and SHA-256; the skill reaches the host target's folder in Claude's
 plugin layout as a read-only copy, and an update swaps it and removes the
-old copy; a live folder is read as it changes; remove takes it away.
+old copy; a live folder is read as it changes; a skill linked from a git checkout is imported without the checkout losing a file; the CLI's import without a confirmation removes nothing and says why a blocked or stdio server is not taken; remove takes it away.
 
 Usage, after cargo build --profile itest --locked: tests/skills_library.py
 """
@@ -21,7 +21,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fixtures import build, waiting  # noqa: E402
+from fixtures import build, real_harness, waiting  # noqa: E402
 import owned_worker  # noqa: E402
 
 BINARY = build.BIN / 'vendetta'
@@ -54,8 +54,12 @@ def main():
             env[variable] = str(directory)
         env['VENDETTA_TEST_SHARE_REREAD_MS'] = '200'
         # A stub omp: its config is a folder of ours, which the omp harness plugin reads and edits.
-        omp = root / 'omp'
-        env['PI_CODING_AGENT_DIR'] = str(omp)
+        # Every harness's tools folders are under this home (VENDETTA_TEST_HARNESS_HOME), never the user's.
+        harness_home = root / 'harness-home'
+        env['VENDETTA_TEST_HARNESS_HOME'] = str(harness_home)
+        omp = harness_home / '.omp/agent'
+        omp.mkdir(parents=True)
+        real_before = real_harness.snapshot()
         skill(omp / 'skills', 'harnessed', 'in a harness')
         skill(omp / 'skills', 'already', 'in a harness and the library')
         (omp / 'mcp.json').write_text(json.dumps({'mcpServers': {
@@ -189,13 +193,30 @@ def main():
                 return sorted(path.name for path in (omp / 'skills').iterdir())
 
             def omp_servers():
-                return sorted(json.loads((omp / 'mcp.json').read_text())['mcpServers'])
+                # Not `vendetta`: the gateway entry omp's registration of the host folder adds.
+                return sorted(name for name in json.loads((omp / 'mcp.json').read_text())['mcpServers']
+                              if name != 'vendetta')
 
             listing = control.call('tools_harness_import', {'op': 'list', 'harness': 'omp'}, timeout=60)
             held = listing['results']['omp']
             assert sorted(item['name'] for item in held['skills']) == ['already', 'harnessed'], held
             assert {item['name']: item['state'] for item in held['servers']} == {
                 'shop': 'importable', 'plain': 'importable', 'locked': 'blocked', 'tool': 'not_importable'}, held
+            # The CLI's import without a confirmation removes nothing, and lists what it cannot take
+            # (blocked and stdio servers) with the reason.
+            before = ((omp / 'mcp.json').read_text(), omp_skills(), sorted(listed()))
+            skills_run = vendetta('skill', 'import', check=False)
+            assert skills_run.returncode != 0, skills_run.stdout
+            servers_run = vendetta('mcp', 'import', check=False)
+            assert servers_run.returncode != 0, servers_run.stdout
+            assert before == ((omp / 'mcp.json').read_text(), omp_skills(), sorted(listed())), \
+                'an unconfirmed import changed something'
+            for name in ('locked', 'tool'):
+                line = next((line for line in servers_run.stderr.splitlines()
+                             if line.startswith(f'Not taken, {name}: ')), None)
+                assert line and len(line) > len(f'Not taken, {name}: ') + 3, (name, servers_run.stderr)
+            assert 'shop' in servers_run.stdout and 'plain' in servers_run.stdout, servers_run.stdout
+            assert 'harnessed' in skills_run.stdout, skills_run.stdout
             vendetta('skill', 'install', str(omp / 'skills/already'), '--live', '--yes')
             # A skill the library refuses leaves the harness as it was.
             refused = control.call('skill_import', {'skills': [
@@ -217,12 +238,40 @@ def main():
             assert omp_servers() == ['locked', 'plain', 'tool'], omp_servers()
             assert sorted(item['name'] for item in done['skipped']) == ['locked', 'plain', 'tool'], done
 
+            # A skill whose real folder is in a git checkout (omp's entry is a link into a dotfiles
+            # repository, as with ~/.agents): imported through the worker, only the harness's link
+            # goes; the checkout keeps every file, and the CLI says where it is.
+            dotfiles = root / 'dotfiles'
+            skill(dotfiles / 'skills', 'dotted', 'kept in dotfiles')
+            git(dotfiles, 'init', '-q', '-b', 'main')
+            git(dotfiles, 'add', '.')
+            git(dotfiles, 'commit', '-q', '-m', 'dotfiles')
+            (omp / 'skills/dotted').symlink_to(dotfiles / 'skills/dotted')
+            kept = sorted(str(path.relative_to(dotfiles)) for path in dotfiles.rglob('*')
+                          if '.git' not in path.relative_to(dotfiles).parts)
+            run = vendetta('skill', 'import', 'dotted', '--yes')
+            assert 'dotted' in listed(), (run.stdout[-900:], run.stderr[-600:], sorted(listed()))
+            assert f'dotted: in a git checkout ({dotfiles.resolve()}): move or remove it there yourself' \
+                in run.stdout, run.stdout
+            assert f'omp: dotted: kept: in a git checkout ({dotfiles.resolve()})' in run.stdout, run.stdout
+            assert 'entries removed' not in run.stdout and 'Removed ' not in run.stdout, run.stdout
+            assert (omp / 'skills/dotted').is_symlink(), 'the entry that points into a git tree went'
+            assert (dotfiles / 'skills/dotted/SKILL.md').read_text().count('kept in dotfiles') == 1
+            assert kept == sorted(str(path.relative_to(dotfiles)) for path in dotfiles.rglob('*')
+                                  if '.git' not in path.relative_to(dotfiles).parts), 'the checkout lost a file'
+            assert git(dotfiles, 'status', '--porcelain').strip() == '', 'the checkout changed'
+
             # Remove takes it from the library and the folder.
             vendetta('skill', 'remove', 'pass', '--yes')
             wait_for(lambda: not copy.exists() and 'pass' not in listed(), 'the removed skill is gone')
             assert not list((shared / 'store').glob('*/SKILL.md')) or all(
                 'v2' not in path.read_text() for path in (shared / 'store').glob('*/SKILL.md')
                 if 'pass skill' in path.read_text())
+        # The worker registered the host's folder in the harnesses' own home, and the user's stayed as it was.
+        registered = (harness_home / '.claude/settings.json').read_text()
+        assert 'CLAUDE_CODE_PLUGIN_DIRS' in registered and str(root) in registered, registered
+        assert (harness_home / '.codex/config.toml').is_file()
+        assert real_harness.changed(real_before) == [], real_harness.changed(real_before)
     print('PASS skills library')
 
 

@@ -25,6 +25,15 @@ pub const EVENTS: &[&str] = &[
 /// Per-event seconds; the slowest event asks the worker twice, 3 s each.
 const TIMEOUT: u64 = 10;
 
+/// The plugin folder `tools_register` links into: under a test's own home when
+/// `VENDETTA_TEST_HARNESS_HOME` names one.
+pub fn tools_plugin_dir() -> Result<PathBuf> {
+    match vendetta_harness::tools_import::test_home() {
+        Some(home) => Ok(home.join(".gemini/config/plugins/vendetta")),
+        None => plugin_dir(),
+    }
+}
+
 pub fn plugin_dir() -> Result<PathBuf> {
     Ok(crate::index::gemini_home(None)
         .context("No home folder")?
@@ -155,7 +164,7 @@ pub fn register_in(plugin: &Path, dir: &Path, gone: bool) -> Result<bool> {
 }
 
 pub fn register(dir: &Path, gone: bool) -> Result<bool> {
-    register_in(&plugin_dir()?, dir, gone)
+    register_in(&tools_plugin_dir()?, dir, gone)
 }
 
 /// Points `path` at `target`; a file or folder there that is not a link is

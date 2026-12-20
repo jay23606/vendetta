@@ -231,3 +231,16 @@ mod tools {
         );
     }
 }
+
+#[test]
+fn a_tests_own_home_holds_opencodes_tools_folder_whatever_else_names_it() {
+    // SAFETY: nextest runs each test in its own process.
+    unsafe {
+        std::env::set_var("VENDETTA_TEST_HARNESS_HOME", "/t/home");
+        std::env::set_var("OPENCODE_CONFIG_DIR", "/elsewhere");
+    }
+    assert_eq!(
+        crate::tools::config_folder().unwrap(),
+        std::path::PathBuf::from("/t/home/.config/opencode")
+    );
+}
