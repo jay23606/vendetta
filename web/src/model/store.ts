@@ -220,6 +220,8 @@ type NarrationPart = { index: number; mime: string; data: string; length?: numbe
 
 /** How much of a chat shows: Reply, Normal or All. */
 export type ChatMode = "reply" | "normal" | "all";
+/** The chat list's row size: Regular is the default look. */
+export type RowSize = "compact" | "regular" | "large";
 
 function readChatMode(value: unknown): ChatMode {
   return value === "reply" || value === "all" ? value : "normal";
@@ -519,6 +521,8 @@ export class AppStore {
   focus?: Focus;
   openingLink = false;
   appearance: "system" | "light" | "dark" = readLocal("appearance", "system");
+  /** How tall the chat list's rows are, on this device. */
+  rowSize: RowSize = readLocal("rowSize", "regular");
   /** The coordinator's workers with their OS and icon, as its last `workers` named them, kept between
    *  runs so icons draw before the first snapshot; none without one. */
   workerList: readonly WorkerAddress[] = readLocal<WorkerAddress[]>("workerList", []);
@@ -2280,6 +2284,12 @@ export class AppStore {
     writeLocal("appearance", value === "system" ? null : value);
     if (value === "system") delete document.documentElement.dataset.mode;
     else document.documentElement.dataset.mode = value;
+    this.changed();
+  }
+
+  setRowSize(value: RowSize) {
+    this.rowSize = value;
+    writeLocal("rowSize", value === "regular" ? null : value);
     this.changed();
   }
 
