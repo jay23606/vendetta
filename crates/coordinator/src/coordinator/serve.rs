@@ -150,6 +150,9 @@ pub struct Coordinator {
     /// The `{ secret }` references `coordinator.toml`'s plugin tables name,
     /// told the worker each relayed connection goes to (`plugins.rs`).
     pub references: Vec<vendetta_protocol::secrets::ConfigReference>,
+    /// Each plugin's command as `coordinator.toml` sets it (`coordinator-NAME`),
+    /// bound into the references its plugins declare.
+    pub commands: std::collections::BTreeMap<String, Vec<String>>,
     /// What its plugins declared they read and the owner confirmed
     /// (`plugin_secrets.rs`).
     pub plugin_secrets: super::plugin_secrets::State,
@@ -236,6 +239,7 @@ pub fn serve() -> Result<()> {
         ),
         supervision: vendetta_plugins::Supervision::default(),
         references: vendetta_secrets::policy::coordinator_references(&config.plugins),
+        commands: vendetta_secrets::policy::coordinator_commands(&config.plugins),
         shared: super::shared::Stores::open(&state)?,
         installs: Arc::new(super::installs::Installs::open(
             state.join("installs.json"),

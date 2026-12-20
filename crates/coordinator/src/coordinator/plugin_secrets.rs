@@ -40,7 +40,7 @@ pub struct State {
     declared_file: PathBuf,
     confirmed_file: PathBuf,
     declared: Mutex<BTreeMap<String, Vec<PluginReference>>>,
-    /// Hashes of `plugin NUL reference`: confirmed on the Master's worker once,
+    /// Hashes of `plugin NUL reference NUL command`: confirmed on the Master's worker once,
     /// kept so a restart with no worker linked still reads a `local://` reference.
     confirmed: Mutex<BTreeSet<String>>,
 }
@@ -52,8 +52,16 @@ fn load<T: serde::de::DeserializeOwned + Default>(path: &std::path::Path) -> T {
         .unwrap_or_default()
 }
 
-fn hash(plugin: &str, reference: &SecretRef) -> String {
-    let digest = Sha256::digest(format!("{plugin}\0{reference}").as_bytes());
+/// What a confirmation is kept as: the plugin, the reference, and the command
+/// the plugin runs, so another command is asked of the owner again.
+fn hash(coordinator: &Coordinator, plugin: &str, reference: &SecretRef) -> String {
+    let command = coordinator
+        .commands
+        .get(&format!("{}{plugin}", vendetta_secrets::COORDINATOR_PLUGIN))
+        .cloned()
+        .unwrap_or_default();
+    let command = serde_json::to_string(&command).unwrap_or_default();
+    let digest = Sha256::digest(format!("{plugin}\0{reference}\0{command}").as_bytes());
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -73,21 +81,23 @@ impl State {
 
     /// What plugins declared, as references of the coordinator's plugins on
     /// the worker that confirms them (`coordinator-PLUGIN`, path
-    /// `references/OWNER`).
-    pub fn references(&self) -> Vec<ConfigReference> {
+    /// `references/OWNER`), each bound to the command in `commands`.
+    pub fn references(&self, commands: &BTreeMap<String, Vec<String>>) -> Vec<ConfigReference> {
         self.declared
             .lock()
             .unwrap()
             .iter()
             .flat_map(|(plugin, references)| {
+                let plugin = format!("{}{plugin}", vendetta_secrets::COORDINATOR_PLUGIN);
+                let command = commands.get(&plugin).cloned().unwrap_or_default();
                 references.iter().map(move |found| ConfigReference {
-                    plugin: format!("{}{plugin}", vendetta_secrets::COORDINATOR_PLUGIN),
+                    plugin: plugin.clone(),
                     path: vec![
                         vendetta_secrets::DECLARED_PATH.to_owned(),
                         found.owner.clone(),
                     ],
                     reference: found.reference.clone(),
-                    command: Vec::new(),
+                    command: command.clone(),
                     new: false,
                 })
             })
@@ -107,7 +117,7 @@ impl State {
 /// worker each relayed connection goes to.
 pub fn all_references(coordinator: &Coordinator) -> Vec<ConfigReference> {
     let mut all = coordinator.references.clone();
-    all.extend(coordinator.plugin_secrets.references());
+    all.extend(coordinator.plugin_secrets.references(&coordinator.commands));
     all
 }
 
@@ -165,12 +175,15 @@ impl Declared for Host<'_> {
             .lock()
             .unwrap()
             .iter()
-            .flat_map(|(plugin, list)| list.iter().map(|found| hash(plugin, &found.reference)))
+            .flat_map(|(plugin, list)| {
+                list.iter()
+                    .map(|found| hash(self.coordinator, plugin, &found.reference))
+            })
             .chain(self.coordinator.references.iter().filter_map(|found| {
                 let plugin = found
                     .plugin
                     .strip_prefix(vendetta_secrets::COORDINATOR_PLUGIN)?;
-                Some(hash(plugin, &found.reference))
+                Some(hash(self.coordinator, plugin, &found.reference))
             }))
             .collect();
         {
@@ -259,7 +272,7 @@ fn read_known(
 /// of the Master's worker once and remembered. `secrets_pending` until then.
 fn confirmed(coordinator: &Coordinator, plugin: &str, reference: &SecretRef) -> Result<()> {
     let state = &coordinator.plugin_secrets;
-    let known = hash(plugin, reference);
+    let known = hash(coordinator, plugin, reference);
     if state.confirmed.lock().unwrap().contains(&known) {
         return Ok(());
     }
@@ -381,5 +394,33 @@ pub fn provider_answer(
         _ => Err(anyhow!(
             "{method} is not served to a coordinator's {plugin}"
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a coordinator plugin declared goes to the worker bound to the
+    /// command `coordinator.toml` runs it with, so another one asks again.
+    #[test]
+    fn declared_references_carry_the_plugins_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::open(dir.path()).unwrap();
+        state.declared.lock().unwrap().insert(
+            "tools".into(),
+            vec![PluginReference {
+                reference: SecretRef::parse("local://Agents/brave key").unwrap(),
+                owner: "mcp:brave".into(),
+            }],
+        );
+        let plugins: toml::Table = toml::from_str("[tools]\ncommand = [\"/opt/tools\"]\n").unwrap();
+        let commands = vendetta_secrets::policy::coordinator_commands(&plugins);
+        let [found] = &state.references(&commands)[..] else {
+            panic!("one reference");
+        };
+        assert_eq!(found.plugin, "coordinator-tools");
+        assert_eq!(found.command, ["/opt/tools"]);
+        assert!(state.references(&BTreeMap::new())[0].command.is_empty());
     }
 }
