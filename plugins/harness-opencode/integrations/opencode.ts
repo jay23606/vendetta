@@ -22,7 +22,16 @@ type Session = {
   turn?: string;
   /** The newest user message seen. A turn that does not answer it is not published. */
   prompt?: string;
+  /** The newest turn cleared: a late reply to it or an older prompt names no turn. */
+  superseded?: string;
 };
+
+/** Ends the turn the next prompt may follow, keeping its id as the floor replies must clear. */
+function supersede(current: Session) {
+  if (current.turn !== undefined && (current.superseded === undefined || current.turn > current.superseded))
+    current.superseded = current.turn;
+  current.turn = undefined;
+}
 type Observation = {
   type: string; session: string; parent?: string; request?: string; status?: string; turn?: string;
 };
@@ -305,7 +314,7 @@ const vendetta: Plugin = async ({ client, directory }) => {
       // promptAsync adds this message to the native loop without cancelling it.
       current.imageReserved = true;
       // From idle this is a new turn, which no assistant message has named yet.
-      if (!current.active) current.turn = undefined;
+      if (!current.active) supersede(current);
       current.active = true; current.completed = false; current.failed = false; current.detail = "Working";
       publish();
       dispatched = true;
@@ -515,7 +524,7 @@ const vendetta: Plugin = async ({ client, directory }) => {
         if (event.status === "busy" || event.status === "retry") {
           // From idle this may be a new turn no assistant message has named yet:
           // it carries no id, never the last turn's.
-          if (!current.active) current.turn = undefined;
+          if (!current.active) supersede(current);
           current.active = true; current.completed = false; current.failed = false;
           current.detail = event.status === "retry" ? "Retrying provider request" : "Working";
         } else {
@@ -534,6 +543,7 @@ const vendetta: Plugin = async ({ client, directory }) => {
       case "answer":
         // A reply names the prompt it answers; a late one for an older prompt does not rename the turn.
         if (current.turn !== undefined && event.turn! < current.turn) return;
+        if (current.superseded !== undefined && event.turn! <= current.superseded) return;
         current.turn = event.turn;
         break;
       case "permission.asked": current.approvals.add(event.request!); break;

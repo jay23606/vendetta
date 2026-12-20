@@ -54,9 +54,17 @@ pub(super) fn started(key: Key, signal: &Signal, now: i64) -> Option<i64> {
             turns.insert(key, (at, id));
         }
         None => {
-            // A turn with an id that idles may resume under it.
-            if let Some((at, Some(id))) = turns.remove(&key) {
-                ended.insert(key, (id, at));
+            // A turn with an id that idles may resume under it; one that ended
+            // on background work wakes as a new turn, never as itself.
+            let last = turns.remove(&key);
+            match last {
+                Some((at, Some(id))) if signal.background.is_none() => {
+                    ended.insert(key, (id, at));
+                }
+                _ if signal.background.is_some() => {
+                    ended.remove(&key);
+                }
+                _ => {}
             }
         }
     }
@@ -372,6 +380,37 @@ mod tests {
         assert_eq!(
             started(key, &turn(State::Running, 3_000, Some("a")), 3_100),
             Some(3_000)
+        );
+    }
+
+    #[test]
+    fn a_turn_ended_on_background_work_is_never_resumed() {
+        let key: Key = (
+            u32::MAX - 41,
+            "start".into(),
+            "turns-test-background".into(),
+        );
+        let turn = |state, updated_ms| Signal {
+            turn: Some("a".into()),
+            ..signal(state, updated_ms)
+        };
+        assert_eq!(
+            started(key.clone(), &turn(State::Running, 1_000), 1_100),
+            Some(1_000)
+        );
+        // The turn ends with its work still running: shown running, no turn start.
+        let ended = Signal {
+            background: Some(vendetta_protocol::agent::BackgroundWork {
+                jobs: 1,
+                since_ms: 1_200,
+            }),
+            ..turn(State::Running, 1_200)
+        };
+        assert_eq!(started(key.clone(), &ended, 1_300), None);
+        // The work wakes it under the same id: a new turn, from its own record.
+        assert_eq!(
+            started(key, &turn(State::Running, 2_000), 2_100),
+            Some(2_000)
         );
     }
 

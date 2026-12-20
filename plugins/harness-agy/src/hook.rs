@@ -81,6 +81,7 @@ fn record(value: &mut Value) -> anyhow::Result<()> {
         // The owner's prompt the turn answers, the same turn after a brief idle.
         record.turn = value["transcriptPath"]
             .as_str()
+            .filter(|_| value["hookEventName"] != "SessionStart")
             .and_then(|path| last_prompt(Path::new(path)))
             .or(record.turn.take());
         if ended_with_work(value) {
@@ -357,43 +358,85 @@ pub fn last_reply(transcript: &Path) -> Option<String> {
     })?
 }
 
-/// The windows a transcript is read back through for its last prompt: most
-/// turns' prompt is near its end, a long one's is not.
-const PROMPT_WINDOWS: [u64; 3] = [256 * 1024, TAIL, TASKS_TAIL];
+/// How much of a transcript's end is read back for its last prompt, in
+/// chunks, never twice.
+const PROMPT_CHUNK: usize = 256 * 1024;
 
 /// The id of the conversation's current turn: its last explicit prompt's
 /// step, as `Agy::turn_event` names it, read back from the transcript's end.
-/// None when the prompt is past the furthest window: no id, never an old one.
+/// None when a record that ends a turn (a final reply, a cancelled step) comes
+/// after it, as when background work or a timer woke the agent with no prompt
+/// of the owner's, or when it is past `TASKS_TAIL`: no id, never an old one.
 pub fn last_prompt(transcript: &Path) -> Option<String> {
     let mut file = std::fs::File::open(transcript).ok()?;
     let length = file.metadata().ok()?.len();
-    for window in PROMPT_WINDOWS {
-        let start = length.saturating_sub(window);
+    let floor = length.saturating_sub(TASKS_TAIL);
+    let mut end = length;
+    // The start of the line a chunk cut, read with the chunk before it.
+    let mut carried: Vec<u8> = Vec::new();
+    let mut chunk = vec![0u8; PROMPT_CHUNK];
+    while end > floor {
+        let start = end.saturating_sub(PROMPT_CHUNK as u64).max(floor);
+        let size = (end - start) as usize;
         file.seek(SeekFrom::Start(start)).ok()?;
-        let mut tail = Vec::new();
-        (&mut file).take(window).read_to_end(&mut tail).ok()?;
-        let mut lines = tail.split(|byte| *byte == b'\n').rev().peekable();
-        let found = std::iter::from_fn(|| {
-            let line = lines.next()?;
-            // The first line of a window that starts mid-file is cut short.
-            Some((line, start > 0 && lines.peek().is_none()))
-        })
-        .filter(|(line, cut)| !cut && contains(line, b"USER_INPUT"))
-        .find_map(|(line, _)| {
-            let record: Value = serde_json::from_slice(line).ok()?;
-            (record["type"] == "USER_INPUT" && record["source"] == "USER_EXPLICIT")
-                .then(|| {
-                    record["step_index"]
-                        .as_u64()
-                        .map(|step| format!("step-{step}"))
-                })
-                .flatten()
-        });
-        if found.is_some() || start == 0 {
-            return found;
+        file.read_exact(&mut chunk[..size]).ok()?;
+        let mut data = chunk[..size].to_vec();
+        data.append(&mut carried);
+        let mut lines = data.split(|byte| *byte == b'\n');
+        // The first line is whole only at the file's start.
+        let first = lines.next()?;
+        let rest: Vec<&[u8]> = lines.collect();
+        for line in rest.into_iter().rev() {
+            match classify(line) {
+                Some(found) => return found,
+                None => continue,
+            }
+        }
+        if start == 0 {
+            return classify(first).flatten();
+        }
+        if start == floor {
+            // The cut line is past the furthest read: nothing more is known.
+            return None;
+        }
+        carried = first.to_vec();
+        end = start;
+        // A line longer than the furthest read names no turn.
+        if carried.len() > TASKS_TAIL as usize {
+            return None;
         }
     }
     None
+}
+
+/// What one transcript line says of the turn, read backwards: `Some(Some(id))`
+/// the owner's prompt that opened it, `Some(None)` a record that ended one
+/// first, `None` neither.
+fn classify(line: &[u8]) -> Option<Option<String>> {
+    let user = contains(line, b"\"USER_INPUT\"");
+    if !user && !contains(line, b"\"PLANNER_RESPONSE\"") && !contains(line, b"\"CANCELED\"") {
+        return None;
+    }
+    let record: Value = serde_json::from_slice(line).ok()?;
+    if user {
+        return (record["type"] == "USER_INPUT" && record["source"] == "USER_EXPLICIT")
+            .then(|| {
+                record["step_index"]
+                    .as_u64()
+                    .map(|step| format!("step-{step}"))
+            })
+            .flatten()
+            .map(Some);
+    }
+    let final_reply = record["type"] == "PLANNER_RESPONSE"
+        && record["status"] == "DONE"
+        && record["content"]
+            .as_str()
+            .is_some_and(|text| !text.trim().is_empty())
+        && record["tool_calls"]
+            .as_array()
+            .is_none_or(|calls| calls.is_empty());
+    (final_reply || record["status"] == "CANCELED").then_some(None)
 }
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
@@ -666,6 +709,52 @@ mod tests {
         std::fs::write(&path, reply(1)).unwrap();
         assert_eq!(last_prompt(&path), None);
         assert_eq!(last_prompt(&dir.path().join("none")), None);
+    }
+
+    #[test]
+    fn a_turn_woken_without_a_prompt_of_the_owners_has_no_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        let user = format!(
+            "{}\n",
+            json!({"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 4})
+        );
+        let record = |value: Value| format!("{value}\n");
+        let paused = record(json!({"type": "PLANNER_RESPONSE", "status": "DONE",
+            "content": "asking", "tool_calls": [{"name": "ask_question"}]}));
+        let done = record(json!({"type": "PLANNER_RESPONSE", "status": "DONE",
+            "content": "all done", "tool_calls": []}));
+        let woken = record(json!({"type": "SYSTEM_MESSAGE", "content": "Task id \"t\" finished"}));
+        // A pause on a question is still the turn.
+        std::fs::write(&path, format!("{user}{paused}")).unwrap();
+        assert_eq!(last_prompt(&path).as_deref(), Some("step-4"));
+        // Its final reply ends it: what wakes the agent next is no prompt.
+        std::fs::write(&path, format!("{user}{done}{woken}")).unwrap();
+        assert_eq!(last_prompt(&path), None);
+        let cancelled = record(json!({"type": "PLANNER_RESPONSE", "status": "CANCELED"}));
+        std::fs::write(&path, format!("{user}{cancelled}{woken}")).unwrap();
+        assert_eq!(last_prompt(&path), None);
+        // The owner's next prompt after it is a turn again.
+        let next = user.replace("\"step_index\":4", "\"step_index\":9");
+        std::fs::write(&path, format!("{user}{done}{woken}{next}")).unwrap();
+        assert_eq!(last_prompt(&path).as_deref(), Some("step-9"));
+    }
+
+    #[test]
+    fn a_prompt_line_across_a_chunk_boundary_is_found_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        let user = format!(
+            "{}\n",
+            json!({"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 2})
+        );
+        let filler = format!("{}\n", json!({"type": "TOOL", "content": "x".repeat(1000)}));
+        for pad in 0..40 {
+            let tail = filler.repeat(PROMPT_CHUNK / filler.len() + 1);
+            let text = format!("{}{user}{tail}", "p".repeat(pad * 7).to_string() + "\n");
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(last_prompt(&path).as_deref(), Some("step-2"), "{pad}");
+        }
     }
 
     #[test]

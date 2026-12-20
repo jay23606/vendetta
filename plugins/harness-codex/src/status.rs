@@ -74,17 +74,21 @@ impl Rollout {
             if let Some(status) = self.status.as_mut().filter(|s| s.state == State::Running) {
                 status.turn = self.turn.clone();
             }
-        } else if record == "event_msg" && kind == "user_message" && !self.opened {
-            self.turn = None;
-        }
-        if record == "event_msg"
-            && matches!(
-                kind,
-                "task_complete" | "task_completed" | "turn_aborted" | "error"
-            )
-        {
+        } else if record == "event_msg" && kind == "user_message" {
+            // A prompt no turn record opened is a turn with no id; one that
+            // was opened used its record up.
+            if !self.opened {
+                self.turn = None;
+            }
             self.opened = false;
         }
+        // A record ends the turn: it carries the id, and no later record does.
+        let ends = record == "event_msg"
+            && match kind {
+                "task_complete" | "task_completed" | "turn_completed" | "turn_aborted" => true,
+                "error" => p["codex_error_info"] == "usage_limit_exceeded",
+                _ => false,
+            };
         let mut next = None;
         let mut question_pending = false;
         match value["type"].as_str().unwrap_or_default() {
@@ -95,8 +99,8 @@ impl Rollout {
                     next = Some((State::Running, "Working".into()));
                 }
                 // The turn ends after the error that ended it: a limited one stays limited.
-                "task_complete" | "task_completed" if self.limited => {}
-                "task_complete" | "task_completed" => {
+                "task_complete" | "task_completed" | "turn_completed" if self.limited => {}
+                "task_complete" | "task_completed" | "turn_completed" => {
                     self.pending_input = None;
                     next = Some((State::Input, "Turn complete · ready for you".into()));
                 }
@@ -177,6 +181,10 @@ impl Rollout {
                     .map(|t| t.timestamp_millis())
                     .unwrap_or(previous),
             });
+        }
+        if ends {
+            self.turn = None;
+            self.opened = false;
         }
     }
 }
@@ -262,6 +270,43 @@ mod tests {
         // A turn record that names no id is a turn with none.
         rollout.observe(&event("task_complete"));
         rollout.observe(&event("task_started"));
+        assert_eq!(rollout.status().unwrap().turn, None);
+    }
+
+    #[test]
+    fn no_record_after_a_turns_end_runs_under_its_id() {
+        for end in [
+            "task_complete",
+            "task_completed",
+            "turn_completed",
+            "turn_aborted",
+        ] {
+            let mut rollout = Rollout::default();
+            let event = |kind: &str| json!({"type":"event_msg","payload":{"type":kind}});
+            rollout.observe(
+                &json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}),
+            );
+            rollout.observe(&event(end));
+            // The end names the turn it ended...
+            assert_eq!(
+                rollout.status().unwrap().turn.as_deref(),
+                Some("t1"),
+                "{end}"
+            );
+            // ...and a next turn's records that open none carry none.
+            rollout.observe(&json!({"type":"turn_context","payload":{"cwd":"/"}}));
+            rollout.observe(&json!({"type":"response_item","payload":{"type":"reasoning"}}));
+            let status = rollout.status().unwrap();
+            assert_eq!((status.state, status.turn), (State::Running, None), "{end}");
+        }
+        // A second prompt in a turn its record opened, and one after it, name none
+        // of a turn that ended.
+        let mut rollout = Rollout::default();
+        let event = |kind: &str| json!({"type":"event_msg","payload":{"type":kind}});
+        rollout
+            .observe(&json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}));
+        rollout.observe(&event("user_message"));
+        rollout.observe(&event("user_message"));
         assert_eq!(rollout.status().unwrap().turn, None);
     }
 

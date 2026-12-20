@@ -261,11 +261,17 @@ test("opencode names the turn by the prompt its assistant message answers, never
     await status("busy");
     expect(state().state).toBe("running");
     expect(state().turn).toBeUndefined();
+    // A late reply to the ended prompt does not name the new turn.
     await reply("msg_07", "msg_03");
-    expect(state()).toMatchObject({ state: "running", turn: "msg_03" });
+    expect(state().turn).toBeUndefined();
+    await user("msg_08");
+    await reply("msg_09", "msg_08");
+    expect(state()).toMatchObject({ state: "running", turn: "msg_08" });
+    await reply("msg_10", "msg_03");
+    expect(state().turn).toBe("msg_08");
     // Free text is no turn id.
     await reply("msg_06", "two words with PRIVATE text");
-    expect(state().turn).toBe("msg_03");
+    expect(state().turn).toBe("msg_08");
   });
 });
 
