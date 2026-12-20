@@ -260,6 +260,7 @@ pub fn serve() -> Result<()> {
         active_sessions: Mutex::new((0, HashMap::new())),
         calls,
     });
+    super::plugin_secrets::settle(&coordinator)?;
     adopt_handover(&coordinator);
     let outgoing = Arc::new(Outgoing::default());
     outgoing.start("coord-events")?;

@@ -40,7 +40,7 @@ pub struct State {
     declared_file: PathBuf,
     confirmed_file: PathBuf,
     declared: Mutex<BTreeMap<String, Vec<PluginReference>>>,
-    /// Hashes of `plugin NUL reference NUL command`: confirmed on the Master's worker once,
+    /// Hashes of each plugin, reference, command and the places naming it ([`hash`]): confirmed on the Master's worker once,
     /// kept so a restart with no worker linked still reads a `local://` reference.
     confirmed: Mutex<BTreeSet<String>>,
 }
@@ -52,16 +52,24 @@ fn load<T: serde::de::DeserializeOwned + Default>(path: &std::path::Path) -> T {
         .unwrap_or_default()
 }
 
-/// What a confirmation is kept as: the plugin, the reference, and the command
-/// the plugin runs, so another command is asked of the owner again.
-fn hash(coordinator: &Coordinator, plugin: &str, reference: &SecretRef) -> String {
-    let command = coordinator
-        .commands
-        .get(&format!("{}{plugin}", vendetta_secrets::COORDINATOR_PLUGIN))
-        .cloned()
-        .unwrap_or_default();
-    let command = serde_json::to_string(&command).unwrap_or_default();
-    let digest = Sha256::digest(format!("{plugin}\0{reference}\0{command}").as_bytes());
+/// What a confirmation is kept as: the plugin, the reference, the command the
+/// plugin runs and every place that names it (`references/OWNER` or a
+/// `coordinator.toml` key), so another command or owner asks the owner again.
+fn hash(
+    all: &[ConfigReference],
+    commands: &BTreeMap<String, Vec<String>>,
+    plugin: &str,
+    reference: &SecretRef,
+) -> String {
+    let name = format!("{}{plugin}", vendetta_secrets::COORDINATOR_PLUGIN);
+    let command = commands.get(&name).cloned().unwrap_or_default();
+    let paths: BTreeSet<&Vec<String>> = all
+        .iter()
+        .filter(|found| found.plugin == name && found.reference == *reference)
+        .map(|found| &found.path)
+        .collect();
+    let named = serde_json::to_string(&(command, paths)).unwrap_or_default();
+    let digest = Sha256::digest(format!("{plugin}\0{reference}\0{named}").as_bytes());
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -104,6 +112,33 @@ impl State {
             .collect()
     }
 
+    /// Forgets every confirmation `all` no longer names as it was confirmed.
+    fn prune(
+        &self,
+        all: &[ConfigReference],
+        commands: &BTreeMap<String, Vec<String>>,
+    ) -> Result<()> {
+        let allowed: BTreeSet<String> = all
+            .iter()
+            .filter_map(|found| {
+                let plugin = found
+                    .plugin
+                    .strip_prefix(vendetta_secrets::COORDINATOR_PLUGIN)?;
+                Some(hash(all, commands, plugin, &found.reference))
+            })
+            .collect();
+        let mut confirmed = self.confirmed.lock().unwrap();
+        let before = confirmed.len();
+        confirmed.retain(|known| allowed.contains(known));
+        if confirmed.len() != before {
+            vendetta_protocol::write_private(
+                &self.confirmed_file,
+                &serde_json::to_vec(&*confirmed)?,
+            )?;
+        }
+        Ok(())
+    }
+
     fn is_declared(&self, plugin: &str, reference: &SecretRef) -> bool {
         self.declared
             .lock()
@@ -119,6 +154,23 @@ pub fn all_references(coordinator: &Coordinator) -> Vec<ConfigReference> {
     let mut all = coordinator.references.clone();
     all.extend(coordinator.plugin_secrets.references(&coordinator.commands));
     all
+}
+
+/// At start: what was confirmed for references no longer named as they were
+/// is forgotten, so naming one again asks the owner again.
+pub fn settle(coordinator: &Coordinator) -> Result<()> {
+    coordinator
+        .plugin_secrets
+        .prune(&all_references(coordinator), &coordinator.commands)
+}
+
+fn key(coordinator: &Coordinator, plugin: &str, reference: &SecretRef) -> String {
+    hash(
+        &all_references(coordinator),
+        &coordinator.commands,
+        plugin,
+        reference,
+    )
 }
 
 fn config_names(coordinator: &Coordinator, plugin: &str, reference: &SecretRef) -> bool {
@@ -168,35 +220,12 @@ impl Declared for Host<'_> {
                 &serde_json::to_vec(&*declared)?,
             )?;
         }
-        // A reference no plugin names any more is no longer confirmed: naming
-        // it again asks the owner again.
-        let allowed: BTreeSet<String> = state
-            .declared
-            .lock()
-            .unwrap()
-            .iter()
-            .flat_map(|(plugin, list)| {
-                list.iter()
-                    .map(|found| hash(self.coordinator, plugin, &found.reference))
-            })
-            .chain(self.coordinator.references.iter().filter_map(|found| {
-                let plugin = found
-                    .plugin
-                    .strip_prefix(vendetta_secrets::COORDINATOR_PLUGIN)?;
-                Some(hash(self.coordinator, plugin, &found.reference))
-            }))
-            .collect();
-        {
-            let mut confirmed = state.confirmed.lock().unwrap();
-            let before = confirmed.len();
-            confirmed.retain(|known| allowed.contains(known));
-            if confirmed.len() != before {
-                vendetta_protocol::write_private(
-                    &state.confirmed_file,
-                    &serde_json::to_vec(&*confirmed)?,
-                )?;
-            }
-        }
+        // A reference no plugin names any more, or names otherwise, is no
+        // longer confirmed: naming it again asks the owner again.
+        state.prune(
+            &all_references(self.coordinator),
+            &self.coordinator.commands,
+        )?;
         plugins::announce(self.coordinator, plugin);
         Ok(())
     }
@@ -272,7 +301,7 @@ fn read_known(
 /// of the Master's worker once and remembered. `secrets_pending` until then.
 fn confirmed(coordinator: &Coordinator, plugin: &str, reference: &SecretRef) -> Result<()> {
     let state = &coordinator.plugin_secrets;
-    let known = hash(coordinator, plugin, reference);
+    let known = key(coordinator, plugin, reference);
     if state.confirmed.lock().unwrap().contains(&known) {
         return Ok(());
     }
@@ -300,6 +329,14 @@ fn confirmed(coordinator: &Coordinator, plugin: &str, reference: &SecretRef) -> 
         ));
     }
     let mut confirmed = state.confirmed.lock().unwrap();
+    // The plugin may have declared otherwise while the worker answered: what
+    // the owner confirmed is kept only as it still stands.
+    if key(coordinator, plugin, reference) != known {
+        return Err(coded(
+            ErrorCode::Pending,
+            "the plugin's references changed while the owner's confirmation was checked; ask again",
+        ));
+    }
     confirmed.insert(known);
     vendetta_protocol::write_private(&state.confirmed_file, &serde_json::to_vec(&*confirmed)?)?;
     Ok(())
@@ -422,5 +459,68 @@ mod tests {
         assert_eq!(found.plugin, "coordinator-tools");
         assert_eq!(found.command, ["/opt/tools"]);
         assert!(state.references(&BTreeMap::new())[0].command.is_empty());
+    }
+
+    /// A confirmation is kept only while the references stand as confirmed:
+    /// another owner, command or a dropped reference forgets it, at start too.
+    #[test]
+    fn a_confirmation_is_forgotten_once_its_reference_is_named_otherwise() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::open(dir.path()).unwrap();
+        let reference = SecretRef::parse("local://MCP/brave").unwrap();
+        let declare = |owner: &str| {
+            state.declared.lock().unwrap().insert(
+                "tools".into(),
+                vec![PluginReference {
+                    reference: reference.clone(),
+                    owner: owner.into(),
+                }],
+            );
+        };
+        let commands: BTreeMap<String, Vec<String>> = [(
+            "coordinator-tools".to_owned(),
+            vec!["/opt/tools".to_owned()],
+        )]
+        .into();
+        declare("mcp:brave");
+        let all = state.references(&commands);
+        let first = hash(&all, &commands, "tools", &reference);
+        state.confirmed.lock().unwrap().insert(first.clone());
+        state.prune(&all, &commands).unwrap();
+        assert!(state.confirmed.lock().unwrap().contains(&first));
+
+        let other: BTreeMap<String, Vec<String>> = [(
+            "coordinator-tools".to_owned(),
+            vec!["/tmp/tools".to_owned()],
+        )]
+        .into();
+        assert_ne!(
+            first,
+            hash(&state.references(&other), &other, "tools", &reference)
+        );
+
+        declare("mcp:other");
+        let all = state.references(&commands);
+        assert_ne!(first, hash(&all, &commands, "tools", &reference));
+        state.prune(&all, &commands).unwrap();
+        assert!(state.confirmed.lock().unwrap().is_empty());
+
+        // What a restart loads is pruned against what is named now.
+        state.confirmed.lock().unwrap().insert(first.clone());
+        vendetta_protocol::write_private(
+            &state.confirmed_file,
+            &serde_json::to_vec(&*state.confirmed.lock().unwrap()).unwrap(),
+        )
+        .unwrap();
+        let again = State::open(dir.path()).unwrap();
+        again
+            .prune(&again.references(&commands), &commands)
+            .unwrap();
+        assert!(again.confirmed.lock().unwrap().is_empty());
+        assert!(
+            !String::from_utf8(std::fs::read(&again.confirmed_file).unwrap())
+                .unwrap()
+                .contains(&first)
+        );
     }
 }
