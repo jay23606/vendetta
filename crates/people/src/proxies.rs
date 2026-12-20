@@ -265,7 +265,7 @@ pub fn launch_environment(provider: &str, logins: &vendetta_base::logins::Logins
         return environment;
     }
     // The skills and tools the owner picked for this worker's own agents.
-    let plugin = crate::claude_proxy::host_tools_dir().join("shared/plugin");
+    let plugin = crate::claude_proxy::host_tools_dir().join("shared");
     if provider == "claude" && plugin.join(".claude-plugin/plugin.json").is_file() {
         environment.push(format!("CLAUDE_CODE_PLUGIN_DIRS={}", plugin.display()));
     }
@@ -332,7 +332,7 @@ pub fn launch_arguments(provider: &str, logins: &vendetta_base::logins::Logins) 
     {
         return codex_login_arguments(&bridge);
     }
-    let plugin = crate::claude_proxy::host_tools_dir().join("shared/plugin");
+    let plugin = crate::claude_proxy::host_tools_dir().join("shared");
     if provider == "omp" && plugin.join(".claude-plugin/plugin.json").is_file() {
         return vec!["--plugin-dir".into(), plugin.display().to_string()];
     }
