@@ -217,17 +217,10 @@ const PLAIN_HEADERS: &[&str] = &[
     "x-mcp-client",
 ];
 
-/// Whether `value` is a Vendetta secret reference alone or inside a longer
-/// value (`{pass://Vault/Item}`, `Bearer {local://MCP/x/token}`).
+/// Whether `value` reads secret references and holds no literal secret: the
+/// library's own rule for a header (`vendetta mcp add`).
 fn is_reference(value: &str) -> bool {
-    let value = value.trim();
-    let brace = value.find('{');
-    brace.is_some_and(|start| {
-        value[start + 1..]
-            .split('}')
-            .next()
-            .is_some_and(|inside| inside.contains("://") && !inside.contains(char::is_whitespace))
-    })
+    vendetta_credentials::header::is_header_reference(value.trim())
 }
 
 /// A server of a harness's config that is an HTTP URL with `headers`: the
@@ -497,6 +490,19 @@ mod tests {
             http_server("a", "https://a", BTreeMap::new()).state,
             ImportState::Importable
         );
+        // The library's own rule: an open brace, or a literal secret beside a
+        // reference, is a literal.
+        for literal in [
+            "Bearer {pass://a/b",
+            "Bearer sk-live-0123456789abcdef{a://b/c}",
+            "x} {local://a/b}",
+        ] {
+            assert_eq!(
+                http_server("a", "https://a", h(&[("Authorization", literal)])).state,
+                ImportState::Blocked,
+                "{literal}"
+            );
+        }
     }
 
     #[test]
