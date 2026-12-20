@@ -41,8 +41,8 @@ People, sandbox projects and Everyone get what you pick with `vendetta share TAR
 
 A sandbox project gets its picks inside its container: the folder is mounted read-only at
 `/run/vendetta-tools`, its gateway socket is served by the project's link, and the container's own
-harnesses (Claude, omp, Codex, OpenCode, Antigravity) register it, as yours do on the host. An image
-from before this needs `vendetta sandbox update-all`.
+harnesses (Claude, omp, Codex, OpenCode, Antigravity) register it, as yours do on the host. An older
+sandbox image needs `vendetta sandbox update-all`.
 
 ## Skills
 
@@ -78,9 +78,7 @@ Every agent of yours gets the whole library, later entries too. Each target has 
 `skills/NAME` (links to read-only copies in `store/`), and `.mcp.json`. A worker keeps the last
 library it was told while the coordinator is away.
 
-The folder is the same for every harness, and a skill or server of your own with the same name is
-never replaced or hidden. `vendetta tools status` lists, per harness, the names of yours that match
-the folder's; settle each with `vendetta skill import`, a rename or a skip.
+The folder is the same for every harness.
 
 ## Harnesses
 
@@ -138,6 +136,6 @@ vendetta mcp remove NAME
   of another worker, or in a person's container, is not named to the server: it gets the tools, and a
   filler that asks the server's worker about its token refuses it.
 - A target's socket is the only way in, and its target is the socket, never a name the session sends. A
-  session must first name its agent with the agent's caller token; the worker accepts it only for a
-  live agent of that same target, and ends anything else before any MCP. A host agent's token
-  is refused on a sandbox's or a person's socket.
+  sandbox project's session must first name a live agent of that sandbox with the agent's caller
+  token; the worker ends anything else before any MCP, and a host agent's token is refused on a
+  sandbox's socket. A person's container's sessions go on unnamed, and no caller is forwarded for them.
