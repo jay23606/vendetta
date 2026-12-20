@@ -133,7 +133,10 @@ pub fn status() -> ToolsState {
                 registrations: registrations(),
             }
         }
-        None => ToolsState::default(),
+        None => ToolsState {
+            registrations: registrations(),
+            ..ToolsState::default()
+        },
     }
 }
 
@@ -174,7 +177,10 @@ pub fn status_command(json_output: bool) -> Result<()> {
     let client =
         vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "tools-status")?;
     let status = client.call("tools_status", json!({}))?;
-    let sources = client.call("sharing_sources", json!({"kind": "mcp", "to": "everyone"}))?;
+    // A sandbox's worker has no picks to list; its registrations still show.
+    let sources = client
+        .call("sharing_sources", json!({"kind": "mcp", "to": "everyone"}))
+        .unwrap_or_else(|_| json!({"items": []}));
     if json_output {
         println!(
             "{}",
