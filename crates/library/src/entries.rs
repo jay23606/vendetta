@@ -162,7 +162,7 @@ impl Library {
             let ok = name
                 .strip_prefix("skill:")
                 .or_else(|| name.strip_prefix("mcp:"))
-                .is_some_and(|rest| crate::discover::valid_name(rest))
+                .is_some_and(crate::discover::valid_name)
                 || name.strip_prefix("tool:").is_some_and(|rest| {
                     rest.split_once('/').is_some_and(|(server, tool)| {
                         crate::discover::valid_name(server) && !tool.is_empty() && tool.len() <= 128
