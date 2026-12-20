@@ -1281,6 +1281,12 @@ extension ChatView {
             transaction.disablesAnimations = true
             withTransaction(transaction) { shown = needed }
         }
+        // A message folded in a routine run opens it first, drawn at the window the jump needs.
+        if let run = model.state.run(holding: id, topic, options(rows: max(needed, window))) {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { openRuns.insert(run) }
+        }
         // Scrolled to once its row is in the list.
         puller.scroll(to: rowId(for: id), center: true, animated: false)
         Task { @MainActor in

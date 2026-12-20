@@ -183,6 +183,11 @@ extension ChatState {
         return ChatRows(kit: engine.engine.rows(topic: topic, options: options.kit(dayStarts: starts)))
     }
 
+    /// The routine run that folds a message when the chat draws `options.rows` rows, for a jump to it to open first.
+    public func run(holding message: String, _ topic: String?, _ options: RowsOptions) -> String? {
+        rows(topic, options).run(holding: message)
+    }
+
     /// How many rows a chat's messages from `index` on draw, as the window counts them.
     public func rowCount(_ topic: String?, from index: Int, _ options: RowsOptions) -> Int {
         Int(engine.engine.rowCount(topic: topic, from: UInt32(clamping: max(0, index)), options: options.kit()))
