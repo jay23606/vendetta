@@ -154,7 +154,7 @@ check says single "Processes"
 check says measuring "Measuring"
 check not says measuring "Processes"
 # The menu: Resources with its status, which opens the page.
-check has menu resources
+check has menu more-resources
 check says menu "88%"
 check has menu-page ui-section-studio
 # The figures move, and nothing else does.
