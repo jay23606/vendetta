@@ -1234,6 +1234,77 @@ a.team-tag--member:hover {
   height: auto;
   gap: 5px;
 }
+/*
+ * Row size (Settings → Appearance), this browser's own: Compact draws smaller marks, tighter lines
+ * and padding; Large the opposite, modestly. Regular is the rules above. Text sizes stay; a drag's
+ * small rows win.
+ */
+:root:not(.is-dragging-row) .sidebar--rows-compact .row--chat {
+  --q-mark-nested: 24px;
+  --q-badge: 13px;
+  --q-mark-gap: 6px;
+  --q-row-pad: 3px;
+}
+:root:not(.is-dragging-row) .sidebar--rows-compact .row--chat:not(.row--member) {
+  --q-mark: 28px;
+}
+.sidebar--rows-compact .row--chat .row__body {
+  gap: 0;
+}
+.sidebar--rows-compact .row--chat .row__top {
+  --row-line: calc(var(--q-row-title) * 1.25);
+}
+.sidebar--rows-compact .row--chat .row__title {
+  line-height: 1.25;
+}
+.sidebar--rows-compact .row--chat .row__subtitle {
+  line-height: 1.3;
+}
+.sidebar--rows-compact .row--chat .row__glyph {
+  padding-top: 5px;
+}
+.sidebar--rows-compact .team-strip {
+  padding: 1px 0 3px;
+}
+.sidebar--rows-compact .project {
+  margin-top: 6px;
+}
+.sidebar--rows-compact .project__open {
+  min-height: 22px;
+}
+@media (pointer: fine) and (min-width: 641px) {
+  .sidebar--rows-compact .project__fold {
+    height: 26px;
+    margin-block: -2px;
+  }
+}
+:root:not(.is-dragging-row) .sidebar--rows-large .row--chat {
+  --q-mark-nested: 36px;
+  --q-badge: 16px;
+  --q-mark-gap: 10px;
+  --q-row-pad: 9px;
+}
+:root:not(.is-dragging-row) .sidebar--rows-large .row--chat:not(.row--member) {
+  --q-mark: 42px;
+}
+.sidebar--rows-large .row--chat .row__body {
+  gap: 3px;
+}
+.sidebar--rows-large .team-strip {
+  padding: 3px 0 8px;
+}
+.sidebar--rows-large .project {
+  margin-top: 14px;
+}
+.sidebar--rows-large .project__open {
+  min-height: 30px;
+}
+/* Pressed by a finger, a compact row still keeps a 44 px target. */
+@media (pointer: coarse) {
+  .sidebar--rows-compact .row--chat .row__link {
+    min-height: 44px;
+  }
+}
 /* A drop lands before the row on its top half, after it on its bottom. */
 .row.is-drop-before {
   box-shadow: inset 0 2px 0 var(--color-accent);

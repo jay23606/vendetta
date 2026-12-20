@@ -341,6 +341,28 @@ test("recolors the app from Settings and keeps the choice", async () => {
   expect(accent()).toBeUndefined();
 });
 
+test("sizes the chat list's rows from Settings and keeps the choice", async () => {
+  const { user } = await openApp("#/settings");
+  const sidebar = () => screen.getByRole("navigation", { name: "Chats" });
+  const sizes = within(screen.getByRole("radiogroup", { name: "Row size" }));
+  expect(sizes.getByRole("radio", { name: "Regular" })).toBeChecked();
+  expect(sidebar().className).toBe("sidebar");
+  await user.click(sizes.getByRole("radio", { name: "Compact" }));
+  expect(sidebar()).toHaveClass("sidebar--rows-compact");
+  // A reload keeps it, on this browser only.
+  const again = await reloadApp();
+  expect(sidebar()).toHaveClass("sidebar--rows-compact");
+  const reloaded = within(screen.getByRole("radiogroup", { name: "Row size" }));
+  expect(reloaded.getByRole("radio", { name: "Compact" })).toBeChecked();
+  await again.user.click(reloaded.getByRole("radio", { name: "Large" }));
+  expect(sidebar()).toHaveClass("sidebar--rows-large");
+  expect(sidebar()).not.toHaveClass("sidebar--rows-compact");
+  // Regular is the default look: nothing kept, no class.
+  await again.user.click(reloaded.getByRole("radio", { name: "Regular" }));
+  expect(sidebar().className).toBe("sidebar");
+  expect(localStorage.getItem("vendetta.rowSize")).toBeNull();
+});
+
 test("shows a task's notes and edits them", async () => {
   const { user } = await openApp("#/tasks");
   const trip = () => messages(".task", "Plan the trip")[0];
