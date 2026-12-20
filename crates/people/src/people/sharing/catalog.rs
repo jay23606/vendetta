@@ -16,8 +16,6 @@ use std::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Ok,
-    /// The target has its own of that name, which wins.
-    Own,
     /// The admin's side has none now.
     Unavailable,
     /// The admin no longer has it.
@@ -28,7 +26,6 @@ impl State {
     pub fn name(self) -> &'static str {
         match self {
             Self::Ok => "ok",
-            Self::Own => "own",
             Self::Unavailable => "unavailable",
             Self::Gone => "gone",
         }
@@ -60,21 +57,6 @@ pub fn available() -> Available {
         voice: crate::people::shared_services::gives(&vendetta_plugins::services::shared()),
         skills: crate::people::sharing::reported::reported("skills").is_some(),
         passwords: !crate::secrets::providers::served().is_empty(),
-    }
-}
-
-/// The clashes key of a target's own skills and servers: a person, or one
-/// of their sandboxes (`PERSON/SANDBOX`), or the admin's (`_sandboxes/NAME`).
-fn own_key(to: &To) -> Option<String> {
-    match to {
-        To::Everyone | To::Host => None,
-        To::Person(name) => Some(name.clone()),
-        To::Project { owner, name } => Some(crate::people::sharing::reported::sandbox_key(
-            owner
-                .as_deref()
-                .unwrap_or(crate::people::sharing::reported::SANDBOXES),
-            name,
-        )),
     }
 }
 
@@ -153,8 +135,8 @@ pub fn shown(what: &What, to: &To) -> Shown {
                 State::Unavailable
             },
         },
-        What::Skill(name) | What::Mcp(name) => tool(what, name, to),
-        What::Tool { server, tool: name } => one_tool(server, name, to),
+        What::Skill(name) | What::Mcp(name) => tool(what, name),
+        What::Tool { server, tool: name } => one_tool(server, name),
         What::Vault { scheme, vault } => {
             let Some(vaults) = vaults(scheme) else {
                 return Shown {
@@ -210,7 +192,7 @@ pub fn shown(what: &What, to: &To) -> Shown {
     }
 }
 
-fn tool(what: &What, name: &str, to: &To) -> Shown {
+fn tool(what: &What, name: &str) -> Shown {
     // Another gateway's: its own side says what it has.
     if let Some((item, provider)) = crate::people::sharing::reported::remote(name) {
         return Shown {
@@ -246,18 +228,7 @@ fn tool(what: &What, name: &str, to: &To) -> Shown {
         Some("ok") => State::Ok,
         _ => State::Unavailable,
     };
-    let state = match own_key(to) {
-        Some(key)
-            if state == State::Ok
-                && crate::people::sharing::reported::has_own(&key, kind, name) =>
-        {
-            State::Own
-        }
-        _ => state,
-    };
-    let detail = if state == State::Own {
-        "Their own of this name wins".to_owned()
-    } else if state == State::Unavailable
+    let detail = if state == State::Unavailable
         && let Some(reason) = item["reason"].as_str()
     {
         // Why the admin's side has none now, such as a sign-in it needs.
@@ -274,7 +245,7 @@ fn tool(what: &What, name: &str, to: &To) -> Shown {
 
 /// One tool of a server: the server's state, and gone once the server's
 /// listing no longer has it.
-fn one_tool(server: &str, name: &str, to: &To) -> Shown {
+fn one_tool(server: &str, name: &str) -> Shown {
     if let Some((_, provider)) = crate::people::sharing::reported::remote(server) {
         return Shown {
             title: name.to_owned(),
@@ -282,7 +253,7 @@ fn one_tool(server: &str, name: &str, to: &To) -> Shown {
             state: State::Ok,
         };
     }
-    let of_server = tool(&What::Mcp(server.to_owned()), server, to);
+    let of_server = tool(&What::Mcp(server.to_owned()), server);
     let listed = crate::people::sharing::reported::reported("mcp")
         .and_then(|items| items.into_iter().find(|item| item["name"] == server))
         .and_then(|item| item["tools"].as_array().cloned());

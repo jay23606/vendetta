@@ -15,7 +15,7 @@ User docs: `docs/skills-and-tools.md`. The Claude login is the Claude proxy's.
 ## Rules
 
 - Only the owner installs: `skill install`, `mcp add` and `mcp login` go through the worker's
-  `require_owner_decision`. A harness's folders are never read except by an explicit `import`.
+  `require_owner_decision`. A harness's folders are never read except by an explicit `import`; a name the owner has of its own is never filtered out of a target's folder, only reported by the harness's `tools_register`.
 - An install is pinned to the commit reviewed; a moved source is refused (`changed:`). A flagged
   file installs only confirmed by its path and SHA-256, and `--yes` never confirms one.
 - A skill is applied only after its commit was seen. Removal is by marker only.

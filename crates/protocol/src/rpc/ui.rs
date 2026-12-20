@@ -1,4 +1,4 @@
-//! Plugin UI, agent notes and annotations, and the proxies' methods: Claude, git, tools, exposure, Tailscale, shares' clashes, leases, and a sandbox's host calls.
+//! Plugin UI, agent notes and annotations, and the proxies' methods: Claude, git, tools, exposure, Tailscale, leases, and a sandbox's host calls.
 
 use super::{off, request};
 use crate::schema::{Typed, typed};
@@ -48,8 +48,6 @@ pub(crate) fn schemas() -> Vec<Typed> {
         typed::<AppAddress>(),
         typed::<ExposePublic>(),
         typed::<PublicAddress>(),
-        typed::<ShareClashNames>(),
-        typed::<ShareClashesReport>(),
         typed::<ShareItemsReport>(),
         typed::<LeaseFence>(),
         typed::<HostCalls>(),
@@ -1023,45 +1021,6 @@ pub struct FleetServer {
 pub struct FleetSkill {
     pub name: String,
     pub description: String,
-}
-
-/// The names shared with each person and with the admin's container
-/// projects, which they are asked whether they have of their own. The
-/// plugin that shares tools only.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ShareClashNames {}
-
-request!(ShareClashNames = "share_clash_names" => ClashNames);
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct ClashNames {
-    /// By person: their targets together.
-    pub people: BTreeMap<String, SharedNames>,
-    /// The admin's sandbox projects.
-    pub sandboxes: SharedNames,
-}
-
-/// Which shared names each has of its own: theirs win. Entries not named
-/// keep what they last said. The plugin that shares tools only.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ShareClashesReport {
-    /// At most 2000.
-    pub clashes: Vec<Clash>,
-}
-
-request!(ShareClashesReport = "share_clashes_report" => Done);
-
-/// A person (`sandbox` null), one of their sandboxes, or one of the admin's
-/// sandboxes (`person` null).
-#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Clash {
-    pub person: Option<String>,
-    pub sandbox: Option<String>,
-    pub skills: Vec<String>,
-    pub mcp: Vec<String>,
 }
 
 // Exposure and the tailnet (docs/protocol.md, "Tailscale").

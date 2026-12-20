@@ -6,16 +6,14 @@
 //! descriptions, each server's tool names, and states
 //! (`share_items_report`); a definition (command, env, URL, headers) never
 //! reaches here.
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     sync::{Mutex, OnceLock},
 };
 
-/// The admin's own sandbox projects, in clash keys.
-pub(crate) const SANDBOXES: &str = "_sandboxes";
 /// Report bounds: the admin may have many skills.
 const MAX_ITEMS: usize = 2000;
 
@@ -53,15 +51,6 @@ impl From<&Set> for vendetta_protocol::rpc::ui::SharedNames {
             skills: set.skills.iter().cloned().collect(),
             mcp: set.mcp.iter().cloned().collect(),
             tools: set.tools.iter().cloned().collect(),
-        }
-    }
-}
-
-impl Set {
-    fn has(&self, kind: Kind, name: &str) -> bool {
-        match kind {
-            Kind::Skill => self.skills.contains(name),
-            Kind::Mcp => self.mcp.contains(name),
         }
     }
 }
@@ -185,170 +174,6 @@ pub fn remote(key: &str) -> Option<(&str, &str)> {
         .filter(|(name, provider)| !name.is_empty() && valid_provider(provider))
 }
 
-/// Names a person's or sandbox's own skills or servers already use, as
-/// their worker last said: theirs win.
-fn clashes() -> &'static Mutex<BTreeMap<String, Set>> {
-    vendetta_instance::instance_local! {
-        static CLASHES: OnceLock<Mutex<BTreeMap<String, Set>>> = OnceLock::new();
-    }
-    CLASHES.get_or_init(Mutex::default)
-}
-
-/// Returns whether it changed.
-fn set_clashes(key: &str, set: Set) -> bool {
-    let mut known = clashes().lock().unwrap();
-    known.insert(key.to_owned(), set.clone()) != Some(set)
-}
-
-/// Whether the clashes kept under `key` (a person, or `PERSON/SANDBOX`)
-/// name a `kind` (`skill` or `mcp`) item `name` of their own.
-pub(crate) fn has_own(key: &str, kind: &str, name: &str) -> bool {
-    let Some(kind) = Kind::parse(kind) else {
-        return false;
-    };
-    clashes()
-        .lock()
-        .unwrap()
-        .get(key)
-        .is_some_and(|set| set.has(kind, name))
-}
-
-/// The clashes key of one sandbox of `person` (or of [`SANDBOXES`]).
-pub fn sandbox_key(person: &str, sandbox: &str) -> String {
-    format!("{person}/{sandbox}")
-}
-
-/// `set` without the names a sandbox has of its own, as it last said: a
-/// sandbox's own skill or server wins.
-pub(crate) fn without_sandbox_clashes(set: &Set, person: &str, sandbox: &str) -> Set {
-    let mut set = set.clone();
-    if let Some(theirs) = clashes().lock().unwrap().get(&sandbox_key(person, sandbox)) {
-        set.skills.retain(|name| !theirs.skills.contains(name));
-        set.mcp.retain(|name| !theirs.mcp.contains(name));
-        set.tools.retain(|pick| {
-            pick.split_once('/')
-                .is_none_or(|(server, _)| !theirs.mcp.contains(server))
-        });
-    }
-    set
-}
-
-/// Every skill and server any target of `person` (or of [`SANDBOXES`]) gets:
-/// the names their worker is asked whether they have their own of.
-fn requested_for(person: &str) -> Set {
-    use crate::people::sharing::{To, What, resolve::resolve_in, store};
-    let Ok(store) = store::read(&vendetta_protocol::state_directory()) else {
-        return Set::default();
-    };
-    let targets: Vec<To> = if person == SANDBOXES {
-        crate::people::sharing::admin_projects()
-            .into_iter()
-            .map(|name| To::Project { owner: None, name })
-            .collect()
-    } else {
-        let mut targets = vec![To::Person(person.to_owned())];
-        targets.extend(
-            crate::proxies::reported_sandboxes()
-                .get(person)
-                .into_iter()
-                .flatten()
-                .map(|name| To::Project {
-                    owner: Some(person.to_owned()),
-                    name: name.clone(),
-                }),
-        );
-        targets
-    };
-    let mut set = Set::default();
-    for target in targets {
-        for item in resolve_in(&store, &target) {
-            match item.what {
-                What::Skill(name) => {
-                    set.skills.insert(name);
-                }
-                What::Mcp(name) | What::Tool { server: name, .. } => {
-                    set.mcp.insert(name);
-                }
-                _ => {}
-            }
-        }
-    }
-    set
-}
-
-/// `share_clash_names {}`: the names each person's worker, and the admin's
-/// sandboxes, are asked whether they have their own of.
-pub fn clash_names() -> vendetta_protocol::rpc::ui::ClashNames {
-    let people = crate::people::peers::peers()
-        .map(|peers| peers.directory().people)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|person| {
-            let names = (&requested_for(&person.name)).into();
-            (person.name, names)
-        })
-        .collect();
-    vendetta_protocol::rpc::ui::ClashNames {
-        people,
-        sandboxes: (&requested_for(SANDBOXES)).into(),
-    }
-}
-
-/// `share_clashes_report {clashes: [{person, sandbox, skills, mcp}]}` from
-/// the plugin that proxies: each person's own names (`sandbox` null), each
-/// of their sandboxes', and the admin's sandboxes' (`person` null). Entries
-/// not named keep what they last said. Returns whether any changed.
-pub fn clashes_report(params: &serde_json::Value) -> Result<bool> {
-    let entries = params["clashes"]
-        .as_array()
-        .filter(|entries| entries.len() <= MAX_ITEMS)
-        .context("share_clashes_report takes {clashes: [{person, sandbox, skills, mcp}]}")?;
-    let name = |value: &serde_json::Value| -> Result<Option<String>> {
-        match value {
-            serde_json::Value::Null => Ok(None),
-            serde_json::Value::String(text) if !text.is_empty() && text.len() <= 128 => {
-                Ok(Some(text.clone()))
-            }
-            _ => bail!("a clash's person and sandbox are names or null"),
-        }
-    };
-    let names = |value: &serde_json::Value| -> Result<BTreeSet<String>> {
-        let items = value
-            .as_array()
-            .filter(|items| items.len() <= MAX_ITEMS)
-            .context("a clash's skills and mcp are lists of names")?;
-        items
-            .iter()
-            .map(|item| {
-                item.as_str()
-                    .filter(|text| !text.is_empty() && text.len() <= 256)
-                    .map(str::to_owned)
-                    .context("a clash's skills and mcp are lists of names")
-            })
-            .collect()
-    };
-    let mut parsed = Vec::with_capacity(entries.len());
-    for entry in entries {
-        let key = match (name(&entry["person"])?, name(&entry["sandbox"])?) {
-            (Some(person), None) => person,
-            (Some(person), Some(sandbox)) => sandbox_key(&person, &sandbox),
-            (None, Some(sandbox)) => sandbox_key(SANDBOXES, &sandbox),
-            (None, None) => bail!("a clash names a person, a sandbox, or both"),
-        };
-        let set = Set {
-            skills: names(&entry["skills"])?,
-            mcp: names(&entry["mcp"])?,
-            tools: BTreeSet::new(),
-        };
-        parsed.push((key, set));
-    }
-    let mut changed = false;
-    for (key, set) in parsed {
-        changed |= set_clashes(&key, set);
-    }
-    Ok(changed)
-}
-
 /// A provider's name: a worker's as the coordinator knows it, or `coordinator`.
 pub fn valid_provider(name: &str) -> bool {
     !name.is_empty()
@@ -364,32 +189,6 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn a_clashes_report_keys_people_and_sandboxes_and_refuses_whole() {
-        let report = json!({"clashes": [
-            {"person": "ana", "sandbox": null, "skills": [], "mcp": []},
-            {"person": "ana", "sandbox": "shop", "skills": ["notes"], "mcp": []},
-            {"person": null, "sandbox": "lab", "skills": [], "mcp": ["stand"]},
-        ]});
-        assert!(clashes_report(&report).unwrap());
-        assert!(!clashes_report(&report).unwrap(), "unchanged");
-        assert!(has_own("ana/shop", "skill", "notes"));
-        assert!(has_own(&sandbox_key(SANDBOXES, "lab"), "mcp", "stand"));
-        for bad in [
-            json!({"clashes": [{"person": "ana", "sandbox": "shop", "skills": [1], "mcp": []}]}),
-            json!({"clashes": "no"}),
-        ] {
-            assert!(clashes_report(&bad).is_err(), "{bad}");
-        }
-        // Nothing of a refused report applied.
-        let refused = json!({"clashes": [
-            {"person": "ana", "sandbox": "shop", "skills": [], "mcp": []},
-            {"person": null, "sandbox": null, "skills": [], "mcp": []},
-        ]});
-        assert!(clashes_report(&refused).is_err());
-        assert!(has_own("ana/shop", "skill", "notes"));
-    }
-
-    #[test]
     fn a_report_with_anything_beside_names_and_states_is_refused() {
         for bad in [
             json!({"skills": [], "mcp": [{"id": "g", "name": "g", "transport": "stdio", "source": "user", "state": "ok", "command": "/bin/x"}]}),
@@ -398,21 +197,5 @@ mod tests {
         ] {
             assert!(report(bad).is_err());
         }
-    }
-
-    #[test]
-    fn a_sandboxes_own_names_win_only_in_that_sandbox() {
-        let mut set = Set::default();
-        set.skills.insert("notes".into());
-        set.mcp.insert("gate".into());
-        let mut theirs = Set::default();
-        theirs.mcp.insert("gate".into());
-        set_clashes(&sandbox_key("cleo", "shop"), theirs);
-        let shop = without_sandbox_clashes(&set, "cleo", "shop");
-        assert!(shop.mcp.is_empty() && shop.skills.contains("notes"));
-        assert_eq!(without_sandbox_clashes(&set, "cleo", "blog"), set);
-        assert_eq!(without_sandbox_clashes(&set, "dan", "shop"), set);
-        assert!(has_own("cleo/shop", "mcp", "gate"));
-        set_clashes(&sandbox_key("cleo", "shop"), Set::default());
     }
 }

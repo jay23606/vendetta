@@ -1,7 +1,7 @@
 ---
 title: "Sandboxes"
 description: "A project can run its agents in a sandbox: one container per project, on a private clone of the project, never your checkout."
-lastUpdated: 2026-12-18
+lastUpdated: 2026-12-20
 lead: false
 ---
 
@@ -331,7 +331,8 @@ A sandbox's Claude loads the plugin of the skills and MCP tools on its project's
 [Sharing list](/running/people/#sharing), from `/run/vendetta-claude/shared`
 ([plugins](/running/plugins/#skills-and-mcp-tools-you-share)): one MCP server, `vendetta`, lists
 the tools picked for it, and their servers run on the host, never inside. A sandbox's own
-skill or server of the same name wins: the shared one is left out of that sandbox.
+skill or server of the same name is not replaced: `vendetta tools status` lists it, and you
+settle it with `vendetta skill import`, a rename or a skip.
 
 What agents add themselves stays when the sandbox is recreated: `claude mcp add`
 (user and local scope), `~/.claude/skills`, and installed plugins live in the Claude

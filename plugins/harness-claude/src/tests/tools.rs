@@ -118,6 +118,21 @@ fn a_registration_adds_one_entry_and_removal_takes_out_that_one() {
         value["env"]["CLAUDE_CODE_PLUGIN_DIRS"],
         format!("/mine/plugin:{}", folder.display())
     );
+    // The owner's own skill of a name the folder holds is reported, never replaced.
+    fs::create_dir_all(folder.join("skills/proton-pass")).unwrap();
+    fs::write(folder.join("skills/proton-pass/SKILL.md"), "---\n---\n").unwrap();
+    fs::create_dir_all(folder.join("skills/other")).unwrap();
+    fs::write(folder.join("skills/other/SKILL.md"), "---\n---\n").unwrap();
+    let done = register(&paths, &request(false)).unwrap();
+    assert_eq!(
+        done.clashes
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect::<Vec<_>>(),
+        ["proton-pass"]
+    );
+    assert!(register(&paths, &request(true)).unwrap().clashes.is_empty());
+    register(&paths, &request(false)).unwrap();
     // The same again changes nothing.
     register(&paths, &request(false)).unwrap();
     assert_eq!(

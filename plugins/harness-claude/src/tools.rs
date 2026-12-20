@@ -100,7 +100,11 @@ pub(crate) fn register(paths: &Paths, request: &RegisterRequest) -> Result<Regis
         registered: !request.gone,
         removed: request.gone,
         how: HOW.into(),
-        clashes: Vec::new(),
+        clashes: if request.gone {
+            Vec::new()
+        } else {
+            tools_import::skill_clashes(&request.dir, &paths.config.join("skills"))
+        },
     })
 }
 

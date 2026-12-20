@@ -466,12 +466,7 @@ pub(super) fn answer(
         }
         // The coordinator's gateway serves the fleet only: no targets here.
         "tools_targets" if plugin == TOOLS => json!({"targets": []}),
-        "share_clash_names" if plugin == TOOLS => {
-            json!({"people": {}, "sandboxes": {"skills": [], "mcp": []}})
-        }
-        "tools_report" | "share_items_report" | "share_clashes_report" if plugin == TOOLS => {
-            json!({})
-        }
+        "tools_report" | "share_items_report" if plugin == TOOLS => json!({}),
         // The coordinator's proxy refreshes its own login; nothing is synced to it.
         "claude_sync" if plugin == CLAUDE => json!({"synced": false}),
         // Its own pages: each worker shows its part of the reports.

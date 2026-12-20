@@ -2378,31 +2378,6 @@ impl Session {
                 }
                 Ok(serde_json::to_value(vendetta_protocol::rpc::ui::Done {})?)
             })(),
-            // Which of the admin's names each person and sandbox has of its own.
-            "share_clash_names" => (|| -> Result<Value> {
-                tools_role(peer, "share_clash_names")?;
-                let _: vendetta_protocol::rpc::ui::ShareClashNames =
-                    serde_json::from_value(params)?;
-                Ok(serde_json::to_value(
-                    vendetta_people::people::sharing::reported::clash_names(),
-                )?)
-            })(),
-            "share_clashes_report" => (|| -> Result<Value> {
-                tools_role(peer, "share_clashes_report")?;
-                let args: vendetta_protocol::rpc::ui::ShareClashesReport =
-                    serde_json::from_value(params).context(
-                        "share_clashes_report takes {clashes: [{person, sandbox, skills, mcp}]}",
-                    )?;
-                // A clash changes what a target gets and what its list shows.
-                if vendetta_people::people::sharing::reported::clashes_report(
-                    &serde_json::to_value(&args)?,
-                )? {
-                    let mut hub = hub.lock().unwrap();
-                    hub.publish(&Event::ProxyTargets);
-                    hub.publish(&Event::Sharing);
-                }
-                Ok(serde_json::to_value(vendetta_protocol::rpc::ui::Done {})?)
-            })(),
             // A sandbox about to start: the proxies read their targets now,
             // not at their next pass, so the sockets and gitconfig are there.
             "proxy_sync" => (|| -> Result<Value> {

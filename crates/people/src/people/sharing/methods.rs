@@ -291,7 +291,6 @@ pub(super) fn sources(args: &Value) -> Result<Value> {
                 };
                 let shown = catalog::shown(&what, &to);
                 let state = match (item["state"].as_str(), shown.state) {
-                    (_, State::Own) => wire::SourceState::Own,
                     (Some("refused"), _) => wire::SourceState::Refused,
                     (Some("failed"), _) => wire::SourceState::Failed,
                     _ => wire::SourceState::Ok,

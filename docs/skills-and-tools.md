@@ -50,6 +50,10 @@ Every agent of yours gets the whole library, later entries too. Each target has 
 `skills/NAME` (links to read-only copies in `store/`), and `.mcp.json`. A worker keeps the last
 library it was told while the coordinator is away.
 
+The folder is the same for every harness, and a skill or server of your own with the same name is
+never replaced or hidden. `vendetta tools status` lists, per harness, the names of yours that match
+the folder's; settle each with `vendetta skill import`, a rename or a skip.
+
 ## MCP servers
 
 ```sh

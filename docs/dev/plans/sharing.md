@@ -84,7 +84,7 @@ Who reads it, and what it replaces:
 
 | Reader | Uses | Replaces |
 |---|---|---|
-| Claude proxy targets (`proxy_targets`) | `claude` per target; `shared: {skills, mcp}` per target, clashes removed as today | `instances.json` `claude`; `shared-items.json` (person, `everyone`, `_sandboxes`) |
+| Claude proxy targets (`proxy_targets`) | `claude` per target; `shared: {skills, mcp}` per target | `instances.json` `claude`; `shared-items.json` (person, `everyone`, `_sandboxes`) |
 | Git proxy targets (`git_targets`) | `git` per target | `instances.json` `git` |
 | Services for people (`admin_service_call`) | `voice` per person | `instances.json` `services` and the person's `shared.json` |
 | Secrets (`admin_secret_*`, host calls from the admin's sandboxes) | `vault:` and `item:` per target | `--secret-vaults`, `--secret-save-vaults`, `secrets/people.json` |
@@ -274,8 +274,7 @@ ITEM, one resolved entry:
 - `sources`: where it comes from (`everyone`, `person`, `project`), widest first. `here`:
   set on the target this list belongs to, so its switch turns it off; an item that is not
   `here` is dimmed ("From Everyone", "From Ana").
-- `state`: `ok`, `own` (their sandbox has its own of that name, which wins; `detail` says
-  where), `unavailable` (the admin's side has none now: no Claude proxy report, a server
+- `state`: `ok`, `unavailable` (the admin's side has none now: no Claude proxy report, a server
   that would not start, a locked provider), or `gone`.
 - `restart`: Claude's running sandboxes that take it at their next recreate. Known gap: what
   each sandbox was given at create is kept in memory, so after the admin's worker restarts

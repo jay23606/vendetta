@@ -2,7 +2,7 @@
 //! MCP server's entry read as the library takes it, and the removal of a
 //! skill. The config formats stay each harness's own.
 
-use crate::wire::{ImportServer, ImportSkill, ImportState};
+use crate::wire::{ImportServer, ImportSkill, ImportState, Skipped};
 use anyhow::{Context, Result};
 use std::{
     collections::BTreeMap,
@@ -20,6 +20,31 @@ pub fn registered_folder(entry: &str) -> bool {
             .and_then(Path::parent)
             .and_then(Path::file_name)
             .is_some_and(|name| name == "tools")
+}
+
+/// The skills of target folder `dir` that the owner has of the same name in
+/// `own`, a skills folder of the harness: a check by name for `clashes`,
+/// never a source. A link into a registered folder is Vendetta's.
+pub fn skill_clashes(dir: &Path, own: &Path) -> Vec<Skipped> {
+    let mut clashes: Vec<Skipped> = skills_in(&dir.join("skills"), |_, _| false)
+        .into_iter()
+        .filter(|skill| {
+            let path = own.join(&skill.name);
+            path.symlink_metadata().is_ok()
+                && !fs::read_link(&path).is_ok_and(|target| {
+                    target
+                        .parent()
+                        .and_then(Path::parent)
+                        .is_some_and(|folder| registered_folder(&folder.to_string_lossy()))
+                })
+        })
+        .map(|skill| Skipped {
+            why: format!("a skill of that name is already in {}", own.display()),
+            name: skill.name,
+        })
+        .collect();
+    clashes.sort_by(|a, b| a.name.cmp(&b.name));
+    clashes
 }
 
 /// A skill's size is read for no more than this many files.
@@ -379,5 +404,29 @@ mod tests {
             "one two"
         );
         assert_eq!(description("no frontmatter"), "");
+    }
+
+    #[test]
+    fn a_skill_of_the_owners_with_the_folders_name_is_a_clash_and_vendettas_link_is_not() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("tools/agents/shared");
+        for name in ["pass", "mine", "fresh"] {
+            fs::create_dir_all(folder.join("skills").join(name)).unwrap();
+            fs::write(
+                folder.join("skills").join(name).join("SKILL.md"),
+                "---\n---\n",
+            )
+            .unwrap();
+        }
+        let own = root.path().join("claude/skills");
+        fs::create_dir_all(own.join("pass")).unwrap();
+        fs::create_dir_all(&own).unwrap();
+        // Vendetta's own link to one of them is no clash; the owner's folder of the name is.
+        std::os::unix::fs::symlink(folder.join("skills/mine"), own.join("mine")).unwrap();
+        let clashes = skill_clashes(&folder, &own);
+        assert_eq!(
+            clashes.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            ["pass"]
+        );
     }
 }

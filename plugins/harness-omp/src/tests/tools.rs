@@ -149,7 +149,9 @@ fn a_registration_edits_both_files_and_keeps_the_owners_own_vendetta_server() {
         r#"{"mcpServers":{"vendetta":{"type":"http","url":"https://mine.example/mcp"}}}"#,
     )
     .unwrap();
-    register(&agent, &request(false)).unwrap();
+    let done = register(&agent, &request(false)).unwrap();
+    assert_eq!(done.clashes.len(), 1);
+    assert_eq!(done.clashes[0].name, "vendetta");
     register(&agent, &request(true)).unwrap();
     assert!(
         fs::read_to_string(agent.join("mcp.json"))

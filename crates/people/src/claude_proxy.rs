@@ -323,20 +323,6 @@ pub fn current_targets() -> Result<Vec<Target>> {
             bridge: std::env::current_exe().ok(),
         });
     }
-    // A sandbox's own skill or server of a name wins: a person has their own only there.
-    for target in &mut targets {
-        if let Some(sandbox) = &target.sandbox {
-            let person = target
-                .instance
-                .as_deref()
-                .unwrap_or(crate::people::sharing::reported::SANDBOXES);
-            target.shared = crate::people::sharing::reported::without_sandbox_clashes(
-                &target.shared,
-                person,
-                sandbox,
-            );
-        }
-    }
     Ok(targets)
 }
 

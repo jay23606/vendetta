@@ -145,8 +145,8 @@ it returns once the tools plugin serves the change (up to 30 s), so an agent sta
   request the project's owner approves, as yours are. In Ana's projects Ana approves; in
   yours, you do, whoever started the agent. A save goes only into a shared vault, each one
   a card to approve. You see every read and save of what you share.
-- A project's own skill or server of the same name wins over yours there; the list says
-  where. Something you no longer have (a removed skill, a vault the manager no longer
+- A project's own skill or server of the same name is never replaced: `vendetta tools status`
+  lists it. Something you no longer have (a removed skill, a vault the manager no longer
   lists) shows as gone and gives nothing until you turn it off.
 
 Your agents can add, update, and remove people, share projects, and turn skills on and

@@ -165,7 +165,7 @@ afresh.
 | `sandboxes` | A [sandbox](#sandboxes) started, stopped, or its link or runtime changed; reread `list_sandboxes`. `agents` and `history` follow. |
 | `project_files` | A [project file](#project-files) appeared, changed, or was trusted, or a declared agent's state changed; reread `project_files`. `agents` and `history` follow. |
 | `people` | The [people](#people-and-shares) this worker knows, or whether their workers answer, changed; reread `people` and `people_overview`. |
-| `sharing` | The [sharing store](#sharing), or anything a resolved list shows (the Claude proxy's report, a vault list, a clash, a sandbox's state), changed; reread `people_overview`. |
+| `sharing` | The [sharing store](#sharing), or anything a resolved list shows (the Claude proxy's report, a vault list, a sandbox's state), changed; reread `people_overview`. |
 | `shares` | A share was given, changed, or ended, here or by another person; reread `shares`. `agents` and `history` follow. |
 | `jobs` | A [job](#jobs) moved a step; reread `jobs`. |
 | `proxy` | The [proxies](#claude-proxy)' targets changed; the plugin that proxies rereads `proxy_targets`, and the one that [proxies git](#git-proxy) `git_targets`. |
@@ -542,8 +542,10 @@ registers the folder where the harness loads skills and MCP servers, in its user
 Vendetta extension, so sessions the owner starts by hand get it too; with `gone: true`, or once
 `dir` no longer exists, it removes that target's registration. It answers
 `{registered: true | removed: true, how, clashes?: [{name, why}]}`: `how` says how the harness
-loads the folder (`vendetta tools status` shows it), and `clashes` names skills left unlinked
-because the owner has one of that name. The worker calls it on each running harness after
+loads the folder (`vendetta tools status` shows it), and `clashes` names the owner's own
+skills, and a server named `vendetta`, of the names the folder holds, found by name in the harness's own
+config while registering (a check, never a source). Nothing is replaced or filtered: the folder is the
+same for every harness, and the owner settles a clash with `import`, a rename or a skip. The worker calls it on each running harness after
 the tools plugin's `tools_report`, and again when a harness plugin starts. It never writes a skill into a
 folder another harness also scans, but for Codex's links, which the link itself marks.
 
@@ -2211,8 +2213,6 @@ off this host carries one.
 | `mcp_login_finish {session, code, state}` | the owner | Exchanges the code the browser brought and keeps the sign-in in the `[plugins.tools] tokens` vault. The server's row. |
 | `mcp_list {}` | the owner | `{revision, servers: [{name, url, headers, oauth}]}`; headers are references. |
 | `share_items_report {skills, mcp}` | the plugin that shares tools | The library's names and states, whole: `skills: [{id, name, description, source, state: "ok", reason}]`, `mcp: [{id, name, transport: "http", tools?, source, state: "ok"\|"failed", reason}]`, `tools` the names its last listing gave; `failed` is a server that would not answer, whose sign-in is missing (`vendetta mcp login NAME`) or whose references wait for you (`vendetta secret confirm`). Kept until the next report or its connection ends. Publishes `sharing` and `proxy`. |
-| `share_clash_names {}` | the plugin that shares tools | `{people: {NAME: {skills, mcp}}, sandboxes: {skills, mcp}}`: the names shared with each person (their targets together) and with the admin's sandbox projects, which they are asked whether they have of their own. |
-| `share_clashes_report {clashes: [{person, sandbox, skills, mcp}]}` | the plugin that shares tools | Which of those names each has of its own: a person (`sandbox` null), one of their sandboxes, or one of the admin's sandboxes (`person` null). Theirs win: those names are left out of that target. Entries not named keep what they last said; a malformed report changes nothing. Publishes `proxy` and `sharing` on a change. |
 
 Each target's `shared/state.json` is `{skills, mcp}` digests. In each sandbox, the Claude
 harness plugin (`harness-claude`) watches it: when the skills change, each idle Claude session
@@ -2231,16 +2231,14 @@ The admin's reload: once the plugin delivered or took away a target's gateway, i
 person's (`at: {person}`), which hands it to every sandbox it links (`at: {sandboxes: "all"}`)
 and follows their notes into its own chats for a day. A person it cannot reach is asked again at
 the next look, and so is each sandbox it names `unreachable`, with `reload {from, sandboxes}`,
-until it answers; a call that may have run is never sent again. Every 15 s the plugin asks each
-person and the admin's own worker `status {names}` with `share_clash_names`'s names, and reports
-the answers with `share_clashes_report`.
+until it answers; a call that may have run is never sent again.
 
 The `claude-shared` service (`remote` host and admin; in a sandbox any caller of its own, on a host only plugins and the admin's worker):
 
 | Method | Inside a sandbox | On a host |
 |---|---|---|
 | `reload {from?, sandboxes?}` | `{sessions: [{conversation_key, state: "reloading"\|"pending"\|"restart"}]}`: each session that predates the servers waits to reload once idle; one with no Mod connection is told to restart. Finding none, it takes a server delivered within 30 s as this request's. | `{sessions, unreachable: [sandbox]}`, each sandbox's sessions keyed as this worker names them: every sandbox it links, or those `sandboxes` names (at most 256). `unreachable` names those the request certainly did not reach; one it may have reached is left out. |
-| `status {after?, names?}` | `{stale, pending, notes}`, its notes after `after`, and with `names` `{skills, mcp}` its own of them (`clashes`). | `{stale, pending, clashes, sandboxes: {NAME: {skills, mcp}}}`: counts as followed, `clashes` empty (a host's Claude folders are the admin's), and each sandbox's own names that answered within three seconds. |
+| `status {after?}` | `{stale, pending, notes}`, its notes after `after`. | `{stale, pending}`: counts as followed. |
 
 ## Tailscale
 

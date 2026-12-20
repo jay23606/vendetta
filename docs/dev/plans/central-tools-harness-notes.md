@@ -26,6 +26,9 @@ added. Sessions the owner starts by hand are covered by each.
   (default off); with it on, a skill that reaches omp through its own registration and a Codex link can
   show twice (omp 18.12.6 listed it once, matching by real path). A name the owner already has in
   `~/.codex/skills` is never replaced: it shows as a clash in `vendetta tools status`.
+- Clashes, every harness: `tools_register` names the owner's own skills (by folder name in the harness's
+  skills folder) and, in omp, a `vendetta` server that is not the gateway, which match the target
+  folder's. Nothing is replaced or hidden. Antigravity has no folder of the owner's to check.
 - OpenCode: the first start after the plugin changes waits about a minute for its npm install.
 - Antigravity: the links are the only registration; the owner's own `skills` folder or `mcp_config.json`
   there is never replaced.

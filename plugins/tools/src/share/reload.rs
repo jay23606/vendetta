@@ -1,11 +1,9 @@
 //! The admin's side of the sessions that load what is shared: after a
-//! target's servers change, its sessions that predate them reload once idle,
-//! and every 15 s each person, and the admin's sandboxes, say which of the
-//! names shared with them they have of their own, which then stay theirs.
+//! target's servers change, its sessions that predate them reload once idle.
 //! A sandbox a reload did not reach, its link down, is asked again at each
 //! look until it answers.
 //!
-//! Both go through the `claude-shared` service the Claude harness plugin
+//! It goes through the `claude-shared` service the Claude harness plugin
 //! serves on each worker: the admin's own (for the admin's sandboxes), or a
 //! person's (`at: {person}`), which hands it to that worker's sandboxes. A
 //! person who cannot be reached now is asked again at the next look, until
@@ -23,7 +21,6 @@ const SERVICE: &str = "claude-shared";
 /// in a test.
 const STATUS: Duration = Duration::from_secs(15);
 const RELOAD_DEADLINE_MS: u64 = 30_000;
-const STATUS_DEADLINE_MS: u64 = 10_000;
 
 /// Whose sessions reload: the admin's sandboxes (`None`), or a person's.
 pub type Whose = Option<String>;
@@ -207,117 +204,12 @@ fn look(client: &Client, owed: &Mutex<Owed>) {
                 ask_one(client, owed, &whose, from.as_deref(), Some(&names));
             }
         }
-        heartbeat.beat();
-        if let Err(error) = clashes(client) {
-            eprintln!("vendetta-tools: own names: {error:#}");
-        }
     }
-}
-
-/// One look at everyone's own names, reported to the worker.
-fn clashes(client: &Client) -> anyhow::Result<()> {
-    let names = client.call_timeout("share_clash_names", json!({}), Duration::from_secs(10))?;
-    let mut asked: Vec<(Whose, Value)> = names["people"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .map(|(person, names)| (Some(person.clone()), names.clone()))
-        .collect();
-    asked.push((None, names["sandboxes"].clone()));
-    let answers: Vec<(Whose, Value)> = std::thread::scope(|scope| {
-        let calls: Vec<_> = asked
-            .iter()
-            .map(|(whose, names)| {
-                scope.spawn(move || {
-                    let said = call(
-                        client,
-                        whose,
-                        "status",
-                        json!({"names": names}),
-                        STATUS_DEADLINE_MS,
-                    );
-                    (whose.clone(), said.ok())
-                })
-            })
-            .collect();
-        calls
-            .into_iter()
-            .filter_map(|call| call.join().ok())
-            .filter_map(|(whose, said)| Some((whose, said?)))
-            .collect()
-    });
-    let report = entries(&answers);
-    if !report.is_empty() {
-        client.call_timeout(
-            "share_clashes_report",
-            json!({"clashes": report}),
-            Duration::from_secs(10),
-        )?;
-    }
-    Ok(())
-}
-
-/// The report's entries from each answer: a person's own names, and each
-/// sandbox's; the admin's sandboxes carry no person. One that did not answer
-/// is left out and keeps what it said last.
-fn entries(answers: &[(Whose, Value)]) -> Vec<Value> {
-    let set = |clashes: &Value| json!({"skills": names(&clashes["skills"]), "mcp": names(&clashes["mcp"])});
-    let mut report = Vec::new();
-    for (whose, said) in answers {
-        if let Some(person) = whose
-            && said["clashes"].is_object()
-        {
-            let mut entry = set(&said["clashes"]);
-            entry["person"] = json!(person);
-            entry["sandbox"] = Value::Null;
-            report.push(entry);
-        }
-        for (sandbox, clashes) in said["sandboxes"].as_object().into_iter().flatten() {
-            let mut entry = set(clashes);
-            entry["person"] = json!(whose);
-            entry["sandbox"] = json!(sandbox);
-            report.push(entry);
-        }
-    }
-    report
-}
-
-fn names(value: &Value) -> Vec<&str> {
-    value
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn answers_become_entries_for_people_and_each_sandbox() {
-        let answers = [
-            (
-                Some("ana".to_owned()),
-                json!({"clashes": {"skills": [], "mcp": []},
-                       "sandboxes": {"shop": {"skills": ["notes"], "mcp": []}}}),
-            ),
-            (
-                None,
-                json!({"clashes": {"skills": [], "mcp": []},
-                          "sandboxes": {"lab": {"skills": [], "mcp": ["stand"]}}}),
-            ),
-        ];
-        assert_eq!(
-            entries(&answers),
-            [
-                json!({"person": "ana", "sandbox": null, "skills": [], "mcp": []}),
-                json!({"person": "ana", "sandbox": "shop", "skills": ["notes"], "mcp": []}),
-                json!({"person": null, "sandbox": "lab", "skills": [], "mcp": ["stand"]}),
-            ]
-        );
-    }
 
     #[test]
     fn a_sandbox_not_reached_is_owed_until_a_reload_reaches_it() {

@@ -2,14 +2,12 @@
 //! and MCP servers the admin shares (docs/protocol.md, "Shared skills and
 //! MCP servers").
 //!
-//! Inside a sandbox it runs the reloads ([`reloader`]) and says which of the
-//! admin's names the sandbox has of its own ([`clashes`]). On a host (the
+//! Inside a sandbox it runs the reloads ([`reloader`]). On a host (the
 //! admin's, a person's) it hands the admin's request to every sandbox the
-//! worker links, follows their notes into this worker's chats for a day, and
-//! asks them for their own names. It marks a session that waits for the
+//! worker links and follows their notes into this worker's chats for a day.
+//! It marks a session that waits for the
 //! admin's reload with the `reload_pending` annotation and writes each
 //! chat's note with `agent_note`.
-mod clashes;
 mod reloader;
 
 use anyhow::{Context, Result};
@@ -145,7 +143,7 @@ fn answer(shared: &Shared, call: u64) {
             Err(error) => Err(error),
         },
         (Some("status"), true) => Ok(status_here(shared, args)),
-        (Some("status"), false) => Ok(status_sandboxes(shared, &args["names"])),
+        (Some("status"), false) => Ok(status_sandboxes(shared)),
         _ => Err(anyhow::anyhow!("claude-shared has reload and status")),
     };
     hand_on(shared);
@@ -218,17 +216,12 @@ fn reload_here(shared: &Shared, from: Option<&str>) -> Result<Value> {
     Ok(json!({"sessions": sessions}))
 }
 
-/// Inside a sandbox: `{stale, pending, notes}` after `after`, and with
-/// `names` its own of them (`clashes`).
+/// Inside a sandbox: `{stale, pending, notes}` after `after`.
 fn status_here(shared: &Shared, args: &Value) -> Value {
     let state = shared.state.lock().unwrap();
     let (stale, pending) = state.reloader.counts();
-    let mut status = json!({"stale": stale, "pending": pending,
-        "notes": state.reloader.notes_after(args["after"].as_u64().unwrap_or(0))});
-    if !args["names"].is_null() {
-        status["clashes"] = clashes::clashes(&args["names"]);
-    }
-    status
+    json!({"stale": stale, "pending": pending,
+        "notes": state.reloader.notes_after(args["after"].as_u64().unwrap_or(0))})
 }
 
 /// The most sandboxes a reload may name.
@@ -328,11 +321,8 @@ fn results(said: Result<Value>) -> Vec<Value> {
     }
 }
 
-/// On a host: its sandboxes' counts, as followed, and with `names` each
-/// sandbox's own of them, asked of all at once within a few seconds; one
-/// that does not answer in time is left out. A host's own Claude folders
-/// are the admin's, never a person's own: its `clashes` are empty.
-fn status_sandboxes(shared: &Shared, names: &Value) -> Value {
+/// On a host: its sandboxes' counts, as followed.
+fn status_sandboxes(shared: &Shared) -> Value {
     let (stale, pending) = shared
         .state
         .lock()
@@ -340,25 +330,7 @@ fn status_sandboxes(shared: &Shared, names: &Value) -> Value {
         .counts
         .values()
         .fold((0, 0), |(s, p), (ms, mp)| (s + ms, p + mp));
-    let mut sandboxes = serde_json::Map::new();
-    if !names.is_null() {
-        let said = shared.client.call_timeout(
-            "service_call",
-            json!({"service": SERVICE, "method": "status", "args": {"after": u64::MAX, "names": names},
-                   "at": {"sandboxes": "all"}, "deadline_ms": 3_000}),
-            Duration::from_secs(10),
-        );
-        for item in results(said) {
-            if let (Some(sandbox), Some(clashes)) = (
-                item["sandbox"].as_str(),
-                item["result"]["clashes"].as_object(),
-            ) {
-                sandboxes.insert(sandbox.to_owned(), Value::Object(clashes.clone()));
-            }
-        }
-    }
-    json!({"stale": stale, "pending": pending, "clashes": {"skills": [], "mcp": []},
-           "sandboxes": sandboxes})
+    json!({"stale": stale, "pending": pending})
 }
 
 /// On a host, while a request is recent: each sandbox's new notes, keyed as

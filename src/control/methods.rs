@@ -294,8 +294,6 @@ fn is_read_method(name: &str) -> bool {
                 | "service_reply"
                 | "service_take"
                 | "services"
-                | "share_clash_names"
-                | "share_clashes_report"
                 | "shares_with_me"
                 | "team"
                 | "tools_targets"

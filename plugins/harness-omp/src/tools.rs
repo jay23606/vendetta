@@ -137,6 +137,17 @@ pub(crate) fn register(agent: &Path, request: &RegisterRequest) -> Result<Regist
     let current = config_edit::parse(held.as_deref().unwrap_or_default())
         .with_context(|| format!("{} is not JSON", file.display()))?;
     let own = &current["mcpServers"]["vendetta"];
+    let mut clashes = if request.gone {
+        Vec::new()
+    } else {
+        tools_import::skill_clashes(&request.dir, &agent.join("skills"))
+    };
+    if !request.gone && !own.is_null() && !gateway_entry(own) {
+        clashes.push(Skipped {
+            name: "vendetta".into(),
+            why: format!("a server of that name is already in {}", file.display()),
+        });
+    }
     let edited = if request.gone {
         (!own.is_null() && gateway_entry(own))
             .then(|| {
@@ -168,7 +179,7 @@ pub(crate) fn register(agent: &Path, request: &RegisterRequest) -> Result<Regist
         registered: !request.gone,
         removed: request.gone,
         how: HOW.into(),
-        clashes: Vec::new(),
+        clashes,
     })
 }
 
