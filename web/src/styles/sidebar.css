@@ -1272,6 +1272,12 @@ a.team-tag--member:hover {
 .sidebar--rows-compact .project__open {
   min-height: 22px;
 }
+@media (pointer: fine) and (min-width: 641px) {
+  .sidebar--rows-compact .project__fold {
+    height: 26px;
+    margin-block: -2px;
+  }
+}
 :root:not(.is-dragging-row) .sidebar--rows-large .row--chat {
   --q-mark-nested: 36px;
   --q-badge: 16px;
