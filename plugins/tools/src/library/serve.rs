@@ -63,6 +63,12 @@ pub fn supervisor() -> Admit {
     Arc::new(move |pid| pid == parent)
 }
 
+/// `provide.sock`'s slots and `library.sock`'s, apart: busy relays never
+/// starve the owner's calls.
+fn slots() -> (Arc<Slots>, Arc<Slots>) {
+    (Slots::new(LIMITS), Slots::new(LIMITS))
+}
+
 pub fn start(
     service: &Arc<Service>,
     gateway: &Arc<crate::gateway::Gateway>,
@@ -78,7 +84,7 @@ pub fn start(
         uid: unsafe { libc::getuid() },
         owner: String::new(),
     };
-    let slots = Slots::new(LIMITS);
+    let (slots, owners) = slots();
     let provided = provide
         .then(|| {
             let (service, gateway) = (service.clone(), gateway.clone());
@@ -110,7 +116,7 @@ pub fn start(
             }
         })
     };
-    let library = listen(&spot, LIBRARY, &slots, None, handler)?;
+    let library = listen(&spot, LIBRARY, &owners, None, handler)?;
     Ok(Served {
         provide: provided,
         library,
@@ -485,5 +491,21 @@ mod redirect_tests {
         ] {
             assert!(!super::loopback_redirect(bad), "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use std::sync::{Arc, atomic::AtomicUsize};
+
+    #[test]
+    fn relays_filling_their_slots_leave_the_owners_free() {
+        let (provide, library) = super::slots();
+        let target = Arc::new(AtomicUsize::new(0));
+        let held: Vec<_> = std::iter::from_fn(|| provide.take(&target, ""))
+            .take(1000)
+            .collect();
+        assert!(provide.take(&target, "").is_none() && !held.is_empty());
+        assert!(library.take(&Arc::new(AtomicUsize::new(0)), "").is_some());
     }
 }
