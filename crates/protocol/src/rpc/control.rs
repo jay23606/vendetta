@@ -275,8 +275,8 @@ pub struct HarnessAnswer(pub Value);
 
 /// What each harness on this host holds of the owner's skills and MCP servers
 /// (`op: list`), or the removal of those the owner confirmed (`op: remove`):
-/// the harness plugins' `tools_import`. The owner's, or a supervised plugin's
-/// for them (the tools plugin's `import`).
+/// the harness plugins' `tools_import`. The owner's, at their terminal, list
+/// included: no agent or plugin calls it.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ToolsHarnessImport {
