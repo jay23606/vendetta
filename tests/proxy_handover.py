@@ -366,7 +366,7 @@ upstream = "http://127.0.0.1:{upstream.server_address[1]}"
 
     def start_coordinator():
         log_f = open(coord_log, 'ab')
-        proc = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coord_env, stdout=log_f, stderr=log_f)
+        proc = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coord_env), stdout=log_f, stderr=log_f)
         log_f.close()
         waiting.wait(
             lambda: 'Coordinator running' in coord_log.read_text().split('Coordinator: stopping')[-1],
@@ -1186,7 +1186,7 @@ upstream = "http://127.0.0.1:{upstream.server_address[1]}"
 
     def start_coordinator():
         log_f = open(coord_log, 'ab')
-        proc = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coord_env, stdout=log_f, stderr=log_f)
+        proc = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coord_env), stdout=log_f, stderr=log_f)
         log_f.close()
         waiting.wait(
             lambda: 'Coordinator running' in coord_log.read_text().split('Coordinator: stopping')[-1],

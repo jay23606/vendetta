@@ -58,7 +58,7 @@ def main():
         (scratch / 'coordinator/config/vendetta/coordinator.toml').write_text(
             f'[coordinator]\nlisten = "127.0.0.1:{port}"\n')
         log = open(scratch / 'coordinator.log', 'ab')
-        process = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env, stdout=log, stderr=log)
+        process = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env), stdout=log, stderr=log)
         stack.callback(lambda: (process.terminate(), process.wait(timeout=30)))
         base.Coordinator(coordinator_env, 'sandboxes-test')
         url = f'http://127.0.0.1:{port}'

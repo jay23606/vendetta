@@ -74,7 +74,7 @@ def main():
             port = waiting.free_port()
             (temp / name / 'config/vendetta/coordinator.toml').write_text(f'[coordinator]\nlisten = "127.0.0.1:{port}"\n')
             log = open(temp / f'{name}.log', 'ab')
-            process = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=env, stdout=log, stderr=log)
+            process = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(env), stdout=log, stderr=log)
             stack.callback(lambda: (process.terminate(), process.wait(timeout=30)))
             base.Coordinator(env, f'claude-sync-test-{name}')
             return env, f'http://127.0.0.1:{port}'

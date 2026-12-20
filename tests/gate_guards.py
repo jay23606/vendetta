@@ -380,6 +380,18 @@ def creds_cases():
     named = [str(path.relative_to(ROOT)) for path in (ROOT / 'tests').rglob('*.py')
              if path.name != 'gate_guards.py' and 'bin/systemd-creds' in path.read_text()]
     check('no test names the real systemd-creds by path', not named, named)
+    # Every test that starts `coordinator run` itself gives it the guard (owned_worker.guarded).
+    import re
+    bare = []
+    for path in sorted((ROOT / 'tests').glob('*.py')):
+        if path.name in ('gate_guards.py', 'config_docs.py'):
+            continue
+        text = path.read_text()
+        for start in re.finditer(r"'coordinator', 'run'\]", text):
+            env = re.compile(r'env=([\w.]+\(?)').search(text, start.end())
+            if not env or not env.group(1).startswith('owned_worker.guarded('):
+                bare.append(f'{path.name}:{text.count(chr(10), 0, start.start()) + 1}')
+    check('every test that starts a coordinator gives it the systemd-creds guard', not bare, bare)
 
 
 def main():

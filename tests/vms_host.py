@@ -160,7 +160,7 @@ def main():
             (scratch / 'coordinator/config/vendetta/coordinator.toml').write_text(
                 f'[coordinator]\nlisten = "127.0.0.1:{port}"\n' + proxy_table)
             log = open(scratch / 'coordinator.log', 'ab')
-            coordinator = subprocess.Popen([str(binary), 'coordinator', 'run'], env=coordinator_env,
+            coordinator = subprocess.Popen([str(binary), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                            stdout=log, stderr=log)
             stack.callback(lambda: (coordinator.terminate(), coordinator.wait(timeout=30)))
             coordinated = base.Coordinator(coordinator_env, 'vms-host')

@@ -124,7 +124,7 @@ def main():
         (temp / 'coordinator/config/vendetta/coordinator.toml').write_text(
             f'[coordinator]\nlisten = "127.0.0.1:{port}"\n')
         log = open(temp / 'coordinator.log', 'ab')
-        coordinator = subprocess.Popen([str(hub_binary), 'coordinator', 'run'], env=coordinator_env,
+        coordinator = subprocess.Popen([str(hub_binary), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                        stdout=log, stderr=log)
         stack.callback(lambda: (coordinator.terminate(), coordinator.wait(timeout=30)))
         controls = []

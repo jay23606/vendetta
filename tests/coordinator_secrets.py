@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import secrets_world  # noqa: E402
+import owned_worker  # noqa: E402
 from secrets_world import BINARY, sha, wait  # noqa: E402
 from secrets_config import Ntfy  # noqa: E402
 from fixtures import waiting  # noqa: E402
@@ -62,7 +63,7 @@ def main():
             f'[plugins.webhooks]\nlisten = "127.0.0.1:{hooks_port}"\n'
             f'[plugins.webhooks.hooks.deploy]\nschedule = "deploy"\nsecret = {{ secret = "{HOOK_REF}" }}\n')
         log = open(world.root / 'coordinator.log', 'ab')
-        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=env, stdout=log, stderr=log,
+        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(env), stdout=log, stderr=log,
                                        stdin=subprocess.DEVNULL)
         invited = wait(lambda: (lambda done: done.returncode == 0 and done)(subprocess.run(
             [str(BINARY), 'coordinator', 'invite'], env=env, capture_output=True, text=True, timeout=30)),

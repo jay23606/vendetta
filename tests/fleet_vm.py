@@ -777,7 +777,7 @@ upstream = "http://127.0.0.1:{git_host.server_address[1]}"
 ''')
         coordinator_log = scratch / 'coordinator.log'
         with open(coordinator_log, 'ab') as log:
-            coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+            coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                            stdout=log, stderr=log)
 
         def stop_coordinator():

@@ -314,6 +314,23 @@ def own_systemd_creds(env, config):
     return made
 
 
+def guarded(env):
+    """`env` for a coordinator (or any worker a test starts itself) with the systemd-creds guard first
+    on its PATH, so a direct run never reaches the real one (a polkit password dialog on the owner's
+    desktop). The guard folder goes when this process ends. Returns a copy."""
+    import atexit
+    import sys
+    folder = str(Path(__file__).resolve().parent / 'fixtures')
+    if folder not in sys.path:
+        sys.path.append(folder)
+    from fixtures import own_folders
+    env = dict(env)
+    found = shutil.which('systemd-creds', path=env.get('PATH'))
+    if not (found and Path(found).parent.name.startswith('vt-g-')):
+        atexit.register(shutil.rmtree, own_folders.guard(env), ignore_errors=True)
+    return env
+
+
 @contextlib.contextmanager
 def worker(binary, socket, config, env, log):
     own_data(env)

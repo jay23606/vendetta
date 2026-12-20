@@ -14,6 +14,7 @@ import sys
 import tempfile
 
 from coordinator import BINARY, Coordinator
+import owned_worker
 from fixtures import waiting
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,7 +68,7 @@ def main():
         print('PASS setup writes listen, public_url, and master_worker, places the unit, and enables and restarts it')
 
         # The config it wrote runs a coordinator, as the unit would.
-        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=env,
+        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(env),
                                        stdout=open(temp / 'coordinator.log', 'ab'), stderr=subprocess.STDOUT)
         stack.callback(lambda: (coordinator.terminate(), coordinator.wait(timeout=30)))
         assert Coordinator(env, 'setup-test').call('list_workers') == {'workers': []}

@@ -184,12 +184,12 @@ def main():
         port = waiting.free_port()
         coordinator_config = temp / 'coordinator/config/vendetta/coordinator.toml'
         coordinator_config.write_text(f'[coordinator]\nlisten = "127.0.0.1:{port}"\n[master]\nenabled = true\n')
-        refused = subprocess.run([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+        refused = subprocess.run([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                  capture_output=True, text=True, timeout=30)
         assert refused.returncode != 0 and 'master' in refused.stderr, refused
         coordinator_config.write_text(f'[coordinator]\nlisten = "127.0.0.1:{port}"\n')
         log = open(temp / 'coordinator.log', 'ab')
-        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                        stdout=log, stderr=log)
         stack.callback(lambda: (coordinator.terminate(), coordinator.wait(timeout=30)))
         control = Coordinator(coordinator_env, 'coordinator-test')
@@ -453,7 +453,7 @@ def main():
             f'[coordinator]\nlisten = "127.0.0.1:{waiting.free_port()}"\n')
 
         def run_slow():
-            process = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=slow_env,
+            process = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(slow_env),
                                        stdout=log, stderr=log)
             stack.callback(lambda: (process.poll() is None and process.terminate(), process.wait(timeout=30)))
 
