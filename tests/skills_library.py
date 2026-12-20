@@ -45,11 +45,11 @@ def skill(folder, name, text):
 
 def main():
     assert BINARY.exists(), 'Build first: cargo build --profile itest --locked'
-    with tempfile.TemporaryDirectory(prefix='vt-skills-', dir='/tmp') as temporary:
+    with tempfile.TemporaryDirectory(prefix='vt-sk-', dir='/tmp') as temporary:
         root = Path(temporary)
-        env = {key: value for key, value in os.environ.items() if (not key.startswith(('TMUX', 'VENDETTA')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
+        env = {key: value for key, value in os.environ.items() if (not key.startswith(('TMUX', 'VENDETTA')) or key in ('VENDETTA_TEST_HARNESS_HOME', 'VENDETTA_OWN_FOLDERS'))}
         for variable in ('XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'XDG_RUNTIME_DIR'):
-            directory = root / variable.lower()
+            directory = root / variable.split('_')[1].lower()
             directory.mkdir(mode=0o700)
             env[variable] = str(directory)
         env['VENDETTA_TEST_SHARE_REREAD_MS'] = '200'
@@ -70,7 +70,8 @@ def main():
         env['VENDETTA_TEST_TOOLS_REPORT_MS'] = '200'
         config = Path(env['XDG_CONFIG_HOME']) / 'vendetta/config.toml'
         config.parent.mkdir()
-        config.write_text('[plugins.tools]\n')
+        # A table runs a harness plugin whatever PATH holds: a runner with no omp, claude or codex has them.
+        config.write_text('[plugins.tools]\n[plugins.harness-omp]\n[plugins.harness-claude]\n[plugins.harness-codex]\n')
         shared = Path(env['XDG_STATE_HOME']) / 'vendetta/tools/host/vendetta-tools/shared'
 
         repo = root / 'repo'

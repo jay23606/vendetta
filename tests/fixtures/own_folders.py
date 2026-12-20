@@ -148,16 +148,20 @@ def binary_folders():
     """Every folder a worker of a check starts harness plugins from: the itest build and the
     sandbox image's (`tests/fixtures/sandbox_build.py`), when built."""
     target = Path(__file__).resolve().parents[2] / 'target'
-    folders = [Path(os.environ.get('VENDETTA_TEST_BIN') or target / 'itest'),
-               Path(os.environ.get('VENDETTA_SANDBOX_BIN') or target / 'sandbox/bin')]
+    folders = [Path(os.environ.get('VENDETTA_TEST_BIN') or target / 'itest')]
+    # The image's binaries are Linux's: another host does not run them.
+    if sys.platform.startswith('linux'):
+        folders.append(Path(os.environ.get('VENDETTA_SANDBOX_BIN') or target / 'sandbox/bin'))
     return [folder for folder in folders if folder.is_dir()]
 
 
 def refuse_stale_binaries(env, bin_dir):
     stale = stale_binaries(env, bin_dir)
     if stale:
+        what = ("the sandbox image's binaries (tests/fixtures/sandbox_build.py)"
+                if Path(bin_dir).parent.name == 'sandbox' else 'the itest binaries (tests/fixtures/build.py)')
         raise SystemExit(f'{", ".join(stale)} in {bin_dir} does not keep its tools under '
-                         'VENDETTA_TEST_HARNESS_HOME: rebuild the itest binaries (tests/fixtures/build.py), '
+                         f'VENDETTA_TEST_HARNESS_HOME: rebuild {what}, '
                          'so no worker registers in the user\'s files.')
 
 
@@ -247,59 +251,64 @@ def main(argv):
     if keep:
         home = tempfile.mkdtemp(prefix='vt-h-', dir='/tmp' if os.path.isdir('/tmp') else None)
         env['VENDETTA_TEST_HARNESS_HOME'] = home
+    def clean():
+        for folder in (root, home):
+            if folder is not None:
+                shutil.rmtree(folder, ignore_errors=True)
+
     if command[0] != 'cargo':
         try:
             for folder in binary_folders():
                 refuse_stale_binaries(env, folder)
         except SystemExit:
-            shutil.rmtree(root or home, ignore_errors=True)
+            clean()
             raise
-    token = uuid.uuid4().hex
-    child = subprocess.Popen(command, env={**env, MARK: token})
-    for name in ('SIGINT', 'SIGTERM', 'SIGHUP'):
-        signal.signal(getattr(signal, name), lambda number, _: child.send_signal(number))
-    states, used = set(), set()
-    while True:
+    try:
+        token = uuid.uuid4().hex
+        child = subprocess.Popen(command, env={**env, MARK: token})
+        for name in ('SIGINT', 'SIGTERM', 'SIGHUP'):
+            signal.signal(getattr(signal, name), lambda number, _: child.send_signal(number))
+        states, used = set(), set()
+        while True:
+            sample(token, real, states, used)
+            try:
+                code = child.wait(timeout=SAMPLE_SECONDS)
+                break
+            except subprocess.TimeoutExpired:
+                pass
         sample(token, real, states, used)
-        try:
-            code = child.wait(timeout=SAMPLE_SECONDS)
-            break
-        except subprocess.TimeoutExpired:
-            pass
-    sample(token, real, states, used)
-    if root is not None:
-        shutil.rmtree(root, ignore_errors=True)
-    if home is not None:
-        shutil.rmtree(home, ignore_errors=True)
-    own_paths = {str(root)} if root is not None else set()
-    own_paths |= {state for state in states | used if state != real_state}
-    touched = real_harness.changed(harness_before)
-    if touched:
-        print(f'FAIL {" ".join(command)[:200]} changed {", ".join(touched)}, which no test may touch '
-              '(tests/fixtures/real_harness.py)', file=sys.stderr)
-        return code or 1
-    leaks = git_leaks(git_before, read_lines(configs), own_paths, real_include)
-    if leaks:
-        shown = '\n  '.join(leaks[:20])
-        print(f'FAIL {" ".join(command)[:200]} changed the user\'s global git config:\n  {shown}', file=sys.stderr)
-        return code or 1
-    hashes = {state_hash(state) for state in states}
-    left = sorted(path for path in listing(real) - before
-                  if path.split('/', 1)[1][:16] in hashes and (real / 'vendetta' / path).exists())
-    if left:
-        shown = '\n  '.join(str(real / 'vendetta' / path) for path in left[:20])
-        more = f'\n  ... and {len(left) - 20} more' if len(left) > 20 else ''
-        print(f'FAIL {" ".join(command)[:200]} left {len(left)} files in the real runtime folder:\n  {shown}{more}',
-              file=sys.stderr)
-        return code or 1
-    long = sorted(state for state in used
-                  if len(os.fsencode(state)) > MAX_STATE and not person_state(state))
-    if long:
-        shown = '\n  '.join(f'{state} ({len(os.fsencode(state))} bytes)' for state in long[:20])
-        print(f'FAIL {" ".join(command)[:200]} ran workers whose state folder is longer than the {MAX_STATE} '
-              f'bytes native bridges\' sockets allow:\n  {shown}', file=sys.stderr)
-        return code or 1
-    return code
+        clean()
+        own_paths = {str(root)} if root is not None else set()
+        own_paths |= {state for state in states | used if state != real_state}
+        touched = real_harness.changed(harness_before)
+        if touched:
+            print(f'FAIL {" ".join(command)[:200]} changed {", ".join(touched)}, which no test may touch '
+                  '(tests/fixtures/real_harness.py)', file=sys.stderr)
+            return code or 1
+        leaks = git_leaks(git_before, read_lines(configs), own_paths, real_include)
+        if leaks:
+            shown = '\n  '.join(leaks[:20])
+            print(f'FAIL {" ".join(command)[:200]} changed the user\'s global git config:\n  {shown}', file=sys.stderr)
+            return code or 1
+        hashes = {state_hash(state) for state in states}
+        left = sorted(path for path in listing(real) - before
+                      if path.split('/', 1)[1][:16] in hashes and (real / 'vendetta' / path).exists())
+        if left:
+            shown = '\n  '.join(str(real / 'vendetta' / path) for path in left[:20])
+            more = f'\n  ... and {len(left) - 20} more' if len(left) > 20 else ''
+            print(f'FAIL {" ".join(command)[:200]} left {len(left)} files in the real runtime folder:\n  {shown}{more}',
+                  file=sys.stderr)
+            return code or 1
+        long = sorted(state for state in used
+                      if len(os.fsencode(state)) > MAX_STATE and not person_state(state))
+        if long:
+            shown = '\n  '.join(f'{state} ({len(os.fsencode(state))} bytes)' for state in long[:20])
+            print(f'FAIL {" ".join(command)[:200]} ran workers whose state folder is longer than the {MAX_STATE} '
+                  f'bytes native bridges\' sockets allow:\n  {shown}', file=sys.stderr)
+            return code or 1
+        return code
+    finally:
+        clean()
 
 
 if __name__ == '__main__':

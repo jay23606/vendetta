@@ -128,7 +128,12 @@ fn gateway(text: &str, dir: &Path, gone: bool) -> Result<Option<String>> {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.into()),
         };
-        let json: serde_json::Value = serde_json::from_str(&text)?;
+        // A file with nothing in it names no server.
+        let json: serde_json::Value = if text.trim().is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::from_str(&text)?
+        };
         entry = json["mcpServers"]["vendetta"].clone();
         gone = !entry.is_object();
     }

@@ -290,3 +290,13 @@ fn no_servers_shared_links_the_skills_and_takes_the_gateway_entry_out() {
     );
     assert!(home.join("skills/alpha").exists() && home.join("skills/beta").exists());
 }
+
+#[test]
+fn an_empty_mcp_json_names_no_gateway_and_is_no_error() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("codex");
+    fs::create_dir_all(&home).unwrap();
+    let dir = target(root.path());
+    fs::write(dir.join(".mcp.json"), "").unwrap();
+    assert!(register(&home, &request(&dir, false)).is_ok());
+}

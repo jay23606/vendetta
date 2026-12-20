@@ -117,7 +117,8 @@ def main():
         (root / 'config.toml').write_text('')
         state = root / 'state'
         env = {key: value for key, value in os.environ.items()
-               if not key.startswith(('CLAUDE', 'ANTHROPIC', 'TMUX', 'VENDETTA'))}
+               if not key.startswith(('CLAUDE', 'ANTHROPIC', 'TMUX', 'VENDETTA'))
+               or key in ('VENDETTA_TEST_HARNESS_HOME', 'VENDETTA_OWN_FOLDERS')}
         # Never override HOME; Claude's sessions and the Mod stay in the owned config.
         env.update(CLAUDE_CONFIG_DIR=str(config), ANTHROPIC_API_KEY=KEY,
                    ANTHROPIC_BASE_URL=f'http://127.0.0.1:{server.server_address[1]}',

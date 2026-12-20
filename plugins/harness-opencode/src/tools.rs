@@ -35,9 +35,12 @@ pub(crate) fn tools_folder() -> Result<PathBuf> {
 /// OpenCode's config folder.
 pub(crate) fn config_folder() -> Result<PathBuf> {
     Ok(
-        if let Some(path) = std::env::var_os("OPENCODE_CONFIG_DIR") {
+        if let Some(path) = std::env::var_os("OPENCODE_CONFIG_DIR").filter(|path| !path.is_empty())
+        {
             PathBuf::from(path)
-        } else if let Some(path) = std::env::var_os("XDG_CONFIG_HOME") {
+        } else if let Some(path) =
+            std::env::var_os("XDG_CONFIG_HOME").filter(|path| !path.is_empty())
+        {
             PathBuf::from(path).join("opencode")
         } else {
             PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?)
