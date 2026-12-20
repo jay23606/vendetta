@@ -36,12 +36,10 @@ pub struct Share {
     /// One of your skills, by name.
     #[arg(long, value_name = "NAME")]
     pub skill: Vec<String>,
-    /// One of your MCP servers, by name: every tool it lists, later ones too;
-    /// another worker's (or the coordinator's) NAME@WORKER.
+    /// One of your MCP servers, by name: every tool it lists, later ones too.
     #[arg(long, value_name = "NAME")]
     pub mcp: Vec<String>,
-    /// One tool of one of your MCP servers: SERVER/TOOL; another worker's
-    /// (or the coordinator's) SERVER@WORKER/TOOL.
+    /// One tool of one of your MCP servers: SERVER/TOOL.
     #[arg(long, value_name = "SERVER/TOOL")]
     pub tool: Vec<String>,
     /// A whole vault: SCHEME://VAULT, by name or id.
