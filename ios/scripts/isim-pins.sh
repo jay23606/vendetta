@@ -1,7 +1,9 @@
 #!/bin/bash
-# Pinned chats and projects in isim, on the app's own mock: the list with a pinned project and an
-# exited chat pinned on top of its project, the pin mark on both; Pin from a chat's menu lifts
-# the chat to the top of its project's list; the project's page shows the same order.
+# Pinned chats and projects in isim, on the app's own mock, the home list By project: the pinned
+# project leads the list, Needs you blocks lead the project's tree, and an exited chat pinned in
+# it stays above its live siblings; the project's page shows the pinned chat first; Pin from a
+# chat's menu lifts the chat to the top on the project's page. Checks on the page read only the
+# rows after the home list in the dump.
 # Each case its own isim process. With SHOTS set, the screenshots are copied there.
 # How rows sort and move is VendettaKit's PinsTests and AppModelTests' pin test.
 #
@@ -20,15 +22,24 @@ above() {
   b=$(grep -n "id=$3\b" "$out/$1.txt" | head -1 | cut -d: -f1)
   [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
 }
-# As above, for the project page drawn over the home list: the dump holds the list first and ends its
-# rows at the grouping switch, so only the lines after the last one count.
-above_page() {
-  local from a b
-  from=$(grep -n "id=home-grouping\b" "$out/$1.txt" | tail -1 | cut -d: -f1)
-  a=$(tail -n +"$((from + 1))" "$out/$1.txt" | grep -n "id=$2\b" | head -1 | cut -d: -f1)
-  b=$(tail -n +"$((from + 1))" "$out/$1.txt" | grep -n "id=$3\b" | head -1 | cut -d: -f1)
-  [ -n "$from" ] && [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
+# The project page's rows in a dump of file $1: those after the home list's grouping switch, empty
+# until the page (project-view) is drawn over it.
+page_rows() {
+  local from
+  from=$(grep -n "id=home-grouping\b" "$1" | tail -1 | cut -d: -f1)
+  [ -n "$from" ] && tail -n +"$((from + 1))" "$1" | grep -q "id=project-view\b" && tail -n +"$((from + 1))" "$1"
 }
+# Whether, on the project page of dump file $3, id $1 is drawn above id $2.
+page_above() {
+  local rows a b
+  rows=$(page_rows "$3") || return 1
+  a=$(grep -n "id=$1\b" <<< "$rows" | head -1 | cut -d: -f1)
+  b=$(grep -n "id=$2\b" <<< "$rows" | head -1 | cut -d: -f1)
+  [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
+}
+# Whether the project page of dump file $2 draws id $1.
+page_has() { page_rows "$2" | grep -q "id=$1\b"; }
+above_page() { page_above "$2" "$3" "$out/$1.txt"; }
 theme=${ISIM_DARK:+-dark}
 theme=${theme:--light}
 
@@ -38,15 +49,13 @@ list() {
   until_has topic-t-docs
   look list$theme; to "shot $out/list$theme.png"
   to "openurl vendetta://project/vendetta"
-  until_has project-view
-  until_has topic-t-docs
+  wait_for page_has topic-t-docs
   look project$theme; to "shot $out/project$theme.png"
 }
 # Pin from the chat's menu, then the list.
 pin() {
   to "openurl vendetta://project/vendetta"
-  until_has project-view
-  until_has topic-t-boss
+  wait_for page_has topic-t-boss
   look before$theme
   to "openurl vendetta://topic/t-boss"
   until_has chat-actions
@@ -54,8 +63,7 @@ pin() {
   wait_for grep -qF "id=menu-Pin"
   look menu$theme; to "shot $out/menu$theme.png; tapid menu-Pin"
   to "openurl vendetta://project/vendetta"
-  until_has project-view
-  wait_for sh -c 'a=$(grep -n "id=topic-t-boss\b" "$0" | head -1 | cut -d: -f1); b=$(grep -n "id=topic-t-lead\b" "$0" | head -1 | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]'
+  wait_for page_above topic-t-boss topic-t-lead
   look pinned$theme; to "shot $out/pinned$theme.png"
 }
 # CASES picks some: list pin.
@@ -63,16 +71,17 @@ cases=${CASES:-list pin}
 for name in $cases; do
   case $name in
     list) drive list list MUX_GROUPING=projects MUX_PINS=shop MUX_PINNED=t-docs ;;
-    *) drive "$name" "$name" ;;
+    *) drive "$name" "$name" MUX_GROUPING=projects ;;
   esac
 done
 cases_done
 
 ran() { [[ " $cases " == *" $1 "* ]]; }
+ran list && check above "list$theme" project-shop project-vendetta
 ran list && check above "list$theme" topic-t-docs topic-t-starting
 ran list && check above_page "project$theme" topic-t-docs topic-t-starting
-ran pin && check above "before$theme" topic-t-lead topic-t-boss
+ran pin && check above_page "before$theme" topic-t-lead topic-t-boss
 ran pin && check menu_has "menu$theme" Pin
-ran pin && check above "pinned$theme" topic-t-boss topic-t-lead
+ran pin && check above_page "pinned$theme" topic-t-boss topic-t-lead
 if [ -n "${SHOTS:-}" ]; then mkdir -p "$SHOTS" && cp "$out"/*.png "$SHOTS"/; fi
 exit $failed
