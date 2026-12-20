@@ -39,7 +39,7 @@ pub enum Command {
         /// Read a folder of yours live, where it is: no commit is pinned.
         #[arg(long)]
         live: bool,
-        /// Confirm a flagged file, `PATH:SHA256`.
+        /// Confirm a flagged file, `PATH:SHA256`, PATH relative to SOURCE.
         #[arg(long = "confirm")]
         confirm: Vec<String>,
         #[arg(long)]
@@ -144,7 +144,11 @@ fn print_skill(skill: &ReviewedSkill) {
             file.path, file.bytes, file.sha256
         );
         if let Some(reason) = &file.flagged {
-            println!("FLAGGED: {reason}");
+            println!(
+                "FLAGGED: {reason}; confirm it with --confirm {}:{}",
+                crate::source::confirm_path(&skill.folder, &file.path),
+                file.sha256
+            );
         }
         match &file.text {
             Some(text) => println!("{text}"),
@@ -169,39 +173,38 @@ fn print_review(review: &SkillReviewed) {
 }
 
 /// The flagged files of `skills` the owner confirms at the terminal, or
-/// that `given` already did.
+/// that `given` already did; each named as `--confirm` takes it.
 fn flagged(skills: &[&ReviewedSkill], given: Vec<Confirmed>, yes: bool) -> Result<Vec<Confirmed>> {
     let mut all = given;
     for skill in skills {
         for file in skill.files.iter().filter(|file| file.flagged.is_some()) {
+            let path = crate::source::confirm_path(&skill.folder, &file.path);
             if all
                 .iter()
-                .any(|c| c.path == file.path && c.sha256 == file.sha256)
+                .any(|c| c.path == path && c.sha256 == file.sha256)
             {
                 continue;
             }
+            let flag = format!("--confirm {path}:{}", file.sha256);
             // `--yes` never confirms a flagged file: it is named by digest.
             if !confirm(
                 &format!(
-                    "{}/{} is flagged ({}); confirm sha256 {}?",
-                    skill.name,
-                    file.path,
+                    "{path} is flagged ({}); confirm it ({flag})?",
                     file.flagged.as_deref().unwrap_or_default(),
-                    file.sha256
                 ),
                 false,
             )
             .or_else(|error| {
                 if yes {
-                    bail!("{error}: pass --confirm PATH:SHA256")
+                    bail!("{path} is flagged: {error}: pass {flag}")
                 } else {
                     Err(error)
                 }
             })? {
-                bail!("{}/{} is flagged and not confirmed", skill.name, file.path);
+                bail!("{path} is flagged and not confirmed: pass {flag}");
             }
             all.push(Confirmed {
-                path: file.path.clone(),
+                path,
                 sha256: file.sha256.clone(),
             });
         }
@@ -393,9 +396,11 @@ fn import_skills(
                 confirm: confirmed
                     .iter()
                     .filter(|file| {
-                        pick.review
-                            .as_ref()
-                            .is_some_and(|one| one.files.iter().any(|f| f.path == file.path))
+                        pick.review.as_ref().is_some_and(|one| {
+                            one.files.iter().any(|f| {
+                                crate::source::confirm_path(&one.folder, &f.path) == file.path
+                            })
+                        })
                     })
                     .cloned()
                     .collect(),

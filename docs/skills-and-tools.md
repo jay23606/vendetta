@@ -65,7 +65,9 @@ vendetta skill remove NAME
   `review`.
 - Each file is scanned at install and update. A file named like a credential (`.env`, `*.pem`,
   `*credentials*`, …) or shaped like a token or a private key is shown, and installs only when
-  you confirm it by its path and SHA-256. A skill over 32 MiB or 4,000 files, or holding a
+  you confirm it by its path and SHA-256: at the terminal, or with the `--confirm PATH:SHA256`
+  the prompt prints, PATH relative to what you named (`refs/.env` for a skill folder,
+  `cloudflare/refs/.env` for a folder holding several). A skill over 32 MiB or 4,000 files, or holding a
   link, is refused.
 - The worker you type `install` on fetches the source with its own git login and sends the files
   and commit to the library. A `--live` folder is read on the worker that holds it, which

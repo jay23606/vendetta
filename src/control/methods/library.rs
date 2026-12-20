@@ -180,6 +180,7 @@ fn reviewed(skill: &Candidate, library: &Library) -> Result<ReviewedSkill> {
     };
     Ok(ReviewedSkill {
         name: skill.name.clone(),
+        folder: skill.within.clone(),
         description: skill.description.clone(),
         hash: skill.hash.clone(),
         bytes: files::total(&skill.files),
@@ -264,7 +265,7 @@ fn skill_install(control: &mut Control, name: &str, arguments: Value) -> Result<
     for skill in picks {
         let entry = put(skill, &fetched, "install", args.live)?;
         if args.live {
-            live::watch(&entry.name, &skill.folder, &confirmed)?;
+            live::watch(&entry.name, &skill.folder, &skill.own(&confirmed))?;
         }
         installed.push(row(&entry));
     }

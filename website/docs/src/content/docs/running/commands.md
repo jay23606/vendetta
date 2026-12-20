@@ -3802,7 +3802,7 @@ Options:
       --ref <GIT_REF>      
       --skill <NAMES>      Install only these of the source's skills; all when none
       --live               Read a folder of yours live, where it is: no commit is pinned
-      --confirm <CONFIRM>  Confirm a flagged file, `PATH:SHA256`
+      --confirm <CONFIRM>  Confirm a flagged file, `PATH:SHA256`, PATH relative to SOURCE
       --yes                
 ```
 
