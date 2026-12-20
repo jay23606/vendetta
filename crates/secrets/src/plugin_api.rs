@@ -27,6 +27,8 @@ const MAX_WAIT: Duration = Duration::from_secs(60);
 pub enum Provider {
     /// No plugin serves the scheme.
     None,
+    /// A plugin that serves the scheme is enabled and has not declared yet.
+    Starting,
     /// It serves the scheme but keeps no owners: it cannot hold plugin items.
     Plain,
     /// It serves `update` and keeps each item's owner.
@@ -106,18 +108,32 @@ fn check_fields(fields: &BTreeMap<String, SecretValue>) -> Result<()> {
     Ok(())
 }
 
-/// How long a save or update waits for a provider that has not declared yet
+/// How long a save or update waits for a provider no plugin is known to start
 /// (`VENDETTA_TEST_PLUGIN_PROVIDER_MS` in a test).
 fn declaring() -> Duration {
     vendetta_protocol::timer("PLUGIN_PROVIDER", Duration::from_secs(3))
 }
 
+/// How long it waits for an enabled provider that is still starting, as long
+/// as the coordinator waits for its own (`VENDETTA_TEST_PLUGIN_STARTING_MS`).
+fn starting() -> Duration {
+    vendetta_protocol::timer("PLUGIN_STARTING", Duration::from_secs(20))
+}
+
 /// `scheme`'s provider, waiting a moment for one that has not declared yet
 /// (a plugin and its provider start together).
 fn settled(provide: &dyn Provide, scheme: &str) -> Provider {
-    let until = std::time::Instant::now() + declaring();
+    let begun = std::time::Instant::now();
     let mut state = provide.provider(scheme);
-    while state == Provider::None && std::time::Instant::now() < until {
+    while matches!(state, Provider::None | Provider::Starting) {
+        let allowed = if state == Provider::Starting {
+            starting()
+        } else {
+            declaring()
+        };
+        if begun.elapsed() >= allowed {
+            break;
+        }
         std::thread::sleep(Duration::from_millis(50));
         state = provide.provider(scheme);
     }
@@ -127,7 +143,7 @@ fn settled(provide: &dyn Provide, scheme: &str) -> Provider {
 fn owning(provide: &dyn Provide, scheme: &str) -> Result<()> {
     match settled(provide, scheme) {
         Provider::Owning => Ok(()),
-        Provider::None => Err(coded(
+        Provider::None | Provider::Starting => Err(coded(
             ErrorCode::Unavailable,
             &format!("no provider serves {scheme}://"),
         )),

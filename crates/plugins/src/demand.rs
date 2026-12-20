@@ -24,6 +24,21 @@ vendetta_instance::instance_local! {
     static ENABLED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 }
 
+vendetta_instance::instance_local! {
+    /// Every enabled plugin, as the supervisor last set.
+    static RUNNING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+}
+
+/// The supervisor's: `names` are every enabled plugin.
+pub(crate) fn all_enabled(names: impl IntoIterator<Item = String>) {
+    *RUNNING.lock().unwrap() = names.into_iter().collect();
+}
+
+/// Whether plugin `name` is enabled, running or still starting.
+pub fn is_enabled(name: &str) -> bool {
+    RUNNING.lock().unwrap().contains(name)
+}
+
 /// The supervisor's: `names` are the enabled plugins that run on demand.
 pub(crate) fn enabled(names: impl IntoIterator<Item = String>) {
     *ENABLED.lock().unwrap() = names.into_iter().collect();

@@ -219,6 +219,9 @@ pub fn plugin_provider(scheme: &str) -> vendetta_secrets::plugin_api::Provider {
     } else if vendetta_plugins::services::declares(&service, REVEAL) || asleep(scheme) {
         // A manager that runs on demand and sleeps now serves no update either.
         Provider::Plain
+    } else if scheme == "local" && vendetta_plugins::is_enabled("local-secrets") {
+        // Enabled here and not up yet: a cold start declares late.
+        Provider::Starting
     } else {
         Provider::None
     }

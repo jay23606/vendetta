@@ -16,7 +16,7 @@ pub mod services;
 mod supervision;
 pub mod ui;
 
-pub use demand::{demand, on_demand, secrets_plugin, secrets_plugins};
+pub use demand::{demand, is_enabled, on_demand, secrets_plugin, secrets_plugins};
 pub use supervision::{Elsewhere, HarnessHooks, LeaseGate, Supervised, Supervision};
 
 use anyhow::{Context, Result, ensure};
@@ -1117,6 +1117,7 @@ pub type Plugins = BTreeMap<String, Plugin>;
 
 /// Tells [`demand`] which enabled plugins run on demand.
 fn set_on_demand(plugins: &Plugins) {
+    demand::all_enabled(enabled_plugins(plugins).map(|(name, _)| name.clone()));
     demand::enabled(
         enabled_plugins(plugins)
             .filter(|(name, plugin)| plugin.manifest(name).on_demand)

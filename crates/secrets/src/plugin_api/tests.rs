@@ -253,3 +253,62 @@ fn a_read_waits_for_a_provider_that_declares_a_moment_later() {
     .unwrap();
     assert_eq!(read["value"], "p-1");
 }
+
+/// A provider that is enabled and takes `ticks` looks to declare, as a plugin
+/// does on a cold start.
+struct Slow<'a>(&'a Fake, std::sync::atomic::AtomicUsize, usize, Provider);
+
+impl Provide for Slow<'_> {
+    fn provider(&self, scheme: &str) -> Provider {
+        if self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < self.2 {
+            self.3
+        } else {
+            self.0.provider(scheme)
+        }
+    }
+    fn call(
+        &self,
+        scheme: &str,
+        method: &str,
+        args: Value,
+        on_behalf: Option<&str>,
+        stop: &AtomicBool,
+    ) -> Result<Value> {
+        self.0.call(scheme, method, args, on_behalf, stop)
+    }
+}
+
+#[test]
+fn a_save_waits_longer_for_an_enabled_provider_that_is_starting_than_for_none() {
+    // SAFETY: first in the test, before any thread; nextest runs one test per process.
+    unsafe {
+        std::env::set_var("VENDETTA_TEST_PLUGIN_PROVIDER_MS", "50");
+        std::env::set_var("VENDETTA_TEST_PLUGIN_STARTING_MS", "5000");
+    }
+    let (fake, declared) = (Fake::default(), Declares::default());
+    let params = json!({"vault": "local://MCP", "title": "x", "fields": {"t": "1"}});
+    let starting = Slow(&fake, Default::default(), 10, Provider::Starting);
+    assert!(
+        serve(
+            &starting,
+            &declared,
+            "tools",
+            "plugin_secret_save",
+            params.clone(),
+            &AtomicBool::new(false)
+        )
+        .is_ok(),
+        "a starting provider is waited for"
+    );
+    let none = Slow(&fake, Default::default(), 10, Provider::None);
+    let error = serve(
+        &none,
+        &declared,
+        "tools",
+        "plugin_secret_save",
+        params,
+        &AtomicBool::new(false),
+    )
+    .unwrap_err();
+    assert_eq!(code_of(&error), Some(ErrorCode::Unavailable));
+}
