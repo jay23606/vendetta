@@ -20,6 +20,15 @@ above() {
   b=$(grep -n "id=$3\b" "$out/$1.txt" | head -1 | cut -d: -f1)
   [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
 }
+# As above, for the project page drawn over the home list: the dump holds the list first and ends its
+# rows at the grouping switch, so only the lines after the last one count.
+above_page() {
+  local from a b
+  from=$(grep -n "id=home-grouping\b" "$out/$1.txt" | tail -1 | cut -d: -f1)
+  a=$(tail -n +"$((from + 1))" "$out/$1.txt" | grep -n "id=$2\b" | head -1 | cut -d: -f1)
+  b=$(tail -n +"$((from + 1))" "$out/$1.txt" | grep -n "id=$3\b" | head -1 | cut -d: -f1)
+  [ -n "$from" ] && [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
+}
 theme=${ISIM_DARK:+-dark}
 theme=${theme:--light}
 
@@ -61,7 +70,7 @@ cases_done
 
 ran() { [[ " $cases " == *" $1 "* ]]; }
 ran list && check above "list$theme" topic-t-docs topic-t-starting
-ran list && check above "project$theme" topic-t-docs topic-t-starting
+ran list && check above_page "project$theme" topic-t-docs topic-t-starting
 ran pin && check above "before$theme" topic-t-lead topic-t-boss
 ran pin && check menu_has "menu$theme" Pin
 ran pin && check above "pinned$theme" topic-t-boss topic-t-lead
