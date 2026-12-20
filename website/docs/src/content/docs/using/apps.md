@@ -64,6 +64,9 @@ and More: Schedules, History, Settings, and plugin pages such as the Overview. T
 has the State and Projects switch, search, and New Agent. Swiping a row left shows Delete, Stop,
 and Pin, and **More** for the rest of the row's menu; a full swipe deletes.
 
+**Row size** in Settings (Compact, Regular, or Large) sets how tall the list's rows are on
+this device: agents, team members, and project headers. Chats keep their size.
+
 A chat's menu holds, among others:
 
 - **Interrupt**: ends the current turn as Escape does; the agent keeps running and your
