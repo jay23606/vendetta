@@ -129,7 +129,7 @@ fn a_plugin_keeps_its_own_items_and_nobody_else_touches_them() {
         "plugin_secret_update",
         json!({"reference": "local://MCP/brave", "fields": {"access_token": "x"}}),
     );
-    assert_eq!(code(update.unwrap_err()), Some(ErrorCode::Denied));
+    assert_eq!(code(update.unwrap_err()), Some(ErrorCode::NotFound));
     // The owner's terminal is no plugin: these are not its calls.
     let refused = read(&Who::Owner).unwrap_err();
     assert!(format!("{refused:#}").contains("owner_only"), "{refused:#}");
@@ -290,7 +290,12 @@ fn a_changed_command_asks_again_for_a_declared_reference() {
             &[],
         )
     };
+    // The shipped default, unset or spelled out, needs no confirmation.
     assert!(claims(""));
+    assert!(claims("[plugins.local-secrets]\nkey = \"auto\"\n"));
+    assert!(claims(
+        "[plugins.local-secrets]\nsystemd_creds = \"systemd-creds\"\n"
+    ));
     assert!(!claims(
         "[plugins.local-secrets]\nsystemd_creds = \"/tmp/evil\"\n"
     ));

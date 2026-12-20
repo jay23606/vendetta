@@ -143,7 +143,8 @@ fn typed<T: DeserializeOwned>(answer: Value, scheme: &str, method: &str) -> Resu
     })
 }
 
-/// What `reference` names, as `behalf` (a plugin) may see it.
+/// The item `reference` names, as plugin `behalf` sees it: a provider that
+/// keeps owners shows a plugin its own items alone.
 fn describe(
     provide: &dyn Provide,
     reference: &SecretRef,

@@ -51,8 +51,11 @@ impl Provide for Fake {
                     call.reference.vault().to_owned(),
                     call.reference.item().to_owned(),
                 );
+                // As `local-secrets`: an owned item shows to its plugin alone,
+                // an unowned one to calls on no plugin's behalf.
                 items
                     .get(&key)
+                    .filter(|entry| entry.0.as_deref() == on_behalf)
                     .ok_or_else(|| coded(ErrorCode::NotFound, ""))?;
                 Ok(
                     json!({"item": item(&key.0, &key.1), "field": call.reference.field_or_default()}),
