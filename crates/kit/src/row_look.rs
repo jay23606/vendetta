@@ -152,6 +152,35 @@ pub fn looks(list: &[Message], drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Ve
     looks
 }
 
+/// A folded run's messages' rows, in `run.messages`' order, as a shown message's
+/// (`looks`): grouped with their neighbours in the run.
+pub fn run_looks(
+    list: &[Message],
+    run: &crate::rows::RoutineRun,
+    day: impl Fn(i64) -> i64,
+) -> Vec<MessageLook> {
+    let messages = &run.messages;
+    let mut ids: Option<HashMap<&str, &Message>> = None;
+    messages
+        .iter()
+        .enumerate()
+        .map(|(i, message)| {
+            let first = i
+                .checked_sub(1)
+                .is_none_or(|b| !same_run(&messages[b], message, &day));
+            let last = messages
+                .get(i + 1)
+                .is_none_or(|a| !same_run(message, a, &day));
+            let target = message.reply_to.as_deref().and_then(|id| {
+                ids.get_or_insert_with(|| list.iter().map(|m| (m.id.as_str(), m)).collect())
+                    .get(id)
+                    .copied()
+            });
+            look(message, target, first, last)
+        })
+        .collect()
+}
+
 /// The action a message's buttons take, while they show to someone.
 fn buttons(message: &Message) -> Option<String> {
     let approval = message.approval.is_some();
