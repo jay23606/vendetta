@@ -1009,7 +1009,7 @@ enum Stage {
     /// Waiting for its hello. `forget`: a relayed plugin's name, whose
     /// health goes with the connection.
     Hello {
-        peer: Peer,
+        peer: Box<Peer>,
         coordinator: bool,
         forget: Option<String>,
     },
@@ -1045,7 +1045,7 @@ impl Connection {
             }),
             context: context.clone(),
             stage: Stage::Hello {
-                peer,
+                peer: Box::new(peer),
                 coordinator,
                 forget: None,
             },
@@ -1085,6 +1085,7 @@ impl Connection {
         else {
             unreachable!("only a connection waiting for its hello says it");
         };
+        let peer = *peer;
         let context = self.context.clone();
         let writer = &self.writer;
         let mut reply_buf = Reply::default();
@@ -1152,14 +1153,14 @@ impl Connection {
                 return Ok(true);
             };
             self.stage = Stage::Hello {
-                peer: Peer {
+                peer: Box::new(Peer {
                     pid: std::process::id(),
                     start: String::new(),
                     relayed: Some((name.clone(), manifest)),
                     supervision: context.supervision.clone(),
                     #[cfg(test)]
                     reporter: false,
-                },
+                }),
                 coordinator: false,
                 forget: Some(name),
             };

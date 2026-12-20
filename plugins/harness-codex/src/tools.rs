@@ -45,13 +45,13 @@ fn read(path: &Path) -> Result<Option<String>> {
     }
 }
 
-/// The target a Vendetta link at `path` points to: a skill in a registered
-/// folder's `skills`. `None` for anything else, which is the owner's.
+/// The target a Vendetta link at `path` points to: a skill of a folder under
+/// Vendetta's state directory (`tools/`), or a container's `/run/vendetta-tools`.
+/// `None` for anything else, which is the owner's.
 fn ours(path: &Path) -> Option<PathBuf> {
     let target = fs::read_link(path).ok()?;
-    let folder = target.parent()?.parent()?;
-    (target.parent()?.file_name()? == "skills"
-        && tools_import::registered_folder(&folder.to_string_lossy()))
+    (target.starts_with(vendetta_protocol::state_directory().join("tools"))
+        || target.starts_with("/run/vendetta-tools"))
     .then_some(target)
 }
 
@@ -118,6 +118,20 @@ fn gateway_entry(item: &Item) -> bool {
 /// of that name stays.
 fn gateway(text: &str, dir: &Path, gone: bool) -> Result<Option<String>> {
     let mut document: DocumentMut = text.parse().context("config.toml is not TOML")?;
+    // The folder, or its `.mcp.json`, may not be there yet; one that names no gateway (no
+    // servers are shared) takes the entry out, as a removal does.
+    let mut gone = gone;
+    let mut entry = serde_json::Value::Null;
+    if !gone {
+        let text = match fs::read_to_string(dir.join(".mcp.json")) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let json: serde_json::Value = serde_json::from_str(&text)?;
+        entry = json["mcpServers"]["vendetta"].clone();
+        gone = !entry.is_object();
+    }
     let held = document
         .get("mcp_servers")
         .and_then(|servers| servers.get("vendetta"));
@@ -136,14 +150,6 @@ fn gateway(text: &str, dir: &Path, gone: bool) -> Result<Option<String>> {
             document.remove("mcp_servers");
         }
     } else {
-        // The folder, or its `.mcp.json`, may not be there yet.
-        let text = match fs::read_to_string(dir.join(".mcp.json")) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-        let json: serde_json::Value = serde_json::from_str(&text)?;
-        let entry = &json["mcpServers"]["vendetta"];
         let command = entry["command"]
             .as_str()
             .context("the gateway entry names no command")?;
@@ -194,7 +200,7 @@ pub(crate) fn register(home: &Path, request: &RegisterRequest) -> Result<Registe
         &request.dir,
         request.gone,
     )? {
-        vendetta_harness::install_extension_file(&config, &next, None)?;
+        vendetta_harness::config_edit::write_if_changed(&config, text.as_deref(), &next)?;
     }
     Ok(Registered {
         registered: !request.gone,
@@ -287,10 +293,8 @@ pub(crate) fn import(home: &Path, request: &ImportRequest) -> Result<Imported> {
             for name in names {
                 if ours(&skills.join(name)).is_some() {
                     done.skipped.push(skip(name, "Vendetta's own"));
-                } else if tools_import::remove_skill(&skills, name)? {
-                    done.removed.skills.push(name.clone());
                 } else {
-                    done.skipped.push(skip(name, "not found"));
+                    tools_import::remove_skill(&skills, name)?.record(name, &mut done);
                 }
             }
             let mut edited = document.clone();
@@ -306,7 +310,11 @@ pub(crate) fn import(home: &Path, request: &ImportRequest) -> Result<Imported> {
                 }
             }
             if !done.removed.servers.is_empty() {
-                vendetta_harness::install_extension_file(&config, &edited.to_string(), None)?;
+                vendetta_harness::config_edit::write_if_changed(
+                    &config,
+                    None,
+                    &edited.to_string(),
+                )?;
             }
             Ok(Imported::Done(done))
         }

@@ -22,6 +22,8 @@ use vendetta_harness::{
 const VARIABLE: &str = "CLAUDE_CODE_PLUGIN_DIRS";
 /// The longest one `claude mcp remove` runs.
 const REMOVE_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// The most one `tools_import` spends removing servers, below its call's deadline.
+const REMOVE_BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
 const HOW: &str = "settings env CLAUDE_CODE_PLUGIN_DIRS";
 
 /// Where Claude keeps what `tools` reads and edits.
@@ -43,8 +45,9 @@ impl Paths {
         };
         if let Some(home) = vendetta_harness::tools_import::test_home() {
             return Ok(Self {
+                // Laid out as `CLAUDE_CONFIG_DIR` has it, which `remove_server` hands to `claude`.
+                state: home.join(".claude/.claude.json"),
                 config: home.join(".claude"),
-                state: home.join(".claude.json"),
                 claude: "claude".into(),
             });
         }
@@ -116,16 +119,27 @@ pub(crate) fn register(paths: &Paths, request: &RegisterRequest) -> Result<Regis
     })
 }
 
+/// The `claude mcp remove` of `name`: with the state file in the config folder
+/// (`CLAUDE_CONFIG_DIR`'s layout, a test's own home too), `claude` is told that
+/// folder, so it never reaches the user's.
+pub(crate) fn remove_command(paths: &Paths, name: &str) -> std::process::Command {
+    let mut command = std::process::Command::new(&paths.claude);
+    command.args(["mcp", "remove", "-s", "user", "--", name]);
+    if paths.state == paths.config.join(".claude.json") {
+        command.env("CLAUDE_CONFIG_DIR", &paths.config);
+    }
+    command
+}
+
 /// `claude mcp remove -s user NAME`, ended after `REMOVE_LIMIT`.
-fn remove_server(claude: &Path, name: &str) -> Result<()> {
-    let mut child = std::process::Command::new(claude)
-        .args(["mcp", "remove", "-s", "user", name])
+fn remove_server(paths: &Paths, name: &str, limit: std::time::Duration) -> Result<()> {
+    let mut child = remove_command(paths, name)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
         .context("claude could not start")?;
-    let end = std::time::Instant::now() + REMOVE_LIMIT;
+    let end = std::time::Instant::now() + limit;
     loop {
         if let Some(status) = child.try_wait()? {
             anyhow::ensure!(status.success(), "claude mcp remove failed: {status}");
@@ -172,21 +186,27 @@ pub(crate) fn import(paths: &Paths, request: &ImportRequest) -> Result<Imported>
             for name in names {
                 if name == "vendetta" {
                     done.skipped.push(skip(name, "Vendetta's own"));
-                } else if tools_import::remove_skill(&skills, name)? {
-                    done.removed.skills.push(name.clone());
                 } else {
-                    done.skipped.push(skip(name, "not found"));
+                    tools_import::remove_skill(&skills, name)?.record(name, &mut done);
                 }
             }
             let held = config_edit::parse(state.as_deref().unwrap_or_default())?;
             let mut asked = Vec::new();
+            let budget_ends = std::time::Instant::now()
+                + vendetta_protocol::timer("REMOVE_BUDGET", REMOVE_BUDGET);
             for name in servers {
                 if name == "vendetta" {
                     done.skipped.push(skip(name, "Vendetta's own"));
                 } else if held["mcpServers"].get(name).is_none() {
                     done.skipped.push(skip(name, "not found"));
                 } else {
-                    match remove_server(&paths.claude, name) {
+                    let left = budget_ends.saturating_duration_since(std::time::Instant::now());
+                    if left.is_zero() {
+                        done.skipped
+                            .push(skip(name, "claude was not asked: the call ran out of time"));
+                        continue;
+                    }
+                    match remove_server(paths, name, left.min(REMOVE_LIMIT)) {
                         Ok(()) => asked.push(name),
                         Err(error) => done.skipped.push(skip(name, &format!("{error:#}"))),
                     }

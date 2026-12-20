@@ -300,7 +300,7 @@ def main():
             wrapper.write_text(f'#!/bin/sh\nexec {sys.executable} {FAKE} {fake} {tool} "$@"\n')
             wrapper.chmod(0o700)
         env = {key: value for key, value in os.environ.items()
-               if not key.startswith(('TMUX', 'VENDETTA', 'PROTON_PASS')) and not key.lower().endswith('_proxy')}
+               if (not key.startswith(('TMUX', 'VENDETTA', 'PROTON_PASS')) or key == 'VENDETTA_TEST_HARNESS_HOME') and not key.lower().endswith('_proxy')}
         config = temp / 'config.toml'
         env.update(XDG_STATE_HOME=str(temp / 'state'), XDG_RUNTIME_DIR=str(temp / 'runtime'),
                    XDG_CONFIG_HOME=str(temp / 'config'), VENDETTA_CONFIG=str(config),

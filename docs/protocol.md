@@ -554,7 +554,7 @@ path, real_path, files, bytes}` (`path` is the entry in the harness's folder, of
 is returned), or `not_importable` (a stdio server). A stdio `mcp-remote URL --header …` wrapper is an HTTP
 server at that URL. `tools_import {op: "remove", skills, servers}` removes exactly those names, by
 marker-free edits that touch nothing else, and answers `{removed: {skills, servers}, skipped?: [{name,
-why}]}`; a name the harness does not hold is skipped. Only the owner removes, after the library
+why}]}`; a name the harness does not hold is skipped, and so is a skill whose entry (a link or a folder) lies inside a git work tree, `why: "kept: in a git checkout (PATH)"`; a link outside a tree that points into one goes. Only the owner removes, after the library
 holds a verified copy.
 
 ## Teams

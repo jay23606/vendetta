@@ -421,7 +421,7 @@ class World:
         # No session bus and no Proton Pass settings: nothing here can reach
         # the owner's password manager, whatever starts.
         self.env = {key: value for key, value in os.environ.items()
-                    if not key.startswith(('TMUX', 'VENDETTA', 'PROTON_PASS'))
+                    if (not key.startswith(('TMUX', 'VENDETTA', 'PROTON_PASS')) or key == 'VENDETTA_TEST_HARNESS_HOME')
                     and key != 'DBUS_SESSION_BUS_ADDRESS' and not key.lower().endswith('_proxy')}
         self.env.update(XDG_STATE_HOME=str(self.root / 'state'), XDG_RUNTIME_DIR=str(self.root / 'run'),
                         XDG_CONFIG_HOME=str(self.root / 'config'), VENDETTA_CONFIG=str(self.config))

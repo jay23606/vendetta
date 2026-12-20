@@ -715,7 +715,7 @@ prefix = ""
 public = ["voice-elevenlabs"]
 ''')
         env = {key: value for key, value in os.environ.items()
-               if not key.startswith(('TMUX', 'VENDETTA', 'CLAUDE', 'ANTHROPIC'))}
+               if (not key.startswith(('TMUX', 'VENDETTA', 'CLAUDE', 'ANTHROPIC')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
         env.update(TERM='xterm-256color', XDG_STATE_HOME=str(state), XDG_CONFIG_HOME=str(config_home),
                    XDG_RUNTIME_DIR=str(temp / 'run'), CLAUDE_CONFIG_DIR=str(claude_config),
                    VENDETTA_CONFIG=str(config), DISABLE_AUTOUPDATER='1',

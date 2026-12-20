@@ -240,7 +240,12 @@ fn a_tests_own_home_holds_opencodes_tools_folder_whatever_else_names_it() {
         std::env::set_var("OPENCODE_CONFIG_DIR", "/elsewhere");
     }
     assert_eq!(
-        crate::tools::config_folder().unwrap(),
+        crate::tools::tools_folder().unwrap(),
         std::path::PathBuf::from("/t/home/.config/opencode")
+    );
+    // The extension installs where OpenCode reads, not under the test's home.
+    assert_eq!(
+        crate::plugins_folder().unwrap(),
+        std::path::PathBuf::from("/elsewhere/plugins")
     );
 }

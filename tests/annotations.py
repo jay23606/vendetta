@@ -108,7 +108,7 @@ def main():
 [plugins.marker]
 command = ["{sys.executable}", "{root / 'marker.py'}", "{plugin_log}", "{conversation}", "{leave}", "{again}"]
 ''')
-        env = {name: value for name, value in os.environ.items() if not name.startswith(('TMUX', 'VENDETTA'))}
+        env = {name: value for name, value in os.environ.items() if (not name.startswith(('TMUX', 'VENDETTA')) or name == 'VENDETTA_TEST_HARNESS_HOME')}
         env.update(XDG_STATE_HOME=str(state), XDG_RUNTIME_DIR=str(root / 'run'),
                    VENDETTA_CONFIG=str(config))
         log = root / 'worker.log'

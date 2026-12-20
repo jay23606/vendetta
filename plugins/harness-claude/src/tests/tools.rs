@@ -37,7 +37,7 @@ fn paths(directory: &Path) -> Paths {
 }
 
 /// A `claude` that drops the named server from the state file, as Claude does.
-const STUB_REMOVES: &str = "python3 -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d[\"mcpServers\"].pop(sys.argv[2]);json.dump(d,open(p,\"w\"),indent=2)' \"$STATE\" \"$5\"";
+const STUB_REMOVES: &str = "python3 -c 'import json,sys;p=sys.argv[1];d=json.load(open(p));d[\"mcpServers\"].pop(sys.argv[2]);json.dump(d,open(p,\"w\"),indent=2)' \"$STATE\" \"$6\"";
 
 /// A `claude` script that checks its arguments and then runs `body`.
 fn stub(directory: &Path, body: &str) -> PathBuf {
@@ -46,7 +46,7 @@ fn stub(directory: &Path, body: &str) -> PathBuf {
     fs::write(
         &path,
         format!(
-            "#!/bin/sh\n[ \"$1 $2 $3 $4\" = \"mcp remove -s user\" ] || exit 2\nSTATE={}\n{body}\n",
+            "#!/bin/sh\n[ \"$1 $2 $3 $4 $5\" = \"mcp remove -s user --\" ] || exit 2\nSTATE={}\n{body}\n",
             directory.join("claude.json").display()
         ),
     )
@@ -261,6 +261,46 @@ fn a_tests_own_home_holds_claudes_tools_folders_whatever_else_names_them() {
     assert_eq!(paths.config, std::path::PathBuf::from("/t/home/.claude"));
     assert_eq!(
         paths.state,
-        std::path::PathBuf::from("/t/home/.claude.json")
+        std::path::PathBuf::from("/t/home/.claude/.claude.json")
     );
+    // `claude mcp remove` is told that folder, so it never reaches the user's.
+    let command = crate::tools::remove_command(&paths, "shop");
+    let env: Vec<_> = command
+        .get_envs()
+        .map(|(key, value)| (key.to_owned(), value.map(ToOwned::to_owned)))
+        .collect();
+    assert_eq!(
+        env,
+        vec![("CLAUDE_CONFIG_DIR".into(), Some("/t/home/.claude".into()))]
+    );
+}
+
+#[test]
+fn removing_servers_is_one_batch_bounded_below_the_calls_deadline() {
+    // SAFETY: nextest runs each test in its own process.
+    unsafe { std::env::set_var("VENDETTA_TEST_REMOVE_BUDGET_MS", "0") };
+    let directory = tempfile::tempdir().unwrap();
+    let paths = seed(directory.path());
+    let before = fs::read_to_string(&paths.state).unwrap();
+    let Imported::Done(done) = import(
+        &paths,
+        &ImportRequest::Remove {
+            skills: Vec::new(),
+            servers: vec!["brave".into(), "wrapped".into()],
+        },
+    )
+    .unwrap() else {
+        panic!("a removal")
+    };
+    // Out of time: nothing asked of claude, each name said so, the file as it was.
+    assert!(done.removed.servers.is_empty());
+    assert_eq!(done.skipped.len(), 2);
+    assert!(
+        done.skipped
+            .iter()
+            .all(|row| row.why.contains("ran out of time")),
+        "{:?}",
+        done.skipped
+    );
+    assert_eq!(fs::read_to_string(&paths.state).unwrap(), before);
 }

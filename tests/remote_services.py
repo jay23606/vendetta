@@ -107,7 +107,7 @@ def main():
     name = 'remote'
     container = prefix + name
     scratch = Path(tempfile.mkdtemp(prefix='vt-rs-', dir=os.environ.get('VENDETTA_TEST_TMP')))
-    env = {key: value for key, value in os.environ.items() if not key.startswith(('TMUX', 'VENDETTA'))}
+    env = {key: value for key, value in os.environ.items() if (not key.startswith(('TMUX', 'VENDETTA')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
     runtime_dir = Path(tempfile.mkdtemp(prefix='mxr-'))
     env['VENDETTA_TEST_LINK_SILENCE_MS'] = '6000'
     env.update(XDG_STATE_HOME=str(scratch / 'state'), XDG_CONFIG_HOME=str(scratch / 'config'),
