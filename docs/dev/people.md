@@ -34,7 +34,7 @@ These rules are the owner's: change them only when asked, and add new ones here,
 - Claude and Git switch at once (proxies serve a target's socket only while it gets them; every person's sandbox mounts both folders). A sandbox's own Claude login is chosen when its container is made.
 - Agents set skills only; Claude, Git, Voice, servers, and passwords are the owner's (`owner_only`).
 - The admin's credentials never leave the admin: a person gets a socket or link method, never a token or key.
-- A person's own skill or server of a name wins in their sandbox. Their own Master is a person setting (`instances.json` `master`), not an entry.
+- Their own Master is a person setting (`instances.json` `master`), not an entry.
 
 ### Providers
 

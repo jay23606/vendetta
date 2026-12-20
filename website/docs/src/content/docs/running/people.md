@@ -145,7 +145,7 @@ it returns once the tools plugin serves the change (up to 30 s), so an agent sta
 - **Codex**, **Antigravity**, **Git**, **Voice**, skills, and passwords apply at once.
   A sandbox gets Codex's and Antigravity's sockets; the sandbox image runs neither CLI yet.
 - **MCP tools**: the row opens a picker of every tool, grouped by server, with
-  search and an All switch per server (MCP servers (`docs/skills-and-tools.md`)).
+  search and an All switch per server ([MCP servers](/using/skills-and-tools/#mcp-servers)).
   They reach running chats at once. A chat whose harness cannot take a first or last tool
   without a restart is told so once.
 - **Passwords**: a shared vault or item shows in their agents' search; every read is a

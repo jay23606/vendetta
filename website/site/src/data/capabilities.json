@@ -1283,8 +1283,8 @@
      "summary": "Each tool call the agent makes, as a short `⏺ Tool(summary)` line.",
      "clients": {
       "ios": {
-       "level": "full",
-       "how": "Settings → Chats → Show tool calls (Advanced)"
+       "level": "no",
+       "how": "Not offered here."
       },
       "web": {
        "level": "full",
@@ -1313,8 +1313,8 @@
      "summary": "The agent's readable reasoning, marked as thinking.",
      "clients": {
       "ios": {
-       "level": "full",
-       "how": "Settings → Chats → Show thinking"
+       "level": "no",
+       "how": "Not offered here."
       },
       "web": {
        "level": "full",
@@ -1343,8 +1343,8 @@
      "summary": "Fold what agents write between your prompt and the final reply into one row.",
      "clients": {
       "ios": {
-       "level": "full",
-       "how": "Settings → Chats → Show in-between responses, also in the chat's menu; always folded in Simple"
+       "level": "no",
+       "how": "Not offered here."
       },
       "web": {
        "level": "full",
@@ -2163,8 +2163,8 @@
      "summary": "Instructions by role and team settings from a Git repository, for every agent they apply to.",
      "clients": {
       "ios": {
-       "level": "full",
-       "how": "Settings → Workflows: review, install, update, remove, your own text by role"
+       "level": "no",
+       "how": "Not offered here."
       },
       "web": {
        "level": "full",
@@ -2318,8 +2318,8 @@
      "summary": "Speaking over a reply stops it and takes your turn.",
      "clients": {
       "ios": {
-       "level": "full",
-       "how": "Settings → Talk Over Replies"
+       "level": "no",
+       "how": "Not offered here."
       },
       "web": {
        "level": "full",
@@ -3818,8 +3818,8 @@
      "summary": "See who may read what, revoke grants, and read every read, save, and decision.",
      "clients": {
       "ios": {
-       "level": "full",
-       "how": "Settings → Secrets: grants with Revoke, Activity"
+       "level": "no",
+       "how": "Not offered here."
       },
       "web": {
        "level": "full",
@@ -4213,8 +4213,8 @@
      "summary": "Connect your own GitHub account for repos and git.",
      "clients": {
       "ios": {
-       "level": "full",
-       "how": "Settings → Connections"
+       "level": "no",
+       "how": "Not offered here."
       },
       "web": {
        "level": "full",
@@ -4240,19 +4240,19 @@
     },
     {
      "name": "MCP gateway",
-     "summary": "Your MCP servers and skills reach sandboxes and people through one gateway, tool by tool, from any of your workers.",
+     "summary": "Your MCP servers and skills live in one library and reach every agent, sandbox and person you share with, tool by tool, through the coordinator's gateway.",
      "clients": {
       "ios": {
-       "level": "full",
-       "how": "Settings → MCP gateway: servers, sign-in state, add one by URL; MCP tools picker per Sharing target"
+       "level": "no",
+       "how": "Not offered here."
       },
       "web": {
-       "level": "full",
-       "how": "Settings → MCP gateway; MCP tools picker per Sharing target"
+       "level": "no",
+       "how": "Not offered here."
       },
       "tui": {
-       "level": "full",
-       "how": "Settings → MCP gateway; Sharing's MCP tools row opens its tools page"
+       "level": "no",
+       "how": "Not offered here."
       },
       "chat": {
        "level": "no",
@@ -4264,7 +4264,7 @@
       },
       "cli": {
        "level": "full",
-       "how": "`vendetta tools status`; `vendetta share TARGET --mcp SERVER[@WORKER]`, `--tool SERVER/TOOL`, `--skill NAME`"
+       "how": "`vendetta tools status`; `vendetta skill` and `vendetta mcp` for the library; `vendetta share TARGET --mcp SERVER`, `--tool SERVER/TOOL`, `--skill NAME`"
       }
      }
     },
@@ -4398,8 +4398,8 @@
      "summary": "Make full or micro VMs that join the coordinator as hosts.",
      "clients": {
       "ios": {
-       "level": "full",
-       "how": "Settings → Fleet → Hosts (admin's devices)"
+       "level": "no",
+       "how": "Not offered here."
       },
       "web": {
        "level": "full",
@@ -4608,8 +4608,8 @@
      "summary": "Add plugins from a Git repository or the public index, after seeing what each asks for.",
      "clients": {
       "ios": {
-       "level": "full",
-       "how": "Settings → Plugins (Advanced): switch, Update, Remove; Review index plugins"
+       "level": "no",
+       "how": "Not offered here."
       },
       "web": {
        "level": "full",
@@ -5033,8 +5033,8 @@
      "summary": "Vendetta's and each plugin's settings.",
      "clients": {
       "ios": {
-       "level": "full",
-       "how": "Settings from the round button"
+       "level": "no",
+       "how": "Not offered here."
       },
       "web": {
        "level": "full",
@@ -5093,8 +5093,8 @@
      "summary": "Light, dark, or system; an app colour or project colours; compact, regular, or large list rows.",
      "clients": {
       "ios": {
-       "level": "full",
-       "how": "Settings"
+       "level": "no",
+       "how": "Not offered here."
       },
       "web": {
        "level": "full",

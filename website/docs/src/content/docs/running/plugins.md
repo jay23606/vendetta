@@ -183,7 +183,7 @@ See [sandboxes](/running/sandboxes/#your-git-login) and [people](/running/people
 ### Skills and MCP servers
 
 The tools plugin keeps your skills and MCP servers in one library and gives them to every
-agent of yours. What it takes, and how: Skills and MCP servers (`docs/skills-and-tools.md`).
+agent of yours. What it takes, and how: [Skills and MCP servers](/using/skills-and-tools/).
 
 ```toml
 [plugins.tools]                        # optional: on without this table; these are the defaults

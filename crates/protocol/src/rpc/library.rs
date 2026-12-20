@@ -291,8 +291,8 @@ request!(McpLoginFinish = "mcp_login_finish" => McpRow);
 /// Copies skills the owner's harnesses hold into the library, once, and
 /// removes the real folder of each that lies in a skills folder of
 /// theirs (`~/.agents/skills`, `~/.claude/skills`, `~/.codex/skills`,
-/// OpenCode's). The harnesses' own entries are removed afterwards, by the
-/// caller, through `tools_harness_import`.
+/// OpenCode's). The worker then removes the harnesses' own entries through
+/// their plugins.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SkillImport {

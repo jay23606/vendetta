@@ -329,7 +329,7 @@ has them. Nothing is written into its `~/.claude/skills`; a skill of an agent's 
 
 A sandbox's Claude loads the plugin of the skills and MCP tools on its project's
 [Sharing list](/running/people/#sharing), from `/run/vendetta-tools/shared`, which its own harnesses register
-(skills and tools (`docs/skills-and-tools.md`)): one MCP server, `vendetta`, lists
+([skills and tools](/using/skills-and-tools/)): one MCP server, `vendetta`, lists
 the tools picked for it, and their servers run on the host, never inside. A sandbox's own
 skill or server of the same name is not replaced: `vendetta tools status` lists it, and you
 settle it with `vendetta skill import`, a rename or a skip.

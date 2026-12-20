@@ -78,14 +78,16 @@ the folder's; settle each with `vendetta skill import`, a rename or a skip.
 
 Every harness sees the one folder; each loads it its own way.
 
-- **Claude Code** loads the folder as a plugin (`shared:NAME` skills, the `vendetta` server). A new
-  skill or the gateway appearing makes the Mod reload the session when it differs from what the session
-  last applied; with no Mod connection the session is told once to restart. Tool changes need no reload.
-- **Codex** reads skills from `~/.codex/skills` links Vendetta keeps, so a new skill shows in its next
-  session; its MCP entry is a `vendetta` server in Codex's own config.
-- **omp** registers the folder itself. If you turn on its `skills.enableCodexUser`, a shared skill can
-  show twice, once through each path.
-- **OpenCode** is told once per session to restart for changes.
+- **Claude Code** loads the folder as a plugin (`shared:NAME` skills, the `vendetta` server). When a
+  session's skills or gateway changed, Vendetta sends `/reload-plugins --force` to it once it is idle;
+  a session with no Mod is told once to restart. Tool changes need no reload.
+- **Codex** reads skills from `~/.codex/skills` links Vendetta keeps, and its MCP entry is a `vendetta`
+  server in `config.toml`. New sessions see both; running ones don't reload.
+- **omp** reads the folder through `skills.customDirectories` and `mcp.json`, at its own rescan or its
+  next start. If you turn on its `skills.enableCodexUser`, a shared skill can show twice.
+- **OpenCode** reads its `tools.json` once at load, so each running session is told once to restart.
+- **Antigravity** links the plugin's skills and `mcp_config.json` into the folder. The next session or
+  an Antigravity reload picks up changes.
 - A skill or server of your own with the same name as a shared one is never replaced or hidden: it is
   reported (`vendetta tools status`), and you settle it with `import`, a rename or a skip.
 

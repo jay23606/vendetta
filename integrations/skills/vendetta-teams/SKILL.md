@@ -208,7 +208,7 @@ when a name is both). You can turn skills on and off:
 vendetta share ana --skill writing-plans      # --off turns it off
 ```
 
-Claude, Git, Voice, MCP servers, and passwords act with the owner's credentials: only
+Claude, Git, Voice, and passwords act with the owner's credentials: only
 the owner turns them on or off, in the apps (`owner_only` for you). Tell them what to
 change instead.
 

@@ -2169,7 +2169,7 @@ reports a pass's pictures in one call.
 ## Shared skills and MCP tools
 
 The owner's library of skills and MCP servers (`vendetta skill`, `vendetta mcp`;
-skills and MCP servers (`docs/skills-and-tools.md`)) is kept by the tools plugin on the coordinator,
+[skills and MCP servers](/using/skills-and-tools/)) is kept by the tools plugin on the coordinator,
 or on the one worker with none. Every agent of the owner's gets all of it but what it skips; a
 sandbox, person or project gets what the [sharing store](#sharing) picked for it as `skill:NAME`,
 `mcp:NAME` (every tool a server lists, later ones too) and `tool:SERVER/TOOL`.

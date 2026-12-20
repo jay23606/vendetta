@@ -113,7 +113,7 @@ chose run, builds them, then:
   [apps](/using/marketplace/);
 - takes out the links earlier installs made in `~/.claude/skills` and `~/.codex/skills` for the
   `vendetta`, `vendetta-teams`, `vendetta-pages`, and `vendetta-alerts` skills (which the
-  library (`docs/skills-and-tools.md`) delivers now), never anything under `~/.agents` or in a git checkout;
+  [library](/using/skills-and-tools/) delivers now), never anything under `~/.agents` or in a git checkout;
 - runs the scheduler at login: a systemd user service on Linux, a launchd agent on macOS,
   where launchd runs the worker too;
 - on Linux, makes `vendetta open` the handler for `vendetta://` links unless another is set;
