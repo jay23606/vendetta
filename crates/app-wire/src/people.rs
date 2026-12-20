@@ -257,8 +257,6 @@ pub enum SharingSource {
 pub enum SharingState {
     #[default]
     Ok,
-    /// Their sandbox has its own of that name, which wins.
-    Own,
     /// The admin's side has none now.
     Unavailable,
     /// The admin no longer has it; it serves nothing.
@@ -347,8 +345,6 @@ pub enum SourceState {
     /// Cannot be shared: `reason` says why.
     Refused,
     Failed,
-    /// The target has its own of that name.
-    Own,
     /// A vault of a locked provider.
     Locked,
 }

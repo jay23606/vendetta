@@ -16,7 +16,7 @@ pub mod services;
 mod supervision;
 pub mod ui;
 
-pub use demand::{demand, on_demand, secrets_plugin, secrets_plugins};
+pub use demand::{demand, is_enabled, on_demand, secrets_plugin, secrets_plugins};
 pub use supervision::{Elsewhere, HarnessHooks, LeaseGate, Supervised, Supervision};
 
 use anyhow::{Context, Result, ensure};
@@ -175,6 +175,11 @@ pub struct Manifest {
     pub host_commands: bool,
     /// It serves a harness (`set_harness`, docs/plugins.md "Harnesses").
     pub harness: bool,
+    /// It runs with no `[plugins.NAME]` table, until `enabled = false` turns it off.
+    pub default_on: bool,
+    /// With `default_on`: not on a worker that joined a coordinator, which keeps its
+    /// own table's word (the coordinator runs it once for all).
+    pub standalone: bool,
     /// The `vendetta` commands a plugin Vendetta ships registers; any other's
     /// come from its table.
     pub commands: &'static [crate::commands::Shipped],
@@ -208,6 +213,8 @@ const NONE: Manifest = Manifest {
     commands_only: false,
     host_commands: false,
     harness: false,
+    default_on: false,
+    standalone: false,
     commands: &[],
     lease: None,
     on_demand: false,
@@ -234,7 +241,7 @@ const KEYS: Manifest = Manifest {
     ..HOST_ONLY
 };
 
-const SHIPPED: [(&str, Manifest); 37] = [
+const SHIPPED: [(&str, Manifest); 38] = [
     (
         APP,
         Manifest {
@@ -305,6 +312,7 @@ const SHIPPED: [(&str, Manifest); 37] = [
         "tools",
         Manifest {
             shares_tools: true,
+            default_on: true,
             ..HOST_ONLY
         },
     ),
@@ -333,6 +341,15 @@ const SHIPPED: [(&str, Manifest); 37] = [
         "proton-pass",
         Manifest {
             on_demand: true,
+            ..NONE
+        },
+    ),
+    // The `local` secrets provider: sealed files on this host.
+    (
+        "local-secrets",
+        Manifest {
+            default_on: true,
+            standalone: true,
             ..NONE
         },
     ),
@@ -547,6 +564,8 @@ impl Plugin {
             commands_only: false,
             host_commands: false,
             harness: self.harness,
+            default_on: false,
+            standalone: false,
             commands: &[],
             lease: None,
             on_demand: false,
@@ -732,9 +751,20 @@ fn enabled_where(
     plugins: &Plugins,
     exists: impl Fn(&Path) -> bool + Copy,
 ) -> impl Iterator<Item = (&String, &Plugin)> {
+    enabled_as(plugins, exists, joined())
+}
+
+/// [`enabled_where`] on a worker that `joined` a coordinator or not: the
+/// plugins that run with no table are [`runs_untabled`]'s, here and in
+/// [`configured`], one rule.
+fn enabled_as(
+    plugins: &Plugins,
+    exists: impl Fn(&Path) -> bool + Copy,
+    joined: bool,
+) -> impl Iterator<Item = (&String, &Plugin)> {
     let unlisted = SHIPPED_HARNESSES
         .iter()
-        .filter(|(name, _)| !plugins.contains_key(name))
+        .filter(move |(name, _)| !plugins.contains_key(name) && runs_untabled(name, joined))
         .map(|(name, plugin)| (name, plugin));
     plugins
         .iter()
@@ -779,7 +809,14 @@ fn installed(name: &str, plugin: &Plugin, exists: impl Fn(&Path) -> bool) -> boo
 /// Plugin `name` as `config` has it: its table, or for a harness Vendetta
 /// ships, none at all, which runs it.
 pub fn configured<'a>(plugins: &'a Plugins, name: &str) -> Option<&'a Plugin> {
+    configured_as(plugins, name, joined())
+}
+
+fn configured_as<'a>(plugins: &'a Plugins, name: &str, joined: bool) -> Option<&'a Plugin> {
     plugins.get(name).or_else(|| {
+        if !runs_untabled(name, joined) {
+            return None;
+        }
         SHIPPED_HARNESSES
             .iter()
             .find(|(shipped, _)| shipped == name)
@@ -787,15 +824,52 @@ pub fn configured<'a>(plugins: &'a Plugins, name: &str) -> Option<&'a Plugin> {
     })
 }
 
-/// The harness plugins Vendetta ships, each on without a table.
+/// Whether a shipped plugin runs with no table: a plugin that runs once for
+/// the fleet (`standalone`) does not on a worker that joined a coordinator.
+fn runs_untabled(name: &str, joined: bool) -> bool {
+    !(joined && shipped_manifest(name).is_some_and(|manifest| manifest.standalone))
+}
+
+/// The plugins Vendetta ships that run without a table: the harnesses, `tools` and `local-secrets`.
 static SHIPPED_HARNESSES: std::sync::LazyLock<Vec<(String, Plugin)>> =
     std::sync::LazyLock::new(|| {
         SHIPPED
             .iter()
-            .filter(|(_, manifest)| manifest.harness)
+            .filter(|(_, manifest)| manifest.harness || manifest.default_on)
             .map(|(name, _)| ((*name).to_owned(), implicit()))
             .collect()
     });
+
+/// Whether this worker joined a coordinator (`coordinator/enrollment.json`).
+fn joined() -> bool {
+    vendetta_protocol::state_directory()
+        .join("coordinator/enrollment.json")
+        .is_file()
+}
+
+/// A person's Vendetta runs no host plugin: each one that would run
+/// without a table is turned off here.
+pub fn without_host_plugins(plugins: &mut Plugins) {
+    for (name, plugin) in SHIPPED_HARNESSES.iter() {
+        if shipped_manifest(name).is_some_and(|manifest| manifest.host_only) {
+            plugins.entry(name.clone()).or_insert_with(|| Plugin {
+                enabled: false,
+                ..plugin.clone()
+            });
+        }
+    }
+}
+
+/// `plugins` with a table for each shipped plugin that runs without one.
+pub fn with_defaults(plugins: &mut Plugins) {
+    for (name, plugin) in SHIPPED_HARNESSES.iter() {
+        if shipped_manifest(name).is_some_and(|manifest| manifest.default_on) {
+            plugins
+                .entry(name.clone())
+                .or_insert_with(|| plugin.clone());
+        }
+    }
+}
 
 /// A plugin with no table.
 fn implicit() -> Plugin {
@@ -919,6 +993,12 @@ pub fn validate(plugins: &Plugins, person: bool) -> Result<()> {
             valid_name(name),
             "plugins.{name}: plugin names are lowercase letters, digits, and hyphens"
         );
+        // A worker names the coordinator's plugins relayed to it so: one of
+        // its own by such a name would read what the owner confirmed for those.
+        ensure!(
+            !name.starts_with("coordinator-"),
+            "plugins.{name}: names starting with coordinator- are the coordinator's plugins"
+        );
         if let Some(command) = &plugin.command {
             ensure!(
                 !command.is_empty()
@@ -1035,12 +1115,17 @@ pub fn validate(plugins: &Plugins, person: bool) -> Result<()> {
 /// The `[plugins]` tables, by plugin name.
 pub type Plugins = BTreeMap<String, Plugin>;
 
-/// Tells [`demand`] which enabled plugins run on demand.
-fn set_on_demand(plugins: &Plugins) {
-    demand::enabled(
+/// Tells [`demand`] which plugins supervisor `id` enabled, and which run on demand.
+fn set_on_demand(id: u64, plugins: &Plugins) {
+    demand::set(
+        id,
+        enabled_plugins(plugins)
+            .map(|(name, _)| name.clone())
+            .collect(),
         enabled_plugins(plugins)
             .filter(|(name, plugin)| plugin.manifest(name).on_demand)
-            .map(|(name, _)| name.clone()),
+            .map(|(name, _)| name.clone())
+            .collect(),
     );
 }
 
@@ -1078,6 +1163,7 @@ pub struct Changes {
 /// server which live processes it spawned, starts, stops, and restarts each
 /// as a reloaded config says, and ends them with the worker.
 pub struct Supervisor {
+    id: u64,
     stop: Arc<AtomicBool>,
     supervision: Supervision,
     control: PathBuf,
@@ -1122,7 +1208,9 @@ impl Supervisor {
         builtins: Vec<String>,
         env: Vec<(String, String)>,
     ) -> Result<Self> {
+        static IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let mut supervisor = Self {
+            id: IDS.fetch_add(1, Ordering::Relaxed),
             stop: Arc::new(AtomicBool::new(false)),
             supervision: supervision.clone(),
             control: control.to_owned(),
@@ -1132,7 +1220,7 @@ impl Supervisor {
             plugins: Vec::new(),
             retiring: Vec::new(),
         };
-        set_on_demand(plugins);
+        set_on_demand(supervisor.id, plugins);
         for (name, plugin) in enabled_plugins(plugins) {
             supervisor.add(name, plugin, table(raw, name, plugin.manifest(name)))?;
         }
@@ -1207,7 +1295,7 @@ impl Supervisor {
     ) -> (Changes, Vec<String>) {
         let mut changes = Changes::default();
         let mut errors = Vec::new();
-        set_on_demand(plugins);
+        set_on_demand(self.id, plugins);
         self.reap();
         crate::commands::report(plugins, &self.builtins);
         let mut index = 0;
@@ -1305,6 +1393,7 @@ fn table(raw: &toml::Table, name: &str, manifest: Manifest) -> Option<toml::Valu
 
 impl Drop for Supervisor {
     fn drop(&mut self) {
+        demand::forget(self.id);
         self.stop.store(true, Ordering::Release);
         for plugin in &self.plugins {
             plugin.bell.ring();
@@ -1716,11 +1805,53 @@ mod secrets_role_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn local_secrets_runs_with_no_table_only_where_it_is_the_coordinators_or_alone() {
+        let none = Plugins::new();
+        assert!(configured_as(&none, "local-secrets", false).is_some());
+        assert!(
+            configured_as(&none, "local-secrets", true).is_none(),
+            "a joined worker"
+        );
+        assert!(
+            configured_as(&none, "tools", true).is_some(),
+            "tools stays on a joined worker"
+        );
+        // A table of its own is the owner's word, joined or not.
+        let mut own = Plugins::new();
+        own.insert("local-secrets".into(), implicit());
+        assert!(configured_as(&own, "local-secrets", true).is_some());
+        // The supervisor's list follows the same rule.
+        let names = |plugins: &Plugins, joined: bool| -> Vec<String> {
+            enabled_as(plugins, |_| true, joined)
+                .map(|(name, _)| name.clone())
+                .collect()
+        };
+        assert!(names(&none, false).contains(&"local-secrets".to_owned()));
+        assert!(!names(&none, true).contains(&"local-secrets".to_owned()));
+        assert!(names(&none, true).contains(&"tools".to_owned()));
+        assert!(names(&own, true).contains(&"local-secrets".to_owned()));
+    }
+
     use super::*;
     use std::fs;
 
     fn load(source: &str) -> Result<Plugins> {
         parse_plugins(source)
+    }
+
+    /// The worker names the coordinator's plugins `coordinator-NAME`: none of
+    /// its own may take such a name.
+    #[test]
+    fn a_local_plugin_never_takes_a_coordinator_plugins_name() {
+        let refused = load("[plugins.coordinator-tools]\ncommand = ['/bin/true']\n")
+            .err()
+            .expect("refused");
+        assert!(
+            format!("{refused:#}").contains("coordinator-"),
+            "{refused:#}"
+        );
+        assert!(load("[plugins.tools-coordinator]\ncommand = ['/bin/true']\n").is_ok());
     }
 
     #[test]
@@ -1738,7 +1869,7 @@ mod tests {
             enabled_plugins(&config)
                 .map(|(name, _)| name.as_str())
                 .collect::<Vec<_>>(),
-            ["app", "terminal-tmux"]
+            ["app", "terminal-tmux", "tools", "local-secrets"]
         );
         assert_eq!(
             config["terminal-tmux"]
@@ -1765,6 +1896,8 @@ mod tests {
         assert_eq!(
             enabled(&config, true),
             [
+                "tools",
+                "local-secrets",
                 "harness-codex",
                 "harness-omp",
                 "harness-claude",
@@ -1779,6 +1912,8 @@ mod tests {
         assert_eq!(
             enabled(&config, true),
             [
+                "tools",
+                "local-secrets",
                 "harness-codex",
                 "harness-omp",
                 "harness-claude",
@@ -1880,8 +2015,14 @@ mod tests {
                 .map(|(name, _)| name.clone())
                 .collect()
         };
-        assert_eq!(named(&config), ["harness-agy", "harness-claude"]);
-        assert_eq!(named(&load("").unwrap()), ["harness-claude"]);
+        assert_eq!(
+            named(&config),
+            ["harness-agy", "tools", "local-secrets", "harness-claude"]
+        );
+        assert_eq!(
+            named(&load("").unwrap()),
+            ["tools", "local-secrets", "harness-claude"]
+        );
     }
 
     #[test]
@@ -1907,6 +2048,18 @@ mod tests {
         )
         .unwrap();
         load("").unwrap();
+    }
+
+    #[test]
+    fn a_person_runs_no_host_plugin_that_runs_without_a_table() {
+        let mut plugins = Plugins::new();
+        without_host_plugins(&mut plugins);
+        assert!(!plugins["tools"].enabled);
+        // What the person's config names is left as it is.
+        let mut named = Plugins::new();
+        named.insert("tools".into(), implicit());
+        without_host_plugins(&mut named);
+        assert!(named["tools"].enabled);
     }
 
     #[test]
@@ -2274,7 +2427,12 @@ mod tests {
                 runs.display()
             )
         };
-        let parsed = |text: &str| (load(text).unwrap(), text.parse::<toml::Table>().unwrap());
+        // The plugins that run with no table stay out of it.
+        let off = "[plugins.tools]\nenabled = false\n[plugins.local-secrets]\nenabled = false\n";
+        let parsed = |text: &str| {
+            let text = format!("{off}{text}");
+            (load(&text).unwrap(), text.parse::<toml::Table>().unwrap())
+        };
         let count = |plugin: &str| {
             fs::read_to_string(&runs)
                 .unwrap_or_default()

@@ -104,8 +104,9 @@ chose run, builds them, then:
 - builds the web client with the app plugin, when Bun and `wasm-bindgen` are installed
   (otherwise it says what to install at the end), and installs the official
   [apps](marketplace.md);
-- installs the `vendetta`, `vendetta-teams`, `vendetta-pages`, and `vendetta-alerts` agent skills into
-  `~/.agents/skills`, linked from `~/.claude/skills` and `~/.codex/skills` when those exist;
+- takes out the links earlier installs made in `~/.claude/skills` and `~/.codex/skills` for the
+  `vendetta`, `vendetta-teams`, `vendetta-pages`, and `vendetta-alerts` skills (which the
+  [library](skills-and-tools.md) delivers now), never anything under `~/.agents` or in a git checkout;
 - runs the scheduler at login: a systemd user service on Linux, a launchd agent on macOS,
   where launchd runs the worker too;
 - on Linux, makes `vendetta open` the handler for `vendetta://` links unless another is set;
@@ -148,8 +149,8 @@ unknown and it takes no remote input. Codex falls back to its rollout files.
 - **OpenCode** questions need its v2 SDK APIs. With `opencode attach` the plugin runs in
   the server, so that pane is process-only.
 - **Antigravity CLI** gets a Vendetta plugin in `~/.gemini/config/plugins/vendetta/`: its
-  `hooks.json`, and links to the skills and MCP tools you share with this worker's own
-  agents. It reads the Vendetta skills where `install.sh` puts them, `~/.agents/skills`. Its transcripts are
+  `hooks.json`, and two links, `skills` and `mcp_config.json`, to the `skills/` and `.mcp.json`
+  of the folder of skills and tools you share with this worker's own agents. Its transcripts are
   read from `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`.
   Its questions and permission prompts are answered from the apps. agy runs only Google
   models, on its own login. Agents Vendetta launches have their folder added to agy's

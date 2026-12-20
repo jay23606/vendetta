@@ -3,6 +3,7 @@
 //! `secrets-SCHEME` (`providers`), the admin's over a person's link, and what
 //! the sharing store gives an agent's sandbox project.
 
+mod coordinated;
 pub mod providers;
 mod synced;
 
@@ -111,6 +112,14 @@ impl Providers for Served {
             served.push((synced::SCHEME.into(), synced::PLUGIN.into()));
             served.sort();
         }
+        if coordinated::forwarded()
+            && !served
+                .iter()
+                .any(|(scheme, _)| scheme == coordinated::SCHEME)
+        {
+            served.push((coordinated::SCHEME.into(), coordinated::PLUGIN.into()));
+            served.sort();
+        }
         served
     }
     fn asleep(&self, scheme: &str) -> bool {
@@ -122,6 +131,17 @@ impl Providers for Served {
         }
         if self.admin_serves(scheme, asker.project.as_deref()) {
             return from_admin(scheme, STATUS, &serde_json::json!({}), asker, stop);
+        }
+        if scheme == coordinated::SCHEME && coordinated::forwarded() {
+            if !coordinated::owner(asker) {
+                return Ok(ProviderStatus {
+                    name: "Local".into(),
+                    state: vendetta_protocol::secrets::ProviderState::Ready,
+                    account: None,
+                    vaults: Vec::new(),
+                });
+            }
+            return coordinated::call(STATUS, &serde_json::json!({}), asker);
         }
         providers::status(scheme, !asker.quiet, stop)
     }
@@ -137,6 +157,12 @@ impl Providers for Served {
         }
         if self.admin_serves(scheme, asker.project.as_deref()) {
             return from_admin(scheme, SEARCH, args, asker, stop);
+        }
+        if scheme == coordinated::SCHEME && coordinated::forwarded() {
+            if !coordinated::owner(asker) {
+                return Ok(SearchResult { items: Vec::new() });
+            }
+            return coordinated::call(SEARCH, args, asker);
         }
         providers::search(scheme, args, !asker.quiet, stop)
     }
@@ -194,6 +220,10 @@ impl Providers for Served {
             let saved: Saved = from_admin(scheme, SAVE, args, asker, stop)?;
             return Ok(saved.item);
         }
+        if scheme == coordinated::SCHEME && coordinated::forwarded() {
+            let saved: Saved = coordinated::call(SAVE, args, asker)?;
+            return Ok(saved.item);
+        }
         Ok(providers::save(scheme, args, stop)?.item)
     }
     fn urls(
@@ -213,6 +243,22 @@ impl Providers for Served {
         }
         providers::urls(scheme, args, stop)
     }
+    fn plugin_provider(&self, scheme: &str) -> vendetta_secrets::plugin_api::Provider {
+        if scheme == synced::SCHEME || self.admin_serves(scheme, None) {
+            return vendetta_secrets::plugin_api::Provider::None;
+        }
+        providers::plugin_provider(scheme)
+    }
+    fn plugin_call(
+        &self,
+        scheme: &str,
+        method: &str,
+        args: serde_json::Value,
+        on_behalf: Option<&str>,
+        stop: &AtomicBool,
+    ) -> Result<serde_json::Value> {
+        providers::plugin_call(scheme, method, args, on_behalf, stop)
+    }
     fn given(&self, agent: &AgentRef) -> Given {
         crate::people::secrets::given_for_agent(agent)
     }
@@ -221,5 +267,8 @@ impl Providers for Served {
     }
     fn admin_serves(&self, scheme: &str, project: Option<&str>) -> bool {
         crate::people::secrets::person::admin_serves(scheme, project)
+    }
+    fn forwarded(&self, scheme: &str) -> bool {
+        scheme == coordinated::SCHEME && coordinated::forwarded()
     }
 }

@@ -896,6 +896,12 @@ pub fn spec(sandbox: &Sandbox, image: &str, instance: &str) -> Spec {
     // without the proxy.
     if let Some(dir) = &sandbox.claude_dir {
         binds.push(bind(dir, crate::claude_proxy::MOUNT, true));
+        // What the admin shares, which the container's own harnesses register.
+        binds.push(bind(
+            &dir.join(crate::claude_proxy::TOOLS_TOP),
+            crate::claude_proxy::TOOLS_MOUNT,
+            true,
+        ));
     }
     Spec {
         name: sandbox.container.clone(),
@@ -1037,6 +1043,11 @@ mod tests {
                 (
                     "/state/sandboxes/groceries/claude".into(),
                     "/run/vendetta-claude".into(),
+                    true
+                ),
+                (
+                    "/state/sandboxes/groceries/claude/vendetta-tools".into(),
+                    "/run/vendetta-tools".into(),
                     true
                 ),
             ]

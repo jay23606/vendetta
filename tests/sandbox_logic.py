@@ -125,8 +125,27 @@ def fresh_proxy(worker, client, name):
          timeout=60)
 
 
+CALL_SCRIPT = '''
+import json, subprocess
+bridge = subprocess.Popen(['vendetta', 'mcp-bridge', 'SOCKET'], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True)
+def ask(id, method, params):
+    bridge.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': id, 'method': method, 'params': params}) + chr(10))
+    bridge.stdin.flush()
+    while True:
+        reply = json.loads(bridge.stdout.readline())
+        if reply.get('id') == id:
+            return reply
+ask(1, 'initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 't', 'version': '1'}})
+listed = ask(2, 'tools/list', {})
+assert 'result' in listed, listed
+names = sorted(tool['name'] for tool in listed['result']['tools'])
+for number, name in enumerate(names, 3):
+    ask(number, 'tools/call', {'name': name, 'arguments': {}})
+json.dump(names, open('OUT', 'w'))
+bridge.kill()
+'''
 STAND_IN = Path(__file__).resolve().parent / 'stand_in_mcp.py'
-SHARED_MARK = 'SANDBOX-ADMIN-MARK-' + 'q' * 12
 
 
 # Calls on the sandbox's own worker, from inside: each method's result, for a failure's dump.
@@ -177,7 +196,6 @@ def main():
     env['VENDETTA_TEST_SANDBOX_POLL_MS'] = '500'
     env['VENDETTA_TEST_LINK_REFRESH_MS'] = '1000'
     # The admin reads sandboxes' and people's own names, which win over its shared ones, every 15 s.
-    env['VENDETTA_TEST_SHARED_STATUS_MS'] = '2000'
     # create_agent waits 30 s for a new agent to take input before it holds its first
     # message or brief; inside the sandbox too, whose worker the fake provisioner gives these.
     env['VENDETTA_TEST_FIRST_PROMPT_MS'] = '5000'
@@ -211,24 +229,18 @@ def main():
     hub_url = f'http://127.0.0.1:{hub.server_address[1]}'
     github_table = (f'\n[plugins.github]\nclient_id = "Ov23liTEST"\nweb = "{hub_url}"\n'
                     f'api = "{hub_url}"\ngit = "{hub_url}"\n')
-    # The admin's skills and MCP servers, fixtures: one skill and a stand-in
-    # stdio server whose environment carries a mark only the admin's side has.
-    shared_admin = scratch / 'admin-claude'
-    (shared_admin / 'skills/sandbox-notes').mkdir(parents=True)
-    (shared_admin / 'skills/sandbox-notes/SKILL.md').write_text(
+    # The owner's library: one skill from a git repository and a stand-in HTTP server,
+    # added once the worker runs.
+    notes_repo = scratch / 'notes-repo'
+    (notes_repo / 'skills/sandbox-notes').mkdir(parents=True)
+    (notes_repo / 'skills/sandbox-notes/SKILL.md').write_text(
         '---\nname: sandbox-notes\ndescription: Notes for sandboxes\n---\nbody\n')
-    shared_tools = scratch / 'shared-tools.json'
-    shared_tools.write_text(json.dumps(['ping']))
-    (scratch / 'admin-claude.json').write_text(json.dumps({'mcpServers': {'stand': {
-        'command': sys.executable, 'args': [str(STAND_IN), 'stdio', str(shared_tools)],
-        'env': {'STAND_MARK': SHARED_MARK}}}}))
-    share_table = f'''
-[plugins.tools]
-credentials = "{scratch / 'claude-login' / '.credentials.json'}"
-claude_dir = "{shared_admin}"
-agents_dir = "{scratch / 'admin-agents'}"
-claude_json = "{scratch / 'admin-claude.json'}"
-'''
+    for words in (['init', '-q', '-b', 'main'], ['add', '.'],
+                  ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'one']):
+        run(['git', '-C', str(notes_repo), *words])
+    stand_port = scratch / 'stand-port'
+    stand = subprocess.Popen([sys.executable, str(STAND_IN), 'http', str(stand_port), '-'])
+    share_table = ''
     # A workflow of the host's for the sandbox's project: its agents read it from the host.
     sandboxed = scratch / 'sandboxed-workflow'
     sandboxed.mkdir()
@@ -289,11 +301,6 @@ listen = "{relay_socket}"
         assert run(managed).stdout == 'Pull before you start.\n'
         assert run([*inside, 'sh', '-c', 'echo x > /etc/claude-code/CLAUDE.md'], check=False).returncode != 0
         print('PASS instructions reach the sandbox read-only')
-        # Its agents list the three Vendetta skills at the binary's version, written at start.
-        for skill in ('vendetta', 'vendetta-teams', 'vendetta-pages', 'vendetta-alerts'):
-            listed = run([*inside, 'sh', '-c', f'cat "$CLAUDE_CONFIG_DIR/skills/{skill}/SKILL.md"']).stdout
-            assert listed == (ROOT / 'integrations/skills' / skill / 'SKILL.md').read_text(), skill
-        print('PASS a sandbox agent\'s skills folder holds the vendetta, teams, pages, and alerts skills at the binary\'s version')
         # The clone's config is the container's: a host git that read it would touch MARKER.
         run([*inside, 'git', '-C', str(clone), 'config', 'core.fsmonitor', f'touch {marker}'])
         for hook in ('post-receive', 'pre-receive', 'post-update', 'reference-transaction', 'post-checkout'):
@@ -670,78 +677,148 @@ listen = "{relay_socket}"
             wait(lambda: json.loads(run(probe).stdout) != [], 'the Claude socket served again', timeout=30)
             print('PASS a link that ends is restarted, and its reporter ended with it')
 
-            # The admin's own sandbox projects get only what is picked for them.
-            assert run([*inside, 'printenv', 'CLAUDE_CODE_PLUGIN_DIRS']).stdout.strip() == \
-                '/run/vendetta-claude/shared/plugin'
-            wait(lambda: any(item['title'] == 'stand' for item in client.call(
-                'sharing_sources', {'kind': 'mcp', 'to': f'project:{name}'})['items']),
-                 'the plugin never listed the admin\'s servers')
-            assert run([*inside, 'test', '-e', '/run/vendetta-claude/shared/plugin/skills/sandbox-notes'],
+            # The admin's own sandbox projects get only what is picked for them, in a folder
+            # mounted read-only, which the sandbox's own harnesses register.
+            wait(stand_port.exists, 'the stand-in server started')
+            url = f'http://127.0.0.1:{stand_port.read_text()}/mcp'
+            source = f'{notes_repo}//skills'
+            reviewed = client.call('skill_review', {'source': source}, timeout=120)
+            client.call('skill_install', {'source': source, 'commit': reviewed['commit'],
+                                          'names': ['sandbox-notes']}, timeout=120)
+            # The owner marks `stand` (loopback) to be sent the caller.
+            client.call('mcp_add', {'name': 'stand', 'url': url, 'caller': True})
+            tools = '/run/vendetta-tools'
+            assert run([*inside, 'printenv', 'CLAUDE_CODE_PLUGIN_DIRS'], check=False).stdout.strip() == ''
+            wait(lambda: run([*inside, 'test', '-f', f'{tools}/shared/.claude-plugin/plugin.json'],
+                             check=False).returncode == 0, 'the folder never reached the sandbox')
+            assert run([*inside, 'test', '-e', f'{tools}/shared/skills/sandbox-notes'],
                        check=False).returncode != 0, 'a skill reached the sandbox unpicked'
+            written = run([*inside, 'sh', '-c', f'touch {tools}/x'], check=False)
+            assert written.returncode != 0, 'the sandbox wrote into the shared folder'
+            def pick(item):
+                # The library plugin reports an install a moment after it.
+                try:
+                    client.call('sharing_set', {'to': f'project:{name}', 'what': item, 'on': True})
+                    return True
+                except AssertionError:
+                    return False
             for item in ('skill:sandbox-notes', 'mcp:stand'):
-                client.call('sharing_set', {'to': f'project:{name}', 'what': item, 'on': True})
-            wait(lambda: run([*inside, 'cat', '/run/vendetta-claude/shared/plugin/skills/sandbox-notes/SKILL.md'],
+                wait(lambda item=item: pick(item), f'{item} never became shareable', timeout=30, every=1)
+            wait(lambda: run([*inside, 'cat', f'{tools}/shared/skills/sandbox-notes/SKILL.md'],
                              check=False).stdout.count('Notes for sandboxes') == 1,
                  'the picked skill never reached the sandbox')
-            mcp = wait(lambda: json.loads(run([*inside, 'cat', '/run/vendetta-claude/shared/plugin/.mcp.json']).stdout)
-                       .get('mcpServers', {}).get('vendetta') and json.loads(
-                           run([*inside, 'cat', '/run/vendetta-claude/shared/plugin/.mcp.json']).stdout),
+            link = run([*inside, 'readlink', f'{tools}/shared/skills/sandbox-notes']).stdout.strip()
+            assert link.startswith('../../store/sha256') or link.startswith('../../store/'), link
+            mcp = wait(lambda: (lambda text: json.loads(text) if text.strip() else None)(
+                run([*inside, 'cat', f'{tools}/shared/.mcp.json'], check=False).stdout)
+                       if 'vendetta' in run([*inside, 'cat', f'{tools}/shared/.mcp.json'],
+                                            check=False).stdout else None,
                        'the gateway never reached the sandbox')
             entry = mcp['mcpServers']['vendetta']
             assert entry['command'] == '/usr/local/bin/vendetta' and entry['args'][0] == 'mcp-bridge', entry
+            assert entry['args'][1].startswith('/run/vendetta-link/tools/'), entry
             wait(lambda: run([*inside, 'test', '-S', entry['args'][1]], check=False).returncode == 0,
                  'the gateway socket never reached the sandbox')
+            # The sandbox's own Claude plugin followed the revision and reloaded (or, with no Mod,
+            # told) each session's chat. That note crosses the link as an event and shows on the
+            # host under the chat's host-side key, never on a host chat.
+            def reload_notes():
+                keys = {agent['conversation_key'] for agent in sandbox_agents(owner)}
+                return [note for note in owner.call('agent_notes')['notes']
+                        if note['conversation_key'] in keys
+                        and note['text'] in ('Reloaded to pick up new tools',
+                                             'Restart this conversation to use the new tools')]
+            def folder_revision():
+                text = run([*inside, 'cat', f'{tools}/shared/state.json'], check=False).stdout
+                return json.loads(text)['revision'] if text.strip() else 0
+            # The first picks changed the folder's skills and gateway: its sessions reloaded, and the
+            # note crossed the link.
+            wait(reload_notes, 'the first reload\'s note never reached the host', timeout=90, every=2)
+            # The sandbox's own harnesses registered exactly this target (the host reported it over
+            # the link); a process no agent runs is given no tool through the gateway.
+            def registered():
+                status = json.loads(run([*inside, '/usr/local/bin/vendetta', 'tools', 'status', '--json'],
+                                        check=False).stdout or '{}')
+                return [row for row in status.get('status', {}).get('registrations', [])
+                        if row['target'] == f'sandbox:{name}' and row['state'] == 'registered']
+            wait(registered, lambda: 'the sandbox\'s harnesses never registered its target: '
+                 + (lambda done: f'{done.returncode} {done.stdout[-1200:]} {done.stderr[-600:]}')(
+                     run([*inside, '/usr/local/bin/vendetta', 'tools', 'status', '--json'], check=False)),
+                 timeout=90, every=2)
             lines = '\n'.join(json.dumps(message) for message in (
                 {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
                  'params': {'protocolVersion': '2025-06-18', 'capabilities': {},
                             'clientInfo': {'name': 'test', 'version': '1'}}},
-                {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
-                {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'ping', 'arguments': {}}},
+                {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'web_tool', 'arguments': {}}},
             )) + '\n'
-            # Through the gateway, once it lists the server's tools.
-            call = lambda: subprocess.run([*enter(container), 'timeout', '15',
-                                           '/usr/local/bin/vendetta', 'mcp-bridge', entry['args'][1]],
-                                          input=lines + '', capture_output=True, text=True, timeout=60)
-            called = wait(lambda: (lambda done: done if f'STAND-RESULT-ping-{SHARED_MARK}' in done.stdout else None)(
-                call()), 'the shared server\'s tool never answered through the gateway', timeout=60, every=2)
-            leaked = run([*inside, 'grep', '-rl', SHARED_MARK, '/run/vendetta-claude', '/home/agent'],
+            unnamed = subprocess.run([*enter(container), 'timeout', '10', '/usr/local/bin/vendetta',
+                                      'mcp-bridge', entry['args'][1]],
+                                     input=lines, capture_output=True, text=True, timeout=60)
+            assert 'web_tool' not in unnamed.stdout and 'STAND-RESULT' not in unnamed.stdout, unnamed.stdout
+            leaked = run([*inside, 'grep', '-rl', url.split('//')[1].split('/')[0], tools, '/home/agent'],
                          check=False).stdout
-            assert not leaked.strip(), f'the admin\'s mark reached the sandbox: {leaked}'
-            print('PASS a skill and a server picked for the admin\'s sandbox projects reach the sandbox; '
-                  'the server runs on the host as the admin behind the gateway, its environment never inside')
+            assert not leaked.strip(), f'the server\'s address reached the sandbox: {leaked}'
+            # The sandbox's agent calls through the host's gateway: the server marked --caller is sent
+            # the agent's token, signed by the host (arch's worker) for the agent's sandbox key and
+            # verifying with the host's key (a server not marked is sent none: the gateway's unit test).
+            script = clone / 'call.py'
+            script.write_text(CALL_SCRIPT.replace('SOCKET', entry['args'][1]).replace('OUT', str(clone / 'called.json')))
+            ran(f'run: python3 {script} 2> {clone}/call.err')
+            called = wait(lambda: json.loads((clone / 'called.json').read_text())
+                          if (clone / 'called.json').exists() else None, lambda: 'the agent\'s calls through the gateway: '
+                          + ((clone / 'call.err').read_text()[-1500:] if (clone / 'call.err').exists() else 'no run'))
+            assert called == ['web_tool'], called
+            sent = Path(f'{stand_port}.callers').read_text().split()
+            assert len(sent) == 1 and sent[0].startswith('vc1.'), sent
+            import base64 as b64, hashlib as hl, hmac as hm
+            _, named, tag = sent[0].split('.')
+            pad = lambda text: text + '=' * (-len(text) % 4)
+            key = next((scratch / 'state').rglob('caller.key')).read_bytes()
+            assert hm.compare_digest(b64.urlsafe_b64decode(pad(tag)),
+                                      hm.new(key, named.encode(), hl.sha256).digest()), 'not signed by the host'
+            assert b64.urlsafe_b64decode(pad(named)).decode().startswith('vendetta:machine:'), 'not the sandbox agent\'s key'
+            before = folder_revision()
+            assert before > 0, 'the folder carries no revision'
 
-            # The sandbox's own skill and server of the same names win.
-            as_agent = enter(container)
-            run([*as_agent, 'python3', '-c', '''
-import json, os, pathlib
-home = pathlib.Path("/home/agent/.claude")
-(home / "skills/sandbox-notes").mkdir(parents=True, exist_ok=True)
-(home / "skills/sandbox-notes/SKILL.md").write_text("---\\nname: sandbox-notes\\ndescription: Its own\\n---\\n")
-path = home / ".claude.json"
-config = json.loads(path.read_text()) if path.exists() else {}
-config.setdefault("mcpServers", {})["stand"] = {"command": "/bin/true"}
-path.write_text(json.dumps(config))
-'''])
-            shared_plugin = lambda: run([*inside, 'sh', '-c', 'ls /run/vendetta-claude/shared/plugin/skills; '
-                                         'cat /run/vendetta-claude/shared/plugin/.mcp.json'], check=False).stdout
-            wait(lambda: 'sandbox-notes' not in shared_plugin() and '"vendetta"' not in shared_plugin(),
-                 'the admin\'s skill and server stayed beside the sandbox\'s own', timeout=60, every=2)
-            given = client.call('sharing_sources', {'kind': 'skill', 'to': f'project:{name}'})
-            notes = next(item for item in given['items'] if item['what'] == 'skill:sandbox-notes')
-            assert notes['state'] == 'own' and notes['on'] is True, notes
-            run([*as_agent, 'python3', '-c', '''
-import json, pathlib, shutil
-home = pathlib.Path("/home/agent/.claude")
-shutil.rmtree(home / "skills/sandbox-notes")
-path = home / ".claude.json"
-config = json.loads(path.read_text())
-config["mcpServers"].pop("stand")
-path.write_text(json.dumps(config))
-'''])
-            wait(lambda: 'sandbox-notes' in shared_plugin() and '"vendetta"' in shared_plugin(),
-                 'the admin\'s skill and server never came back', timeout=60, every=2)
-            print('PASS a sandbox\'s own skill and server of a name win over the admin\'s, and the admin\'s come '
-                  'back once its own go')
+            def folder_state():
+                return json.loads(run([*inside, 'cat', f'{tools}/shared/state.json'], check=False).stdout or '{}')
+            # A library change that is no pick of this sandbox moves the revision and nothing else:
+            # the skills digest and the gateway stay, so nothing reloads.
+            shown = folder_state()
+            client.call('mcp_add', {'name': 'spare', 'url': url})
+            moved = wait(lambda: (lambda now: now if now.get('revision') != shown['revision'] else None)(folder_state()),
+                         lambda: f'the revision never moved for an unpicked server: {folder_state()}', timeout=60, every=1)
+            assert moved['skills'] == shown['skills'] and moved['gateway'] == shown['gateway'], (shown, moved)
+            before = folder_revision()
+            # Unpicked, the skill and the gateway entry go.
+            for item in ('skill:sandbox-notes', 'mcp:stand'):
+                client.call('sharing_set', {'to': f'project:{name}', 'what': item, 'on': False})
+            wait(lambda: run([*inside, 'test', '-e', f'{tools}/shared/skills/sandbox-notes'],
+                             check=False).returncode != 0
+                 and 'vendetta' not in run([*inside, 'cat', f'{tools}/shared/.mcp.json'], check=False).stdout,
+                 'an unpicked skill and the gateway stayed', timeout=60, every=2)
+            # The change moved the folder's revision, which the host reports over the link.
+            assert folder_revision() > before, 'the revision stayed with the folder changed'
+            # Unpicking the skill changes the folder's skills and gateway: the sandbox's Claude plugin
+            # reloads again, a session's reload kept for the new content (the sessions of this run
+            # come and go, so which chat is noted is not asserted).
+            def reloaded_for_nothing():
+                text = run([*inside, 'cat', '/home/agent/.local/state/vendetta/harness-claude/shared-reload.json'],
+                           check=False).stdout
+                kept = json.loads(text) if text.strip() else {}
+                empty = {'skills': 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+                         'gateway': False}
+                return kept.get('applied', {}).get(f'sandbox:{name}') == empty and empty in kept.get('loaded', {}).values()
+            wait(reloaded_for_nothing, 'the unpicked skill never reloaded a session', timeout=90, every=2)
+            host_keys = {agent['conversation_key'] for agent in owner.call('list_agents')['agents']
+                         if not agent.get('sandbox')}
+            assert not [note for note in owner.call('agent_notes')['notes']
+                        if note['conversation_key'] in host_keys
+                        and note['text'] in ('Reloaded to pick up new tools',
+                                             'Restart this conversation to use the new tools')], \
+                'a note landed on a host chat'
+            print('PASS a skill and a server picked for the admin\'s sandbox projects reach the sandbox in a '
+                  'read-only folder its harnesses register; the server\'s address never does, and unpicking takes both')
 
             # The admin's git proxy: a sandbox made now clones with its repo's
             # own remote as origin, and pushes there from inside.
@@ -985,6 +1062,7 @@ path.write_text(json.dumps(config))
         assert not clone.exists() and f'{container}-claude' not in boxes.volumes(), boxes.volumes()
         print('PASS remove --purge keeps unfetched work unless forced, then removes it all')
     finally:
+        stand.terminate()
         model.terminate()
         model.wait()
         forge.shutdown()

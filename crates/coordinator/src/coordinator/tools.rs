@@ -1,25 +1,31 @@
-//! Gateways chained across the fleet (plugins/tools/AGENTS.md): a worker's
-//! tools plugin reaches another worker's gateway, or the coordinator's own
-//! (`coordinator.toml`'s `[plugins.tools]`), through a pipe it opens on its
-//! link naming `tools:PROVIDER`. The coordinator joins it to a pipe it
-//! opens on the provider's link (`tools`, `provide`), or to its own tools
-//! plugin's socket, after one line it writes itself, `{"from": CONSUMER}`,
-//! the consumer as the registry names it. Only bytes pass: what the tools
-//! plugins say to each other is theirs. Any enrolled worker may reach any
-//! other's; what reaches a target is decided on the consumer's side.
+//! The coordinator's library (docs/skills-and-tools.md): a worker's pipes to
+//! its tools plugin, which `[plugins.tools]` of `coordinator.toml` runs. The
+//! coordinator joins each to one of the plugin's two sockets after one line
+//! it writes itself, `{"from": WORKER}`, the worker as the registry names it.
+//! Only bytes pass: what the workers and the plugin say to each other is
+//! theirs. `provide` is any process of a worker's account, so it serves the
+//! manifest and files only; `library` is opened by a worker's own control
+//! method after the owner decided there, and the plugin takes it from this
+//! process alone.
 use super::{link::Link, serve::Coordinator};
 use serde_json::json;
-use std::{io::Write, os::unix::net::UnixStream, path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc};
 
-/// The coordinator's own gateway, as workers name it.
+/// What a worker's pipe names: `tools:coordinator`, with the socket below.
 pub const COORDINATOR: &str = "coordinator";
-/// What a worker's pipe names on the provider's side.
-pub const TARGET: &str = "tools";
-pub const SOCKET: &str = "provide";
 
-/// The coordinator's tools plugin's socket for the fleet.
-fn own_socket() -> PathBuf {
-    super::plugins::state_home().join("vendetta/tools/provide.sock")
+/// The plugin's socket `name` (`provide` or `library`), in its state.
+fn socket_of(name: &str) -> Option<PathBuf> {
+    let file = match name {
+        "provide" => "provide.sock",
+        "library" => "library.sock",
+        _ => return None,
+    };
+    Some(
+        super::plugins::state_home()
+            .join("vendetta/tools")
+            .join(file),
+    )
 }
 
 fn header(from: &str) -> Vec<u8> {
@@ -28,7 +34,7 @@ fn header(from: &str) -> Vec<u8> {
     line
 }
 
-/// Worker `id`'s pipe `s` on `link`, asking for `provider`'s gateway.
+/// Worker `id`'s pipe `s` on `link`, asking for `provider`'s `socket`.
 pub fn pipe(
     coordinator: &Coordinator,
     id: &str,
@@ -37,32 +43,42 @@ pub fn pipe(
     provider: &str,
     socket: &str,
 ) {
-    let linked = coordinator.router.all();
-    let Some(from) = linked
-        .iter()
+    let Some((_, from, _)) = coordinator
+        .router
+        .all()
+        .into_iter()
         .find(|(worker, _, _)| worker == id)
-        .map(|(_, name, _)| name.clone())
     else {
         return link.refuse_pipe(s, "Not linked");
     };
-    if socket != SOCKET {
+    if provider != COORDINATOR {
+        return link.refuse_pipe(s, "Only the coordinator has a library");
+    }
+    let Some(path) = socket_of(socket) else {
         return link.refuse_pipe(s, "No such socket");
-    }
-    if provider == COORDINATOR {
-        return link.join_pipe_with(s, own_socket(), header(&from));
-    }
-    let Some((_, _, theirs)) = linked.iter().find(|(_, name, _)| name == provider) else {
-        return link.refuse_pipe(s, &format!("{provider} is not linked"));
     };
-    let Ok((mut near, far)) = UnixStream::pair() else {
-        return link.refuse_pipe(s, "Could not connect");
-    };
-    // Written into the near end, it is the first line the provider reads.
-    if near.write_all(&header(&from)).is_err() {
-        return link.refuse_pipe(s, "Could not connect");
+    link.join_pipe_with(s, path, header(&from));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_worker_reaches_two_sockets_and_no_other() {
+        assert!(
+            socket_of("provide")
+                .unwrap()
+                .ends_with("tools/provide.sock")
+        );
+        assert!(
+            socket_of("library")
+                .unwrap()
+                .ends_with("tools/library.sock")
+        );
+        for name in ["", "x", "../provide", "provide.sock"] {
+            assert!(socket_of(name).is_none());
+        }
+        assert_eq!(header("laptop"), b"{\"from\":\"laptop\"}\n");
     }
-    if let Err(error) = theirs.open_pipe(TARGET, SOCKET, far) {
-        return link.refuse_pipe(s, &format!("{provider}: {error:#}"));
-    }
-    link.join_stream(s, near);
 }

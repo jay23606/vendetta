@@ -2,19 +2,18 @@
 //! admin through `share::bridge` on one end of a socket pair, and this end
 //! speaks MCP to it. The gateway keeps one per upstream to list its tools,
 //! and one per upstream a target's session calls.
-use crate::share::{
-    bridge::{self, MAX_LINE, Outcome},
-    inventory::Server,
-    oauth::Store,
+use super::{
+    http::{self, CALLER_FIELD, MAX_LINE, Outcome},
+    oauth::Tokens,
+    vault::Vault,
 };
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
-    os::unix::fs::{DirBuilderExt, PermissionsExt},
     os::unix::net::UnixStream,
-    path::Path,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -24,8 +23,51 @@ use std::{
     time::Duration,
 };
 
-/// How long a server has to answer `initialize`: a first `npx` may download.
-pub const INITIALIZE: Duration = Duration::from_secs(90);
+/// An MCP server of the library as the gateway reaches it. A header's value
+/// is the reference that names it, never the secret.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Server {
+    pub name: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    /// The owner signed in to it (`mcp login`).
+    pub oauth: bool,
+    /// The owner marked it to receive the caller's token (`--caller`).
+    pub caller: bool,
+    /// What tells a changed definition.
+    pub hash: String,
+}
+
+impl Server {
+    pub fn of(entry: &vendetta_library::entries::McpEntry) -> Self {
+        let headers: Vec<(String, String)> = entry
+            .headers
+            .iter()
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        let mut digest = Sha256::new();
+        digest.update(format!(
+            "{}\0{}\0{:?}\0{}\0{}",
+            entry.name, entry.url, headers, entry.oauth, entry.caller
+        ));
+        let hash = digest
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        Self {
+            name: entry.name.clone(),
+            url: entry.url.clone(),
+            headers,
+            oauth: entry.oauth,
+            caller: entry.caller,
+            hash,
+        }
+    }
+}
+
+/// How long a server has to answer `initialize`.
+pub const INITIALIZE: Duration = Duration::from_secs(30);
 /// How long a listing may take.
 pub const LIST: Duration = Duration::from_secs(30);
 /// The most tools one upstream lists.
@@ -55,29 +97,23 @@ pub struct Upstream {
 }
 
 impl Upstream {
-    /// Starts the server and says `initialize` to it.
+    /// Starts the session to `server` and says `initialize` to it.
     pub fn connect(
         server: &Server,
-        cwd: &Path,
-        store: &Arc<Store>,
+        vault: &Arc<dyn Vault>,
+        tokens: &Arc<Tokens>,
         started: Started,
         notify: Notify,
     ) -> Result<Arc<Self>> {
-        // Each server runs in a private folder of its own.
-        let cwd = cwd.join(&server.name);
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&cwd)?;
-        std::fs::set_permissions(&cwd, std::fs::Permissions::from_mode(0o700))?;
         let (near, far) = UnixStream::pair()?;
         {
-            let (server, cwd, store) = (server.clone(), cwd.to_path_buf(), store.clone());
+            let (server, vault, tokens) = (server.clone(), vault.clone(), tokens.clone());
             thread::Builder::new()
                 .name("gateway upstream".into())
                 .spawn(move || {
                     let report = |outcome: Outcome| started(outcome);
-                    if let Err(error) = bridge::serve(far, &server, &cwd, &store, &report) {
+                    if let Err(error) = http::serve(far, &server, vault.as_ref(), &tokens, &report)
+                    {
                         crate::listen::quiet_error(&format!("gateway {}", server.name), &error);
                     }
                 })?;
@@ -88,20 +124,8 @@ impl Upstream {
             &server.hash,
             notify,
             INITIALIZE,
-            bridge::takes_caller(server),
+            http::takes_caller(server),
         )
-    }
-
-    /// An MCP session over `stream`, said `initialize` to within `within`:
-    /// a server run here, or another worker's gateway through the fleet.
-    pub fn over(
-        stream: UnixStream,
-        name: &str,
-        hash: &str,
-        notify: Notify,
-        within: Duration,
-    ) -> Result<Arc<Self>> {
-        Self::start(stream, name, hash, notify, within, false)
     }
 
     fn start(
@@ -243,7 +267,7 @@ impl Upstream {
         self.pending.lock().unwrap().insert(id, sender);
         let mut request = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         if let Some(caller) = caller.filter(|_| self.takes_caller) {
-            request[bridge::CALLER_FIELD] = json!(caller);
+            request[CALLER_FIELD] = json!(caller);
         }
         let sent = self.write(&request);
         if let Err(error) = sent {

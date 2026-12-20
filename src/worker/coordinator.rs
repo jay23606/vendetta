@@ -15,7 +15,6 @@ use vendetta_coordinator::coordinator::client::{
 use vendetta_coordinator::coordinator::{now_ms, serve};
 
 use std::{
-    collections::HashMap,
     path::{Path, PathBuf},
     sync::{
         Arc, Condvar, Mutex,
@@ -266,9 +265,6 @@ vendetta_instance::instance_local! {
 vendetta_instance::instance_local! {
     static SUSPENDED_OPENED: Mutex<Vec<SuspendedPipeEntry>> = Mutex::new(Vec::new());
 }
-vendetta_instance::instance_local! {
-    static SUSPENDED_ACCEPTED: Mutex<HashMap<String, SuspendedPipeEntry>> = Mutex::new(HashMap::new());
-}
 
 fn wait_or_stop(duration: Duration) -> bool {
     let (lock, cv) = &*STOP_GATE;
@@ -287,15 +283,8 @@ fn store_suspended(pipes: Vec<vendetta_link::pipes::SuspendedPipe>) {
     }
     let expires = Instant::now() + suspend_ttl();
     let mut opened = SUSPENDED_OPENED.lock().unwrap();
-    let mut accepted = SUSPENDED_ACCEPTED.lock().unwrap();
     for pipe in pipes {
-        if pipe.target == crate::tools::fleet::TARGET
-            && pipe.socket_name == crate::tools::fleet::SOCKET
-        {
-            accepted.insert(pipe.id.clone(), SuspendedPipeEntry { pipe, expires });
-        } else {
-            opened.push(SuspendedPipeEntry { pipe, expires });
-        }
+        opened.push(SuspendedPipeEntry { pipe, expires });
     }
 }
 
@@ -303,14 +292,11 @@ fn prune_suspended() -> bool {
     let now = Instant::now();
     let mut opened = SUSPENDED_OPENED.lock().unwrap();
     opened.retain(|entry| entry.expires > now);
-    let mut accepted = SUSPENDED_ACCEPTED.lock().unwrap();
-    accepted.retain(|_, entry| entry.expires > now);
-    !opened.is_empty() || !accepted.is_empty()
+    !opened.is_empty()
 }
 
 fn clear_suspended() {
     SUSPENDED_OPENED.lock().unwrap().clear();
-    SUSPENDED_ACCEPTED.lock().unwrap().clear();
 }
 
 /// Adopts suspended pipes handed over from a previous worker process.
@@ -333,23 +319,13 @@ pub fn suspend_for_handover() -> Vec<vendetta_link::pipes::SuspendedPipe> {
         let _ = thread.join();
     }
     let now = Instant::now();
-    let mut out: Vec<_> = SUSPENDED_OPENED
+    SUSPENDED_OPENED
         .lock()
         .unwrap()
         .drain(..)
         .filter(|entry| entry.expires > now)
         .map(|entry| entry.pipe)
-        .collect();
-    out.extend(
-        SUSPENDED_ACCEPTED
-            .lock()
-            .unwrap()
-            .drain()
-            .map(|(_, entry)| entry)
-            .filter(|entry| entry.expires > now)
-            .map(|entry| entry.pipe),
-    );
-    out
+        .collect()
 }
 
 /// `coordinator_status`.
@@ -428,7 +404,7 @@ fn supervise(path: &Path, publish: &Publish, hooks: crate::worker::fleet::Hooks)
         // The coordinator's proxies served while joined, gone once not;
         // and other workers' gateways reached through it.
         super::proxies::sync();
-        crate::tools::fleet::sync();
+        crate::tools::pipe::sync();
         let has_pipes = prune_suspended();
         let Some((url, enrolled)) = target(path) else {
             super::leases::enrolled(None);
@@ -724,33 +700,9 @@ fn linked(
                     target,
                     socket,
                     id,
-                } => link.join_pipe_resumable(
-                    s,
-                    id,
-                    &target,
-                    &socket,
-                    (target == crate::tools::fleet::TARGET
-                        && socket == crate::tools::fleet::SOCKET)
-                        .then(crate::tools::fleet::provide_socket),
-                ),
-                Own::ResumePipe {
-                    s,
-                    id,
-                    rx_written,
-                    wrote_eof,
-                } => {
-                    let entry = {
-                        let now = Instant::now();
-                        let mut map = SUSPENDED_ACCEPTED.lock().unwrap();
-                        map.retain(|_, item| item.expires > now);
-                        map.remove(&id)
-                    };
-                    if let Some(entry) = entry {
-                        link.resume_accepted(s, entry.pipe, rx_written, wrote_eof);
-                    } else {
-                        link.refuse_pipe(s, "Pipe timed out before relink");
-                    }
-                }
+                } => link.join_pipe_resumable(s, id, &target, &socket, None),
+                // The coordinator opens no pipe to a worker that outlives a link.
+                Own::ResumePipe { s, .. } => link.refuse_pipe(s, "Pipe timed out before relink"),
                 Own::ResumedPipe {
                     s,
                     rx_written,
@@ -827,7 +779,7 @@ fn linked(
                 // Claims made while the coordinator could not hear them.
                 sync_claims();
                 super::proxies::sync();
-                crate::tools::fleet::sync();
+                crate::tools::pipe::sync();
                 if target(path).is_none_or(|(now, again)| now != url || again != *enrolled) {
                     return Ok(false);
                 }

@@ -58,6 +58,8 @@ Every command of the `vendetta` binary. This page is written from `vendetta 0.1.
 | [`vendetta api`](#vendetta-api) | The control socket's and app protocol's machine-readable schemas |
 | [`vendetta plugin`](#vendetta-plugin) | Plugins from a Git repository: install, list, update, remove, turn on or off, and search the public index |
 | [`vendetta workflow`](#vendetta-workflow) | Workflows: instructions for the Master, managers, members, and agents, and team settings, from a repository; install, scope, and edit them |
+| [`vendetta skill`](#vendetta-skill) | Skills for every agent of yours: review, install, update, list and remove them from a repository or a folder of yours |
+| [`vendetta mcp`](#vendetta-mcp) | MCP servers for every agent of yours: add (a URL), remove, list |
 | [`vendetta owner`](#vendetta-owner) | What agents may do in your place ([owner] agents\_may), and your confirm of it |
 | [`vendetta app`](#vendetta-app) | Pair and manage app devices (pair, devices, revoke) and inspect the app's recovery |
 | [`vendetta apps`](#vendetta-apps) | Apps: ready-made pages from the marketplace, used by your chat |
@@ -2416,10 +2418,12 @@ Options:
       --git                    
       --voice                  
       --skill <NAME>           One of your skills, by name
-      --mcp <NAME>             One of your MCP servers, by name: every tool it lists, later ones too; another worker's (or the coordinator's) NAME@WORKER
-      --tool <SERVER/TOOL>     One tool of one of your MCP servers: SERVER/TOOL; another worker's (or the coordinator's) SERVER@WORKER/TOOL
+      --mcp <NAME>             One of your MCP servers, by name: every tool it lists, later ones too
+      --tool <SERVER/TOOL>     One tool of one of your MCP servers: SERVER/TOOL
       --vault <REF>            A whole vault: SCHEME://VAULT, by name or id
       --item <REF>             One item: SCHEME://VAULT/ITEM, by name or id
+      --skip <WHAT>            With `host`: the owner's own agents do not get these, on every host: `skill:NAME`, `mcp:NAME`, `tool:SERVER/TOOL`
+      --unskip <WHAT>          With `host`: they get these again
       --off                    Stop sharing what the flags name (or, with --with, the project)
       --with <PERSON>          Share the project TARGET with this person, whole
       --leave                  Leave PERSON/PROJECT, shared with you
@@ -2521,7 +2525,7 @@ vendetta tools [OPTIONS] <COMMAND>
 
 ### `vendetta tools status`
 
-The gateway's servers, the other workers' gateways, and each place that takes tools with the sessions using each server; never a definition
+The gateway's servers, and each place that takes tools with the sessions using each server; never a definition
 
 ```text
 vendetta tools status [OPTIONS]
@@ -3751,6 +3755,214 @@ vendetta workflow check [OPTIONS] <FOLDER>
 ```text
 Arguments:
   <FOLDER>  
+```
+
+## `vendetta skill`
+
+Skills for every agent of yours: review, install, update, list and remove them from a repository or a folder of yours
+
+```text
+vendetta skill [OPTIONS] <COMMAND>
+```
+
+### `vendetta skill review`
+
+Fetch a source and print its skills whole: their files, what the scan flagged, and the commit an install pins. Installs nothing
+
+```text
+vendetta skill review [OPTIONS] <SOURCE>
+```
+
+```text
+Arguments:
+  <SOURCE>  OWNER/REPO[/FOLDER] on GitHub, HOST/OWNER/REPO[/FOLDER], or a git URL or path with //FOLDER after it
+```
+
+```text
+Options:
+      --ref <GIT_REF>    
+      --json             
+```
+
+### `vendetta skill install`
+
+Review a source, then, once you confirm, install its skills at that commit for every agent of yours
+
+```text
+vendetta skill install [OPTIONS] <SOURCE>
+```
+
+```text
+Arguments:
+  <SOURCE>  
+```
+
+```text
+Options:
+      --ref <GIT_REF>      
+      --skill <NAMES>      Install only these of the source's skills; all when none
+      --live               Read a folder of yours live, where it is: no commit is pinned
+      --confirm <CONFIRM>  Confirm a flagged file, `PATH:SHA256`
+      --yes                
+```
+
+### `vendetta skill update`
+
+Fetch an installed skill's source again; once you confirm what changed, move it to the new commit
+
+```text
+vendetta skill update [OPTIONS] <NAME>
+```
+
+```text
+Arguments:
+  <NAME>  
+```
+
+```text
+Options:
+      --check              Only say whether it changed
+      --confirm <CONFIRM>  Confirm a flagged file, `PATH:SHA256`
+      --yes                
+```
+
+### `vendetta skill import`
+
+Take the skills your harnesses hold (Claude's, Codex's, omp's, OpenCode's, Antigravity's and `~/.agents/skills`) into the library, once: each is copied and checked, then removed from the harnesses. A skill several of them link is one
+
+```text
+vendetta skill import [OPTIONS] [NAMES]...
+```
+
+```text
+Arguments:
+  [NAMES]...  Only these; all when none
+```
+
+```text
+Options:
+      --confirm <CONFIRM>  Confirm a flagged file, `PATH:SHA256`
+      --from <SOURCE>      Take the copy this one holds: `claude`, `codex`, `omp`, `opencode`, `agy` or `agents` (`~/.agents/skills`). Needed when harnesses hold different folders of one name; refused for a name it does not hold
+      --yes                
+```
+
+### `vendetta skill list`
+
+The library's skills: name, source, commit
+
+```text
+vendetta skill list [OPTIONS]
+```
+
+```text
+Options:
+      --json             
+```
+
+### `vendetta skill remove`
+
+Remove a skill from the library, for every agent
+
+```text
+vendetta skill remove [OPTIONS] <NAME>
+```
+
+```text
+Arguments:
+  <NAME>  
+```
+
+```text
+Options:
+      --yes              
+```
+
+## `vendetta mcp`
+
+MCP servers for every agent of yours: add (a URL), remove, list
+
+```text
+vendetta mcp [OPTIONS] <COMMAND>
+```
+
+### `vendetta mcp add`
+
+Add an MCP server (a URL) for every agent of yours. A header's value is a secret reference such as `local://MCP/brave/key`, never the secret
+
+```text
+vendetta mcp add [OPTIONS] <NAME> <URL>
+```
+
+```text
+Arguments:
+  <NAME>  
+  <URL>   
+```
+
+```text
+Options:
+      --header <NAME=REFERENCE>    `NAME=REFERENCE`, once per header
+      --oauth                      The server signs in with OAuth: then `vendetta mcp login NAME`
+      --client-id <ID>             Its OAuth client id, for a server that registers no client
+      --client-secret <REFERENCE>  A secret reference to that client's secret
+      --caller                     Send the server `X-Vendetta-Caller`, the token of the agent calling, for a server that checks it: only one on this machine or your tailnet
+```
+
+### `vendetta mcp remove`
+
+Remove a server from the library, for every agent
+
+```text
+vendetta mcp remove [OPTIONS] <NAME>
+```
+
+```text
+Arguments:
+  <NAME>  
+```
+
+### `vendetta mcp login`
+
+Sign in to a server that asks for it: your browser opens its page, and the token is kept in the `[plugins.tools] tokens` vault
+
+```text
+vendetta mcp login [OPTIONS] <NAME>
+```
+
+```text
+Arguments:
+  <NAME>  
+```
+
+### `vendetta mcp import`
+
+Take the HTTP servers your harnesses hold into the library, once, and remove them from the harnesses. A server with a secret in its header is listed with what to do, never copied
+
+```text
+vendetta mcp import [OPTIONS] [NAMES]...
+```
+
+```text
+Arguments:
+  [NAMES]...  Only these; all when none
+```
+
+```text
+Options:
+      --yes              
+```
+
+### `vendetta mcp list`
+
+The library's servers
+
+```text
+vendetta mcp list [OPTIONS]
+```
+
+```text
+Options:
+      --json             
 ```
 
 ## `vendetta owner`

@@ -13,6 +13,7 @@ use std::{
 };
 
 pub mod child;
+pub mod header;
 mod secret_ref;
 mod worker;
 

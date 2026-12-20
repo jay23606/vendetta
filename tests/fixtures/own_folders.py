@@ -25,6 +25,11 @@ It fails, too, when it adds to the user's global git config (`GIT_CONFIG_GLOBAL`
 folder of its processes, or a providers' `gitconfig` other than the real worker's: git config
 is per `HOME`, which checks share with the user.
 
+Before the check starts, each harness plugin binary in the build folder is asked where it keeps
+its tools (`vendetta-harness-NAME tools-home`): one that does not answer a folder under the check's
+`VENDETTA_TEST_HARNESS_HOME` (a build from before the hook) is refused, so no worker started on it
+registers in the user's files (tests/own_folders_stale.py).
+
 Processes are sampled from /proc; without it (macOS) from `ps` (procs.py).
 """
 
@@ -38,6 +43,7 @@ import uuid
 from pathlib import Path
 
 import procs
+import real_harness
 
 FOLDERS = ('XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME')
 MARK = 'VENDETTA_OWN_FOLDERS'
@@ -117,6 +123,68 @@ def note(env, core, real, states, used):
         states.add(state)
 
 
+def stale_binaries(env, bin_dir):
+    """The harness plugin binaries in `bin_dir` that do not keep their tools under the check's
+    own `VENDETTA_TEST_HARNESS_HOME`: one built before the hook, or answering another home. Each
+    is asked (`vendetta-harness-NAME tools-home`) with the worker's environment, so a stale one
+    is found before a worker starts it and registers in the user's files."""
+    home = os.path.realpath(env['VENDETTA_TEST_HARNESS_HOME'])
+    stale = []
+    for binary in sorted(Path(bin_dir).glob('vendetta-harness-*')):
+        if not (binary.is_file() and os.access(binary, os.X_OK)) or binary.suffix:
+            continue
+        try:
+            asked = subprocess.run([str(binary), 'tools-home'], env=env, capture_output=True, text=True,
+                                   timeout=20, stdin=subprocess.DEVNULL)
+            answer = os.path.realpath(asked.stdout.strip()) if asked.returncode == 0 and asked.stdout.strip() else ''
+        except (OSError, subprocess.SubprocessError):
+            answer = ''
+        if answer != home and not answer.startswith(home + os.sep):
+            stale.append(binary.name)
+    return stale
+
+
+def binary_folders():
+    """Every folder a worker of a check starts harness plugins from: the itest build and the
+    sandbox image's (`tests/fixtures/sandbox_build.py`), when built."""
+    target = Path(__file__).resolve().parents[2] / 'target'
+    folders = [Path(os.environ.get('VENDETTA_TEST_BIN') or target / 'itest')]
+    # The image's binaries are Linux's: another host does not run them.
+    if sys.platform.startswith('linux'):
+        folders.append(Path(os.environ.get('VENDETTA_SANDBOX_BIN') or target / 'sandbox/bin'))
+    return [folder for folder in folders if folder.is_dir()]
+
+
+def refuse_stale_binaries(env, bin_dir):
+    stale = stale_binaries(env, bin_dir)
+    if stale:
+        what = ("the sandbox image's binaries (tests/fixtures/sandbox_build.py)"
+                if Path(bin_dir).parent.name == 'sandbox' else 'the itest binaries (tests/fixtures/build.py)')
+        raise SystemExit(f'{", ".join(stale)} in {bin_dir} does not keep its tools under '
+                         f'VENDETTA_TEST_HARNESS_HOME: rebuild {what}, '
+                         'so no worker registers in the user\'s files.')
+
+
+GUARD = """#!/bin/sh
+# No test reaches the real systemd-creds: an unprivileged `encrypt --with-key=tpm2` pops a polkit
+# password dialog on the owner's desktop. This answers "no TPM", so local-secrets keeps its key in a file.
+printf '%s\\n' "$*" >> "$(dirname "$0")/calls"
+exit 1
+"""
+
+
+def guard(env):
+    """Puts a `systemd-creds` of this check's own first on `env`'s PATH: it refuses everything, records
+    each call in `calls` beside it, and the real one is out of reach of every worker the check starts.
+    Returns the folder."""
+    folder = Path(tempfile.mkdtemp(prefix='vt-g-', dir='/tmp' if os.path.isdir('/tmp') else None))
+    script = folder / 'systemd-creds'
+    script.write_text(GUARD)
+    script.chmod(0o755)
+    env['PATH'] = f'{folder}{os.pathsep}{env.get("PATH", "")}'
+    return folder
+
+
 def own(real):
     """A fresh root with the check's folders, and the environment naming them. The runtime
     folder's path stays short: sockets under it (Hyprland's) must fit in 108 bytes."""
@@ -133,6 +201,10 @@ def own(real):
             if not entry.startswith('vendetta'):
                 (runtime / entry).symlink_to(real / entry)
     env['XDG_RUNTIME_DIR'] = str(runtime)
+    # Where the harnesses' plugins register skills and servers: a home of its own, never the user's.
+    harness_home = root / 'h'
+    harness_home.mkdir(mode=0o700)
+    env['VENDETTA_TEST_HARNESS_HOME'] = str(harness_home)
     # The slot locks stay shared with every other checkout, where tests/slot keeps them.
     env.setdefault('VENDETTA_SLOT_LOCKS', os.path.join(os.environ.get('XDG_RUNTIME_DIR') or '/tmp', 'vendetta-slots'))
     return root, env
@@ -191,46 +263,80 @@ def main(argv):
     git_before = read_lines(configs)
     real_state = os.environ.get('XDG_STATE_HOME') or os.path.join(os.environ.get('HOME', ''), '.local/state')
     real_include = os.path.join(real_state, 'vendetta/providers/gitconfig')
+    harness_before = real_harness.snapshot()
     root, env = (None, dict(os.environ)) if keep else own(real)
-    token = uuid.uuid4().hex
-    child = subprocess.Popen(command, env={**env, MARK: token})
-    for name in ('SIGINT', 'SIGTERM', 'SIGHUP'):
-        signal.signal(getattr(signal, name), lambda number, _: child.send_signal(number))
-    states, used = set(), set()
-    while True:
-        sample(token, real, states, used)
+    guarded = guard(env)
+    # `--real` keeps the real runtime, config and data folders (rootless Podman's), not the
+    # harnesses' configs: those get a home of the check's own either way.
+    home = None
+    if keep:
+        home = tempfile.mkdtemp(prefix='vt-h-', dir='/tmp' if os.path.isdir('/tmp') else None)
+        env['VENDETTA_TEST_HARNESS_HOME'] = home
+    def clean():
+        for folder in (root, home, guarded):
+            if folder is not None:
+                shutil.rmtree(folder, ignore_errors=True)
+
+    if command[0] != 'cargo':
         try:
-            code = child.wait(timeout=SAMPLE_SECONDS)
-            break
-        except subprocess.TimeoutExpired:
-            pass
-    sample(token, real, states, used)
-    if root is not None:
-        shutil.rmtree(root, ignore_errors=True)
-    own_paths = {str(root)} if root is not None else set()
-    own_paths |= {state for state in states | used if state != real_state}
-    leaks = git_leaks(git_before, read_lines(configs), own_paths, real_include)
-    if leaks:
-        shown = '\n  '.join(leaks[:20])
-        print(f'FAIL {" ".join(command)[:200]} changed the user\'s global git config:\n  {shown}', file=sys.stderr)
-        return code or 1
-    hashes = {state_hash(state) for state in states}
-    left = sorted(path for path in listing(real) - before
-                  if path.split('/', 1)[1][:16] in hashes and (real / 'vendetta' / path).exists())
-    if left:
-        shown = '\n  '.join(str(real / 'vendetta' / path) for path in left[:20])
-        more = f'\n  ... and {len(left) - 20} more' if len(left) > 20 else ''
-        print(f'FAIL {" ".join(command)[:200]} left {len(left)} files in the real runtime folder:\n  {shown}{more}',
-              file=sys.stderr)
-        return code or 1
-    long = sorted(state for state in used
-                  if len(os.fsencode(state)) > MAX_STATE and not person_state(state))
-    if long:
-        shown = '\n  '.join(f'{state} ({len(os.fsencode(state))} bytes)' for state in long[:20])
-        print(f'FAIL {" ".join(command)[:200]} ran workers whose state folder is longer than the {MAX_STATE} '
-              f'bytes native bridges\' sockets allow:\n  {shown}', file=sys.stderr)
-        return code or 1
-    return code
+            for folder in binary_folders():
+                refuse_stale_binaries(env, folder)
+        except SystemExit:
+            clean()
+            raise
+    try:
+        token = uuid.uuid4().hex
+        child = subprocess.Popen(command, env={**env, MARK: token})
+        for name in ('SIGINT', 'SIGTERM', 'SIGHUP'):
+            signal.signal(getattr(signal, name), lambda number, _: child.send_signal(number))
+        states, used = set(), set()
+        while True:
+            sample(token, real, states, used)
+            try:
+                code = child.wait(timeout=SAMPLE_SECONDS)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+        sample(token, real, states, used)
+        clean()
+        own_paths = {str(root)} if root is not None else set()
+        own_paths |= {state for state in states | used if state != real_state}
+        touched = real_harness.changed(harness_before)
+        if touched:
+            print(f'FAIL {" ".join(command)[:200]} changed {", ".join(touched)}, which no test may touch '
+                  '(tests/fixtures/real_harness.py)', file=sys.stderr)
+            return code or 1
+        leaks = git_leaks(git_before, read_lines(configs), own_paths, real_include)
+        if leaks:
+            shown = '\n  '.join(leaks[:20])
+            print(f'FAIL {" ".join(command)[:200]} changed the user\'s global git config:\n  {shown}', file=sys.stderr)
+            return code or 1
+        hashes = {state_hash(state) for state in states}
+        left = sorted(path for path in listing(real) - before
+                      if path.split('/', 1)[1][:16] in hashes and (real / 'vendetta' / path).exists())
+        if left:
+            shown = '\n  '.join(str(real / 'vendetta' / path) for path in left[:20])
+            more = f'\n  ... and {len(left) - 20} more' if len(left) > 20 else ''
+            print(f'FAIL {" ".join(command)[:200]} left {len(left)} files in the real runtime folder:\n  {shown}{more}',
+                  file=sys.stderr)
+            return code or 1
+        long = sorted(state for state in used
+                      if len(os.fsencode(state)) > MAX_STATE and not person_state(state))
+        if long:
+            shown = '\n  '.join(f'{state} ({len(os.fsencode(state))} bytes)' for state in long[:20])
+            print(f'FAIL {" ".join(command)[:200]} ran workers whose state folder is longer than the {MAX_STATE} '
+                  f'bytes native bridges\' sockets allow:\n  {shown}', file=sys.stderr)
+            return code or 1
+        return code
+    except BaseException:
+        # An exception or an interrupt ends the check without the report above: name the change anyway.
+        touched = real_harness.changed(harness_before)
+        if touched:
+            print(f'FAIL {" ".join(command)[:200]} was cut short and changed {", ".join(touched)}, '
+                  'which no test may touch (tests/fixtures/real_harness.py)', file=sys.stderr)
+        raise
+    finally:
+        clean()
 
 
 if __name__ == '__main__':

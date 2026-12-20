@@ -349,7 +349,54 @@ def after_cases():
           and 'ios/scripts/isim-smoke.sh --build' in checks(after), after)
 
 
+def tools_cases():
+    """A change to the tools plugin or the worker's tools module selects the tools checks: no hub of
+    run.py's map leaves it with none."""
+    import run
+    config = run.load()
+    for path in ['plugins/tools/src/main.rs', 'plugins/tools/src/gateway/session.rs', 'plugins/tools/src/share/mod.rs',
+                 'plugins/tools/src/gateway/relay.rs', 'plugins/tools/src/library/consume.rs', 'src/tools/mod.rs']:
+        chosen = {entry['run'] for entry, _ in run.select([path], config)}
+        check(f'{path} selects the tools checks',
+              {'python3 tests/central_mcp.py', 'python3 tests/skills_library.py'} <= chosen, sorted(chosen))
+
+
+def creds_cases():
+    """No test reaches the real systemd-creds: own_folders.py puts a guard first on the PATH of everything
+    a check starts, and no test names the real program by path."""
+    import own_folders
+    env = {'PATH': os.environ.get('PATH', '')}
+    folder = own_folders.guard(env)
+    try:
+        found = subprocess.run(['sh', '-c', 'command -v systemd-creds; systemd-creds --user has-tpm2'],
+                               env=env, capture_output=True, text=True)
+        lines = found.stdout.split()
+        check('a check starts with the guard systemd-creds first on PATH',
+              lines[:1] == [str(folder / 'systemd-creds')] and found.returncode != 0, found.stdout)
+        check('the guard records what asked it', (folder / 'calls').read_text() == '--user has-tpm2\n')
+    finally:
+        import shutil
+        shutil.rmtree(folder, ignore_errors=True)
+    named = [str(path.relative_to(ROOT)) for path in (ROOT / 'tests').rglob('*.py')
+             if path.name != 'gate_guards.py' and 'bin/systemd-creds' in path.read_text()]
+    check('no test names the real systemd-creds by path', not named, named)
+    # Every test that starts `coordinator run` itself gives it the guard (owned_worker.guarded).
+    import re
+    bare = []
+    for path in sorted((ROOT / 'tests').glob('*.py')):
+        if path.name in ('gate_guards.py', 'config_docs.py'):
+            continue
+        text = path.read_text()
+        for start in re.finditer(r"'coordinator', 'run'\]", text):
+            env = re.compile(r'env=([\w.]+\(?)').search(text, start.end())
+            if not env or not env.group(1).startswith('owned_worker.guarded('):
+                bare.append(f'{path.name}:{text.count(chr(10), 0, start.start()) + 1}')
+    check('every test that starts a coordinator gives it the systemd-creds guard', not bare, bare)
+
+
 def main():
+    creds_cases()
+    tools_cases()
     sleeps_cases()
     after_cases()
     budget_cases()

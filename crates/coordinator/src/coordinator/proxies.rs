@@ -57,7 +57,8 @@ pub fn offered(plugins: &toml::Table) -> Proxies {
     };
     Proxies {
         claude: on(CLAUDE),
-        tools: on(TOOLS),
+        // On with no table: a coordinator runs it by default.
+        tools: !plugins.contains_key(TOOLS) || on(TOOLS),
         git: if on(GIT) {
             plugins[GIT]
                 .get("hosts")
@@ -416,6 +417,8 @@ fn report_part(method: &str, report: &Value, id: &str) -> Value {
 /// plugins' last reports.
 pub fn linked(coordinator: &Coordinator, id: &str) {
     coordinator.proxy_targets.changed();
+    // A Master that linked after the plugins declared hears their references.
+    super::plugins::announce_declared(coordinator);
     let reports = coordinator.proxy_targets.reports.lock().unwrap().clone();
     for (method, report) in reports {
         tell(coordinator, id, method, report_part(method, &report, id));
@@ -457,17 +460,16 @@ pub(super) fn answer(
             json!({})
         }
         "people" => people(coordinator),
+        // Items of its own in a provider, and the references it reads.
+        method if vendetta_secrets::plugin_api::serves(method) => {
+            super::plugin_secrets::serve(coordinator, plugin, method, params)?
+        }
         vendetta_protocol::secrets::SECRET_CONFIG => {
             super::plugins::secret_config(coordinator, plugin, params)?
         }
         // The coordinator's gateway serves the fleet only: no targets here.
         "tools_targets" if plugin == TOOLS => json!({"targets": []}),
-        "share_clash_names" if plugin == TOOLS => {
-            json!({"people": {}, "sandboxes": {"skills": [], "mcp": []}})
-        }
-        "tools_report" | "share_items_report" | "share_clashes_report" if plugin == TOOLS => {
-            json!({})
-        }
+        "tools_report" | "share_items_report" if plugin == TOOLS => json!({}),
         // The coordinator's proxy refreshes its own login; nothing is synced to it.
         "claude_sync" if plugin == CLAUDE => json!({"synced": false}),
         // Its own pages: each worker shows its part of the reports.
@@ -632,13 +634,17 @@ mod tests {
             Proxies {
                 claude: true,
                 git: vec!["git.example.dev".into()],
-                tools: false,
+                tools: true,
             }
         );
-        let off: toml::Table =
-            toml::from_str("[claude-proxy]\nenabled = false\n[git-proxy]\n").unwrap();
+        // `tools` runs on a coordinator with no table, and not when it is off.
+        let off: toml::Table = toml::from_str(
+            "[claude-proxy]\nenabled = false\n[git-proxy]\n[tools]\nenabled = false\n",
+        )
+        .unwrap();
         assert!(!offered(&off).any());
-        assert!(!offered(&toml::Table::new()).any());
+        let bare = offered(&toml::Table::new());
+        assert!(bare.tools && !bare.claude && bare.git.is_empty());
     }
 
     #[test]

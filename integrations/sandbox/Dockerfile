@@ -126,7 +126,6 @@ ENV PATH=/usr/local/bin:/usr/bin:/bin:/home/agent/.local/share/bin:/home/agent/.
     PIPX_HOME=/home/agent/.local/share/pipx \
     PIPX_BIN_DIR=/home/agent/.local/share/bin \
     PLAYWRIGHT_BROWSERS_PATH=/home/agent/.local/share/ms-playwright \
-    CLAUDE_CODE_PLUGIN_DIRS=/run/vendetta-claude/shared/plugin \
     CLAUDE_CONFIG_DIR=/home/agent/.claude \
     PI_CODING_AGENT_DIR=/home/agent/.local/state/omp/agent \
     CODEX_HOME=/home/agent/.local/state/codex \

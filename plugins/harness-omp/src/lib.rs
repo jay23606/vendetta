@@ -4,6 +4,7 @@
 mod blocker;
 mod commands;
 mod records;
+mod tools;
 mod usage;
 
 pub use records::{conversation_title, read_blob, read_image};
@@ -436,6 +437,24 @@ impl Plugin for Omp {
             context.text_end,
             false,
         )
+    }
+
+    fn tools_home(&self) -> Result<PathBuf> {
+        tools::agent_folder()
+    }
+
+    fn tools_register(
+        &self,
+        request: &vendetta_harness::wire::RegisterRequest,
+    ) -> Result<vendetta_harness::wire::Registered> {
+        tools::register(&tools::agent_folder()?, request)
+    }
+
+    fn tools_import(
+        &self,
+        request: &vendetta_harness::wire::ImportRequest,
+    ) -> Result<vendetta_harness::wire::Imported> {
+        tools::import(&tools::agent_folder()?, request)
     }
 
     /// The extension in omp's agent folder's `extensions`, beside the

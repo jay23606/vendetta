@@ -25,26 +25,36 @@ fn key(dir: &Path) -> Result<hmac::Key> {
         .with_context(|| format!("Create {}", dir.display()))?;
     let path = dir.join(KEY);
     let mut bytes = [0u8; 32];
-    match OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&path)
-    {
-        Ok(mut file) => {
-            ring::rand::SystemRandom::new()
-                .fill(&mut bytes)
-                .map_err(|_| anyhow::anyhow!("No randomness for the caller key"))?;
+    if !path.exists() {
+        // Written whole under a name of its own, then linked into place: a
+        // reader never sees it half written, and the first link wins.
+        ring::rand::SystemRandom::new()
+            .fill(&mut bytes)
+            .map_err(|_| anyhow::anyhow!("No randomness for the caller key"))?;
+        let mut suffix = [0u8; 8];
+        ring::rand::SystemRandom::new()
+            .fill(&mut suffix)
+            .map_err(|_| anyhow::anyhow!("No randomness for the caller key"))?;
+        let temporary = dir.join(format!(".{KEY}.{}", URL_SAFE_NO_PAD.encode(suffix)));
+        let written = (|| -> Result<()> {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&temporary)?;
             file.write_all(&bytes)?;
             file.sync_all()?;
-        }
-        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-            let mut file = fs::File::open(&path)?;
-            file.read_exact(&mut bytes)
-                .context("The caller key is unreadable")?;
-        }
-        Err(error) => return Err(error).context("Create the caller key"),
+            match fs::hard_link(&temporary, &path) {
+                Err(error) if error.kind() != ErrorKind::AlreadyExists => Err(error.into()),
+                _ => Ok(()),
+            }
+        })();
+        let _ = fs::remove_file(&temporary);
+        written.context("Create the caller key")?;
     }
+    let mut file = fs::File::open(&path)?;
+    file.read_exact(&mut bytes)
+        .context("The caller key is unreadable")?;
     Ok(hmac::Key::new(hmac::HMAC_SHA256, &bytes))
 }
 
@@ -100,5 +110,26 @@ mod tests {
             .permissions()
             .mode();
         assert_eq!(mode & 0o777, 0o600);
+    }
+
+    /// Many first callers at once agree on one key, and none reads it half
+    /// written; nothing of the writing is left beside it.
+    #[test]
+    fn callers_racing_to_make_the_key_agree_on_one() {
+        for _ in 0..20 {
+            let dir = tempfile::tempdir().unwrap();
+            let tokens: Vec<String> = std::thread::scope(|scope| {
+                let made: Vec<_> = (0..8)
+                    .map(|_| scope.spawn(|| token(dir.path(), "boot:42:1000").unwrap()))
+                    .collect();
+                made.into_iter().map(|made| made.join().unwrap()).collect()
+            });
+            assert!(tokens.iter().all(|token| *token == tokens[0]), "{tokens:?}");
+            let names: Vec<_> = fs::read_dir(dir.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            assert_eq!(names, [KEY], "{names:?}");
+        }
     }
 }

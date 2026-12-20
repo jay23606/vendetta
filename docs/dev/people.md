@@ -4,7 +4,7 @@ Rules for people under the admin's account (`people::person`, `people::members`)
 
 ## Where things live
 
-- Provider UI is plugin UI (docs/dev/plugin-ui.md); the apps name no provider.
+- Provider UI is plugin UI; the apps name no provider.
 - `people::remote` holds what `peers/route.rs` and `sandboxes/route.rs` share (wrapping keys, dropping paths, bounded calls, merged listings). Who may call what stays in each route.
 - `people::remote_services` (`service_call` `at`): only a host into its sandboxes (`reporter`) and the admin into a person's worker (`person.admin`), for methods declaring that `remote`. Never sideways; written once; a link ending after the write is `service_uncertain`. A settling link is waited for within half the deadline, so a worker's start never reads a running sandbox as finished.
 - `people::shared_services` names no service: plugins declare their people methods and bounds.
@@ -15,7 +15,7 @@ These rules are the owner's: change them only when asked, and add new ones here,
 
 ### People
 
-- A person is a Vendetta under the admin's account: user units `vendetta-person-{schedule,notify}@NAME`, folder `people/NAME`. Nothing needs root. `update` rewrites its own config tables and keeps the rest.
+- A person is a Vendetta under the admin's account: user units `vendetta-person-{schedule,notify}@NAME`, folder `people/NAME`. Nothing needs root. `update` rewrites its own config tables and keeps the rest. `vendetta person NAME` sets `VENDETTA_PERSON` (`vendetta_protocol::PERSON_ENV`) for the worker and its plugins: a harness plugin never writes the real harness configs under it.
 - Their agents run only in their sandbox projects, in the admin's rootless Podman as the image's user, named `vendetta.NAME.PROJECT`, labelled theirs, within `[people]` limits. Every host launch, session, host project file, and host plugin of theirs is refused (`contained`).
 - Workers link over one socket per caller, `links/SERVER/CALLER.sock`: the socket names the caller, never a uid or what it claims.
 - A sandbox sees only its own clone, volumes, and target sockets: never a link or control socket, nor another person's.
@@ -23,6 +23,7 @@ These rules are the owner's: change them only when asked, and add new ones here,
 - The admin may turn a person's Master off (`--master off`, asks first): no `[master.start]`, Chats sandbox stopped, its chats resumable, the Master's not.
 - Removal plans list each sandbox and remove only what was planned; `--keep-state` exports volumes first.
 - A link rereads only what the linked worker's event names, at most every 300 ms, everything at least every 15 s. A prompts event is passed on only when prompts changed, so two linked workers never bounce one.
+- A sandbox's `Notes` event makes its link read `agent_notes` once: only notes of chats of agents the sandbox lists reach the host, under `sandbox_key`, one line each; any other key is dropped.
 
 ### Sharing
 
@@ -33,7 +34,7 @@ These rules are the owner's: change them only when asked, and add new ones here,
 - Claude and Git switch at once (proxies serve a target's socket only while it gets them; every person's sandbox mounts both folders). A sandbox's own Claude login is chosen when its container is made.
 - Agents set skills only; Claude, Git, Voice, servers, and passwords are the owner's (`owner_only`).
 - The admin's credentials never leave the admin: a person gets a socket or link method, never a token or key.
-- A person's own skill or server of a name wins in their sandbox. Their own Master is a person setting (`instances.json` `master`), not an entry.
+- Their own Master is a person setting (`instances.json` `master`), not an entry.
 
 ### Providers
 

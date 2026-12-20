@@ -3,6 +3,7 @@
 use super::*;
 use vendetta_protocol::rpc::control::{
     ConfirmMasterStart, Confirmed, HarnessAnswer, HarnessCall, MasterFeed, Told,
+    ToolsHarnessImport, ToolsHarnessImported,
 };
 use vendetta_protocol::rpc::launch::{
     Checked, CreateAgent, Created, DeliverFirst, InTerminal, Launched, Managed, Placement,
@@ -18,6 +19,7 @@ pub(super) const METHODS: &[Method] = &[
     ("resume_agent", resume_agent),
     ("deliver_first", deliver_first),
     ("harness_call", harness_call),
+    ("tools_harness_import", tools_harness_import),
 ];
 
 /// One call of a harness a plugin serves, for a process of yours that is not
@@ -29,6 +31,7 @@ fn harness_call(control: &mut Control, name: &str, arguments: Value) -> Result<V
     let harness = call.harness.as_str();
     let mut request: vendetta_harness::rpc::Request =
         serde_json::from_value(call.request).context("Invalid harness request")?;
+    relayable(&request)?;
     // A headless answer runs the program this worker runs the harness through.
     if let vendetta_harness::rpc::Request::CompleteCommand(complete) = &mut request
         && vendetta_agents::agents::harnesses::configured(harness)
@@ -45,6 +48,46 @@ fn harness_call(control: &mut Control, name: &str, arguments: Value) -> Result<V
     let link = vendetta_agents::agents::harness_link::held(harness)?;
     let answer = HarnessAnswer(vendetta_harness::rpc::answer(link.get(), request)?);
     Ok(serde_json::to_value(answer)?)
+}
+
+/// A harness's tools (registering, reloading, importing or removing what it
+/// holds) are the worker's own calls and `tools_harness_import`'s, never a
+/// relayed one's.
+fn relayable(request: &vendetta_harness::rpc::Request) -> Result<()> {
+    use vendetta_harness::rpc::Request;
+    if matches!(
+        request,
+        Request::ToolsRegister(_) | Request::ToolsReload(_) | Request::ToolsImport(_)
+    ) {
+        anyhow::bail!(
+            "harness_call does not carry a harness's tools calls; use tools_harness_import"
+        );
+    }
+    Ok(())
+}
+
+/// What the harnesses on this host hold of the owner's skills and servers, or
+/// the removal of what the owner confirmed (`vendetta skill import`, `mcp
+/// import`): the owner's, at their terminal, list included. No agent and no
+/// plugin calls it, one that relays the owner's decisions neither.
+fn tools_harness_import(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    use vendetta_harness::wire::ImportRequest;
+    control.require_terminal_owner_alone(name)?;
+    let call: ToolsHarnessImport = serde_json::from_value(arguments)?;
+    let request = match call.op.as_str() {
+        "list" => ImportRequest::List,
+        "remove" => ImportRequest::Remove {
+            skills: call.skills,
+            servers: call.servers,
+            paths: call.paths.into_iter().map(Into::into).collect(),
+        },
+        other => {
+            anyhow::bail!("invalid: tools_harness_import takes op list or remove, not {other}")
+        }
+    };
+    let results =
+        vendetta_agents::agents::harness_tools::import(call.harness.as_deref(), &request)?;
+    Ok(serde_json::to_value(ToolsHarnessImported { results })?)
 }
 
 fn start_master(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
@@ -823,4 +866,39 @@ fn deliver_first(control: &mut Control, _name: &str, arguments: Value) -> Result
         Duration::from_millis(args.wait_ms),
     );
     Ok(serde_json::to_value(delivered)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use vendetta_harness::{
+        rpc::Request,
+        wire::{ImportRequest, RegisterRequest, ReloadRequest},
+    };
+
+    #[test]
+    fn a_relayed_harness_call_never_carries_a_tools_call() {
+        for request in [
+            Request::ToolsImport(ImportRequest::Remove {
+                skills: vec!["x".into()],
+                servers: vec![],
+                paths: vec![],
+            }),
+            Request::ToolsImport(ImportRequest::List),
+            Request::ToolsRegister(RegisterRequest {
+                target: "host".into(),
+                dir: "/tmp/x".into(),
+                gone: false,
+            }),
+            Request::ToolsReload(ReloadRequest {
+                target: "host".into(),
+                dir: "/tmp/x".into(),
+                revision: 1,
+                skills: "sha256:0".into(),
+                gateway: true,
+            }),
+        ] {
+            assert!(super::relayable(&request).is_err());
+        }
+        assert!(super::relayable(&Request::Hello).is_ok());
+    }
 }

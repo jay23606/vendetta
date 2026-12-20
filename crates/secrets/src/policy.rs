@@ -15,6 +15,8 @@ use vendetta_protocol::secrets::{
 /// The scheme Vendetta's own provider serves, and that plugin: trusted
 /// without confirmation while it runs as shipped.
 pub(crate) const SHIPPED_PROVIDER: (&str, &str) = ("pass", "proton-pass");
+/// Vendetta's sealed local provider, trusted the same way.
+pub(crate) const LOCAL_PROVIDER: (&str, &str) = ("local", "local-secrets");
 /// The worker's own provider of the credentials synced to it, trusted as
 /// shipped: the worker answers every `synced` call itself, never a plugin.
 pub const SYNCED_PROVIDER: (&str, &str) = ("synced", "vendetta");
@@ -74,6 +76,22 @@ pub fn coordinator_references(plugins: &toml::Table) -> Vec<ConfigReference> {
     plugin_tables(plugins, "coordinator-").references
 }
 
+/// Settings of a `[plugins.NAME]` table that name a program the plugin runs
+/// (`local-secrets` unseals its key with `systemd_creds`, `proton-pass` runs
+/// `pass_cli`): bound with its
+/// `command`, so a provider running another is trusted, and its references
+/// read, only once the owner confirms again.
+/// Each with its defaults, which are no change from the shipped plugin.
+const PROGRAM_SETTINGS: &[(&str, &[&str])] = &[
+    ("systemd_creds", &["systemd-creds"]),
+    ("pass_cli", &["pass-cli", "~/.local/bin/pass-cli"]),
+];
+
+/// Each coordinator plugin's command as [`coordinator_references`] binds it.
+pub fn coordinator_commands(plugins: &toml::Table) -> BTreeMap<String, Vec<String>> {
+    plugin_tables(plugins, "coordinator-").commands
+}
+
 /// What `[plugins]` names of secrets, each plugin named `prefix` + its table.
 fn plugin_tables(plugins: &toml::Table, prefix: &str) -> FromConfig {
     let mut references = Vec::new();
@@ -89,6 +107,19 @@ fn plugin_tables(plugins: &toml::Table, prefix: &str) -> FromConfig {
                     .map(|arg| arg.as_str().unwrap_or_default().to_owned())
                     .collect::<Vec<_>>(),
             );
+        }
+        // A program the plugin runs besides its own is part of what it runs.
+        for (setting, defaults) in PROGRAM_SETTINGS {
+            if let Some(program) = value
+                .get(*setting)
+                .and_then(toml::Value::as_str)
+                .filter(|program| !defaults.contains(program))
+            {
+                commands
+                    .entry(plugin.clone())
+                    .or_default()
+                    .push(format!("{setting}={program}"));
+            }
         }
         walk(
             plugin,
@@ -282,7 +313,7 @@ pub(crate) fn normalized(policy: &Policy) -> Policy {
 /// Whether a provider is trusted: Vendetta's own Proton Pass plugin run as
 /// shipped, or one the owner confirmed with the command it runs.
 pub(crate) fn provider_trusted(claim: &ProviderClaim, confirmed: &[ProviderClaim]) -> bool {
-    [SHIPPED_PROVIDER, SYNCED_PROVIDER]
+    [SHIPPED_PROVIDER, LOCAL_PROVIDER, SYNCED_PROVIDER]
         .iter()
         .any(|(scheme, plugin)| {
             claim.scheme == *scheme && claim.plugin == *plugin && claim.command.is_empty()

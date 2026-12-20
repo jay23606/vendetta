@@ -20,18 +20,35 @@ vendetta_instance::instance_local! {
     static ASKED: Mutex<HashMap<String, Instant>> = Mutex::new(HashMap::new());
 }
 vendetta_instance::instance_local! {
-    /// The enabled plugins that run on demand, as the supervisor last set.
-    static ENABLED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    /// What each supervisor in this process last set: its enabled plugins,
+    /// and those that run on demand. The coordinator runs two.
+    static SETS: Mutex<HashMap<u64, (BTreeSet<String>, BTreeSet<String>)>> = Mutex::new(HashMap::new());
 }
 
-/// The supervisor's: `names` are the enabled plugins that run on demand.
-pub(crate) fn enabled(names: impl IntoIterator<Item = String>) {
-    *ENABLED.lock().unwrap() = names.into_iter().collect();
+/// The supervisor `id`'s: every enabled plugin, and those that run on demand.
+pub(crate) fn set(id: u64, all: BTreeSet<String>, on_demand: BTreeSet<String>) {
+    SETS.lock().unwrap().insert(id, (all, on_demand));
+}
+
+/// The supervisor `id` ended.
+pub(crate) fn forget(id: u64) {
+    SETS.lock().unwrap().remove(&id);
+}
+
+/// Whether plugin `name` is enabled, running or still starting, by any supervisor.
+pub fn is_enabled(name: &str) -> bool {
+    SETS.lock()
+        .unwrap()
+        .values()
+        .any(|(all, _)| all.contains(name))
 }
 
 /// Whether plugin `name` is enabled and runs on demand.
 pub fn on_demand(name: &str) -> bool {
-    ENABLED.lock().unwrap().contains(name)
+    SETS.lock()
+        .unwrap()
+        .values()
+        .any(|(_, on_demand)| on_demand.contains(name))
 }
 
 /// The schemes whose `secrets-SCHEME` an enabled on-demand plugin serves,
@@ -81,16 +98,37 @@ pub(crate) fn wanted(name: &str) -> bool {
 mod tests {
     use super::*;
 
+    fn names(of: &[&str]) -> BTreeSet<String> {
+        of.iter().map(|name| (*name).to_owned()).collect()
+    }
+
     #[test]
     fn a_password_manager_runs_on_demand_only_while_its_plugin_is_enabled() {
-        enabled([]);
+        set(900, names(&[]), names(&[]));
         assert_eq!(secrets_plugin("pass"), None);
-        enabled(["proton-pass".to_owned()]);
+        set(900, names(&["proton-pass"]), names(&["proton-pass"]));
         assert_eq!(secrets_plugin("pass"), Some("proton-pass"));
         assert_eq!(secrets_plugins(), [("pass", "proton-pass")]);
         assert_eq!(secrets_plugin("bw"), None);
         assert!(!wanted("proton-pass"));
         demand("proton-pass");
         assert!(wanted("proton-pass"));
+        forget(900);
+    }
+
+    #[test]
+    fn a_second_supervisor_does_not_drop_what_the_first_enabled() {
+        set(
+            901,
+            names(&["first-a", "first-b"]),
+            names(&["first-demand"]),
+        );
+        set(902, names(&["second-a"]), names(&[]));
+        assert!(is_enabled("first-a") && is_enabled("second-a"));
+        assert!(on_demand("first-demand"));
+        forget(901);
+        assert!(!is_enabled("first-a") && !on_demand("first-demand"));
+        assert!(is_enabled("second-a"));
+        forget(902);
     }
 }

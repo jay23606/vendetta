@@ -525,6 +525,9 @@ mod tests {
             "schedule_sync",
             "scheduler_status",
             "set_agent_order",
+            "skill_list",
+            "skill_review",
+            "mcp_list",
             "set_managers",
             "set_pin",
             "set_team_choice",
@@ -580,6 +583,9 @@ mod tests {
             "secret_policy_confirm",
             "secret_run",
             "secret_confirm",
+            "skill_import",
+            "mcp_import",
+            "tools_harness_import",
         ] {
             assert!(!askable(never), "{never}");
         }

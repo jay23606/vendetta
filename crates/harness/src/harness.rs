@@ -8,7 +8,7 @@ use vendetta_protocol::{FinalReference, Profile};
 
 /// The version of these calls and their types. A harness speaking another is
 /// refused at `hello`.
-pub const CONTRACT: u32 = 5;
+pub const CONTRACT: u32 = 7;
 
 /// The error of a call a harness does not answer.
 fn unsupported<T>(call: &str) -> Result<T> {
@@ -144,6 +144,25 @@ pub trait Harness: Send + Sync {
     }
     fn commands(&self, _request: &CommandsRequest) -> Result<CommandList> {
         unsupported("commands")
+    }
+
+    // Tools.
+
+    /// Registers a target's folder of skills and gateway entry in the harness,
+    /// or removes that registration when the folder is gone. Idempotent.
+    fn tools_register(&self, _request: &RegisterRequest) -> Result<Registered> {
+        unsupported("tools_register")
+    }
+    /// A registered target's folder changed: its running sessions take it up
+    /// once idle, or are told to restart. A harness whose next start reads
+    /// the folder answers `needed: false`.
+    fn tools_reload(&self, _request: &ReloadRequest) -> Result<Reloaded> {
+        Ok(Reloaded::default())
+    }
+    /// The owner's skills and MCP servers in the harness's own config, or the
+    /// removal of those the owner confirmed.
+    fn tools_import(&self, _request: &ImportRequest) -> Result<Imported> {
+        unsupported("tools_import")
     }
 
     // Capability::Completes

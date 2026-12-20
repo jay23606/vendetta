@@ -55,11 +55,8 @@ pub(super) fn check(to: &To, what: &What) -> Result<()> {
     match to {
         To::Everyone => {}
         To::Host => ensure!(
-            matches!(
-                what,
-                What::Skill(_) | What::Mcp(_) | What::Tool { .. } | What::Claude(Some(_))
-            ),
-            "sharing_not_here: your own agents take skills, MCP tools, and Claude's source only"
+            matches!(what, What::Claude(Some(_))),
+            "sharing_not_here: your own agents get all of the library and Claude's source; leave something out with `vendetta share host --skip`"
         ),
         To::Person(name) => ensure!(
             person_known(name)?,
@@ -291,7 +288,6 @@ pub(super) fn sources(args: &Value) -> Result<Value> {
                 };
                 let shown = catalog::shown(&what, &to);
                 let state = match (item["state"].as_str(), shown.state) {
-                    (_, State::Own) => wire::SourceState::Own,
                     (Some("refused"), _) => wire::SourceState::Refused,
                     (Some("failed"), _) => wire::SourceState::Failed,
                     _ => wire::SourceState::Ok,
@@ -309,7 +305,7 @@ pub(super) fn sources(args: &Value) -> Result<Value> {
             }
         }
         wire::SourcesKind::Vault => {
-            let served = crate::secrets::providers::served();
+            let served = catalog::trusted_providers();
             plugin = running(!served.is_empty());
             for (scheme, _) in served {
                 let Some(vaults) = catalog::vaults(&scheme) else {
@@ -353,7 +349,7 @@ pub(super) fn search(control: &dyn Handle, args: &Value) -> Result<Value> {
     ensure!(query.len() <= 256, "Search for 1 to 256 bytes");
     let resolved = resolve_in(&store::read(&super::admin_state())?, &to);
     let mut items = Vec::new();
-    for (scheme, _) in crate::secrets::providers::served() {
+    for (scheme, _) in catalog::trusted_providers() {
         if catalog::vaults(&scheme).is_none() {
             continue;
         }

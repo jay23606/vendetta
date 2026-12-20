@@ -4240,19 +4240,19 @@
     },
     {
      "name": "MCP gateway",
-     "summary": "Your MCP servers and skills reach sandboxes and people through one gateway, tool by tool, from any of your workers.",
+     "summary": "Your MCP servers and skills live in one library and reach every agent, sandbox and person you share with, tool by tool, through the coordinator's gateway.",
      "clients": {
       "ios": {
-       "level": "full",
-       "how": "Settings → MCP gateway: servers, sign-in state, add one by URL; MCP tools picker per Sharing target"
+       "level": "no",
+       "how": "Not offered here."
       },
       "web": {
-       "level": "full",
-       "how": "Settings → MCP gateway; MCP tools picker per Sharing target"
+       "level": "no",
+       "how": "Not offered here."
       },
       "tui": {
-       "level": "full",
-       "how": "Settings → MCP gateway; Sharing's MCP tools row opens its tools page"
+       "level": "no",
+       "how": "Not offered here."
       },
       "chat": {
        "level": "no",
@@ -4264,7 +4264,7 @@
       },
       "cli": {
        "level": "full",
-       "how": "`vendetta tools status`; `vendetta share TARGET --mcp SERVER[@WORKER]`, `--tool SERVER/TOOL`, `--skill NAME`"
+       "how": "`vendetta tools status`; `vendetta skill` and `vendetta mcp` for the library; `vendetta share TARGET --mcp SERVER`, `--tool SERVER/TOOL`, `--skill NAME`"
       }
      }
     },

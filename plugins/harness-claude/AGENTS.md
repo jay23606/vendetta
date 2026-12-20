@@ -6,7 +6,7 @@ Rules for the Claude Mod (`integrations/`), its helper (`src/bridge.rs`) and ins
 (`$XDG_RUNTIME_DIR/vendetta/native/<state-key>`, tmpfs); a failed write logs once to
 `native-failures.log` and the helper stays up. The worker re-reads only woken records.
 `integrations/master` is the Master's launcher (no MCP servers);
-`src/shared.rs` is the `claude-shared` service (`plugins/tools/AGENTS.md`).
+`src/reload.rs` answers `tools_reload` (`docs/protocol.md`, "Harness tools").
 
 The owner's rules: change them only when asked; add new ones here.
 

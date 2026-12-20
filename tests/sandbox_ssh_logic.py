@@ -271,6 +271,44 @@ listen = "{relay_socket}"
                  'changed instructions to reach the remote', timeout=30)
             print('PASS changed instructions are copied to the running remote\'s sandbox')
 
+            # A skill picked for the project reaches the remote as files: the copy follows the
+            # skill's link into the shared store and copies what it points at.
+            notes = scratch / 'notes-repo'
+            (notes / 'skills/remote-notes').mkdir(parents=True)
+            (notes / 'skills/remote-notes/SKILL.md').write_text(
+                '---\nname: remote-notes\ndescription: Notes for remotes\n---\nbody\n')
+            for words in (['init', '-q', '-b', 'main'], ['add', '.'],
+                          ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'one']):
+                run(['git', '-C', str(notes), *words])
+            source = f'{notes}//skills'
+
+            decider = owned_worker.Control(worker_env)
+
+            def installed():
+                # The tools plugin starts with the worker, a moment after its socket.
+                try:
+                    reviewed = decider.call('skill_review', {'source': source}, timeout=120)
+                    decider.call('skill_install', {'source': source, 'commit': reviewed['commit'],
+                                                   'names': ['remote-notes']}, timeout=120)
+                    return True
+                except AssertionError as error:
+                    last.append(str(error))
+                    return False
+            last = []
+            wait(installed, lambda: f'the skill never installed: {last[-1:]}', timeout=60, every=2)
+
+            def picked():
+                try:
+                    decider.call('sharing_set', {'to': f'project:{name}', 'what': 'skill:remote-notes', 'on': True})
+                    return True
+                except AssertionError:
+                    return False
+            wait(picked, 'the installed skill never became shareable', timeout=30)
+            skill = '/run/vendetta-tools/shared/skills/remote-notes/SKILL.md'
+            wait(lambda: 'Notes for remotes' in run([*inside, 'cat', skill], env=boxed, check=False).stdout,
+                 'the picked skill to reach the remote\'s sandbox', timeout=60)
+            print('PASS a skill picked for a remote project reaches the remote as files, its link followed')
+
             # Its vendetta.toml, read from the repository here, is trusted by its clone's root,
             # a path on the remote that is no folder here.
             (repo / 'vendetta.toml').write_text('[defaults]\nidle_stop = true\n')

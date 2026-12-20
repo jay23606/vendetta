@@ -32,7 +32,7 @@ def main():
     root = Path(tempfile.mkdtemp(prefix='vt-cms-', dir='/tmp'))
     try:
         env = {key: value for key, value in os.environ.items()
-               if not key.startswith(('TMUX', 'VENDETTA', 'CLAUDE', 'ANTHROPIC'))}
+               if (not key.startswith(('TMUX', 'VENDETTA', 'CLAUDE', 'ANTHROPIC')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
         for variable, name in (('XDG_STATE_HOME', 's'), ('XDG_CONFIG_HOME', 'c'),
                                ('XDG_DATA_HOME', 'd'), ('XDG_CACHE_HOME', 'k')):
             (root / name).mkdir(mode=0o700)

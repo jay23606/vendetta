@@ -61,7 +61,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='vt-ss-') as temporary, contextlib.ExitStack() as stack:
         temp = Path(temporary)
         base = {key: value for key, value in os.environ.items()
-                if not key.startswith(('TMUX', 'VENDETTA', 'ANTHROPIC', 'CLAUDE', 'OPENAI'))}
+                if (not key.startswith(('TMUX', 'VENDETTA', 'ANTHROPIC', 'CLAUDE', 'OPENAI')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
 
         def environment(name):
             env = {**base, 'TERM': 'xterm-256color', 'XDG_STATE_HOME': str(temp / name / 's'),
@@ -91,7 +91,7 @@ def main():
             assert refused.returncode != 0 and 'never shared' in refused.stderr, (bad, refused)
 
         log = open(temp / 'coordinator.log', 'ab')
-        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                        stdout=log, stderr=log)
         stack.callback(lambda: coordinator.poll() is None and (coordinator.terminate(), coordinator.wait(timeout=30)))
 

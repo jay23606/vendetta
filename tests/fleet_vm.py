@@ -84,7 +84,7 @@ PLUGINS = ['vendetta-claude-proxy', 'vendetta-git-proxy', 'vendetta-tools', 'ven
 STAND_IN_MCP = ROOT / 'tests/stand_in_mcp.py'
 CLAUDE_TOKEN = 'sk-ant-oat01-SYNTHETIC-fleetvm-' + 'f' * 40
 GIT_TOKEN = forge.TOKENS[0]
-MARK = 'COORD-TOOL-MARK'
+MARK = 'http'
 BOOT_S = int(os.environ.get('VENDETTA_TEST_VM_BOOT_MS', '900000')) / 1000
 BUILD_S = int(os.environ.get('VENDETTA_TEST_VM_BUILD_MS', '5400000')) / 1000
 CPUS = os.environ.get('VENDETTA_TEST_VM_CPUS', '8')
@@ -187,7 +187,7 @@ DIAGNOSE = r'''PATH=$HOME/.local/bin:$PATH
 echo '## worker'; journalctl --user -u vendetta-notify -n 80 --no-pager -o cat
 echo '## agents'; vendetta agent list
 echo '## shim'; cat /var/log/macshim.log 2>/dev/null
-echo '## tools'; vendetta tools status 2>&1 | tail -40; cat ~/.local/state/vendetta/tools/host/shared/plugin/.mcp.json; ls -la ~/.local/state/vendetta/tools/host/shared/mcp/
+echo '## tools'; vendetta tools status 2>&1 | tail -40; cat ~/.local/state/vendetta/tools/host/vendetta-tools/shared/.mcp.json; ls -la ~/.local/state/vendetta/tools/host/mcp/
 echo '## worker tools'; journalctl --user -u vendetta-notify --no-pager -o cat | grep -i 'tools\|gateway\|mcp' | tail -40
 for log in $(ls -d ~/.cache/claude-cli-nodejs/*/mcp-logs-* 2>/dev/null); do echo "## $log"; tail -c 3000 "$log"/* ; done
 for socket in $(ls -d /tmp/tmux-$(id -u)/* "$XDG_RUNTIME_DIR"/vendetta/*tmux* 2>/dev/null); do
@@ -429,14 +429,14 @@ class Model:
         tools = [tool.get('name', '') for tool in request.get('tools') or []]
         # The newest of what the test asks wins: the request carries the whole conversation.
         asked = {match.start(): match.group(0) for match in
-                 re.finditer(r'VM-PING-[A-Za-z0-9-]+|USE-TOOL|STAND-RESULT-cping-[A-Z-]+', text)}
+                 re.finditer(r'VM-PING-[A-Za-z0-9-]+|USE-TOOL|STAND-RESULT-web_tool-[A-Za-z-]+', text)}
         newest = asked[max(asked)] if asked else ''
         with self.lock:
             self.requests.append({'last': newest, 'tools': tools, 'text': text})
             with open(self.log, 'a') as out:
-                at = text.find('cping')
+                at = text.find('web_tool')
                 out.write(json.dumps({'newest': newest, 'tools': tools[:80], 'mcp': sorted(set(re.findall(
-                    r'mcp__[A-Za-z0-9_-]+', text)))[:20], 'cping': text[max(0, at - 400):at + 80] if at >= 0 else None,
+                    r'mcp__[A-Za-z0-9_-]+', text)))[:20], 'web_tool': text[max(0, at - 400):at + 80] if at >= 0 else None,
                     'result': text[text.rfind('TOOL-RESULT:'):][:600] if 'TOOL-RESULT:' in text else None})
                           + '\n')
         if not tools:
@@ -445,15 +445,15 @@ class Model:
         if newest.startswith('STAND-RESULT-'):
             return 'TOOL-SAW ' + newest
         if newest == 'USE-TOOL':
-            name = next((tool for tool in tools if tool.endswith('__cping')), None)
+            name = next((tool for tool in tools if tool.endswith('__web_tool')), None)
             if name:
-                return model.tool('toolu_cping', name, {})
+                return model.tool('toolu_web_tool', name, {})
             # The gateway still connecting: Claude offers its wait for MCP servers, as a model
             # would call it before giving up on a tool that is on its way.
             if 'WaitForMcpServers' in tools and self.waits < 3:
                 self.waits += 1
                 return model.tool(f'toolu_wait{self.waits}', 'WaitForMcpServers', {})
-            return 'NO-CPING-TOOL among ' + ' '.join(tools)
+            return 'NO-WEB-TOOL among ' + ' '.join(tools)
         if newest.startswith('VM-PING-'):
             return 'VM-PONG-' + newest.removeprefix('VM-PING-')
         return 'Fleet test'
@@ -761,11 +761,6 @@ def main():
         token_command = scratch / 'git-token'
         token_command.write_text(f'#!/bin/sh\necho {GIT_TOKEN}\n')
         token_command.chmod(0o700)
-        tools_file = scratch / 'coordinator-tools.json'
-        tools_file.write_text(json.dumps(['cping']))
-        (home / '.claude.json').write_text(json.dumps({'mcpServers': {'cstand': {
-            'command': sys.executable, 'args': [str(STAND_IN_MCP), 'stdio', str(tools_file)],
-            'env': {'STAND_MARK': MARK}}}}))
         port = free_port()
         (scratch / 'c/config/vendetta/coordinator.toml').write_text(f'''[coordinator]
 listen = "127.0.0.1:{port}"
@@ -779,13 +774,10 @@ upstream = "{stand_in.server.base_url}"
 username = "owner"
 token = {{ command = ["{token_command}"] }}
 upstream = "http://127.0.0.1:{git_host.server_address[1]}"
-
-[plugins.tools]
-credentials = "{home / 'no-credentials.json'}"
 ''')
         coordinator_log = scratch / 'coordinator.log'
         with open(coordinator_log, 'ab') as log:
-            coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+            coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                            stdout=log, stderr=log)
 
         def stop_coordinator():
@@ -794,6 +786,13 @@ credentials = "{home / 'no-credentials.json'}"
         stack.callback(stop_coordinator)
         waiting.wait(lambda: 'Coordinator running' in coordinator_log.read_text(errors='replace'),
                      lambda: 'the coordinator did not start:\n' + coordinator_log.read_text(errors='replace'))
+
+        # An MCP server on the coordinator's host, in its library: the gateway is its own.
+        stand_port_file = scratch / 'cstand-port'
+        stand = subprocess.Popen([sys.executable, str(STAND_IN_MCP), 'http', str(stand_port_file), '-'],
+                                 env=coordinator_env)
+        stack.callback(stand.terminate)
+        waiting.wait(stand_port_file.exists, lambda: 'the stand-in MCP server did not start')
 
         def invite():
             return run([str(BINARY), 'coordinator', 'invite'], env=coordinator_env).stdout.strip()
@@ -812,6 +811,10 @@ credentials = "{home / 'no-credentials.json'}"
                        timeout=timeout)
         arch_cli('coordinator', 'join', url, invite(), '--name', 'arch')
         arch_control = owned_worker.Control(arch_env, 'fleet-vm-test')
+        # The coordinator's library takes it through a joined worker, the owner's CLI there, once linked.
+        waiting.wait(lambda: arch_control.call('coordinator_status')['state'] == 'linked',
+                     'worker arch linked to the coordinator', 60)
+        arch_cli('mcp', 'add', 'cstand', f'http://127.0.0.1:{stand_port_file.read_text()}/mcp')
         print('PASS an owned coordinator with the Claude, git, and tools proxies; worker arch joined')
 
         # The fresh host.
@@ -1002,20 +1005,18 @@ config = json.loads(state.read_text())
 config['hasSeenAutoDefaultNudge'] = True
 state.write_text(json.dumps(config))
 EOF''')
-        shared = vt('share host --mcp cstand@coordinator', check=False, tty=True)
-        assert shared.returncode == 0, f'share host --mcp cstand@coordinator failed:\n{shared.stdout}\n{shared.stderr}'
-        # `share` returns once the plugin serves it: the gateway is already in the worker's
-        # agents' plugin, which Claude reads when it starts, so the agent created next has it.
-        handed = vm.ssh('grep -q \'"vendetta"\' ~/.local/state/vendetta/tools/host/shared/plugin/.mcp.json',
-                        check=False)
-        assert handed.returncode == 0, 'share host --mcp returned before vm\'s agents got the gateway'
+        # The owner's own agents get all of the library, so the gateway reaches the VM's host
+        # folder with no share; Claude reads it when it starts, so the agent created next has it.
+        waiting.wait(lambda: vm.ssh('grep -q \'"vendetta"\' ~/.local/state/vendetta/tools/host/vendetta-tools/shared/.mcp.json',
+                                    check=False).returncode == 0,
+                     lambda: 'the gateway never reached vm\'s host folder', timeout=120)
         done = vt('agent create --provider claude --cwd ~/projects/demo --prompt VM-PING-tools', check=False,
                   timeout=180)
         assert done.returncode == 0, f'agent create (tools) failed:\n{done.stdout}\n{done.stderr}'
         tools_agent = key_of(json.loads(done.stdout))
         answered(tools_agent, 'VM-PONG-tools')
         vt(f'agent send {shlex.quote(tools_agent)} USE-TOOL')
-        answered(tools_agent, f'TOOL-SAW STAND-RESULT-cping-{MARK}')
+        answered(tools_agent, f'TOOL-SAW STAND-RESULT-web_tool-{MARK}')
         print('PASS vm\'s agent finds and calls the coordinator\'s MCP tool through the tools gateway')
 
         # Restart (#55): a new process, the same conversation, still answering.
@@ -1040,7 +1041,7 @@ EOF''')
         # The Mod removed with one rm, then reinstalled.
         vm.ssh('rm -rf ~/.claude/skills/vendetta')
         vm.ssh(f'{path} vendetta-harness-claude install')
-        vm.ssh('test -f ~/.claude/skills/vendetta/SKILL.md')
+        vm.ssh('test -f ~/.claude/skills/vendetta/.claude-plugin/plugin.json')
         done = vt('agent create --provider claude --cwd ~/projects/demo --prompt VM-PING-reinstalled', check=False,
                   timeout=180)
         assert done.returncode == 0, f'agent create after reinstall failed:\n{done.stdout}\n{done.stderr}'

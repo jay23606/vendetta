@@ -29,7 +29,10 @@ use std::{
 use vendetta_link::{
     Backoff, Channels, EVENTS, Pipe, Pipes, SILENCE, Side, WRITE_DEADLINE, Writer, read_line,
 };
-use vendetta_protocol::{Event, Frame, SandboxState, Topic, Uncertain};
+use vendetta_protocol::{
+    Event, Frame, SandboxState, Topic, Uncertain,
+    rpc::ui::{Note, NoteList},
+};
 /// The proxy sockets a sandbox has are read again this often.
 const SOCKETS: Duration = Duration::from_millis(500);
 /// Each listing refresh's calls take at most this long.
@@ -110,6 +113,41 @@ struct Conn {
     pipes: Arc<Pipes>,
     /// The sockets the reporter serves, by name, as last told.
     served: Mutex<BTreeMap<String, PathBuf>>,
+}
+
+/// The tools report a sandbox is told (docs/protocol.md, "Harness tools"): its
+/// one target's folder as it sees it, and the revision the tools plugin
+/// delivered there. Sent when the link starts and whenever it changes, so
+/// the sandbox's own harnesses register exactly that.
+#[derive(Default)]
+struct ToolsPush {
+    sent: Option<Value>,
+    /// A refusal waits before it is tried again: an image that does not know the call.
+    retry_at: Option<Instant>,
+}
+
+impl ToolsPush {
+    fn push(&mut self, link: &Link) {
+        let Some(report) = link.tools_report() else {
+            return;
+        };
+        if self.sent.as_ref() == Some(&report)
+            || self.retry_at.is_some_and(|at| Instant::now() < at)
+        {
+            return;
+        }
+        // A host's sandbox is told once the files it reloads from are copied in.
+        if !link.files_current() {
+            return;
+        }
+        match link.call("tools_report", report.clone(), Duration::from_secs(5)) {
+            Ok(_) => {
+                self.sent = Some(report);
+                self.retry_at = None;
+            }
+            Err(_) => self.retry_at = Some(Instant::now() + Duration::from_secs(5)),
+        }
+    }
 }
 
 /// Op ids live on this pseudo-channel in `pending`.
@@ -380,6 +418,8 @@ pub struct Link {
     platform: Mutex<(Option<vendetta_provision::Description>, Option<Instant>)>,
     /// The newest entry of its activity feed read, once a first read took it.
     activity_seq: Mutex<Option<u64>>,
+    /// The newest note number of its worker taken (`read_notes`).
+    notes_seen: Mutex<Option<u64>>,
 }
 
 /// A sandbox's listings, as its own worker returned them (keys unwrapped).
@@ -407,10 +447,34 @@ struct Dirty {
     projects: bool,
     /// Its activity feed grew: its agents' turns, questions, and exits.
     activity: bool,
+    /// Its worker wrote a note for one of its chats.
+    notes: bool,
     transcripts: BTreeSet<String>,
 }
 
 impl Dirty {
+    /// Whether anything is said to have changed.
+    fn any(&self) -> bool {
+        let Self {
+            agents,
+            history,
+            teams,
+            prompts,
+            projects,
+            activity,
+            notes,
+            transcripts,
+        } = self;
+        *agents
+            || *history
+            || *teams
+            || *prompts
+            || *projects
+            || *activity
+            || *notes
+            || !transcripts.is_empty()
+    }
+
     fn all() -> Self {
         Self {
             agents: true,
@@ -419,6 +483,7 @@ impl Dirty {
             prompts: true,
             projects: true,
             activity: true,
+            notes: true,
             transcripts: BTreeSet::new(),
         }
     }
@@ -440,6 +505,7 @@ impl Link {
             dirty: (Mutex::new(Dirty::all()), Condvar::new()),
             team_updates_sync: Mutex::new((0, None)),
             activity_seq: Mutex::new(None),
+            notes_seen: Mutex::new(None),
             copied: Mutex::new(None),
             platform: Mutex::new((None, None)),
             own: std::sync::OnceLock::new(),
@@ -487,6 +553,7 @@ impl Link {
             Event::Prompts => dirty.prompts = true,
             Event::Projects => dirty.projects = true,
             Event::Activity { .. } => dirty.activity = true,
+            Event::Notes => dirty.notes = true,
             Event::Resync => {
                 let transcripts = std::mem::take(&mut dirty.transcripts);
                 *dirty = Dirty::all();
@@ -566,6 +633,7 @@ impl Link {
             prompts: false,
             projects: false,
             activity: false,
+            notes: false,
             transcripts: BTreeSet::new(),
         };
         let _ = self.refresh(links, dirty);
@@ -667,6 +735,9 @@ impl Link {
         if dirty.activity {
             self.read_activity();
         }
+        if dirty.notes && self.read_notes() {
+            events.push(Event::Notes);
+        }
         for key in dirty.transcripts {
             if let Some(process_key) = vendetta_protocol::sandbox_key(&self.sandbox.name, &key) {
                 events.push(Event::Transcript { process_key });
@@ -705,6 +776,44 @@ impl Link {
                 queued.push(entry);
             }
         }
+    }
+
+    /// Files its worker's new notes for its chats under the host's keys
+    /// (`accepted_notes`), and says whether any were. The first read only
+    /// takes the newest number: what was written before the link is not
+    /// news, and numbers that went back begin again the same way.
+    fn read_notes(&self) -> bool {
+        let Ok(read) = self
+            .call("agent_notes", json!({}), REFRESH_CALL)
+            .and_then(|read| Ok(serde_json::from_value::<NoteList>(read)?))
+        else {
+            return false;
+        };
+        let newest = read.notes.iter().map(|note| note.id).max().unwrap_or(0);
+        let Some(after) = notes_after(&mut self.notes_seen.lock().unwrap(), newest) else {
+            return false;
+        };
+        let known: BTreeSet<String> = {
+            let snapshot = self.snapshot.lock().unwrap();
+            snapshot
+                .agents
+                .iter()
+                .chain(snapshot.history.iter().flatten())
+                // A chat is keyed by its process until its provider names a conversation.
+                .flat_map(|entry| [&entry["conversation_key"], &entry["process_key"]])
+                .filter_map(|key| key.as_str().map(str::to_owned))
+                .collect()
+        };
+        let fresh: Vec<Note> = read
+            .notes
+            .into_iter()
+            .filter(|note| note.id > after)
+            .collect();
+        let accepted = accepted_notes(&self.sandbox.name, &known, &fresh);
+        for (key, text) in &accepted {
+            vendetta_agents::agents::annotations::note(None, key, text);
+        }
+        !accepted.is_empty()
     }
 
     pub fn known(&self) -> Known {
@@ -844,6 +953,26 @@ impl Link {
         self.lease()?.call(method, params, timeout)
     }
 
+    /// What the tools plugin reported for this sandbox's target, as its worker
+    /// is told: none before a first delivery, or while the plugin's report holds
+    /// it in error. A person's worker has no tools plugin: the admin's plugin
+    /// serves the person's sandbox, so its folder's `state.json` is what was
+    /// delivered there.
+    fn tools_report(&self) -> Option<Value> {
+        if vendetta_base::settings::person::is_person() {
+            return delivered_report(self.sandbox.claude_dir.as_deref()?, &self.sandbox.name);
+        }
+        let id = format!("sandbox:{}", self.sandbox.name);
+        let heard = HEARD_TOOLS.lock().unwrap().get(&id).cloned()?;
+        Some(tools_target(
+            &id,
+            "sandbox",
+            heard.revision?,
+            json!(heard.skills),
+            json!(heard.gateway),
+        ))
+    }
+
     pub fn op(&self, op: Op) -> Result<Value> {
         self.conn()?.op(op)
     }
@@ -895,6 +1024,16 @@ impl Link {
             conn.close();
         }
         *self.copied.lock().unwrap() = None;
+    }
+
+    /// Whether the files the sandbox reloads from are the ones on this host:
+    /// always for a mount or an attached sandbox, else once copied in.
+    fn files_current(&self) -> bool {
+        if self.sandbox.mounts() || self.sandbox.attached {
+            return true;
+        }
+        self.copied.lock().unwrap().as_deref()
+            == Some(super::ssh_hosts::fingerprint(&self.sandbox).as_str())
     }
 
     /// A host's sandbox's copied folders, again when they changed.
@@ -1058,25 +1197,29 @@ fn read(link: Arc<Link>, links: Arc<Links>, conn: Arc<Conn>, stdout: Reading) {
         let folders = if link.sandbox.attached {
             super::sockets::Folders {
                 claude: None,
+                tools: None,
                 git: None,
                 providers: None,
             }
         } else {
             super::sockets::Folders {
                 claude: link.sandbox.claude_dir.clone(),
+                tools: link.sandbox.claude_dir.as_ref().map(|dir| dir.join("mcp")),
                 git: link.sandbox.git_dir.clone(),
                 providers: Some(link.sandbox.directory.join("providers")),
             }
         };
         conn.serve(&folders);
         {
-            let conn = conn.clone();
+            let (conn, link) = (conn.clone(), link.clone());
             vendetta_instance::Builder::new()
                 .name("link sockets".into())
                 .spawn(move || {
+                    let mut tools = ToolsPush::default();
                     while !conn.closed.load(Ordering::Acquire) {
                         thread::sleep(vendetta_protocol::timer("LINK_SOCKETS", SOCKETS));
                         conn.serve(&folders);
+                        tools.push(&link);
                     }
                 })
                 .context("Start the link's socket thread")?;
@@ -1091,7 +1234,7 @@ fn read(link: Arc<Link>, links: Arc<Links>, conn: Arc<Conn>, stdout: Reading) {
                     "subscribe",
                     json!({"topics": [Topic::Agents, Topic::Transcripts, Topic::History,
                         Topic::Prompts, Topic::Alerts, Topic::Teams, Topic::Canvas, Topic::HostCalls,
-                        Topic::Activity]}),
+                        Topic::Activity, Topic::Notes]}),
                     Duration::from_secs(10),
                 )?;
                 Ok(())
@@ -1232,11 +1375,7 @@ fn refresh_loop(link: &Link, links: &Links, conn: &Arc<Conn>) {
         let dirty = {
             let (lock, signal) = &link.dirty;
             let mut dirty = lock.lock().unwrap();
-            let idle = !(dirty.agents
-                || dirty.history
-                || dirty.teams
-                || dirty.prompts
-                || !dirty.transcripts.is_empty());
+            let idle = !dirty.any();
             // A new link reads everything at once, whatever was said before;
             // a failed first read is tried again only every REFRESH.
             if idle && tried {
@@ -1246,13 +1385,7 @@ fn refresh_loop(link: &Link, links: &Links, conn: &Arc<Conn>) {
                     .0;
             }
             let mut taken = std::mem::take(&mut *dirty);
-            let said = taken.agents
-                || taken.history
-                || taken.teams
-                || taken.prompts
-                || taken.projects
-                || taken.activity
-                || !taken.transcripts.is_empty();
+            let said = taken.any();
             // Nothing said it changed, or events never leave it quiet long
             // enough: reread all now and then anyway.
             let due = vendetta_protocol::timer("LINK_REFRESH", REFRESH);
@@ -1308,6 +1441,69 @@ pub struct Links {
 
 vendetta_instance::instance_local! {
     static LINKS: OnceLock<Arc<Links>> = OnceLock::new();
+}
+
+vendetta_instance::instance_local! {
+    /// What the tools plugin last reported per ready target.
+    static HEARD_TOOLS: Mutex<HashMap<String, HeardTools>> = Mutex::new(HashMap::new());
+}
+
+/// A target's revision, skills digest and gateway, as the tools plugin reported them.
+#[derive(Clone, Debug, Default)]
+struct HeardTools {
+    revision: Option<u64>,
+    skills: Option<String>,
+    gateway: Option<bool>,
+}
+
+/// The one target a sandbox's worker is told, as it sees its folder.
+fn tools_target(id: &str, kind: &str, revision: u64, skills: Value, gateway: Value) -> Value {
+    json!({"targets": [{
+        "id": id,
+        "kind": kind,
+        "state": "ready",
+        "dir": format!("{}/shared", crate::claude_proxy::TOOLS_MOUNT),
+        "revision": revision,
+        "skills": skills,
+        "gateway": gateway,
+    }]})
+}
+
+/// A person's sandbox's report, from what the admin's plugin delivered to
+/// its folder (`claude_dir`): none before a first delivery.
+fn delivered_report(claude_dir: &std::path::Path, sandbox: &str) -> Option<Value> {
+    let state = std::fs::read(
+        claude_dir
+            .join(crate::claude_proxy::TOOLS_TOP)
+            .join("shared/state.json"),
+    )
+    .ok()?;
+    let state = serde_json::from_slice::<Value>(&state).ok()?;
+    Some(tools_target(
+        &format!("person:{sandbox}"),
+        "person",
+        state["revision"].as_u64()?,
+        state["skills"].clone(),
+        state["gateway"].clone(),
+    ))
+}
+
+/// The tools plugin's report, kept for the sandboxes' links to pass on.
+pub fn heard_tools(targets: &[vendetta_protocol::rpc::ui::ToolsTargetState]) {
+    *HEARD_TOOLS.lock().unwrap() = targets
+        .iter()
+        .filter(|target| target.state == "ready")
+        .map(|target| {
+            (
+                target.id.clone(),
+                HeardTools {
+                    revision: target.revision,
+                    skills: target.skills.clone(),
+                    gateway: target.gateway,
+                },
+            )
+        })
+        .collect();
 }
 
 /// The worker's links, in the worker only.
@@ -1410,6 +1606,39 @@ fn serve_host_call(link: &Link, links: &Links, call: u64) {
 }
 
 type ActivityRead = vendetta_protocol::rpc::activity::Activity;
+
+/// The number after which a read's notes are news, given the newest taken
+/// before (`seen`, then the newest now): none at the first read, and none
+/// when the numbers went back (a restarted sandbox, or one that said a number
+/// it never reached), so nothing is shown twice.
+fn notes_after(seen: &mut Option<u64>, newest: u64) -> Option<u64> {
+    let after = seen.filter(|seen| *seen <= newest);
+    *seen = Some(newest);
+    after
+}
+
+/// The notes a sandbox's worker wrote that the host shows, as `(host key,
+/// text)`: only for a chat of an agent the sandbox itself lists, under that
+/// sandbox's key (`sandbox_key`, which refuses a key already wrapped), and
+/// only as the host's own notes are, one short line. A key naming any other
+/// agent, the host's included, is dropped.
+fn accepted_notes(
+    sandbox: &str,
+    known: &BTreeSet<String>,
+    notes: &[Note],
+) -> Vec<(String, String)> {
+    notes
+        .iter()
+        .filter(|note| known.contains(&note.conversation_key))
+        .filter(|note| vendetta_agents::agents::annotations::one_line(&note.text))
+        .filter_map(|note| {
+            Some((
+                vendetta_protocol::sandbox_key(sandbox, &note.conversation_key)?,
+                note.text.clone(),
+            ))
+        })
+        .collect()
+}
 
 /// The most sandbox activity entries waiting for the host's notifications.
 const MAX_ACTIVITY: usize = 256;
@@ -1779,6 +2008,46 @@ mod scripted;
 mod tests {
     use super::*;
 
+    /// A note number that went back, however far it went first, starts
+    /// afresh: nothing is shown again.
+    #[test]
+    fn note_numbers_that_go_back_start_afresh() {
+        let mut seen = None;
+        assert_eq!(
+            notes_after(&mut seen, 3),
+            None,
+            "the first read is not news"
+        );
+        assert_eq!(notes_after(&mut seen, 5), Some(3));
+        assert_eq!(notes_after(&mut seen, u64::MAX), Some(5));
+        assert_eq!(notes_after(&mut seen, 1), None, "replayed from the start");
+        assert_eq!(notes_after(&mut seen, 2), Some(1));
+    }
+
+    /// Every field of what changed wakes the refresh, notes too.
+    #[test]
+    fn a_note_alone_wakes_the_refresh() {
+        let none = Dirty {
+            agents: false,
+            history: false,
+            teams: false,
+            prompts: false,
+            projects: false,
+            activity: false,
+            notes: false,
+            transcripts: BTreeSet::new(),
+        };
+        assert!(!none.any());
+        assert!(
+            Dirty {
+                notes: true,
+                ..none
+            }
+            .any()
+        );
+        assert!(Dirty::all().any());
+    }
+
     pub(super) fn sandbox(name: &str) -> Sandbox {
         Sandbox {
             name: name.into(),
@@ -2112,6 +2381,79 @@ for line in sys.stdin:
             Uncertain("x".into()).into()
         )));
         conn.close();
+    }
+
+    #[test]
+    fn a_persons_sandbox_is_told_what_the_admins_plugin_delivered_to_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(delivered_report(dir.path(), "shop"), None);
+        let shared = dir.path().join("vendetta-tools/shared");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(shared.join("state.json"), r#"{"skills":"a","mcp":"b"}"#).unwrap();
+        assert_eq!(
+            delivered_report(dir.path(), "shop"),
+            None,
+            "no revision yet"
+        );
+        std::fs::write(
+            shared.join("state.json"),
+            r#"{"revision":9,"skills":"sha256:ab","gateway":true}"#,
+        )
+        .unwrap();
+        let report = delivered_report(dir.path(), "shop").unwrap();
+        let target = &report["targets"][0];
+        assert_eq!(target["id"], "person:shop");
+        assert_eq!(target["kind"], "person");
+        assert_eq!(target["revision"], 9);
+        assert_eq!(target["skills"], "sha256:ab");
+        assert_eq!(target["gateway"], true);
+        assert_eq!(target["dir"], "/run/vendetta-tools/shared");
+    }
+
+    #[test]
+    fn a_copied_in_sandbox_is_told_only_once_its_files_are_there() {
+        let claude = tempfile::tempdir().unwrap();
+        std::fs::write(claude.path().join("settings.json"), "{}").unwrap();
+        let mut copied = sandbox("far");
+        copied.no_binds = true;
+        copied.claude_dir = Some(claude.path().to_path_buf());
+        let link = Link::new(copied);
+        assert!(!link.files_current(), "nothing copied yet");
+        *link.copied.lock().unwrap() = Some(super::super::ssh_hosts::fingerprint(&link.sandbox));
+        assert!(link.files_current());
+        std::fs::write(claude.path().join("settings.json"), "{\"new\": 1}").unwrap();
+        assert!(!link.files_current(), "the files changed since the copy");
+        // A mounted sandbox sees the host's files itself.
+        assert!(Link::new(sandbox("near")).files_current());
+    }
+
+    #[test]
+    fn a_sandbox_is_told_its_one_target_once_the_plugin_delivered_to_it() {
+        use vendetta_protocol::rpc::ui::ToolsTargetState;
+        let link = Link::new(sandbox("shop"));
+        assert_eq!(link.tools_report(), None);
+        let target = |state: &str, revision: Option<u64>| ToolsTargetState {
+            id: "sandbox:shop".into(),
+            state: state.into(),
+            revision,
+            skills: Some("sha256:ab".into()),
+            gateway: Some(true),
+            ..Default::default()
+        };
+        heard_tools(&[target("ready", None)]);
+        assert_eq!(link.tools_report(), None, "no revision yet");
+        heard_tools(&[target("error", Some(7))]);
+        assert_eq!(link.tools_report(), None, "a target in error is not told");
+        heard_tools(&[target("ready", Some(7))]);
+        let report = link.tools_report().unwrap();
+        let target = &report["targets"][0];
+        assert_eq!(target["id"], "sandbox:shop");
+        assert_eq!(target["kind"], "sandbox");
+        assert_eq!(target["dir"], "/run/vendetta-tools/shared");
+        assert_eq!(target["revision"], 7);
+        assert_eq!(target["skills"], "sha256:ab");
+        assert_eq!(target["gateway"], true);
+        assert_eq!(report["targets"].as_array().unwrap().len(), 1);
     }
 
     #[test]

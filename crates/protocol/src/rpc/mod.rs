@@ -14,6 +14,7 @@ pub mod desktop;
 pub mod harnesses;
 pub mod hosts;
 pub mod launch;
+pub mod library;
 pub mod overview;
 pub mod owner;
 pub mod people;

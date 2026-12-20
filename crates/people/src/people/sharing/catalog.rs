@@ -16,8 +16,6 @@ use std::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Ok,
-    /// The target has its own of that name, which wins.
-    Own,
     /// The admin's side has none now.
     Unavailable,
     /// The admin no longer has it.
@@ -28,7 +26,6 @@ impl State {
     pub fn name(self) -> &'static str {
         match self {
             Self::Ok => "ok",
-            Self::Own => "own",
             Self::Unavailable => "unavailable",
             Self::Gone => "gone",
         }
@@ -59,22 +56,7 @@ pub fn available() -> Available {
         git: crate::git_proxy::status()["plugin"] == "running",
         voice: crate::people::shared_services::gives(&vendetta_plugins::services::shared()),
         skills: crate::people::sharing::reported::reported("skills").is_some(),
-        passwords: !crate::secrets::providers::served().is_empty(),
-    }
-}
-
-/// The clashes key of a target's own skills and servers: a person, or one
-/// of their sandboxes (`PERSON/SANDBOX`), or the admin's (`_sandboxes/NAME`).
-fn own_key(to: &To) -> Option<String> {
-    match to {
-        To::Everyone | To::Host => None,
-        To::Person(name) => Some(name.clone()),
-        To::Project { owner, name } => Some(crate::people::sharing::reported::sandbox_key(
-            owner
-                .as_deref()
-                .unwrap_or(crate::people::sharing::reported::SANDBOXES),
-            name,
-        )),
+        passwords: !trusted_providers().is_empty(),
     }
 }
 
@@ -153,8 +135,8 @@ pub fn shown(what: &What, to: &To) -> Shown {
                 State::Unavailable
             },
         },
-        What::Skill(name) | What::Mcp(name) => tool(what, name, to),
-        What::Tool { server, tool: name } => one_tool(server, name, to),
+        What::Skill(name) | What::Mcp(name) => tool(what, name),
+        What::Tool { server, tool: name } => one_tool(server, name),
         What::Vault { scheme, vault } => {
             let Some(vaults) = vaults(scheme) else {
                 return Shown {
@@ -210,15 +192,7 @@ pub fn shown(what: &What, to: &To) -> Shown {
     }
 }
 
-fn tool(what: &What, name: &str, to: &To) -> Shown {
-    // Another gateway's: its own side says what it has.
-    if let Some((item, provider)) = crate::people::sharing::reported::remote(name) {
-        return Shown {
-            title: item.to_owned(),
-            detail: format!("From {provider}"),
-            state: State::Ok,
-        };
-    }
+fn tool(what: &What, name: &str) -> Shown {
     let (key, kind) = match what {
         What::Skill(_) => ("skills", "skill"),
         _ => ("mcp", "mcp"),
@@ -246,18 +220,7 @@ fn tool(what: &What, name: &str, to: &To) -> Shown {
         Some("ok") => State::Ok,
         _ => State::Unavailable,
     };
-    let state = match own_key(to) {
-        Some(key)
-            if state == State::Ok
-                && crate::people::sharing::reported::has_own(&key, kind, name) =>
-        {
-            State::Own
-        }
-        _ => state,
-    };
-    let detail = if state == State::Own {
-        "Their own of this name wins".to_owned()
-    } else if state == State::Unavailable
+    let detail = if state == State::Unavailable
         && let Some(reason) = item["reason"].as_str()
     {
         // Why the admin's side has none now, such as a sign-in it needs.
@@ -274,15 +237,8 @@ fn tool(what: &What, name: &str, to: &To) -> Shown {
 
 /// One tool of a server: the server's state, and gone once the server's
 /// listing no longer has it.
-fn one_tool(server: &str, name: &str, to: &To) -> Shown {
-    if let Some((_, provider)) = crate::people::sharing::reported::remote(server) {
-        return Shown {
-            title: name.to_owned(),
-            detail: format!("From {server} on {provider}"),
-            state: State::Ok,
-        };
-    }
-    let of_server = tool(&What::Mcp(server.to_owned()), server, to);
+fn one_tool(server: &str, name: &str) -> Shown {
+    let of_server = tool(&What::Mcp(server.to_owned()), server);
     let listed = crate::people::sharing::reported::reported("mcp")
         .and_then(|items| items.into_iter().find(|item| item["name"] == server))
         .and_then(|item| item["tools"].as_array().cloned());
@@ -316,29 +272,34 @@ fn vault_cache() -> &'static Cache<Vaults> {
     CACHE.get_or_init(Mutex::default)
 }
 
+/// The password managers the owner trusts: no other is asked anything here,
+/// as no other is for an agent or a plugin.
+pub(super) fn trusted_providers() -> Vec<(String, String)> {
+    crate::secrets::worker().trusted_providers()
+}
+
+fn trusted(scheme: &str) -> bool {
+    trusted_providers()
+        .iter()
+        .any(|(served, _)| served == scheme)
+}
+
 /// The vaults `scheme`'s provider lists now; none while it is not served,
 /// locked, or signed out.
 pub fn vaults(scheme: &str) -> Option<Vaults> {
+    if !trusted(scheme) {
+        return None;
+    }
     if let Some((at, vaults)) = vault_cache().lock().unwrap().get(scheme)
         && at.elapsed() < FRESH
     {
         return vaults.clone();
     }
-    let served = crate::secrets::providers::served()
-        .iter()
-        .any(|(served, _)| served == scheme);
-    let vaults = served
-        .then(|| {
-            crate::secrets::providers::status(
-                scheme,
-                true,
-                &std::sync::atomic::AtomicBool::new(false),
-            )
+    let vaults =
+        crate::secrets::providers::status(scheme, true, &std::sync::atomic::AtomicBool::new(false))
             .ok()
-        })
-        .flatten()
-        .filter(|status| status.state == vendetta_protocol::secrets::ProviderState::Ready)
-        .map(|status| status.vaults);
+            .filter(|status| status.state == vendetta_protocol::secrets::ProviderState::Ready)
+            .map(|status| status.vaults);
     vault_cache()
         .lock()
         .unwrap()
@@ -362,6 +323,9 @@ fn described(scheme: &str, vault: &str, item: &str) -> Option<(String, String)> 
         && at.elapsed() < FRESH * 6
     {
         return found.clone();
+    }
+    if !trusted(scheme) {
+        return None;
     }
     let reference = vendetta_protocol::secrets::SecretRef::new(scheme, vault, item, None).ok()?;
     let found = crate::secrets::providers::describe(
@@ -412,6 +376,10 @@ pub(crate) fn item_by_name(scheme: &str, vault: &str, reference: &str) -> anyhow
     if let Some((id, _)) = described(scheme, vault, reference) {
         return Ok(id);
     }
+    anyhow::ensure!(
+        trusted(scheme),
+        "secrets_unavailable: {scheme}'s password manager is not trusted yet: confirm it with `vendetta secret confirm`"
+    );
     let found = crate::secrets::providers::search(
         scheme,
         &vendetta_protocol::secrets::SearchArgs {

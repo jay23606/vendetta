@@ -190,9 +190,8 @@ on the coordinator.
 Run the Claude proxy and the git proxy beside the coordinator, on the host that has
 your logins, and every worker uses them: no worker needs a Claude or git login of its
 own, and only the coordinator's host refreshes the Claude login. The skills and MCP
-tools you share stay each worker's own ([tools plugin](/running/plugins/#skills-and-mcp-tools-you-share)),
-and each worker's reach the others through the coordinator: `[plugins.tools]` in
-`coordinator.toml` offers the coordinator's own as `@coordinator`.
+servers you share are one [library](/using/skills-and-tools/) on the coordinator, which every worker
+and its agents use.
 Add the proxies to `coordinator.toml` as on a worker
 ([Your Claude login](/running/sandboxes/#your-claude-login), [git proxy](/running/plugins/#git-proxy)), then restart the
 coordinator (`systemctl --user restart vendetta-coordinator.service`):
@@ -616,16 +615,22 @@ Workers then join with the `https://` URL.
 | --- | --- | --- |
 | `[coordinator]` | The coordinator itself: where it listens and how workers reach it. | [The coordinator's config](/running/coordinator/#the-coordinators-config) |
 | `[[placement]]` | The placement rules every joined worker takes instead of its own. | [Placement rules](/running/coordinator/#placement-rules) |
-| `[plugins.NAME]` | The plugins the coordinator runs, each `enabled` and its own keys. NAME is one of `app`, `ntfy`, `claude-proxy`, `git-proxy`, `tools`, `webhooks`. | [Plugins](/running/plugins/) |
+| `[plugins.NAME]` | The plugins the coordinator runs, each `enabled` and its own keys. NAME is one of `app`, `ntfy`, `claude-proxy`, `git-proxy`, `tools`, `local-secrets`, `webhooks`. | [Plugins](/running/plugins/) |
 | `[[shared]]` | Settings joined workers take under their own config: each entry's `settings` where its `on` selects, a later entry winning per key. | [Shared settings](/running/coordinator/#shared-settings) |
 <!-- /generated -->
 
 A token in these tables can be a password manager reference,
-`token = { secret = "pass://Vendetta/ntfy" }`. The coordinator holds no vault: the
-worker its app relays to (the Master's) reads it, once you confirm it there. That
-worker's Settings → Secrets lists it as `coordinator-NAME · PATH` under "Waiting for
-you", `vendetta secret confirm` on it confirms it, and an agent there that runs
-`vendetta secret confirm` shows it on a card in its chat.
+`token = { secret = "pass://Vendetta/ntfy" }`. The coordinator runs the providers
+`coordinator.toml` turns on (`[plugins.local-secrets]`, `local://VAULT/ITEM`, which start with it
+and need no worker) and reads their references itself, so a restart with no worker linked
+still reads them. While `local-secrets` starts, a `local://` read waits for it, then fails; the Master's
+worker never answers one. Any other scheme (`pass://`) is read by the worker its app relays to, the
+Master's. You confirm every reference on that worker, whoever reads it: `vendetta secret confirm` there lists
+it as `coordinator-NAME · PATH` and confirms it, and an agent there that runs
+`vendetta secret confirm` shows it on a card in its chat. The
+coordinator remembers that a reference was confirmed (hashes only, in
+`secrets-confirmed.json`) until its plugin stops naming it. Agents never reach a
+coordinator's `local://`.
 
 <!-- generated: config-keys coordinator.toml [coordinator] -->
 | Key | Type | Default | What it sets |

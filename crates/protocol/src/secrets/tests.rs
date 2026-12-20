@@ -90,6 +90,7 @@ fn error_codes_read_from_an_error_text() {
         ErrorCode::Denied,
         ErrorCode::Pending,
         ErrorCode::Expired,
+        ErrorCode::Exists,
         ErrorCode::Failed,
     ] {
         assert_eq!(ErrorCode::of(code.as_str()), Some(code));

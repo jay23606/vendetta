@@ -135,15 +135,16 @@ def checks():
         print('PASS a check gets its own folders, the desktop linked, nothing left in the real runtime folder')
 
         # A Python check named for an end-to-end run is still an integration test with its
-        # own folders, never a web check's lock without them.
+        # own folders and harness home, never a web check's lock without them.
         env = {**os.environ, 'XDG_RUNTIME_DIR': str(real), 'XDG_STATE_HOME': str(state),
                'VENDETTA_SLOT_LOCKS': str(locks), 'VENDETTA_SLICE': '0', 'VENDETTA_MAX_CPU_PRESSURE': '101',
                'VENDETTA_TEST_OWN_FOLDERS_MS': '50', **EXTRA}
         env.pop('VENDETTA_SLOT', None)
+        env.pop('VENDETTA_TEST_HARNESS_HOME', None)
         tmp = Path(directory) / 'work'
         tmp.mkdir()
         script = tmp / 'x_e2e.py'
-        script.write_text(f'#!{sys.executable}\nimport os; print(os.environ["XDG_RUNTIME_DIR"])\n')
+        script.write_text(f'#!{sys.executable}\nimport os; print(os.environ["XDG_RUNTIME_DIR"]); print(os.environ.get("VENDETTA_TEST_HARNESS_HOME") or "")\n')
         script.chmod(0o755)
         pytest_bin = tmp / 'bin/pytest'
         pytest_bin.parent.mkdir(exist_ok=True)
@@ -160,6 +161,8 @@ def checks():
                                    env=env, capture_output=True, text=True, timeout=120)
             assert named.returncode == 0, (argv, named.stdout, named.stderr)
             assert named.stdout.strip() not in ('', str(real)), (argv, named.stdout, named.stderr)
+            if argv[-1] == str(script) and argv[0] == sys.executable:
+                assert len(named.stdout.split()) == 2, ('no harness home', argv, named.stdout, named.stderr)
         print('PASS a Python check named e2e gets its own folders, however it is run, behind run.py\'s stamp too')
 
         # A web check stays a web check behind macOS's stamp, which runs python3: its lock gives

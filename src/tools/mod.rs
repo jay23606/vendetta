@@ -3,12 +3,13 @@
 //! it (`vendetta_people::claude_proxy::current_targets`, the same targets the Claude
 //! proxy serves the login to), and its report: each target's state and the
 //! sessions using each server, counts only.
-pub(crate) mod fleet;
+pub(crate) mod pipe;
 
 use anyhow::Result;
 use serde_json::{Value, json};
 use vendetta_protocol::rpc::ui::{
-    PluginState, ProxyTarget, ToolsReport, ToolsState, ToolsTargetList, ToolsTargetState,
+    PluginState, ProxyTarget, ToolsRegistration, ToolsReport, ToolsState, ToolsTargetList,
+    ToolsTargetState,
 };
 
 vendetta_instance::instance_local! {
@@ -30,8 +31,8 @@ fn valid(report: &Value) -> bool {
     report.as_object().is_some_and(|object| {
         object
             .keys()
-            .all(|key| matches!(key.as_str(), "targets" | "offered"))
-    }) && (report["offered"].is_null() || report["offered"].is_boolean())
+            .all(|key| matches!(key.as_str(), "targets" | "library"))
+    }) && (report["library"].is_null() || report["library"].is_object())
         && report["targets"].as_array().is_some_and(|targets| {
             targets.len() <= 4096
                 && targets.iter().all(|target| {
@@ -44,6 +45,11 @@ fn valid(report: &Value) -> bool {
                                     | "sandbox"
                                     | "state"
                                     | "error"
+                                    | "dir"
+                                    | "inside"
+                                    | "revision"
+                                    | "skills"
+                                    | "gateway"
                                     | "mcp_in_use"
                                     | "served"
                             )
@@ -73,9 +79,49 @@ pub fn in_use_all() -> Value {
 
 /// The plugin's report, kept until the next. Returns whether it changed.
 pub fn report(report: &ToolsReport) -> Result<bool> {
+    let parsed = report;
     let report = serde_json::to_value(report)?;
     anyhow::ensure!(valid(&report), "tools_report takes {{targets}}");
+    vendetta_people::people::sandboxes::link::heard_tools(&parsed.targets);
     Ok(REPORT.keep(report))
+}
+
+/// The folders this worker's own harnesses register, from the last report:
+/// the host's (`kind` `host`, `dir` as its processes see it), or in a
+/// sandbox's own worker the one target the host reports into it
+/// (`sandbox` or `person`, `dir` as seen inside). A target left out is
+/// removed; one whose folder is not there yet is registered as far as its
+/// harness can. A moved revision reloads the harnesses' sessions. Other
+/// targets' folders are in sandboxes and containers, where their own
+/// worker's harnesses register them.
+pub fn register_reported() {
+    let report = REPORT
+        .get()
+        .and_then(|report| serde_json::from_value::<ToolsReport>(report).ok());
+    let inside = vendetta_base::settings::sandboxes::inside();
+    let mine = report
+        .iter()
+        .flat_map(|report| &report.targets)
+        .filter(|target| {
+            if inside {
+                matches!(target.kind.as_str(), "sandbox" | "person")
+            } else {
+                target.kind == "host"
+            }
+        })
+        .filter_map(|target| {
+            Some((
+                target.id.clone(),
+                target.dir.clone()?.into(),
+                vendetta_agents::agents::harness_tools::Content {
+                    revision: target.revision,
+                    skills: target.skills.clone().unwrap_or_default(),
+                    gateway: target.gateway.unwrap_or_default(),
+                },
+            ))
+        })
+        .collect();
+    vendetta_agents::agents::harness_tools::desired(mine);
 }
 
 /// The plugin ended: its report goes with it.
@@ -94,12 +140,31 @@ pub fn status() -> ToolsState {
             ToolsState {
                 pending: pending(&wanted, &report.targets),
                 targets: report.targets,
-                offered: report.offered,
+                library: report.library,
                 plugin: PluginState::Running,
+                registrations: registrations(),
             }
         }
-        None => ToolsState::default(),
+        None => ToolsState {
+            registrations: registrations(),
+            ..ToolsState::default()
+        },
     }
+}
+
+fn registrations() -> Vec<ToolsRegistration> {
+    vendetta_agents::agents::harness_tools::status()
+        .into_iter()
+        .map(|outcome| ToolsRegistration {
+            target: outcome.target,
+            harness: outcome.harness,
+            state: outcome.state.to_owned(),
+            how: outcome.how,
+            paths: outcome.paths,
+            clashes: outcome.clashes.into_iter().map(|skip| skip.name).collect(),
+            error: Some(outcome.error).filter(|error| !error.is_empty()),
+        })
+        .collect()
 }
 
 /// The targets whose picks the plugin's report does not show served yet,
@@ -125,7 +190,10 @@ pub fn status_command(json_output: bool) -> Result<()> {
     let client =
         vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "tools-status")?;
     let status = client.call("tools_status", json!({}))?;
-    let sources = client.call("sharing_sources", json!({"kind": "mcp", "to": "everyone"}))?;
+    // A sandbox's worker has no picks to list; its registrations still show.
+    let sources = client
+        .call("sharing_sources", json!({"kind": "mcp", "to": "everyone"}))
+        .unwrap_or_else(|_| json!({"items": []}));
     if json_output {
         println!(
             "{}",
@@ -141,17 +209,17 @@ fn describe(status: &Value, sources: &Value) -> String {
     let mut out = String::new();
     if status["plugin"] != "running" {
         out.push_str(
-            "The tools plugin is not running: add [plugins.tools] and restart the worker.\n",
+            "The tools plugin is not running: it is on unless [plugins.tools] is disabled (`enabled = false`).\n",
         );
         return out;
     }
-    let offered = status["offered"] != false;
+    let library = &status["library"];
     out.push_str(&format!(
-        "Tools plugin: running, {}\n",
-        if offered {
-            "offered to the fleet"
-        } else {
-            "not offered to the fleet"
+        "Tools plugin: running, library {}\n",
+        match (library["revision"].as_u64(), library["connected"] == true) {
+            (Some(revision), true) => format!("at revision {revision}"),
+            (Some(revision), false) => format!("at revision {revision}, the coordinator is away"),
+            (None, _) => "not heard yet".to_owned(),
         }
     ));
     out.push_str("Servers:\n");
@@ -194,6 +262,39 @@ fn describe(status: &Value, sources: &Value) -> String {
         out.push_str(&line);
         out.push('\n');
     }
+    out.push_str("Harnesses:\n");
+    let registrations = status["registrations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if registrations.is_empty() {
+        out.push_str("  none\n");
+    }
+    for entry in registrations {
+        let mut line = format!(
+            "  {:<8} {:<20} {}",
+            entry["harness"].as_str().unwrap_or_default(),
+            entry["target"].as_str().unwrap_or_default(),
+            entry["state"].as_str().unwrap_or_default()
+        );
+        if let Some(how) = entry["how"].as_str().filter(|how| !how.is_empty()) {
+            line.push_str(&format!(", {how}"));
+        }
+        let clashes: Vec<&str> = entry["clashes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        if !clashes.is_empty() {
+            line.push_str(&format!(", yours kept: {}", clashes.join(", ")));
+        }
+        if let Some(error) = entry["error"].as_str() {
+            line.push_str(&format!(" ({error})"));
+        }
+        out.push_str(&line);
+        out.push('\n');
+    }
     out
 }
 
@@ -203,12 +304,12 @@ mod tests {
 
     #[test]
     fn the_status_says_the_plugin_servers_and_targets() {
-        let status = json!({"plugin": "running", "offered": true, "targets": [
+        let status = json!({"plugin": "running", "library": {"revision": 7, "connected": true}, "targets": [
             {"id": "sandbox:shop", "state": "ready", "error": null, "mcp_in_use": {"web": 2, "stand": 0}}]});
         let sources = json!({"items": [{"title": "web", "state": "ok"},
                                        {"title": "broken", "state": "failed", "reason": "Couldn't start"}]});
         let text = describe(&status, &sources);
-        assert!(text.contains("offered to the fleet"), "{text}");
+        assert!(text.contains("library at revision 7"), "{text}");
         assert!(
             text.contains("broken") && text.contains("(Couldn't start)"),
             "{text}"
@@ -220,6 +321,21 @@ mod tests {
             "{text}"
         );
         assert!(describe(&json!({"plugin": "unavailable"}), &json!({})).contains("not running"));
+    }
+
+    #[test]
+    fn a_refused_registration_shows_its_reason_with_both_folders() {
+        let why = "refused: this worker's state folder is /data/state/vendetta, and it is not the home's default, \
+                   so it may not change the home's harness configs";
+        let status = json!({"plugin": "running", "library": {}, "targets": [], "registrations": [
+            {"harness": "claude", "target": "host", "state": "error", "error": why}]});
+        let text = describe(&status, &json!({}));
+        assert!(
+            text.contains("claude")
+                && text.contains("error")
+                && text.contains("/data/state/vendetta"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -264,5 +380,23 @@ mod tests {
         assert_eq!(pending(&wanted, &reported), ["host", "sandbox:c"]);
         let served = [state("host", Some(&["stand@coordinator"]), "ready")];
         assert_eq!(pending(&wanted[..1], &served), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_status_lists_each_harness_registration() {
+        let status = json!({"plugin": "running", "library": {}, "targets": [], "registrations": [
+            {"target": "agents", "harness": "omp", "state": "registered", "how": "skills.customDirectories", "clashes": ["pass"]},
+            {"target": "agents", "harness": "codex", "state": "error", "how": "", "clashes": [], "error": "config.toml is not TOML"}]});
+        let text = describe(&status, &json!({"items": []}));
+        assert!(
+            text.contains("omp")
+                && text.contains("skills.customDirectories")
+                && text.contains("yours kept: pass"),
+            "{text}"
+        );
+        assert!(
+            text.contains("codex") && text.contains("(config.toml is not TOML)"),
+            "{text}"
+        );
     }
 }

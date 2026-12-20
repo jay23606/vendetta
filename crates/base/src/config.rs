@@ -408,6 +408,9 @@ impl Config {
         }
         config.people.validate()?;
         vendetta_plugins::validate(&config.plugins, config.person.is_some())?;
+        if config.person.is_some() {
+            vendetta_plugins::without_host_plugins(&mut config.plugins);
+        }
         crate::settings::harnesses::validate(
             &config.harnesses,
             &vendetta_plugins::harness_plugin_names(&config.plugins),

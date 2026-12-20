@@ -43,7 +43,7 @@ def main():
         f'Build the test binaries first: {BINARY}, vendetta-webhooks'
     with tempfile.TemporaryDirectory(prefix='vt-') as temporary, contextlib.ExitStack() as stack:
         temp = Path(temporary)
-        base = {key: value for key, value in os.environ.items() if not key.startswith(('TMUX', 'VENDETTA'))}
+        base = {key: value for key, value in os.environ.items() if (not key.startswith(('TMUX', 'VENDETTA')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
 
         def environment(name):
             env = {**base, 'XDG_STATE_HOME': str(temp / name / 'state'),
@@ -61,7 +61,7 @@ def main():
             '[plugins.webhooks.hooks.deploy]\nschedule = "on-b"\n'
             'secret = { env = "HOOK_TOKEN" }\nbody = true\n')
         log = open(temp / 'coordinator.log', 'ab')
-        process = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+        process = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                    stdout=log, stderr=log)
         stack.callback(lambda: (process.poll() is None and process.terminate(), process.wait(timeout=WAIT)))
 

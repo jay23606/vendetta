@@ -87,6 +87,16 @@ paths = ["tests/slot", "tests/fixtures/own_folders.py", "tests/fixtures/procs.py
 note = "tests/slot --integration: each check's own XDG folders, the desktop linked, a file left in the real runtime folder fails it; again without /proc and util-linux."
 
 [[test]]
+run = "python3 tests/own_folders_stale.py"
+paths = ["tests/fixtures/own_folders.py", "tests/own_folders_stale.py", "crates/harness/src/run.rs"]
+note = "An owned worker is refused a harness plugin binary that does not keep its tools under the check's own home (stale itest binaries)."
+
+[[test]]
+run = "python3 tests/owned_worker_home.py"
+paths = ["tests/owned_worker.py", "tests/owned_worker_home.py", "tests/fixtures/own_folders.py"]
+note = "An owned worker keeps VENDETTA_TEST_HARNESS_HOME: no test env filter strips it, and the worker helper puts it back."
+
+[[test]]
 run = "python3 tests/portable_tools.py"
 paths = ["tests/slot", "tests/fixtures/reaper.py", "tests/fixtures/procs.py", "tests/fixtures/portable/**", "tests/portable_tools.py"]
 note = "macOS's paths forced on Linux: the flock stand-in, tests/slot without nproc/flock/systemd, the reaper through ps."
@@ -171,8 +181,8 @@ run = "cargo clippy --workspace --all-targets --locked -- -D warnings"
 paths = ["**/*.rs", "**/Cargo.toml", "Cargo.lock"]
 
 [[test]]
-run = "bun test tests/omp.test.ts tests/opencode.test.ts"
-paths = ["plugins/harness-omp/integrations/**", "plugins/harness-opencode/integrations/**", ".omp/extensions/**", "scripts/dev-hooks/**", "crates/harness/integrations/**", "tests/*.test.ts", "tests/interactive-helper.ts", "bunfig.toml", "package.json", "bun.lock"]
+run = "bun test tests/omp.test.ts tests/opencode.test.ts tests/claude_mod.test.ts"
+paths = ["plugins/harness-claude/integrations/hooks/**", "plugins/harness-omp/integrations/**", "plugins/harness-opencode/integrations/**", ".omp/extensions/**", "scripts/dev-hooks/**", "crates/harness/integrations/**", "tests/*.test.ts", "tests/interactive-helper.ts", "bunfig.toml", "package.json", "bun.lock"]
 before = ["bun"]
 
 [[test]]
@@ -340,13 +350,6 @@ paths = ["src/worker/proxies.rs", "crates/base/src/proxies.rs", "crates/people/s
 before = ["itest"]
 needs = "omp, codex, agy (each skipped when absent), strace, unshare; bwrap for agy (its own mount and network namespace)"
 note = "omp (Claude and Codex logins), Codex, and agy on an owned coordinator's synthetic logins through the real proxy and loopback stand-ins: launches carry sockets or placeholders, never tokens; real turns reach the stand-ins with the coordinator's token; bridges refuse strangers; on the host's own login each launches as before. `--harness NAME` runs one; agy runs in its own namespace."
-
-[[test]]
-run = "python3 tests/shared_tools.py --coordinator"
-tier = "nightly"
-paths = ["crates/coordinator/src/coordinator/proxies.rs", "src/worker/proxies.rs", "crates/base/src/proxies.rs", "crates/coordinator/src/coordinator/serve.rs", "src/worker/coordinator.rs", "crates/base/src/enrollment.rs", "crates/people/src/claude_proxy.rs", "src/tools/**", "src/control/server.rs", "crates/people/src/people/sharing/**", "plugins/tools/src/mcp_bridge.rs", "plugins/tools/src/share/**", "plugins/tools/src/gateway/**", "plugins/tools/src/main.rs", "tests/shared_tools.py", "crates/base/src/settings/claude.rs", "crates/base/src/peer.rs", "crates/base/src/link/**", "crates/people/src/people/sharing/reported.rs", "crates/coordinator/src/coordinator/client.rs"]
-before = ["itest"]
-note = "tests/shared_tools.py with the proxy on an owned coordinator: the admin's worker joined, its own proxy in standby, every shared skill and MCP server check through the folders it mirrors."
 
 [[test]]
 run = "python3 tests/coordinator_credentials.py"
@@ -1337,15 +1340,6 @@ before = ["itest"]
 needs = "bwrap"
 
 [[test]]
-run = "python3 tests/gateway_caller.py"
-tier = "nightly"
-paths = ["plugins/tools/src/mcp_bridge.rs", "plugins/tools/src/gateway/session.rs", "plugins/tools/src/gateway/upstream.rs", "plugins/tools/src/share/bridge.rs", "crates/people/src/people/sandboxes/secrets.rs", "crates/secrets/src/caller.rs", "tests/gateway_caller.py"]
-before = ["itest", "sandbox"]
-needs = "Podman and a systemd user manager"
-dirs = "real"  # rootless Podman
-note = "A sandbox agent's type_secret through the tools gateway: the browser's server hears a host-signed caller naming that agent and fills after the owner's card; a forged caller from inside is refused."
-
-[[test]]
 run = "python3 tests/secrets_people.py"
 tier = "nightly"
 paths = ["crates/people/src/people/secrets/**", "crates/people/src/people/peers/serve.rs", "crates/people/src/people/shared_services.rs", "crates/people/src/people/sharing/**", "crates/people/src/secrets/mod.rs", "crates/secrets/src/lib.rs", "crates/secrets/src/sight.rs", "crates/secrets/src/policy.rs", "tests/secrets_people.py", "crates/base/src/peer.rs", "crates/people/src/people/handle.rs", "src/worker/mod.rs"]
@@ -1517,7 +1511,7 @@ needs = "claude"
 [[test]]
 run = "python3 tests/proxy_handover.py"
 tier = "nightly"
-paths = ["plugins/claude-proxy/**", "crates/protocol/src/handover.rs", "crates/protocol/src/supervised.rs", "crates/link/src/pipes.rs", "crates/base/src/link/**", "crates/git-proxy/src/http.rs", "crates/git-proxy/src/listen.rs", "crates/plugins/src/lib.rs", "crates/people/src/login_bridge.rs", "src/worker/proxies.rs", "src/worker/coordinator.rs", "src/worker/notifications.rs", "src/tools/fleet.rs", "src/main.rs", "crates/coordinator/src/coordinator/**", "integrations/vendetta-coordinator.service", "tests/proxy_handover.py"]
+paths = ["plugins/claude-proxy/**", "crates/protocol/src/handover.rs", "crates/protocol/src/supervised.rs", "crates/link/src/pipes.rs", "crates/base/src/link/**", "crates/git-proxy/src/http.rs", "crates/git-proxy/src/listen.rs", "crates/plugins/src/lib.rs", "crates/people/src/login_bridge.rs", "src/worker/proxies.rs", "src/worker/coordinator.rs", "src/worker/notifications.rs", "src/main.rs", "crates/coordinator/src/coordinator/**", "integrations/vendetta-coordinator.service", "tests/proxy_handover.py"]
 before = ["itest"]
 note = "Streaming Claude proxy and worker/coordinator relay pipe handover across proxy, worker, and coordinator restarts on isolated instances and a stand-in streaming upstream; steady requests stay answered through a worker whose stop outlasts the handover grace."
 
@@ -1526,31 +1520,6 @@ run = "python3 tests/git_proxy.py"
 tier = "nightly"
 paths = ["plugins/git-proxy/**", "crates/people/src/git_proxy.rs", "crates/git-proxy/**"]
 before = ["itest"]
-
-[[test]]
-run = "python3 tests/shared_tools.py"
-tier = "nightly"
-paths = ["src/tools/**", "crates/people/src/people/sharing/**", "plugins/tools/src/mcp_bridge.rs", "plugins/tools/src/share/**", "plugins/tools/src/gateway/**", "plugins/tools/src/main.rs", "crates/people/src/people/sharing/reported.rs"]
-before = ["itest"]
-
-[[test]]
-run = "python3 tests/fleet_tools.py"
-tier = "nightly"
-paths = ["plugins/tools/**", "src/tools/**", "crates/coordinator/src/coordinator/tools.rs", "crates/base/src/link/**", "crates/coordinator/src/coordinator/serve.rs", "crates/coordinator/src/coordinator/proxies.rs", "src/worker/coordinator.rs", "crates/base/src/enrollment.rs", "crates/people/src/people/sharing/**", "crates/link/**", "crates/protocol/src/rpc/coordinator.rs", "tests/fleet_tools.py", "crates/people/src/people/sharing/reported.rs", "crates/coordinator/src/coordinator/client.rs"]
-before = ["itest"]
-
-[[test]]
-run = "python3 tests/shared_mcp_oauth.py"
-tier = "nightly"
-paths = ["plugins/tools/src/mcp_bridge.rs", "plugins/tools/src/share/**", "plugins/tools/src/gateway/**", "plugins/tools/src/main.rs", "plugins/claude-proxy/src/main.rs", "tests/stand_in_mcp.py"]
-before = ["itest"]
-
-[[test]]
-run = "python3 tests/claude_shared.py"
-tier = "nightly"
-paths = ["src/tools/**", "plugins/harness-claude/src/shared.rs", "plugins/harness-claude/src/shared/**", "plugins/tools/src/mcp_bridge.rs", "plugins/tools/src/share/**", "plugins/tools/src/gateway/**", "plugins/tools/src/main.rs", "plugins/harness-claude/integrations/hooks/bridge.js", "crates/people/src/people/sharing/reported.rs"]
-before = ["itest"]
-needs = "claude"
 
 [[test]]
 run = "python3 tests/tailscale.py"
@@ -1658,6 +1627,13 @@ tier = "nightly"
 paths = ["crates/coordinator/src/coordinator/plugins.rs", "crates/coordinator/src/coordinator/serve.rs", "crates/coordinator/src/coordinator/proxies.rs", "src/worker/relay.rs", "crates/secrets/src/policy.rs", "crates/secrets/src/lib.rs", "crates/secrets/src/asks.rs", "plugins/ntfy/**", "plugins/webhooks/**", "tests/coordinator_secrets.py", "tests/secrets_world.py", "crates/base/src/link/**"]
 before = ["itest"]
 note = "coordinator.toml's { secret } references: confirmed on the relay worker, on an agent's card, then read by the coordinator's ntfy."
+
+[[test]]
+run = "python3 tests/coordinator_local_secrets.py"
+tier = "nightly"
+paths = ["plugins/local-secrets/**", "crates/coordinator/src/coordinator/plugin_secrets.rs", "crates/coordinator/src/coordinator/plugins.rs", "crates/coordinator/src/coordinator/serve.rs", "crates/coordinator/src/coordinator/clients.rs", "crates/coordinator/src/coordinator/proxies.rs", "crates/secrets/src/plugin_api.rs", "crates/secrets/src/plugin_api/**", "crates/secrets/src/client.rs", "tests/coordinator_local_secrets.py", "tests/fixtures/plugin_secrets_stub.py"]
+before = ["itest"]
+note = "The coordinator's local-secrets provider with no worker linked: a plugin's own item saved, updated and read, sealed at rest, read again after a restart."
 
 [[test]]
 run = "python3 tests/secrets_exec.py"
@@ -1797,7 +1773,7 @@ note = "The build downloads the site's videos from R2 (website/README.md, \"Medi
 [[test]]
 run = "cd website/docs && VENDETTA_BIN=../../target/itest/vendetta bun scripts/commands.ts --check"
 tier = "nightly"
-paths = ["src/**/*.rs", "crates/{base,agents,people,projects,coordinator}/src/**/*.rs", "crates/plugins/src/lib.rs", "apps/tui/src/**/*.rs", "plugins/{app,apps,diff,telegram,discord,claude-proxy,git-proxy}/src/**/*.rs", "website/docs/scripts/commands.ts", "website/docs/src/content/docs/running/commands.md"]
+paths = ["src/**/*.rs", "crates/{base,agents,people,projects,coordinator,library}/src/**/*.rs", "crates/plugins/src/lib.rs", "apps/tui/src/**/*.rs", "plugins/{app,apps,diff,telegram,discord,claude-proxy,git-proxy}/src/**/*.rs", "website/docs/scripts/commands.ts", "website/docs/src/content/docs/running/commands.md"]
 before = ["itest"]
 note = "Fails when running/commands.md differs from the binary's --help, in a world of its own with no worker: rerun the command without --check and commit the page."
 
@@ -2087,7 +2063,6 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
   "python3 tests/coordinator_projects.py",
   "python3 tests/coordinator_leases.py",
   "python3 tests/rollout.py",
-  "python3 tests/fleet_tools.py",
 ]
 "crates/base/src/peer.rs" = [
   "python3 tests/annotations.py",
@@ -2129,14 +2104,11 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
 "crates/coordinator/src/coordinator/serve.rs" = [
   "python3 tests/coordinator_projects.py",
   "python3 tests/coordinator_credentials.py",
-  "python3 tests/fleet_tools.py",
   "python3 tests/coordinator_secrets.py",
 ]
 "crates/coordinator/src/coordinator/proxies.rs" = [
   "python3 tests/coordinator_proxies.py",
   "python3 tests/coordinator_logins.py",
-  "python3 tests/shared_tools.py --coordinator",
-  "python3 tests/fleet_tools.py",
   "python3 tests/coordinator_secrets.py",
 ]
 "crates/coordinator/src/coordinator/mod.rs" = [
@@ -2147,7 +2119,7 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
   "python3 tests/rollout.py",
 ]
 "crates/harness/integrations/interactive.ts" = [
-  "bun test tests/omp.test.ts tests/opencode.test.ts",
+  "bun test tests/omp.test.ts tests/opencode.test.ts tests/claude_mod.test.ts",
   "python3 tests/tmux_providers.py",
   "python3 tests/omp_subagents.py",
   "python3 tests/omp_approval.py",
@@ -2207,31 +2179,25 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
   "python3 tests/people_cli.py",
   "python3 tests/people_overview.py",
   "python3 tests/voice_people.py",
-  "python3 tests/shared_tools.py",
 ]
 "crates/people/src/people/sharing/reported.rs" = [
-  "python3 tests/shared_tools.py --coordinator",
-  "python3 tests/shared_tools.py",
-  "python3 tests/fleet_tools.py",
-  "python3 tests/claude_shared.py",
+  "python3 tests/people_overview.py",
+  "python3 tests/skills_library.py",
 ]
 "crates/people/src/people/sharing/{address.rs,catalog.rs,cli.rs,methods.rs,resolve.rs}" = [
   "python3 tests/people_overview.py",
   "python3 tests/voice_people.py",
   "python3 tests/claude_proxy.py",
-  "python3 tests/shared_tools.py",
 ]
 "crates/people/src/people/sharing/mod.rs" = [
   "python3 tests/people_overview.py",
   "python3 tests/voice_people.py",
-  "python3 tests/shared_tools.py",
   "python3 tests/update.py",
 ]
 "crates/people/src/people/sharing/overview.rs" = [
   "python3 tests/tmux_sharing.py",
   "python3 tests/people_overview.py",
   "python3 tests/voice_people.py",
-  "python3 tests/shared_tools.py",
 ]
 "crates/people/src/secrets/{providers.rs,synced.rs}" = [
   "python3 tests/proton_pass_e2e.py",
@@ -2288,7 +2254,6 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
   "python3 tests/coordinator_projects.py",
   "python3 tests/coordinator.py",
   "python3 tests/coordinator_leases.py",
-  "python3 tests/fleet_tools.py",
   "python3 tests/update.py",
 ]
 "crates/scheduler/src/lib.rs" = [
@@ -2464,7 +2429,7 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
   "python3 tests/tmux_message_resume.py",
 ]
 "plugins/harness-omp/integrations/master" = [
-  "bun test tests/omp.test.ts tests/opencode.test.ts",
+  "bun test tests/omp.test.ts tests/opencode.test.ts tests/claude_mod.test.ts",
   "python3 tests/plain_terminal_control.py",
   "python3 tests/harness_down.py",
   "python3 tests/tmux_providers.py",
@@ -2485,22 +2450,22 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
   "python3 tests/workflow_delivery.py",
 ]
 "plugins/tools/src/{main.rs,mcp_bridge.rs}" = [
-  "python3 tests/shared_tools.py --coordinator",
-  "python3 tests/shared_tools.py",
-  "python3 tests/shared_mcp_oauth.py",
-  "python3 tests/claude_shared.py",
+  "python3 tests/central_mcp.py",
+  "python3 tests/skills_library.py",
+  "python3 tests/central_coordinator.py",
+  "python3 tests/sandbox_logic.py",
 ]
 "plugins/tools/src/gateway/{fleet.rs,mod.rs,names.rs,session.rs,upstream.rs}" = [
-  "python3 tests/shared_tools.py",
-  "python3 tests/fleet_tools.py",
-  "python3 tests/shared_mcp_oauth.py",
-  "python3 tests/claude_shared.py",
+  "python3 tests/central_mcp.py",
+  "python3 tests/skills_library.py",
+  "python3 tests/central_coordinator.py",
+  "python3 tests/sandbox_logic.py",
 ]
 "plugins/tools/src/share/{added.rs,bridge.rs,deliver.rs,inventory.rs,mod.rs,oauth.rs,reload.rs,scan.rs}" = [
-  "python3 tests/shared_tools.py",
-  "python3 tests/fleet_tools.py",
-  "python3 tests/shared_mcp_oauth.py",
-  "python3 tests/claude_shared.py",
+  "python3 tests/central_mcp.py",
+  "python3 tests/skills_library.py",
+  "python3 tests/central_coordinator.py",
+  "python3 tests/sandbox_logic.py",
 ]
 "src/plugins.rs" = [
   "python3 tests/plugin_commands.py",
@@ -2610,9 +2575,10 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
   "python3 tests/secrets_agents.py",
 ]
 "src/tools/mod.rs" = [
-  "python3 tests/shared_tools.py",
-  "python3 tests/fleet_tools.py",
-  "python3 tests/claude_shared.py",
+  "python3 tests/central_mcp.py",
+  "python3 tests/skills_library.py",
+  "python3 tests/central_coordinator.py",
+  "python3 tests/sandbox_logic.py",
 ]
 "src/worker/notifications.rs" = [
   "python3 tests/activity_feed.py",
@@ -2681,3 +2647,39 @@ run = "python3 tests/deploy_round.py"
 tier = "gate"
 paths = ["scripts/deploy/**", "tests/deploy_round.py"]
 note = "Dry-runs scripts/deploy/round.sh and config validation against a fake [deploy] config and git repo."
+
+[[test]]
+run = "python3 tests/skills_library.py"
+tier = "nightly"
+paths = ["crates/library/**", "plugins/tools/**", "src/control/methods/library.rs", "src/control/methods/launch.rs", "src/tools/**", "crates/coordinator/src/coordinator/tools.rs", "crates/agents/src/agents/harness_tools.rs", "plugins/harness-omp/src/tools.rs", "crates/harness/src/tools_import.rs", "tests/skills_library.py"]
+before = ["itest"]
+note = "The skill library: review, pinned install, update, flagged-file confirmation, live folders, remove, and import through a stub omp config, taken out of the harness only after the library holds it."
+
+
+[[test]]
+run = "python3 tests/worker_local_secrets.py"
+tier = "nightly"
+paths = ["plugins/local-secrets/**", "crates/secrets/src/plugin_api.rs", "crates/secrets/src/plugin_api/**", "crates/secrets/src/methods.rs", "crates/secrets/src/lib.rs", "crates/people/src/secrets/**", "tests/worker_local_secrets.py", "tests/fixtures/plugin_secrets_peers.py"]
+before = ["itest"]
+note = "Plugin secrets on a worker with no coordinator: a plugin's own local:// item saved, updated and read, another plugin refused, sealed at rest."
+
+[[test]]
+run = "python3 tests/local_secrets_agents.py"
+tier = "nightly"
+paths = ["plugins/local-secrets/src/provider.rs", "crates/secrets/src/policy.rs", "crates/secrets/src/methods.rs", "crates/secrets/src/plugin_api.rs", "crates/secrets/src/plugin_api/**", "tests/local_secrets_agents.py", "tests/fixtures/plugin_secrets_peers.py", "tests/secrets_world.py"]
+before = ["itest"]
+note = "A plugin's own local:// item on a worker with no coordinator: an agent with local://* and YOLO neither finds nor reads it; the owner's item it does."
+
+[[test]]
+run = "python3 tests/central_coordinator.py"
+tier = "nightly"
+paths = ["crates/library/**", "plugins/tools/**", "src/control/methods/library.rs", "src/tools/**", "crates/coordinator/src/coordinator/plugins.rs", "crates/plugins/src/lib.rs", "tests/central_coordinator.py", "tests/central_mcp.py", "tests/stand_in_mcp.py"]
+before = ["itest"]
+note = "The central library with an owned coordinator and a joined worker, no plugin tables: a skill installed on the worker returns through the manifest, a session calls a server through the coordinator's gateway, mcp login's tokens are kept and renewed in the coordinator's local://MCP."
+
+[[test]]
+run = "python3 tests/central_mcp.py"
+tier = "nightly"
+paths = ["crates/library/**", "plugins/tools/**", "src/control/methods/library.rs", "src/tools/**", "tests/central_mcp.py", "tests/stand_in_mcp.py"]
+before = ["itest"]
+note = "MCP servers of the library through an owned worker: add, refusals, the gateway socket relays tools/list and tools/call, remove."

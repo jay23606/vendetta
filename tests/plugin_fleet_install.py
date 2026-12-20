@@ -47,7 +47,7 @@ def main():
             contextlib.ExitStack() as stack:
         temp = Path(temporary)
         base = {key: value for key, value in os.environ.items()
-                if not key.startswith(('TMUX', 'VENDETTA', 'ANTHROPIC', 'CLAUDE', 'OPENAI'))}
+                if (not key.startswith(('TMUX', 'VENDETTA', 'ANTHROPIC', 'CLAUDE', 'OPENAI')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
 
         # A repository with both plugins in subfolders.
         repo = temp / 'repo'
@@ -88,7 +88,7 @@ def main():
             '[[shared]]\non = { worker = "a" }\nsettings.plugins.alert-two.enabled = true\n\n'
             '[[shared]]\non = { worker = "b" }\nsettings.plugins.alert-two.enabled = true\n')
         coordinator_log = open(temp / 'coordinator.log', 'ab')
-        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                        stdout=coordinator_log, stderr=coordinator_log)
         stack.callback(lambda: coordinator.poll() is None and (coordinator.terminate(),
                                                                coordinator.wait(timeout=60)))

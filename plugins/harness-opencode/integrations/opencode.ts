@@ -102,6 +102,32 @@ function workflowReader(argv = ["vendetta", "workflow", "mine", "--json"], every
   };
 }
 
+// The folders Vendetta registered (`tools_register`), in the file it keeps beside this
+// plugin: each adds its skills to `skills.paths` and its gateway entry to `mcp`, unless
+// the owner's config already names one `vendetta`. Not exported, as above.
+function addTools(config: Record<string, any>) {
+  // A test's own home (`VENDETTA_TEST_HARNESS_HOME`) holds what the harness plugin registered.
+  const root = process.env.VENDETTA_TEST_HARNESS_HOME
+    ? join(process.env.VENDETTA_TEST_HARNESS_HOME, ".config/opencode")
+    : process.env.OPENCODE_CONFIG_DIR
+      || join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode");
+  const dirs: unknown = JSON.parse(readFileSync(join(root, "plugins/.vendetta/tools.json"), "utf8")).dirs;
+  if (!Array.isArray(dirs)) return;
+  for (const dir of dirs) {
+    if (typeof dir !== "string" || !dir.startsWith("/")) continue;
+    try {
+      const paths: string[] = Array.isArray(config.skills?.paths) ? config.skills.paths : [];
+      if (!paths.includes(join(dir, "skills"))) config.skills = { ...config.skills, paths: [...paths, join(dir, "skills")] };
+    } catch { /* The skills are left out; the gateway entry still goes. */ }
+    try {
+      const entry = JSON.parse(readFileSync(join(dir, ".mcp.json"), "utf8")).mcpServers?.vendetta;
+      if (typeof entry?.command !== "string" || config.mcp?.vendetta !== undefined) continue;
+      const args = Array.isArray(entry.args) ? entry.args.filter((arg: unknown) => typeof arg === "string") : [];
+      config.mcp = { ...config.mcp, vendetta: { type: "local", command: [entry.command, ...args], enabled: true } };
+    } catch { /* A broken gateway entry never breaks OpenCode's other servers. */ }
+  }
+}
+
 const vendetta: Plugin = async ({ client, directory }) => {
   // Server plugins run inside the local TUI's Bun Worker (same PID), or inside
   // `opencode serve`. Never use ppid: it would identify a shell, not the agent.
@@ -601,6 +627,9 @@ const vendetta: Plugin = async ({ client, directory }) => {
   const workflows = workflowReader();
 
   return {
+    config: async (config: Record<string, any>) => {
+      try { addTools(config); } catch { /* Nothing registered, or unreadable: OpenCode's own config stands. */ }
+    },
     // The owner's workflows in a root session's system prompt; a subagent's
     // answers its parent, not the owner.
     "experimental.chat.system.transform": async (input: unknown, output: unknown) => {

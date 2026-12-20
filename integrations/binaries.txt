@@ -52,6 +52,7 @@ bin vendetta-usage
 bin vendetta-diff
 bin vendetta-apps
 bin vendetta-proton-pass
+bin vendetta-local-secrets
 bin vendetta-forges
 bin vendetta-harness-agy
 bin vendetta-harness-opencode

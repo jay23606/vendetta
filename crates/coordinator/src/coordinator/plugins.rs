@@ -63,6 +63,7 @@ pub fn plugins(config: &super::Config) -> Result<vendetta_plugins::Plugins> {
         .try_into()
         .context("[plugins]")?;
     vendetta_plugins::validate(&plugins, false)?;
+    vendetta_plugins::with_defaults(&mut plugins);
     // A coordinator runs no harness, though a worker runs Vendetta's with no table.
     let off: vendetta_plugins::Plugin = toml::from_str("enabled = false")?;
     for harness in vendetta_plugins::harness_plugin_names(&plugins) {
@@ -71,13 +72,36 @@ pub fn plugins(config: &super::Config) -> Result<vendetta_plugins::Plugins> {
     Ok(plugins)
 }
 
-/// Starts the coordinator's plugins on its control socket.
+/// Whether plugin `name` starts with the coordinator: its password managers,
+/// which it answers itself, and `tools`. Every other plugin, the proxies
+/// included, starts at the first worker link.
+fn standalone(name: &str) -> bool {
+    super::plugin_secrets::is_provider(name) || name == "tools"
+}
+
+/// Which of the coordinator's plugins start together.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    /// Those that start with the coordinator: its password managers and `tools`.
+    Standalone,
+    /// The others: once a worker links.
+    Linked,
+}
+
+/// Starts one group of the coordinator's plugins on its control socket.
 pub fn start(
     config: &super::Config,
     control: &std::path::Path,
     supervision: &vendetta_plugins::Supervision,
+    group: Group,
 ) -> Result<vendetta_plugins::Supervisor> {
-    let plugins = plugins(config)?;
+    let mut plugins = plugins(config)?;
+    let off: vendetta_plugins::Plugin = toml::from_str("enabled = false")?;
+    for name in plugins.keys().cloned().collect::<Vec<_>>() {
+        if standalone(&name) != (group == Group::Standalone) {
+            plugins.insert(name, off.clone());
+        }
+    }
     let raw: toml::Table = [(
         "plugins".to_owned(),
         toml::Value::Table(config.plugins.clone()),
@@ -236,6 +260,14 @@ fn answered(
     params: &Value,
 ) -> Option<Result<Value>> {
     match method {
+        // A reference a provider of the coordinator's serves is read here.
+        vendetta_protocol::secrets::SECRET_CONFIG => {
+            super::plugin_secrets::config(coordinator, plugin, params)
+        }
+        // Its own items are the coordinator's, as a proxy's are.
+        method if vendetta_secrets::plugin_api::serves(method) => Some(
+            super::plugin_secrets::serve(coordinator, plugin, method, params.clone()),
+        ),
         "worker_set_icon" if !speaks_for_devices(plugin) => Some(Err(anyhow::anyhow!(
             "admin_only: only the admin's devices set a worker's icon, not the {plugin} plugin"
         ))),
@@ -261,27 +293,135 @@ fn answered(
 
 /// The hello of a channel relaying `plugin`: with every `{ secret }`
 /// reference `coordinator.toml` names, which the worker confirms and reads.
-fn relay_hello(coordinator: &Coordinator, plugin: &str) -> Value {
-    json!({
+/// With `secrets`, the channel is for the plugin's secret calls alone, never
+/// its relayed connection.
+fn relay_hello(coordinator: &Coordinator, plugin: &str, secrets: bool) -> Value {
+    let mut hello = json!({
         "plugin": format!("relay:{plugin}"),
         "protocol": vendetta_protocol::PROTOCOL,
-        "references": coordinator.references,
-    })
+        "references": super::plugin_secrets::all_references(coordinator),
+    });
+    if secrets {
+        hello["secrets"] = json!(true);
+    }
+    hello
+}
+
+/// Tells the worker the coordinator's plugins relay to the references they
+/// name now, as a relayed plugin's hello would, so `vendetta secret confirm`
+/// lists a plugin's new declaration without waiting for one. The worker is
+/// told on a thread of its own; a declaration waits for it a few seconds
+/// (`wait`), so a `secret confirm` that follows it finds the reference. A
+/// worker told nothing hears at its next hello.
+pub fn announce(coordinator: &Coordinator, plugin: &str, wait: bool) {
+    let Some((_, link)) = pick(coordinator) else {
+        return;
+    };
+    // Each announcement is numbered as its snapshot is taken, the two together; they are told one
+    // at a time, and one older than what was told already is dropped, so an older
+    // snapshot never lands last.
+    let (number, hello) = {
+        static ORDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _order = ORDER.lock().unwrap();
+        let number = ANNOUNCED.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        (number, relay_hello(coordinator, plugin, true))
+    };
+    let told_last = told_last();
+    let (done, told) = std::sync::mpsc::channel::<()>();
+    let spawned = vendetta_instance::Builder::new()
+        .name("coordinator announce".into())
+        .spawn(move || {
+            {
+                let mut last = told_last.lock().unwrap();
+                if number > *last {
+                    *last = number;
+                    let _ = tell_worker(&link, hello);
+                }
+            }
+            let _ = done.send(());
+        });
+    if wait && spawned.is_ok() {
+        let _ = told.recv_timeout(ANNOUNCE_WAIT);
+    }
+}
+
+/// The number of the last announcement made.
+static ANNOUNCED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The last announcement told, one for every plugin: each carries all the
+/// references, and the worker replaces its list by the last it hears.
+fn told_last() -> Arc<std::sync::Mutex<u64>> {
+    static TOLD: std::sync::OnceLock<Arc<std::sync::Mutex<u64>>> = std::sync::OnceLock::new();
+    TOLD.get_or_init(Default::default).clone()
+}
+
+/// How long a declaration waits for the worker to hear it.
+const ANNOUNCE_WAIT: Duration = Duration::from_secs(5);
+
+/// The worker that was picked to hear the plugins' references has just
+/// linked, or another took its place: each plugin that declared tells it again.
+pub fn announce_declared(coordinator: &Coordinator) {
+    // Every announcement carries all the references: one tells them.
+    if let Some(plugin) = coordinator.plugin_secrets.declared_plugins().first() {
+        announce(coordinator, plugin, false);
+    }
+}
+
+fn tell_worker(link: &Arc<super::link::Link>, hello: Value) -> Option<()> {
+    let channel = link.open_stream().ok()?;
+    let _ = channel.set_read_timeout(Some(Duration::from_secs(15)));
+    let mut to_worker = channel.try_clone().ok()?;
+    let mut from_worker = BufReader::new(channel.try_clone().ok()?);
+    let sent = vendetta_protocol::write_frame(
+        &mut to_worker,
+        &Frame::Request {
+            id: 0,
+            method: "hello".into(),
+            params: hello,
+        },
+    );
+    if sent.is_ok() {
+        let _ = vendetta_protocol::read_frame(&mut from_worker);
+    }
+    let _ = channel.shutdown(std::net::Shutdown::Both);
+    Some(())
 }
 
 /// `secret_config` from the coordinator's plugin `plugin` that is not
 /// relayed (a proxy, or another): asked of the worker its relayed plugins go
 /// to, which reads only what `coordinator.toml`'s `[plugins.PLUGIN]` names.
 pub fn secret_config(coordinator: &Coordinator, plugin: &str, params: Value) -> Result<Value> {
-    let (worker, link) =
-        pick(coordinator).context("coordinator_unreachable: no worker is linked; try again")?;
+    if let Some(answer) = super::plugin_secrets::config(coordinator, plugin, &params) {
+        return answer;
+    }
     let wait = params
         .get("wait_ms")
         .and_then(Value::as_u64)
         .unwrap_or(vendetta_protocol::secrets::DEFAULT_WAIT_MS)
         .min(vendetta_protocol::secrets::MAX_WAIT_MS);
+    worker_call(
+        coordinator,
+        plugin,
+        vendetta_protocol::secrets::SECRET_CONFIG,
+        params,
+        Duration::from_millis(wait) + Duration::from_secs(15),
+    )
+}
+
+/// One secret call (`secret_config`, `secret_confirmed`) of plugin `plugin`'s
+/// to the worker its connections go to: a channel with the plugin's secrets
+/// hello, one request, its answer.
+pub fn worker_call(
+    coordinator: &Coordinator,
+    plugin: &str,
+    method: &str,
+    params: Value,
+    within: Duration,
+) -> Result<Value> {
+    let (worker, link) =
+        pick(coordinator).context("coordinator_unreachable: no worker is linked; try again")?;
     let channel = link.open_stream()?;
-    channel.set_read_timeout(Some(Duration::from_millis(wait) + Duration::from_secs(15)))?;
+    channel.set_read_timeout(Some(within))?;
     let mut to_worker = channel.try_clone()?;
     let mut from_worker = BufReader::new(channel.try_clone()?);
     let mut call = |id: u64, method: &str, params: Value| -> Result<Value> {
@@ -305,8 +445,8 @@ pub fn secret_config(coordinator: &Coordinator, plugin: &str, params: Value) -> 
             other => bail!("coordinator_unreachable: worker {worker} answered {other:?}"),
         }
     };
-    call(0, "hello", relay_hello(coordinator, plugin))?;
-    let answer = call(1, vendetta_protocol::secrets::SECRET_CONFIG, params);
+    call(0, "hello", relay_hello(coordinator, plugin, true))?;
+    let answer = call(1, method, params);
     let _ = channel.shutdown(std::net::Shutdown::Both);
     answer
 }
@@ -364,7 +504,7 @@ pub fn relay(stream: UnixStream, plugin: &str, coordinator: &Coordinator) -> Res
         &Frame::Request {
             id: 0,
             method: "hello".into(),
-            params: relay_hello(coordinator, plugin),
+            params: relay_hello(coordinator, plugin, false),
         },
     )?;
     match vendetta_protocol::read_frame(&mut from_worker)? {
@@ -620,5 +760,16 @@ mod tests {
         for plugin in ["ntfy", "telegram", "discord", "webhooks"] {
             assert!(!super::speaks_for_devices(plugin), "{plugin}");
         }
+    }
+}
+
+#[cfg(test)]
+mod announce_order {
+    #[test]
+    fn one_counter_orders_every_plugin_s_announcement() {
+        // Each announcement carries all references and the worker keeps the last it hears, so
+        // plugin B's newer one must not be overwritten by plugin A's older one.
+        let (first, second) = (super::told_last(), super::told_last());
+        assert!(std::sync::Arc::ptr_eq(&first, &second));
     }
 }

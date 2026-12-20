@@ -39,7 +39,7 @@ def main():
         config.write_text(fake.table(closed) + fake.table(opened, plugin='open-secrets', scheme='open',
                                                             open=True))
         env = {key: value for key, value in os.environ.items()
-               if not key.startswith(('TMUX', 'VENDETTA', 'PROTON_PASS')) and key != 'DBUS_SESSION_BUS_ADDRESS'}
+               if (not key.startswith(('TMUX', 'VENDETTA', 'PROTON_PASS')) or key == 'VENDETTA_TEST_HARNESS_HOME') and key != 'DBUS_SESSION_BUS_ADDRESS'}
         env.update(XDG_STATE_HOME=str(root / 'state'), XDG_RUNTIME_DIR=str(root / 'run'),
                    VENDETTA_CONFIG=str(config))
         log = root / 'worker.log'
@@ -47,7 +47,7 @@ def main():
             control = owned_worker.Control(env, 'secrets-provider-test')
             waiting.wait(lambda: (opened / 'ready').exists(),
                          lambda: f'The open stand-in did not start:\n{log.read_text()[-2000:]}')
-            # Other plugins' services (claude-shared) are not this test's.
+            # Other plugins' services are not this test's.
             names = [service['name'] for service in control.call('services')['services']
                      if service['name'].startswith('secrets-')]
             assert names == ['secrets-open'], names

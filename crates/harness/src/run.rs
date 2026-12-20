@@ -6,6 +6,7 @@
 //!   never fails the harness that ran it.
 //! - `install` installs the harness's integration.
 //! - `declare` prints its declaration as JSON.
+//! - `tools-home` prints the folder it registers tools under.
 
 use crate::{Plugin, served::Served};
 use anyhow::{Context, Result, bail};
@@ -36,9 +37,12 @@ pub fn run(plugin: &'static dyn Plugin) -> ExitCode {
             .map_err(Into::into)
             .and_then(|executable| plugin.install(&executable)),
         Some("uninstall") => plugin.uninstall(),
+        Some("tools-home") => plugin
+            .tools_home()
+            .map(|home| println!("{}", home.display())),
         Some("declare") => declare(plugin).map(|json| println!("{json}")),
         Some(other) => Err(anyhow::anyhow!(
-            "Unknown command {other}: run with no argument as a plugin, or hook, install, uninstall, declare"
+            "Unknown command {other}: run with no argument as a plugin, or hook, install, uninstall, declare, tools-home"
         )),
     };
     match result {

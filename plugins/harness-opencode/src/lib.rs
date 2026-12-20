@@ -2,10 +2,12 @@
 //! questions and images answered through the plugin `install` puts in its
 //! config folder; its transcripts are not read.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::path::{Path, PathBuf};
 use vendetta_harness::{Extension, ExtensionFile, Plugin, ResumeTarget, Unattended};
 use vendetta_protocol::{Capability, Declaration, Detect, HarnessIcon, Logo, ProviderId};
+
+mod tools;
 
 pub struct OpenCode;
 
@@ -67,22 +69,37 @@ impl Plugin for OpenCode {
     fn extension(&self) -> Result<Option<Extension>> {
         Ok(Some(extension_in(&plugins_folder()?)))
     }
+
+    fn tools_home(&self) -> Result<std::path::PathBuf> {
+        tools::tools_folder()
+    }
+
+    fn tools_register(
+        &self,
+        request: &vendetta_harness::wire::RegisterRequest,
+    ) -> Result<vendetta_harness::wire::Registered> {
+        tools::register(&tools::tools_folder()?, request)
+    }
+
+    fn tools_reload(
+        &self,
+        request: &vendetta_harness::wire::ReloadRequest,
+    ) -> Result<vendetta_harness::wire::Reloaded> {
+        tools::reload(request)
+    }
+
+    fn tools_import(
+        &self,
+        request: &vendetta_harness::wire::ImportRequest,
+    ) -> Result<vendetta_harness::wire::Imported> {
+        tools::import(&tools::tools_folder()?, request)
+    }
 }
 
 /// OpenCode's plugins folder: in `OPENCODE_CONFIG_DIR`, else its folder in
 /// the config home.
 fn plugins_folder() -> Result<PathBuf> {
-    Ok(
-        if let Some(path) = std::env::var_os("OPENCODE_CONFIG_DIR") {
-            PathBuf::from(path)
-        } else if let Some(path) = std::env::var_os("XDG_CONFIG_HOME") {
-            PathBuf::from(path).join("opencode")
-        } else {
-            PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?)
-                .join(".config/opencode")
-        }
-        .join("plugins"),
-    )
+    Ok(tools::config_folder()?.join("plugins"))
 }
 
 /// The plugin and its helper in plugins folder `dir`, the helper first.

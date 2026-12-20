@@ -34,7 +34,7 @@ def main():
         f'Build the test binaries first: {BINARY}, vendetta-webhooks'
     with tempfile.TemporaryDirectory(prefix='vt-ct-') as temporary, contextlib.ExitStack() as stack:
         temp = Path(temporary)
-        base = {key: value for key, value in os.environ.items() if not key.startswith(('TMUX', 'VENDETTA'))}
+        base = {key: value for key, value in os.environ.items() if (not key.startswith(('TMUX', 'VENDETTA')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
 
         def environment(name):
             env = {**base, 'TERM': 'xterm-256color', 'XDG_STATE_HOME': str(temp / name / 's'),
@@ -52,7 +52,7 @@ def main():
 
         def run_coordinator():
             log = open(temp / 'coordinator.log', 'ab')
-            process = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+            process = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                        stdout=log, stderr=log)
 
             def answers():

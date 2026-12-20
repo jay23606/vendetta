@@ -3,7 +3,6 @@
 //! another gateway's). A name once given to a tool for a target sticks while
 //! the tool stays allowed there: a later clash prefixes the newcomer, never
 //! the tool already named, so nothing is renamed under a running session.
-use crate::share::inventory::hex;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -86,6 +85,10 @@ pub fn assign(before: &Names, wanted: &[Wanted]) -> Names {
         names.insert(name, (w.upstream.clone(), w.tool.clone()));
     }
     names
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]

@@ -19,6 +19,7 @@ pub mod handle;
 pub mod harness;
 pub mod harness_link;
 pub mod harness_plugins;
+pub mod harness_tools;
 pub mod harnesses;
 pub mod held;
 pub mod history;

@@ -135,7 +135,7 @@ def main():
             f'[plugins.app]\nlisten = "127.0.0.1:{app_port}"\n'
             f'public_url = "wss://coordinator.example.invalid:{app_port}/v1"\n')
         coordinator_log = open(temp / 'coordinator.log', 'ab')
-        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                        stdout=coordinator_log, stderr=coordinator_log)
         stack.callback(lambda: (coordinator.poll() is None and coordinator.terminate(),
                                 coordinator.wait(timeout=60)))
@@ -477,7 +477,7 @@ def main():
         assert moved, sorted(state.iterdir())
         for path in moved:
             path.rename(temp / f'aside-{path.name}')
-        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
+        coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=owned_worker.guarded(coordinator_env),
                                        stdout=coordinator_log, stderr=coordinator_log)
         reset = waiting.wait(lambda: bound_snapshot(('a-project', 'Named from the phone')), lambda: f'The reset coordinator never bound its chats: '
                              f'{[(t["id"], t.get("title"), t.get("fleet_key")) for t in (snapshot_now() or {}).get("topics", [])]} '

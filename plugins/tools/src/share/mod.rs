@@ -1,28 +1,25 @@
-//! The admin's skills and MCP servers, shared with the targets the admin
-//! picked them for: read and watched here as the admin (`inventory`), never a
-//! skill holding secrets (`scan`), copied into each target's plugin folder
-//! (`deliver`), and the picked servers' tools reached through the target's
-//! own gateway socket (`crate::gateway`), each server run as the admin
-//! (`bridge`).
-pub mod added;
-pub mod bridge;
+//! The owner's skills and MCP servers, shared with the targets they were
+//! picked for: the library's skills linked into each target's folder
+//! (`deliver`), and its servers reached through the target's gateway socket,
+//! which relays to the gateway on the coordinator (`crate::gateway::relay`).
 pub mod deliver;
-pub mod inventory;
-pub mod oauth;
-pub mod reload;
-pub mod scan;
 
-use crate::gateway::{Gate, Gateway};
+use crate::gateway::{
+    Gateway,
+    relay::{self, Target},
+};
 use crate::listen::{Handler, Limits, Listener, Slots, Spot, listen, remove_stale, stop_listener};
 use anyhow::Result;
-use inventory::{Inventory, Paths, Reader, State};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::{Path, PathBuf},
-    sync::{Arc, RwLock},
-    time::{Duration, Instant},
+    os::unix::net::UnixStream,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
 };
 
 /// Each Claude session holds one connection to its gateway for its lifetime.
@@ -31,39 +28,8 @@ const LIMITS: Limits = Limits {
     per_person: 64,
     in_all: 256,
 };
-/// How often the admin's skills and servers are read again: unchanged
-/// skills cost a look at their folders only.
+/// How often the targets' share is looked at again.
 pub const REREAD: Duration = Duration::from_secs(3);
-
-/// `[plugins.tools]`: where the admin's skills and servers are read, and
-/// files the admin cleared after the scan flagged them.
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Settings {
-    pub claude_dir: Option<PathBuf>,
-    pub agents_dir: Option<PathBuf>,
-    pub claude_json: Option<PathBuf>,
-    pub reviewed: Vec<String>,
-}
-
-fn expand(path: Option<&Path>, default: &str, home: &Path) -> PathBuf {
-    let path = path.unwrap_or(Path::new(default));
-    match path.strip_prefix("~") {
-        Ok(rest) => home.join(rest),
-        Err(_) => path.to_path_buf(),
-    }
-}
-
-impl Settings {
-    pub fn paths(&self, home: &Path) -> Paths {
-        Paths {
-            claude_dir: expand(self.claude_dir.as_deref(), "~/.claude", home),
-            agents_dir: expand(self.agents_dir.as_deref(), "~/.agents", home),
-            claude_json: expand(self.claude_json.as_deref(), "~/.claude.json", home),
-            reviewed: self.reviewed.clone(),
-        }
-    }
-}
 
 /// What the worker picked for one target: skills, servers whole (every tool
 /// they list, new ones too), and tools one by one (`SERVER/TOOL`).
@@ -98,110 +64,83 @@ pub struct Served {
     delivered: Option<(Vec<String>, String, String)>,
     /// The servers its folder offers, as last delivered.
     offered: Option<BTreeSet<String>>,
-    gate: Option<(Listener, Arc<Gate>)>,
+    relay: Option<Listener>,
+    /// What its relay says now, and the sessions open on it.
+    rules: Option<Arc<relay::Rules>>,
+    open: relay::Sessions,
+    /// Its sessions through the relay now.
+    sessions: Arc<AtomicUsize>,
     pub error: Option<String>,
+    /// The manifest revision its folder reflects.
+    pub revision: Option<u64>,
+    /// The digest of its folder's skill names and hashes, and whether
+    /// `.mcp.json` names the gateway.
+    pub skills: Option<String>,
+    pub gateway: Option<bool>,
 }
 
 impl Served {
-    /// Each upstream's sessions using it now; counts only.
+    /// The sessions using the gateway now; counts only.
     pub fn in_use(&self) -> BTreeMap<String, usize> {
-        self.gate
-            .as_ref()
-            .map(|(_, gate)| gate.in_use())
-            .unwrap_or_default()
+        BTreeMap::from([(
+            crate::gateway::SERVER.to_owned(),
+            self.sessions.load(Ordering::Relaxed),
+        )])
     }
 }
 
+/// A new connection to the gateway on the coordinator, or on this host.
+pub type Connect = Arc<dyn Fn() -> Result<UnixStream> + Send + Sync>;
+/// Whether a caller token names a live agent of a target (the worker's
+/// `tools_caller`): target, then token.
+pub type Callers = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+
 pub struct Sharing {
-    /// Servers added by hand, and their tokens as last read.
-    added: BTreeMap<String, added::Added>,
-    pub tokens: added::Tokens,
-    /// What the fleet reaches of this gateway, and its socket.
-    peers: Arc<Gate>,
-    provide: Option<Listener>,
-    paths: Paths,
-    reader: Reader,
-    pub gateway: Arc<Gateway>,
-    read_at: Option<Instant>,
-    /// [`REREAD`]; `VENDETTA_TEST_SHARE_REREAD_MS` in a test.
-    reread: Duration,
+    connect: Connect,
+    callers: Callers,
     reported: String,
     slots: Arc<Slots>,
 }
 
 impl Sharing {
-    pub fn new(settings: &Settings, home: &Path, state: &Path, credentials: &Path) -> Self {
-        let inventory: Arc<RwLock<Inventory>> = Arc::default();
+    pub fn new(connect: Connect, callers: Callers) -> Self {
         Self {
-            added: BTreeMap::new(),
-            tokens: added::Tokens::default(),
-            peers: Gate::new("fleet"),
-            provide: None,
-            paths: settings.paths(home),
-            reader: Reader::default(),
-            gateway: Gateway::new(
-                inventory,
-                Arc::new(oauth::Store::new(credentials.to_path_buf())),
-                Arc::default(),
-                state,
-            ),
-            read_at: None,
-            reread: crate::timer("SHARE_REREAD", REREAD),
+            connect,
+            callers,
             reported: String::new(),
             slots: Slots::new(LIMITS),
         }
     }
 
-    /// Serves the servers added by hand, their tokens read in the background.
-    pub fn add(
+    /// The report of the library's skills and servers for the worker, when
+    /// it changed. `failed` is each server's trouble from the gateway, when
+    /// this plugin runs it.
+    pub fn refresh(
         &mut self,
-        added: BTreeMap<String, added::Added>,
-        stop: Arc<std::sync::atomic::AtomicBool>,
-    ) {
-        self.tokens = added::Tokens::start(&added, stop);
-        self.added = added;
-    }
-
-    /// Reads the admin's skills and servers again when due; returns the
-    /// report for the worker when what it shows changed.
-    pub fn refresh(&mut self) -> Option<Value> {
-        let due = self.read_at.is_none_or(|at| at.elapsed() >= self.reread);
-        if due {
-            self.read_at = Some(Instant::now());
-            let mut inventory = self.reader.read(&self.paths);
-            // Those added by hand win over a server of the same name in Claude's config.
-            for server in added::servers(&self.added, &self.tokens) {
-                inventory.servers.insert(server.name.clone(), server);
-            }
-            *self.gateway.inventory.write().unwrap() = inventory;
-        }
-        let inventory = self.gateway.inventory.read().unwrap();
-        let mut report = inventory.report();
-        {
-            let mut failed = self.gateway.failed.lock().unwrap();
-            failed.retain(|name, (hash, _)| {
-                inventory
-                    .servers
-                    .get(name)
-                    .is_some_and(|server| &server.hash == hash)
-            });
-            let listed = self.gateway.listed();
-            for item in report["mcp"].as_array_mut().into_iter().flatten() {
-                let Some(name) = item["name"].as_str().map(str::to_owned) else {
-                    continue;
-                };
-                let why = failed.get(&name).map(|(_, why)| *why);
-                if item["state"] == "ok"
-                    && let Some(why) = why
-                {
+        skills: &[vendetta_library::entries::ManifestSkill],
+        servers: &[String],
+        gateway: Option<&Gateway>,
+    ) -> Option<Value> {
+        let listed = gateway.map(Gateway::listed).unwrap_or_default();
+        let failed = gateway.map(|gateway| gateway.failed.lock().unwrap().clone());
+        let mcp: Vec<Value> = servers
+            .iter()
+            .map(|name| {
+                let mut item = json!({
+                    "id": name, "name": name, "transport": "http",
+                    "source": "library", "state": "ok", "reason": null,
+                });
+                if let Some((_, why)) = failed.as_ref().and_then(|failed| failed.get(name)) {
                     item["state"] = json!("failed");
                     item["reason"] = json!(match why {
-                        bridge::Outcome::SignIn =>
-                            "Needs sign-in on your side: sign in to it in your Claude (/mcp)",
-                        _ => "Couldn't start on your side; the tools plugin's log says why",
+                        crate::gateway::http::Outcome::SignIn =>
+                            format!("Needs sign-in: `vendetta mcp login {name}`"),
+                        crate::gateway::http::Outcome::Confirm =>
+                            "Its secrets wait for you: `vendetta secret confirm`".to_owned(),
+                        _ => "Couldn't be reached; the tools plugin's log says why".to_owned(),
                     });
                 }
-                if let Some(tools) = listed.get(&name) {
+                if let Some(tools) = listed.get(name) {
                     item["tools"] = json!(
                         tools
                             .iter()
@@ -210,9 +149,19 @@ impl Sharing {
                             .collect::<Vec<_>>()
                     );
                 }
-            }
-        }
-        drop(inventory);
+                item
+            })
+            .collect();
+        let report = json!({
+            "skills": skills
+                .iter()
+                .map(|skill| json!({
+                    "id": skill.name, "name": skill.name, "description": skill.description,
+                    "source": "library", "state": "ok", "reason": null,
+                }))
+                .collect::<Vec<_>>(),
+            "mcp": mcp,
+        });
         let text = report.to_string();
         (text != self.reported).then(|| {
             self.reported = text;
@@ -220,115 +169,54 @@ impl Sharing {
         })
     }
 
-    /// Keeps every server any target's picks need listed, and the skills
-    /// they take from other gateways copied.
-    pub fn upkeep(&self, picks: &[&Picked]) {
-        let wanted: BTreeSet<String> = picks.iter().flat_map(|picked| picked.servers()).collect();
-        let skills: BTreeSet<String> = picks
-            .iter()
-            .flat_map(|picked| picked.skills.iter())
-            .filter(|key| crate::gateway::fleet::remote(key).is_some())
-            .cloned()
-            .collect();
-        self.gateway.upkeep(&wanted, &skills);
-        if self.provide.is_some() {
-            self.peers.set_view(self.gateway.peer_view());
-        }
-    }
-
-    /// Offers this gateway's own servers and skills to the fleet, on
-    /// `tools/provide.sock`, which only this worker joins pipes to: the
-    /// first line, `{"from": NAME}`, is the coordinator's.
-    pub fn provide(&mut self, state: &Path) -> Result<()> {
-        let path = crate::gateway::fleet::provide_socket(state);
-        let dir = path.parent().unwrap_or(state).to_path_buf();
-        let spot = Spot {
-            id: "fleet".into(),
-            dir: dir.clone(),
-            inside: dir,
-            // SAFETY: getuid has no failure mode.
-            uid: unsafe { libc::getuid() },
-            owner: String::new(),
-        };
-        let (gate, gateway) = (self.peers.clone(), self.gateway.clone());
-        let handler: Handler = Arc::new(move |mut stream| {
-            let from = match crate::gateway::fleet::read_header(&mut stream) {
-                Ok(header) => header["from"].as_str().unwrap_or("?").to_owned(),
-                Err(error) => {
-                    crate::listen::quiet_error("fleet", &error);
-                    return;
-                }
-            };
-            let peer = gateway.next_peer();
-            if let Err(error) =
-                crate::gateway::session::serve(stream, gate.clone(), gateway.clone(), Some(peer))
-            {
-                crate::listen::quiet_error(&format!("fleet {from}"), &error);
-            }
-        });
-        self.provide = Some(listen(&spot, "provide.sock", &self.slots, None, handler)?);
-        Ok(())
-    }
-
-    /// The plugin ends: the fleet's connections end.
-    pub fn stop_providing(&mut self) {
-        if let Some(listener) = self.provide.take() {
-            self.peers.stop();
-            stop_listener(listener);
-        }
-    }
-
-    /// Brings one target's folder and gateway to what is picked for it.
+    /// Brings one target's folder and gateway socket to what is given it.
     /// Returns whether the servers it offers changed from what it offered
-    /// before, this plugin's first delivery judged by what is on disk: its
-    /// sessions that predate them reload once idle. A change in its tools
-    /// alone is told to its sessions, which list them again.
+    /// before, this plugin's first delivery judged by what is on disk. A
+    /// change in its tools alone is told to its sessions, which list them again.
+    #[allow(clippy::too_many_arguments)]
     pub fn sync(
         &self,
         served: &mut Served,
         spot: &Spot,
-        picked: &Picked,
-        bridge_path: &Path,
+        target: &Target,
+        has_servers: bool,
+        given: &[(String, String)],
+        store: &vendetta_library::store::Store,
+        bridge_path: &std::path::Path,
+        revision: u64,
     ) -> bool {
         let mut changed = false;
-        let inventory = self.gateway.inventory.read().unwrap();
-        // Another gateway's skill keeps its name, unless one of this
-        // gateway's of that name is picked too: then `NAME-PROVIDER`.
-        let remote: Vec<inventory::Skill> = picked
-            .skills
+        // What it may use reaches the sessions it has open at once, and
+        // the ones that start later.
+        let now = if has_servers {
+            target.clone()
+        } else {
+            Target {
+                id: target.id.clone(),
+                allow: Vec::new(),
+                all: false,
+                skip: Vec::new(),
+            }
+        };
+        let rules = served
+            .rules
+            .get_or_insert_with(|| relay::Rules::new(now.clone()))
+            .clone();
+        if let Some(generation) = rules.set(&now) {
+            served.open.tell(&now, generation);
+        }
+        let skills: Vec<deliver::Skill> = given
             .iter()
-            .filter_map(|key| {
-                let (name, provider) = crate::gateway::fleet::remote(key)?;
-                let mut skill = self.gateway.remote_skill(key)?;
-                if picked.skills.iter().any(|other| other == name) {
-                    skill.name = format!("{name}-{provider}");
-                }
-                Some(skill)
-            })
+            .map(|(name, hash)| (name.as_str(), hash.as_str()))
             .collect();
-        let skills: Vec<&inventory::Skill> = picked
-            .skills
-            .iter()
-            .filter_map(|name| inventory.skills.get(name))
-            .filter(|skill| skill.state == State::Ok)
-            .chain(remote.iter())
-            .collect();
-        // The gateway is there while anything of an MCP server is picked.
-        let gateway = picked.servers().iter().any(|name| {
-            crate::gateway::fleet::remote(name).is_some()
-                || inventory
-                    .servers
-                    .get(name)
-                    .is_some_and(|server| server.state == State::Ok)
-        });
-        let servers: Vec<&str> = if gateway {
+        let servers: Vec<&str> = if has_servers {
             vec![crate::gateway::SERVER]
         } else {
             Vec::new()
         };
         let (skill_digest, server_digest) = deliver::digests(&skills, &servers);
         let names: Vec<String> = servers.iter().map(|name| (*name).to_owned()).collect();
-        let key = (names, skill_digest, server_digest);
+        let key = (names, skill_digest, format!("{server_digest}{revision}"));
         if served.delivered.as_ref() != Some(&key) || served.error.is_some() {
             let place = deliver::Place {
                 dir: &spot.dir,
@@ -339,13 +227,18 @@ impl Sharing {
                 .offered
                 .clone()
                 .or_else(|| deliver::delivered_servers(&spot.dir));
-            match deliver::sync(&place, &skills, &servers) {
-                Ok(_) => {
+            match deliver::sync(&place, store, &skills, &servers, revision) {
+                Ok(synced) => {
                     let now: BTreeSet<String> = key.0.iter().cloned().collect();
                     changed = before.is_some_and(|before| before != now);
                     served.offered = Some(now);
-                    served.delivered = Some(key);
-                    served.error = None;
+                    served.skills = synced.missing.is_empty().then(|| key.1.clone());
+                    served.gateway = Some(has_servers);
+                    // A skill not fetched yet leaves the target unready, so
+                    // the next pass delivers it.
+                    served.delivered = synced.missing.is_empty().then_some(key);
+                    served.error = (!synced.missing.is_empty())
+                        .then(|| format!("skills not fetched yet: {}", synced.missing.join(", ")));
                 }
                 Err(error) => {
                     eprintln!("vendetta-tools: {}: shared: {error:#}", spot.id);
@@ -354,35 +247,39 @@ impl Sharing {
                 }
             }
         }
-        drop(inventory);
-        if gateway {
-            if served.gate.is_none() {
-                let gate = Gate::new(&spot.id);
-                match self.listen_gate(spot, &gate) {
-                    Ok(listener) => served.gate = Some((listener, gate)),
+        if has_servers {
+            if served.relay.is_none() {
+                match self.listen_relay(spot, &rules, &served.sessions, &served.open) {
+                    Ok(listener) => served.relay = Some(listener),
                     Err(error) => {
                         eprintln!("vendetta-tools: {}: the gateway: {error:#}", spot.id);
                         served.error = Some(format!("gateway: {error:#}"));
                     }
                 }
             }
-            if let Some((_, gate)) = &served.gate {
-                gate.set_view(self.gateway.view(&spot.id, &picked.mcp, &picked.tools));
-            }
-        } else if let Some((listener, gate)) = served.gate.take() {
-            gate.stop();
+        } else if let Some(listener) = served.relay.take() {
             stop_listener(listener);
             remove_stale(&spot.dir, &deliver::socket(crate::gateway::SERVER));
         }
         changed
     }
 
-    fn listen_gate(&self, spot: &Spot, gate: &Arc<Gate>) -> Result<Listener> {
-        let (gate, gateway, id) = (gate.clone(), self.gateway.clone(), spot.id.clone());
+    fn listen_relay(
+        &self,
+        spot: &Spot,
+        rules: &Arc<relay::Rules>,
+        sessions: &Arc<AtomicUsize>,
+        open: &relay::Sessions,
+    ) -> Result<Listener> {
+        let (connect, callers, id) = (self.connect.clone(), self.callers.clone(), spot.id.clone());
+        let (rules, sessions, open) = (rules.clone(), sessions.clone(), open.clone());
         let handler: Handler = Arc::new(move |stream| {
-            if let Err(error) =
-                crate::gateway::session::serve(stream, gate.clone(), gateway.clone(), None)
-            {
+            sessions.fetch_add(1, Ordering::Relaxed);
+            let target_id = rules.get().0.id;
+            let confirm = |token: &str| callers(&target_id, token);
+            let result = relay::pass(stream, &*connect, &rules, &confirm, &open);
+            sessions.fetch_sub(1, Ordering::Relaxed);
+            if let Err(error) = result {
                 crate::listen::quiet_error(&format!("{id} gateway"), &error);
             }
         });
@@ -395,16 +292,12 @@ impl Sharing {
         )
     }
 
-    /// The target is gone or its plugin ends: its gateway stops.
+    /// The target is gone or its plugin ends: its gateway socket stops.
     pub fn stop(served: Served) {
-        if let Some((listener, gate)) = served.gate {
-            gate.stop();
+        // Its sessions end with it: a removed target keeps no open one.
+        served.open.close();
+        if let Some(listener) = served.relay {
             stop_listener(listener);
         }
-    }
-
-    /// Whether a target's gateway is served now.
-    pub fn bridges(served: &Served) -> usize {
-        usize::from(served.gate.is_some())
     }
 }

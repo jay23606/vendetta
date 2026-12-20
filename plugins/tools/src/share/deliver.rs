@@ -1,19 +1,20 @@
-//! A target's `shared/` folder: one Claude plugin its Claude loads with
-//! `CLAUDE_CODE_PLUGIN_DIRS`, the skills picked for it copied beside it, and
-//! the gateway's entry while any MCP server's tools are picked.
+//! A target's `shared/` folder, in Claude's plugin layout (which omp also
+//! loads): the skills the library gave it as links to read-only copies, and
+//! the gateway's entry while any MCP server is reachable.
 //!
 //! ```text
-//! shared/plugin/.claude-plugin/plugin.json
-//! shared/plugin/skills/NAME -> ../../store/NAME-HASH
-//! shared/plugin/.mcp.json        the gateway, `vendetta`: `vendetta mcp-bridge SOCKET`
-//! shared/store/NAME-HASH/…        read-only copies
-//! shared/mcp/HASH.sock            the gateway's socket
-//! shared/state.json               what changed: {skills, mcp} digests
+//! vendetta-tools/shared/.claude-plugin/plugin.json
+//! vendetta-tools/shared/skills/NAME -> ../../store/HEX
+//! vendetta-tools/shared/.mcp.json   the gateway, `vendetta`: `vendetta mcp-bridge SOCKET`
+//! vendetta-tools/shared/state.json  what changed: {skills, mcp} digests, and the revision
+//! vendetta-tools/store/HEX/…        read-only copies, hard-linked from the worker's store
+//! mcp/H.sock                        the gateway's socket, beside `vendetta-tools`
 //! ```
 //!
-//! Everything is private: only the account's own processes and the one
-//! container it is mounted into read it.
-use super::inventory::{Skill, hex};
+//! `vendetta-tools` is what a container mounts, read-only, at
+//! `/run/vendetta-tools`; its gateway socket is served by its link at
+//! `/run/vendetta-link/tools`. Everything is private: only the account's own
+//! processes and the one container it is mounted into read it.
 use anyhow::{Context, Result};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -22,9 +23,18 @@ use std::{
     os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
+use vendetta_library::{
+    files::bare,
+    store::{Store, remove_tree, sweep},
+};
 
 pub const DIR: &str = "shared";
+/// The folder a container mounts, holding `shared` and `store`.
+pub const TOP: &str = "vendetta-tools";
 pub const PLUGIN_NAME: &str = "shared";
+/// Where a container sees `TOP`, and where its link serves the gateway sockets.
+pub const MOUNT: &str = "/run/vendetta-tools";
+pub const LINK: &str = "/run/vendetta-link/tools";
 
 /// Where a target's shared folder is, and how its processes see it.
 pub struct Place<'a> {
@@ -35,30 +45,72 @@ pub struct Place<'a> {
 }
 
 impl Place<'_> {
-    fn root(&self) -> PathBuf {
-        self.dir.join(DIR)
+    /// A container: its `dir` is mounted and its sockets are served by its link.
+    fn in_container(&self) -> bool {
+        self.inside != self.dir
     }
+
+    pub fn top(&self) -> PathBuf {
+        self.dir.join(TOP)
+    }
+
+    pub fn root(&self) -> PathBuf {
+        self.top().join(DIR)
+    }
+
+    fn store_dir(&self) -> PathBuf {
+        self.top().join("store")
+    }
+
+    /// The folder as the target's processes see it.
+    pub fn inside_root(&self) -> PathBuf {
+        if self.in_container() {
+            Path::new(MOUNT).join(DIR)
+        } else {
+            self.root()
+        }
+    }
+
+    /// A server's socket as the target's processes see it.
+    fn inside_socket(&self, server: &str) -> PathBuf {
+        let file = socket(server);
+        let file = Path::new(&file).file_name().unwrap_or_default().to_owned();
+        if self.in_container() {
+            Path::new(LINK).join(file)
+        } else {
+            self.dir.join("mcp").join(file)
+        }
+    }
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    vendetta_library::files::hex(bytes)
 }
 
 /// A server's socket, relative to the target's folder: named by a digest of
 /// its name, so the path stays short.
 pub fn socket(server: &str) -> String {
     let digest = hex(&Sha256::digest(server.as_bytes()));
-    format!("{DIR}/mcp/{}.sock", &digest[..12])
+    format!("mcp/{}.sock", &digest[..12])
 }
 
+/// A skill the target gets: its name and the hash of its copy.
+pub type Skill<'a> = (&'a str, &'a str);
+
 /// The digests that tell a target's sessions what changed.
-pub fn digests(skills: &[&Skill], servers: &[&str]) -> (String, String) {
+pub fn digests(skills: &[Skill], servers: &[&str]) -> (String, String) {
+    let mut sorted: Vec<&Skill> = skills.iter().collect();
+    sorted.sort();
     let mut skill_digest = Sha256::new();
-    for skill in skills {
-        skill_digest.update(format!("{}={}\n", skill.name, skill.hash));
+    for (name, hash) in sorted {
+        skill_digest.update(format!("{name}={hash}\n"));
     }
     let mut server_digest = Sha256::new();
     for server in servers {
         server_digest.update(format!("{server}\n"));
     }
     (
-        hex(&skill_digest.finalize())[..16].to_owned(),
+        format!("sha256:{}", hex(&skill_digest.finalize())),
         hex(&server_digest.finalize())[..16].to_owned(),
     )
 }
@@ -75,10 +127,6 @@ fn folder(path: &Path) -> Result<()> {
         .create(path)
         .or_else(|error| if path.is_dir() { Ok(()) } else { Err(error) })
         .with_context(|| format!("Make {}", path.display()))
-}
-
-fn file_mode(executable: bool) -> u32 {
-    if executable { 0o700 } else { 0o600 }
 }
 
 /// Writes `path` whole, through a temporary file beside it.
@@ -103,45 +151,11 @@ fn write(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     Ok(())
 }
 
-/// Copies a skill into the store once; a copy of the same content is reused.
-fn store(place: &Place, skill: &Skill) -> Result<String> {
-    let name = format!("{}-{}", skill.name, skill.hash);
-    let store = place.root().join("store");
-    let destination = store.join(&name);
-    if destination.is_dir() {
-        return Ok(name);
-    }
-    let temporary = store.join(format!(".tmp-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&temporary);
-    folder(&temporary)?;
-    for relative in &skill.folders {
-        folder(&temporary.join(relative))?;
-    }
-    for file in &skill.files {
-        let content = std::fs::read(&file.source)
-            .with_context(|| format!("Read {}", file.source.display()))?;
-        // The content must be what was scanned.
-        let target = temporary.join(&file.relative);
-        if let Some(parent) = target.parent() {
-            folder(parent)?;
-        }
-        write(&target, &content, file_mode(file.executable))?;
-    }
-    match std::fs::rename(&temporary, &destination) {
-        Ok(()) => Ok(name),
-        Err(_) if destination.is_dir() => {
-            let _ = std::fs::remove_dir_all(&temporary);
-            Ok(name)
-        }
-        Err(error) => Err(error).with_context(|| format!("Keep {}", destination.display())),
-    }
-}
-
-/// Points `plugin/skills/NAME` at its copy, replacing the link in one step.
-fn link(place: &Place, skill: &str, stored: &str) -> Result<()> {
-    let skills = place.root().join("plugin/skills");
+/// Points `skills/NAME` at its copy, replacing the link in one step.
+fn link(place: &Place, skill: &str, copy: &str) -> Result<()> {
+    let skills = place.root().join("skills");
     let path = skills.join(skill);
-    let target = Path::new("../../store").join(stored);
+    let target = Path::new("../../store").join(copy);
     if std::fs::read_link(&path).is_ok_and(|current| current == target) {
         return Ok(());
     }
@@ -152,51 +166,84 @@ fn link(place: &Place, skill: &str, stored: &str) -> Result<()> {
     Ok(())
 }
 
-/// Brings the target's folder to these skills and servers. Returns the
-/// `state.json` digests.
-pub fn sync(place: &Place, skills: &[&Skill], servers: &[&str]) -> Result<(String, String)> {
+/// What a sync delivered: the `state.json` digests and the skills the store
+/// did not hold yet (they keep the copy they had).
+#[derive(Debug, PartialEq)]
+pub struct Synced {
+    pub skills: String,
+    pub servers: String,
+    pub missing: Vec<String>,
+}
+
+/// Brings the target's folder to these skills (each in `store`) and servers.
+pub fn sync(
+    place: &Place,
+    store: &Store,
+    skills: &[Skill],
+    servers: &[&str],
+    revision: u64,
+) -> Result<Synced> {
     let root = place.root();
-    for sub in ["plugin/.claude-plugin", "plugin/skills", "store", "mcp"] {
-        folder(&root.join(sub))?;
+    let copies = place.store_dir();
+    for path in [
+        root.join(".claude-plugin"),
+        root.join("skills"),
+        copies.clone(),
+        place.dir.join("mcp"),
+    ] {
+        folder(&path)?;
     }
-    let mode = file_mode(false);
     let manifest = json!({
         "name": PLUGIN_NAME,
         "version": "1.0.0",
-        "description": "Skills and tools the admin shares with you, through Vendetta",
+        "description": "Skills and tools the owner keeps in Vendetta's library",
     });
-    let manifest_path = root.join("plugin/.claude-plugin/plugin.json");
+    let manifest_path = root.join(".claude-plugin/plugin.json");
     if std::fs::read(&manifest_path).ok().as_deref() != Some(manifest.to_string().as_bytes()) {
-        write(&manifest_path, manifest.to_string().as_bytes(), mode)?;
+        write(&manifest_path, manifest.to_string().as_bytes(), 0o600)?;
     }
     let mut kept = Vec::new();
-    for skill in skills {
-        let stored = store(place, skill)?;
-        link(place, &skill.name, &stored)?;
-        kept.push(stored);
+    let mut linked = Vec::new();
+    let mut missing = Vec::new();
+    for (name, hash) in skills {
+        let copy = bare(hash)?.to_owned();
+        let at = copies.join(&copy);
+        if !at.is_dir() {
+            if !store.has(hash) {
+                missing.push((*name).to_owned());
+                // Not fetched yet: what the link had stays.
+                if let Ok(current) = std::fs::read_link(root.join("skills").join(name))
+                    && let Some(old) = current.file_name()
+                {
+                    kept.push(old.to_string_lossy().into_owned());
+                    linked.push((*name).to_owned());
+                }
+                continue;
+            }
+            store.link_into(hash, &at)?;
+        }
+        link(place, name, &copy)?;
+        kept.push(copy);
+        linked.push((*name).to_owned());
     }
-    // Links of skills no longer picked go, then their copies.
-    if let Ok(entries) = std::fs::read_dir(root.join("plugin/skills")) {
+    // Links of skills no longer given go, then their copies.
+    if let Ok(entries) = std::fs::read_dir(root.join("skills")) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if !skills.iter().any(|skill| skill.name == name) {
+            if !linked.contains(&name) {
                 let _ = std::fs::remove_file(entry.path());
             }
         }
     }
-    if let Ok(entries) = std::fs::read_dir(root.join("store")) {
+    if let Ok(entries) = std::fs::read_dir(&copies) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let young_temporary = name.starts_with(".tmp-")
-                && entry
-                    .metadata()
-                    .and_then(|meta| meta.modified())
-                    .is_ok_and(|time| time.elapsed().unwrap_or_default().as_secs() < 60);
-            if !kept.contains(&name) && !young_temporary {
-                let _ = std::fs::remove_dir_all(entry.path());
+            if !name.starts_with(".tmp-") && !kept.contains(&name) {
+                let _ = remove_tree(&entry.path());
             }
         }
     }
+    sweep(&copies, |_| true);
     let mut entries = Map::new();
     for server in servers {
         entries.insert(
@@ -204,104 +251,137 @@ pub fn sync(place: &Place, skills: &[&Skill], servers: &[&str]) -> Result<(Strin
             json!({
                 "type": "stdio",
                 "command": place.bridge,
-                "args": ["mcp-bridge", place.inside.join(socket(server))],
+                "args": ["mcp-bridge", place.inside_socket(server)],
             }),
         );
     }
     let mcp = json!({ "mcpServers": Value::Object(entries) }).to_string();
-    let mcp_path = root.join("plugin/.mcp.json");
+    let mcp_path = root.join(".mcp.json");
     if std::fs::read(&mcp_path).ok().as_deref() != Some(mcp.as_bytes()) {
-        write(&mcp_path, mcp.as_bytes(), mode)?;
+        write(&mcp_path, mcp.as_bytes(), 0o600)?;
     }
     let (skill_digest, server_digest) = digests(skills, servers);
-    let state = json!({"skills": skill_digest, "mcp": server_digest}).to_string();
+    let state =
+        json!({"skills": skill_digest, "mcp": server_digest, "gateway": !servers.is_empty(),
+        "revision": changes(&skill_digest, &server_digest, revision)})
+        .to_string();
     let state_path = root.join("state.json");
     if std::fs::read(&state_path).ok().as_deref() != Some(state.as_bytes()) {
-        write(&state_path, state.as_bytes(), mode)?;
+        write(&state_path, state.as_bytes(), 0o600)?;
     }
-    Ok((skill_digest, server_digest))
+    Ok(Synced {
+        skills: skill_digest,
+        servers: server_digest,
+        missing,
+    })
+}
+
+/// The folder's revision: it differs whenever what the folder holds does,
+/// the library's revision or the target's picks.
+fn changes(skills: &str, servers: &str, library: u64) -> u64 {
+    let hash = Sha256::digest(format!("{skills}\n{servers}\n{library}"));
+    u64::from_be_bytes(hash[..8].try_into().expect("eight bytes")) >> 1
 }
 
 /// The servers a target's folder offers now, as last delivered: `None`
 /// before a first delivery.
 pub fn delivered_servers(dir: &Path) -> Option<std::collections::BTreeSet<String>> {
-    let path = dir.join(DIR).join("plugin/.mcp.json");
+    let path = dir.join(TOP).join(DIR).join(".mcp.json");
     let mcp: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
     Some(mcp["mcpServers"].as_object()?.keys().cloned().collect())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::inventory::{File, State};
     use super::*;
+    use vendetta_library::File;
 
-    fn skill(dir: &Path, name: &str, text: &str) -> Skill {
-        std::fs::create_dir_all(dir.join(name).join("bin")).unwrap();
-        std::fs::write(dir.join(name).join("SKILL.md"), text).unwrap();
-        std::fs::write(dir.join(name).join("bin/run"), "#!/bin/sh\n").unwrap();
-        Skill {
-            name: name.into(),
-            description: String::new(),
-            source: "skills".into(),
-            state: State::Ok,
-            reason: None,
-            hash: hex(&Sha256::digest(text.as_bytes()))[..16].to_owned(),
-            files: vec![
-                File {
-                    relative: "SKILL.md".into(),
-                    executable: false,
-                    source: dir.join(name).join("SKILL.md"),
-                },
-                File {
-                    relative: "bin/run".into(),
-                    executable: true,
-                    source: dir.join(name).join("bin/run"),
-                },
-            ],
-            folders: vec!["bin".into()],
-        }
+    fn skill(store: &Store, text: &str) -> String {
+        store
+            .put(
+                &[
+                    File {
+                        path: "SKILL.md".into(),
+                        mode: 0o644,
+                        bytes: text.as_bytes().to_vec(),
+                    },
+                    File {
+                        path: "bin/run".into(),
+                        mode: 0o755,
+                        bytes: b"#!/bin/sh\n".to_vec(),
+                    },
+                ],
+                None,
+            )
+            .unwrap()
     }
 
     #[test]
-    fn a_target_gets_its_skills_and_bridges_and_loses_what_is_unpicked() {
-        let source = tempfile::tempdir().unwrap();
-        let target = tempfile::tempdir().unwrap();
+    fn a_target_gets_its_skills_in_claudes_layout_and_loses_what_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().join("store"));
+        let target = dir.path().join("target");
         let place = Place {
-            dir: target.path(),
+            dir: &target,
             inside: Path::new("/run/vendetta-claude"),
             bridge: Path::new("/usr/local/bin/vendetta"),
         };
-        let one = skill(source.path(), "one", "---\ndescription: one\n---\n");
-        let two = skill(source.path(), "two", "---\ndescription: two\n---\n");
-        let first = sync(&place, &[&one, &two], &["vendetta"]).unwrap();
-        let root = target.path().join(DIR);
+        let one = skill(&store, "one");
+        let two = skill(&store, "two");
+        let first = sync(
+            &place,
+            &store,
+            &[("one", &one), ("two", &two)],
+            &["vendetta"],
+            1,
+        )
+        .unwrap();
+        let root = target.join(TOP).join(DIR);
         assert_eq!(
-            std::fs::read_to_string(root.join("plugin/skills/one/SKILL.md")).unwrap(),
-            "---\ndescription: one\n---\n"
+            std::fs::read_to_string(root.join("skills/one/SKILL.md")).unwrap(),
+            "one"
         );
-        let run = std::fs::metadata(root.join("plugin/skills/one/bin/run")).unwrap();
-        assert_eq!(run.permissions().mode() & 0o777, 0o700);
-        let mcp = std::fs::read_to_string(root.join("plugin/.mcp.json")).unwrap();
-        assert!(mcp.contains("mcp-bridge") && mcp.contains("/run/vendetta-claude/shared/mcp/"));
-        assert!(mcp.contains("\"vendetta\""), "{mcp}");
-        // A changed skill swaps its link; an unpicked one goes, copy and all.
-        let changed = skill(source.path(), "one", "---\ndescription: changed\n---\n");
-        let second = sync(&place, &[&changed], &[]).unwrap();
-        assert_ne!(first, second);
+        let run = std::fs::metadata(root.join("skills/one/bin/run")).unwrap();
+        assert_eq!(run.permissions().mode() & 0o777, 0o555);
+        assert!(root.join(".claude-plugin/plugin.json").is_file());
+        let mcp: Value =
+            serde_json::from_slice(&std::fs::read(root.join(".mcp.json")).unwrap()).unwrap();
+        let entry = &mcp["mcpServers"]["vendetta"];
+        assert_eq!(entry["type"], "stdio");
+        assert_eq!(entry["command"], "/usr/local/bin/vendetta");
         assert!(
-            std::fs::read_to_string(root.join("plugin/skills/one/SKILL.md"))
+            entry["args"][1]
+                .as_str()
                 .unwrap()
-                .contains("changed")
+                .starts_with("/run/vendetta-link/tools/")
         );
-        assert!(!root.join("plugin/skills/two").exists());
-        let stores: Vec<_> = std::fs::read_dir(root.join("store")).unwrap().collect();
-        assert_eq!(stores.len(), 1);
+        // A changed skill swaps its link; a dropped one goes, copy and all.
+        let changed = skill(&store, "changed");
+        let second = sync(&place, &store, &[("one", &changed)], &[], 2).unwrap();
+        assert_ne!(first, second);
         assert_eq!(
-            std::fs::read_to_string(root.join("plugin/.mcp.json")).unwrap(),
+            std::fs::read_to_string(root.join("skills/one/SKILL.md")).unwrap(),
+            "changed"
+        );
+        assert!(!root.join("skills/two").exists());
+        assert_eq!(
+            std::fs::read_dir(target.join(TOP).join("store"))
+                .unwrap()
+                .count(),
+            1
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join(".mcp.json")).unwrap(),
             r#"{"mcpServers":{}}"#
         );
-        let state: Value =
-            serde_json::from_slice(&std::fs::read(root.join("state.json")).unwrap()).unwrap();
-        assert_eq!(state["skills"], second.0);
+        // A skill not fetched yet keeps its old copy.
+        let missing = "sha256:".to_owned() + &"9".repeat(64);
+        let third = sync(&place, &store, &[("one", &missing)], &[], 3).unwrap();
+        assert_eq!(third.missing, ["one"]);
+        assert_eq!(
+            std::fs::read_to_string(root.join("skills/one/SKILL.md")).unwrap(),
+            "changed"
+        );
+        remove_tree(&target).unwrap();
     }
 }

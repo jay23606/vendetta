@@ -116,7 +116,7 @@ def main():
         log = open(temp / 'coordinator.log', 'ab')
         coordinator = subprocess.Popen(
             [str(temp / 'coordinator/prefix/bin/vendetta'), 'coordinator', 'run'],
-            env=coordinator_env, stdout=log, stderr=log)
+            env=owned_worker.guarded(coordinator_env), stdout=log, stderr=log)
         stack.callback(lambda: (coordinator.terminate(), coordinator.wait(timeout=30)))
         coordinated.Coordinator(coordinator_env, 'rollout-test').call('list_workers')
         url = f'http://127.0.0.1:{port}'

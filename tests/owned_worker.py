@@ -17,6 +17,7 @@ import re
 import select
 import socket as sockets
 import subprocess
+import shutil
 import time
 import tomllib
 
@@ -276,9 +277,54 @@ def master_start(command=None):
     return f'[master.start]\ncommand = {json.dumps([str(part) for part in command])}\n'
 
 
+def own_harness_home(env):
+    """Keeps the harnesses' tools folders of the worker `env` starts in the check's own home
+    (`VENDETTA_TEST_HARNESS_HOME`, tests/fixtures/own_folders.py), whatever filter built `env`:
+    a worker without it registers in the user's own configs. Changes `env` in place."""
+    if not env.get('VENDETTA_TEST_HARNESS_HOME'):
+        home = os.environ.get('VENDETTA_TEST_HARNESS_HOME')
+        assert home, 'Run the check through tests/slot --integration: it gives the harnesses a home of their own'
+        env['VENDETTA_TEST_HARNESS_HOME'] = home
+
+
+def own_systemd_creds(env, config):
+    """No owned worker reaches the real `systemd-creds` (a polkit password dialog on the owner's
+    desktop): a guard first on `env`'s PATH unless one already is (tests/fixtures/own_folders.py).
+    Returns the guard folder this made, or None."""
+    import sys
+    folder = str(Path(__file__).resolve().parent / 'fixtures')
+    if folder not in sys.path:
+        sys.path.append(folder)
+    from fixtures import own_folders
+    found = shutil.which('systemd-creds', path=env.get('PATH'))
+    made = None
+    if not (found and Path(found).parent.name.startswith('vt-g-')):
+        made = own_folders.guard(env)
+    return made
+
+
+def guarded(env):
+    """`env` for a coordinator (or any worker a test starts itself) with the systemd-creds guard first
+    on its PATH, so a direct run never reaches the real one (a polkit password dialog on the owner's
+    desktop). The guard folder goes when this process ends. Returns a copy."""
+    import atexit
+    import sys
+    folder = str(Path(__file__).resolve().parent / 'fixtures')
+    if folder not in sys.path:
+        sys.path.append(folder)
+    from fixtures import own_folders
+    env = dict(env)
+    found = shutil.which('systemd-creds', path=env.get('PATH'))
+    if not (found and Path(found).parent.name.startswith('vt-g-')):
+        atexit.register(shutil.rmtree, own_folders.guard(env), ignore_errors=True)
+    return env
+
+
 @contextlib.contextmanager
 def worker(binary, socket, config, env, log):
     own_data(env)
+    own_harness_home(env)
+    guard_folder = own_systemd_creds(env, config)
     if os.environ.get('VENDETTA_TEST_SCOPES') == '1' and not serves(config, 'scopes'):
         # Every owned worker with the scopes plugin on: the tests that launch agents
         # must pass with each agent moved into a scope as well as without.
@@ -323,6 +369,8 @@ def worker(binary, socket, config, env, log):
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
+        if guard_folder is not None:
+            shutil.rmtree(guard_folder, ignore_errors=True)
 
 
 

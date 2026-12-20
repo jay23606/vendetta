@@ -35,6 +35,10 @@ pub fn admin_name() -> String {
 
 /// Where a sandbox sees its target's folder: what the admin shares.
 pub const MOUNT: &str = "/run/vendetta-claude";
+/// The folder of a target's folder the tools plugin fills, and where a
+/// sandbox sees it, read-only.
+pub const TOOLS_TOP: &str = "vendetta-tools";
+pub const TOOLS_MOUNT: &str = "/run/vendetta-tools";
 use vendetta_base::proxies::LINK;
 /// The `vendetta` a sandbox's processes run, which runs the MCP bridge there.
 pub(crate) const SANDBOX_BRIDGE: &str = "/usr/local/bin/vendetta";
@@ -154,6 +158,10 @@ pub(crate) fn prepare_sandbox(dir: &Path, admin: bool) -> Result<()> {
             dir.display()
         );
     }
+    // What the tools plugin fills is mounted whether or not it has yet.
+    let tools = dir.join(TOOLS_TOP);
+    std::fs::create_dir_all(&tools)?;
+    std::fs::set_permissions(&tools, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
     Ok(())
 }
 
@@ -323,20 +331,6 @@ pub fn current_targets() -> Result<Vec<Target>> {
             bridge: std::env::current_exe().ok(),
         });
     }
-    // A sandbox's own skill or server of a name wins: a person has their own only there.
-    for target in &mut targets {
-        if let Some(sandbox) = &target.sandbox {
-            let person = target
-                .instance
-                .as_deref()
-                .unwrap_or(crate::people::sharing::reported::SANDBOXES);
-            target.shared = crate::people::sharing::reported::without_sandbox_clashes(
-                &target.shared,
-                person,
-                sandbox,
-            );
-        }
-    }
     Ok(targets)
 }
 
@@ -408,7 +402,7 @@ pub fn own_targets() -> bool {
 /// The tools target of the agents this worker starts on its own host.
 pub const HOST_TOOLS: &str = "agents";
 
-/// Its folder: `<state>/tools/host`, whose `shared/plugin` their Claude loads.
+/// Its folder: `<state>/tools/host`, whose `vendetta-tools/shared` their Claude loads.
 pub(crate) fn host_tools_dir() -> PathBuf {
     vendetta_protocol::state_directory().join("tools/host")
 }

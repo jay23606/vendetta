@@ -306,37 +306,69 @@ fn owner_git(repo: &Path) -> Command {
 }
 
 /// What a local sandbox mounts read-only, and where: each copied to a host's.
-fn copied(sandbox: &Sandbox) -> Vec<(PathBuf, &'static str)> {
+///
+/// A folder's third part is a top-level entry left out of its copy: the
+/// Claude folder holds the tools folder, which is copied once, to its own mount.
+fn copied(sandbox: &Sandbox) -> Vec<(PathBuf, &'static str, Option<&'static str>)> {
     let mut folders = vec![
-        (sandbox.instructions_dir(), super::INSTRUCTIONS_MOUNT),
+        (sandbox.instructions_dir(), super::INSTRUCTIONS_MOUNT, None),
         (
             sandbox.directory.join("providers"),
             crate::people::connections::MOUNT,
+            None,
         ),
     ];
     if let Some(dir) = &sandbox.git_dir {
-        folders.push((dir.clone(), crate::git_proxy::MOUNT));
+        folders.push((dir.clone(), crate::git_proxy::MOUNT, None));
     }
     if let Some(dir) = &sandbox.claude_dir {
-        folders.push((dir.clone(), crate::claude_proxy::MOUNT));
+        folders.push((
+            dir.clone(),
+            crate::claude_proxy::MOUNT,
+            Some(crate::claude_proxy::TOOLS_TOP),
+        ));
+        folders.push((
+            dir.join(crate::claude_proxy::TOOLS_TOP),
+            crate::claude_proxy::TOOLS_MOUNT,
+            None,
+        ));
     }
     folders
 }
 
-/// Each regular file under `folder`, relative, sorted: sockets and links
-/// stay behind.
-fn files(folder: &Path) -> Vec<PathBuf> {
-    fn walk(root: &Path, at: &Path, found: &mut Vec<PathBuf>) {
+/// Each regular file under `folder`, relative, sorted. A link is followed
+/// (a skill is a link into `store/`), so the copy holds the files it points
+/// at while they stay inside `folder`; sockets, links out of it and anything
+/// else stay behind.
+fn files(folder: &Path, skip: Option<&str>) -> Vec<PathBuf> {
+    /// Links deeper than this are not followed, so a loop ends.
+    const DEPTH: usize = 12;
+    fn walk(
+        root: &Path,
+        inside: &Path,
+        at: &Path,
+        skip: Option<&str>,
+        depth: usize,
+        found: &mut Vec<PathBuf>,
+    ) {
         let Ok(entries) = std::fs::read_dir(at) else {
             return;
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            let Ok(kind) = entry.file_type() else {
+            if depth == 0 && skip.is_some_and(|name| entry.file_name() == name) {
+                continue;
+            }
+            let Ok(kind) = std::fs::metadata(&path).map(|meta| meta.file_type()) else {
                 continue;
             };
+            if !std::fs::canonicalize(&path).is_ok_and(|real| real.starts_with(inside)) {
+                continue;
+            }
             if kind.is_dir() {
-                walk(root, &path, found);
+                if depth < DEPTH {
+                    walk(root, inside, &path, skip, depth + 1, found);
+                }
             } else if kind.is_file()
                 && let Ok(relative) = path.strip_prefix(root)
             {
@@ -345,7 +377,10 @@ fn files(folder: &Path) -> Vec<PathBuf> {
         }
     }
     let mut found = Vec::new();
-    walk(folder, folder, &mut found);
+    let Ok(inside) = std::fs::canonicalize(folder) else {
+        return found;
+    };
+    walk(folder, &inside, folder, skip, 0, &mut found);
     found.sort();
     found
 }
@@ -353,9 +388,9 @@ fn files(folder: &Path) -> Vec<PathBuf> {
 /// What the copied folders hold now, as one digest: copied again when it changes.
 pub fn fingerprint(sandbox: &Sandbox) -> String {
     let mut digest = sha2::Sha256::new();
-    for (folder, mount) in copied(sandbox) {
+    for (folder, mount, skip) in copied(sandbox) {
         digest.update(mount.as_bytes());
-        for file in files(&folder) {
+        for file in files(&folder, skip) {
             digest.update(file.as_os_str().as_encoded_bytes());
             digest.update(std::fs::read(folder.join(&file)).unwrap_or_default());
         }
@@ -370,11 +405,11 @@ pub fn sync(runtime: &Runtime, sandbox: &Sandbox) -> Result<()> {
     let _ = std::fs::remove_dir_all(&stage);
     let result = (|| {
         let mut mounts = Vec::new();
-        for (folder, mount) in copied(sandbox) {
+        for (folder, mount, skip) in copied(sandbox) {
             let into = stage.join(mount.trim_start_matches('/'));
             std::fs::create_dir_all(&into)?;
             let mut total = 0;
-            for file in files(&folder) {
+            for file in files(&folder, skip) {
                 let target = into.join(&file);
                 if let Some(parent) = target.parent() {
                     std::fs::create_dir_all(parent)?;
@@ -508,19 +543,37 @@ mod tests {
     }
 
     #[test]
-    fn copied_folders_leave_sockets_and_links_behind() {
+    fn the_claude_folder_leaves_the_tools_folder_to_its_own_mount() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("vendetta-tools/store/h")).unwrap();
+        std::fs::write(root.path().join("vendetta-tools/store/h/SKILL.md"), "z").unwrap();
+        std::fs::write(root.path().join("settings.json"), "{}").unwrap();
+        assert_eq!(
+            files(root.path(), Some("vendetta-tools")),
+            [PathBuf::from("settings.json")]
+        );
+        assert_eq!(files(root.path(), None).len(), 2);
+    }
+
+    #[test]
+    fn copied_folders_follow_links_inside_and_leave_sockets_and_links_out_behind() {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path();
         std::fs::create_dir_all(folder.join("shared/skills/a")).unwrap();
         std::fs::write(folder.join("gitconfig"), "x").unwrap();
         std::fs::write(folder.join("shared/skills/a/SKILL.md"), "y").unwrap();
         std::os::unix::fs::symlink("/etc/passwd", folder.join("link")).unwrap();
+        std::fs::create_dir_all(folder.join("store/h")).unwrap();
+        std::fs::write(folder.join("store/h/SKILL.md"), "z").unwrap();
+        std::os::unix::fs::symlink("../../store/h", folder.join("shared/skills/b")).unwrap();
         let _socket = std::os::unix::net::UnixListener::bind(folder.join("git.sock")).unwrap();
         assert_eq!(
-            files(folder),
+            files(folder, None),
             [
                 PathBuf::from("gitconfig"),
-                PathBuf::from("shared/skills/a/SKILL.md")
+                PathBuf::from("shared/skills/a/SKILL.md"),
+                PathBuf::from("shared/skills/b/SKILL.md"),
+                PathBuf::from("store/h/SKILL.md"),
             ]
         );
     }

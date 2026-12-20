@@ -219,6 +219,39 @@ impl Harness for Echo {
         ensure!(cwd.is_absolute(), "invalid: relative");
         Ok(())
     }
+    fn tools_register(&self, request: &RegisterRequest) -> Result<Registered> {
+        Ok(Registered {
+            registered: !request.gone,
+            removed: request.gone,
+            how: format!("echo {}", request.dir.display()),
+            clashes: Vec::new(),
+            paths: Vec::new(),
+        })
+    }
+    fn tools_import(&self, request: &ImportRequest) -> Result<Imported> {
+        Ok(match request {
+            ImportRequest::List => Imported::List(ImportList {
+                harness: "echo".into(),
+                skills: Vec::new(),
+                servers: vec![ImportServer {
+                    name: "brave".into(),
+                    state: ImportState::Importable,
+                    url: Some("https://b.example/mcp".into()),
+                    headers: [("X".to_string(), "y".to_string())].into(),
+                    hint: String::new(),
+                }],
+            }),
+            ImportRequest::Remove {
+                skills, servers, ..
+            } => Imported::Done(ImportDone {
+                removed: ImportRemoved {
+                    skills: skills.clone(),
+                    servers: servers.clone(),
+                },
+                skipped: Vec::new(),
+            }),
+        })
+    }
     fn account(&self, transcript: &Path) -> Result<Option<PathBuf>> {
         Ok(transcript.parent().map(Path::to_path_buf))
     }
@@ -442,6 +475,33 @@ fn every_call_answers_over_the_socket_as_in_process() {
             .check_profile(launch.profile.as_ref().unwrap())
             .unwrap();
         harness.prepare(Path::new("/w")).unwrap();
+        let register = RegisterRequest {
+            target: "host".into(),
+            dir: "/t/host/shared".into(),
+            gone: false,
+        };
+        assert_eq!(
+            harness.tools_register(&register).unwrap(),
+            local.tools_register(&register).unwrap()
+        );
+        let gone = RegisterRequest {
+            gone: true,
+            ..register
+        };
+        assert!(harness.tools_register(&gone).unwrap().removed);
+        assert_eq!(
+            harness.tools_import(&ImportRequest::List).unwrap(),
+            local.tools_import(&ImportRequest::List).unwrap()
+        );
+        let remove = ImportRequest::Remove {
+            skills: vec!["s".into()],
+            servers: vec!["brave".into()],
+            paths: Vec::new(),
+        };
+        assert_eq!(
+            harness.tools_import(&remove).unwrap(),
+            local.tools_import(&remove).unwrap()
+        );
         assert_eq!(
             harness.account(Path::new("/c/projects/p/s.jsonl")).unwrap(),
             Some(PathBuf::from("/c/projects/p"))
@@ -825,6 +885,24 @@ fn the_wire_names_methods_and_omits_what_is_absent() {
         r#"{"method":"account","params":{"transcript":"/t"}}"#
     );
     assert_eq!(request.method(), "locate");
+    assert_eq!(
+        serde_json::to_string(&Request::ToolsRegister(RegisterRequest {
+            target: "host".into(),
+            dir: "/d".into(),
+            gone: false,
+        }))
+        .unwrap(),
+        r#"{"method":"tools_register","params":{"target":"host","dir":"/d"}}"#
+    );
+    assert_eq!(
+        serde_json::to_string(&Request::ToolsImport(ImportRequest::Remove {
+            skills: vec!["a".into()],
+            servers: Vec::new(),
+            paths: Vec::new(),
+        }))
+        .unwrap(),
+        r#"{"method":"tools_import","params":{"op":"remove","skills":["a"],"servers":[]}}"#
+    );
 }
 
 #[test]

@@ -610,7 +610,7 @@ def main():
         opener = bin_dir / 'opener'
         opener.write_text(f'#!/bin/sh\nprintf "%s\\n" "$1" >> {shlex.quote(str(opener_log))}\n')
         opener.chmod(0o755)
-        env = {k: v for k, v in os.environ.items() if not k.startswith(('TMUX', 'VENDETTA'))}
+        env = {k: v for k, v in os.environ.items() if (not k.startswith(('TMUX', 'VENDETTA')) or k == 'VENDETTA_TEST_HARNESS_HOME')}
         env['VENDETTA_TUI_OPENER'] = str(opener)
         env.update({'TERM': 'xterm-256color', 'XDG_STATE_HOME': str(state),
                     'XDG_CONFIG_HOME': str(temp / 'config'), 'XDG_DATA_HOME': str(temp / 'data'),

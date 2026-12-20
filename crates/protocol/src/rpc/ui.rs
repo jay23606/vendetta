@@ -1,4 +1,4 @@
-//! Plugin UI, agent notes and annotations, and the proxies' methods: Claude, git, tools, exposure, Tailscale, shares' clashes, leases, and a sandbox's host calls.
+//! Plugin UI, agent notes and annotations, and the proxies' methods: Claude, git, tools, exposure, Tailscale, leases, and a sandbox's host calls.
 
 use super::{off, request};
 use crate::schema::{Typed, typed};
@@ -48,8 +48,6 @@ pub(crate) fn schemas() -> Vec<Typed> {
         typed::<AppAddress>(),
         typed::<ExposePublic>(),
         typed::<PublicAddress>(),
-        typed::<ShareClashNames>(),
-        typed::<ShareClashesReport>(),
         typed::<ShareItemsReport>(),
         typed::<LeaseFence>(),
         typed::<HostCalls>(),
@@ -838,9 +836,21 @@ pub struct GitTarget {
 pub struct ToolsReport {
     /// At most 4096.
     pub targets: Vec<ToolsTargetState>,
-    /// Whether it offers its gateway to the fleet; offered without.
+    /// The library this worker holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub offered: Option<bool>,
+    pub library: Option<ToolsLibrary>,
+}
+
+/// The library as a worker holds it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolsLibrary {
+    /// The manifest revision last heard, none before the first.
+    #[serde(default)]
+    pub revision: Option<u64>,
+    /// Whether the coordinator (or this worker's own library) answered last time.
+    #[serde(default)]
+    pub connected: bool,
 }
 
 request!(ToolsReport = "tools_report" => Done);
@@ -860,6 +870,22 @@ pub struct ToolsTargetState {
     pub state: String,
     #[serde(default)]
     pub error: Option<String>,
+    /// The target's `shared/` folder: where the worker's harness plugins
+    /// register it, and as the target's own processes see it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inside: Option<String>,
+    /// The manifest revision the folder reflects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<u64>,
+    /// A digest over the folder's skill names and content hashes, sorted
+    /// (`sha256:<hex>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<String>,
+    /// Whether `.mcp.json` names the gateway.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway: Option<bool>,
     /// The Claude sessions using each server now, at most 256 servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp_in_use: Option<BTreeMap<String, u64>>,
@@ -880,12 +906,35 @@ request!(ToolsStatus = "tools_status" => ToolsState);
 pub struct ToolsState {
     pub targets: Vec<ToolsTargetState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub offered: Option<bool>,
+    pub library: Option<ToolsLibrary>,
     pub plugin: PluginState,
     /// The targets whose picks the plugin does not serve yet, but for those
     /// in error.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending: Vec<String>,
+    /// Each running harness's registration of each target's folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub registrations: Vec<ToolsRegistration>,
+}
+
+/// One harness's registration of one target's folder.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ToolsRegistration {
+    pub target: String,
+    pub harness: String,
+    /// `registered`, `unsupported` or `error`.
+    pub state: String,
+    /// How the harness loads the folder.
+    #[serde(default)]
+    pub how: String,
+    /// The harness files the registration touches.
+    #[serde(default)]
+    pub paths: Vec<String>,
+    /// The owner's own skills it left alone.
+    #[serde(default)]
+    pub clashes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// The targets that take tools, with their picks. The plugin that
@@ -922,9 +971,6 @@ pub struct ShareItemsReport {
     pub skills: Vec<SkillItem>,
     /// At most 2000.
     pub mcp: Vec<ServerItem>,
-    /// Other gateways, as the plugin last reached them; at most 64.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fleet: Option<Vec<FleetGateway>>,
 }
 
 request!(ShareItemsReport = "share_items_report" => Done);
@@ -960,67 +1006,6 @@ pub struct ServerItem {
     pub state: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-}
-
-/// Another gateway: whether it answers, its servers' tools, and its skills.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct FleetGateway {
-    pub provider: String,
-    pub online: bool,
-    pub servers: Vec<FleetServer>,
-    pub skills: Vec<FleetSkill>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct FleetServer {
-    pub name: String,
-    pub tools: Vec<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct FleetSkill {
-    pub name: String,
-    pub description: String,
-}
-
-/// The names shared with each person and with the admin's container
-/// projects, which they are asked whether they have of their own. The
-/// plugin that shares tools only.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ShareClashNames {}
-
-request!(ShareClashNames = "share_clash_names" => ClashNames);
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct ClashNames {
-    /// By person: their targets together.
-    pub people: BTreeMap<String, SharedNames>,
-    /// The admin's sandbox projects.
-    pub sandboxes: SharedNames,
-}
-
-/// Which shared names each has of its own: theirs win. Entries not named
-/// keep what they last said. The plugin that shares tools only.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ShareClashesReport {
-    /// At most 2000.
-    pub clashes: Vec<Clash>,
-}
-
-request!(ShareClashesReport = "share_clashes_report" => Done);
-
-/// A person (`sandbox` null), one of their sandboxes, or one of the admin's
-/// sandboxes (`person` null).
-#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Clash {
-    pub person: Option<String>,
-    pub sandbox: Option<String>,
-    pub skills: Vec<String>,
-    pub mcp: Vec<String>,
 }
 
 // Exposure and the tailnet (docs/protocol.md, "Tailscale").

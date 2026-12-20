@@ -250,7 +250,7 @@ The `claude-proxy` plugin serves your Claude login to every sandbox without copy
 Each sandbox gets its own Unix socket (in `~/.local/state/vendetta/sandboxes/NAME/claude`),
 which the sandbox's link to your worker serves inside at `/run/vendetta-link/claude/claude.sock`:
 each connection is carried over the link, so a sandbox on another host reaches it the same
-way. What you share with it is mounted at `/run/vendetta-claude`. Claude inside runs its native socket
+way. What you share with it is mounted at `/run/vendetta-tools`. Claude inside runs its native socket
 mode (`ANTHROPIC_UNIX_SOCKET`, with `CLAUDE_CODE_OAUTH_TOKEN=ssh-placeholder` and
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, set in the image), sends no credential, and
 contacts nothing else. The proxy adds your current token and forwards only Claude's model
@@ -314,15 +314,16 @@ Git LFS included.
 
 ## Skills and MCP servers
 
-Each start writes the `vendetta`, `vendetta-teams`, `vendetta-pages`, and `vendetta-alerts` skills at the
-sandbox's Vendetta version into its `~/.claude/skills`, so a recreate onto a new image brings
-them up to date. A skill of one of those names that an agent wrote itself stays.
+The `vendetta`, `vendetta-teams`, `vendetta-pages`, and `vendetta-alerts` skills are library
+skills like any other: a sandbox gets them when its project's [Sharing list](people.md#sharing)
+has them. Nothing is written into its `~/.claude/skills`; a skill of an agent's own stays.
 
 A sandbox's Claude loads the plugin of the skills and MCP tools on its project's
-[Sharing list](people.md#sharing), from `/run/vendetta-claude/shared`
-([plugins](plugins.md#skills-and-mcp-tools-you-share)): one MCP server, `vendetta`, lists
+[Sharing list](people.md#sharing), from `/run/vendetta-tools/shared`, which its own harnesses register
+([skills and tools](skills-and-tools.md)): one MCP server, `vendetta`, lists
 the tools picked for it, and their servers run on the host, never inside. A sandbox's own
-skill or server of the same name wins: the shared one is left out of that sandbox.
+skill or server of the same name is not replaced: `vendetta tools status` lists it, and you
+settle it with `vendetta skill import`, a rename or a skip.
 
 What agents add themselves stays when the sandbox is recreated: `claude mcp add`
 (user and local scope), `~/.claude/skills`, and installed plugins live in the Claude

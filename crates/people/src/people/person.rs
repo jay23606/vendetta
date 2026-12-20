@@ -120,6 +120,7 @@ pub fn run(name: &str, command: &[String]) -> Result<()> {
             ADMIN_CONFIG_HOME,
             vendetta_instance::var_os("XDG_CONFIG_HOME").unwrap_or_default(),
         )
+        .env(vendetta_protocol::PERSON_ENV, name)
         .env("XDG_STATE_HOME", state_home(&root))
         .env("XDG_CONFIG_HOME", config_home(&root))
         .env("XDG_RUNTIME_DIR", &runtime)

@@ -55,7 +55,7 @@ def main():
     scratch = Path(tempfile.mkdtemp(prefix='vt-sp-'))
     runtime_dir = short_runtime('mxs-')
     env = {key: value for key, value in os.environ.items()
-           if not key.startswith(('TMUX', 'VENDETTA', 'PROTON_PASS'))
+           if (not key.startswith(('TMUX', 'VENDETTA', 'PROTON_PASS')) or key == 'VENDETTA_TEST_HARNESS_HOME')
            and key != 'DBUS_SESSION_BUS_ADDRESS'}
     home = scratch / 'admin'
     env.update(XDG_STATE_HOME=str(home / 'state'), XDG_CONFIG_HOME=str(home / 'config'),

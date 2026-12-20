@@ -144,7 +144,6 @@ pub(super) fn source(source: Source) -> wire::SharingSource {
 fn state(state: catalog::State) -> wire::SharingState {
     match state {
         catalog::State::Ok => wire::SharingState::Ok,
-        catalog::State::Own => wire::SharingState::Own,
         catalog::State::Unavailable => wire::SharingState::Unavailable,
         catalog::State::Gone => wire::SharingState::Gone,
     }

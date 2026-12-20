@@ -4,11 +4,12 @@
 //! ended with it, so an upstream that keeps state keeps it per session.
 //!
 //! The bridge names the agent it runs under with a caller token
-//! ([`CALLER`]); once the worker confirms it names a live agent of this very
-//! target, calls to a server on this host carry it (`bridge::CALLER_HEADER`),
-//! so a filler such as brave-mcp types a secret for that agent alone.
-use super::{Gate, Gateway, fleet, upstream::Upstream};
-use crate::share::bridge::MAX_LINE;
+//! ([`CALLER`]); the worker's relay passes it on only once it confirmed the
+//! token names a live agent of this very target, and then calls to a server
+//! the owner marked `--caller` (on loopback or the tailnet) carry it
+//! (`http::CALLER_HEADER`), so a filler such as brave-mcp types a secret for
+//! that agent alone.
+use super::{Gate, Gateway, http::MAX_LINE, upstream::Upstream};
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::{
@@ -27,11 +28,35 @@ use std::{
 const FIRST_LIST_POLL: Duration = Duration::from_millis(50);
 /// How long one call may run.
 const CALL: Duration = Duration::from_secs(30 * 60);
+/// How long a write to a session's client may block.
+const WRITE: Duration = Duration::from_secs(10);
 /// Calls one session runs at once; more are refused until one ends.
 const CALLS: usize = 32;
 /// The notification a target's bridge names its agent with: `{token}`, the
 /// agent's `secret_caller` token.
 pub const CALLER: &str = "notifications/vendetta/caller";
+
+/// The caller notification's token if `line` parses as one, else `None`;
+/// `Some(None)` for a caller line naming no usable token. Decided on parsed
+/// JSON alone, so an escaped method name is the same name.
+pub fn caller_line(line: &[u8]) -> Option<Option<String>> {
+    #[derive(serde::Deserialize)]
+    struct Params {
+        token: Option<String>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Message {
+        method: Option<String>,
+        params: Option<Params>,
+    }
+    let message: Message = serde_json::from_slice(line).ok()?;
+    (message.method.as_deref() == Some(CALLER)).then(|| {
+        message
+            .params
+            .and_then(|params| params.token)
+            .filter(|token| !token.is_empty() && token.len() <= 1024)
+    })
+}
 
 type Slot = Arc<Mutex<Option<Arc<Upstream>>>>;
 
@@ -47,7 +72,11 @@ impl Session {
     fn send(&self, message: &Value) {
         let mut line = serde_json::to_vec(message).unwrap_or_default();
         line.push(b'\n');
-        let _ = self.writer.lock().unwrap().write_all(&line);
+        let mut writer = self.writer.lock().unwrap();
+        // A client that stopped reading is cut, not waited for.
+        if writer.write_all(&line).is_err() {
+            let _ = writer.shutdown(std::net::Shutdown::Both);
+        }
     }
 
     pub fn list_changed(&self) {
@@ -86,31 +115,6 @@ impl Session {
         }
     }
 
-    /// Its session to another gateway, one for all that gateway's servers.
-    fn remote(&self, gateway: &Gateway, provider: &str) -> Result<Arc<Upstream>, String> {
-        let slot = self
-            .upstreams
-            .lock()
-            .unwrap()
-            .entry(format!("@{provider}"))
-            .or_default()
-            .clone();
-        let mut slot = slot.lock().unwrap();
-        if let Some(live) = slot.as_ref().filter(|live| !live.closed()) {
-            return Ok(live.clone());
-        }
-        match fleet::connect(gateway.state(), provider, Arc::new(|_: &str| {})) {
-            Ok(live) => {
-                *slot = Some(live.clone());
-                Ok(live)
-            }
-            Err(error) => {
-                eprintln!("vendetta-tools: {error:#}");
-                Err(format!("{provider} is offline"))
-            }
-        }
-    }
-
     /// Its session to `name`, started now if it has none or the definition changed.
     fn upstream(&self, gateway: &Gateway, name: &str) -> Result<Arc<Upstream>, String> {
         let server = gateway
@@ -133,8 +137,8 @@ impl Session {
         let notify: super::upstream::Notify = Arc::new(|_: &str| {});
         let started = Upstream::connect(
             &server,
-            &gateway.cwd,
-            &gateway.store,
+            &gateway.vault,
+            &gateway.tokens,
             gateway.started_for(&server),
             notify,
         );
@@ -168,14 +172,14 @@ fn failure(text: &str) -> Value {
 }
 
 /// Serves one connection until it ends; its upstream sessions end with it.
-/// `peer` is a fleet connection's number: another gateway, which may say
-/// what it wants listed and ask for skills.
+/// `reader` holds what was read of `stream` already.
 pub fn serve(
     stream: UnixStream,
+    reader: BufReader<UnixStream>,
     gate: Arc<Gate>,
     gateway: Arc<Gateway>,
-    peer: Option<u64>,
 ) -> Result<()> {
+    stream.set_write_timeout(Some(WRITE))?;
     let session = Arc::new(Session {
         writer: Mutex::new(stream.try_clone()?),
         upstreams: Mutex::default(),
@@ -183,8 +187,9 @@ pub fn serve(
         caller: Mutex::default(),
     });
     gate.register(&session);
-    let mut reader = BufReader::new(stream);
+    let mut reader = reader;
     let mut line = Vec::new();
+    let mut first = true;
     loop {
         line.clear();
         match (&mut reader)
@@ -195,57 +200,32 @@ pub fn serve(
             Ok(_) if line.len() > MAX_LINE => break,
             Ok(_) => {}
         }
+        // The worker's relay names the agent on the first line, after
+        // confirming it; a later naming is dropped.
+        if let Some(token) = caller_line(&line) {
+            if std::mem::take(&mut first) {
+                *session.caller.lock().unwrap() = token;
+            }
+            continue;
+        }
+        first = false;
         let Ok(message) = serde_json::from_slice::<Value>(&line) else {
             continue;
         };
+        // The worker's relay says what its target may use now: the gate's
+        // view follows, and a call to what is no longer allowed is refused.
+        if let Some(relay) = message.get("relay") {
+            let allow = super::Allow::of(relay);
+            gateway.apply_rules(&gate.id, allow, super::relay::generation_of(relay));
+            continue;
+        }
         let method = message["method"].as_str();
-        if let (Some(peer), Some("notifications/vendetta/wanted")) = (peer, method) {
-            let servers = message["params"]["servers"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|name| name.as_str().map(str::to_owned))
-                .take(4096)
-                .collect();
-            gateway.peer_wants(peer, Some(servers));
-            continue;
-        }
-        // A target's bridge names its agent; another gateway never does.
-        if peer.is_none() && method == Some(CALLER) {
-            let token = message["params"]["token"].as_str().unwrap_or_default();
-            let named = token.len() <= 1024 && gateway.caller_of(&gate.id, token);
-            if !named {
-                eprintln!(
-                    "vendetta-tools: {}: a session's caller token names no running agent of it; \
-                     its calls go without one",
-                    gate.id
-                );
-            }
-            *session.caller.lock().unwrap() = named.then(|| token.to_owned());
-            continue;
-        }
         let (Some(method), Some(id)) = (method, message.get("id")) else {
             // Notifications, and answers to nothing it asked.
             continue;
         };
         let params = &message["params"];
-        let asked = |answer: anyhow::Result<Value>| match answer {
-            Ok(value) => answer_of(id, value),
-            Err(error) => refusal(id, -32000, &format!("{error:#}")),
-        };
-        let inventory = || gateway.inventory.read().unwrap();
         let reply = match method {
-            "vendetta/skills" if peer.is_some() => answer(id, super::fleet::skills(&inventory())),
-            "vendetta/skill" if peer.is_some() => asked(super::fleet::skill(
-                &inventory(),
-                params["name"].as_str().unwrap_or_default(),
-            )),
-            "vendetta/skill_file" if peer.is_some() => asked(super::fleet::skill_file(
-                &inventory(),
-                params["name"].as_str().unwrap_or_default(),
-                params["hash"].as_str().unwrap_or_default(),
-                params["path"].as_str().unwrap_or_default(),
-            )),
             "initialize" => answer(
                 id,
                 json!({
@@ -261,18 +241,10 @@ pub fn serve(
                 // tools come in this answer, not in a later `list_changed`
                 // that a turn already under way would miss.
                 let deadline = Instant::now() + super::FIRST_LIST;
-                let listed = || match peer {
-                    Some(peer) => gateway.peer_listed(peer),
-                    None => !gate.view().pending,
-                };
-                while !listed() && Instant::now() < deadline {
+                while gate.view().pending && Instant::now() < deadline {
                     thread::sleep(FIRST_LIST_POLL);
                 }
-                let tools = match peer {
-                    Some(_) => gateway.peer_view().listed(),
-                    None => gate.view().listed(),
-                };
-                answer(id, json!({"tools": tools}))
+                answer(id, json!({"tools": gate.view().listed()}))
             }
             "resources/list" => answer(id, json!({"resources": []})),
             "resources/templates/list" => answer(id, json!({"resourceTemplates": []})),
@@ -306,14 +278,7 @@ pub fn serve(
         session.send(&reply);
     }
     session.close_upstreams();
-    if let Some(peer) = peer {
-        gateway.peer_wants(peer, None);
-    }
     Ok(())
-}
-
-fn answer_of(id: &Value, result: Value) -> Value {
-    answer(id, result)
 }
 
 fn call(session: &Session, gate: &Gate, gateway: &Gateway, id: &Value, params: &Value) -> Value {
@@ -322,16 +287,7 @@ fn call(session: &Session, gate: &Gate, gateway: &Gateway, id: &Value, params: &
     let Some(tool) = view.find(name) else {
         return refusal(id, -32602, &format!("Unknown tool: {name}"));
     };
-    // Another gateway's tool is `SERVER/TOOL` there.
-    let (upstream, called) = match fleet::remote(&tool.upstream) {
-        Some((server, provider)) => (
-            session
-                .remote(gateway, provider)
-                .map_err(|text| format!("{name}: {text}")),
-            format!("{server}/{}", tool.tool),
-        ),
-        None => (session.upstream(gateway, &tool.upstream), tool.tool.clone()),
-    };
+    let (upstream, called) = (session.upstream(gateway, &tool.upstream), tool.tool.clone());
     let upstream = match upstream {
         Ok(upstream) => upstream,
         Err(text) => return answer(id, failure(&text)),

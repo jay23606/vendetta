@@ -438,6 +438,8 @@ pub fn set(
     drop(registry);
     // Its agents' watch set, which a restart lost, goes to it on the next pass.
     crate::agents::discovery::rewatch(id.as_str());
+    // So are the targets' folders, which it registers again.
+    crate::agents::harness_tools::started(id.as_str());
     changed();
     Ok(())
 }

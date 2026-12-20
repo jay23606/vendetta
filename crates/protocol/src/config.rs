@@ -4,6 +4,22 @@ use std::path::PathBuf;
 /// The core's selection of the config file for the plugins it supervises.
 pub const CONFIG_ENV: &str = "VENDETTA_CONFIG";
 
+/// Set by `vendetta person NAME` to the person's name: a worker enrolled as a
+/// person's, and the plugins it supervises, know what they are by it.
+pub const PERSON_ENV: &str = "VENDETTA_PERSON";
+
+/// A test's own home for what Vendetta reads and removes of the owner's harness
+/// configs and skills folders (`tools_register`, `tools_import`, `skill import`).
+pub const TEST_HARNESS_HOME_ENV: &str = "VENDETTA_TEST_HARNESS_HOME";
+
+/// The folder named by `VENDETTA_TEST_HARNESS_HOME`, when set and not empty:
+/// the one place every harness plugin and every import path takes that home from.
+pub fn test_harness_home() -> Option<PathBuf> {
+    std::env::var_os(TEST_HARNESS_HOME_ENV)
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from)
+}
+
 /// The config file a plugin reads and whether it was named explicitly. An
 /// explicit path wins; otherwise `VENDETTA_CONFIG`, then the core's default
 /// location, which may be absent.

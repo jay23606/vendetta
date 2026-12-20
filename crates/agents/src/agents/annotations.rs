@@ -23,6 +23,8 @@ const CONVERSATIONS: usize = 4096;
 const CONVERSATION_KEY: usize = 8192;
 /// Notes kept for agents' chats, newest last.
 const NOTES: usize = 64;
+/// The most of [`NOTES`] one sandbox's notes hold.
+const SANDBOX_NOTES: usize = 8;
 /// A note's most characters.
 pub const NOTE: usize = 200;
 
@@ -238,6 +240,20 @@ pub fn worker_note(conversation_key: &str, text: &str) {
 /// worker's own.
 pub fn note(plugin: Option<&str>, conversation_key: &str, text: &str) {
     let mut ring = NOTES_RING.lock().unwrap();
+    // A sandbox's notes take a share of the ring at most, its oldest giving
+    // way to its newest: however many it writes, the host's and other
+    // sandboxes' stay.
+    if let Some((sandbox, _)) = vendetta_protocol::sandbox_identity(conversation_key) {
+        let of_sandbox = |note: &Note| {
+            vendetta_protocol::sandbox_identity(&note.conversation_key)
+                .is_some_and(|(name, _)| name == sandbox)
+        };
+        if ring.notes.iter().filter(|note| of_sandbox(note)).count() >= SANDBOX_NOTES
+            && let Some(oldest) = ring.notes.iter().position(of_sandbox)
+        {
+            ring.notes.remove(oldest);
+        }
+    }
     ring.next += 1;
     let note = Note {
         id: ring.next,
@@ -260,13 +276,16 @@ pub fn plugin_note(plugin: &str, params: &AgentNote) -> Result<()> {
     );
     let text = params.text.as_str();
     ensure!(
-        !text.trim().is_empty()
-            && text.chars().count() <= NOTE
-            && !text.chars().any(char::is_control),
+        one_line(text),
         "a note is one line of 1 to {NOTE} characters"
     );
     note(Some(plugin), conversation, text);
     Ok(())
+}
+
+/// Whether `text` is a note: one line of 1 to [`NOTE`] characters.
+pub fn one_line(text: &str) -> bool {
+    !text.trim().is_empty() && text.chars().count() <= NOTE && !text.chars().any(char::is_control)
 }
 
 /// `agent_notes`: the newest notes, oldest first.
@@ -286,6 +305,36 @@ mod tests {
         let mut entries = [json!({"conversation_key": conversation})];
         mark(&mut entries);
         entries[0]["annotations"].clone()
+    }
+
+    /// A sandbox writing many notes keeps a share of the ring, its newest:
+    /// the host's notes and another sandbox's stay.
+    #[test]
+    fn a_sandbox_flooding_notes_evicts_only_its_own() {
+        let inner = |n: usize| vendetta_protocol::process_key("b", "codex", n as u32 + 1, "1");
+        let flood = |n: usize| vendetta_protocol::sandbox_key("flood", &inner(n)).unwrap();
+        let quiet = vendetta_protocol::sandbox_key("quiet", &inner(0)).unwrap();
+        note(None, "c-host-note", "the host's");
+        note(None, &quiet, "another sandbox's");
+        for n in 0..200 {
+            note(None, &flood(n), "flood");
+        }
+        let kept = notes().notes;
+        let keys: Vec<&str> = kept
+            .iter()
+            .map(|note| note.conversation_key.as_str())
+            .collect();
+        assert!(
+            keys.contains(&"c-host-note") && keys.contains(&quiet.as_str()),
+            "{keys:?}"
+        );
+        let flooded: Vec<&str> = keys
+            .iter()
+            .copied()
+            .filter(|key| key.contains("flood"))
+            .collect();
+        assert_eq!(flooded.len(), SANDBOX_NOTES);
+        assert_eq!(flooded.last().copied(), Some(flood(199).as_str()));
     }
 
     #[test]

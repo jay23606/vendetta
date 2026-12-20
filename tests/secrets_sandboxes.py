@@ -55,7 +55,7 @@ def main():
     container = prefix + name
     scratch = Path(tempfile.mkdtemp(prefix='vt-sm-', dir=os.environ.get('VENDETTA_TEST_TMP')))
     env = {key: value for key, value in os.environ.items()
-           if not key.startswith(('TMUX', 'VENDETTA', 'PROTON_PASS'))}
+           if (not key.startswith(('TMUX', 'VENDETTA', 'PROTON_PASS')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
     runtime_dir = Path(tempfile.mkdtemp(prefix='mxv-'))
     env['VENDETTA_TEST_LINK_SILENCE_MS'] = '6000'
     # The image's Claude, omp, and Codex checks are tests/sandboxes.py's, sandbox_omp.py's, and sandbox_codex_agy.py's.

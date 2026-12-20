@@ -610,3 +610,57 @@ fn agy_calls_get_made_up_ids_and_record_no_results() {
     );
     assert!(!Agy.records_results());
 }
+
+mod tools {
+    use super::*;
+    use vendetta_harness::{
+        Plugin,
+        conformance::{ToolsExpect, tools},
+        wire::{ImportRequest, Imported, RegisterRequest, Registered},
+    };
+
+    /// agy, its links in a temporary plugin folder.
+    struct InTemp(std::path::PathBuf);
+
+    impl Plugin for InTemp {
+        fn id(&self) -> &'static str {
+            "agy"
+        }
+        fn declaration(&self) -> vendetta_protocol::Declaration {
+            Agy.declaration()
+        }
+        fn tools_register(&self, request: &RegisterRequest) -> anyhow::Result<Registered> {
+            crate::install::register_in(&self.0, &request.dir, request.gone)?;
+            Ok(crate::registered(request, self.0.clone()))
+        }
+        fn tools_import(&self, request: &ImportRequest) -> anyhow::Result<Imported> {
+            Ok(crate::imported(request))
+        }
+    }
+
+    #[test]
+    fn it_satisfies_the_tools_calls() {
+        let directory = tempfile::tempdir().unwrap();
+        let folder = directory.path().join("state/tools/host/shared");
+        std::fs::create_dir_all(&folder).unwrap();
+        tools(
+            Box::leak(Box::new(InTemp(directory.path().join("plugin")))),
+            &folder,
+            &ToolsExpect::default(),
+        );
+    }
+}
+
+#[test]
+fn a_tests_own_home_holds_agys_tools_plugin_and_not_its_hooks() {
+    // SAFETY: nextest runs each test in its own process.
+    unsafe { std::env::set_var("VENDETTA_TEST_HARNESS_HOME", "/t/home") };
+    assert_eq!(
+        crate::install::tools_plugin_dir().unwrap(),
+        std::path::PathBuf::from("/t/home/.gemini/config/plugins/vendetta")
+    );
+    assert_ne!(
+        crate::install::plugin_dir().unwrap(),
+        crate::install::tools_plugin_dir().unwrap()
+    );
+}

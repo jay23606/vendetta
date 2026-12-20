@@ -6,6 +6,8 @@ mod blocker;
 mod commands;
 mod composer;
 mod models;
+pub mod reload;
+mod tools;
 mod usage;
 
 pub use models::offered as offered_models;
@@ -87,6 +89,37 @@ pub struct Claude;
 impl Plugin for Claude {
     fn id(&self) -> &'static str {
         "claude"
+    }
+
+    fn tools_home(&self) -> Result<std::path::PathBuf> {
+        Ok(tools::Paths::current()?.config)
+    }
+
+    fn tools_register(
+        &self,
+        request: &vendetta_harness::wire::RegisterRequest,
+    ) -> Result<vendetta_harness::wire::Registered> {
+        tools::register(&tools::Paths::current()?, request)
+    }
+
+    fn tools_reload(
+        &self,
+        request: &vendetta_harness::wire::ReloadRequest,
+    ) -> Result<vendetta_harness::wire::Reloaded> {
+        reload::reload(
+            &request.target,
+            &reload::Applied {
+                skills: request.skills.clone(),
+                gateway: request.gateway,
+            },
+        )
+    }
+
+    fn tools_import(
+        &self,
+        request: &vendetta_harness::wire::ImportRequest,
+    ) -> Result<vendetta_harness::wire::Imported> {
+        tools::import(&tools::Paths::current()?, request)
     }
 
     fn declaration(&self) -> Declaration {

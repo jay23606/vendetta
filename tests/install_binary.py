@@ -63,6 +63,73 @@ def shell_checks():
     print("PASS: atomic binary replacement, no-op inode, failed-source preservation")
 
 
+def old_skills():
+    """The install takes out only Vendetta's own links and the old skill file in the Mod's folder (the folder on uninstall), never anything
+    under ~/.agents and never inside a git work tree."""
+    with tempfile.TemporaryDirectory(prefix="vendetta-install-skills-") as temporary:
+        home = Path(temporary) / "home"
+        agents = home / ".agents/skills"
+        for name in ("vendetta", "vendetta-pages", "mine"):
+            (agents / name).mkdir(parents=True)
+            (agents / name / "SKILL.md").write_text(f"name: {name}\n")
+        (home / ".claude/skills").mkdir(parents=True)
+        (home / ".codex/skills").mkdir(parents=True)
+        (home / ".claude/skills/vendetta-pages").symlink_to(agents / "vendetta-pages")
+        (home / ".claude/skills/mine").symlink_to(agents / "mine")
+        # A link of that name to somewhere else is not Vendetta's.
+        (home / "elsewhere").mkdir()
+        (home / ".codex/skills/vendetta-pages").symlink_to(home / "elsewhere")
+        # The Mod's folder.
+        (home / ".claude/skills/vendetta/hooks").mkdir(parents=True)
+        (home / ".claude/skills/vendetta/hooks/bridge.js").write_text("// the Mod\n")
+        (home / ".claude/skills/vendetta/.claude-plugin").mkdir()
+        (home / ".claude/skills/vendetta/.claude-plugin/plugin.json").write_text('{\n  "name": "vendetta",\n  "version": "1.0.0"\n}\n')
+        (home / ".claude/skills/vendetta/SKILL.md").write_text("name: vendetta\n")
+        # A skills folder that is a link into a git checkout is left alone.
+        dotfiles = Path(temporary) / "dotfiles"
+        (dotfiles / ".git").mkdir(parents=True)
+        (dotfiles / "codex").mkdir()
+        (dotfiles / "codex/vendetta-pages").symlink_to(agents / "vendetta-pages")
+        (home / ".codex/skills/vendetta-teams").symlink_to(agents / "vendetta-teams")
+        subprocess.run(["bash", "-c", 'source "$1"; remove_old_skills', "skills", str(ROOT / "install.sh")],
+                       check=True, env={**os.environ, "HOME": str(home)}, capture_output=True)
+        assert not (home / ".claude/skills/vendetta-pages").exists() and not (home / ".claude/skills/vendetta-pages").is_symlink()
+        assert (home / ".claude/skills/mine").is_symlink(), "a link to a skill that is not Vendetta's went"
+        assert (home / ".codex/skills/vendetta-pages").is_symlink(), "a link elsewhere went"
+        assert not (home / ".claude/skills/vendetta/SKILL.md").exists(), "the old skill file stayed"
+        assert (home / ".claude/skills/vendetta/hooks/bridge.js").is_file(), "an install removed the live Mod"
+        subprocess.run(["bash", "-c", 'source "$1"; remove_old_skills whole', "skills", str(ROOT / "install.sh")],
+                       check=True, env={**os.environ, "HOME": str(home)}, capture_output=True)
+        assert not (home / ".claude/skills/vendetta").exists(), "the uninstall left the Mod's folder"
+        assert (agents / "vendetta/SKILL.md").is_file() and (agents / "vendetta-pages/SKILL.md").is_file(), \
+            "something under ~/.agents went"
+        # Now the same links inside a git checkout.
+        (home / ".claude/skills").rename(home / ".claude/skills-old")
+        (dotfiles / "claude").mkdir()
+        (dotfiles / "claude/vendetta-pages").symlink_to(agents / "vendetta-pages")
+        (dotfiles / "claude/vendetta").mkdir()
+        (dotfiles / "claude/vendetta/SKILL.md").write_text("name: vendetta\n")
+        (home / ".claude/skills").symlink_to(dotfiles / "claude")
+        subprocess.run(["bash", "-c", 'source "$1"; remove_old_skills', "skills", str(ROOT / "install.sh")],
+                       check=True, env={**os.environ, "HOME": str(home)}, capture_output=True)
+        assert (dotfiles / "claude/vendetta-pages").is_symlink(), "a link in a git checkout went"
+        assert (dotfiles / "claude/vendetta/SKILL.md").is_file(), "a folder in a git checkout went"
+        # CLAUDE_CONFIG_DIR is Claude's folder: its links and skill file go, ~/.claude's stay.
+        config = Path(temporary) / "claude-config"
+        (config / "skills/vendetta").mkdir(parents=True)
+        (config / "skills/vendetta/SKILL.md").write_text("name: vendetta\n")
+        (home / ".claude/skills").unlink()
+        (home / ".claude/skills").mkdir()
+        (home / ".claude/skills/vendetta").mkdir()
+        (home / ".claude/skills/vendetta/SKILL.md").write_text("name: vendetta\n")
+        subprocess.run(["bash", "-c", 'source "$1"; remove_old_skills', "skills", str(ROOT / "install.sh")],
+                       check=True, env={**os.environ, "HOME": str(home), "CLAUDE_CONFIG_DIR": str(config)},
+                       capture_output=True)
+        assert not (config / "skills/vendetta/SKILL.md").exists(), "CLAUDE_CONFIG_DIR's old skill file stayed"
+        assert (home / ".claude/skills/vendetta/SKILL.md").is_file(), "~/.claude was touched under CLAUDE_CONFIG_DIR"
+    print("PASS: the install removes only Vendetta's own old links, never under ~/.agents or in a git tree")
+
+
 def listed_binaries():
     """install_binaries places a list's binaries in order into an owned folder."""
     with tempfile.TemporaryDirectory(prefix="vendetta-install-list-") as temporary:
@@ -193,6 +260,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=ROOT / "target/itest/vendetta")
     shell_checks()
+    old_skills()
     listed_binaries()
     release_folder()
     listed_units()

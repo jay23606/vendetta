@@ -45,6 +45,19 @@ pub(crate) const NEVER_ASKED: &[&str] = &[
     "answer_agent_approval",
     "answer_agent_question",
     "owner_agents_confirm",
+    "skill_install",
+    "skill_update",
+    "skill_remove",
+    "mcp_add",
+    "mcp_remove",
+    "mcp_login_begin",
+    "mcp_login_finish",
+    "skill_import",
+    "mcp_import",
+    "skip_set",
+    // Its `remove` deletes from a harness: only `skill_import` and
+    // `mcp_import` call it, after the library holds the entry.
+    "tools_harness_import",
 ];
 
 /// Secrets, credentials, and what is shared with people (logins, passwords,

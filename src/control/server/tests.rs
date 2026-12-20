@@ -2201,3 +2201,97 @@ fn an_owner_call_from_a_tmux_pane_is_judged_by_its_configured_plugin() {
     );
     assert!(elsewhere.starts_with("granted "), "{elsewhere}");
 }
+
+/// The coordinator's plugin that reads a `local://` reference on the
+/// coordinator asks this worker whether the owner confirmed it, on a channel
+/// that names it `relay:NAME` with `secrets` as the coordinator's `worker_call`
+/// does: `tools`, and `ntfy`, a relayed plugin whose live connection that
+/// channel leaves alone.
+#[test]
+fn a_coordinator_plugin_asks_whether_its_reference_is_confirmed() {
+    vendetta_layers_testing::serve();
+    let directory = vendetta_layers_testing::tempdir().unwrap();
+    let no_tmux = directory.path().join("no-tmux");
+    let supervision = Supervision::default();
+    let hub = Arc::new(Mutex::new(Hub::default()));
+    let stop = Arc::new(AtomicBool::new(false));
+    let reference = "local://Agents/brave key";
+    let ask = |plugin: &str| -> Value {
+        let (server_stream, mut client_stream) = UnixStream::pair().unwrap();
+        let mut reader = BufReader::new(client_stream.try_clone().unwrap());
+        let (no_tmux, hub, supervision, stop) = (
+            no_tmux.clone(),
+            hub.clone(),
+            supervision.clone(),
+            stop.clone(),
+        );
+        let handle = thread::spawn(move || {
+            let _ = serve_as(
+                server_stream,
+                &no_tmux,
+                &hub,
+                std::process::id(),
+                &supervision,
+                &stop,
+                true,
+            );
+        });
+        let mut call = |id: u64, method: &str, params: Value| {
+            vendetta_protocol::write_frame(
+                &mut client_stream,
+                &Frame::Request {
+                    id,
+                    method: method.into(),
+                    params,
+                },
+            )
+            .unwrap();
+            match vendetta_protocol::read_frame(&mut reader).unwrap().unwrap() {
+                Frame::Response {
+                    error: None,
+                    result,
+                    ..
+                } => result.unwrap_or_default(),
+                other => panic!("{method}: {other:?}"),
+            }
+        };
+        call(
+            0,
+            "hello",
+            json!({
+                "plugin": format!("relay:{plugin}"),
+                "protocol": vendetta_protocol::PROTOCOL,
+                "secrets": true,
+                "references": [{"plugin": "coordinator-tools", "path": ["references", "mcp:brave"],
+                    "reference": reference, "command": [], "new": false},
+                    {"plugin": "coordinator-ntfy", "path": ["token"],
+                    "reference": reference, "command": [], "new": false}],
+            }),
+        );
+        let answer = call(
+            1,
+            vendetta_protocol::secrets::SECRET_CONFIRMED,
+            json!({"reference": reference}),
+        );
+        client_stream.shutdown(std::net::Shutdown::Both).unwrap();
+        handle.join().unwrap();
+        answer
+    };
+    assert_eq!(ask("tools")["confirmed"], false);
+    assert_eq!(ask("ntfy")["confirmed"], false);
+    let owner = |method: &str, params: Value| {
+        vendetta_secrets::methods::serve(
+            vendetta_people::secrets::worker(),
+            method,
+            params,
+            Ok(vendetta_secrets::Who::Owner),
+            &AtomicBool::new(false),
+        )
+        .unwrap()
+    };
+    let pending = owner("secret_policy", json!({}))["config_pending"].clone();
+    assert!(pending["hash"].is_string(), "{pending}");
+    owner("secret_policy_confirm", json!({"hash": pending["hash"]}));
+    assert_eq!(ask("tools")["confirmed"], true);
+    assert_eq!(ask("ntfy")["confirmed"], true);
+}

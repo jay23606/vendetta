@@ -1009,11 +1009,12 @@ enum Stage {
     /// Waiting for its hello. `forget`: a relayed plugin's name, whose
     /// health goes with the connection.
     Hello {
-        peer: Peer,
+        peer: Box<Peer>,
         coordinator: bool,
         forget: Option<String>,
     },
-    /// A coordinator's plugin relayed for its `secret_config` calls alone.
+    /// A coordinator's plugin relayed for its `secret_config` and
+    /// `secret_confirmed` calls alone.
     Secrets {
         name: String,
     },
@@ -1045,7 +1046,7 @@ impl Connection {
             }),
             context: context.clone(),
             stage: Stage::Hello {
-                peer,
+                peer: Box::new(peer),
                 coordinator,
                 forget: None,
             },
@@ -1085,6 +1086,7 @@ impl Connection {
         else {
             unreachable!("only a connection waiting for its hello says it");
         };
+        let peer = *peer;
         let context = self.context.clone();
         let writer = &self.writer;
         let mut reply_buf = Reply::default();
@@ -1114,6 +1116,14 @@ impl Connection {
             .as_object_mut()
             .filter(|_| coordinator)
             .and_then(|fields| fields.remove("owner_caller"))
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
+        // A coordinator's channel for its plugin's secret calls alone, beside
+        // that plugin's live relayed connection, which it leaves alone.
+        let secrets_only = params
+            .as_object_mut()
+            .filter(|_| coordinator)
+            .and_then(|fields| fields.remove("secrets"))
             .and_then(|value| value.as_bool())
             .unwrap_or(false);
         let hello: Hello = serde_json::from_value(params)?;
@@ -1147,19 +1157,20 @@ impl Connection {
             }
             let name = crate::worker::relay::name(plugin);
             // Any other plugin of the coordinator's reads its `{ secret }` values here alone.
-            let Some(manifest) = vendetta_base::link::wire::relayed(plugin) else {
+            let relayed = vendetta_base::link::wire::relayed(plugin).filter(|_| !secrets_only);
+            let Some(manifest) = relayed else {
                 self.stage = Stage::Secrets { name };
                 return Ok(true);
             };
             self.stage = Stage::Hello {
-                peer: Peer {
+                peer: Box::new(Peer {
                     pid: std::process::id(),
                     start: String::new(),
                     relayed: Some((name.clone(), manifest)),
                     supervision: context.supervision.clone(),
                     #[cfg(test)]
                     reporter: false,
-                },
+                }),
                 coordinator: false,
                 forget: Some(name),
             };
@@ -1276,7 +1287,8 @@ impl park::Connection for Connection {
 }
 
 /// A coordinator's plugin other than its app and ntfy, relayed for its
-/// `secret_config` calls alone, as `coordinator-NAME` with no role.
+/// `secret_config` and `secret_confirmed` calls alone, as `coordinator-NAME`
+/// with no role.
 fn serve_coordinator_secrets(
     writer: &Writer,
     frame: Frame,
@@ -1292,7 +1304,10 @@ fn serve_coordinator_secrets(
             tmux_socket: Default::default(),
             build: vendetta_people::people::sharing::build_info(),
         })?),
-        vendetta_protocol::secrets::SECRET_CONFIG => {
+        // Its config's references, and whether the owner confirmed one it
+        // reads on the coordinator (`local://`).
+        vendetta_protocol::secrets::SECRET_CONFIG
+        | vendetta_protocol::secrets::SECRET_CONFIRMED => {
             let peer = writer.peer()?;
             let who = vendetta_secrets::Who::Plugin {
                 name: name.to_owned(),
@@ -2218,12 +2233,21 @@ impl Session {
                 Ok(serde_json::to_value(vendetta_protocol::rpc::ui::Done {})?)
             })(),
             "tools_report" => (|| -> Result<Value> {
-                tools_role(peer, "tools_report")?;
                 let args: vendetta_protocol::rpc::ui::ToolsReport =
                     serde_json::from_value(params).context("tools_report takes {targets}")?;
+                // In a container, its host's link reports its target's folder
+                // (rule 49): its own harnesses register exactly that.
+                if control.is_sandbox_link() && vendetta_base::settings::sandboxes::inside() {
+                    crate::tools::report(&args)?;
+                    crate::tools::register_reported();
+                    return Ok(serde_json::to_value(vendetta_protocol::rpc::ui::Done {})?);
+                }
+                tools_role(peer, "tools_report")?;
                 let in_use = crate::tools::in_use_all();
                 let changed = crate::tools::report(&args)?;
                 *tools_reported = true;
+                // The plugin's folders are in place: the harnesses register them.
+                crate::tools::register_reported();
                 if changed && crate::tools::in_use_all() != in_use {
                     hub.lock().unwrap().publish(&Event::Sharing);
                 }
@@ -2401,31 +2425,6 @@ impl Session {
                     let mut hub = hub.lock().unwrap();
                     hub.publish(&Event::Agents);
                     hub.publish(&Event::History);
-                }
-                Ok(serde_json::to_value(vendetta_protocol::rpc::ui::Done {})?)
-            })(),
-            // Which of the admin's names each person and sandbox has of its own.
-            "share_clash_names" => (|| -> Result<Value> {
-                tools_role(peer, "share_clash_names")?;
-                let _: vendetta_protocol::rpc::ui::ShareClashNames =
-                    serde_json::from_value(params)?;
-                Ok(serde_json::to_value(
-                    vendetta_people::people::sharing::reported::clash_names(),
-                )?)
-            })(),
-            "share_clashes_report" => (|| -> Result<Value> {
-                tools_role(peer, "share_clashes_report")?;
-                let args: vendetta_protocol::rpc::ui::ShareClashesReport =
-                    serde_json::from_value(params).context(
-                        "share_clashes_report takes {clashes: [{person, sandbox, skills, mcp}]}",
-                    )?;
-                // A clash changes what a target gets and what its list shows.
-                if vendetta_people::people::sharing::reported::clashes_report(
-                    &serde_json::to_value(&args)?,
-                )? {
-                    let mut hub = hub.lock().unwrap();
-                    hub.publish(&Event::ProxyTargets);
-                    hub.publish(&Event::Sharing);
                 }
                 Ok(serde_json::to_value(vendetta_protocol::rpc::ui::Done {})?)
             })(),

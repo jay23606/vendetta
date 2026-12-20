@@ -103,3 +103,182 @@ fn a_sandbox_launch_allows_everything_and_a_model_is_its_flag() {
 fn settings_schema_is_current() {
     vendetta_protocol::plugin_settings::check_settings_schema::<Settings>("harness-opencode");
 }
+
+mod tools {
+    use super::*;
+    use crate::tools::{import, register};
+    use vendetta_harness::{
+        conformance::{ToolsExpect, tools},
+        wire::{ImportRequest, ImportState, Imported, RegisterRequest, Registered},
+    };
+
+    #[test]
+    fn every_running_opencode_session_is_told_to_restart_and_no_other() {
+        let listed = serde_json::json!({"agents": [
+            {"provider": "opencode", "conversation_key": "a"},
+            {"provider": "claude", "conversation_key": "b"},
+            {"provider": "opencode", "conversation_key": "c", "shared": {"by": "ana"}}]});
+        let said = crate::tools::restarting(&listed);
+        assert!(said.needed);
+        assert_eq!(said.sessions.len(), 1);
+        assert_eq!(said.sessions[0].conversation_key, "a");
+        assert_eq!(said.sessions[0].state, "restart");
+        assert!(!crate::tools::restarting(&serde_json::json!({"agents": []})).needed);
+    }
+
+    #[test]
+    fn a_revision_that_changed_neither_skills_nor_gateway_names_nobody() {
+        use vendetta_harness::wire::ReloadRequest;
+        let folder = tempfile::tempdir().unwrap();
+        let kept = folder.path().join("harness-opencode/applied.json");
+        let request = |skills: &str, gateway| ReloadRequest {
+            target: "host".into(),
+            dir: "/x".into(),
+            revision: 1,
+            skills: skills.into(),
+            gateway,
+        };
+        let first = crate::tools::changed(&kept, &request("sha256:1", true)).unwrap();
+        crate::tools::remember(&kept, &first).unwrap();
+        assert!(crate::tools::changed(&kept, &request("sha256:1", true)).is_none());
+        assert!(crate::tools::changed(&kept, &request("sha256:2", true)).is_some());
+        assert!(crate::tools::changed(&kept, &request("sha256:1", false)).is_some());
+    }
+
+    #[test]
+    fn sessions_of_a_sandbox_or_another_worker_are_left_alone() {
+        use vendetta_protocol::{process_key, sandbox_key, worker_key};
+        let own = process_key("boot", "opencode", 7, "1");
+        let listed = serde_json::json!({"agents": [
+            {"provider": "opencode", "conversation_key": "a", "process_key": own},
+            {"provider": "opencode", "conversation_key": "b", "process_key": sandbox_key("box", &own).unwrap()},
+            {"provider": "opencode", "conversation_key": "c", "process_key": worker_key("0123456789abcdef", &own).unwrap()}]});
+        let said = crate::tools::restarting(&listed);
+        assert_eq!(said.sessions.len(), 1);
+        assert_eq!(said.sessions[0].conversation_key, "a");
+    }
+
+    /// OpenCode, its tools calls answered in a temporary config folder.
+    struct InTemp(PathBuf);
+
+    impl Plugin for InTemp {
+        fn id(&self) -> &'static str {
+            "opencode"
+        }
+        fn declaration(&self) -> Declaration {
+            OpenCode.declaration()
+        }
+        fn tools_register(&self, request: &RegisterRequest) -> Result<Registered> {
+            register(&self.0, request)
+        }
+        fn tools_import(&self, request: &ImportRequest) -> Result<Imported> {
+            import(&self.0, request)
+        }
+    }
+
+    const CONFIG: &str = "{\n\t// the owner's\n\t\"$schema\": \"https://opencode.ai/config.json\",\n\t\"mcp\": {\n\t\t\"brave\": {\"type\": \"remote\", \"url\": \"https://b.example/mcp\"},\n\t\t\"plane\": {\"type\": \"remote\", \"url\": \"https://p.example/mcp\", \"headers\": {\"Authorization\": \"Bearer ${PLANE}\"}},\n\t\t\"fs\": {\"type\": \"local\", \"command\": [\"node\", \"fs.js\"]},\n\t\t\"wrapped\": {\"type\": \"local\", \"command\": [\"npx\", \"-y\", \"mcp-remote\", \"https://w.example/mcp\"]}\n\t},\n\t\"theme\": \"dark\"\n}\n";
+
+    fn seed(config: &Path) {
+        fs::create_dir_all(config.join("skills/proton-pass")).unwrap();
+        fs::write(
+            config.join("skills/proton-pass/SKILL.md"),
+            "---\nname: proton-pass\ndescription: Passwords\n---\n",
+        )
+        .unwrap();
+        fs::write(config.join("opencode.json"), CONFIG).unwrap();
+    }
+
+    #[test]
+    fn it_satisfies_the_tools_calls() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("opencode");
+        seed(&config);
+        let folder = directory.path().join("state/tools/host/shared");
+        fs::create_dir_all(&folder).unwrap();
+        tools(
+            Box::leak(Box::new(InTemp(config))),
+            &folder,
+            &ToolsExpect {
+                skills: &["proton-pass"],
+                importable: &["brave", "wrapped"],
+                blocked: &["plane"],
+                not_importable: &["fs"],
+            },
+        );
+    }
+
+    #[test]
+    fn registration_lists_folders_for_the_plugin_and_drops_a_gone_one() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("opencode");
+        let folder = directory.path().join("state/tools/host/shared");
+        fs::create_dir_all(&folder).unwrap();
+        let request = |gone| RegisterRequest {
+            target: "host".into(),
+            dir: folder.clone(),
+            gone,
+        };
+        register(&config, &request(false)).unwrap();
+        let file = config.join("plugins/.vendetta/tools.json");
+        let listed: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            listed["dirs"],
+            serde_json::json!([folder.display().to_string()])
+        );
+        register(&config, &request(true)).unwrap();
+        let listed: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(listed["dirs"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn an_import_keeps_the_owners_other_entries_and_their_formatting() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("opencode");
+        seed(&config);
+        import(
+            &config,
+            &ImportRequest::Remove {
+                skills: vec!["proton-pass".into()],
+                servers: vec!["brave".into(), "wrapped".into()],
+                paths: vec![config.join("skills/proton-pass")],
+            },
+        )
+        .unwrap();
+        let text = fs::read_to_string(config.join("opencode.json")).unwrap();
+        assert!(text.starts_with("{\n\t// the owner's\n\t\"$schema\""));
+        assert!(
+            text.contains("\"plane\"")
+                && text.contains("\"fs\"")
+                && text.contains("\"theme\": \"dark\"")
+        );
+        assert!(!text.contains("brave") && !text.contains("wrapped"));
+        let Imported::List(list) = import(&config, &ImportRequest::List).unwrap() else {
+            panic!("a list")
+        };
+        assert!(
+            list.servers
+                .iter()
+                .any(|s| s.name == "plane" && s.state == ImportState::Blocked)
+        );
+    }
+}
+
+#[test]
+fn a_tests_own_home_holds_opencodes_tools_folder_whatever_else_names_it() {
+    // SAFETY: nextest runs each test in its own process.
+    unsafe {
+        std::env::set_var("VENDETTA_TEST_HARNESS_HOME", "/t/home");
+        std::env::set_var("OPENCODE_CONFIG_DIR", "/elsewhere");
+    }
+    assert_eq!(
+        crate::tools::tools_folder().unwrap(),
+        std::path::PathBuf::from("/t/home/.config/opencode")
+    );
+    // The extension installs where OpenCode reads, not under the test's home.
+    assert_eq!(
+        crate::plugins_folder().unwrap(),
+        std::path::PathBuf::from("/elsewhere/plugins")
+    );
+}

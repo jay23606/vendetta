@@ -966,6 +966,30 @@ impl World {
 /// names no agent; a page off the item's site is refused before any card; the
 /// read takes YOLO, a card that names the page, or the grant it made; each
 /// fill is audited with its origin; and no value is kept.
+/// Sharing's views ask no password manager the owner has not trusted: a
+/// provider's setting runs nothing before the owner confirms it.
+#[test]
+fn sharing_asks_no_provider_before_the_owner_trusts_it() {
+    use vendetta_people::people::sharing::catalog;
+    let world = World::new();
+    let vault = Vault::serve();
+    wait("the stand-in provider is served", || {
+        vendetta_people::secrets::providers::served()
+            .iter()
+            .any(|(scheme, _)| scheme == SCHEME)
+    });
+    assert!(catalog::vaults(SCHEME).is_none());
+    assert!(!catalog::available().passwords);
+    assert_eq!(
+        vault.calls(""),
+        Vec::<Value>::new(),
+        "an untrusted provider was asked"
+    );
+    world.trust();
+    assert!(catalog::vaults(SCHEME).is_some());
+    assert!(catalog::available().passwords);
+}
+
 #[test]
 fn a_fill_reads_for_a_live_agent_on_its_items_site_alone() {
     const GITHUB: &str = "test://Agents/GitHub PAT";

@@ -294,6 +294,78 @@ fn a_sandboxes_activity_is_queued_under_its_keys_and_what_came_before_the_link_i
 }
 
 #[test]
+fn a_sandboxs_note_for_its_own_chat_shows_on_the_host_and_one_for_another_agent_does_not() {
+    let inner = vendetta_protocol::conversation_key("boot", "claude", 7, "9", "c1");
+    let host_chat = vendetta_protocol::conversation_key("hostboot", "claude", 8, "5", "h1");
+    let process = vendetta_protocol::process_key("boot", "claude", 7, "9");
+    let agent = json!({"process_key": process,
+        "conversation_key": inner, "annotations": {"claude": {"reload_pending": true}}});
+    let unnamed = json!({"process_key": vendetta_protocol::process_key("boot", "claude", 7, "10")});
+    let process = vendetta_protocol::process_key("boot", "claude", 7, "10");
+    let linked = linked(&[
+        ("list_agents", Ok(json!({"agents": [agent, unnamed]}))),
+        (
+            "agent_notes",
+            Ok(json!({"notes": [
+            {"id": 4, "conversation_key": inner, "text": "from before the link"}]})),
+        ),
+    ]);
+    running(&linked);
+    wait("the first notes read", || {
+        !linked.sandbox.asked("agent_notes").is_empty()
+    });
+    // Its worker's annotations arrive with its listing, keys as the sandbox has them.
+    assert_eq!(
+        linked.link.agents_and_teams().0[0]["annotations"]["claude"]["reload_pending"],
+        true
+    );
+    let wrapped = vendetta_protocol::sandbox_key("m", &inner).unwrap();
+    let told = |text: &str| {
+        vendetta_agents::agents::annotations::notes()
+            .notes
+            .iter()
+            .any(|note| note.conversation_key == wrapped && note.text == text)
+    };
+    assert!(!told("from before the link"), "a note from before the link");
+    linked.sandbox.answer(
+        "agent_notes",
+        Ok(json!({"notes": [
+            {"id": 4, "conversation_key": inner, "text": "from before the link"},
+            {"id": 5, "conversation_key": inner, "text": "Reloaded to pick up new tools from the admin"},
+            {"id": 6, "conversation_key": host_chat, "text": "written on a host chat"},
+            {"id": 7, "conversation_key": wrapped, "text": "already wrapped"},
+            {"id": 8, "conversation_key": inner, "text": "two\nlines"},
+            {"id": 9, "conversation_key": process, "text": "before its conversation was named"}]})),
+    );
+    linked.sandbox.event(Event::Notes);
+    wait("the reload note on the host", || {
+        told("Reloaded to pick up new tools from the admin")
+    });
+    wait("Notes published", || {
+        linked.published.lock().unwrap().contains(&Event::Notes)
+    });
+    // A chat whose provider has not named its conversation is keyed by its process.
+    wait("the note of a chat not yet named", || {
+        vendetta_agents::agents::annotations::notes()
+            .notes
+            .iter()
+            .any(|note| {
+                note.conversation_key == vendetta_protocol::sandbox_key("m", &process).unwrap()
+                    && note.text == "before its conversation was named"
+            })
+    });
+    let all = vendetta_agents::agents::annotations::notes().notes;
+    for refused in ["written on a host chat", "already wrapped", "two\nlines"] {
+        assert!(
+            all.iter().all(|note| note.text != refused),
+            "{refused} was taken"
+        );
+    }
+    // The host's own chat stays unwritten, under any key.
+    assert!(all.iter().all(|note| note.conversation_key != host_chat));
+}
+
+#[test]
 fn a_call_whose_link_ends_is_uncertain_never_resent_and_the_sandbox_unreachable() {
     let linked = linked(&[]);
     running(&linked);

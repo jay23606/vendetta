@@ -158,7 +158,7 @@ afresh.
 | `sandboxes` | A [sandbox](#sandboxes) started, stopped, or its link or runtime changed; reread `list_sandboxes`. `agents` and `history` follow. |
 | `project_files` | A [project file](#project-files) appeared, changed, or was trusted, or a declared agent's state changed; reread `project_files`. `agents` and `history` follow. |
 | `people` | The [people](#people-and-shares) this worker knows, or whether their workers answer, changed; reread `people` and `people_overview`. |
-| `sharing` | The [sharing store](#sharing), or anything a resolved list shows (the Claude proxy's report, a vault list, a clash, a sandbox's state), changed; reread `people_overview`. |
+| `sharing` | The [sharing store](#sharing), or anything a resolved list shows (the Claude proxy's report, a vault list, a sandbox's state), changed; reread `people_overview`. |
 | `shares` | A share was given, changed, or ended, here or by another person; reread `shares`. `agents` and `history` follow. |
 | `jobs` | A [job](#jobs) moved a step; reread `jobs`. |
 | `proxy` | The [proxies](#claude-proxy)' targets changed; the plugin that proxies rereads `proxy_targets`, and the one that [proxies git](#git-proxy) `git_targets`. |
@@ -522,6 +522,41 @@ worker takes a logo only as a square, static SVG of at most 32 KiB: no script,
 `foreignObject`, image, animation, event handler, or reference outside itself (`href` and
 `url()` name only `#id`s). A logo it refuses leaves the harness without one.
 
+### Harness tools
+
+A target's folder of skills and gateway entry (`tools/TARGET/vendetta-tools/shared/`: `.claude-plugin/plugin.json`,
+`skills/NAME`, `.mcp.json`) reaches every harness through two calls on the harness socket
+(`crates/harness`, contract 7), so the tools plugin and the harness plugins never meet.
+Both are idempotent, and both keep every other entry of the harness's config and its formatting; removal
+touches only what Vendetta added, never an owner's entry of the same name. The tools plugin never touches a
+harness's files, and no harness plugin reads another plugin's.
+
+`tools_register {target, dir, gone?}` (`target`: the tools target's id; `dir` absolute, the report's `dir`: on a host the target's folder, in a sandbox or person's container the folder it is mounted at, `/run/vendetta-tools/shared`)
+registers the folder where the harness loads skills and MCP servers, in its user config or its
+Vendetta extension, so sessions the owner starts by hand get it too; with `gone: true`, or once
+`dir` no longer exists, it removes that target's registration. It answers
+`{registered: true | removed: true, how, paths, clashes?: [{name, why}]}`: `paths` lists the harness files the registration touches, `how` says how the harness
+loads the folder (`vendetta tools status` shows it), and `clashes` names the owner's own
+skills, and a server named `vendetta`, of the names the folder holds, found by name in the harness's own
+config while registering (a check, never a source). Nothing is replaced or filtered: the folder is the
+same for every harness, and the owner settles a clash with `import`, a rename or a skip. The worker calls it on each running harness after
+the tools plugin's `tools_report`, and again when a harness plugin starts. It never writes a skill into a
+folder another harness also scans, but for Codex's links, which the link itself marks.
+
+A folder that is not there yet, or is read-only, still registers; the harness loads it once it appears. A container's worker registers the targets of the host's `tools_report` for that container only, and removes one only when it leaves the report.
+
+`tools_reload {target, dir, revision, skills, gateway}` tells a harness the folder changed: `skills` is a `sha256:` digest over the folder's skill names and content hashes, sorted, and `gateway` whether `.mcp.json` names the gateway. It decides from these alone, never from the folder's files. It answers `{needed, sessions: [{conversation_key, state}]}` with `state` `reloading`, `pending` or `restart`; a session that must restart (Claude without its Mod, any OpenCode session) is noted once per conversation, not once per revision. A harness that picks changes up on its own answers `needed: false`.
+
+`tools_import {op: "list"}` answers `{harness, skills, servers}`: each skill `{name, description,
+path, real_path, files, bytes}` (`path` is the entry in the harness's folder, often a link; `real_path` is where it resolves, the same for every harness linking one skill), each server `{name, state, url?, headers?, hint?}`. `state` is `importable`
+(an HTTP server, its `headers` free of secrets), `blocked` (a literal secret or `${VAR}` in a header;
+`hint` says to save it with `vendetta secret save` and add the server with the reference; no header
+is returned), or `not_importable` (a stdio server). A stdio `mcp-remote URL --header …` wrapper is an HTTP
+server at that URL. `tools_import {op: "remove", skills, paths, servers}` removes exactly those names (a skill only from an entry in `paths`, else `why: "kept: not one of the copies listed"`), by
+marker-free edits that touch nothing else, and answers `{removed: {skills, servers}, skipped?: [{name,
+why}]}`; a name the harness does not hold is skipped, and so is a skill whose entry (a link or a folder) lies inside a git work tree, `why: "kept: in a git checkout (PATH)"`; a link outside a tree that points into one goes. Only the owner removes, after the library
+holds a verified copy.
+
 ## Teams
 
 A manager is an agent with a team: other agents it leads, usually in one project.
@@ -556,7 +591,8 @@ beneath every one of its `managers`, marking there the others it has.
 | `create_agent {…, managed_by?}` | The new agent joins `managed_by`'s team (a conversation or process key; an agent of a manager there becomes a manager), muted, from its start, as one a manager creates joins its own: no listing, event, alert, or relay on this worker sees it without that manager, here, in a sandbox (a host manager's team), or on another worker, which puts it in the team itself. Without it, an agent caller's team; none for the owner. With `manager: true`, a sub-manager in that team. Refused for `placement: "terminal"`, the Master, and a key no listing has, before anything starts. A manager that is not the caller is told, as by `assign_agents`. The receipt adds `team` (whether it joined) and `team_error`. |
 | `create_agent {…, check_only: true}` | Checks everything a launch would, a sandbox's refusals too, and starts nothing: `{checked: true}`, with `sandbox` when it would start in a sandbox. |
 | `deliver_first {agent, server_key?, pane?, prompt?, images?, wait_ms}` | One wait of at most `wait_ms` (1 to 15000) for an agent `defer_prompt` started (`agent` its process or conversation key; `server_key` and `pane` find it while discovery names another process there) to take input, then `prompt` and `images` sent once as `create_agent` sends them. Replies `{outcome, reason?, conversation_key?}`: `sent`, `ready` (it takes input and there was nothing to send), `waiting`, `needs_you` (a provider dialog or question in its terminal waits for the owner), `gone` (its process exited), or `refused` (it takes input but refused the message); only `sent` sent anything. A sandbox's agent is asked in its sandbox. One started in a project shared with this worker is delivered by its sharer, as `send_message` across a share is. |
-| `harness_call {harness, request}` | Not an agent: one call of a harness a plugin serves, for a process of yours that is not the worker (the scheduler's dispatch, `vendetta schedule run-now`, supervised plugins): `request` is the call as the harness socket takes it (`{"method", "params"}`, [plugins](plugin-authoring.md#writing-a-harness)), the reply its answer. A launch's call waits for a starting plugin as the worker's do. |
+| `harness_call {harness, request}` | Not an agent: one call of a harness a plugin serves, for a process of yours that is not the worker (the scheduler's dispatch, `vendetta schedule run-now`, supervised plugins): `request` is the call as the harness socket takes it (`{"method", "params"}`, [plugins](plugin-authoring.md#writing-a-harness)), the reply its answer. A launch's call waits for a starting plugin as the worker's do. `tools_register`, `tools_reload` and `tools_import` are refused: `tools_harness_import` is the way to a harness's tools. |
+| `tools_harness_import {op, harness?, skills?, paths?, servers?}` | The owner's, at their terminal (`list` too; an agent can't call it): each running harness's `tools_import` ([harness tools](#harness-tools)): `op: "list"` or `"remove"` (with `skills` and `servers` names, and for skills the `paths` of their entries: one goes only from an entry listed, never by name alone); `harness` limits it to one. Answers `{results: {HARNESS: reply \| {error}}}`, so one harness's broken config hides no other. |
 | `create_agent {…, manager: true, members?, task?, team?}` | Starts a manager in its project's Agents window, never `placement: "terminal"`, with `members` (conversation keys) as its team, then waits up to 30 s for it to take input and sends its brief once: its project, its team, and `task`, the owner's request; how a manager works is the `default` workflow's ([Workflows](workflows.md)). The brief never names the manager: `task` does, else the first prompt anyone else sends it, unless the owner named it. One still starting then has its brief held, as a first message is, and written as its team stands when it goes (`brief_held`). The receipt adds `manager: true`, `conversation_key`, `briefed`, `brief_held`, and `brief_error` when the brief was not sent; the team stands either way. Members are refused before anything starts. `team` (`{PROVIDER: {model?, effort?}}`) sets its team's `choices`. An agent another agent (not the Master) creates joins the caller's team, muted, the caller becoming a manager if it was not one; every tmux receipt carries `muted`. A manager that an agent creates is a sub-manager: it joins the caller's team, muted, runs on the caller's team `choices` as any member does, starts with no `choices` of its own, and its brief names the caller and says its replies reach it, not the owner. |
 | `assign_agents {manager?, members}` | Adds the manager to each member's `managers`, making it a manager; a member keeps the managers it had. Without `manager`, the calling agent adopts them. A manager that did not ask is told by prompt, through `send_message`'s guards: the brief when it just became one, else who joined. Each joining member that manages a team and took its brief, but the caller, is told once in the same way that it joined, naming its new manager and where its replies now go (its managers when muted, else the owner as well); its mute is left as it was. `{manager, members: [joined], notified, notice_error?, members_notified: [key], member_notice_error?}`. A manager may join a team and a member may manage one; a member that becomes a manager is briefed naming its managers, and, when muted, that its replies reach them, not the owner. Refuses, changing nothing, unknown keys, the Master, an agent managing itself, and a member that manages the manager at any depth (a cycle). |
 | `delete_agent {agent}` | Deletes an agent: the owner (the chooser, supervised plugins such as the apps' Delete) any but the Master, a manager a member of its own team it no longer needs. Stops it, if live, with one SIGTERM once it is idle with no question open (listed idle or Unknown with no question open, though the guarded stop refuses it: regardless), waits for its confirmed exit, then deletes the exited conversation with its chats and topics as the owner's deletion does; its files stay. A conversation no listing or history entry knows any more, whose chats remain, is deleted the same way, its chats by the processes they are bound to. Another worker's agent (a `worker:` key) is deleted by that worker, through the coordinator, once this one checked a manager's team; its chats on this worker's plugins are deleted after. `{agent: conversation_key, deleted: true, topics}`. Refuses, changing nothing, with `rejected: true` and `reason`, a kept conversation, an agent working, asking, or waiting on an approval, and a manager whose team still has members; for the owner, the Master; for a manager, an agent not in its team, a member with another manager (the caller releases it instead), and a declared one; and any other caller. |
@@ -1386,10 +1422,10 @@ these. None needs root.
 
 | Method | Notes |
 |---|---|
-| `people_overview {}` | `{me, everyone, host, people, projects, available, jobs}`: `me` `{name, display_name, admin, line, projects: [{name, sandbox, state?, folder?, shared_with: [{person, display_name, share}]}]}`; `everyone` `{sharing: [item], line}`; each person `{name, display_name, status, setup, outdated, master, master_off_confirm, address, fix, account, line, projects: [{name, owner, shared_with_me?, share?, state}], project_sharing: {PROJECT: [item]}, sharing: [item]}`; `projects` `{PROJECT: [item]}` for the admin's sandbox projects; `available` `{claude, git, voice, skills, passwords}`; `jobs` as `jobs`. `status` `online`, `offline`, `setting_up`, or `removing`; `address` `{state: "live"\|"fix"\|"offline", url}`; `fix` `{title, steps: [{label, detail?, url?, copy?}], note?}` or `null`. An item: `{what, kind, title, detail, sources: ["everyone"\|"person"\|"project"], here, state: "ok"\|"own"\|"unavailable"\|"gone", restart: [PROJECT], always?, login?}`; a Claude item's `login` `{uses, here?, default, choose}` (`own` or `coordinator`: the source it uses, the one named on this list's own target, the worker's default; `choose` while joined to a coordinator or a source is named); `host` `{sharing: [item]}`, this worker's own agents; `host` and each of the admin's `projects` start with an `always` Claude item (no switch, only its source) while `choose` would be true. On a person's worker: `{me, admin: {name, display_name, sharing, project_sharing}, people: [{name, display_name, status, projects}]}`. |
-| `sharing_set {to, what, on}` | `to` `everyone`, `host` (the worker's own agents: skills, tools, and Claude's source only), `person:NAME`, `project:NAME`, or `project:PERSON/NAME`; `what` `claude` (`claude@own`, `claude@coordinator`: from that source; `claude` alone, the worker's `[claude] login`), `codex` and `agy` (the Codex and Antigravity logins, from `to`'s Claude source; never on `host`, which always has them), `git`, `voice`, `skill:NAME`, `mcp:NAME`, `tool:SERVER/TOOL` (another gateway's `NAME@PROVIDER`), `vault:SCHEME://VAULT`, or `item:SCHEME://VAULT/ITEM` (names or ids; ids are kept). At once, no job; a session gets a changed tool at once, and its first or loses its last on its own reload, once idle ([shared skills](#shared-skills-and-mcp-tools)). `{entry: {to, what}, on}`. Refuses `sharing_not_here` (Claude or Git on the admin's project, Voice on any project), `sharing_chats` (a person's Chats), `sharing_unknown`, `sharing_busy`, `secrets_ambiguous`, `not_sandbox`. |
+| `people_overview {}` | `{me, everyone, host, people, projects, available, jobs}`: `me` `{name, display_name, admin, line, projects: [{name, sandbox, state?, folder?, shared_with: [{person, display_name, share}]}]}`; `everyone` `{sharing: [item], line}`; each person `{name, display_name, status, setup, outdated, master, master_off_confirm, address, fix, account, line, projects: [{name, owner, shared_with_me?, share?, state}], project_sharing: {PROJECT: [item]}, sharing: [item]}`; `projects` `{PROJECT: [item]}` for the admin's sandbox projects; `available` `{claude, git, voice, skills, passwords}`; `jobs` as `jobs`. `status` `online`, `offline`, `setting_up`, or `removing`; `address` `{state: "live"\|"fix"\|"offline", url}`; `fix` `{title, steps: [{label, detail?, url?, copy?}], note?}` or `null`. An item: `{what, kind, title, detail, sources: ["everyone"\|"person"\|"project"], here, state: "ok"\|"unavailable"\|"gone", restart: [PROJECT], always?, login?}`; a Claude item's `login` `{uses, here?, default, choose}` (`own` or `coordinator`: the source it uses, the one named on this list's own target, the worker's default; `choose` while joined to a coordinator or a source is named); `host` `{sharing: [item]}`, this worker's own agents; `host` and each of the admin's `projects` start with an `always` Claude item (no switch, only its source) while `choose` would be true. On a person's worker: `{me, admin: {name, display_name, sharing, project_sharing}, people: [{name, display_name, status, projects}]}`. |
+| `sharing_set {to, what, on}` | `to` `everyone`, `host` (the worker's own agents: Claude's source only; what they leave out of the library is `skip`, set with `share host --skip`), `person:NAME`, `project:NAME`, or `project:PERSON/NAME`; `what` `claude` (`claude@own`, `claude@coordinator`: from that source; `claude` alone, the worker's `[claude] login`), `codex` and `agy` (the Codex and Antigravity logins, from `to`'s Claude source; never on `host`, which always has them), `git`, `voice`, `skill:NAME`, `mcp:NAME`, `tool:SERVER/TOOL`, `vault:SCHEME://VAULT`, or `item:SCHEME://VAULT/ITEM` (names or ids; ids are kept). At once, no job; a session gets a changed tool at once, and its first or loses its last on its own reload, once idle ([shared skills](#shared-skills-and-mcp-tools)). `{entry: {to, what}, on}`. Refuses `sharing_not_here` (Claude or Git on the admin's project, Voice on any project), `sharing_chats` (a person's Chats), `sharing_unknown`, `sharing_busy`, `secrets_ambiguous`, `not_sandbox`. |
 | `sharing_set {to, what: "claude", login}` | owner callers | Where `to`'s Claude login comes from: `own`, `coordinator`, or `default`, named on `to`'s own entry (one that took Claude from a wider entry gets one of its own; `host` and the admin's projects, which always have Claude, keep only the source). `{entry, login}`. |
-| `sharing_sources {kind, to}` | `kind` `skill`, `mcp`, or `vault`: `{plugin: "running"\|"unavailable", items: [{what, title, detail, state: "ok"\|"refused"\|"failed"\|"own"\|"locked", reason?, on, sources}]}`. |
+| `sharing_sources {kind, to}` | `kind` `skill`, `mcp`, or `vault`: `{plugin: "running"\|"unavailable", items: [{what, title, detail, state: "ok"\|"refused"\|"failed"\|"locked", reason?, on, sources}]}`. |
 | `sharing_search {query, to, limit?}` | `{items: [{what, title, detail, on}]}`: the admin's provider's items by title, at most 50 (20 by default), `what` `item:SCHEME://VAULT_ID/ITEM_ID`; never a value. |
 | `people_add {name, display_name?, port?}` | A job (`people_add`): `vendetta people add`'s steps, Claude, Git, and Voice written for them first. `exists` when they are one already. Done once their Vendetta links (at most a minute after its steps), its `result` is `{name, connect}`, `connect` as `people_connect` gives it, or `null` when their Vendetta did not link in time. |
 | `people_connect {name}` | `{url, code, qr, expires_ms, invite, fallback_url?}`: their one address, a pairing code made by their Vendetta over the link, the QR's text, the invite Copy invite copies, and the port address only while their address needs fixing. |
@@ -1869,12 +1905,13 @@ A plugin serving scheme `S` serves the service `secrets-S`, every method declare
 | `describe {reference}` | `{item, field}`: the item a reference names and the field it reads. A provider may leave checking the field to `reveal`, which answers `secrets_no_field`. |
 | `reveal {vault, item, field, reason}` | `{value}`, by the ids `describe` gave. `reason` is the provider's audit context, such as Proton Pass's `PROTON_PASS_AGENT_REASON`. |
 | `save {vault, title, username?, urls?, fields: {NAME: value}, note?, reason}` | `{item}`: a new item in vault id `vault`; never changes an existing one. `note` is non-secret provenance. |
+| `update {vault, item, fields: {NAME: value}, reason}` | `{item}`: replaces (or adds) the named fields of an item a plugin saved, the others kept. Only a provider that keeps each item's owner serves it (`local-secrets`). The worker or coordinator calls it with `on_behalf` `plugin:NAME`, set from that plugin's connection and never from a request; it answers `secrets_denied` to any other caller, to a plugin that did not save the item, and for an item the owner or an agent saved. A provider that serves `update` records the same `on_behalf` at `save` and answers `reveal` to a call made on behalf of a plugin only for that plugin's items. |
 | `urls {vault, item, reason}` | `{urls}`: the login URLs the item lists, by the ids `describe` gave, for `secret_fill`'s origin check. A provider without them answers `secrets_failed`, and nothing is filled. |
 
 An item: `{id, vault: {id, name}, title, kind, fields: [NAME], username?, urls?}`,
 metadata alone: never a value or a note's text. Errors start with a code:
 `secrets_locked`, `secrets_signed_out`, `secrets_not_found`, `secrets_ambiguous`,
-`secrets_no_field`, `secrets_read_only`, `secrets_too_large` (a value over 16 KiB), or
+`secrets_no_field`, `secrets_read_only`, `secrets_exists` (a save named a title the vault holds), `secrets_too_large` (a value over 16 KiB), or
 `secrets_failed`, worded without the provider's output. A provider never writes a value
 to disk or a log, and may hold one in memory at most 5 minutes.
 
@@ -1975,7 +2012,7 @@ and `secret_revoke` while their approvals are on (`approvals` in the policy, or 
 table's `secret_approvals = false`, off in either wins). Changing or confirming the policy is
 the owner's terminal's or the app plugin's.
 
-Providers: `secrets-pass` is trusted from Vendetta's own `proton-pass` plugin run as
+Providers: `secrets-pass` and `secrets-local` are trusted from Vendetta's own `proton-pass` and `local-secrets` plugins run as
 shipped. Any other provider waits in `config_pending.providers` (`{scheme, plugin,
 command?}`) until the owner confirms it; until then calls for its scheme are
 `secrets_unavailable` and it is never sent a reference or a value.
@@ -1990,6 +2027,30 @@ that agent one line through `send_message`'s guards, naming the request id to ru
 
 Event `secrets {changed}` (topic `secrets`): what to read again, of `requests`, `grants`,
 `audit`, `policy`, and `providers`.
+
+### Plugin secrets
+
+A supervised plugin of a worker, or of a coordinator, keeps items of its own in a provider and reads
+references the owner confirmed. The calls are the same on both hosts: a worker answers them on its
+control socket for its plugins, a coordinator on its own for the plugins `coordinator.toml` runs
+(the tools plugin and the proxies). The host finds the plugin from the kernel's peer; any other
+caller is `owner_only`. The client is `vendetta_secrets::client`.
+
+| Method | Result |
+|---|---|
+| `plugin_secret_save {vault, title, fields: {NAME: value}, reason?}` | `{reference}`: a new item `SCHEME://VAULT/TITLE`, kept for the calling plugin. `vault` is `SCHEME://VAULT`. The scheme's provider must serve `update` (`local` this round): `pass://` is `secrets_unavailable`, saying why. A title the vault holds is `secrets_exists`: call `plugin_secret_update`. 1 to 8 fields. |
+| `plugin_secret_update {reference, fields, reason?}` | `{}`: replaces or adds the named fields of an item the calling plugin saved; `secrets_not_found` for any other: another plugin's items are not seen. |
+| `plugin_secret_read {reference, wait_ms?}` | `{value}`: a field of an item the calling plugin saved, or of a reference it declared that the owner confirmed (`secrets_pending` until then, `secrets_not_found` if it never declared it). |
+| `plugin_secret_references {references: [{reference, owner}]}` | `{}`: every reference the calling plugin reads that it did not save, replacing what it declared before. `owner` says whose it is, such as `mcp:brave`. The owner confirms them with `vendetta secret confirm` as config's: they list as the plugin's, at path `references/OWNER`. |
+
+On a coordinator, a `local://` reference (any scheme one of its providers serves) is read by the
+coordinator itself, with no worker linked, once the owner confirmed it on the Master's worker; any other scheme is read by that worker
+(`secret_config`), through the references the coordinator lists in each relayed connection's hello, which
+include the plugins' declarations as `coordinator-PLUGIN`'s. A coordinator's provider plugin
+connects to its socket and declares `secrets-SCHEME` with `set_services`, `service_take` and
+`service_reply`, as on a worker. The coordinator asks the Master's worker `secret_confirmed {reference}`
+(from a relayed `coordinator-NAME` plugin only), `{confirmed}`, and keeps the hashes of what was
+confirmed in `secrets-confirmed.json`. A coordinator's `local://` is never served to agents.
 
 ### Sandboxes and people
 
@@ -2100,74 +2161,89 @@ reports a pass's pictures in one call.
 
 ## Shared skills and MCP tools
 
-The admin shares their own Claude Code skills and MCP tools one by one, as `skill:NAME`,
-`mcp:NAME` (every tool a server lists, later ones too), and `tool:SERVER/TOOL` entries in the
-[sharing store](#sharing): nothing is shared until picked for everyone (every person and
-every sandbox project, the admin's included), a person, or a project. The plugin that
-shares tools (its manifest's `shares_tools`; Vendetta ships `tools`) reads them as the admin
-and keeps, in each [target](#claude-proxy)'s folder, a Claude plugin the target's Claude loads
-(`CLAUDE_CODE_PLUGIN_DIRS`), and the worker's own omp agents with `--plugin-dir`: `shared/plugin` with the target's resolved skills copied and,
-while any of its picks is a server's tool, one MCP entry, `vendetta`, running
-`vendetta mcp-bridge SOCKET` on the target's gateway socket (`shared/mcp/*.sock`, in the
-target's folder). Another gateway is an upstream too (`mcp:SERVER@PROVIDER`,
-`tool:SERVER@PROVIDER/TOOL`, `skill:NAME@PROVIDER`; `PROVIDER` a linked worker's name or
-`coordinator`), reached through the worker's `coordinator/tools.sock` (first line
-`{"to": PROVIDER}`) over the [coordinator's link](#the-coordinators-proxies). Between gateways
-the provider lists its own servers' tools as `SERVER/TOOL` and takes
-`notifications/vendetta/wanted {servers}` (those to keep listed), `vendetta/skills`,
-`vendetta/skill {name}` (`{hash, folders, files: [{path, executable}]}`), and
-`vendetta/skill_file {name, hash, path}` (`{data}`, base64, at most 3 MiB a file). The gateway lists the target's tools, each under its own name or, where
-two clash, the newer prefixed `SERVER__TOOL` (a name once given stays while the tool does),
-and calls each on its server, run as the admin. A server's command, arguments, environment,
-URL, and headers never leave the plugin, nor does the admin's sign-in to an HTTP server
-(Claude's `mcpOAuth`), which the plugin sends, renews, and saves back for the admin's Claude.
+The owner's library of skills and MCP servers (`vendetta skill`, `vendetta mcp`;
+[skills and MCP servers](skills-and-tools.md)) is kept by the tools plugin on the coordinator,
+or on the one worker with none. Every agent of the owner's gets all of it but what it skips; a
+sandbox, person or project gets what the [sharing store](#sharing) picked for it as `skill:NAME`,
+`mcp:NAME` (every tool a server lists, later ones too) and `tool:SERVER/TOOL`.
 
-The bridge names the agent it runs under: on each connection it sends
-`notifications/vendetta/caller {token}`, the agent's [`secret_caller`](#secrets) token. The
-gateway asks the worker (`tools_caller`) whether it names a live agent of that very target; if
-so, each call the session makes to an HTTP server on loopback carries it as
-`X-Vendetta-Caller`, so a filler such as brave-mcp types a secret for that agent alone. Any
-other token is refused and the session's calls carry none; the admin's own headers never
-carry one, and no call to another gateway or off this host does.
+The plugin that shares tools (its manifest's `shares_tools`; Vendetta ships `tools`) writes, in
+each [target](#claude-proxy)'s folder, `vendetta-tools/`: `shared/` is a plugin in Claude's layout that
+every harness loads through its own registration (`tools_register`), with `skills/NAME` linked,
+relatively, into a read-only store `store/HASH` beside it and, while the target may use a server,
+one MCP entry `vendetta` that runs `vendetta mcp-bridge SOCKET` on the target's gateway socket
+(`mcp/*.sock`, beside `vendetta-tools`). A container mounts `vendetta-tools` read-only at
+`/run/vendetta-tools` and its link serves the sockets at `/run/vendetta-link/tools`. A worker with a coordinator takes the library from it:
+its plugin follows the manifest `{revision, skills: [{name, hash, bytes, description}], mcp:
+[names], skip}` and fetches a skill's files by hash, through the worker's `coordinator/tools.sock`
+(first line `{"to": "coordinator"}`) over the [coordinator's link](#the-coordinators-proxies).
+
+The gateway runs on the coordinator. A target's socket on its worker is a relay: the worker's
+plugin opens a connection to the gateway and sends the frame `{"relay": {target, allow, skip}}`
+(`allow` `"all"` or `["mcp:NAME", "tool:SERVER/TOOL"]`), then passes MCP lines both ways. The
+gateway lists the target's tools, each under its own name or, where two clash, the newer
+prefixed `SERVER__TOOL` (a name once given stays while the tool does), and calls each on its
+server over HTTP. A server's URL, headers and sign-in never leave the coordinator; a header
+value is a [secret reference](#plugin-secrets) read when a session starts.
+
+The bridge names the agent it runs under: the first line of each connection is
+`notifications/vendetta/caller {token}`, the agent's [`secret_caller`](#secrets) token. A target's
+socket is its only way in, and the target is the socket, never a name the session sends. The
+worker's relay asks the worker (`tools_caller`) whether the token names a live agent of that very
+target, and ends a connection whose first line is anything else, or whose token it does not
+confirm, before any MCP; only then does it open the gateway. A person's sandbox (`instance:PERSON/sandbox:NAME`) is the exception: its agents' tokens are signed by the person's worker, so its sessions go on unnamed and no caller is forwarded. A change in what a target may use reaches its open sessions at once. The relay's `coordinator/tools.sock`
+and the gateway's `provide.sock` are reached by the worker's tools plugin alone. Each call a session
+makes to a server the owner added with `mcp add --caller` carries the token as `X-Vendetta-Caller`,
+so a filler such as brave-mcp types a secret for that agent alone; such a server is on this machine's
+loopback or the tailnet, and no other call carries one.
 
 | Method | Callers | Result |
 |---|---|---|
 | `tools_targets {}` | the plugin that shares tools | `{targets}`: [`proxy_targets`](#claude-proxy)' targets that take tools (`bridge` set), with their `shared` picks. |
-| `tools_offered {}` | any (the fleet's listing) | `{offered}`: this worker's tools plugin runs and offers its gateway. |
-| `tools_report {targets}` | the plugin that shares tools | Each target's `{id, kind, instance, sandbox, state: "ready"\|"error", error, mcp_in_use, served}`, `mcp_in_use` `{SERVER: count}` the Claude sessions using each server now, `served` `{skills, mcp, tools}` the picks it serves now; kept until the next report or its connection ends. |
+| `tools_report {library, targets}` | the plugin that shares tools | `library`: `{revision, connected}`, the manifest it holds. Each target's `{id, kind, instance, sandbox, state: "ready"\|"error", error, dir, inside, revision, skills, gateway, mcp_in_use, served}`: `dir` its `shared/` folder, `inside` the same as the target's processes see it, `revision` changes whenever the folder's content does, `skills` a `sha256:` digest over its skills' names and hashes (sorted), `gateway` whether its `.mcp.json` names the gateway, `mcp_in_use` `{vendetta: count}` its sessions on the gateway now, `served` `{skills, mcp, tools}` the picks it serves now; kept until the next report or its connection ends. |
 | `tools_caller {target, token}` | the plugin that shares tools | `{}` when `token`, a [`secret_caller`](#secrets) token a session on target `target`'s gateway named itself with, names a live agent of that target (`agents`: this worker's own; `sandbox:NAME`: that sandbox's); else `secrets_denied`. |
-| `tools_status {}` | any | The latest `tools_report` with `plugin: "running"` and `pending`, the targets whose picks it does not serve yet (none in error), or `plugin: "unavailable"`. `vendetta share` waits for none pending. |
-| `share_items_report {skills, mcp}` | the plugin that shares tools | Names and states, whole: `skills: [{id, name, description, source, state: "ok"\|"refused", reason}]`, `mcp: [{id, name, transport: "stdio"\|"http"\|"sse", tools?, source, state: "ok"\|"refused"\|"failed", reason}]`, `tools` the names its last listing gave, and `fleet: [{provider, online, servers: [{name, tools}], skills: [{name, description}]}]`, the other gateways it reached, nothing else; `failed` is a server that would not start as the admin, or one the admin isn't signed in to or whose sign-in could not be renewed (reason "Needs sign-in on your side…"), still shared, shown unavailable until it starts or its definition changes. Its tools stay listed on the target's gateway as last listed, and a call is answered "NAME couldn't start on ADMIN's side", never the cause. Kept until the next report or its connection ends. Publishes `sharing` and `proxy`. |
-| `share_clash_names {}` | the plugin that shares tools | `{people: {NAME: {skills, mcp}}, sandboxes: {skills, mcp}}`: the names shared with each person (their targets together) and with the admin's sandbox projects, which they are asked whether they have of their own. |
-| `share_clashes_report {clashes: [{person, sandbox, skills, mcp}]}` | the plugin that shares tools | Which of those names each has of its own: a person (`sandbox` null), one of their sandboxes, or one of the admin's sandboxes (`person` null). Theirs win: those names are left out of that target. Entries not named keep what they last said; a malformed report changes nothing. Publishes `proxy` and `sharing` on a change. |
+| `tools_status {}` | any | The latest `tools_report` with `plugin: "running"` and `pending`, the targets whose picks it does not serve yet (none in error), and `registrations`, each running harness's registration of each host target (`{target, harness, state: registered\|unsupported\|error, how, paths, clashes: [NAME], error?}`), or `plugin: "unavailable"`. `vendetta share` waits for none pending. |
+| `skill_review {source, ref?, live}` | any | `{source, ref, commit, skills: [{name, description, hash, bytes, files: [{path, sha256, bytes, text, flagged}], installed, changes}]}`: the source fetched and read whole (`live`: a folder of this host), installing nothing. |
+| `skill_install {source, ref?, commit?, names, confirm, live}` | the owner (`owner_only`) | Installs `names` (the source's skills when empty) at `commit`, the one reviewed: refused with `changed: ...` when the source moved, and when a flagged file is not in `confirm` (`[{path, sha256}]`, by digest). `{installed: [skill row]}`. |
+| `skill_update {name, commit, confirm}` | the owner | Moves a skill to `commit` of its source after the same checks. The row. |
+| `skill_remove {name}` | the owner | Removes a skill from the library (not a built-in one). |
+| `skill_import {skills: [{name, folder, remove_real, held?, remove, confirm}]}` | the owner | Copies each skill folder (absolute) into the library once (`held`: the library already holds the name, `folder` is empty and nothing is copied; `remove` lists the exact entries to remove, each an absolute path named for the skill), scanned and confirmed as an install is, checks the library's copy against what it read, and only then removes `folder` when `remove_real` (refused, with nothing done, unless `folder` is inside a harness's skills folder: `~/.agents/skills`, `~/.claude/skills`, `~/.codex/skills`, OpenCode's). `{installed: [skill row], removed: [folder]}`. Only after the copies are checked does the worker remove exactly the `remove` entries: `~/.agents/skills` entries itself, the others by asking each harness (`tools_harness_import` with `paths`), and answers what each said in `harnesses` (`{removed, skipped}` per harness: only what it removed). A skill whose folder is in a git checkout is not asked of the harnesses; each harness still holding it says `skipped: {name, why: "kept: in a git checkout (PATH)"}`. The CLI never removes anything itself. |
+| `mcp_import {names}` | the owner | Lists what the harnesses hold, takes each `importable` HTTP server (named in `names`, all when empty) into the library, and only then asks each harness to remove exactly those. `{installed: [server row], skipped: [{name, why}], harnesses}`; a name two harnesses hold at different URLs, a server with a secret in a header, and one that runs a process are skipped with the reason. |
+| `skill_list {}` | any caller | `{revision, skip, skills: [{name, description, hash, bytes, source, ref, commit, live, builtin, gets: {host, skipped, to}}]}`. `skip` is what the owner's own agents leave out; `gets` says who has the skill: `host` (the owner's own agents, unless `skipped`) and `to`, each target picked for it. |
+| `mcp_add {name, url, headers, client_id?, client_secret?, caller?}` | the owner | Adds an MCP server: an `https` URL (`http` only on this machine or your tailnet) with no login in it, and header values that are secret references (`scheme://...`, alone or as `{scheme://...}` inside short text), a literal only for a plain header (`accept`, `content-type`, `user-agent`, ...). `client_id` (and `client_secret`, a secret reference) is the OAuth client of a server that registers none, which `mcp_login_begin` then uses. `caller` sends the server `X-Vendetta-Caller` with the calling agent's token; refused unless the host is this machine's loopback or on the tailnet (100.64.0.0/10, fd7a:115c:a1e0::/48, `*.ts.net`). `{name, url, headers, oauth}`. |
+| `mcp_remove {name}` | the owner | Removes a server from the library. |
+| `mcp_login_begin {name, redirect}` | the owner | Begins signing in to a server: `{session, url}`, `url` the address to open, which sends the browser back to `redirect`, a loopback address the caller listens on. |
+| `mcp_login_finish {session, code, state}` | the owner | Exchanges the code the browser brought and keeps the sign-in in the `[plugins.tools] tokens` vault. The server's row. |
+| `mcp_list {}` | any caller | `{revision, skip, servers: [{name, url, headers, oauth, gets}]}`; headers are references; `gets` as in `skill_list` (a target with only some of its tools reads `TARGET (some tools)`). |
+| `skip_set {add, remove}` | the owner | Leaves out (`add`) or gives again (`remove`) library entries for the owner's own agents on every host: `skill:NAME`, `mcp:NAME`, `tool:SERVER/TOOL`. The list lives with the library and reaches workers in the manifest. `{skip}`, every skip now. |
+| `share_items_report {skills, mcp}` | the plugin that shares tools | The library's names and states, whole: `skills: [{id, name, description, source, state: "ok", reason}]`, `mcp: [{id, name, transport: "http", tools?, source, state: "ok"\|"failed", reason}]`, `tools` the names its last listing gave; `failed` is a server that would not answer, whose sign-in is missing (`vendetta mcp login NAME`) or whose references wait for you (`vendetta secret confirm`). Kept until the next report or its connection ends. Publishes `sharing` and `proxy`. |
 
-Each target's `shared/state.json` is `{skills, mcp}` digests. In each sandbox, the Claude
-harness plugin (`harness-claude`) watches it: when the skills change, each idle Claude session
-runs `/reload-plugins` (its conversation and cache stay). When the gateway comes or goes, sessions
-that started before are stale until the admin's reload runs `/reload-plugins --force` in each, once
-idle, never in a session working, asking, or awaiting approval, and never again for the same
-change, across a restart of the plugin too. Done is the Mod registering again; then the chat
-gets the note "Reloaded to pick up new tools from NAME" ([`agent_note`](#annotations-and-notes)),
-or once, for a session the reload could not reach, "Restart this conversation to use the new
-tools from NAME". A session waiting for it carries the `reload_pending` annotation. A tool
-that comes, changes, or goes needs no reload: the gateway tells Claude
+Each target's `vendetta-tools/shared/state.json` is `{skills, mcp, gateway, revision}`: digests, whether the gateway is offered, and a revision that
+changes whenever the folder's content does (the library's or the target's picks). No harness reads
+it. A container's host takes the revision, skills and gateway from the tools plugin's report and tells the
+container's worker, at link start and at each revision change, `tools_report {targets: [{id, kind:
+"sandbox"\|"person", dir: "/run/vendetta-tools/shared", revision, skills, gateway}]}` for that container alone; the
+worker, accepting it only from its host's link, has its own harnesses register exactly that target
+and remove it once a target leaves the report.
+
+When a target's `revision` in the tools plugin's report moves, the worker calls `tools_reload`
+([harness tools](#harness-tools)) on each harness that registered it, as the host's worker for the
+host's sessions and a sandbox's own worker for its sessions. A harness never reads the folder's
+state: the call's `skills` and `gateway` are all it decides from. Claude, when either differs from the
+last it applied for that target (kept per target, across a restart of the plugin too), runs
+`/reload-plugins --force` in each live session once idle (the conversation stays; the next message
+is not cached), never in a session working, asking, or awaiting approval, and never again for the
+same content; a revision that moved only for tools changes nothing and answers `needed: false`. Done is the Mod registering again; then the chat gets the note "Reloaded to pick up
+new tools" ([`agent_note`](#annotations-and-notes)), or once, for a session the reload could not
+reach, "Restart this conversation to use the new tools". A session waiting carries the
+`reload_pending` annotation. A harness that loads its config once (OpenCode) names every running session `restart`; the worker notes each once per session, never once per
+revision. A tool that comes, changes, or goes needs no reload: the gateway tells Claude
 `notifications/tools/list_changed`.
 
-The admin's reload: once the plugin delivered or took away a target's gateway, it calls
-`claude-shared` `reload {from}` on the worker of that target's sandboxes, the admin's own or the
-person's (`at: {person}`), which hands it to every sandbox it links (`at: {sandboxes: "all"}`)
-and follows their notes into its own chats for a day. A person it cannot reach is asked again at
-the next look, and so is each sandbox it names `unreachable`, with `reload {from, sandboxes}`,
-until it answers; a call that may have run is never sent again. Every 15 s the plugin asks each
-person and the admin's own worker `status {names}` with `share_clash_names`'s names, and reports
-the answers with `share_clashes_report`.
-
-The `claude-shared` service (`remote` host and admin; in a sandbox any caller of its own, on a host only plugins and the admin's worker):
-
-| Method | Inside a sandbox | On a host |
-|---|---|---|
-| `reload {from?, sandboxes?}` | `{sessions: [{conversation_key, state: "reloading"\|"pending"\|"restart"}]}`: each session that predates the servers waits to reload once idle; one with no Mod connection is told to restart. Finding none, it takes a server delivered within 30 s as this request's. | `{sessions, unreachable: [sandbox]}`, each sandbox's sessions keyed as this worker names them: every sandbox it links, or those `sandboxes` names (at most 256). `unreachable` names those the request certainly did not reach; one it may have reached is left out. |
-| `status {after?, names?}` | `{stale, pending, notes}`, its notes after `after`, and with `names` `{skills, mcp}` its own of them (`clashes`). | `{stale, pending, clashes, sandboxes: {NAME: {skills, mcp}}}`: counts as followed, `clashes` empty (a host's Claude folders are the admin's), and each sandbox's own names that answered within three seconds. |
+A sandbox's notes and annotations reach the host's chats over the sandbox's link: its `Notes`
+event makes the host read `agent_notes` once, and only notes for chats of agents the sandbox lists
+are filed, under that sandbox's key, one line each ([people](dev/people.md)). Annotations arrive
+with its agent listing.
 
 ## Tailscale
 
@@ -2232,6 +2308,7 @@ and its own methods below, and refuses the rest.
 | `plugin_install_retry {id}` | as `plugin_installs` | The entry, its `retry` set to the store's new version: each worker that failed it fetches and reads it again once it hears a `retry` above the one it last read under. Refused `install_refused:` when no worker failed it. `vendetta plugin fleet retry ID`. |
 | `coordinator_invite {name?}` | the owner, on the coordinator | `{code, expires_ms}`: valid 10 minutes, 5 tries. |
 | `coordinator_invite_for {name, provisioned_by}` | a worker, on its link | As `coordinator_invite`, for a [host](#hosts) the asking worker makes (`provisioned_by` its own id): the worker that joins with it is `provisioned_by` it. Such a worker is never sealed a synced credential (an approval re-wrapping one to it is refused `provisioned_host`), never granted a lease, and makes no hosts. The worker asks it only for its owner's `host_create`. |
+| `coordinator_local_secret {method, args}` | a worker, on its link, for the owner at its terminal | `method` is `status`, `search` or `save` of the coordinator's `local-secrets` ([secrets](#secrets)), `args` as the provider takes them: what `vendetta secret save --vault local://VAULT` sends from a worker that runs no `local-secrets`. Saved as the owner's: no plugin owns the item. Refused `admin_only:` for a worker on a host another worker made. |
 | `coordinator_provisioned {}` | a worker, on its link | `{workers: [{id, name, linked}]}`: the workers it made. |
 | `coordinator_remove_provisioned {id}` | a worker, on its link | As `coordinator_remove`, for a worker it made only. `{}`. |
 | `coordinator_remove {id}` | the owner, on the coordinator | Unenrolls it: its token is refused, its leases dropped, later credential syncs leave it out. `{}`. |
@@ -2369,7 +2446,8 @@ own config's: each is read only once the owner confirms it (`secret_policy_confi
 the card of an agent's `secret_confirm`), and only by `coordinator-NAME`. A worker's
 own `[plugins.coordinator-NAME]` table names none. The coordinator's other plugins (its
 proxies) send `secret_config` to the coordinator, which asks the same worker over a
-`relay:NAME` channel served for `secret_config` alone.
+`relay:NAME` channel served for `secret_config` and `secret_confirmed` alone; for a relayed
+plugin its hello says `secrets: true`, so the plugin's live connection is left alone.
 
 A linked worker tells the coordinator its own paired devices at link and on every
 change, as `{"paired": {"devices": [...], "web_push": KEY}}` (its app's `app-devices.json`
@@ -2413,7 +2491,7 @@ targets go back to their worker unwrapped. `claude_sync` is
 `{synced: false}`. `claude_push {access, expires_ms}`, the Claude proxy's only, pushes the
 holder's refreshed token back, sealed, under the `refresh` lease it holds.
 
-The `welcome` carries `proxies: {claude, git, tools?}`, whether the Claude proxy runs, `tools` whether its own tools plugin offers a gateway (`@coordinator`), and the git
+The `welcome` carries `proxies: {claude, git, tools?}`, whether the Claude proxy runs, `tools` whether its own tools plugin runs a gateway, and the git
 proxy's hosts. A joined worker keeps it, holds its own proxy plugins in standby, and
 mirrors each of its targets' folders, which the coordinator sends once it knows the
 worker's targets and whenever one changes as `{"proxy_folders": {"folders": [{target, sockets, files?}]}}`:
@@ -2425,11 +2503,9 @@ each way, at most 192 at once) and names with `{"connect": {"s": S, "target": ID
 folder, or answers `{"pipe": {"shut": {"s": S, "error": …}}}`. A link's end shuts its
 pipes.
 
-A worker's tools plugin reaches another gateway the same way: a pipe naming `target`
-`tools:PROVIDER` (a linked worker's name, or `coordinator`) and `socket` `provide`. The
-coordinator joins it to its own tools plugin's socket, or opens a pipe on the provider's link
-naming `{"connect": {"s": S, "target": "tools", "socket": "provide"}}`, which that worker joins
-to its tools plugin's `tools/provide.sock`. Either way the coordinator writes the first line,
+A worker's tools plugin reaches the coordinator's library and gateway the same way: a pipe naming
+`target` `tools:coordinator` and `socket` `provide` (or `library`). The coordinator joins it to its own tools plugin's socket
+and refuses any other provider with `Only the coordinator has a library`. It writes the first line,
 `{"from": CONSUMER}`, the consumer's name; the rest is MCP between the two gateways
 ([shared skills and tools](#shared-skills-and-mcp-tools)).
 

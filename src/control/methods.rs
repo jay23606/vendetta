@@ -294,8 +294,6 @@ fn is_read_method(name: &str) -> bool {
                 | "service_reply"
                 | "service_take"
                 | "services"
-                | "share_clash_names"
-                | "share_clashes_report"
                 | "shares_with_me"
                 | "team"
                 | "tools_targets"
@@ -910,6 +908,11 @@ impl Control {
         Ok(serde_json::to_value(self.prompt_origin(claimed))?)
     }
 
+    /// Whether this connection is a sandbox's link from its host.
+    pub(crate) fn is_sandbox_link(&self) -> bool {
+        self.sandbox_link
+    }
+
     /// Whether the caller decided the origin of each prompt it relays: a
     /// sandbox's host over its link, or another worker over the coordinator's.
     pub(crate) fn relays_decided_origins(&self) -> bool {
@@ -1360,6 +1363,16 @@ impl Control {
         self.terminal_owner_check().map_err(|why| {
             anyhow::anyhow!("owner_only: {name} is only for the owner, at their terminal: {why}")
         })
+    }
+
+    /// The owner at their terminal, and never a supervised plugin, whatever
+    /// it relays.
+    pub(crate) fn require_terminal_owner_alone(&self, name: &str) -> Result<()> {
+        ensure!(
+            !self.supervised_caller(),
+            "owner_only: {name} is only for the owner, at their terminal: not a plugin"
+        );
+        self.require_terminal_owner(name)
     }
 
     pub(crate) fn require_owner(&self, name: &str) -> Result<()> {
@@ -5876,6 +5889,7 @@ mod restart;
 mod schedules;
 mod teams;
 pub(crate) use teams::{ListPart, ListReading, list_order_of};
+mod library;
 mod uploads;
 mod workflows;
 
@@ -5903,6 +5917,7 @@ const METHODS: &[&[Method]] = &[
     desktop::METHODS,
     hosts::METHODS,
     launch::METHODS,
+    library::METHODS,
     links::METHODS,
     overview::METHODS,
     projects::METHODS,

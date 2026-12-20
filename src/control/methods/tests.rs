@@ -381,6 +381,44 @@ fn plugin_control(supervised: bool) -> (tempfile::TempDir, Control) {
     (dir, Control::new(host).supervised(move || supervised))
 }
 
+/// What the harnesses hold, and taking it into the library, are the owner's
+/// at their terminal alone: no supervised plugin, one that relays the owner's
+/// decisions neither, lists or removes, and the owner gets past the check.
+#[test]
+fn a_harness_import_is_the_owners_at_their_terminal_alone() {
+    vendetta_layers_testing::serve();
+    let calls = [
+        (
+            "tools_harness_import",
+            json!({"op": "remove", "harness": "claude", "skills": ["x"]}),
+        ),
+        ("tools_harness_import", json!({"op": "list"})),
+        ("skill_import", json!({"skills": ["x"]})),
+        ("mcp_import", json!({"names": ["x"]})),
+    ];
+    let (_dir, control) = plugin_control(true);
+    let mut relay = control.relays_owner(|| true);
+    let (_dir, mut plugin) = plugin_control(true);
+    for (method, params) in &calls {
+        for caller in [&mut plugin, &mut relay] {
+            let refused = caller.call(method, params.clone()).unwrap_err().to_string();
+            assert!(refused.starts_with("owner_only:"), "{method}: {refused}");
+        }
+    }
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let host =
+        vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+    let mut owner = Control::new(host).owner(vendetta_agents::agents::owner::Owner::Always);
+    let listed = owner
+        .call("tools_harness_import", json!({"op": "list"}))
+        .unwrap();
+    // Every running harness answers for itself: one that registers nothing says so.
+    for (harness, answer) in listed["results"].as_object().unwrap() {
+        let error = answer["error"].as_str().unwrap_or_default();
+        assert!(error.contains("unsupported"), "{harness}: {answer}");
+    }
+}
+
 #[test]
 fn the_coordinators_link_is_no_sandboxes_link() {
     vendetta_layers_testing::serve();
@@ -996,7 +1034,7 @@ fn each_method_has_one_handler() {
     for (name, _) in METHODS.iter().flat_map(|methods| methods.iter()) {
         assert!(seen.insert(*name), "{name} is served twice");
     }
-    assert_eq!(seen.len(), 156);
+    assert_eq!(seen.len(), 170);
 }
 
 #[test]

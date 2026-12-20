@@ -4,7 +4,7 @@
 
 use crate::*;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::{
     fs::File,
@@ -383,6 +383,44 @@ pub trait Plugin: Send + Sync {
             self.hook_settings(),
             self.extension()?,
         )
+    }
+
+    /// The folder this plugin keeps the tools it registers under, which
+    /// `VENDETTA_TEST_HARNESS_HOME` moves (`tools_import::test_home`): the
+    /// `tools-home` command prints it, and tests/fixtures/own_folders.py
+    /// refuses to start an owned worker whose binary answers another.
+    fn tools_home(&self) -> Result<std::path::PathBuf> {
+        crate::tools_import::test_home().map_or_else(
+            || Ok(std::env::var_os("HOME").context("HOME is not set")?.into()),
+            Ok,
+        )
+    }
+
+    /// Registers `request.dir`, a target's folder (`.claude-plugin/plugin.json`,
+    /// `skills/NAME`, `.mcp.json`), where the harness loads skills and MCP
+    /// servers, in its user config or its Vendetta extension, so sessions the
+    /// owner starts by hand get it too; or removes that registration when
+    /// `gone`. Idempotent; touches only what it marked; never writes skills
+    /// into a folder another harness scans.
+    fn tools_register(
+        &self,
+        _request: &crate::wire::RegisterRequest,
+    ) -> Result<crate::wire::Registered> {
+        anyhow::bail!("unsupported: this harness does not register tools")
+    }
+
+    /// A registered target's folder changed (`revision`): its sessions that
+    /// loaded the folder earlier reload once idle, or are told once to
+    /// restart. Answers `needed: false` when the next start reads it.
+    fn tools_reload(&self, _request: &crate::wire::ReloadRequest) -> Result<crate::wire::Reloaded> {
+        Ok(crate::wire::Reloaded::default())
+    }
+
+    /// The owner's skills and MCP servers in the harness's own config
+    /// (`List`), or the removal of those the owner confirmed (`Remove`),
+    /// which keeps every other entry and the file's formatting.
+    fn tools_import(&self, _request: &crate::wire::ImportRequest) -> Result<crate::wire::Imported> {
+        anyhow::bail!("unsupported: this harness does not import tools")
     }
 
     /// Its hooks name a session by `id`.
