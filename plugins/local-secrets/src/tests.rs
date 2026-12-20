@@ -206,7 +206,7 @@ fn update_is_for_the_plugin_that_saved_the_item_alone() {
             &worker(behalf),
         )
     };
-    assert_eq!(read(&mut provider, None).unwrap()["value"], TOKEN);
+    assert_eq!(read(&mut provider, None).unwrap_err(), fault::NOT_OWNER);
     // The plugin itself: renewed, other fields kept, a new field added.
     let own = worker(Some(&on_behalf_of("tools")));
     call(&mut provider, "update", update, &own).unwrap();
@@ -414,4 +414,71 @@ fn a_field_is_checked_at_reveal_not_at_describe() {
     )
     .unwrap_err();
     assert_eq!(error, fault::NO_FIELD);
+}
+
+#[test]
+fn an_item_with_an_owner_is_invisible_to_every_call_but_its_plugin() {
+    let dir = TempDir::new().unwrap();
+    let mut provider = provider(dir.path());
+    let saved = save(&mut provider, "MCP", "brave", Some(&on_behalf_of("tools")));
+    let (vault, item) = (
+        saved["item"]["vault"]["id"].clone(),
+        saved["item"]["id"].clone(),
+    );
+    save(&mut provider, "MCP", "plain", None);
+    let tools = on_behalf_of("tools");
+    let titles = |provider: &mut Provider, behalf: Option<&str>| -> Vec<String> {
+        call(
+            provider,
+            "search",
+            json!({"query": "", "limit": 50}),
+            &worker(behalf),
+        )
+        .unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["title"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    // A call for nobody sees the unowned item alone; another plugin or a host sees none of
+    // the tools plugin's, and any of them is refused its value.
+    for behalf in [None, Some("host"), Some("webhooks")] {
+        let who = match behalf {
+            Some("webhooks") => Some(on_behalf_of("webhooks")),
+            other => other.map(str::to_owned),
+        };
+        let seen = titles(&mut provider, who.as_deref());
+        assert!(
+            !seen.iter().any(|title| title == "brave"),
+            "{behalf:?}: {seen:?}"
+        );
+        let described = call(
+            &mut provider,
+            "describe",
+            json!({"reference": "local://MCP/brave"}),
+            &worker(who.as_deref()),
+        )
+        .unwrap_err();
+        assert_eq!(described, fault::NOT_FOUND, "{behalf:?}");
+        let revealed = call(
+            &mut provider,
+            "reveal",
+            json!({"vault": vault, "item": item, "field": "access_token", "reason": "t"}),
+            &worker(who.as_deref()),
+        )
+        .unwrap_err();
+        assert_eq!(revealed, fault::NOT_OWNER, "{behalf:?}");
+    }
+    // Its own plugin sees both, and reads the value.
+    assert_eq!(titles(&mut provider, Some(&tools)), ["brave"]);
+    assert_eq!(titles(&mut provider, None), ["plain"]);
+    let own = call(
+        &mut provider,
+        "reveal",
+        json!({"vault": vault, "item": item, "field": "access_token", "reason": "t"}),
+        &worker(Some(&tools)),
+    )
+    .unwrap();
+    assert_eq!(own["value"], TOKEN);
 }
