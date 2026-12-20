@@ -3,6 +3,7 @@
 //! the worker calls in its own process for a harness it runs there.
 
 mod calls;
+mod central;
 mod fates;
 mod sessions;
 mod titles;
@@ -335,6 +336,14 @@ impl Harness for Served {
 
     fn talk_command(&self, request: &TalkRequest) -> Result<TalkCommand> {
         calls::talk_command(&self.kit, request)
+    }
+
+    fn tools_register(&self, request: &RegisterRequest) -> Result<Registered> {
+        central::register(&self.kit, request)
+    }
+
+    fn tools_import(&self, request: &ImportRequest) -> Result<Imported> {
+        central::import(&self.kit, request)
     }
 
     fn watch(&self, agents: &[Watched]) -> Result<()> {

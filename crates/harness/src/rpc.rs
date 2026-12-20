@@ -71,6 +71,8 @@ pub enum Request {
     CompleteCommand(CompleteRequest),
     TalkCommand(TalkRequest),
     MasterCommand(MasterRequest),
+    ToolsRegister(RegisterRequest),
+    ToolsImport(ImportRequest),
 }
 
 /// What one call may send, answer, and take.
@@ -116,6 +118,8 @@ impl Request {
             Self::CompleteCommand(_) => "complete_command",
             Self::TalkCommand(_) => "talk_command",
             Self::MasterCommand(_) => "master_command",
+            Self::ToolsRegister(_) => "tools_register",
+            Self::ToolsImport(_) => "tools_import",
         }
     }
 
@@ -162,6 +166,9 @@ impl Request {
             Self::TalkCommand(_) => limits(64 * KIB, 128 * KIB, 2),
             // Writing its launcher first, if it changed.
             Self::MasterCommand(_) => limits(64 * KIB, 64 * KIB, 5),
+            // Edits the harness's config files, or reads them with their skills' sizes.
+            Self::ToolsRegister(_) => limits(8 * KIB, 16 * KIB, 5),
+            Self::ToolsImport(_) => limits(64 * KIB, MIB, 5),
         }
     }
 
@@ -376,6 +383,8 @@ pub fn answer(harness: &dyn Harness, request: Request) -> Result<Value> {
         Request::CompleteCommand(request) => json(harness.complete_command(&request)?),
         Request::TalkCommand(request) => json(harness.talk_command(&request)?),
         Request::MasterCommand(request) => json(harness.master_command(&request)?),
+        Request::ToolsRegister(request) => json(harness.tools_register(&request)?),
+        Request::ToolsImport(request) => json(harness.tools_import(&request)?),
     }
 }
 
@@ -681,6 +690,12 @@ macro_rules! by_requests {
         }
         fn talk_command(&self, request: &TalkRequest) -> Result<TalkCommand> {
             self.call(&Request::TalkCommand(request.clone()))
+        }
+        fn tools_register(&self, request: &RegisterRequest) -> Result<Registered> {
+            self.call(&Request::ToolsRegister(request.clone()))
+        }
+        fn tools_import(&self, request: &ImportRequest) -> Result<Imported> {
+            self.call(&Request::ToolsImport(request.clone()))
         }
     };
 }

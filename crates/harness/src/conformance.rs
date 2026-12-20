@@ -140,3 +140,313 @@ pub fn run(plugin: &'static dyn Plugin, fixtures: &Fixtures<'_>) {
         }
     }
 }
+
+/// What a harness's config holds before [`tools`] runs, which its own test
+/// seeds in a temporary config: the names `tools_import` must list.
+#[derive(Default)]
+pub struct ToolsExpect<'a> {
+    /// Skills in the harness's own folders.
+    pub skills: &'a [&'a str],
+    /// HTTP servers whose headers hold nothing secret.
+    pub importable: &'a [&'a str],
+    /// Servers with a literal secret or `${VAR}` in a header.
+    pub blocked: &'a [&'a str],
+    /// Other servers (stdio).
+    pub not_importable: &'a [&'a str],
+}
+
+/// Panics, naming the rule, where `plugin` breaks the central tools calls.
+/// `dir` is a folder in the target layout; the plugin's config must be a
+/// temporary one seeded as `expect` says.
+pub fn tools(plugin: &'static dyn Plugin, dir: &std::path::Path, expect: &ToolsExpect<'_>) {
+    use crate::Harness;
+    use crate::wire::{ImportRequest, ImportState, Imported, RegisterRequest};
+    use std::collections::BTreeSet;
+    let id = plugin.declaration().id;
+    let harness = Served::new(plugin);
+    let register = |target: &str, dir: &std::path::Path, gone| {
+        harness.tools_register(&RegisterRequest {
+            target: target.into(),
+            dir: dir.to_owned(),
+            gone,
+        })
+    };
+    let list = || match harness.tools_import(&ImportRequest::List) {
+        Ok(Imported::List(list)) => list,
+        other => panic!("{id}'s tools_import list answered {other:?}"),
+    };
+
+    assert!(
+        register("host", std::path::Path::new("relative"), false).is_err(),
+        "{id} must refuse a relative folder"
+    );
+    assert!(
+        register("../x", dir, false).is_err(),
+        "{id} must refuse a target that is no target"
+    );
+    let first = register("host", dir, false)
+        .unwrap_or_else(|error| panic!("{id} could not register {}: {error:#}", dir.display()));
+    assert!(
+        first.registered && !first.how.is_empty(),
+        "{id} must say how"
+    );
+    assert_eq!(
+        register("host", dir, false).unwrap(),
+        first,
+        "{id}'s registration must be idempotent"
+    );
+    let removed = register("host", dir, true).unwrap();
+    assert!(removed.removed, "{id} must remove a gone folder");
+    assert_eq!(
+        register("host", dir, true).unwrap(),
+        removed,
+        "{id}'s removal must be idempotent"
+    );
+    assert!(
+        register("host", dir, false).unwrap().registered,
+        "{id} must register again after removal"
+    );
+
+    let names = |servers: &[crate::wire::ImportServer], state| {
+        servers
+            .iter()
+            .filter(|server| server.state == state)
+            .map(|server| server.name.clone())
+            .collect::<BTreeSet<_>>()
+    };
+    let set = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<BTreeSet<_>>();
+    let before = list();
+    assert_eq!(before.harness, id.to_string(), "{id} lists as itself");
+    assert_eq!(
+        before
+            .skills
+            .iter()
+            .map(|s| s.name.clone())
+            .collect::<BTreeSet<_>>(),
+        set(expect.skills),
+        "{id}'s skills"
+    );
+    for (state, expected) in [
+        (ImportState::Importable, expect.importable),
+        (ImportState::Blocked, expect.blocked),
+        (ImportState::NotImportable, expect.not_importable),
+    ] {
+        assert_eq!(
+            names(&before.servers, state),
+            set(expected),
+            "{id}'s {state:?} servers"
+        );
+    }
+    for server in &before.servers {
+        match server.state {
+            ImportState::Importable => {
+                assert!(server.url.is_some(), "{id}: {} has no url", server.name)
+            }
+            ImportState::Blocked => assert!(
+                server.headers.is_empty() && !server.hint.is_empty(),
+                "{id}: a blocked server gives no header and says why"
+            ),
+            ImportState::NotImportable => {
+                assert!(
+                    !server.hint.is_empty(),
+                    "{id}: say why {} is not importable",
+                    server.name
+                )
+            }
+        }
+    }
+
+    let unknown = harness
+        .tools_import(&ImportRequest::Remove {
+            skills: vec!["no-such-skill".into()],
+            servers: vec!["no-such-server".into()],
+        })
+        .unwrap_or_else(|error| panic!("{id} must skip a name it does not hold: {error:#}"));
+    match unknown {
+        Imported::Done(done) => assert!(
+            done.removed.skills.is_empty()
+                && done.removed.servers.is_empty()
+                && done.skipped.len() == 2,
+            "{id} must report an unknown name skipped, removing nothing"
+        ),
+        other => panic!("{id}'s remove answered {other:?}"),
+    }
+    assert_eq!(list(), before, "{id}: removing nothing changes nothing");
+
+    let confirmed = ImportRequest::Remove {
+        skills: expect.skills.iter().map(|n| n.to_string()).collect(),
+        servers: expect.importable.iter().map(|n| n.to_string()).collect(),
+    };
+    harness.tools_import(&confirmed).unwrap();
+    let after = list();
+    assert!(after.skills.is_empty(), "{id} must remove the skills asked");
+    assert_eq!(
+        after
+            .servers
+            .iter()
+            .map(|s| s.name.clone())
+            .collect::<BTreeSet<_>>(),
+        set(&[expect.blocked, expect.not_importable].concat()),
+        "{id} must remove only the servers asked"
+    );
+    harness.tools_import(&confirmed).unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Plugin;
+    use crate::wire::*;
+    use anyhow::Result;
+    use std::sync::Mutex;
+    use vendetta_protocol::Declaration;
+
+    /// An in-memory config: the conformance has to hold for any harness.
+    struct Memory {
+        registered: Mutex<bool>,
+        skills: Mutex<Vec<String>>,
+        servers: Mutex<Vec<(String, ImportState)>>,
+    }
+
+    impl Plugin for Memory {
+        fn id(&self) -> &'static str {
+            "memory"
+        }
+        fn declaration(&self) -> Declaration {
+            serde_json::from_value(serde_json::json!({
+                "id": "memory", "name": "Memory",
+                "icon": {"glyph": "M", "fallback": "Memory", "color": "#000000"},
+                "capabilities": [], "detect": {"names": ["memory"]},
+            }))
+            .unwrap()
+        }
+        fn tools_register(&self, request: &RegisterRequest) -> Result<Registered> {
+            *self.registered.lock().unwrap() = !request.gone;
+            Ok(Registered {
+                registered: !request.gone,
+                removed: request.gone,
+                how: "in memory".into(),
+                clashes: Vec::new(),
+            })
+        }
+        fn tools_import(&self, request: &ImportRequest) -> Result<Imported> {
+            let mut skills = self.skills.lock().unwrap();
+            let mut servers = self.servers.lock().unwrap();
+            Ok(match request {
+                ImportRequest::List => Imported::List(ImportList {
+                    harness: "memory".into(),
+                    skills: skills
+                        .iter()
+                        .map(|name| ImportSkill {
+                            name: name.clone(),
+                            description: String::new(),
+                            path: format!("/s/{name}").into(),
+                            files: 1,
+                            bytes: 1,
+                        })
+                        .collect(),
+                    servers: servers
+                        .iter()
+                        .map(|(name, state)| ImportServer {
+                            name: name.clone(),
+                            state: *state,
+                            url: (*state == ImportState::Importable)
+                                .then(|| "https://x.example/mcp".into()),
+                            headers: Default::default(),
+                            hint: if *state == ImportState::Importable {
+                                String::new()
+                            } else {
+                                "why".into()
+                            },
+                        })
+                        .collect(),
+                }),
+                ImportRequest::Remove {
+                    skills: asked_skills,
+                    servers: asked_servers,
+                } => {
+                    let mut done = ImportDone::default();
+                    for name in asked_skills {
+                        if let Some(at) = skills.iter().position(|n| n == name) {
+                            done.removed.skills.push(skills.remove(at));
+                        } else {
+                            done.skipped.push(Skipped {
+                                name: name.clone(),
+                                why: "not found".into(),
+                            });
+                        }
+                    }
+                    for name in asked_servers {
+                        if let Some(at) = servers.iter().position(|(n, _)| n == name) {
+                            done.removed.servers.push(servers.remove(at).0);
+                        } else {
+                            done.skipped.push(Skipped {
+                                name: name.clone(),
+                                why: "not found".into(),
+                            });
+                        }
+                    }
+                    Imported::Done(done)
+                }
+            })
+        }
+    }
+
+    #[test]
+    fn a_conforming_harness_passes_the_tools_rules() {
+        let memory: &'static Memory = Box::leak(Box::new(Memory {
+            registered: Mutex::new(false),
+            skills: Mutex::new(vec!["proton-pass".into()]),
+            servers: Mutex::new(vec![
+                ("brave".into(), ImportState::Importable),
+                ("plane".into(), ImportState::Blocked),
+                ("fs".into(), ImportState::NotImportable),
+            ]),
+        }));
+        tools(
+            memory,
+            std::path::Path::new("/t/host/shared"),
+            &ToolsExpect {
+                skills: &["proton-pass"],
+                importable: &["brave"],
+                blocked: &["plane"],
+                not_importable: &["fs"],
+            },
+        );
+        assert!(*memory.registered.lock().unwrap());
+    }
+
+    #[test]
+    #[should_panic(expected = "idempotent")]
+    fn a_harness_whose_registration_differs_the_second_time_fails() {
+        struct Flip(Mutex<u32>);
+        impl Plugin for Flip {
+            fn id(&self) -> &'static str {
+                "flip"
+            }
+            fn declaration(&self) -> Declaration {
+                serde_json::from_value(serde_json::json!({
+                    "id": "flip", "name": "Flip",
+                    "icon": {"glyph": "F", "fallback": "Flip", "color": "#000000"},
+                    "capabilities": [], "detect": {"names": ["flip"]},
+                }))
+                .unwrap()
+            }
+            fn tools_register(&self, request: &RegisterRequest) -> Result<Registered> {
+                let mut count = self.0.lock().unwrap();
+                *count += 1;
+                Ok(Registered {
+                    registered: !request.gone,
+                    removed: request.gone,
+                    how: format!("call {count}"),
+                    clashes: Vec::new(),
+                })
+            }
+        }
+        tools(
+            Box::leak(Box::new(Flip(Mutex::new(0)))),
+            std::path::Path::new("/t/host/shared"),
+            &ToolsExpect::default(),
+        );
+    }
+}

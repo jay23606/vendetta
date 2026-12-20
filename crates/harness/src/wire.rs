@@ -453,3 +453,129 @@ pub struct LiveLimits {
     pub config: Option<PathBuf>,
     pub readings: Vec<crate::native::Usage>,
 }
+
+/// A target's folder to register in the harness (`tools_register`), or to
+/// unregister once the folder is gone. The folder is the central tools
+/// layout: `.claude-plugin/plugin.json`, `skills/NAME`, `.mcp.json`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterRequest {
+    /// The target's name: `host`, `sandbox:NAME` or `person:NAME`.
+    pub target: String,
+    /// The target's folder, absolute.
+    pub dir: PathBuf,
+    /// The folder no longer exists: remove this target's registration.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gone: bool,
+}
+
+/// What a `tools_register` did: `registered` or `removed`, and how the
+/// harness loads the folder, which `vendetta tools status` shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Registered {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub registered: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
+    pub how: String,
+    /// Names the harness could not take, each with the reason (a skill
+    /// whose name is already the owner's own in a folder it reads).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clashes: Vec<Skipped>,
+}
+
+/// A name left alone, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Skipped {
+    pub name: String,
+    pub why: String,
+}
+
+/// `tools_import`: what the harness holds of the owner's, then the removal
+/// of what the owner confirmed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ImportRequest {
+    List,
+    Remove {
+        #[serde(default)]
+        skills: Vec<String>,
+        #[serde(default)]
+        servers: Vec<String>,
+    },
+}
+
+/// A skill in the harness's own folders.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImportSkill {
+    pub name: String,
+    /// From the `SKILL.md` frontmatter.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    /// The skill's folder, which the library copies from.
+    pub path: PathBuf,
+    pub files: u64,
+    pub bytes: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportState {
+    Importable,
+    /// A literal secret or `${VAR}` sits in a header.
+    Blocked,
+    /// Not an HTTP server, or a wrapper that names no URL.
+    NotImportable,
+}
+
+/// An MCP server in the harness's own config.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImportServer {
+    pub name: String,
+    pub state: ImportState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Only for an importable server; never for a blocked one.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hint: String,
+}
+
+/// What `tools_import` `list` answers.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImportList {
+    pub harness: String,
+    pub skills: Vec<ImportSkill>,
+    pub servers: Vec<ImportServer>,
+}
+
+/// What was taken out of the harness's config, by name.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImportRemoved {
+    pub skills: Vec<String>,
+    pub servers: Vec<String>,
+}
+
+/// What `tools_import` `remove` answers.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImportDone {
+    pub removed: ImportRemoved,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<Skipped>,
+}
+
+/// The answer of `tools_import`, by its `op`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Imported {
+    Done(ImportDone),
+    List(ImportList),
+}

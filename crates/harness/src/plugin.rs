@@ -385,6 +385,26 @@ pub trait Plugin: Send + Sync {
         )
     }
 
+    /// Registers `request.dir`, a target's folder (`.claude-plugin/plugin.json`,
+    /// `skills/NAME`, `.mcp.json`), where the harness loads skills and MCP
+    /// servers, in its user config or its Vendetta extension, so sessions the
+    /// owner starts by hand get it too; or removes that registration when
+    /// `gone`. Idempotent; touches only what it marked; never writes skills
+    /// into a folder another harness scans.
+    fn tools_register(
+        &self,
+        _request: &crate::wire::RegisterRequest,
+    ) -> Result<crate::wire::Registered> {
+        anyhow::bail!("unsupported: this harness does not register tools")
+    }
+
+    /// The owner's skills and MCP servers in the harness's own config
+    /// (`List`), or the removal of those the owner confirmed (`Remove`),
+    /// which keeps every other entry and the file's formatting.
+    fn tools_import(&self, _request: &crate::wire::ImportRequest) -> Result<crate::wire::Imported> {
+        anyhow::bail!("unsupported: this harness does not import tools")
+    }
+
     /// Its hooks name a session by `id`.
     fn hook_session_id(&self, id: &str) -> bool {
         !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
