@@ -32,6 +32,15 @@ pub fn registered_folder(entry: &str) -> bool {
             || named(path.parent(), "vendetta-tools"))
 }
 
+/// Whether `path` is Vendetta's own native Claude Mod, installed beside the owner's skills
+/// (`.claude-plugin/plugin.json` named `vendetta`): none of the owner's.
+fn vendettas_mod(path: &Path) -> bool {
+    fs::read_to_string(path.join(".claude-plugin/plugin.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .is_some_and(|plugin| plugin["name"] == "vendetta")
+}
+
 /// The skills of target folder `dir` that the owner has of the same name in
 /// `own`, a skills folder of the harness: a check by name for `clashes`,
 /// never a source. A link into a registered folder is Vendetta's.
@@ -41,6 +50,7 @@ pub fn skill_clashes(dir: &Path, own: &Path) -> Vec<Skipped> {
         .filter(|skill| {
             let path = own.join(&skill.name);
             path.symlink_metadata().is_ok()
+                && !vendettas_mod(&path)
                 && !fs::read_link(&path).is_ok_and(|target| {
                     target
                         .parent()
@@ -643,6 +653,23 @@ mod tests {
             clashes.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
             ["pass"]
         );
+        // Vendetta's own Claude Mod of the shared skill's name is no clash; another folder is.
+        fs::create_dir_all(folder.join("skills/vendetta")).unwrap();
+        fs::write(folder.join("skills/vendetta/SKILL.md"), "---\n---\n").unwrap();
+        fs::create_dir_all(own.join("vendetta/.claude-plugin")).unwrap();
+        fs::write(
+            own.join("vendetta/.claude-plugin/plugin.json"),
+            r#"{"name": "vendetta"}"#,
+        )
+        .unwrap();
+        let names = |found: Vec<Skipped>| found.into_iter().map(|c| c.name).collect::<Vec<_>>();
+        assert_eq!(names(skill_clashes(&folder, &own)), ["pass"]);
+        fs::write(
+            own.join("vendetta/.claude-plugin/plugin.json"),
+            r#"{"name": "mine"}"#,
+        )
+        .unwrap();
+        assert_eq!(names(skill_clashes(&folder, &own)), ["pass", "vendetta"]);
     }
 
     #[test]
