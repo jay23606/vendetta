@@ -168,7 +168,9 @@ export function Settings({ section }: { section?: "shortcuts" }) {
   const matchProjects = useApp((s) => s.matchProjects);
   const narration = useApp((s) => s.state.narration);
   const [confirm, setConfirm] = useState<Confirmation>();
-  useEffect(() => void store.loadManagerUpdates(), []);
+  useEffect(() => {
+    if (link.kind === "online") void store.loadManagerUpdates();
+  }, [link.kind]);
   const [permission, setPermission] = useState(() => ("Notification" in window ? Notification.permission : "unsupported"));
   const host = server ? new URL(server.replace(/^ws/, "http")).host : "Not paired";
   const status =

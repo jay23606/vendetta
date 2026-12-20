@@ -483,6 +483,7 @@ export class AgentsSlice {
 
   /** Sets the global Manager updates setting; reverts to what Vendetta holds when it fails. */
   async setManagerUpdates(this: AppStore, on: boolean): Promise<void> {
+    const before = this.managerUpdates;
     this.managerUpdates = on;
     this.changed();
     const outcome = await this.call("agents", "set_team_updates", { on }, 20);
@@ -490,6 +491,7 @@ export class AgentsSlice {
       const held = (outcome.value as { on?: unknown }).on;
       if (typeof held === "boolean") this.managerUpdates = held;
     } else {
+      this.managerUpdates = before;
       this.showToast(outcome.message, true);
       await this.loadManagerUpdates();
     }
