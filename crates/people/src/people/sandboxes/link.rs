@@ -623,19 +623,16 @@ impl Link {
             self.snapshot.lock().unwrap().overview = Some(overview);
         }
         if dirty.teams {
-            match self.call("teams", json!({}), REFRESH_CALL) {
-                Ok(listing) => {
-                    let mut teams = listing["teams"].as_array().cloned().unwrap_or_default();
-                    teams.truncate(MAX_AGENTS);
-                    let mut snapshot = self.snapshot.lock().unwrap();
-                    snapshot.team_updates = listing["team_updates"].as_bool();
-                    if snapshot.teams != teams {
-                        snapshot.teams = teams;
-                        events.push(Event::Teams);
-                    }
+            // A failed read is made again with the next full refresh, which events never starve.
+            if let Ok(listing) = self.call("teams", json!({}), REFRESH_CALL) {
+                let mut teams = listing["teams"].as_array().cloned().unwrap_or_default();
+                teams.truncate(MAX_AGENTS);
+                let mut snapshot = self.snapshot.lock().unwrap();
+                snapshot.team_updates = listing["team_updates"].as_bool();
+                if snapshot.teams != teams {
+                    snapshot.teams = teams;
+                    events.push(Event::Teams);
                 }
-                // Read again with the next full refresh, which events never starve.
-                Err(_) => {}
             }
         }
         if dirty.prompts
