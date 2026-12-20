@@ -112,7 +112,7 @@ impl ChatAction {
     }
 }
 
-/// The kit's actions by ID; `command` (voice) has no place in a terminal.
+/// The kit's actions by ID; `command` (voice) has no place in a terminal, and `toggleListBy` is the chooser's own U.
 const KIT: &[(ActionId, ChatAction)] = &[
     (ActionId::Overview, Overview),
     (ActionId::Tasks, Tasks),
@@ -765,10 +765,16 @@ mod tests {
         let keys = ChatKeys::default();
         // Every kit action has its keys but voice's command and the screens
         // a terminal has none of.
-        for action in kit::ACTIONS
-            .iter()
-            .filter(|a| !["command", "listPages", "sharing", "settings"].contains(&a.name))
-        {
+        for action in kit::ACTIONS.iter().filter(|a| {
+            ![
+                "command",
+                "listPages",
+                "sharing",
+                "settings",
+                "toggleListBy",
+            ]
+            .contains(&a.name)
+        }) {
             let (_, chat) = KIT.iter().find(|(id, _)| *id == action.id).unwrap();
             assert!(
                 keys.labels(*chat).len() >= action.keys.len(),

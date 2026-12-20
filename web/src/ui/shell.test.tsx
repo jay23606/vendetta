@@ -52,6 +52,18 @@ test("the switch groups the list by state or by project, and remembers it", asyn
   await waitFor(() => expect(all(".sidebar .band").length).toBeGreaterThan(0));
 });
 
+test("Shift+U flips the list between by state and by project, and remembers it", async () => {
+  const { user } = await openApp("#/", STATE);
+  const group = () => screen.getByRole("radiogroup", { name: "Group chats" });
+  await waitFor(() => expect(all(".sidebar .band").length).toBeGreaterThan(0));
+  await user.keyboard("{Shift>}U{/Shift}");
+  await waitFor(() => expect(within(group()).getByRole("radio", { name: "By project" })).toHaveAttribute("aria-checked", "true"));
+  expect(localStorage.getItem("vendetta.listBy")).toBe('"project"');
+  await user.keyboard("{Shift>}U{/Shift}");
+  await waitFor(() => expect(within(group()).getByRole("radio", { name: "By state" })).toHaveAttribute("aria-checked", "true"));
+  expect(localStorage.getItem("vendetta.listBy")).toBe('"state"');
+});
+
 test("a project header shows its chat count and one state mark, open or folded, never per-state counts", async () => {
   const { user } = await openApp("#/");
   const header = () => all<HTMLElement>(".sidebar .project").find((p) => p.dataset.project === "vendetta")!;

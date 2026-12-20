@@ -123,6 +123,14 @@
       ]
     },
     {
+      "id": "toggleListBy",
+      "label": "By state / By project",
+      "group": "Chats",
+      "keys": [
+        "Shift+U"
+      ]
+    },
+    {
       "id": "talkToMaster",
       "label": "Talk to Master",
       "group": "Chats",
