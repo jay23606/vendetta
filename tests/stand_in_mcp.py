@@ -106,6 +106,10 @@ def serve_http(port_file, token):
                 self.end_headers()
                 return
             message = json.loads(body)
+            if message.get('method') == 'tools/call':
+                # What each call was sent as: the caller header, or a dash.
+                with open(port_file + '.callers', 'a') as seen:
+                    seen.write(f"{self.headers.get('x-vendetta-caller') or '-'}\n")
             reply = answer(message, names, 'http')
             if reply is None:
                 self.send_response(202)

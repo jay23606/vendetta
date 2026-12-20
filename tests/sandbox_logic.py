@@ -125,6 +125,21 @@ def fresh_proxy(worker, client, name):
          timeout=60)
 
 
+CALL_SCRIPT = '''
+import json, subprocess
+bridge = subprocess.Popen(['vendetta', 'mcp-bridge', 'SOCKET'], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True)
+def ask(id, method, params):
+    bridge.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': id, 'method': method, 'params': params}) + chr(10))
+    bridge.stdin.flush()
+    return json.loads(bridge.stdout.readline())
+ask(1, 'initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 't', 'version': '1'}})
+names = sorted(tool['name'] for tool in ask(2, 'tools/list', {})['result']['tools'])
+for number, name in enumerate(names, 3):
+    ask(number, 'tools/call', {'name': name, 'arguments': {}})
+json.dump(names, open('OUT', 'w'))
+bridge.kill()
+'''
 STAND_IN = Path(__file__).resolve().parent / 'stand_in_mcp.py'
 
 
@@ -665,7 +680,8 @@ listen = "{relay_socket}"
             reviewed = client.call('skill_review', {'source': source}, timeout=120)
             client.call('skill_install', {'source': source, 'commit': reviewed['commit'],
                                           'names': ['sandbox-notes']}, timeout=120)
-            client.call('mcp_add', {'name': 'stand', 'url': url})
+            # The owner marks `stand` (loopback) to be sent the caller.
+            client.call('mcp_add', {'name': 'stand', 'url': url, 'caller': True})
             tools = '/run/vendetta-tools'
             assert run([*inside, 'printenv', 'CLAUDE_CODE_PLUGIN_DIRS'], check=False).stdout.strip() == ''
             wait(lambda: run([*inside, 'test', '-f', f'{tools}/shared/.claude-plugin/plugin.json'],
@@ -722,6 +738,24 @@ listen = "{relay_socket}"
             leaked = run([*inside, 'grep', '-rl', url.split('//')[1].split('/')[0], tools, '/home/agent'],
                          check=False).stdout
             assert not leaked.strip(), f'the server\'s address reached the sandbox: {leaked}'
+            # The sandbox's agent calls through the host's gateway: the server marked --caller is sent
+            # the agent's token, signed by the host (arch's worker) for the agent's sandbox key and
+            # verifying with the host's key (a server not marked is sent none: the gateway's unit test).
+            script = clone / 'call.py'
+            script.write_text(CALL_SCRIPT.replace('SOCKET', entry['args'][1]).replace('OUT', str(clone / 'called.json')))
+            ran(f'run: python3 {script}')
+            called = wait(lambda: json.loads((clone / 'called.json').read_text())
+                          if (clone / 'called.json').exists() else None, 'the agent\'s calls through the gateway')
+            assert called == ['web_tool'], called
+            sent = Path(f'{stand_port}.callers').read_text().split()
+            assert len(sent) == 1 and sent[0].startswith('vc1.'), sent
+            import base64 as b64, hashlib as hl, hmac as hm
+            _, named, tag = sent[0].split('.')
+            pad = lambda text: text + '=' * (-len(text) % 4)
+            key = next((scratch / 'state').rglob('caller.key')).read_bytes()
+            assert hm.compare_digest(b64.urlsafe_b64decode(pad(tag)),
+                                      hm.new(key, named.encode(), hl.sha256).digest()), 'not signed by the host'
+            assert b64.urlsafe_b64decode(pad(named)).decode().startswith('vendetta:machine:'), 'not the sandbox agent\'s key'
             def folder_revision():
                 text = run([*inside, 'cat', f'{tools}/shared/state.json'], check=False).stdout
                 return json.loads(text)['revision'] if text.strip() else 0
