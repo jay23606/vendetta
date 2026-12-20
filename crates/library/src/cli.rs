@@ -327,6 +327,21 @@ fn import_skills(names: Vec<String>, given: Vec<String>, yes: bool) -> Result<()
     }
     // The worker removed the harnesses' entries after it verified the copies.
     print_harnesses(&done.harnesses);
+    // Lines of `~/AGENTS.md` that name where an imported skill used to be.
+    let old: Vec<String> = found
+        .iter()
+        .filter(|skill| done.installed.iter().any(|row| row.name == skill.name))
+        .flat_map(|skill| {
+            std::iter::once(skill.real.clone())
+                .chain(skill.entries.iter().map(|(_, path)| path.clone()))
+        })
+        .map(|path| path.display().to_string())
+        .collect();
+    if let Ok(text) = std::fs::read_to_string(home.join("AGENTS.md")) {
+        for (number, text, path) in crate::import::lines_naming(&text, &old, &home) {
+            println!("~/AGENTS.md line {number} names {path}, where a skill moved from: {text}");
+        }
+    }
     Ok(())
 }
 
