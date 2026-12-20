@@ -473,9 +473,10 @@ fn an_item_with_an_owner_is_invisible_to_every_call_but_its_plugin() {
             .map(|item| item["title"].as_str().unwrap().to_owned())
             .collect()
     };
-    // A call for nobody sees the unowned item alone; another plugin or a host sees none of
-    // the tools plugin's, and any of them is refused its value.
-    for behalf in [None, Some("host"), Some("webhooks")] {
+    // A call for nobody sees the unowned item alone; another plugin sees none of the tools
+    // plugin's, and either is refused its value. A host's call is refused outright
+    // (`a_call_on_behalf_of_anyone_but_a_plugin_is_refused`).
+    for behalf in [None, Some("webhooks")] {
         let who = match behalf {
             Some("webhooks") => Some(on_behalf_of("webhooks")),
             other => other.map(str::to_owned),
@@ -526,4 +527,21 @@ fn a_debug_print_of_a_vault_shows_no_value() {
     let shown = format!("{:?}", crate::vault::Vault { items: vec![item] });
     assert!(shown.contains("access_token") && shown.contains("brave"));
     assert!(!shown.contains(TOKEN), "{shown}");
+}
+
+#[test]
+fn a_call_on_behalf_of_anyone_but_a_plugin_is_refused() {
+    let dir = TempDir::new().unwrap();
+    let mut provider = provider(dir.path());
+    save(&mut provider, "MCP", "brave", None);
+    for who in ["admin", "host", "alice@example", ""] {
+        let refused = call(
+            &mut provider,
+            "search",
+            json!({"query": "brave"}),
+            &worker(Some(who)),
+        )
+        .unwrap_err();
+        assert_eq!(code(refused), ErrorCode::Denied, "{who}");
+    }
 }

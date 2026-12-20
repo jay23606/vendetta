@@ -34,6 +34,10 @@ pub const NOT_FOUND: Fault = Fault::new(ErrorCode::NotFound, "");
 pub const NO_FIELD: Fault = Fault::new(ErrorCode::NoField, "");
 pub const EXISTS: Fault = Fault::new(ErrorCode::Exists, "the vault holds that title");
 pub const TOO_LARGE: Fault = Fault::new(ErrorCode::TooLarge, "");
+pub const UNKNOWN_BEHALF: Fault = Fault::new(
+    ErrorCode::Denied,
+    "a call on behalf of anyone but a plugin is refused",
+);
 pub const WORKER_ONLY: Fault = Fault::new(
     ErrorCode::Denied,
     "only the worker or coordinator calls this provider",

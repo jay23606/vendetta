@@ -68,10 +68,13 @@ impl Provider {
         if caller.kind != CallerKind::Worker {
             return Err(fault::WORKER_ONLY);
         }
-        let behalf = caller
-            .on_behalf
-            .as_deref()
-            .filter(|who| who.starts_with("plugin:"));
+        // A plugin's call, or the owner's side's; anyone else is refused,
+        // never taken as the owner's.
+        let behalf = match caller.on_behalf.as_deref() {
+            Some(who) if who.starts_with("plugin:") => Some(who),
+            Some(_) => return Err(fault::UNKNOWN_BEHALF),
+            None => None,
+        };
         match method {
             STATUS => answer(self.status()),
             SEARCH => answer(self.search(args(value)?, behalf)?),
