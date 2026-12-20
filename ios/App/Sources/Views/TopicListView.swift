@@ -58,6 +58,7 @@ struct TopicListView: View {
                 ConnectionBanner()
                 HomeHeader(
                     grouping: $grouping, selecting: $selecting, compose: { newAgent = .init() })
+                if !selecting { PlacesStrip() }
             }
             .background(Quiet.paper)
         }

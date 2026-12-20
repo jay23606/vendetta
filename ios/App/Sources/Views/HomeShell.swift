@@ -245,6 +245,73 @@ struct HomeHeader: View {
     }
 }
 
+/// The plugins' screens (the `nav` slot: Usage, Resources, Apps, Changes, Issues...) under the home header,
+/// one tap each, with their status figures and badges. They wrap onto more lines where they do not all fit.
+struct PlacesStrip: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let entries = model.uiSlot("nav")
+        if !entries.isEmpty {
+            PlacesFlow {
+                    ForEach(entries) { entry in
+                        Button {
+                            Haptics.select()
+                            model.run(entry)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: UiSymbol.system(entry.symbol)).font(.system(size: 13))
+                                Text(entry.label).font(Quiet.Fonts.meta).lineLimit(1)
+                                if let status = entry.status {
+                                    DockStatus(status: status)
+                                } else if entry.badge > 0 {
+                                    Text("\(entry.badge)").font(Quiet.Fonts.count).monospacedDigit().foregroundStyle(Quiet.muted)
+                                }
+                            }
+                            .foregroundStyle(Quiet.ink2)
+                            .padding(.horizontal, 8)
+                            .frame(minHeight: 36)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("place-\(entry.name)")
+                    }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Quiet.Metrics.gutter - 8)
+            .accessibilityIdentifier("places-strip")
+        }
+    }
+}
+
+/// Lays its children out left to right, wrapping onto the next line.
+struct PlacesFlow: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(proposal.width ?? .infinity, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let laid = arrange(bounds.width, subviews)
+        for (view, origin) in zip(subviews, laid.origins) {
+            view.place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: .unspecified)
+        }
+    }
+
+    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (size: CGSize, origins: [CGPoint]) {
+        var origins: [CGPoint] = []
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width { x = 0; y += row; row = 0 }
+            origins.append(CGPoint(x: x, y: y))
+            x += size.width + 2
+            row = max(row, size.height)
+            widest = max(widest, x)
+        }
+        return (CGSize(width: min(widest, width), height: y + row), origins)
+    }
+}
+
 /// The phone's tabs.
 enum HomeTabID: Hashable {
     case inbox, tasks, voice, more
@@ -268,9 +335,8 @@ struct MoreContent: View {
 
     var body: some View {
         let listing = model.homeListing
-        // Review in the list replaces the Changes page.
         let items = HomePlaces.items(model).filter {
-            !["compose", "chats", "tasks", "schedules", "settings"].contains($0.id) && $0.label != "Changes"
+            !["compose", "chats", "tasks", "schedules", "settings"].contains($0.id)
         }
         List {
             Section {

@@ -27,13 +27,13 @@ enum Quiet {
     /// `ink2` for UIKit text, such as a message's runs.
     static let ink2UI = dynamicUI(0x55555a, 0xa3a3a7)
     /// A read row's title, meta, times, section labels.
-    static let muted = dynamic(0x86868b, 0x76767a)
+    static let muted = dynamic(0x6b6b70, 0x909094)
     /// `muted` for UIKit, such as the composer's placeholder.
-    static let mutedUI = dynamicUI(0x86868b, 0x76767a)
+    static let mutedUI = dynamicUI(0x6b6b70, 0x909094)
     /// A read row's second line.
-    static let faint = dynamic(0xb0b0b4, 0x58585c)
+    static let faint = dynamic(0x8a8a8f, 0x7c7c80)
     /// `faint` for UIKit, as a message's time.
-    static let faintUI = dynamicUI(0xb0b0b4, 0x58585c)
+    static let faintUI = dynamicUI(0x8a8a8f, 0x7c7c80)
     /// Hairlines.
     static let rule = dynamic(0xf1f1f3, 0x1f1f21)
     /// Outlines, leaders, and pending steps.

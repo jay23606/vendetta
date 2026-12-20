@@ -61,7 +61,8 @@ include every screen. Ctrl+1 to 9 open the numbered chats. Row keys show while A
 
 On the iPhone and iPad a tab bar holds Inbox (with how many agents need you), Tasks, Voice,
 and More: Schedules, History, Settings, and plugin pages such as the Overview. The Inbox header
-has the State and Projects switch, search, and New Agent. Swiping a row left shows Delete, Stop,
+has the State and Projects switch, search, and New Agent; under it every plugin screen (Overview,
+Changes, Issues, Resources, Apps, Usage, …) is one tap away with its figure or count. Swiping a row left shows Delete, Stop,
 and Pin, and **More** for the rest of the row's menu; a full swipe deletes.
 
 **Row size** in Settings (Compact, Regular, or Large) sets how tall the list's rows are on

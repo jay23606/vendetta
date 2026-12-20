@@ -69,6 +69,14 @@ menu() {
   until_has ui-section-studio
   look menu-page
 }
+# The home list with the plugins' screens under its header, each one tap away with its figure.
+home() {
+  until_says Master
+  [ -n "${BEFORE:-}" ] || until_has place-resources
+  look home; to "shot $out/home.png; tapid place-resources"; [ -z "${BEFORE:-}" ] || return 0
+  until_has ui-section-studio
+  look home-page
+}
 live() {
   open
   # The CPU gauge's figure moves off the fixture's within a few ticks.
@@ -118,6 +126,10 @@ want wide-dark && { ISIM_DARK=1 ISIM_DEVICE=ipadpro13 drive wide-dark opened MUX
 want single && { drive single single MUX_RESOURCES=single $still; cases_done; }
 want measuring && { drive measuring measuring MUX_RESOURCES=measuring $still; cases_done; }
 want menu && { drive menu menu MUX_RESOURCES=1 $still; cases_done; }
+want home && { drive home home MUX_RESOURCES=1 $still; cases_done; }
+want home-dark && { ISIM_DARK=1 drive home-dark home MUX_RESOURCES=1 $still; cases_done; }
+want home-wide && { ISIM_DEVICE=ipadpro13 drive home-wide home MUX_RESOURCES=1 $still; cases_done; }
+want home-wide-dark && { ISIM_DARK=1 ISIM_DEVICE=ipadpro13 drive home-wide-dark home MUX_RESOURCES=1 $still; cases_done; }
 want live && { drive live live MUX_RESOURCES=1; cases_done; }
 want overview && { ISIM_DEVICE=ipadpro13 drive overview overview MUX_RESOURCES=1 $still; cases_done; }
 want notices && { drive notices notices MUX_RESOURCES=1 $still; cases_done; }
@@ -157,6 +169,10 @@ check not says measuring "Processes"
 check has menu more-resources
 check says menu "88%"
 check has menu-page ui-section-studio
+# The home list carries the plugin screens under its header: Resources with its figure opens the page.
+check has home place-resources
+check says home "88%"
+check has home-page ui-section-studio
 # The figures move, and nothing else does.
 check not grep -q 'text=91%$' "$out/live.txt"
 check has live ui-section-studio
