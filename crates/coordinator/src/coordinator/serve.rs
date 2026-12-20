@@ -1004,8 +1004,8 @@ pub(super) fn worker_call(
         // worker checked at their terminal; a made host saves none.
         "coordinator_local_secret" => {
             ensure!(
-                !coordinator.registry.provisioned(id),
-                "admin_only: worker {id} runs on a host another worker made, and saves no secrets here"
+                coordinator.registry.is_owner_worker(id),
+                "admin_only: worker {id} is not one of the owner's own, and saves no secrets here"
             );
             return super::plugin_secrets::owner_call(coordinator, &params);
         }

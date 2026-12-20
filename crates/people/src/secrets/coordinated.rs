@@ -12,9 +12,11 @@ pub(super) const SCHEME: &str = "local";
 pub(super) const PLUGIN: &str = "local-secrets";
 
 /// Whether `local://` is the coordinator's for this worker: it is linked and
-/// serves no `local://` of its own.
+/// runs no `local-secrets` of its own (one that is starting or restarting
+/// keeps its owner's `local://` here).
 pub(super) fn forwarded() -> bool {
     vendetta_base::link::linked()
+        && !vendetta_plugins::is_enabled(PLUGIN)
         && !vendetta_plugins::services::declares(&service_for(SCHEME), STATUS)
 }
 
