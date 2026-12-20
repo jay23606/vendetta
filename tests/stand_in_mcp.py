@@ -8,7 +8,7 @@ started with, which shows whose environment ran it.
 
 http: `stand_in_mcp.py http PORT_FILE TOKEN` serves streamable HTTP on a
 loopback port (written to PORT_FILE), answering only requests that carry
-`Authorization: Bearer TOKEN`, with a session id and SSE replies.
+`Authorization: Bearer TOKEN` (any request when TOKEN is `-`), with a session id and SSE replies.
 
 oauth: `stand_in_mcp.py oauth PORT_FILE STATE_DIR CLIENT_ID REFRESH` serves the
 same on `/mcp` to whoever carries an access token it granted, with OAuth
@@ -96,7 +96,7 @@ def serve_http(port_file, token):
 
         def do_POST(self):
             body = self.rfile.read(int(self.headers.get('content-length', 0)))
-            if self.headers.get('authorization') != f'Bearer {token}':
+            if token != '-' and self.headers.get('authorization') != f'Bearer {token}':
                 self.send_response(401)
                 self.send_header('content-length', '0')
                 self.end_headers()

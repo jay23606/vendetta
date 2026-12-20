@@ -1,0 +1,276 @@
+//! The owner's library of skills and MCP servers (docs/skills-and-tools.md):
+//! review, install, update, list and remove, kept by the coordinator's tools
+//! plugin (or this worker's, with no coordinator) and reached through the
+//! worker the owner is on.
+
+use super::{plugins::Done, request};
+use crate::schema::{Typed, typed};
+use serde::{Deserialize, Serialize};
+
+/// This group's typed methods.
+pub(crate) fn schemas() -> Vec<Typed> {
+    vec![
+        typed::<SkillReview>(),
+        typed::<SkillInstall>(),
+        typed::<SkillUpdate>(),
+        typed::<SkillRemove>(),
+        typed::<SkillList>(),
+        typed::<McpAdd>(),
+        typed::<McpRemove>(),
+        typed::<McpList>(),
+        typed::<McpLoginBegin>(),
+        typed::<McpLoginFinish>(),
+        typed::<SkillImport>(),
+    ]
+}
+
+/// Fetches a source and reads the skills in it whole, installing nothing:
+/// anyone's to ask.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SkillReview {
+    /// `OWNER/REPO[/FOLDER]`, `HOST/OWNER/REPO[/FOLDER]`, or a git URL or
+    /// path with `//FOLDER`; with `live`, a folder's absolute path.
+    pub source: String,
+    #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
+    pub git_ref: Option<String>,
+    /// A folder of the owner's read where it is, with no commit.
+    #[serde(default)]
+    pub live: bool,
+}
+
+request!(SkillReview = "skill_review" => SkillReviewed);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SkillReviewed {
+    pub source: String,
+    #[serde(default, rename = "ref")]
+    pub git_ref: Option<String>,
+    /// The commit the skills were read at; none for a live folder.
+    #[serde(default)]
+    pub commit: Option<String>,
+    pub skills: Vec<ReviewedSkill>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ReviewedSkill {
+    pub name: String,
+    pub description: String,
+    pub hash: String,
+    pub bytes: u64,
+    pub files: Vec<ReviewedFile>,
+    /// The library's entry of this name, when there is one.
+    #[serde(default)]
+    pub installed: Option<SkillRow>,
+    /// Unified diffs of what an update would change, per file.
+    #[serde(default)]
+    pub changes: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ReviewedFile {
+    pub path: String,
+    pub sha256: String,
+    pub bytes: u64,
+    /// The file's text, when it is text.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// Why the scan flagged it: confirmed by its path and SHA-256.
+    #[serde(default)]
+    pub flagged: Option<String>,
+}
+
+/// A flagged file the owner confirmed.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Confirmed {
+    pub path: String,
+    pub sha256: String,
+}
+
+/// Installs the skills of a source at the commit the owner saw, or a live
+/// folder: the owner's alone.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SkillInstall {
+    pub source: String,
+    #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
+    pub git_ref: Option<String>,
+    /// The commit reviewed; refused when the source moved since. A live
+    /// folder has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// The skills to install, all of the source's when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub confirm: Vec<Confirmed>,
+    #[serde(default)]
+    pub live: bool,
+}
+
+request!(SkillInstall = "skill_install" => SkillsInstalled);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SkillsInstalled {
+    pub installed: Vec<SkillRow>,
+}
+
+/// Moves an installed skill to the commit the owner saw: the owner's alone.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SkillUpdate {
+    pub name: String,
+    pub commit: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub confirm: Vec<Confirmed>,
+}
+
+request!(SkillUpdate = "skill_update" => SkillRow);
+
+/// Removes a skill from the library: the owner's alone.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SkillRemove {
+    pub name: String,
+}
+
+request!(SkillRemove = "skill_remove" => Done);
+
+/// The library's skills.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SkillList {}
+
+request!(SkillList = "skill_list" => SkillListing);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SkillListing {
+    pub revision: u64,
+    pub skills: Vec<SkillRow>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SkillRow {
+    pub name: String,
+    pub description: String,
+    pub hash: String,
+    pub bytes: u64,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default, rename = "ref")]
+    pub git_ref: Option<String>,
+    #[serde(default)]
+    pub commit: Option<String>,
+    /// The worker and folder it is read live from.
+    #[serde(default)]
+    pub live: Option<String>,
+    pub builtin: bool,
+}
+
+/// Adds an MCP server to the library: its URL, and header values that are
+/// secret references (`scheme://...`), never literals but for plain headers.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct McpAdd {
+    pub name: String,
+    pub url: String,
+    #[serde(default)]
+    pub headers: std::collections::BTreeMap<String, String>,
+}
+
+request!(McpAdd = "mcp_add" => McpRow);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct McpRemove {
+    pub name: String,
+}
+
+request!(McpRemove = "mcp_remove" => Done);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct McpList {}
+
+request!(McpList = "mcp_list" => McpListing);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct McpListing {
+    pub revision: u64,
+    pub servers: Vec<McpRow>,
+}
+
+/// One server of the library. `headers` hold references, never values.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct McpRow {
+    pub name: String,
+    pub url: String,
+    #[serde(default)]
+    pub headers: std::collections::BTreeMap<String, String>,
+    /// Signed in with `vendetta mcp login`.
+    pub oauth: bool,
+}
+
+/// Begins signing in to an MCP server: the address to open in a browser,
+/// which sends the answer to `redirect`, a loopback address the caller listens on.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct McpLoginBegin {
+    pub name: String,
+    pub redirect: String,
+}
+
+request!(McpLoginBegin = "mcp_login_begin" => McpLoginStarted);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct McpLoginStarted {
+    pub session: String,
+    pub url: String,
+}
+
+/// Finishes a sign-in with what the browser sent back.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct McpLoginFinish {
+    pub session: String,
+    pub code: String,
+    pub state: String,
+}
+
+request!(McpLoginFinish = "mcp_login_finish" => McpRow);
+
+/// Copies skills the owner's harnesses hold into the library, once, and
+/// removes the real folder of each that lies in a skills folder of
+/// theirs (`~/.agents/skills`, `~/.claude/skills`, `~/.codex/skills`,
+/// OpenCode's). The harnesses' own entries are removed afterwards, by the
+/// caller, through `tools_harness_import`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SkillImport {
+    pub skills: Vec<ImportedSkill>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImportedSkill {
+    pub name: String,
+    /// The folder the skill really is in, absolute.
+    pub folder: String,
+    /// Remove `folder` once the library holds a verified copy: refused
+    /// unless it lies in a skills folder of a harness.
+    #[serde(default)]
+    pub remove_real: bool,
+    /// Flagged files, by path and digest.
+    #[serde(default)]
+    pub confirm: Vec<Confirmed>,
+}
+
+request!(SkillImport = "skill_import" => SkillImported);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SkillImported {
+    pub installed: Vec<SkillRow>,
+    /// The folders removed.
+    pub removed: Vec<String>,
+}

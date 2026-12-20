@@ -22,7 +22,7 @@ pub struct Outcome {
     pub harness: String,
     pub target: String,
     pub dir: PathBuf,
-    /// `registered`, `unsupported`, or `error`.
+    /// `registered`, `removed` (its folder is gone), `unsupported`, or `error`.
     pub state: &'static str,
     /// How the harness loads the folder.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -113,8 +113,9 @@ fn apply(id: &str) {
         let outcome = register(id, &request);
         let key = (id.to_owned(), request.target.clone());
         let mut done = DONE.lock().unwrap();
-        // A removal ends the entry; a target not wanted any more shows nowhere.
-        if request.gone && outcome.state != "error" {
+        // A target not wanted any more shows nowhere; one whose folder is gone
+        // shows as removed.
+        if request.gone && outcome.state != "error" && !desired.contains_key(&request.target) {
             done.remove(&key);
         } else {
             done.insert(key, outcome);
@@ -138,6 +139,9 @@ fn register(id: &str, request: &RegisterRequest) -> Outcome {
         Ok(done) => {
             outcome.how = done.how;
             outcome.clashes = done.clashes;
+            if request.gone {
+                outcome.state = "removed";
+            }
         }
         Err(error) if format!("{error:#}").starts_with("unsupported") => {
             outcome.state = "unsupported";

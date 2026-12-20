@@ -65,6 +65,7 @@ impl Clients {
         stream: UnixStream,
         pid: u32,
         proxy: Option<String>,
+        provider: Option<String>,
         coordinator: &Arc<Coordinator>,
     ) -> Result<()> {
         let stalled = vendetta_protocol::deadline("CONTROL_STALLED", STALLED);
@@ -79,12 +80,16 @@ impl Clients {
             conduit,
             coordinator: coordinator.clone(),
             subscribers: self.subscribers.clone(),
-            kind: match proxy {
-                Some(plugin) => Kind::Proxy {
+            kind: match (proxy, provider) {
+                (Some(plugin), _) => Kind::Proxy {
                     plugin,
                     watch: None,
                 },
-                None => Kind::Owner {
+                (None, Some(plugin)) => Kind::Provider {
+                    plugin,
+                    connection: NEXT_PROVIDER.fetch_add(1, Ordering::AcqRel),
+                },
+                (None, None) => Kind::Owner {
                     gate: Gate::new(pid),
                     pid,
                 },
@@ -107,7 +112,16 @@ pub(super) struct Client {
     open: Arc<AtomicUsize>,
 }
 
+/// The services registry's number for each provider plugin's connection.
+static NEXT_PROVIDER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 enum Kind {
+    /// A password manager the coordinator runs: it serves `secrets-SCHEME`
+    /// through the services registry, as on a worker (`plugin_secrets.rs`).
+    Provider {
+        plugin: String,
+        connection: u64,
+    },
     Owner {
         gate: Gate,
         pid: u32,
@@ -174,6 +188,29 @@ impl park::Connection for Client {
                     &method,
                     params,
                 ),
+                Kind::Provider { plugin, connection } => {
+                    if method == "hello" {
+                        serde_json::to_value(Welcome {
+                            protocol: vendetta_protocol::PROTOCOL,
+                            tmux_socket: Default::default(),
+                            build: self.coordinator.registry.build().clone(),
+                        })
+                        .map_err(Into::into)
+                    } else if method == "subscribe" {
+                        serde_json::from_value::<Subscribe>(params)
+                            .map(|subscribe| {
+                                self.subscribers
+                                    .0
+                                    .lock()
+                                    .unwrap()
+                                    .push((Arc::downgrade(&self.conduit), subscribe.topics));
+                                json!({})
+                            })
+                            .map_err(Into::into)
+                    } else {
+                        super::plugin_secrets::provider_answer(*connection, plugin, &method, params)
+                    }
+                }
                 Kind::Proxy { plugin, watch } => {
                     let result = super::proxies::answer(&self.coordinator, plugin, &method, params);
                     if method == "subscribe" && watch.is_none() {
@@ -203,6 +240,9 @@ impl park::Connection for Client {
     }
 
     fn end(self) {
+        if let Kind::Provider { connection, .. } = &self.kind {
+            vendetta_plugins::services::forget(*connection);
+        }
         self.conduit.close();
         // Its peer sees the end, though the events writer holds a clone.
         let _ = self

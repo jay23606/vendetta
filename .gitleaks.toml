@@ -5,6 +5,7 @@ useDefault = true
 [allowlist]
 paths = [
   '''plugins/claude-proxy/src/share/scan\.rs''',
+  '''crates/library/src/scan\.rs''',
   '''tests/stand_in_secrets\.py''',
   '''plugins/proton-pass/src/tests\.rs''',
   '''plugins/discord/src/discord_rendering/tests\.rs''',

@@ -5,7 +5,6 @@ Rules for `workflows`, `src/control/methods/workflows.rs`, and `crates/protocol/
 ## Where things live
 
 - `workflows/default/` is the built-in `default`, compiled in and always loaded; `[workflows.default]` holds only its settings.
-- `workflows::page` (Settings → Workflows) is answered in `control/server.rs` and is the owner's alone.
 - Delivery by harness capability: `system_instructions` harnesses read `agent_instructions` themselves (root sessions only, 30 s cache, last text kept on a failed read); `launch_instructions` (Codex) gets them as launch arguments at create and each restore (at most 8 KiB, never in the launch journal); others, or any whose text changed, get `workflows::preamble` ahead of the first send, once per process and digest.
 - A sandbox's asks go to its host (`host.rs`); the host takes only the agent's key and named role and finds it in the sandbox's listing.
 

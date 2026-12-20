@@ -62,6 +62,19 @@ fn call<A: Serialize, R: DeserializeOwned>(
     ask: bool,
     stop: &AtomicBool,
 ) -> Result<R> {
+    call_for(scheme, method, args, wait, ask, None, stop)
+}
+
+/// [`call`], on behalf of plugin `on_behalf` (`secrets::on_behalf_of`) when named.
+fn call_for<A: Serialize, R: DeserializeOwned>(
+    scheme: &str,
+    method: &str,
+    args: &A,
+    wait: Duration,
+    ask: bool,
+    on_behalf: Option<&str>,
+    stop: &AtomicBool,
+) -> Result<R> {
     let service = service_for(scheme);
     let wait = match vendetta_plugins::secrets_plugin(scheme) {
         Some(plugin) if ask => {
@@ -88,7 +101,7 @@ fn call<A: Serialize, R: DeserializeOwned>(
         &service,
         method,
         serde_json::to_value(args)?,
-        None,
+        on_behalf,
         Some(DEADLINE),
         stop,
     )
@@ -193,4 +206,31 @@ pub fn reveal(scheme: &str, args: &RevealArgs, stop: &AtomicBool) -> Result<Reve
         return Err(coded(ErrorCode::TooLarge, ""));
     }
     Ok(revealed)
+}
+
+/// What `scheme`'s provider is for the items a plugin keeps: one that serves
+/// `update` keeps owners ([`vendetta_secrets::plugin_api`]). The worker and the
+/// coordinator both read their own services registry through this.
+pub fn plugin_provider(scheme: &str) -> vendetta_secrets::plugin_api::Provider {
+    use vendetta_secrets::plugin_api::Provider;
+    let service = service_for(scheme);
+    if vendetta_plugins::services::declares(&service, vendetta_protocol::secrets::UPDATE) {
+        Provider::Owning
+    } else if vendetta_plugins::services::declares(&service, REVEAL) {
+        Provider::Plain
+    } else {
+        Provider::None
+    }
+}
+
+/// A call of `scheme`'s provider for a plugin's own items, as the host itself
+/// or on behalf of the plugin (`on_behalf`), answered as the provider did.
+pub fn plugin_call(
+    scheme: &str,
+    method: &str,
+    args: Value,
+    on_behalf: Option<&str>,
+    stop: &AtomicBool,
+) -> Result<Value> {
+    call_for(scheme, method, &args, Duration::ZERO, true, on_behalf, stop)
 }

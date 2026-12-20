@@ -1,0 +1,801 @@
+//! `vendetta skill`: review, install, update, list and remove the owner's
+//! skills through the worker, which checks who is asking.
+
+use anyhow::{Context, Result, bail};
+use clap::Subcommand;
+use std::time::Duration;
+use vendetta_protocol::Client;
+use vendetta_protocol::rpc::library::{
+    Confirmed, ImportedSkill, McpAdd, McpList, McpLoginBegin, McpLoginFinish, McpRemove, McpRow,
+    ReviewedSkill, SkillImport, SkillInstall, SkillList, SkillRemove, SkillReview, SkillReviewed,
+    SkillRow, SkillUpdate,
+};
+
+/// How long a fetch may take through the worker.
+const FETCH_TIME: Duration = Duration::from_secs(6 * 60);
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Fetch a source and print its skills whole: their files, what the scan
+    /// flagged, and the commit an install pins. Installs nothing.
+    Review {
+        /// OWNER/REPO[/FOLDER] on GitHub, HOST/OWNER/REPO[/FOLDER], or a git
+        /// URL or path with //FOLDER after it.
+        source: String,
+        #[arg(long = "ref")]
+        git_ref: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Review a source, then, once you confirm, install its skills at that
+    /// commit for every agent of yours.
+    Install {
+        source: String,
+        #[arg(long = "ref")]
+        git_ref: Option<String>,
+        /// Install only these of the source's skills; all when none.
+        #[arg(long = "skill")]
+        names: Vec<String>,
+        /// Read a folder of yours live, where it is: no commit is pinned.
+        #[arg(long)]
+        live: bool,
+        /// Confirm a flagged file, `PATH:SHA256`.
+        #[arg(long = "confirm")]
+        confirm: Vec<String>,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Fetch an installed skill's source again; once you confirm what
+    /// changed, move it to the new commit.
+    Update {
+        name: String,
+        /// Only say whether it changed.
+        #[arg(long)]
+        check: bool,
+        /// Confirm a flagged file, `PATH:SHA256`.
+        #[arg(long = "confirm")]
+        confirm: Vec<String>,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Take the skills your harnesses hold (Claude's, Codex's, omp's, OpenCode's,
+    /// Antigravity's and `~/.agents/skills`) into the library, once: each is
+    /// copied and checked, then removed from the harnesses. A skill several
+    /// of them link is one.
+    Import {
+        /// Only these; all when none.
+        names: Vec<String>,
+        /// Confirm a flagged file, `PATH:SHA256`.
+        #[arg(long = "confirm")]
+        confirm: Vec<String>,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// The library's skills: name, source, commit.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove a skill from the library, for every agent.
+    #[command(visible_alias = "uninstall")]
+    Remove {
+        name: String,
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+fn worker() -> Result<Client> {
+    let socket = vendetta_protocol::socket_path()?;
+    Client::connect(&socket, "cli")
+        .context("The Vendetta worker is not running; start it with `vendetta notify start`")
+}
+
+/// Asks `question` at the terminal; refused without one.
+fn confirm(question: &str, yes: bool) -> Result<bool> {
+    use std::io::{BufRead, IsTerminal, Write};
+    if yes {
+        return Ok(true);
+    }
+    if !std::io::stdin().is_terminal() {
+        bail!("Confirm at a terminal, or pass --yes");
+    }
+    eprint!("{question} [y/N] ");
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().lock().read_line(&mut answer)?;
+    Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
+}
+
+fn confirmed(given: &[String]) -> Result<Vec<Confirmed>> {
+    given
+        .iter()
+        .map(|text| {
+            let (path, sha256) = text
+                .rsplit_once(':')
+                .with_context(|| format!("{text}: --confirm takes PATH:SHA256"))?;
+            Ok(Confirmed {
+                path: path.to_owned(),
+                sha256: sha256.to_owned(),
+            })
+        })
+        .collect()
+}
+
+fn print_skill(skill: &ReviewedSkill) {
+    println!("== {} ({} bytes) {}", skill.name, skill.bytes, skill.hash);
+    if !skill.description.is_empty() {
+        println!("{}", skill.description);
+    }
+    if let Some(installed) = &skill.installed {
+        println!(
+            "Installed: {}",
+            installed.commit.as_deref().unwrap_or("live or built in")
+        );
+    }
+    for file in &skill.files {
+        println!(
+            "--- {} ({} bytes, sha256 {})",
+            file.path, file.bytes, file.sha256
+        );
+        if let Some(reason) = &file.flagged {
+            println!("FLAGGED: {reason}");
+        }
+        match &file.text {
+            Some(text) => println!("{text}"),
+            None => println!("(binary)"),
+        }
+    }
+    for change in &skill.changes {
+        println!("{change}");
+    }
+}
+
+fn print_review(review: &SkillReviewed) {
+    println!(
+        "{} at {}",
+        review.source,
+        review.commit.as_deref().unwrap_or("a live folder")
+    );
+    for skill in &review.skills {
+        println!();
+        print_skill(skill);
+    }
+}
+
+/// The flagged files of `skills` the owner confirms at the terminal, or
+/// that `given` already did.
+fn flagged(skills: &[&ReviewedSkill], given: Vec<Confirmed>, yes: bool) -> Result<Vec<Confirmed>> {
+    let mut all = given;
+    for skill in skills {
+        for file in skill.files.iter().filter(|file| file.flagged.is_some()) {
+            if all
+                .iter()
+                .any(|c| c.path == file.path && c.sha256 == file.sha256)
+            {
+                continue;
+            }
+            // `--yes` never confirms a flagged file: it is named by digest.
+            if !confirm(
+                &format!(
+                    "{}/{} is flagged ({}); confirm sha256 {}?",
+                    skill.name,
+                    file.path,
+                    file.flagged.as_deref().unwrap_or_default(),
+                    file.sha256
+                ),
+                false,
+            )
+            .or_else(|error| {
+                if yes {
+                    bail!("{error}: pass --confirm PATH:SHA256")
+                } else {
+                    Err(error)
+                }
+            })? {
+                bail!("{}/{} is flagged and not confirmed", skill.name, file.path);
+            }
+            all.push(Confirmed {
+                path: file.path.clone(),
+                sha256: file.sha256.clone(),
+            });
+        }
+    }
+    Ok(all)
+}
+
+fn line(skill: &SkillRow) -> String {
+    let from = match (&skill.live, &skill.source, skill.builtin) {
+        (_, _, true) => "built in".to_owned(),
+        (Some(live), _, _) => format!("live {live}"),
+        (_, Some(source), _) => format!(
+            "{source} {}",
+            skill
+                .commit
+                .as_deref()
+                .map(|c| &c[..c.len().min(12)])
+                .unwrap_or_default()
+        ),
+        _ => String::new(),
+    };
+    format!("{:<24} {from}", skill.name)
+}
+
+fn harness_import(client: &Client, op: serde_json::Value) -> Result<serde_json::Value> {
+    client
+        .call_timeout("tools_harness_import", op, FETCH_TIME)
+        .context("Asking the harnesses")
+}
+
+fn import_skills(names: Vec<String>, given: Vec<String>, yes: bool) -> Result<()> {
+    let client = worker()?;
+    let home =
+        std::path::PathBuf::from(vendetta_protocol::dirs::var_os("HOME").context("No HOME")?);
+    let config = vendetta_protocol::dirs::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join(".config"));
+    let listed = harness_import(&client, serde_json::json!({"op": "list"}))?;
+    let (mut found, clashes) =
+        crate::import::found(&listed["results"], &home.join(".agents/skills"));
+    found.retain(|skill| names.is_empty() || names.contains(&skill.name));
+    for clash in &clashes {
+        eprintln!("Skipped: {clash}");
+    }
+    if found.is_empty() {
+        println!("No skills to import");
+        return Ok(());
+    }
+    let roots = crate::import::scanned(&home, &config);
+    let mut reviewed = Vec::new();
+    for skill in &found {
+        let review = client.request_timeout(
+            &SkillReview {
+                source: skill.real.display().to_string(),
+                git_ref: None,
+                live: true,
+            },
+            FETCH_TIME,
+        )?;
+        let Some(one) = review.skills.into_iter().find(|one| one.name == skill.name) else {
+            eprintln!(
+                "Skipped {}: {} holds no skill of that name",
+                skill.name,
+                skill.real.display()
+            );
+            continue;
+        };
+        println!();
+        print_skill(&one);
+        println!(
+            "In: {}",
+            skill
+                .entries
+                .iter()
+                .map(|(harness, path)| format!("{harness} ({})", path.display()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        reviewed.push((skill, one));
+    }
+    println!();
+    anyhow::ensure!(!reviewed.is_empty(), "Nothing to import");
+    let picked: Vec<&ReviewedSkill> = reviewed.iter().map(|(_, one)| one).collect();
+    if !confirm(
+        &format!(
+            "Copy {} into the library and remove them from your harnesses?",
+            picked
+                .iter()
+                .map(|s| s.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        yes,
+    )? {
+        bail!("Not imported");
+    }
+    let confirmed = flagged(&picked, confirmed(&given)?, yes)?;
+    let skills = reviewed
+        .iter()
+        .map(|(skill, one)| ImportedSkill {
+            name: skill.name.clone(),
+            folder: skill.real.display().to_string(),
+            remove_real: crate::import::removable(&skill.real, &roots).is_ok(),
+            confirm: confirmed
+                .iter()
+                .filter(|file| one.files.iter().any(|f| f.path == file.path))
+                .cloned()
+                .collect(),
+        })
+        .collect();
+    let done = client.request_timeout(&SkillImport { skills }, FETCH_TIME)?;
+    for skill in &done.installed {
+        println!("Imported {}", line(skill));
+    }
+    for folder in &done.removed {
+        println!("Removed {folder}");
+    }
+    // The copies are verified: the harnesses' entries go, exactly these.
+    let removed = harness_import(
+        &client,
+        serde_json::json!({"op": "remove", "skills": done.installed.iter().map(|s| &s.name).collect::<Vec<_>>()}),
+    )?;
+    for (harness, reply) in removed["results"].as_object().into_iter().flatten() {
+        match reply["error"].as_str() {
+            Some(error) => eprintln!("{harness}: could not remove its entries: {error}"),
+            None => println!("{harness}: entries removed"),
+        }
+    }
+    Ok(())
+}
+
+/// A server some harness holds, and which ones.
+struct Wanted {
+    url: String,
+    headers: std::collections::BTreeMap<String, String>,
+    who: Vec<String>,
+}
+
+fn import_servers(names: Vec<String>, yes: bool) -> Result<()> {
+    let client = worker()?;
+    let listed = harness_import(&client, serde_json::json!({"op": "list"}))?;
+    let mut take: std::collections::BTreeMap<String, Wanted> = std::collections::BTreeMap::new();
+    for (harness, reply) in listed["results"].as_object().into_iter().flatten() {
+        for server in reply["servers"].as_array().into_iter().flatten() {
+            let Some(name) = server["name"].as_str() else {
+                continue;
+            };
+            if !names.is_empty() && !names.iter().any(|wanted| wanted == name) {
+                continue;
+            }
+            match server["state"].as_str() {
+                Some("importable") => {
+                    let url = server["url"].as_str().unwrap_or_default().to_owned();
+                    let headers = server["headers"]
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                        .collect();
+                    match take.get_mut(name) {
+                        Some(same) if same.url == url => same.who.push(harness.clone()),
+                        Some(_) => eprintln!(
+                            "Skipped {name} in {harness}: another harness holds a different {name}"
+                        ),
+                        None => {
+                            take.insert(
+                                name.to_owned(),
+                                Wanted {
+                                    url,
+                                    headers,
+                                    who: vec![harness.clone()],
+                                },
+                            );
+                        }
+                    }
+                }
+                Some("blocked") => eprintln!(
+                    "{name} in {harness}: {}",
+                    server["hint"].as_str().unwrap_or("a header holds a secret")
+                ),
+                _ => eprintln!(
+                    "{name} in {harness}: runs a process, which Vendetta does not run; add its URL with `vendetta mcp add`"
+                ),
+            }
+        }
+    }
+    if take.is_empty() {
+        println!("No servers to import");
+        return Ok(());
+    }
+    for (name, wanted) in &take {
+        println!("{name}  {}  (in {})", wanted.url, wanted.who.join(", "));
+        for (header, value) in &wanted.headers {
+            println!("  {header}: {value}");
+        }
+    }
+    if !confirm(
+        "Add them to the library and remove them from your harnesses?",
+        yes,
+    )? {
+        bail!("Not imported");
+    }
+    let mut imported = Vec::new();
+    for (name, wanted) in take {
+        match client.request(&McpAdd {
+            name: name.clone(),
+            url: wanted.url,
+            headers: wanted.headers,
+        }) {
+            Ok(row) => {
+                println!("Imported {}", mcp_line(&row));
+                imported.push(name);
+            }
+            Err(error) => eprintln!("Skipped {name}: {error:#}"),
+        }
+    }
+    let removed = harness_import(
+        &client,
+        serde_json::json!({"op": "remove", "servers": imported}),
+    )?;
+    for (harness, reply) in removed["results"].as_object().into_iter().flatten() {
+        match reply["error"].as_str() {
+            Some(error) => eprintln!("{harness}: could not remove its entries: {error}"),
+            None => println!("{harness}: entries removed"),
+        }
+    }
+    Ok(())
+}
+
+pub fn run(command: Command) -> Result<()> {
+    match command {
+        Command::Import {
+            names,
+            confirm,
+            yes,
+        } => import_skills(names, confirm, yes)?,
+        Command::Review {
+            source,
+            git_ref,
+            json,
+        } => {
+            let review = worker()?.request_timeout(
+                &SkillReview {
+                    source,
+                    git_ref,
+                    live: false,
+                },
+                FETCH_TIME,
+            )?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&review)?);
+            } else {
+                print_review(&review);
+            }
+        }
+        Command::Install {
+            source,
+            git_ref,
+            names,
+            live,
+            confirm: given,
+            yes,
+        } => {
+            let client = worker()?;
+            let source = if live {
+                std::path::absolute(&source)?.display().to_string()
+            } else {
+                source
+            };
+            let review = client.request_timeout(
+                &SkillReview {
+                    source: source.clone(),
+                    git_ref: git_ref.clone(),
+                    live,
+                },
+                FETCH_TIME,
+            )?;
+            let picked: Vec<&ReviewedSkill> = review
+                .skills
+                .iter()
+                .filter(|skill| names.is_empty() || names.contains(&skill.name))
+                .collect();
+            if picked.is_empty() {
+                bail!(
+                    "{} holds {}: name one with --skill",
+                    review.source,
+                    review
+                        .skills
+                        .iter()
+                        .map(|s| s.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
+            println!(
+                "{} at {}",
+                review.source,
+                review.commit.as_deref().unwrap_or("a live folder")
+            );
+            for skill in &picked {
+                println!();
+                print_skill(skill);
+            }
+            println!();
+            if !confirm(
+                &format!(
+                    "Install {} for every agent of yours?",
+                    picked
+                        .iter()
+                        .map(|s| s.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                yes,
+            )? {
+                bail!("Not installed");
+            }
+            let confirm = flagged(&picked, confirmed(&given)?, yes)?;
+            let names = picked.iter().map(|skill| skill.name.clone()).collect();
+            let installed = client.request_timeout(
+                &SkillInstall {
+                    source,
+                    git_ref,
+                    commit: review.commit.clone(),
+                    names,
+                    confirm,
+                    live,
+                },
+                FETCH_TIME,
+            )?;
+            for skill in &installed.installed {
+                println!("Installed {}", line(skill));
+            }
+        }
+        Command::Update {
+            name,
+            check,
+            confirm: given,
+            yes,
+        } => {
+            let client = worker()?;
+            let listing = client.request(&SkillList {})?;
+            let entry = listing
+                .skills
+                .iter()
+                .find(|skill| skill.name == name)
+                .with_context(|| format!("No skill {name}"))?;
+            let source = entry
+                .source
+                .clone()
+                .with_context(|| format!("{name} is built in or live: nothing to fetch"))?;
+            let review = client.request_timeout(
+                &SkillReview {
+                    source,
+                    git_ref: entry.git_ref.clone(),
+                    live: false,
+                },
+                FETCH_TIME,
+            )?;
+            let skill = review
+                .skills
+                .iter()
+                .find(|skill| skill.name == name)
+                .with_context(|| format!("{} no longer holds {name}", review.source))?;
+            if skill.hash == entry.hash {
+                println!("{name} is current");
+                return Ok(());
+            }
+            if check {
+                println!(
+                    "{name} changed at {}",
+                    review.commit.as_deref().unwrap_or_default()
+                );
+                return Ok(());
+            }
+            print_skill(skill);
+            println!();
+            if !confirm(&format!("Move {name} to this commit?"), yes)? {
+                bail!("Not updated");
+            }
+            let confirm = flagged(&[skill], confirmed(&given)?, yes)?;
+            let row = client.request_timeout(
+                &SkillUpdate {
+                    name,
+                    commit: review.commit.clone().unwrap_or_default(),
+                    confirm,
+                },
+                FETCH_TIME,
+            )?;
+            println!("Updated {}", line(&row));
+        }
+        Command::List { json } => {
+            let listing = worker()?.request(&SkillList {})?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&listing)?);
+            } else {
+                for skill in &listing.skills {
+                    println!("{}", line(skill));
+                }
+            }
+        }
+        Command::Remove { name, yes } => {
+            if !confirm(&format!("Remove {name} for every agent of yours?"), yes)? {
+                bail!("Not removed");
+            }
+            worker()?.request(&SkillRemove { name: name.clone() })?;
+            println!("Removed {name}");
+        }
+    }
+    Ok(())
+}
+
+#[derive(Subcommand)]
+pub enum McpCommand {
+    /// Add an MCP server (a URL) for every agent of yours. A header's value is
+    /// a secret reference such as `local://MCP/brave/key`, never the secret.
+    Add {
+        name: String,
+        url: String,
+        /// `NAME=REFERENCE`, once per header.
+        #[arg(long = "header", value_name = "NAME=REFERENCE")]
+        headers: Vec<String>,
+    },
+    /// Remove a server from the library, for every agent.
+    #[command(visible_alias = "uninstall")]
+    Remove { name: String },
+    /// Sign in to a server that asks for it: your browser opens its page, and
+    /// the token is kept in the `[plugins.tools] tokens` vault.
+    Login { name: String },
+    /// Take the HTTP servers your harnesses hold into the library, once, and
+    /// remove them from the harnesses. A server with a secret in its header is
+    /// listed with what to do, never copied.
+    Import {
+        /// Only these; all when none.
+        names: Vec<String>,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// The library's servers.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+fn mcp_line(server: &McpRow) -> String {
+    let login = if server.oauth { "  signed in" } else { "" };
+    format!("{:<24} {}{login}", server.name, server.url)
+}
+
+pub fn run_mcp(command: McpCommand) -> Result<()> {
+    match command {
+        McpCommand::Add { name, url, headers } => {
+            let headers = headers
+                .iter()
+                .map(|text| {
+                    let (name, value) = text
+                        .split_once('=')
+                        .with_context(|| format!("{text}: --header takes NAME=REFERENCE"))?;
+                    Ok((name.to_owned(), value.to_owned()))
+                })
+                .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
+            let references = headers
+                .values()
+                .any(|value| crate::mcp::is_reference(value));
+            let added = worker()?.request(&McpAdd { name, url, headers })?;
+            println!("Added {}", mcp_line(&added));
+            if references {
+                // Its references wait for the owner's word, like the config's.
+                use std::io::IsTerminal;
+                if std::io::stdin().is_terminal() {
+                    let status = std::process::Command::new(std::env::current_exe()?)
+                        .args(["secret", "confirm"])
+                        .status()?;
+                    anyhow::ensure!(status.success(), "`vendetta secret confirm` did not finish");
+                } else {
+                    println!("Confirm its references: `vendetta secret confirm`");
+                }
+            }
+        }
+        McpCommand::Remove { name } => {
+            worker()?.request(&McpRemove { name: name.clone() })?;
+            println!("Removed {name}");
+        }
+        McpCommand::Import { names, yes } => import_servers(names, yes)?,
+        McpCommand::Login { name } => {
+            use std::io::{BufRead, BufReader, Write};
+            let client = worker()?;
+            let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+            let redirect = format!(
+                "http://127.0.0.1:{}/callback",
+                listener.local_addr()?.port()
+            );
+            let started = client.request_timeout(
+                &McpLoginBegin {
+                    name: name.clone(),
+                    redirect,
+                },
+                FETCH_TIME,
+            )?;
+            println!("Open this address to sign in to {name}:\n{}", started.url);
+            let _ = std::process::Command::new("xdg-open")
+                .arg(&started.url)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+            let deadline = std::time::Instant::now() + Duration::from_secs(5 * 60);
+            let (code, state) = loop {
+                anyhow::ensure!(
+                    std::time::Instant::now() < deadline,
+                    "The sign-in timed out"
+                );
+                listener.set_nonblocking(true)?;
+                let Ok((stream, _)) = listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(100));
+                    continue;
+                };
+                stream.set_nonblocking(false)?;
+                stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line)?;
+                let target = line
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or_default()
+                    .to_owned();
+                let query = target.split_once('?').map_or("", |(_, query)| query);
+                let get = |key: &str| {
+                    query
+                        .split('&')
+                        .filter_map(|pair| pair.split_once('='))
+                        .find(|(name, _)| *name == key)
+                        .map(|(_, value)| decode(value))
+                };
+                let mut stream = stream;
+                let (Some(code), Some(state)) = (get("code"), get("state")) else {
+                    let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+                    continue;
+                };
+                let page = "Signed in. You can close this tab.";
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{page}",
+                    page.len()
+                );
+                break (code, state);
+            };
+            let done = client.request_timeout(
+                &McpLoginFinish {
+                    session: started.session,
+                    code,
+                    state,
+                },
+                FETCH_TIME,
+            )?;
+            println!("Signed in to {}", done.name);
+        }
+        McpCommand::List { json } => {
+            let listing = worker()?.request(&McpList {})?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&listing)?);
+            } else if listing.servers.is_empty() {
+                println!("No MCP servers: `vendetta mcp add NAME URL`");
+            } else {
+                for server in &listing.servers {
+                    println!("{}", mcp_line(server));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A query value with its percent escapes decoded.
+fn decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'%' if at + 2 < bytes.len() => match u8::from_str_radix(&text[at + 1..at + 3], 16) {
+                Ok(byte) => {
+                    out.push(byte);
+                    at += 3;
+                }
+                Err(_) => {
+                    out.push(b'%');
+                    at += 1;
+                }
+            },
+            b'+' => {
+                out.push(b' ');
+                at += 1;
+            }
+            byte => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}

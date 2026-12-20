@@ -160,27 +160,6 @@ impl Session {
         };
         coordinator.router.add(id, name, link.clone());
         super::proxies::linked(coordinator, id);
-        if peer_protocol >= 7 {
-            let now = Instant::now();
-            let mut map = coordinator.suspended_pipes.lock().unwrap();
-            map.retain(|_, entry| entry.expires > now);
-            let opener_keys: Vec<_> = map
-                .iter()
-                .filter(|((worker_id, _), entry)| {
-                    worker_id == id
-                        && entry.pipe.target == super::tools::TARGET
-                        && entry.pipe.socket_name == super::tools::SOCKET
-                })
-                .map(|(k, _)| k.clone())
-                .collect();
-            let opener_pipes: Vec<_> = opener_keys
-                .into_iter()
-                .filter_map(|key| map.remove(&key).map(|entry| entry.pipe))
-                .collect();
-            if !opener_pipes.is_empty() {
-                link.resume_pipes(opener_pipes);
-            }
-        }
         // Every other worker rereads: this one's agents joined the fleet.
         for event in [Event::Agents, Event::History, Event::Sandboxes] {
             coordinator.router.event(id, event);

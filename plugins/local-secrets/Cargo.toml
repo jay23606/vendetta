@@ -1,0 +1,24 @@
+[package]
+name = "vendetta-local-secrets"
+version = "0.1.0"
+edition = "2024"
+description = "Vendetta's own sealed secrets: items in private encrypted files per vault, as local://VAULT/ITEM"
+license = "AGPL-3.0-only"
+
+[[bin]]
+name = "vendetta-local-secrets"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+libc.workspace = true
+ring.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+vendetta-protocol = { path = "../../crates/protocol" }
+vendetta-ui-common = { path = "../../crates/ui-common" }
+zeroize = "1"
+
+[dev-dependencies]
+tempfile.workspace = true

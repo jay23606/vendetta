@@ -1,7 +1,7 @@
 ---
 title: "Secrets"
 description: "Agents and Vendetta's own plugins can use passwords and tokens from your password manager."
-lastUpdated: 2026-12-09
+lastUpdated: 2026-12-20
 lead: false
 ---
 
@@ -15,10 +15,11 @@ or Vendetta's state.
 ## Turn it on
 
 A password manager plugin serves your vaults to the worker. Vendetta ships one for
-Proton Pass:
+Proton Pass and one that keeps items sealed in files on your host:
 
 ```toml
 [plugins.proton-pass]
+[plugins.local-secrets]
 ```
 
 Or press **Turn on Proton Pass** in the app, under Sharing → Passwords, which adds that
@@ -43,10 +44,33 @@ pass://Agents/npm/token             # its field "token"
 pass://Agents/CI%2FCD               # a "/" in a name is %2F
 ```
 
-The scheme picks the password manager (`pass` is Proton Pass). VAULT and ITEM are names
+The scheme picks the password manager (`pass` is Proton Pass, `local` is [Local secrets](#local-secrets)). VAULT and ITEM are names
 or the manager's ids. A name that matches two vaults or two items is refused; use the
 id that `vendetta secret search` prints. A reference may be shown anywhere; it holds no
 value.
+
+## Local secrets
+
+`local://VAULT/ITEM[/FIELD]` is a vault kept by Vendetta itself, with no account:
+
+```toml
+[plugins.local-secrets]
+# key = "file"                 # default "auto"
+```
+
+A vault is one file under `~/.local/state/vendetta/local-secrets/vaults/`, mode 0600 in a
+0700 folder, sealed with ChaCha20-Poly1305. Its key is made once and, where `systemd-creds`
+finds a TPM, sealed to it (`key.cred`); otherwise it is a private file (`key.bin`). A key
+that cannot be opened is `locked`: Vendetta never makes another beside it. Back the folder
+up with the key; sealed to a TPM, a vault does not open on another machine.
+
+Save what an agent or you hold with `vendetta secret save --vault MCP` as for any vault;
+agents see it only if `[secrets] agent_vaults` names it. Vendetta's own plugins keep items
+there too: the tools plugin saves each MCP sign-in under `local://MCP` (`[plugins.tools] tokens`),
+which only that plugin reads or changes. Another plugin saving an item under the same title gets `secrets_exists`, so it can learn that a title is taken but never read or change the item. A coordinator's `local://` holds what the
+coordinator's plugins keep and is read by them and its config's `{ secret }` references, never by
+agents ([Coordinator](/running/coordinator/#the-coordinators-config)). `pass://` cannot hold a
+plugin's items, because Proton Pass items are never changed in place.
 
 ## In your config
 

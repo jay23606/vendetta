@@ -15,7 +15,7 @@ Rules for `plugins/harness-omp`.
 
 ## Behavior to preserve
 
-Change these only when asked; add new ones here.
+The owner's rules: change them only when asked; add new ones here.
 
 - A root session's system prompt gets the `vendetta` skill line and the owner's workflows
   (`vendetta workflow mine`, at most every 30 s, last text kept on failure) in

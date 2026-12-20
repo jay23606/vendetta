@@ -1,6 +1,6 @@
 //! What a sandbox's Claude has of its own among the names the admin shares:
 //! its own skill or server of the same name wins, so the admin's is left out
-//! of the sandbox's target. Read from its Claude's skills folders and
+//! of the sandbox's target. Read from Claude's own skills folder and
 //! user-scope servers; only the names asked about are said.
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, path::PathBuf};
@@ -11,22 +11,16 @@ pub fn clashes(names: &Value) -> Value {
         .map(PathBuf::from)
         .or_else(|| home.as_ref().map(|home| home.join(".claude")));
     let mut skills = BTreeSet::new();
-    for folder in [
-        config.as_ref().map(|config| config.join("skills")),
-        home.as_ref().map(|home| home.join(".agents/skills")),
-    ]
-    .into_iter()
-    .flatten()
+    if let Some(folder) = config.as_ref().map(|config| config.join("skills"))
+        && let Ok(entries) = std::fs::read_dir(folder)
     {
-        if let Ok(entries) = std::fs::read_dir(folder) {
-            skills.extend(entries.flatten().filter_map(|entry| {
-                entry
-                    .path()
-                    .join("SKILL.md")
-                    .is_file()
-                    .then(|| entry.file_name().to_string_lossy().into_owned())
-            }));
-        }
+        skills.extend(entries.flatten().filter_map(|entry| {
+            entry
+                .path()
+                .join("SKILL.md")
+                .is_file()
+                .then(|| entry.file_name().to_string_lossy().into_owned())
+        }));
     }
     let json_path = match std::env::var_os("CLAUDE_CONFIG_DIR") {
         Some(dir) => PathBuf::from(dir).join(".claude.json"),

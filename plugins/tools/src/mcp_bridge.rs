@@ -348,7 +348,7 @@ fn unheard(quiet: Duration) -> Duration {
 fn start_failed(shared: &Shared, message: &Value) {
     let name = message["params"]["server"]
         .as_str()
-        .filter(|name| crate::share::inventory::valid_name(name))
+        .filter(|name| vendetta_library::discover::valid_name(name))
         .unwrap_or("This server");
     let text = format!("{name} couldn't start on {}'s side", shared.admin);
     let mut state = shared.state.lock().unwrap();

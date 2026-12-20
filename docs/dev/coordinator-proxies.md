@@ -47,5 +47,4 @@ These rules are the owner's: change them only when asked.
 ## Validation
 
 Integration tests here run at Deploy, not in the gate; run one by hand when you change it
-(`tests/map.toml`). `tests/coordinator_proxies.py` also prints CPU and memory; `python3
-tests/shared_tools.py --coordinator` runs the shared tools checks on a joined worker.
+(`tests/map.toml`). `tests/coordinator_proxies.py` also prints CPU and memory.

@@ -3,12 +3,13 @@
 //! it (`vendetta_people::claude_proxy::current_targets`, the same targets the Claude
 //! proxy serves the login to), and its report: each target's state and the
 //! sessions using each server, counts only.
-pub(crate) mod fleet;
+pub(crate) mod pipe;
 
 use anyhow::Result;
 use serde_json::{Value, json};
 use vendetta_protocol::rpc::ui::{
-    PluginState, ProxyTarget, ToolsReport, ToolsState, ToolsTargetList, ToolsTargetState,
+    PluginState, ProxyTarget, ToolsRegistration, ToolsReport, ToolsState, ToolsTargetList,
+    ToolsTargetState,
 };
 
 vendetta_instance::instance_local! {
@@ -30,8 +31,8 @@ fn valid(report: &Value) -> bool {
     report.as_object().is_some_and(|object| {
         object
             .keys()
-            .all(|key| matches!(key.as_str(), "targets" | "offered"))
-    }) && (report["offered"].is_null() || report["offered"].is_boolean())
+            .all(|key| matches!(key.as_str(), "targets" | "library"))
+    }) && (report["library"].is_null() || report["library"].is_object())
         && report["targets"].as_array().is_some_and(|targets| {
             targets.len() <= 4096
                 && targets.iter().all(|target| {
@@ -44,6 +45,9 @@ fn valid(report: &Value) -> bool {
                                     | "sandbox"
                                     | "state"
                                     | "error"
+                                    | "dir"
+                                    | "inside"
+                                    | "revision"
                                     | "mcp_in_use"
                                     | "served"
                             )
@@ -78,13 +82,21 @@ pub fn report(report: &ToolsReport) -> Result<bool> {
     Ok(REPORT.keep(report))
 }
 
-/// The host target's folder, `tools/host/shared`, in every running harness:
-/// registered while it exists, removed once it is gone. The other targets'
-/// folders are in sandboxes and containers, where their own harnesses
-/// register them.
+/// The host target's folder (`dir` in the report, the same path as the
+/// target's own processes see it) in every running harness: registered
+/// while it exists, removed once it is gone. The other targets' folders
+/// are in sandboxes and containers, where their own harnesses register them.
 pub fn register_host() {
-    let dir = vendetta_protocol::state_directory().join("tools/host/shared");
-    vendetta_agents::agents::harness_tools::desired(vec![("host".to_owned(), dir)]);
+    let report = REPORT
+        .get()
+        .and_then(|report| serde_json::from_value::<ToolsReport>(report).ok());
+    let hosts = report
+        .iter()
+        .flat_map(|report| &report.targets)
+        .filter(|target| target.kind == "host")
+        .filter_map(|target| Some((target.id.clone(), target.dir.clone()?.into())))
+        .collect();
+    vendetta_agents::agents::harness_tools::desired(hosts);
 }
 
 /// The plugin ended: its report goes with it.
@@ -103,12 +115,27 @@ pub fn status() -> ToolsState {
             ToolsState {
                 pending: pending(&wanted, &report.targets),
                 targets: report.targets,
-                offered: report.offered,
+                library: report.library,
                 plugin: PluginState::Running,
+                registrations: registrations(),
             }
         }
         None => ToolsState::default(),
     }
+}
+
+fn registrations() -> Vec<ToolsRegistration> {
+    vendetta_agents::agents::harness_tools::status()
+        .into_iter()
+        .map(|outcome| ToolsRegistration {
+            target: outcome.target,
+            harness: outcome.harness,
+            state: outcome.state.to_owned(),
+            how: outcome.how,
+            clashes: outcome.clashes.into_iter().map(|skip| skip.name).collect(),
+            error: Some(outcome.error).filter(|error| !error.is_empty()),
+        })
+        .collect()
 }
 
 /// The targets whose picks the plugin's report does not show served yet,
@@ -154,13 +181,13 @@ fn describe(status: &Value, sources: &Value) -> String {
         );
         return out;
     }
-    let offered = status["offered"] != false;
+    let library = &status["library"];
     out.push_str(&format!(
-        "Tools plugin: running, {}\n",
-        if offered {
-            "offered to the fleet"
-        } else {
-            "not offered to the fleet"
+        "Tools plugin: running, library {}\n",
+        match (library["revision"].as_u64(), library["connected"] == true) {
+            (Some(revision), true) => format!("at revision {revision}"),
+            (Some(revision), false) => format!("at revision {revision}, the coordinator is away"),
+            (None, _) => "not heard yet".to_owned(),
         }
     ));
     out.push_str("Servers:\n");
@@ -203,6 +230,39 @@ fn describe(status: &Value, sources: &Value) -> String {
         out.push_str(&line);
         out.push('\n');
     }
+    out.push_str("Harnesses:\n");
+    let registrations = status["registrations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if registrations.is_empty() {
+        out.push_str("  none\n");
+    }
+    for entry in registrations {
+        let mut line = format!(
+            "  {:<8} {:<20} {}",
+            entry["harness"].as_str().unwrap_or_default(),
+            entry["target"].as_str().unwrap_or_default(),
+            entry["state"].as_str().unwrap_or_default()
+        );
+        if let Some(how) = entry["how"].as_str().filter(|how| !how.is_empty()) {
+            line.push_str(&format!(", {how}"));
+        }
+        let clashes: Vec<&str> = entry["clashes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        if !clashes.is_empty() {
+            line.push_str(&format!(", yours kept: {}", clashes.join(", ")));
+        }
+        if let Some(error) = entry["error"].as_str() {
+            line.push_str(&format!(" ({error})"));
+        }
+        out.push_str(&line);
+        out.push('\n');
+    }
     out
 }
 
@@ -212,12 +272,12 @@ mod tests {
 
     #[test]
     fn the_status_says_the_plugin_servers_and_targets() {
-        let status = json!({"plugin": "running", "offered": true, "targets": [
+        let status = json!({"plugin": "running", "library": {"revision": 7, "connected": true}, "targets": [
             {"id": "sandbox:shop", "state": "ready", "error": null, "mcp_in_use": {"web": 2, "stand": 0}}]});
         let sources = json!({"items": [{"title": "web", "state": "ok"},
                                        {"title": "broken", "state": "failed", "reason": "Couldn't start"}]});
         let text = describe(&status, &sources);
-        assert!(text.contains("offered to the fleet"), "{text}");
+        assert!(text.contains("library at revision 7"), "{text}");
         assert!(
             text.contains("broken") && text.contains("(Couldn't start)"),
             "{text}"
@@ -273,5 +333,23 @@ mod tests {
         assert_eq!(pending(&wanted, &reported), ["host", "sandbox:c"]);
         let served = [state("host", Some(&["stand@coordinator"]), "ready")];
         assert_eq!(pending(&wanted[..1], &served), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_status_lists_each_harness_registration() {
+        let status = json!({"plugin": "running", "library": {}, "targets": [], "registrations": [
+            {"target": "agents", "harness": "omp", "state": "registered", "how": "skills.customDirectories", "clashes": ["pass"]},
+            {"target": "agents", "harness": "codex", "state": "error", "how": "", "clashes": [], "error": "config.toml is not TOML"}]});
+        let text = describe(&status, &json!({"items": []}));
+        assert!(
+            text.contains("omp")
+                && text.contains("skills.customDirectories")
+                && text.contains("yours kept: pass"),
+            "{text}"
+        );
+        assert!(
+            text.contains("codex") && text.contains("(config.toml is not TOML)"),
+            "{text}"
+        );
     }
 }

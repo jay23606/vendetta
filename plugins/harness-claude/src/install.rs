@@ -54,50 +54,7 @@ const FILES: &[(&str, &str)] = &[
         ".claude-plugin/plugin.json",
         include_str!("../integrations/.claude-plugin/plugin.json"),
     ),
-    // Claude lists the Mod's folder as the vendetta skill too.
-    (
-        "SKILL.md",
-        include_str!("../../../integrations/skills/vendetta/SKILL.md"),
-    ),
 ];
-
-/// The skills beside the Mod's that a project sandbox lists too, at this binary's version:
-/// on the host `install.sh` links them from the shared skills folder.
-const SANDBOX_SKILLS: [(&str, &str); 3] = [
-    (
-        "vendetta-teams",
-        include_str!("../../../integrations/skills/vendetta-teams/SKILL.md"),
-    ),
-    (
-        "vendetta-pages",
-        include_str!("../../../integrations/skills/vendetta-pages/SKILL.md"),
-    ),
-    (
-        "vendetta-alerts",
-        include_str!("../../../integrations/skills/vendetta-alerts/SKILL.md"),
-    ),
-];
-
-/// In a project sandbox, the skills beside the Mod's, replaced at each start. A link
-/// there, or a skill of the name that is not ours, is the agent's and stays.
-fn install_sandbox_skills(config: &Path) -> Result<()> {
-    for (name, source) in SANDBOX_SKILLS {
-        let folder = config.join("skills").join(name);
-        if fs::symlink_metadata(&folder).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
-            continue;
-        }
-        let path = folder.join("SKILL.md");
-        let ours = match fs::read_to_string(&path) {
-            Ok(text) => text.lines().nth(1) == Some(&format!("name: {name}")),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
-            Err(error) => return Err(error.into()),
-        };
-        if ours {
-            vendetta_harness::install_extension_file(&path, source, None)?;
-        }
-    }
-    Ok(())
-}
 
 /// Claude's folder: `CLAUDE_CONFIG_DIR`, else `~/.claude`.
 fn claude_folder() -> Result<PathBuf> {
@@ -157,9 +114,6 @@ pub(super) fn uninstall_from(config: &Path) -> Result<Vec<PathBuf>> {
 pub(crate) fn install() -> Result<()> {
     let config = claude_folder()?;
     let destination = install_into(Path::new("claude"), &config, &std::env::current_exe()?)?;
-    if std::env::var_os("VENDETTA_SANDBOX").is_some() {
-        install_sandbox_skills(&config)?;
-    }
     println!(
         "Installed native Claude integration at {}. Restart Claude Code and resume your session to load it; existing native modules may reload automatically when their files change. Plugin enablement, trust, permissions, and authentication settings were not changed.",
         destination.display()
@@ -228,6 +182,8 @@ pub(super) fn install_into(claude: &Path, config: &Path, executable: &Path) -> R
     for (path, source) in FILES {
         vendetta_harness::install_extension_file(&destination.join(path), source, None)?;
     }
+    // The skill an older install put in the Mod's folder: the library gives it now.
+    let _ = fs::remove_file(destination.join("SKILL.md"));
     if changed {
         vendetta_harness::install_extension_file(
             &settings_path,
@@ -328,41 +284,6 @@ mod tests {
             .map(|part| part.parse().unwrap())
             .collect();
         assert!(pinned.as_slice() >= MINIMUM.as_slice(), "{pinned:?}");
-    }
-
-    #[test]
-    fn a_sandbox_gets_the_pages_and_alerts_skills_and_keeps_its_own_of_those_names() {
-        let config = tempfile::tempdir().unwrap();
-        let skills = config.path().join("skills");
-        fs::create_dir_all(skills.join("vendetta-pages")).unwrap();
-        fs::write(
-            skills.join("vendetta-pages/SKILL.md"),
-            "---\nname: vendetta-pages\ndescription: old\n---\n",
-        )
-        .unwrap();
-        install_sandbox_skills(config.path()).unwrap();
-        for (name, source) in SANDBOX_SKILLS {
-            assert_eq!(
-                fs::read_to_string(skills.join(name).join("SKILL.md")).unwrap(),
-                source
-            );
-        }
-        // A skill of the name the agent wrote, or a link, stays.
-        let own = "---\nname: my-alerts\ndescription: mine\n---\n";
-        fs::write(skills.join("vendetta-alerts/SKILL.md"), own).unwrap();
-        fs::remove_dir_all(skills.join("vendetta-pages")).unwrap();
-        std::os::unix::fs::symlink(config.path(), skills.join("vendetta-pages")).unwrap();
-        install_sandbox_skills(config.path()).unwrap();
-        assert_eq!(
-            fs::read_to_string(skills.join("vendetta-alerts/SKILL.md")).unwrap(),
-            own
-        );
-        assert!(
-            fs::symlink_metadata(skills.join("vendetta-pages"))
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
     }
 
     #[test]

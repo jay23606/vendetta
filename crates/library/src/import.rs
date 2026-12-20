@@ -1,0 +1,213 @@
+//! What `vendetta skill import` and `mcp import` take from the owner's
+//! harnesses: each skill once however many harnesses list it, and which
+//! folders may go once the library holds a copy.
+
+use crate::discover::valid_name;
+use anyhow::{Result, bail, ensure};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+/// A skill to import: where it really is, and every harness entry that
+/// resolves to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub name: String,
+    pub description: String,
+    /// The folder it resolves to.
+    pub real: PathBuf,
+    /// `(harness, entry)`: each entry a harness lists, often a link.
+    pub entries: Vec<(String, PathBuf)>,
+}
+
+/// The skills `results` (`tools_harness_import` with `op: "list"`:
+/// `{HARNESS: {skills: [{name, description, path, real_path}]} | {error}}`)
+/// and the folder `agents` hold, one each by real path. A name two different
+/// folders hold is reported in the second return, not imported.
+pub fn found(results: &Value, agents: &Path) -> (Vec<Found>, Vec<String>) {
+    let mut found: Vec<Found> = Vec::new();
+    let mut clashes = Vec::new();
+    let mut take = |name: &str, description: &str, harness: &str, entry: PathBuf, real: PathBuf| {
+        if !valid_name(name) {
+            return;
+        }
+        if let Some(same) = found.iter_mut().find(|skill| skill.real == real) {
+            if same.name == name {
+                same.entries.push((harness.to_owned(), entry));
+            } else {
+                clashes.push(format!(
+                    "{} and {name} are the same folder, {}: import {} and remove the other by hand",
+                    same.name,
+                    real.display(),
+                    same.name
+                ));
+            }
+            return;
+        }
+        if let Some(other) = found.iter().find(|skill| skill.name == name) {
+            clashes.push(format!(
+                "{name} is in {} and in {}: import one, then rename the other",
+                other.real.display(),
+                real.display()
+            ));
+            return;
+        }
+        found.push(Found {
+            name: name.to_owned(),
+            description: description.to_owned(),
+            real,
+            entries: vec![(harness.to_owned(), entry)],
+        });
+    };
+    for (harness, reply) in results.as_object().into_iter().flatten() {
+        for skill in reply["skills"].as_array().into_iter().flatten() {
+            let (Some(name), Some(path)) = (skill["name"].as_str(), skill["path"].as_str()) else {
+                continue;
+            };
+            let real = skill["real_path"].as_str().unwrap_or(path);
+            take(
+                name,
+                skill["description"].as_str().unwrap_or_default(),
+                harness,
+                PathBuf::from(path),
+                PathBuf::from(real),
+            );
+        }
+    }
+    // `~/.agents/skills` is read by Vendetta alone, never by a harness plugin.
+    for entry in std::fs::read_dir(agents).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if let Ok(real) = path.canonicalize()
+            && real.join("SKILL.md").is_file()
+        {
+            take(name, "", "agents", path.clone(), real);
+        }
+    }
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    (found, clashes)
+}
+
+/// The skills folders of the owner's harnesses under `home`, where an
+/// imported folder may be removed.
+pub fn scanned(home: &Path, config: &Path) -> Vec<PathBuf> {
+    vec![
+        home.join(".agents/skills"),
+        home.join(".claude/skills"),
+        home.join(".codex/skills"),
+        config.join("opencode/skills"),
+    ]
+}
+
+/// Whether removing `folder` is allowed: it lies inside one of `roots` (a
+/// folder in one of them, not one of them), however it was named. Never a
+/// link's target outside them, such as a repository checkout: only the link goes.
+pub fn removable(folder: &Path, roots: &[PathBuf]) -> Result<PathBuf> {
+    let real = folder.canonicalize()?;
+    for root in roots {
+        let Ok(root) = root.canonicalize() else {
+            continue;
+        };
+        if real.starts_with(&root) && real != root {
+            return Ok(real);
+        }
+    }
+    bail!(
+        "{} is outside the harnesses' skills folders: Vendetta leaves it where it is",
+        real.display()
+    )
+}
+
+/// The folder's own name must be the skill's: a skill is removed by name.
+pub fn check_name(name: &str, folder: &Path) -> Result<()> {
+    ensure!(valid_name(name), "{name} is not a skill name");
+    ensure!(
+        folder.join("SKILL.md").is_file(),
+        "{} holds no skill",
+        folder.display()
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn skill(folder: &Path, name: &str) -> PathBuf {
+        let path = folder.join(name);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("SKILL.md"), format!("---\nname: {name}\n---\n")).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_skill_linked_into_several_harnesses_is_one_import() {
+        let home = tempfile::tempdir().unwrap();
+        let agents = home.path().join(".agents/skills");
+        let real = skill(&agents, "pass");
+        let claude = home.path().join(".claude/skills");
+        let codex = home.path().join(".codex/skills");
+        std::fs::create_dir_all(&claude).unwrap();
+        std::fs::create_dir_all(&codex).unwrap();
+        std::os::unix::fs::symlink(&real, claude.join("pass")).unwrap();
+        std::os::unix::fs::symlink(&real, codex.join("pass")).unwrap();
+        let own = skill(&claude, "mine");
+        let results = json!({
+            "claude": {"skills": [
+                {"name": "pass", "path": claude.join("pass"), "real_path": real},
+                {"name": "mine", "path": own, "real_path": own},
+            ]},
+            "codex": {"skills": [{"name": "pass", "path": codex.join("pass"), "real_path": real}]},
+            "omp": {"error": "not running"},
+        });
+        let (found, clashes) = found(&results, &agents);
+        assert!(clashes.is_empty(), "{clashes:?}");
+        assert_eq!(found.len(), 2);
+        let pass = found.iter().find(|skill| skill.name == "pass").unwrap();
+        // Claude's, Codex's and the agents folder's entries, one folder.
+        let mut who: Vec<&str> = pass
+            .entries
+            .iter()
+            .map(|(harness, _)| harness.as_str())
+            .collect();
+        who.sort();
+        assert_eq!(who, ["agents", "claude", "codex"]);
+        assert_eq!(pass.real, real.canonicalize().unwrap_or(real.clone()));
+    }
+
+    #[test]
+    fn a_name_two_folders_hold_is_not_imported_twice() {
+        let home = tempfile::tempdir().unwrap();
+        let (one, two) = (
+            skill(&home.path().join("a"), "x"),
+            skill(&home.path().join("b"), "x"),
+        );
+        let results = json!({
+            "claude": {"skills": [{"name": "x", "path": one, "real_path": one}]},
+            "codex": {"skills": [{"name": "x", "path": two, "real_path": two}]},
+        });
+        let (found, clashes) = found(&results, &home.path().join("none"));
+        assert_eq!(found.len(), 1);
+        assert_eq!(clashes.len(), 1);
+    }
+
+    #[test]
+    fn only_a_folder_inside_a_skills_folder_may_be_removed() {
+        let home = tempfile::tempdir().unwrap();
+        let roots = scanned(home.path(), &home.path().join(".config"));
+        let inside = skill(&home.path().join(".agents/skills"), "pass");
+        assert!(removable(&inside, &roots).is_ok());
+        // A repository checkout a link points at stays.
+        let checkout = skill(&home.path().join("repo/skills"), "pass");
+        assert!(removable(&checkout, &roots).is_err());
+        // A link inside a skills folder resolves to the checkout: refused too.
+        std::fs::create_dir_all(home.path().join(".claude/skills")).unwrap();
+        let link = home.path().join(".claude/skills/pass");
+        std::os::unix::fs::symlink(&checkout, &link).unwrap();
+        assert!(removable(&link, &roots).is_err());
+        // The skills folder itself is never removed.
+        assert!(removable(&home.path().join(".agents/skills"), &roots).is_err());
+    }
+}

@@ -190,6 +190,11 @@ pub fn typed_methods() -> Vec<Typed> {
         pair::<s::PolicySetArgs, s::DoneAnswer>(s::SECRET_POLICY_SET),
         pair::<s::PolicyConfirmArgs, s::DoneAnswer>(s::SECRET_POLICY_CONFIRM),
         pair::<s::ConfigSecretArgs, s::ConfigSecretAnswer>(s::SECRET_CONFIG),
+        pair::<s::PluginSecretSaveArgs, s::PluginSecretSaveAnswer>(s::PLUGIN_SECRET_SAVE),
+        pair::<s::PluginSecretUpdateArgs, s::DoneAnswer>(s::PLUGIN_SECRET_UPDATE),
+        pair::<s::PluginSecretReadArgs, s::ConfigSecretAnswer>(s::PLUGIN_SECRET_READ),
+        pair::<s::PluginSecretReferencesArgs, s::DoneAnswer>(s::PLUGIN_SECRET_REFERENCES),
+        pair::<s::SecretConfirmedArgs, s::SecretConfirmedAnswer>(s::SECRET_CONFIRMED),
         pair::<NoArguments, s::CallerAnswer>(s::SECRET_CALLER),
         pair::<s::SecretFillArgs, s::SecretFillAnswer>(s::SECRET_FILL),
         pair::<s::SecretAskArgs, s::SecretAskAnswer>(s::SECRET_ASK),
@@ -202,6 +207,7 @@ pub fn typed_methods() -> Vec<Typed> {
     .chain(rpc::hosts::schemas())
     .chain(rpc::plugins::schemas())
     .chain(rpc::ui::schemas())
+    .chain(rpc::library::schemas())
     .chain(rpc::workflows::schemas())
     .chain(rpc::owner::schemas())
     .collect()
@@ -396,6 +402,7 @@ mod tests {
             include_str!("rpc/desktop.rs"),
             include_str!("rpc/harnesses.rs"),
             include_str!("rpc/launch.rs"),
+            include_str!("rpc/library.rs"),
             include_str!("rpc/overview.rs"),
             include_str!("rpc/people.rs"),
             include_str!("rpc/plugins.rs"),

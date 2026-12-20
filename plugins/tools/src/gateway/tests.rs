@@ -1,28 +1,115 @@
 //! The gateway against the stand-in MCP server the integration tests use.
 use super::*;
-use crate::share::inventory::{Server, State, Transport};
 use std::{
     io::{BufRead, BufReader, Write},
     os::unix::net::UnixStream,
 };
 
-fn stand_in() -> PathBuf {
-    Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../tests/stand_in_mcp.py")
+/// A streamable-HTTP MCP server on a loopback port: its tools come from a
+/// list the test changes, a call answers with its name and the server's mark,
+/// and each request's headers are kept.
+/// The headers of each request a stand-in server got.
+type Seen = Arc<Mutex<Vec<Vec<(String, String)>>>>;
+
+/// One server of a test library: its name, stand-in, and headers.
+type Entry<'a> = (&'a str, &'a Stand, &'a [(&'a str, &'a str)]);
+
+struct Stand {
+    port: u16,
+    tools: Arc<Mutex<Vec<String>>>,
+    seen: Seen,
 }
 
-fn server(name: &str, tools_file: &Path) -> Server {
-    let definition = json!({"command": "python3",
-        "args": [stand_in(), "stdio", tools_file], "env": {"STAND_MARK": name}});
-    Server {
-        name: name.into(),
-        transport: Transport::Stdio,
-        source: "user".into(),
-        state: State::Ok,
-        reason: None,
-        hash: hex(&Sha256::digest(definition.to_string().as_bytes()))[..16].to_owned(),
-        definition,
-        root: None,
-    }
+fn stand(mark: &str, tools: &[&str]) -> Stand {
+    use std::io::Read;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let tools = Arc::new(Mutex::new(
+        tools
+            .iter()
+            .map(|tool| (*tool).to_owned())
+            .collect::<Vec<_>>(),
+    ));
+    let seen: Seen = Arc::default();
+    let (kept, record, mark) = (tools.clone(), seen.clone(), mark.to_owned());
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let (kept, record, mark) = (kept.clone(), record.clone(), mark.clone());
+            thread::spawn(move || {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut headers = Vec::new();
+                let mut length = 0usize;
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                loop {
+                    line.clear();
+                    if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                        break;
+                    }
+                    if let Some((name, value)) = line.trim_end().split_once(": ") {
+                        if name.eq_ignore_ascii_case("content-length") {
+                            length = value.parse().unwrap();
+                        }
+                        headers.push((name.to_ascii_lowercase(), value.to_owned()));
+                    }
+                }
+                let mut body = vec![0u8; length];
+                reader.read_exact(&mut body).unwrap();
+                record.lock().unwrap().push(headers);
+                let message: Value = serde_json::from_slice(&body).unwrap();
+                let method = message["method"].as_str().unwrap_or_default();
+                let result = match method {
+                    "initialize" => json!({"protocolVersion": "2025-06-18",
+                        "capabilities": {"tools": {}}, "serverInfo": {"name": "stand", "version": "1"}}),
+                    "tools/list" => json!({"tools": kept.lock().unwrap().iter()
+                        .map(|name| json!({"name": name, "description": "stand-in",
+                            "inputSchema": {"type": "object", "properties": {}}}))
+                        .collect::<Vec<_>>()}),
+                    "tools/call" => json!({"content": [{"type": "text", "text":
+                        format!("STAND-RESULT-{}-{mark}", message["params"]["name"].as_str().unwrap())}]}),
+                    _ => Value::Null,
+                };
+                let mut out = stream;
+                if message.get("id").is_none() {
+                    let _ = out.write_all(
+                        b"HTTP/1.1 202 Accepted\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                    );
+                    return;
+                }
+                let data =
+                    json!({"jsonrpc": "2.0", "id": message["id"], "result": result}).to_string();
+                let _ = write!(
+                    out,
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{data}",
+                    data.len()
+                );
+            });
+        }
+    });
+    Stand { port, tools, seen }
+}
+
+fn library(servers: &[Entry]) -> Vec<vendetta_library::entries::McpEntry> {
+    servers
+        .iter()
+        .map(
+            |(name, stand, headers)| vendetta_library::entries::McpEntry {
+                name: (*name).into(),
+                url: format!("http://127.0.0.1:{}/mcp", stand.port),
+                headers: headers
+                    .iter()
+                    .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+                    .collect(),
+                oauth: false,
+                installed_ms: 0,
+            },
+        )
+        .collect()
+}
+
+fn gateway(state: &Path, vault: Arc<vault::fake::Fake>) -> Arc<Gateway> {
+    let tokens = Arc::new(Tokens::new(vault.clone(), "local://MCP"));
+    Gateway::new(vault, tokens, state)
 }
 
 fn wait(what: &str, mut done: impl FnMut() -> bool) {
@@ -66,33 +153,35 @@ impl Client {
     }
 }
 
+fn allow(names: &[&str]) -> Allow {
+    Allow {
+        all: false,
+        names: names.iter().map(|name| (*name).to_owned()).collect(),
+        skip: Vec::new(),
+    }
+}
+
+fn names(view: &View) -> Vec<&str> {
+    view.tools.iter().map(|tool| tool.name.as_str()).collect()
+}
+
 #[test]
 fn a_target_lists_its_picks_calls_them_and_hears_of_changes() {
-    if std::process::Command::new("python3")
-        .arg("--version")
-        .output()
-        .is_err()
-    {
-        eprintln!("no python3: skipped");
-        return;
-    }
     let dir = tempfile::tempdir().unwrap();
-    let (one_tools, two_tools) = (dir.path().join("one.json"), dir.path().join("two.json"));
-    std::fs::write(&one_tools, r#"["search", "get"]"#).unwrap();
-    std::fs::write(&two_tools, r#"["search", "other"]"#).unwrap();
-    let mut inventory = Inventory::default();
-    for (name, tools) in [("one", &one_tools), ("two", &two_tools)] {
-        inventory.servers.insert(name.into(), server(name, tools));
-    }
-    let gateway = Gateway::new(
-        Arc::new(RwLock::new(inventory)),
-        Arc::new(Store::new(dir.path().join("credentials.json"))),
-        Failed::default(),
-        dir.path(),
+    let (one, two) = (
+        stand("one", &["search", "get"]),
+        stand("two", &["search", "other"]),
     );
-    let wanted: BTreeSet<String> = ["one".to_owned(), "two".to_owned()].into();
+    let vault = Arc::new(vault::fake::Fake::default());
+    vault.put("local://MCP/one/key", "sekret-one");
+    let gateway = gateway(dir.path(), vault);
+    gateway.set_servers(&library(&[
+        ("one", &one, &[("X-Api-Key", "local://MCP/one/key")]),
+        ("two", &two, &[]),
+    ]));
+    let picks = allow(&["mcp:one", "tool:two/search"]);
     wait("both servers were listed", || {
-        gateway.upkeep(&wanted, &BTreeSet::new());
+        gateway.upkeep(&["one".to_owned(), "two".to_owned()].into());
         gateway
             .listed()
             .values()
@@ -100,18 +189,25 @@ fn a_target_lists_its_picks_calls_them_and_hears_of_changes() {
             .count()
             == 2
     });
+    // The header's reference was read through the vault, its value sent.
+    assert!(
+        one.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|headers| headers.contains(&("x-api-key".into(), "sekret-one".into())))
+    );
     // One server whole, one tool of the other: both new at once, the clash
     // takes both their prefixes.
-    let picks = (vec!["one".to_owned()], vec!["two/search".to_owned()]);
-    let view = gateway.view("sandbox:m", &picks.0, &picks.1);
-    let names: Vec<&str> = view.tools.iter().map(|tool| tool.name.as_str()).collect();
-    assert_eq!(names, ["get", "one__search", "two__search"]);
-    let gate = Gate::new("sandbox:m");
+    let view = gateway.view("w/sandbox:m", &picks);
+    assert_eq!(names(&view), ["get", "one__search", "two__search"]);
+    let gate = gateway.relay_gate("w/sandbox:m", picks.clone());
     gate.set_view(view);
     let (near, far) = UnixStream::pair().unwrap();
     {
         let (gate, gateway) = (gate.clone(), gateway.clone());
-        thread::spawn(move || session::serve(far, gate, gateway, None));
+        let reader = BufReader::new(far.try_clone().unwrap());
+        thread::spawn(move || session::serve(far, reader, gate, gateway));
     }
     let mut client = Client {
         writer: near.try_clone().unwrap(),
@@ -148,111 +244,137 @@ fn a_target_lists_its_picks_calls_them_and_hears_of_changes() {
             .unwrap()
             .contains("Unknown tool")
     );
-    // The server says its tools changed: listed again, and the session told.
-    std::fs::write(&one_tools, r#"["search", "get", "new"]"#).unwrap();
+    // The server's tools change: listed again, and the session told.
+    one.tools.lock().unwrap().push("new".into());
     wait("the change was listed", || {
-        gateway.upkeep(&wanted, &BTreeSet::new());
+        gateway.upkeep(&["one".to_owned(), "two".to_owned()].into());
+        // A listing now and then is the HTTP client's only way to know.
+        gateway
+            .catalogs
+            .lock()
+            .unwrap()
+            .get_mut("one")
+            .unwrap()
+            .listed_at = Some(Instant::now() - RELIST);
         gateway.listed()["one"].len() == 3
     });
-    gate.set_view(gateway.view("sandbox:m", &picks.0, &picks.1));
+    gate.set_view(gateway.view("w/sandbox:m", &picks));
     client.until(|message| message["method"] == "notifications/tools/list_changed");
     let listed = client.call(6, "tools/list", json!({}));
-    let names: Vec<&str> = listed["result"]["tools"]
+    let listed: Vec<&str> = listed["result"]["tools"]
         .as_array()
         .unwrap()
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["get", "new", "one__search", "two__search"]);
+    assert_eq!(listed, ["get", "new", "one__search", "two__search"]);
     // Names stick across a restart of the plugin, kept on disk: with one
     // of the two gone, the other keeps its prefix.
-    let again = Gateway::new(
-        gateway.inventory.clone(),
-        gateway.store.clone(),
-        Failed::default(),
-        dir.path(),
-    );
-    let view = again.view("sandbox:m", &[], &["two/search".to_owned()]);
+    let again = self::gateway(dir.path(), Arc::new(vault::fake::Fake::default()));
+    again.set_servers(&library(&[("one", &one, &[]), ("two", &two, &[])]));
+    let view = again.view("w/sandbox:m", &allow(&["tool:two/search"]));
     assert!(view.find("two__search").is_some(), "{view:?}");
     // Another target names its own: alone there, the tool is plain.
-    let other = again.view("sandbox:n", &[], &["two/search".to_owned()]);
+    let other = again.view("w/sandbox:n", &allow(&["tool:two/search"]));
     assert!(other.find("search").is_some(), "{other:?}");
     gateway.stop();
 }
 
+#[test]
+fn the_owners_own_agents_get_everything_but_what_they_skip() {
+    let dir = tempfile::tempdir().unwrap();
+    let (one, two) = (stand("one", &["search", "get"]), stand("two", &["other"]));
+    let gateway = gateway(dir.path(), Arc::default());
+    gateway.set_servers(&library(&[("one", &one, &[]), ("two", &two, &[])]));
+    wait("both listed", || {
+        gateway.upkeep(&["one".to_owned(), "two".to_owned()].into());
+        gateway
+            .listed()
+            .values()
+            .filter(|tools| !tools.is_empty())
+            .count()
+            == 2
+    });
+    let mut all = Allow {
+        all: true,
+        ..Allow::default()
+    };
+    assert_eq!(
+        names(&gateway.view("w/host", &all)),
+        ["get", "other", "search"]
+    );
+    all.skip = vec!["mcp:two".into(), "tool:one/get".into()];
+    assert_eq!(names(&gateway.view("w/host", &all)), ["search"]);
+    gateway.stop();
+}
+
+/// A header's reference the owner has not confirmed starts nothing: the
+/// server is reported as waiting for the owner, and its tools are not listed.
+#[test]
+fn a_reference_awaiting_the_owner_keeps_its_server_down() {
+    let dir = tempfile::tempdir().unwrap();
+    let one = stand("one", &["search"]);
+    let vault = Arc::new(vault::fake::Fake::default());
+    vault.put("local://MCP/one/key", "x");
+    vault
+        .pending
+        .lock()
+        .unwrap()
+        .push("local://MCP/one/key".into());
+    let gateway = gateway(dir.path(), vault.clone());
+    gateway.set_servers(&library(&[(
+        "one",
+        &one,
+        &[("X-Api-Key", "local://MCP/one/key")],
+    )]));
+    wait("the start failed", || {
+        gateway.upkeep(&["one".to_owned()].into());
+        gateway.failed.lock().unwrap().get("one").is_some()
+    });
+    assert_eq!(gateway.failed.lock().unwrap()["one"].1, Outcome::Confirm);
+    assert!(one.seen.lock().unwrap().is_empty());
+    vault.pending.lock().unwrap().clear();
+    gateway.stop();
+}
+
 /// A session that lists just after a pick, before the upstream was listed:
-/// its answer waits for the listing, on a target's gateway and on a fleet
-/// connection alike (#428).
+/// its answer waits for the listing (#428).
 #[test]
 fn a_first_listing_waits_for_an_upstream_not_listed_yet() {
-    if std::process::Command::new("python3")
-        .arg("--version")
-        .output()
-        .is_err()
-    {
-        eprintln!("no python3: skipped");
-        return;
-    }
     let dir = tempfile::tempdir().unwrap();
-    let tools = dir.path().join("one.json");
-    std::fs::write(&tools, r#"["cping"]"#).unwrap();
-    let mut inventory = Inventory::default();
-    inventory
-        .servers
-        .insert("one".into(), server("one", &tools));
-    let gateway = Gateway::new(
-        Arc::new(RwLock::new(inventory)),
-        Arc::new(Store::new(dir.path().join("credentials.json"))),
-        Failed::default(),
-        dir.path(),
-    );
-    let picks = vec!["one".to_owned()];
-    let view = gateway.view("host", &picks, &[]);
+    let one = stand("one", &["cping"]);
+    let gateway = gateway(dir.path(), Arc::default());
+    gateway.set_servers(&library(&[("one", &one, &[])]));
+    let picks = allow(&["mcp:one"]);
+    let gate = gateway.relay_gate("w/host", picks.clone());
+    let view = gateway.view("w/host", &picks);
     assert!(view.pending && view.tools.is_empty(), "{view:?}");
-    let gate = Gate::new("host");
     gate.set_view(view);
-    let peer = gateway.next_peer();
-    let connect = |peer: Option<u64>| {
-        let (near, far) = UnixStream::pair().unwrap();
+    let (near, far) = UnixStream::pair().unwrap();
+    {
         let (gate, gateway) = (gate.clone(), gateway.clone());
-        thread::spawn(move || session::serve(far, gate, gateway, peer));
-        Client {
-            writer: near.try_clone().unwrap(),
-            reader: BufReader::new(near),
-        }
+        let reader = BufReader::new(far.try_clone().unwrap());
+        thread::spawn(move || session::serve(far, reader, gate, gateway));
+    }
+    let mut target = Client {
+        writer: near.try_clone().unwrap(),
+        reader: BufReader::new(near),
     };
-    let (mut target, mut fleet) = (connect(None), connect(Some(peer)));
-    fleet.send(
-        json!({"jsonrpc": "2.0", "method": "notifications/vendetta/wanted",
-        "params": {"servers": ["one"]}}),
-    );
-    // Both ask before anything was listed; the answers wait for the listing.
+    // It asks before anything was listed; the answer waits for the listing.
     target.send(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}));
-    fleet.send(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}));
-    // The plugin's loop: lists what is wanted and sets the target's view.
+    // The plugin's loop: lists what is wanted and sets each relay's view.
     let looping = Arc::new(AtomicBool::new(true));
     {
-        let (gateway, gate, looping) = (gateway.clone(), gate.clone(), looping.clone());
+        let (gateway, looping) = (gateway.clone(), looping.clone());
         thread::spawn(move || {
             while looping.load(Ordering::Acquire) {
-                gateway.upkeep(&["one".to_owned()].into(), &BTreeSet::new());
-                gate.set_view(gateway.view("host", &["one".to_owned()], &[]));
+                gateway.tick();
                 thread::sleep(Duration::from_millis(50));
             }
         });
     }
-    let names = |listed: &Value| -> Vec<String> {
-        listed["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|tool| tool["name"].as_str().unwrap().to_owned())
-            .collect()
-    };
     let listed = target.until(|message| message["id"] == 1);
-    assert_eq!(names(&listed), ["cping"]);
-    let listed = fleet.until(|message| message["id"] == 1);
-    assert_eq!(names(&listed), ["one/cping"]);
+    assert_eq!(listed["result"]["tools"][0]["name"], "cping");
     assert!(!gate.view().pending);
     looping.store(false, Ordering::Release);
     gateway.stop();

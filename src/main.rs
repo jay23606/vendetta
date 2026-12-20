@@ -311,6 +311,17 @@ enum Action {
         #[command(subcommand)]
         command: vendetta_projects::workflows::cli::Command,
     },
+    /// Skills for every agent of yours: review, install, update, list and
+    /// remove them from a repository or a folder of yours.
+    Skill {
+        #[command(subcommand)]
+        command: vendetta_library::cli::Command,
+    },
+    /// MCP servers for every agent of yours: add (a URL), remove, list.
+    Mcp {
+        #[command(subcommand)]
+        command: vendetta_library::cli::McpCommand,
+    },
     /// What agents may do in your place ([owner] agents_may), and your confirm of it.
     Owner {
         #[command(subcommand)]
@@ -521,6 +532,12 @@ fn main() -> Result<()> {
     }
     if let Some(Action::Workflow { command }) = cli.command {
         return vendetta_projects::workflows::cli::run(command, cli.config);
+    }
+    if let Some(Action::Skill { command }) = cli.command {
+        return vendetta_library::cli::run(command);
+    }
+    if let Some(Action::Mcp { command }) = cli.command {
+        return vendetta_library::cli::run_mcp(command);
     }
     if let Some(Action::Owner { command }) = cli.command {
         return control::delegated_cli::run(command);

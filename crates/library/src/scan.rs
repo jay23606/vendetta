@@ -1,8 +1,49 @@
-//! Never a skill that embeds secrets: a file named like a credential, or
-//! content shaped like a token, refuses the whole skill. Reasons name the
-//! file, never what matched.
+//! A skill that may embed secrets: a file named like a credential, or
+//! content shaped like a token, is flagged. The owner sees the flagged file
+//! and confirms it by its path and SHA-256, or the install is refused.
+//! Reasons name the file, never what matched.
+use crate::files::File;
 use regex::bytes::Regex;
+use serde::{Deserialize, Serialize};
 use std::{path::Path, sync::OnceLock};
+
+/// A file the scan flagged, named by path and the digest the owner confirms.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Flag {
+    pub path: String,
+    pub sha256: String,
+    pub reason: String,
+}
+
+/// What `files` hold that the owner must confirm.
+pub fn flags(files: &[File]) -> Vec<Flag> {
+    files
+        .iter()
+        .filter_map(|file| {
+            let reason = named(Path::new(&file.path)).or_else(|| {
+                secret_shaped(&file.bytes)
+                    .then_some("holds something shaped like a token or a private key")
+            })?;
+            Some(Flag {
+                path: file.path.clone(),
+                sha256: file.sha256(),
+                reason: reason.to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// The flags the owner did not confirm by path and SHA-256.
+pub fn unconfirmed<'a>(flags: &'a [Flag], confirmed: &[(String, String)]) -> Vec<&'a Flag> {
+    flags
+        .iter()
+        .filter(|flag| {
+            !confirmed
+                .iter()
+                .any(|(path, sha)| *path == flag.path && *sha == flag.sha256)
+        })
+        .collect()
+}
 
 /// Why a file's name alone refuses its skill.
 pub fn named(path: &Path) -> Option<&'static str> {
@@ -70,5 +111,30 @@ mod tests {
         assert!(named(Path::new("deploy.pem")).is_some());
         assert!(named(Path::new("SKILL.md")).is_none());
         assert!(named(Path::new("design-tokens.md")).is_none());
+    }
+
+    #[test]
+    fn a_flagged_file_needs_its_path_and_digest() {
+        let files = [
+            File {
+                path: "SKILL.md".into(),
+                mode: 0o644,
+                bytes: b"fine".to_vec(),
+            },
+            File {
+                path: ".env".into(),
+                mode: 0o644,
+                bytes: b"A=1".to_vec(),
+            },
+        ];
+        let flagged = flags(&files);
+        assert_eq!(flagged.len(), 1);
+        assert_eq!(unconfirmed(&flagged, &[]).len(), 1);
+        assert_eq!(
+            unconfirmed(&flagged, &[(".env".into(), "00".into())]).len(),
+            1
+        );
+        let right = (".env".to_owned(), files[1].sha256());
+        assert!(unconfirmed(&flagged, &[right]).is_empty());
     }
 }

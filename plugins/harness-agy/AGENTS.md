@@ -17,7 +17,7 @@ Rules for `plugins/harness-agy`: the Antigravity CLI (`agy`).
 
 ## Behavior to preserve
 
-Change these only when asked; add new ones here.
+The owner's rules: change them only when asked; add new ones here.
 
 - A hook never fails agy: on failure it prints nothing. PreToolUse never prints: agy reads
   any JSON there without a `decision` as a refusal.

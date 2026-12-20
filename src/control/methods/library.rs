@@ -1,0 +1,426 @@
+//! The owner's skills (docs/skills-and-tools.md): review, install, update,
+//! list and remove. The worker the owner is on fetches and scans the source
+//! with its own git login and sends the files, with their commit, to the
+//! library: the coordinator's tools plugin over the link, or this worker's
+//! own with no coordinator (`crate::tools::pipe::library`).
+
+use super::*;
+use std::time::Duration;
+use vendetta_library::{
+    File,
+    entries::{Library, McpEntry, SkillEntry},
+    files,
+    source::{self, Candidate, Fetched},
+    wire,
+};
+use vendetta_protocol::rpc::library::{
+    Confirmed, McpAdd, McpList, McpListing, McpLoginBegin, McpLoginFinish, McpLoginStarted,
+    McpRemove, McpRow, ReviewedFile, ReviewedSkill, SkillImport, SkillImported, SkillInstall,
+    SkillList, SkillListing, SkillRemove, SkillReview, SkillReviewed, SkillRow, SkillUpdate,
+    SkillsInstalled,
+};
+use vendetta_protocol::rpc::plugins::Done;
+
+pub(super) const METHODS: &[Method] = &[
+    ("skill_review", skill_review),
+    ("skill_install", skill_install),
+    ("skill_update", skill_update),
+    ("skill_remove", skill_remove),
+    ("skill_list", skill_list),
+    ("mcp_add", mcp_add),
+    ("mcp_remove", mcp_remove),
+    ("mcp_list", mcp_list),
+    ("mcp_login_begin", mcp_login_begin),
+    ("mcp_login_finish", mcp_login_finish),
+    ("skill_import", skill_import),
+];
+
+/// How long one call to the library may take: a skill's files cross it.
+const CALL: Duration = Duration::from_secs(60);
+
+fn staging() -> std::path::PathBuf {
+    vendetta_protocol::data_directory().join("skills-staging")
+}
+
+/// One call to the library, its files with it.
+fn call(request: Value, files: &[File]) -> Result<(Value, Vec<File>)> {
+    let stream = crate::tools::pipe::library()?;
+    stream.set_read_timeout(Some(CALL))?;
+    stream.set_write_timeout(Some(CALL))?;
+    wire::call(stream, &request, files)
+}
+
+fn library() -> Result<Library> {
+    let (reply, _) = call(json!({"op": "list"}), &[])?;
+    serde_json::from_value(reply["library"].clone()).context("The library's listing")
+}
+
+fn row(entry: &SkillEntry) -> SkillRow {
+    SkillRow {
+        name: entry.name.clone(),
+        description: entry.description.clone(),
+        hash: entry.hash.clone(),
+        bytes: entry.bytes,
+        source: entry.source.clone(),
+        git_ref: entry.git_ref.clone(),
+        commit: entry.commit.clone(),
+        live: entry
+            .live
+            .as_ref()
+            .map(|live| format!("{}:{}", live.worker, live.path)),
+        builtin: entry.builtin,
+    }
+}
+
+fn fetched(source: &str, git_ref: Option<&str>, live: bool) -> Result<Fetched> {
+    if live {
+        source::read_live(source)
+    } else {
+        source::fetch(source, git_ref, &staging())
+    }
+}
+
+fn confirms(confirm: &[Confirmed]) -> Vec<(String, String)> {
+    confirm
+        .iter()
+        .map(|file| (file.path.clone(), file.sha256.clone()))
+        .collect()
+}
+
+fn text_pairs(files: &[File]) -> Vec<(String, String)> {
+    files
+        .iter()
+        .map(|file| {
+            (
+                file.path.clone(),
+                String::from_utf8(file.bytes.clone())
+                    .unwrap_or_else(|_| format!("(binary, sha256 {})", file.sha256())),
+            )
+        })
+        .collect()
+}
+
+fn reviewed(skill: &Candidate, library: &Library) -> Result<ReviewedSkill> {
+    let installed = library.skill(&skill.name);
+    let changes = match installed {
+        Some(entry) if entry.hash != skill.hash && !entry.builtin => {
+            let (_, before) = call(json!({"op": "get", "name": skill.name}), &[])?;
+            vendetta_projects::workflows::store::changes(
+                &text_pairs(&before),
+                &text_pairs(&skill.files),
+            )
+        }
+        _ => Vec::new(),
+    };
+    Ok(ReviewedSkill {
+        name: skill.name.clone(),
+        description: skill.description.clone(),
+        hash: skill.hash.clone(),
+        bytes: files::total(&skill.files),
+        files: skill
+            .files
+            .iter()
+            .map(|file| ReviewedFile {
+                path: file.path.clone(),
+                sha256: file.sha256(),
+                bytes: file.bytes.len() as u64,
+                text: String::from_utf8(file.bytes.clone()).ok(),
+                flagged: skill
+                    .flags
+                    .iter()
+                    .find(|flag| flag.path == file.path)
+                    .map(|flag| flag.reason.clone()),
+            })
+            .collect(),
+        installed: installed.map(row),
+        changes,
+    })
+}
+
+/// A source's skills read whole: anyone may read before the owner decides.
+fn skill_review(_control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
+    let args: SkillReview = serde_json::from_value(arguments)?;
+    let fetched = fetched(&args.source, args.git_ref.as_deref(), args.live)?;
+    let library = library()?;
+    Ok(serde_json::to_value(SkillReviewed {
+        source: fetched.text.clone(),
+        git_ref: fetched.git_ref.clone(),
+        commit: fetched.commit.clone(),
+        skills: fetched
+            .skills
+            .iter()
+            .map(|skill| reviewed(skill, &library))
+            .collect::<Result<_>>()?,
+    })?)
+}
+
+fn put(skill: &Candidate, fetched: &Fetched, mode: &str, live: bool) -> Result<SkillEntry> {
+    let request = json!({
+        "name": skill.name,
+        "mode": mode,
+        "description": skill.description,
+        "source": (!live).then(|| fetched.text.clone()),
+        "ref": fetched.git_ref,
+        "commit": fetched.commit,
+        "live_path": live.then(|| skill.folder.display().to_string()),
+        "hash": skill.hash,
+    });
+    let (reply, _) = call(json!({"op": "put_skill", "request": request}), &skill.files)?;
+    serde_json::from_value(reply["entry"].clone()).context("The library's entry")
+}
+
+fn skill_install(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    control.require_owner_decision(name)?;
+    let args: SkillInstall = serde_json::from_value(arguments)?;
+    let fetched = fetched(&args.source, args.git_ref.as_deref(), args.live)?;
+    if !args.live {
+        let commit = args
+            .commit
+            .as_deref()
+            .context("Name the commit you reviewed (`commit`)")?;
+        fetched.at(commit)?;
+    }
+    let picks = fetched.pick(&args.names)?;
+    let confirmed = confirms(&args.confirm);
+    let library = library()?;
+    // All or none: a refusal on the last skill leaves the first uninstalled.
+    for skill in &picks {
+        source::confirmed(skill, &confirmed)?;
+        ensure!(
+            library.skill(&skill.name).is_none(),
+            "{} is already in the library: `vendetta skill update {}` moves it",
+            skill.name,
+            skill.name
+        );
+    }
+    let mut installed = Vec::new();
+    for skill in picks {
+        let entry = put(skill, &fetched, "install", args.live)?;
+        if args.live {
+            live::watch(&entry.name, &skill.folder, &confirmed)?;
+        }
+        installed.push(row(&entry));
+    }
+    Ok(serde_json::to_value(SkillsInstalled { installed })?)
+}
+
+fn skill_update(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    control.require_owner_decision(name)?;
+    let args: SkillUpdate = serde_json::from_value(arguments)?;
+    let library = library()?;
+    let entry = library
+        .skill(&args.name)
+        .with_context(|| format!("No skill {}", args.name))?;
+    ensure!(
+        !entry.builtin,
+        "{} is built in: Vendetta updates it with itself",
+        args.name
+    );
+    let source = entry
+        .source
+        .as_deref()
+        .with_context(|| format!("{} is read live: there is nothing to fetch", args.name))?;
+    let fetched = fetched(source, entry.git_ref.as_deref(), false)?;
+    fetched.at(&args.commit)?;
+    let skill = fetched
+        .pick(std::slice::from_ref(&args.name))
+        .with_context(|| {
+            format!(
+                "{source} no longer holds {}: remove it or install another",
+                args.name
+            )
+        })?;
+    let skill = skill[0];
+    source::confirmed(skill, &confirms(&args.confirm))?;
+    Ok(serde_json::to_value(row(&put(
+        skill, &fetched, "update", false,
+    )?))?)
+}
+
+fn skill_remove(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    control.require_owner_decision(name)?;
+    let args: SkillRemove = serde_json::from_value(arguments)?;
+    call(json!({"op": "remove_skill", "name": args.name}), &[])?;
+    live::forget(&args.name);
+    Ok(serde_json::to_value(Done {})?)
+}
+
+fn skill_list(_control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
+    let _: SkillList = serde_json::from_value(arguments)?;
+    let library = library()?;
+    Ok(serde_json::to_value(SkillListing {
+        revision: library.revision,
+        skills: library.skills.iter().map(row).collect(),
+    })?)
+}
+
+fn mcp_row(entry: &McpEntry) -> McpRow {
+    McpRow {
+        name: entry.name.clone(),
+        url: entry.url.clone(),
+        headers: entry.headers.clone(),
+        oauth: entry.oauth,
+    }
+}
+
+fn mcp_add(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    control.require_owner_decision(name)?;
+    let args: McpAdd = serde_json::from_value(arguments)?;
+    // Refused here too, so the owner sees the reason before the library does.
+    vendetta_library::mcp::entry(&args.name, &args.url, args.headers.clone())?;
+    let (reply, _) = call(json!({"op": "add_mcp", "request": args}), &[])?;
+    let entry: McpEntry =
+        serde_json::from_value(reply["entry"].clone()).context("The library's entry")?;
+    Ok(serde_json::to_value(mcp_row(&entry))?)
+}
+
+fn mcp_remove(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    control.require_owner_decision(name)?;
+    let args: McpRemove = serde_json::from_value(arguments)?;
+    call(json!({"op": "remove_mcp", "name": args.name}), &[])?;
+    Ok(serde_json::to_value(Done {})?)
+}
+
+fn mcp_list(_control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
+    let _: McpList = serde_json::from_value(arguments)?;
+    let library = library()?;
+    Ok(serde_json::to_value(McpListing {
+        revision: library.revision,
+        servers: library.mcp.iter().map(mcp_row).collect(),
+    })?)
+}
+
+fn mcp_login_begin(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    control.require_owner_decision(name)?;
+    let args: McpLoginBegin = serde_json::from_value(arguments)?;
+    let (reply, _) = call(
+        json!({"op": "login_begin", "name": args.name, "redirect": args.redirect}),
+        &[],
+    )?;
+    Ok(serde_json::to_value(McpLoginStarted {
+        session: reply["session"].as_str().unwrap_or_default().to_owned(),
+        url: reply["url"].as_str().unwrap_or_default().to_owned(),
+    })?)
+}
+
+fn mcp_login_finish(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    control.require_owner_decision(name)?;
+    let args: McpLoginFinish = serde_json::from_value(arguments)?;
+    let (reply, _) = call(
+        json!({"op": "login_finish", "session": args.session, "code": args.code, "state": args.state}),
+        &[],
+    )?;
+    let entry: McpEntry =
+        serde_json::from_value(reply["entry"].clone()).context("The library's entry")?;
+    Ok(serde_json::to_value(mcp_row(&entry))?)
+}
+
+/// The skills of a harness's folders, copied into the library once: each
+/// scanned, confirmed if flagged, put, and read back to check its hash before
+/// its real folder goes (only one inside a harness's skills folder). The
+/// harnesses' own entries are removed afterwards by the caller.
+fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    control.require_owner_decision(name)?;
+    let args: SkillImport = serde_json::from_value(arguments)?;
+    let home =
+        std::path::PathBuf::from(vendetta_protocol::dirs::var_os("HOME").context("No HOME")?);
+    let config = vendetta_protocol::dirs::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join(".config"));
+    let roots = vendetta_library::import::scanned(&home, &config);
+    let library = library()?;
+    // All or none before anything is written.
+    let mut picks = Vec::new();
+    for wanted in &args.skills {
+        let folder = std::path::Path::new(&wanted.folder);
+        ensure!(
+            folder.is_absolute(),
+            "{} is not an absolute path",
+            wanted.folder
+        );
+        vendetta_library::import::check_name(&wanted.name, folder)?;
+        ensure!(
+            library.skill(&wanted.name).is_none(),
+            "{} is already in the library",
+            wanted.name
+        );
+        let read = source::read_live(&wanted.folder)?;
+        let skill = read
+            .skills
+            .into_iter()
+            .find(|skill| skill.folder == folder && skill.name == wanted.name)
+            .with_context(|| format!("{} does not hold {}", wanted.folder, wanted.name))?;
+        source::confirmed(&skill, &confirms(&wanted.confirm))?;
+        if wanted.remove_real {
+            vendetta_library::import::removable(folder, &roots)?;
+        }
+        picks.push((wanted, skill));
+    }
+    let mut installed = Vec::new();
+    let mut removed = Vec::new();
+    for (wanted, skill) in picks {
+        let request = json!({
+            "name": skill.name, "mode": "install", "description": skill.description,
+            "source": null, "ref": null, "commit": null, "live_path": null, "hash": skill.hash,
+        });
+        let (reply, _) = call(json!({"op": "put_skill", "request": request}), &skill.files)?;
+        let entry: SkillEntry =
+            serde_json::from_value(reply["entry"].clone()).context("The library's entry")?;
+        // The copy is checked before the original goes.
+        let (_, kept) = call(json!({"op": "get", "name": skill.name}), &[])?;
+        ensure!(
+            files::hash(&kept) == skill.hash,
+            "The library's copy of {} differs: nothing was removed",
+            skill.name
+        );
+        if wanted.remove_real {
+            let real =
+                vendetta_library::import::removable(std::path::Path::new(&wanted.folder), &roots)?;
+            std::fs::remove_dir_all(&real)?;
+            removed.push(real.display().to_string());
+        }
+        installed.push(row(&entry));
+    }
+    Ok(serde_json::to_value(SkillImported { installed, removed })?)
+}
+
+/// The folders this worker reads live, which its tools plugin watches
+/// (`plugins/tools/src/library/live.rs`): `tools/live.json`, `{NAME: {path,
+/// confirmed: [[PATH, SHA256]]}}`.
+mod live {
+    use super::*;
+
+    fn path() -> std::path::PathBuf {
+        vendetta_protocol::state_directory().join("tools/live.json")
+    }
+
+    fn read() -> std::collections::BTreeMap<String, Value> {
+        std::fs::read(path())
+            .ok()
+            .and_then(|raw| serde_json::from_slice(&raw).ok())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn watch(
+        name: &str,
+        folder: &std::path::Path,
+        confirmed: &[(String, String)],
+    ) -> Result<()> {
+        let mut live = read();
+        live.insert(
+            name.to_owned(),
+            json!({"path": folder.display().to_string(), "confirmed": confirmed}),
+        );
+        vendetta_protocol::write_private(&path(), &serde_json::to_vec(&live)?)
+    }
+
+    pub(super) fn forget(name: &str) {
+        let mut live = read();
+        if live.remove(name).is_some() {
+            let _ = vendetta_protocol::write_private(
+                &path(),
+                &serde_json::to_vec(&live).unwrap_or_default(),
+            );
+        }
+    }
+}

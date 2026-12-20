@@ -1,0 +1,485 @@
+//! The streamable-HTTP MCP client: one connection from the gateway's
+//! upstream session, served as the admin to an HTTP server with the headers
+//! its references name and, when the owner signed in to it (`mcp login`), its
+//! bearer token (`oauth`). Lines are JSON-RPC messages; the definition, the
+//! references' values and the token never cross the socket.
+use super::{
+    oauth::{SignIn, Tokens},
+    upstream::Server,
+    vault::{Vault, VaultError},
+};
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    os::unix::net::UnixStream,
+    sync::{Arc, Mutex},
+    thread,
+};
+use vendetta_git_proxy::http::{Upstream, read_response_head};
+
+/// The largest message either way.
+pub const MAX_LINE: usize = 4 * 1024 * 1024;
+/// The header naming the agent a call is for (docs/dev/plans/secrets.md,
+/// "Filling a page"): only the gateway's verified caller sets it, never the
+/// admin's headers.
+pub const CALLER_HEADER: &str = "X-Vendetta-Caller";
+/// The member of a line from the gateway that carries a call's caller token;
+/// taken off before the message goes on.
+pub const CALLER_FIELD: &str = "vendetta/caller";
+
+/// How a connection to a server went, for the admin's picker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Started,
+    /// It would not start; the cause is in this plugin's log.
+    Failed,
+    /// It asks for a sign-in the owner hasn't made, or that could not be
+    /// renewed: `vendetta mcp login NAME`.
+    SignIn,
+    /// A header's reference waits for the owner: `vendetta secret confirm`.
+    Confirm,
+}
+
+/// Tells the target only that the server would not start: its bridge answers
+/// calls with "NAME couldn't start on ADMIN's side".
+fn start_failed(stream: &UnixStream, name: &str) {
+    let mut line = json!({"jsonrpc": "2.0", "method": vendetta_protocol::MCP_START_FAILED,
+        "params": {"server": name}})
+    .to_string();
+    line.push('\n');
+    let mut stream = stream;
+    let _ = stream.write_all(line.as_bytes());
+}
+
+/// An HTTP server's address, split for a request.
+struct Address {
+    origin: String,
+    path: String,
+    authority: String,
+}
+
+fn loopback(authority: &str) -> bool {
+    let host = match authority.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or_default(),
+        None => authority
+            .rsplit_once(':')
+            .map_or(authority, |(host, _)| host),
+    };
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
+}
+
+/// A caller token as a header value: plain token characters, bounded.
+fn caller_value(value: &Value) -> Option<String> {
+    value
+        .as_str()
+        .filter(|token| {
+            !token.is_empty()
+                && token.len() <= 1024
+                && token
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+        })
+        .map(str::to_owned)
+}
+
+fn address(url: &str) -> Result<Address> {
+    let (scheme, rest) = url.split_once("://").context("The server's URL")?;
+    ensure!(
+        scheme == "https" || scheme == "http",
+        "The server's URL is http or https"
+    );
+    let (authority, path) = match rest.find('/') {
+        Some(at) => (&rest[..at], &rest[at..]),
+        None => (rest, "/"),
+    };
+    ensure!(!authority.contains('@'), "The server's URL has a user part");
+    Ok(Address {
+        origin: format!("{scheme}://{authority}"),
+        path: path.to_owned(),
+        authority: authority.to_owned(),
+    })
+}
+
+/// Whether a server takes the caller header: an HTTP server on this
+/// host, the only place a filler can use it.
+pub fn takes_caller(server: &Server) -> bool {
+    address(&server.url).is_ok_and(|address| loopback(&address.authority))
+}
+
+struct Session {
+    name: String,
+    url: String,
+    address: Address,
+    upstream: Upstream,
+    headers: Vec<(String, String)>,
+    tokens: Arc<Tokens>,
+    /// The owner signed in to the server (`mcp login`) and its headers carry
+    /// no `Authorization` of their own.
+    oauth: bool,
+    /// The admin's access token sent now: never logged or sent back.
+    bearer: Mutex<Option<String>>,
+    /// Set once the sign-in failed: the connection ends with it.
+    signed_out: std::sync::atomic::AtomicBool,
+    id: Mutex<Option<String>>,
+    version: Mutex<Option<String>>,
+    client: Mutex<UnixStream>,
+    /// Whether calls may carry their caller's header ([`takes_caller`]).
+    takes_caller: bool,
+}
+
+fn error(id: &Value, message: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": message}})
+}
+
+impl Session {
+    fn send(&self, message: &Value) {
+        let mut line = message.to_string();
+        line.push('\n');
+        let _ = self.client.lock().unwrap().write_all(line.as_bytes());
+    }
+
+    /// The sign-in can't be used: the target hears only that the server
+    /// would not start, and the connection ends, so its bridge tries again.
+    /// Not logged: the picker says it, and a failed renewal is logged once.
+    fn sign_in_failed(&self) {
+        if !self
+            .signed_out
+            .swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            let client = self.client.lock().unwrap();
+            start_failed(&client, &self.name);
+            let _ = client.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    /// The owner's token at the start, when they signed in: a stale one
+    /// renewed now. Err when that sign-in can't be used.
+    fn sign_in(&self) -> Result<(), SignIn> {
+        if !self.oauth {
+            return Ok(());
+        }
+        let token = self.tokens.token(&self.name, &self.url, None)?;
+        *self.bearer.lock().unwrap() = Some(token);
+        Ok(())
+    }
+
+    /// After a 401: a renewed token to try once more with, if there is one.
+    fn renewed(&self) -> bool {
+        if !self.oauth {
+            return false;
+        }
+        let refused = self.bearer.lock().unwrap().clone();
+        match self.tokens.token(&self.name, &self.url, refused.as_deref()) {
+            Ok(token) => {
+                *self.bearer.lock().unwrap() = Some(token);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    fn post(&self, body: &[u8], id: &Value, caller: Option<&str>) -> Result<u16> {
+        let status = self.post_once(body, id, caller)?;
+        if status != 401 {
+            return Ok(status);
+        }
+        if self.renewed() {
+            let status = self.post_once(body, id, caller)?;
+            if status != 401 {
+                return Ok(status);
+            }
+        }
+        self.sign_in_failed();
+        Ok(401)
+    }
+
+    /// One request, its answer relayed; a 401 is left to [`Self::post`].
+    fn post_once(&self, body: &[u8], id: &Value, caller: Option<&str>) -> Result<u16> {
+        let mut connection = self.upstream.connect()?;
+        let mut head = format!(
+            "POST {} HTTP/1.1\r\nhost: {}\r\ncontent-type: application/json\r\naccept: application/json, text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n",
+            self.address.path,
+            self.address.authority,
+            body.len()
+        );
+        if let Some(session) = self.id.lock().unwrap().as_ref() {
+            head.push_str(&format!("mcp-session-id: {session}\r\n"));
+        }
+        if let Some(version) = self.version.lock().unwrap().as_ref() {
+            head.push_str(&format!("mcp-protocol-version: {version}\r\n"));
+        }
+        for (name, value) in &self.headers {
+            head.push_str(&format!("{name}: {value}\r\n"));
+        }
+        if let Some(token) = self.bearer.lock().unwrap().as_ref() {
+            head.push_str(&format!("authorization: Bearer {token}\r\n"));
+        }
+        if let Some(caller) = caller {
+            head.push_str(&format!("{CALLER_HEADER}: {caller}\r\n"));
+        }
+        head.push_str("\r\n");
+        connection.write_all(head.as_bytes())?;
+        connection.write_all(body)?;
+        connection.flush()?;
+        let mut reader = BufReader::new(connection);
+        let (status, _, headers) = read_response_head(&mut reader)?;
+        let header = |name: &str| {
+            headers
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                .map(|(_, value)| String::from_utf8_lossy(value).into_owned())
+        };
+        if let Some(session) = header("mcp-session-id")
+            && !session.contains(['\r', '\n'])
+        {
+            *self.id.lock().unwrap() = Some(session);
+        }
+        // Left to `post`, which renews the sign-in once.
+        if status == 401 {
+            return Ok(401);
+        }
+        if status == 202 || (status == 200 && id.is_null()) {
+            return Ok(status);
+        }
+        if !(200..300).contains(&status) {
+            if !id.is_null() {
+                self.send(&error(id, &format!("The server answered {status}")));
+            }
+            return Ok(status);
+        }
+        let chunked = header("transfer-encoding")
+            .is_some_and(|value| value.to_ascii_lowercase().contains("chunked"));
+        let length = header("content-length").and_then(|value| value.trim().parse::<u64>().ok());
+        let body: Box<dyn Read> = if chunked {
+            Box::new(Chunked::new(reader))
+        } else if let Some(length) = length {
+            Box::new(reader.take(length))
+        } else {
+            Box::new(reader)
+        };
+        let mut body = BufReader::new(body.take(MAX_LINE as u64 * 4));
+        let sse = header("content-type").is_some_and(|value| value.contains("text/event-stream"));
+        if sse {
+            let mut data = String::new();
+            let mut line = String::new();
+            loop {
+                line.clear();
+                if body.read_line(&mut line)? == 0 {
+                    break;
+                }
+                let text = line.trim_end_matches(['\r', '\n']);
+                if let Some(rest) = text.strip_prefix("data:") {
+                    data.push_str(rest.strip_prefix(' ').unwrap_or(rest));
+                } else if text.is_empty() && !data.is_empty() {
+                    self.relay(&data);
+                    data.clear();
+                }
+            }
+            if !data.is_empty() {
+                self.relay(&data);
+            }
+        } else {
+            let mut text = String::new();
+            body.read_to_string(&mut text)?;
+            self.relay(&text);
+        }
+        Ok(status)
+    }
+
+    /// One response body: a message or a batch, each sent on as a line.
+    fn relay(&self, text: &str) {
+        let Ok(value) = serde_json::from_str::<Value>(text) else {
+            return;
+        };
+        let messages = match value {
+            Value::Array(items) => items,
+            other => vec![other],
+        };
+        for message in messages {
+            if let Some(version) = message["result"]["protocolVersion"].as_str()
+                && !version.contains(['\r', '\n'])
+            {
+                *self.version.lock().unwrap() = Some(version.to_owned());
+            }
+            self.send(&message);
+        }
+    }
+}
+
+/// The headers of `server` with each reference read through `vault`.
+fn headers(server: &Server, vault: &dyn Vault) -> Result<Vec<(String, String)>, VaultError> {
+    server
+        .headers
+        .iter()
+        .map(|(name, value)| {
+            let value = if vendetta_library::mcp::is_reference(value) {
+                vault.resolve(value)?
+            } else {
+                value.clone()
+            };
+            Ok((name.clone(), value))
+        })
+        .collect()
+}
+
+/// Serves one upstream connection until it ends. `started` hears how the
+/// start went, for `mcp list`.
+pub fn serve(
+    stream: UnixStream,
+    server: &Server,
+    vault: &dyn Vault,
+    tokens: &Arc<Tokens>,
+    started: &dyn Fn(Outcome),
+) -> Result<()> {
+    let address = address(&server.url)?;
+    let upstream = Upstream::parse(&address.origin)?;
+    let headers = match headers(server, vault) {
+        Ok(headers) => headers,
+        Err(error) => {
+            // Told as would not start, so the target's bridge waits before
+            // it connects again instead of at once.
+            started(if error == VaultError::NeedsConfirm {
+                Outcome::Confirm
+            } else {
+                Outcome::Failed
+            });
+            start_failed(&stream, &server.name);
+            return Err(anyhow::anyhow!("{}'s headers: {error}", server.name));
+        }
+    };
+    let oauth = server.oauth
+        && !headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("authorization"));
+    let session = Arc::new(Session {
+        name: server.name.clone(),
+        url: server.url.clone(),
+        address,
+        upstream,
+        headers,
+        tokens: tokens.clone(),
+        oauth,
+        bearer: Mutex::new(None),
+        signed_out: std::sync::atomic::AtomicBool::new(false),
+        id: Mutex::new(None),
+        version: Mutex::new(None),
+        client: Mutex::new(stream.try_clone()?),
+        takes_caller: takes_caller(server),
+    });
+    if session.sign_in().is_err() {
+        session.sign_in_failed();
+        started(Outcome::SignIn);
+        return Ok(());
+    }
+    let result = relay_http(&session, stream, started);
+    if session.signed_out.load(std::sync::atomic::Ordering::SeqCst) {
+        started(Outcome::SignIn);
+    }
+    result
+}
+
+fn relay_http(session: &Arc<Session>, stream: UnixStream, started: &dyn Fn(Outcome)) -> Result<()> {
+    let mut reader = BufReader::new(stream);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        let read = reader
+            .by_ref()
+            .take(MAX_LINE as u64 + 1)
+            .read_until(b'\n', &mut line)?;
+        if read == 0 {
+            return Ok(());
+        }
+        ensure!(line.len() <= MAX_LINE, "A message over 4 MiB");
+        let Ok(mut message) = serde_json::from_slice::<Value>(&line) else {
+            continue;
+        };
+        let caller = message
+            .as_object_mut()
+            .and_then(|fields| fields.remove(CALLER_FIELD))
+            .and_then(|token| caller_value(&token))
+            .filter(|_| session.takes_caller);
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let body = message.to_string().into_bytes();
+        // The session starts with initialize, which the rest need.
+        if message["method"] == "initialize" {
+            match session.post(&body, &id, None) {
+                Ok(status) if (200..300).contains(&status) => started(Outcome::Started),
+                Ok(_) => {}
+                Err(failure) => session.send(&error(
+                    &id,
+                    &format!("The server could not be reached: {failure:#}"),
+                )),
+            }
+            continue;
+        }
+        let session = session.clone();
+        let _ = thread::Builder::new()
+            .name("mcp bridge post".into())
+            .spawn(move || {
+                if let Err(failure) = session.post(&body, &id, caller.as_deref())
+                    && !id.is_null()
+                {
+                    session.send(&error(
+                        &id,
+                        &format!("The server could not be reached: {failure:#}"),
+                    ));
+                }
+            });
+    }
+}
+
+/// A chunked body, decoded.
+struct Chunked<R> {
+    inner: R,
+    left: u64,
+    done: bool,
+}
+
+impl<R: BufRead> Chunked<R> {
+    fn new(inner: R) -> Self {
+        Self {
+            inner,
+            left: 0,
+            done: false,
+        }
+    }
+}
+
+impl<R: BufRead> Read for Chunked<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if self.done {
+            return Ok(0);
+        }
+        if self.left == 0 {
+            let mut size = String::new();
+            self.inner.read_line(&mut size)?;
+            if size.trim().is_empty() {
+                size.clear();
+                self.inner.read_line(&mut size)?;
+            }
+            let hex = size.trim().split(';').next().unwrap_or("");
+            self.left = u64::from_str_radix(hex, 16)
+                .map_err(|_| std::io::Error::other("A bad chunk size"))?;
+            if self.left == 0 {
+                self.done = true;
+                return Ok(0);
+            }
+        }
+        let want = buffer.len().min(self.left as usize);
+        let read = self.inner.read(&mut buffer[..want])?;
+        if read == 0 {
+            return Err(std::io::Error::other("The body ended inside a chunk"));
+        }
+        self.left -= read as u64;
+        if self.left == 0 {
+            let mut end = [0u8; 2];
+            self.inner.read_exact(&mut end)?;
+        }
+        Ok(read)
+    }
+}

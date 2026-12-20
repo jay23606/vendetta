@@ -183,23 +183,18 @@ PLIST
     printf 'Started %s on the installed binary.\n' "$label"
 )
 
-# Install a Vendetta skill into the shared skills folder and link it for agents
-# that read their own; existing entries that are not ours are left alone.
-# Claude's vendetta skill is its Mod's folder, which its install writes.
-install_skill() (
+# Vendetta's own skills come from its library now: take out the copies and the links to
+# them that earlier installs made, and nothing else in those folders.
+remove_old_skills() (
     set -euo pipefail
-    local source="$1" name shared link
-    name="$(basename -- "$source")"
-    shared="$HOME/.agents/skills/$name"
-    mkdir -p -- "$shared"
-    install -m 644 -- "$source/SKILL.md" "$shared/SKILL.md"
-    for folder in "$HOME/.claude/skills" "$HOME/.codex/skills"; do
-        [[ -d "$folder" ]] || continue
-        [[ "$name" == vendetta && "$folder" == "$HOME/.claude/skills" ]] && continue
-        link="$folder/$name"
-        if [[ ! -e "$link" && ! -L "$link" ]]; then
-            ln -s -- "$shared" "$link"
-        fi
+    local skill link
+    for skill in vendetta vendetta-teams vendetta-pages vendetta-alerts; do
+        for link in "$HOME/.claude/skills/$skill" "$HOME/.codex/skills/$skill"; do
+            if [[ -L "$link" && "$(readlink -- "$link")" == "$HOME/.agents/skills/$skill" ]]; then
+                rm -f -- "$link"
+            fi
+        done
+        rm -rf -- "${HOME:?}/.agents/skills/$skill"
     done
 )
 
@@ -831,16 +826,7 @@ uninstall() (
         [[ -x "$bin/vendetta-harness-$id" ]] || continue
         "$bin/vendetta-harness-$id" uninstall || printf 'Could not remove the %s integration: vendetta-harness-%s uninstall\n' "$id" "$id" >&2
     done
-    # The skills, and the links to them in each agent's skills folder.
-    local skill link
-    for skill in vendetta vendetta-teams vendetta-pages vendetta-alerts; do
-        for link in "$HOME/.claude/skills/$skill" "$HOME/.codex/skills/$skill"; do
-            if [[ -L "$link" && "$(readlink -- "$link")" == "$HOME/.agents/skills/$skill" ]]; then
-                rm -f -- "$link"
-            fi
-        done
-        rm -rf -- "${HOME:?}/.agents/skills/$skill"
-    done
+    remove_old_skills
     # Every binary an install puts beside vendetta, then vendetta.
     local kind entry rest
     while read -r kind entry rest; do
@@ -993,10 +979,7 @@ main() {
         install_schedule_service integrations/vendetta-schedule.service
         install_url_handler "$bin/vendetta"
     fi
-    install_skill integrations/skills/vendetta
-    install_skill integrations/skills/vendetta-teams
-    install_skill integrations/skills/vendetta-pages
-    install_skill integrations/skills/vendetta-alerts
+    remove_old_skills
     if [[ " ${data[*]-} " == *" web "* ]]; then
         install_web web
     fi
