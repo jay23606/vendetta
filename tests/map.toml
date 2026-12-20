@@ -2623,9 +2623,9 @@ note = "Dry-runs scripts/deploy/round.sh and config validation against a fake [d
 [[test]]
 run = "python3 tests/skills_library.py"
 tier = "nightly"
-paths = ["crates/library/**", "plugins/tools/**", "src/control/methods/library.rs", "src/tools/**", "crates/coordinator/src/coordinator/tools.rs", "tests/skills_library.py"]
+paths = ["crates/library/**", "plugins/tools/**", "src/control/methods/library.rs", "src/control/methods/launch.rs", "src/tools/**", "crates/coordinator/src/coordinator/tools.rs", "crates/agents/src/agents/harness_tools.rs", "plugins/harness-omp/src/tools.rs", "crates/harness/src/tools_import.rs", "tests/skills_library.py"]
 before = ["itest"]
-note = "The skill library: review, pinned install, update, flagged-file confirmation, live folders, remove."
+note = "The skill library: review, pinned install, update, flagged-file confirmation, live folders, remove, and import through a stub omp config, taken out of the harness only after the library holds it."
 
 
 [[test]]

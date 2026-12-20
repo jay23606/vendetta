@@ -53,6 +53,16 @@ def main():
             directory.mkdir(mode=0o700)
             env[variable] = str(directory)
         env['VENDETTA_TEST_SHARE_REREAD_MS'] = '200'
+        # A stub omp: its config is a folder of ours, which the omp harness plugin reads and edits.
+        omp = root / 'omp'
+        env['PI_CODING_AGENT_DIR'] = str(omp)
+        skill(omp / 'skills', 'harnessed', 'in a harness')
+        skill(omp / 'skills', 'already', 'in a harness and the library')
+        (omp / 'mcp.json').write_text(json.dumps({'mcpServers': {
+            'shop': {'type': 'http', 'url': 'https://shop.example/mcp'},
+            'plain': {'type': 'http', 'url': 'http://plain.example/mcp'},
+            'locked': {'type': 'http', 'url': 'https://locked.example/mcp', 'headers': {'X-Api-Key': 'abc'}},
+            'tool': {'type': 'stdio', 'command': 'node', 'args': ['x.js']}}}, indent=2))
         env['VENDETTA_TEST_TOOLS_REPORT_MS'] = '200'
         config = Path(env['XDG_CONFIG_HOME']) / 'vendetta/config.toml'
         config.parent.mkdir()
@@ -172,6 +182,40 @@ def main():
             twice = control.call('skill_import', {'skills': [{'name': 'imported', 'folder': str(taken / 'imported')}]},
                                  error=True, timeout=180)
             assert 'already' in json.dumps(twice), twice
+
+            # Through the worker: what the harness holds is removed from it only after the library
+            # has it, and only what was imported.
+            def omp_skills():
+                return sorted(path.name for path in (omp / 'skills').iterdir())
+
+            def omp_servers():
+                return sorted(json.loads((omp / 'mcp.json').read_text())['mcpServers'])
+
+            listing = control.call('tools_harness_import', {'op': 'list', 'harness': 'omp'}, timeout=60)
+            held = listing['results']['omp']
+            assert sorted(item['name'] for item in held['skills']) == ['already', 'harnessed'], held
+            assert {item['name']: item['state'] for item in held['servers']} == {
+                'shop': 'importable', 'plain': 'importable', 'locked': 'blocked', 'tool': 'not_importable'}, held
+            vendetta('skill', 'install', str(omp / 'skills/already'), '--live', '--yes')
+            # A skill the library refuses leaves the harness as it was.
+            refused = control.call('skill_import', {'skills': [
+                {'name': 'harnessed', 'folder': str(omp / 'skills/harnessed')},
+                {'name': 'already', 'folder': str(omp / 'skills/already')}]}, error=True, timeout=180)
+            assert 'already' in json.dumps(refused), refused
+            assert omp_skills() == ['already', 'harnessed'] and 'harnessed' not in listed()
+            done = control.call('skill_import', {'skills': [
+                {'name': 'harnessed', 'folder': str(omp / 'skills/harnessed')}]}, timeout=180)
+            assert [row['name'] for row in done['installed']] == ['harnessed'], done
+            assert 'harnessed' in listed() and omp_skills() == ['already'], (done, omp_skills())
+            assert done['harnesses']['omp']['removed']['skills'] == ['harnessed'], done
+            # A server the library takes goes from the harness; one it refuses, a blocked one and a
+            # stdio one stay.
+            done = control.call('mcp_import', {'names': ['shop', 'plain', 'locked', 'tool']}, timeout=180)
+            assert [row['name'] for row in done['installed']] == ['shop'], done
+            library = json.loads(vendetta('mcp', 'list', '--json').stdout)
+            assert [server['name'] for server in library['servers']] == ['shop'], library
+            assert omp_servers() == ['locked', 'plain', 'tool'], omp_servers()
+            assert sorted(item['name'] for item in done['skipped']) == ['locked', 'plain', 'tool'], done
 
             # Remove takes it from the library and the folder.
             vendetta('skill', 'remove', 'pass', '--yes')
