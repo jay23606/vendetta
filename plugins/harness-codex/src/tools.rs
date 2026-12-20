@@ -230,7 +230,12 @@ pub(crate) fn register(home: &Path, request: &RegisterRequest) -> Result<Registe
         &request.dir,
         request.gone,
     )? {
-        vendetta_harness::config_edit::write_if_changed(&config, text.as_deref(), &next)?;
+        vendetta_harness::config_edit::write_if_changed(
+            &config,
+            text.as_deref(),
+            &next,
+            vendetta_harness::config_edit::Whose::Owner,
+        )?;
     }
     Ok(Registered {
         registered: !request.gone,
@@ -345,6 +350,7 @@ pub(crate) fn import(home: &Path, request: &ImportRequest) -> Result<Imported> {
                     &config,
                     None,
                     &edited.to_string(),
+                    vendetta_harness::config_edit::Whose::Owner,
                 )?;
             }
             Ok(Imported::Done(done))

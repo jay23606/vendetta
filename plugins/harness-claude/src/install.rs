@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
+use vendetta_harness::config_edit::{self, Whose};
 
 /// The oldest Claude Code the Mod loads in: every event it registers exists
 /// (`tool.run` came in 2.1.326). Claude refuses a Mod naming an unknown event
@@ -100,10 +101,11 @@ pub(super) fn uninstall_from(config: &Path) -> Result<Vec<PathBuf>> {
         let mut parsed: Value =
             serde_json::from_str(&raw).context("Claude settings must contain strict JSON")?;
         if remove_observers(&mut parsed)? {
-            vendetta_harness::install_extension_file(
+            config_edit::write_if_changed(
                 &settings_path,
+                Some(&raw),
                 &format!("{}\n", serde_json::to_string_pretty(&parsed)?),
-                None,
+                Whose::Owner,
             )?;
             removed.push(settings_path);
         }
@@ -183,15 +185,16 @@ pub(super) fn install_into(claude: &Path, config: &Path, executable: &Path) -> R
         vendetta_harness::install_extension_file(&destination.join(path), source, None)?;
     }
     // The skill an older install put in the Mod's folder: the library gives it now.
-    let _ = fs::remove_file(destination.join("SKILL.md"));
+    vendetta_harness::install::remove_extension_file(&destination.join("SKILL.md"))?;
     if changed {
-        vendetta_harness::install_extension_file(
+        config_edit::write_if_changed(
             &settings_path,
+            settings.as_deref(),
             &format!(
                 "{}\n",
                 serde_json::to_string_pretty(parsed.as_ref().unwrap())?
             ),
-            None,
+            Whose::Owner,
         )?;
     }
     Ok(destination)
@@ -257,6 +260,76 @@ mod tests {
         assert_eq!(settings["hooks"]["Stop"][0]["hooks"], json!([theirs]));
         // Again: nothing is left to take out.
         assert!(uninstall_from(config.path()).unwrap().is_empty());
+    }
+
+    fn backups(folder: &Path) -> Vec<String> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                found.extend(backups(&path));
+            } else if path.to_string_lossy().ends_with(".bak") {
+                found.push(path.strip_prefix(folder).unwrap().display().to_string());
+            }
+        }
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn an_install_keeps_no_backup_of_the_mod_and_one_of_the_owners_settings() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let claude = home.path().join("claude");
+        fs::write(&claude, "#!/bin/sh\necho '2.1.400 (Claude Code)'\n").unwrap();
+        fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
+        let config = home.path().join(".claude");
+        let mod_folder = config.join("skills/vendetta");
+        // The piles earlier installs left in the Mod, and the owner's own backup.
+        fs::create_dir_all(mod_folder.join("hooks")).unwrap();
+        fs::create_dir_all(mod_folder.join(".claude-plugin")).unwrap();
+        fs::write(
+            mod_folder.join(".claude-plugin/plugin.json"),
+            r#"{"name": "vendetta"}"#,
+        )
+        .unwrap();
+        for pile in [
+            "SKILL.md.1795392568961.bak",
+            "SKILL.md.1796812452120.bak",
+            "hooks/bridge.js.1795392568961.bak",
+            "hooks/bridge.js.1796812452120.bak",
+            ".claude-plugin/plugin.json.1795392568961.bak",
+        ] {
+            fs::write(mod_folder.join(pile), "").unwrap();
+        }
+        fs::write(mod_folder.join("SKILL.md"), "old skill").unwrap();
+        let theirs = config.join("settings.json.1795392568961.bak");
+        fs::write(&theirs, "theirs").unwrap();
+        let settings = config.join("settings.json");
+        let observer = |executable: &str| {
+            json!({"model": "x", "hooks": {"Stop": [{"hooks": [
+                {"type": "command", "command": format!("'{executable}' hook --provider claude >/dev/null 2>&1 || true")}
+            ]}]}})
+            .to_string()
+        };
+        for round in ["/a/vendetta", "/b/vendetta"] {
+            fs::write(&settings, observer(round)).unwrap();
+            install_into(&claude, &config, Path::new(round)).unwrap();
+            assert_eq!(
+                fs::read_to_string(config_edit::backup_path(&settings)).unwrap(),
+                observer(round)
+            );
+        }
+        assert!(!mod_folder.join("SKILL.md").exists());
+        assert!(mod_folder.join("hooks/bridge.js").is_file());
+        assert_eq!(
+            backups(&config),
+            [
+                "settings.json.1795392568961.bak",
+                "settings.json.vendetta.bak"
+            ]
+        );
+        assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");
     }
 
     #[test]
