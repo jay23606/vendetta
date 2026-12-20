@@ -414,6 +414,8 @@ impl Tokens {
 
     /// Keeps `fields` as the item `NAME`: a new one, or the old one updated.
     pub fn keep(&self, name: &str, fields: &BTreeMap<String, String>) -> Result<()> {
+        // A failed renewal of the old sign-in says nothing of this one.
+        self.renewing.lock().unwrap().remove(name);
         let reason = format!("The sign-in to the MCP server {name}");
         match self.vault.save(&self.root, name, fields, &reason) {
             Ok(_) => Ok(()),

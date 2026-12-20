@@ -337,6 +337,8 @@ fn owned(
                     request["state"].as_str().unwrap_or_default(),
                     &gateway.tokens,
                 )?;
+                // Signed in again: what failed before no longer stands.
+                gateway.failed.lock().unwrap().remove(&name);
                 Ok((
                     json!({"entry": service.set_oauth(&name, true)?}),
                     Vec::new(),
