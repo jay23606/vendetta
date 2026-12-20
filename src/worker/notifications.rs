@@ -457,6 +457,7 @@ pub(crate) fn run(
     paths.save("status.json", &state)?;
     let supervision = crate::plugins::supervision()
         .with_health_changed(std::sync::Arc::new(move || nudge.wake()));
+    crate::tools::pipe::install(supervision.clone());
     let plugins_enabled = vendetta_plugins::enabled_plugins(&config.plugins)
         .next()
         .is_some();
