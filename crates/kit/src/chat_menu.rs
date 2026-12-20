@@ -371,7 +371,7 @@ fn item(
     title_of: &dyn Fn(&str) -> Option<String>,
     action: &'static str,
 ) -> Item {
-    let pending = c.pending.iter().any(|p| p == base(action));
+    let pending = c.pending.iter().any(|p| base(p) == base(action));
     let enabled = !pending
         && match action {
             // Only a running turn can end.

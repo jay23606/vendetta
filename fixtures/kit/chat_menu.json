@@ -1324,6 +1324,45 @@
       }
     },
     {
+      "name": "a pending action name waits like its base",
+      "chat": {
+        "manager": true,
+        "teamUpdates": true
+      },
+      "context": {
+        "pending": [
+          "teamUpdatesOn"
+        ]
+      },
+      "sections": [
+        [
+          "pin",
+          "mute",
+          "keep",
+          "ephemeral",
+          "usage",
+          "terminal",
+          "rename",
+          "picture",
+          "snooze",
+          "settle",
+          "managers",
+          "teamUpdatesOff",
+          "teamChoices",
+          "stopManaging",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "teamUpdatesOff": {
+          "title": "Quiet Team Updates",
+          "enabled": false
+        }
+      }
+    },
+    {
       "name": "bar: a manager's own menu puts its team updates next to mute",
       "menu": "bar",
       "chat": {
