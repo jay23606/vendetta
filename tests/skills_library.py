@@ -233,6 +233,10 @@ def main():
             assert [row['name'] for row in done['installed']] == ['harnessed'], done
             assert 'harnessed' in listed() and omp_skills() == ['already'], (done, omp_skills())
             assert done['harnesses']['omp']['removed']['skills'] == ['harnessed'], done
+            # A harness holding none of a name says nothing of it, and none lists a name twice.
+            for reply in done['harnesses'].values():
+                assert all(row['why'] != 'not found' for row in reply.get('skipped', [])), done
+                assert len({row['name'] for row in reply.get('skipped', [])}) == len(reply.get('skipped', [])), done
             # A name the library holds copies nothing, refuses --from, and removes only the listed copy
             # (this one differs from the library's), by its path.
             before = {name: row['hash'] for name, row in listed().items()}

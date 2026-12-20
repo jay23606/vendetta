@@ -473,6 +473,8 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
     }
     let mut installed = Vec::new();
     let mut removed = Vec::new();
+    // Entries this call already deleted: the harnesses are not asked for them again.
+    let mut gone: Vec<std::path::PathBuf> = Vec::new();
     for (wanted, skill) in picks {
         let Some(skill) = skill else {
             continue;
@@ -496,6 +498,8 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
                 vendetta_library::import::removable(std::path::Path::new(&wanted.folder), &roots)?;
             std::fs::remove_dir_all(&real)?;
             removed.push(real.display().to_string());
+            gone.push(std::path::PathBuf::from(&wanted.folder));
+            gone.push(real);
         }
         installed.push(row(&entry));
     }
@@ -503,12 +507,17 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
     // entries the owner confirmed, and exactly those. What lies in a git work
     // tree is the owner's to move: none of its entries goes.
     let mut in_git = Vec::new();
-    let mut names = Vec::new();
+    let mut names: Vec<String> = Vec::new();
     let mut paths = Vec::new();
     let agents = home.join(".agents/skills");
+    listed.sort();
+    listed.dedup();
     for (name, path) in listed {
+        if gone.contains(&path) {
+            continue;
+        }
         if let Some(checkout) = vendetta_library::import::git_checkout(&path) {
-            in_git.push((name, checkout));
+            in_git.push((name, path, checkout));
         } else if path.parent() == Some(agents.as_path()) {
             // A folder no harness plugin reads: removed here, as listed.
             if vendetta_harness::tools_import::remove_listed(
@@ -520,7 +529,9 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
                 removed.push(path.display().to_string());
             }
         } else {
-            names.push(name);
+            if !names.contains(&name) {
+                names.push(name);
+            }
             paths.push(path.display().to_string());
         }
     }
@@ -536,15 +547,12 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
     })?)
 }
 
-/// Asks each running harness to remove exactly what was imported, as the
-/// owner's decision already taken here; a harness that cannot says why and
-/// the import stands.
 /// Each harness that still holds a skill taken from a git checkout says so:
 /// `skipped: [{name, why: "kept: in a git checkout (PATH)"}]`, beside what it removed.
 fn keep_in_git(
     control: &mut Control,
     harnesses: &mut Value,
-    in_git: &[(String, std::path::PathBuf)],
+    in_git: &[(String, std::path::PathBuf, std::path::PathBuf)],
 ) {
     if in_git.is_empty() {
         return;
@@ -557,32 +565,35 @@ fn keep_in_git(
     };
     // A skill no harness holds of its own (read from `~/.agents/skills`, a
     // folder no harness plugin reads) is reported kept too, under `agents`.
-    let held_by_none: Vec<&(String, std::path::PathBuf)> = in_git
-        .iter()
-        .filter(|(name, _)| {
-            !listed["results"].as_object().is_some_and(|results| {
-                results.values().any(|reply| {
-                    reply["skills"]
-                        .as_array()
-                        .is_some_and(|skills| skills.iter().any(|skill| skill["name"] == *name))
-                })
+    // A harness holds an entry by its exact path, never by its name alone.
+    let held = |reply: &Value, name: &str, path: &std::path::Path| {
+        reply["skills"].as_array().is_some_and(|skills| {
+            skills.iter().any(|skill| {
+                skill["name"] == name
+                    && skill["path"].as_str().map(std::path::Path::new) == Some(path)
             })
+        })
+    };
+    let held_by_none: Vec<&(String, std::path::PathBuf, std::path::PathBuf)> = in_git
+        .iter()
+        .filter(|(name, path, _)| {
+            !listed["results"]
+                .as_object()
+                .is_some_and(|results| results.values().any(|reply| held(reply, name, path)))
         })
         .collect();
     if !held_by_none.is_empty() {
         replies.insert(
             "agents".into(),
-            json!({"removed": [], "skipped": held_by_none.iter().map(|(name, checkout)| json!({
+            json!({"removed": [], "skipped": held_by_none.iter().map(|(name, _, checkout)| json!({
                 "name": name,
                 "why": format!("kept: in a git checkout ({})", checkout.display()),
             })).collect::<Vec<_>>()}),
         );
     }
     for (harness, reply) in replies {
-        let holds = |name: &str| {
-            listed["results"][harness.as_str()]["skills"]
-                .as_array()
-                .is_some_and(|skills| skills.iter().any(|skill| skill["name"] == name))
+        let holds = |name: &str, path: &std::path::Path| {
+            held(&listed["results"][harness.as_str()], name, path)
         };
         let Some(reply) = reply
             .as_object_mut()
@@ -591,7 +602,7 @@ fn keep_in_git(
             continue;
         };
         let skipped = reply.entry("skipped").or_insert_with(|| json!([]));
-        for (name, checkout) in in_git.iter().filter(|(name, _)| holds(name)) {
+        for (name, _, checkout) in in_git.iter().filter(|(name, path, _)| holds(name, path)) {
             skipped.as_array_mut().into_iter().for_each(|rows| {
                 rows.push(json!({
                     "name": name,
@@ -602,11 +613,25 @@ fn keep_in_git(
     }
 }
 
-/// Refuses a call naming one skill twice, before anything is written: the
-/// second would fail after the first was installed.
+/// Asks each running harness to remove exactly what was imported, as the
+/// owner's decision already taken here; a harness that cannot says why and
+/// the import stands. A harness that holds none of a name has nothing to say
+/// about it.
 fn harness_remove(control: &mut Control, request: Value) -> Value {
     match control.call_handler("tools_harness_import", request) {
-        Ok(answer) => answer["results"].clone(),
+        Ok(answer) => {
+            let mut results = answer["results"].clone();
+            for reply in results
+                .as_object_mut()
+                .into_iter()
+                .flat_map(|r| r.values_mut())
+            {
+                if let Some(skipped) = reply.get_mut("skipped").and_then(Value::as_array_mut) {
+                    skipped.retain(|row| row["why"] != "not found");
+                }
+            }
+            results
+        }
         Err(error) => json!({"error": format!("{error:#}")}),
     }
 }
