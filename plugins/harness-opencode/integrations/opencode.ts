@@ -513,6 +513,9 @@ const vendetta: Plugin = async ({ client, directory }) => {
       case "session.status":
       case "session.idle":
         if (event.status === "busy" || event.status === "retry") {
+          // From idle this may be a new turn no assistant message has named yet:
+          // it carries no id, never the last turn's.
+          if (!current.active) current.turn = undefined;
           current.active = true; current.completed = false; current.failed = false;
           current.detail = event.status === "retry" ? "Retrying provider request" : "Working";
         } else {

@@ -255,10 +255,13 @@ test("opencode names the turn by the prompt its assistant message answers, never
     // A late reply to the older prompt does not rename it.
     await reply("msg_05", "msg_01");
     expect(state().turn).toBe("msg_03");
-    // A brief idle keeps it.
+    // A busy after an idle carries no id until a reply names one (a flicker goes loud).
     await status("idle");
     expect(state()).toMatchObject({ state: "input", turn: "msg_03" });
     await status("busy");
+    expect(state().state).toBe("running");
+    expect(state().turn).toBeUndefined();
+    await reply("msg_07", "msg_03");
     expect(state()).toMatchObject({ state: "running", turn: "msg_03" });
     // Free text is no turn id.
     await reply("msg_06", "two words with PRIVATE text");
