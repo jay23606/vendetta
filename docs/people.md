@@ -123,8 +123,7 @@ vendetta share TARGET --claude-login own|coordinator|default   # whose Claude lo
 ```
 
 TARGET is `everyone`, `host` (the agents your worker starts on its own host: skills and
-MCP tools only), a person, one of your projects, or `PERSON/PROJECT`. A skill, server, or tool
-of another worker's is `NAME@WORKER` ([across workers](plugins.md#skills-and-mcp-tools-you-share)). When a name is
+MCP tools only), a person, one of your projects, or `PERSON/PROJECT`. When a name is
 both a person and a project, say `person:NAME` or `project:NAME`. Flags repeat and run in
 order; the first refusal stops the rest and says what was done. With a skill, server, or tool
 it returns once the tools plugin serves the change (up to 30 s), so an agent started next has it.
@@ -136,8 +135,8 @@ it returns once the tools plugin serves the change (up to 30 s), so an agent sta
   sharing under Anthropic's terms.
 - **Codex**, **Antigravity**, **Git**, **Voice**, skills, and passwords apply at once.
   A sandbox gets Codex's and Antigravity's sockets; the sandbox image runs neither CLI yet.
-- **MCP tools**: the row opens a picker of every tool, grouped by worker and server, with
-  search and an All switch per server ([MCP gateway](plugins.md#skills-and-mcp-tools-you-share)).
+- **MCP tools**: the row opens a picker of every tool, grouped by server, with
+  search and an All switch per server ([MCP servers](skills-and-tools.md#mcp-servers)).
   They reach running chats at once. A chat whose harness cannot take a first or last tool
   without a restart is told so once.
 - **Passwords**: a shared vault or item shows in their agents' search; every read is a

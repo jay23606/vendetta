@@ -74,6 +74,21 @@ The folder is the same for every harness, and a skill or server of your own with
 never replaced or hidden. `vendetta tools status` lists, per harness, the names of yours that match
 the folder's; settle each with `vendetta skill import`, a rename or a skip.
 
+## Harnesses
+
+Every harness sees the one folder; each loads it its own way.
+
+- **Claude Code** loads the folder as a plugin (`shared:NAME` skills, the `vendetta` server). A new
+  skill or the gateway appearing makes the Mod reload the session when it differs from what the session
+  last applied; with no Mod connection the session is told once to restart. Tool changes need no reload.
+- **Codex** reads skills from `~/.codex/skills` links Vendetta keeps, so a new skill shows in its next
+  session; its MCP entry is a `vendetta` server in Codex's own config.
+- **omp** registers the folder itself. If you turn on its `skills.enableCodexUser`, a shared skill can
+  show twice, once through each path.
+- **OpenCode** is told once per session to restart for changes.
+- A skill or server of your own with the same name as a shared one is never replaced or hidden: it is
+  reported (`vendetta tools status`), and you settle it with `import`, a rename or a skip.
+
 ## MCP servers
 
 ```sh
@@ -87,8 +102,9 @@ vendetta mcp remove NAME
 ```
 
 - A server is a URL. Vendetta runs no server process and reads no harness config for one.
-- A header's value is a [secret reference](secrets.md), never the secret: `SCHEME://VAULT/ITEM/FIELD`.
-  A literal is accepted only for a plain header (`Accept`, `Content-Type`, `User-Agent`, …). A
+- A header's value is a [secret reference](secrets.md), never the secret: `SCHEME://VAULT/ITEM/FIELD`,
+  alone or in braces inside short text (`'Authorization=Bearer {pass://Vault/Item}'`), each read when
+  a call is made. A literal is accepted only for a plain header (`Accept`, `Content-Type`, `User-Agent`, …). A
   URL with a login in it is refused. `mcp add` with a reference ends by asking you to confirm
   the references at the terminal (`vendetta secret confirm`); until you do, the server is
   listed as waiting for you and nothing is sent to it.
@@ -106,8 +122,10 @@ vendetta mcp remove NAME
   a filler such as brave-mcp checks with the worker it runs beside to type a secret for that agent
   alone. It is accepted only for a server on this machine or your tailnet (100.64.0.0/10,
   fd7a:115c:a1e0::/48, `*.ts.net`), and refused for any other. Without it no server gets the header,
-  loopback included. A token is checked only by the worker that signed it: one from an agent on
-  another worker, or in a sandbox, is refused there.
+  loopback included. A token is checked only by the worker that signed it, so the caller reaches
+  the host agents of the worker serving the URL and the agents in that worker's sandboxes. An agent
+  of another worker, or in a person's container, is not named to the server: it gets the tools, and a
+  filler that asks the server's worker about its token refuses it.
 - A target's socket is the only way in, and its target is the socket, never a name the session sends. A
   session must first name its agent with the agent's caller token; the worker accepts it only for a
   live agent of that same target, and ends anything else before any MCP. A host agent's token
