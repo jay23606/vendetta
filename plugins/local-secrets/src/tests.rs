@@ -333,12 +333,50 @@ fn fake_creds(dir: &Path, tpm: bool) -> PathBuf {
     fs::write(
         &script,
         format!(
-            "#!/bin/sh\ncase \"$1\" in\n has-tpm2) exit {tpm};;\n encrypt) shift; for last; do :; done; base64 > \"$last\";;\n decrypt) shift; file=\"$2\"; base64 -d \"$file\";;\n *) exit 2;;\nesac\n"
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$0.calls\"\n[ \"$1 $2\" = \"--user --no-ask-password\" ] || exit 3\nshift 2\ncase \"$1\" in\n has-tpm2) exit {tpm};;\n encrypt) shift; for last; do :; done; base64 > \"$last\";;\n decrypt) shift; file=\"$2\"; base64 -d \"$file\";;\n *) exit 2;;\nesac\n"
         ),
     )
     .unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
     script
+}
+
+#[test]
+fn every_systemd_creds_call_is_the_users_own_and_never_asks_for_a_password() {
+    assert_eq!(
+        crate::key::seal_args("n", "/p"),
+        [
+            "--user",
+            "--no-ask-password",
+            "encrypt",
+            "--with-key=host+tpm2",
+            "--name=n",
+            "-",
+            "/p"
+        ]
+    );
+    assert_eq!(
+        crate::key::open_args("n", "/p"),
+        [
+            "--user",
+            "--no-ask-password",
+            "decrypt",
+            "--name=n",
+            "/p",
+            "-"
+        ]
+    );
+    let dir = TempDir::new().unwrap();
+    let tools = TempDir::new().unwrap();
+    let script = fake_creds(tools.path(), true);
+    let mut sealed = Provider::new(dir.path().join("s"), Creds(Some(script.clone())));
+    save(&mut sealed, "MCP", "brave", None);
+    let calls = fs::read_to_string(format!("{}.calls", script.display())).unwrap();
+    assert!(!calls.is_empty());
+    for call in calls.lines() {
+        assert!(call.starts_with("--user --no-ask-password "), "{call}");
+    }
+    assert!(calls.contains("encrypt --with-key=host+tpm2 "), "{calls}");
 }
 
 #[test]
@@ -393,7 +431,7 @@ fn a_seal_that_does_not_open_is_removed_and_the_key_falls_back_to_a_file() {
     let script = tools.path().join("systemd-creds");
     fs::write(
         &script,
-        "#!/bin/sh\ncase \"$1\" in\n has-tpm2) exit 0;;\n encrypt) shift; for last; do :; done; base64 > \"$last\";;\n *) exit 1;;\nesac\n",
+        "#!/bin/sh\nshift 2\ncase \"$1\" in\n has-tpm2) exit 0;;\n encrypt) shift; for last; do :; done; base64 > \"$last\";;\n *) exit 1;;\nesac\n",
     )
     .unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
@@ -567,7 +605,7 @@ fn a_grandchild_that_keeps_the_pipe_open_does_not_hold_the_key_up() {
     // Answers at once, leaving a child that holds its stdout for seconds.
     fs::write(
         &script,
-        "#!/bin/sh\nsleep 3 &\ncase \"$1\" in\n has-tpm2) exit 1;;\n *) exit 2;;\nesac\n",
+        "#!/bin/sh\nsleep 3 &\nshift 2\ncase \"$1\" in\n has-tpm2) exit 1;;\n *) exit 2;;\nesac\n",
     )
     .unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();

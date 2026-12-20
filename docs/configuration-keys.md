@@ -306,7 +306,7 @@ Every key the worker's `~/.config/vendetta/config.toml` takes. Shared says wheth
 | `[plugins.local-secrets]` | table |  | some | Items sealed in files on this host, as `local://VAULT/ITEM`. |
 | `[plugins.local-secrets] command` | list of string |  |  | The argv that starts the plugin; Vendetta's own plugins default to their program beside `vendetta`. |
 | `[plugins.local-secrets] enabled` | boolean | `true` | yes | Run the plugin. |
-| `[plugins.local-secrets] key` | `"auto"`, `"file"`, `null` | `"auto"` |  | Where the key comes from: `auto` seals it to the TPM through `systemd-creds` where this host has one and keeps it in a private file otherwise; `file` always keeps a private file. |
+| `[plugins.local-secrets] key` | `"auto"`, `"file"`, `null` | `"auto"` |  | Where the key comes from: `auto` seals it with `systemd-creds` to this host and its TPM where it has one and keeps it in a private file otherwise; `file` always keeps a private file. |
 | `[plugins.local-secrets] source` | string |  | yes | Where it is installed from where it is enabled and missing: `"shipped"` (built with Vendetta, the default for Vendetta's own), `"index"` (the plugin index's entry of its name, the default for any other), or a repository as `vendetta plugin install` takes it. |
 | `[plugins.local-secrets] systemd_creds` | string |  |  | The `systemd-creds` program: an absolute path or a name on `PATH`. Unset, `systemd-creds` on `PATH`. Changing it, or the plugin's command, asks for your confirmation again. |
 | `[plugins.ntfy]` | table |  | some | Alerts pushed to an ntfy topic, so a phone without the Vendetta app still hears them. |
