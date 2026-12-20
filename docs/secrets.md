@@ -58,7 +58,7 @@ finds a TPM, sealed with `systemd-creds` to this host and its TPM (`key.cred`); 
 that cannot be opened is `locked`: Vendetta never makes another beside it. Back the folder
 up with the key; sealed that way, a vault does not open on another machine.
 
-Save what an agent or you hold with `vendetta secret save --vault local://MCP` as for any vault;
+Save what an agent or you hold with `vendetta secret save --vault local://MCP` as for any vault (a new `local://` name creates its vault);
 agents see it only if `[secrets] agent_vaults` names it. At your terminal on a worker that joined a
 coordinator the same command saves into the coordinator's `local://`, which no agent sees or
 saves into; name it in a server's header (`mcp add … --header 'Authorization=Bearer {local://MCP/ITEM}'`)

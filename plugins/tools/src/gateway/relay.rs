@@ -301,7 +301,7 @@ fn pass_naming_within(
         pending = Some(first);
     }
     bridge.set_read_timeout(None)?;
-    let mut upstream = connect()?;
+    let upstream = connect()?;
     // The gateway's read timeout is for its own calls; a session idles.
     upstream.set_read_timeout(None)?;
     upstream.set_write_timeout(Some(WRITE_WITHIN))?;
