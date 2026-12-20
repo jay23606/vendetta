@@ -165,7 +165,7 @@ pub fn register(found: &Discovered, redirect: &str) -> Result<Client> {
     let endpoint = found
         .register
         .as_deref()
-        .context("The server takes no client registration: it needs a client id, which `mcp login` cannot ask for yet")?;
+        .context("The server takes no client registration: add it with `--oauth --client-id ID`")?;
     let body = json!({
         "client_name": "Vendetta",
         "redirect_uris": [redirect],
@@ -236,9 +236,19 @@ pub struct Pending {
 
 /// Begins a sign-in to `url` that redirects to `redirect`: the address the
 /// owner opens, and what finishes it.
-pub fn begin(name: &str, url: &str, redirect: &str) -> Result<(String, Pending)> {
+///
+/// With `given`, the client the owner named is used, with no registration.
+pub fn begin(
+    name: &str,
+    url: &str,
+    redirect: &str,
+    given: Option<Client>,
+) -> Result<(String, Pending)> {
     let found = discover(url)?;
-    let client = register(&found, redirect)?;
+    let client = match given {
+        Some(client) => client,
+        None => register(&found, redirect)?,
+    };
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
     let oauth = BasicClient::new(ClientId::new(client.id.clone()))
         .set_auth_uri(AuthUrl::new(found.authorize.clone()).context("The authorization endpoint")?)
@@ -518,6 +528,30 @@ mod tests {
     }
 
     #[test]
+    fn a_client_the_owner_gave_is_used_with_no_registration() {
+        let (base, seen) = server();
+        let (address, pending) = begin(
+            "shop",
+            &format!("{base}/mcp"),
+            "http://127.0.0.1:1/callback",
+            Some(Client {
+                id: "owners-client".into(),
+                secret: Some("owners-secret".into()),
+            }),
+        )
+        .unwrap();
+        assert!(address.contains("client_id=owners-client"), "{address}");
+        assert_eq!(pending.client.secret.as_deref(), Some("owners-secret"));
+        assert!(
+            !seen
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|line| line.starts_with("/register"))
+        );
+    }
+
+    #[test]
     fn a_sign_in_is_kept_in_the_vault_and_renewed_when_due() {
         let (base, seen) = server();
         let vault = Arc::new(Fake::default());
@@ -526,6 +560,7 @@ mod tests {
             "shop",
             &format!("{base}/mcp"),
             "http://127.0.0.1:1/callback",
+            None,
         )
         .unwrap();
         assert!(address.contains("code_challenge=") && address.contains("state="));
@@ -536,6 +571,7 @@ mod tests {
             "shop",
             &format!("{base}/mcp"),
             "http://127.0.0.1:1/callback",
+            None,
         )
         .unwrap()
         .1;
@@ -566,6 +602,7 @@ mod tests {
             "shop",
             &format!("{base}/mcp"),
             "http://127.0.0.1:1/callback",
+            None,
         )
         .unwrap();
         let state = again.state.clone();

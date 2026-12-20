@@ -28,7 +28,7 @@ User docs: `docs/skills-and-tools.md`. The Claude login is the Claude proxy's.
   sends `X-Vendetta-Caller` to loopback servers alone.
 - A plugin never reads or writes another plugin's files.
 - Names a target sees stick while the tool stays allowed; changes arrive as
-  `notifications/tools/list_changed`, never a reload.
+  `notifications/tools/list_changed`.
 
 ### Changes without restart
 
@@ -37,6 +37,9 @@ User docs: `docs/skills-and-tools.md`. The Claude login is the Claude proxy's.
   Claude lists new skills to the model only with a typed prompt, so the Mod appends one row
   (`$.session.append`, never the owner's input) naming skills that came or went, before the next
   Vendetta prompt, unless Claude listed them first.
+- A container's folder is `vendetta-tools/` inside its target's folder (`shared`, `store`),
+  mounted read-only at `/run/vendetta-tools`; its sockets are in `mcp/`, served by its link at
+  `/run/vendetta-link/tools`. The host tells the container's worker the revision (`tools_report`).
 
 ## Validation
 

@@ -530,7 +530,7 @@ worker takes a logo only as a square, static SVG of at most 32 KiB: no script,
 
 ### Harness tools
 
-A target's folder of skills and gateway entry (`tools/TARGET/shared/`: `.claude-plugin/plugin.json`,
+A target's folder of skills and gateway entry (`tools/TARGET/vendetta-tools/shared/`: `.claude-plugin/plugin.json`,
 `skills/NAME`, `.mcp.json`) reaches every harness through two calls on the harness socket
 (`crates/harness`, contract 7), so the tools plugin and the harness plugins never meet.
 Both are idempotent, and both keep every other entry of the harness's config and its formatting; removal
@@ -2174,11 +2174,12 @@ sandbox, person or project gets what the [sharing store](#sharing) picked for it
 `mcp:NAME` (every tool a server lists, later ones too) and `tool:SERVER/TOOL`.
 
 The plugin that shares tools (its manifest's `shares_tools`; Vendetta ships `tools`) writes, in
-each [target](#claude-proxy)'s folder, `shared/`: a Claude plugin the target's Claude loads
-(`CLAUDE_CODE_PLUGIN_DIRS`) and the worker's own omp agents load with `--plugin-dir`, with
-`skills/NAME` linked into a read-only store `shared/store/HASH` and, while the target may use a
-server, one MCP entry `vendetta` that runs `vendetta mcp-bridge SOCKET` on the target's
-gateway socket (`shared/mcp/*.sock`). A worker with a coordinator takes the library from it:
+each [target](#claude-proxy)'s folder, `vendetta-tools/`: `shared/` is a plugin in Claude's layout that
+every harness loads through its own registration (`tools_register`), with `skills/NAME` linked,
+relatively, into a read-only store `store/HASH` beside it and, while the target may use a server,
+one MCP entry `vendetta` that runs `vendetta mcp-bridge SOCKET` on the target's gateway socket
+(`mcp/*.sock`, beside `vendetta-tools`). A container mounts `vendetta-tools` read-only at
+`/run/vendetta-tools` and its link serves the sockets at `/run/vendetta-link/tools`. A worker with a coordinator takes the library from it:
 its plugin follows the manifest `{revision, skills: [{name, hash, bytes, description}], mcp:
 [names], skip}` and fetches a skill's files by hash, through the worker's `coordinator/tools.sock`
 (first line `{"to": "coordinator"}`) over the [coordinator's link](#the-coordinators-proxies).
@@ -2213,13 +2214,22 @@ brave-mcp types a secret for that agent alone; no call off this host carries one
 | `skill_remove {name}` | the owner | Removes a skill from the library (not a built-in one). |
 | `skill_import {skills: [{name, folder, remove_real, confirm}]}` | the owner | Copies each skill folder (absolute) into the library once, scanned and confirmed as an install is, checks the library's copy against what it read, and only then removes `folder` when `remove_real` (refused, with nothing done, unless `folder` is inside a harness's skills folder: `~/.agents/skills`, `~/.claude/skills`, `~/.codex/skills`, OpenCode's). `{installed: [skill row], removed: [folder]}`. Only after the copies are checked does the worker ask each harness to remove exactly these skills (`tools_harness_import`), and answers what each said in `harnesses`; the CLI never removes anything itself. |
 | `mcp_import {names}` | the owner | Lists what the harnesses hold, takes each `importable` HTTP server (named in `names`, all when empty) into the library, and only then asks each harness to remove exactly those. `{installed: [server row], skipped: [{name, why}], harnesses}`; a name two harnesses hold at different URLs, a server with a secret in a header, and one that runs a process are skipped with the reason. |
-| `skill_list {}` | the owner | `{revision, skills: [{name, description, hash, bytes, source, ref, commit, live, builtin}]}`. |
-| `mcp_add {name, url, headers}` | the owner | Adds an MCP server: an `https` URL (`http` only on this machine) with no login in it, and header values that are secret references (`scheme://...`), a literal only for a plain header (`accept`, `content-type`, `user-agent`, ...). `{name, url, headers, oauth}`. |
+| `skill_list {}` | the owner | `{revision, skip, skills: [{name, description, hash, bytes, source, ref, commit, live, builtin, gets: {host, skipped, to}}]}`. `skip` is what the owner's own agents leave out; `gets` says who has the skill: `host` (the owner's own agents, unless `skipped`) and `to`, each target picked for it. |
+| `mcp_add {name, url, headers, client_id?, client_secret?}` | the owner | Adds an MCP server: an `https` URL (`http` only on this machine) with no login in it, and header values that are secret references (`scheme://...`), a literal only for a plain header (`accept`, `content-type`, `user-agent`, ...). `client_id` (and `client_secret`, a secret reference) is the OAuth client of a server that registers none, which `mcp_login_begin` then uses. `{name, url, headers, oauth}`. |
 | `mcp_remove {name}` | the owner | Removes a server from the library. |
 | `mcp_login_begin {name, redirect}` | the owner | Begins signing in to a server: `{session, url}`, `url` the address to open, which sends the browser back to `redirect`, a loopback address the caller listens on. |
 | `mcp_login_finish {session, code, state}` | the owner | Exchanges the code the browser brought and keeps the sign-in in the `[plugins.tools] tokens` vault. The server's row. |
-| `mcp_list {}` | the owner | `{revision, servers: [{name, url, headers, oauth}]}`; headers are references. |
+| `mcp_list {}` | the owner | `{revision, skip, servers: [{name, url, headers, oauth, gets}]}`; headers are references; `gets` as in `skill_list` (a target with only some of its tools reads `TARGET (some tools)`). |
+| `skip_set {add, remove}` | the owner | Leaves out (`add`) or gives again (`remove`) library entries for the owner's own agents on every host: `skill:NAME`, `mcp:NAME`, `tool:SERVER/TOOL`. The list lives with the library and reaches workers in the manifest. `{skip}`, every skip now. |
 | `share_items_report {skills, mcp}` | the plugin that shares tools | The library's names and states, whole: `skills: [{id, name, description, source, state: "ok", reason}]`, `mcp: [{id, name, transport: "http", tools?, source, state: "ok"\|"failed", reason}]`, `tools` the names its last listing gave; `failed` is a server that would not answer, whose sign-in is missing (`vendetta mcp login NAME`) or whose references wait for you (`vendetta secret confirm`). Kept until the next report or its connection ends. Publishes `sharing` and `proxy`. |
+
+Each target's `vendetta-tools/shared/state.json` is `{skills, mcp, revision}`: digests, and a revision that
+changes whenever the folder's content does (the library's or the target's picks). Only the host reads
+it; no harness does. A container's host reads it over the container's link and tells the
+container's worker, at link start and at each revision change, `tools_report {targets: [{id, kind:
+"sandbox"\|"person", dir: "/run/vendetta-tools/shared", revision}]}` for that container alone; the
+worker, accepting it only from its host's link, has its own harnesses register exactly that target
+and remove it once a target leaves the report.
 
 When a target's `revision` in the tools plugin's report moves, the worker calls `tools_reload`
 ([harness tools](#harness-tools)) on each harness that registered it, as the host's worker for the

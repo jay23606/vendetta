@@ -194,7 +194,7 @@ fn manifests(service: &Arc<Service>, stream: &mut UnixStream) -> Result<()> {
         let tick = service.tick();
         if tick != seen {
             seen = tick;
-            let manifest = service.manifest(&[]);
+            let manifest = service.manifest();
             let mut line = json!({"manifest": manifest}).to_string();
             line.push('\n');
             stream.write_all(line.as_bytes())?;
@@ -243,8 +243,20 @@ fn owned(
                 let add: vendetta_protocol::rpc::library::McpAdd =
                     serde_json::from_value(request["request"].clone())
                         .context("add_mcp takes a request")?;
-                let entry = vendetta_library::mcp::entry(&add.name, &add.url, add.headers)?;
+                let entry = vendetta_library::mcp::from_add(&add)?;
                 Ok((json!({"entry": service.add_mcp(entry)?}), Vec::new()))
+            }
+            "set_skip" => {
+                let names = |key: &str| -> Vec<String> {
+                    request[key]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|name| name.as_str().map(str::to_owned))
+                        .collect()
+                };
+                let skip = service.set_skip(&names("add"), &names("remove"))?;
+                Ok((json!({"skip": skip}), Vec::new()))
             }
             "remove_mcp" => {
                 let name = request["name"]
@@ -271,7 +283,22 @@ fn owned(
                     .into_iter()
                     .find(|server| server.name == name)
                     .with_context(|| format!("No server {name}"))?;
-                let (url, pending) = crate::gateway::oauth::begin(name, &entry.url, redirect)?;
+                let given = match &entry.client {
+                    Some(client) => Some(crate::gateway::oauth::Client {
+                        id: client.id.clone(),
+                        secret: match &client.secret {
+                            Some(reference) => {
+                                Some(gateway.vault.resolve(reference).map_err(|error| {
+                                    anyhow::anyhow!("The client secret: {error}")
+                                })?)
+                            }
+                            None => None,
+                        },
+                    }),
+                    None => None,
+                };
+                let (url, pending) =
+                    crate::gateway::oauth::begin(name, &entry.url, redirect, given)?;
                 let session = pending.state.clone();
                 let mut logins = gateway.logins.lock().unwrap();
                 logins.retain(|_, kept| !kept.expired());

@@ -319,6 +319,10 @@ fn copied(sandbox: &Sandbox) -> Vec<(PathBuf, &'static str)> {
     }
     if let Some(dir) = &sandbox.claude_dir {
         folders.push((dir.clone(), crate::claude_proxy::MOUNT));
+        folders.push((
+            dir.join(crate::claude_proxy::TOOLS_TOP),
+            crate::claude_proxy::TOOLS_MOUNT,
+        ));
     }
     folders
 }

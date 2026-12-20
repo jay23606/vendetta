@@ -17,6 +17,25 @@ The [coordinator](coordinator.md) holds the library. On a single host with no co
 worker holds it. The `tools` and `local-secrets` plugins run with no table, on a coordinator and
 on a worker; `enabled = false` in their table turns one off.
 
+## Who gets what
+
+Your own agents, on every host and harness, get the whole library, later entries too. Leave
+something out for all of them with a skip, kept with the library:
+
+```sh
+vendetta share host --skip skill:NAME --skip mcp:NAME --skip tool:SERVER/TOOL
+vendetta share host --unskip mcp:NAME
+```
+
+People, sandbox projects and Everyone get what you pick with `vendetta share TARGET --skill NAME
+--mcp NAME --tool SERVER/TOOL`. `skill list` and `mcp list` end each row with who gets it: `host`
+(`host (skipped)`) and each target picked for it.
+
+A sandbox project gets its picks inside its container: the folder is mounted read-only at
+`/run/vendetta-tools`, its gateway socket is served by the project's link, and the container's own
+harnesses (Claude, omp, Codex, OpenCode, Antigravity) register it, as yours do on the host. An image
+from before this needs `vendetta sandbox update-all`.
+
 ## Skills
 
 ```sh
@@ -24,7 +43,7 @@ vendetta skill review OWNER/REPO/FOLDER     # print it whole; installs nothing
 vendetta skill install OWNER/REPO/FOLDER    # review, confirm, install at that commit
 vendetta skill install ~/my-skill --live    # a folder of yours, read as you edit it
 vendetta skill update NAME                  # fetch, show what changed, move once confirmed
-vendetta skill list [--json]                # name, source, commit
+vendetta skill list [--json]                # name, source, commit, who gets it
 vendetta skill remove NAME
 ```
 
@@ -47,7 +66,7 @@ vendetta skill remove NAME
   there, updated with Vendetta, and not removable.
 
 Every agent of yours gets the whole library, later entries too. Each target has one folder,
-`tools/TARGET/shared/`, in Claude's plugin layout: `.claude-plugin/plugin.json`,
+`tools/TARGET/vendetta-tools/shared/`, in Claude's plugin layout: `.claude-plugin/plugin.json`,
 `skills/NAME` (links to read-only copies in `store/`), and `.mcp.json`. A worker keeps the last
 library it was told while the coordinator is away.
 
@@ -60,6 +79,7 @@ the folder's; settle each with `vendetta skill import`, a rename or a skip.
 ```sh
 vendetta mcp add NAME URL                          # an https URL; http only on this machine
 vendetta mcp add NAME URL --header X-Api-Key=local://MCP/NAME/key
+vendetta mcp add NAME URL --oauth --client-id ID [--client-secret local://MCP/NAME/secret]
 vendetta mcp login NAME                            # sign in, when the server asks for it
 vendetta mcp list [--json]
 vendetta mcp remove NAME
@@ -78,7 +98,9 @@ vendetta mcp remove NAME
 - `mcp login` opens the server's own sign-in page in your browser and keeps the token in the
   vault named by `[plugins.tools] tokens` (default `local://MCP`, which the coordinator keeps;
   only `local://` can hold it for now). It is renewed when due; if it cannot be, `mcp list`
-  says `vendetta mcp login NAME` is needed.
+  says `vendetta mcp login NAME` is needed. A server that takes no client registration needs
+  `--oauth --client-id ID` at `mcp add`, with `--client-secret REFERENCE` if the client has a secret
+  (a reference, confirmed like a header's).
 - A server on this machine may be given the calling agent's identity (`X-Vendetta-Caller`), which
   a filler such as brave-mcp uses to type a secret for that agent alone; no other server is.
 - A target's socket is the only way in, and its target is the socket, never a name the session sends. A

@@ -908,6 +908,11 @@ impl Control {
         Ok(serde_json::to_value(self.prompt_origin(claimed))?)
     }
 
+    /// Whether this connection is a sandbox's link from its host.
+    pub(crate) fn is_sandbox_link(&self) -> bool {
+        self.sandbox_link
+    }
+
     /// Whether the caller decided the origin of each prompt it relays: a
     /// sandbox's host over its link, or another worker over the coordinator's.
     pub(crate) fn relays_decided_origins(&self) -> bool {

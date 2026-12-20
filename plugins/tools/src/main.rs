@@ -82,6 +82,14 @@ impl Target {
         }
     }
 
+    fn place(&self) -> share::deliver::Place<'_> {
+        share::deliver::Place {
+            dir: &self.dir,
+            inside: &self.inside,
+            bridge: &self.bridge,
+        }
+    }
+
     /// The same folder and socket: picks change without restarting it.
     fn same_place(&self, other: &Target) -> bool {
         Target {
@@ -148,6 +156,12 @@ fn references(library: &vendetta_library::entries::Library) -> Vec<(String, Stri
             server
                 .headers
                 .values()
+                .chain(
+                    server
+                        .client
+                        .iter()
+                        .filter_map(|client| client.secret.as_ref()),
+                )
                 .filter(|value| vendetta_library::mcp::is_reference(value))
                 .map(|value| (value.clone(), format!("mcp:{}", server.name)))
         })
@@ -182,8 +196,8 @@ fn report(targets: &BTreeMap<String, Live>, held: &library::consume::Held) -> Va
             "sandbox": live.target.sandbox,
             "state": if live.share.error.is_some() { "error" } else { "ready" },
             "error": live.share.error,
-            "dir": live.target.dir.join(share::deliver::DIR),
-            "inside": live.target.inside.join(share::deliver::DIR),
+            "dir": live.target.place().root(),
+            "inside": live.target.place().inside_root(),
             "revision": live.share.revision,
             // Each upstream's sessions using it now; counts only.
             "mcp_in_use": live.share.in_use(),
@@ -401,6 +415,7 @@ fn run() -> Result<()> {
                 &given,
                 &consumer.store,
                 &live.target.bridge,
+                manifest.revision,
             );
             live.share.revision = live.share.error.is_none().then_some(manifest.revision);
             if (live.share.error.clone(), live.share.revision) != before {

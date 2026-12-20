@@ -352,7 +352,7 @@ listen = "{relay_socket}"
                            '-exec ls -la {} \\; -exec cat {} \\; ; '
                            'ps -eo pid,ppid,lstart,args | grep -E "claude|harness" | grep -v grep; '
                            'for p in $(pgrep -f vendetta-harness-claude); do readlink /proc/$p/exe; done; '
-                           'ls -la "$XDG_STATE_HOME/vendetta/interactive" /run/vendetta-claude /run/vendetta-claude/shared/plugin; '
+                           'ls -la "$XDG_STATE_HOME/vendetta/interactive" /run/vendetta-claude /run/vendetta-tools/shared; '
                            'cat "$XDG_STATE_HOME/vendetta/native-failures.log"; ls -laR /run/vendetta-link; '
                            'curl -sS -m 5 --unix-socket /run/vendetta-link/claude/claude.sock http://localhost/ -o /dev/null '
                            '-w "proxy answered %{http_code}\\n"; ps -eo pid,args | grep -E "sandbox-report|notify run" | grep -v grep; '

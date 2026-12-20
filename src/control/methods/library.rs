@@ -14,10 +14,10 @@ use vendetta_library::{
     wire,
 };
 use vendetta_protocol::rpc::library::{
-    Confirmed, McpAdd, McpImport, McpImported, McpList, McpListing, McpLoginBegin, McpLoginFinish,
-    McpLoginStarted, McpRemove, McpRow, ReviewedFile, ReviewedSkill, SkillImport, SkillImported,
-    SkillInstall, SkillList, SkillListing, SkillRemove, SkillReview, SkillReviewed, SkillRow,
-    SkillUpdate, SkillsInstalled, SkippedImport,
+    Confirmed, Gets, McpAdd, McpImport, McpImported, McpList, McpListing, McpLoginBegin,
+    McpLoginFinish, McpLoginStarted, McpRemove, McpRow, ReviewedFile, ReviewedSkill, SkillImport,
+    SkillImported, SkillInstall, SkillList, SkillListing, SkillRemove, SkillReview, SkillReviewed,
+    SkillRow, SkillUpdate, SkillsInstalled, SkipSet, Skipped, SkippedImport,
 };
 use vendetta_protocol::rpc::plugins::Done;
 
@@ -34,6 +34,7 @@ pub(super) const METHODS: &[Method] = &[
     ("mcp_login_finish", mcp_login_finish),
     ("skill_import", skill_import),
     ("mcp_import", mcp_import),
+    ("skip_set", skip_set),
 ];
 
 /// How long one call to the library may take: a skill's files cross it.
@@ -70,7 +71,53 @@ fn row(entry: &SkillEntry) -> SkillRow {
             .as_ref()
             .map(|live| format!("{}:{}", live.worker, live.path)),
         builtin: entry.builtin,
+        gets: Gets::default(),
     }
+}
+
+/// Who gets `what` of the library, from the skips and the sharing store.
+fn gets(skip: &[String], store: &vendetta_people::people::sharing::Store, what: &str) -> Gets {
+    use vendetta_people::people::sharing::{To, What};
+    let skipped = skip.iter().any(|name| name == what);
+    let mut to: Vec<String> = Vec::new();
+    for entry in &store.entries {
+        if entry.to == To::Host {
+            continue;
+        }
+        let label = match (&entry.what, what.split_once(':')) {
+            (What::Skill(name), Some(("skill", wanted))) if name == wanted => entry.to.to_string(),
+            (What::Mcp(name), Some(("mcp", wanted))) if name == wanted => entry.to.to_string(),
+            (What::Tool { server, .. }, Some(("mcp", wanted))) if server == wanted => {
+                format!("{} (some tools)", entry.to)
+            }
+            _ => continue,
+        };
+        if !to.contains(&label) {
+            to.push(label);
+        }
+    }
+    Gets {
+        host: !skipped,
+        skipped,
+        to,
+    }
+}
+
+fn sharing() -> vendetta_people::people::sharing::Store {
+    vendetta_people::people::sharing::store::read(&vendetta_people::people::sharing::admin_state())
+        .unwrap_or_default()
+}
+
+fn skip_set(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    control.require_owner_decision(name)?;
+    let args: SkipSet = serde_json::from_value(arguments)?;
+    let (reply, _) = call(
+        json!({"op": "set_skip", "add": args.add, "remove": args.remove}),
+        &[],
+    )?;
+    Ok(serde_json::to_value(Skipped {
+        skip: serde_json::from_value(reply["skip"].clone()).context("The library's skips")?,
+    })?)
 }
 
 fn fetched(source: &str, git_ref: Option<&str>, live: bool) -> Result<Fetched> {
@@ -249,9 +296,18 @@ fn skill_remove(control: &mut Control, name: &str, arguments: Value) -> Result<V
 fn skill_list(_control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let _: SkillList = serde_json::from_value(arguments)?;
     let library = library()?;
+    let store = sharing();
     Ok(serde_json::to_value(SkillListing {
         revision: library.revision,
-        skills: library.skills.iter().map(row).collect(),
+        skip: library.skip.clone(),
+        skills: library
+            .skills
+            .iter()
+            .map(|entry| SkillRow {
+                gets: gets(&library.skip, &store, &format!("skill:{}", entry.name)),
+                ..row(entry)
+            })
+            .collect(),
     })?)
 }
 
@@ -261,6 +317,7 @@ fn mcp_row(entry: &McpEntry) -> McpRow {
         url: entry.url.clone(),
         headers: entry.headers.clone(),
         oauth: entry.oauth,
+        gets: Gets::default(),
     }
 }
 
@@ -268,7 +325,7 @@ fn mcp_add(control: &mut Control, name: &str, arguments: Value) -> Result<Value>
     control.require_owner_decision(name)?;
     let args: McpAdd = serde_json::from_value(arguments)?;
     // Refused here too, so the owner sees the reason before the library does.
-    vendetta_library::mcp::entry(&args.name, &args.url, args.headers.clone())?;
+    vendetta_library::mcp::from_add(&args)?;
     let (reply, _) = call(json!({"op": "add_mcp", "request": args}), &[])?;
     let entry: McpEntry =
         serde_json::from_value(reply["entry"].clone()).context("The library's entry")?;
@@ -285,9 +342,18 @@ fn mcp_remove(control: &mut Control, name: &str, arguments: Value) -> Result<Val
 fn mcp_list(_control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let _: McpList = serde_json::from_value(arguments)?;
     let library = library()?;
+    let store = sharing();
     Ok(serde_json::to_value(McpListing {
         revision: library.revision,
-        servers: library.mcp.iter().map(mcp_row).collect(),
+        skip: library.skip.clone(),
+        servers: library
+            .mcp
+            .iter()
+            .map(|entry| McpRow {
+                gets: gets(&library.skip, &store, &format!("mcp:{}", entry.name)),
+                ..mcp_row(entry)
+            })
+            .collect(),
     })?)
 }
 
@@ -424,14 +490,14 @@ fn mcp_import(control: &mut Control, name: &str, arguments: Value) -> Result<Val
             name: server.name.clone(),
             url: server.url.clone(),
             headers: server.headers.clone(),
+            client_id: None,
+            client_secret: None,
         };
-        let added =
-            vendetta_library::mcp::entry(&request.name, &request.url, request.headers.clone())
-                .and_then(|_| {
-                    let (reply, _) = call(json!({"op": "add_mcp", "request": request}), &[])?;
-                    serde_json::from_value::<McpEntry>(reply["entry"].clone())
-                        .context("The library's entry")
-                });
+        let added = vendetta_library::mcp::from_add(&request).and_then(|_| {
+            let (reply, _) = call(json!({"op": "add_mcp", "request": request}), &[])?;
+            serde_json::from_value::<McpEntry>(reply["entry"].clone())
+                .context("The library's entry")
+        });
         match added {
             Ok(entry) => installed.push(mcp_row(&entry)),
             Err(error) => skipped.push(SkippedImport {

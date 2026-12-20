@@ -221,6 +221,17 @@ fn line(skill: &SkillRow) -> String {
     format!("{:<24} {from}", skill.name)
 }
 
+/// Who gets an entry, as `list` shows it.
+fn gets_text(gets: &vendetta_protocol::rpc::library::Gets) -> String {
+    let mut who = vec![if gets.skipped {
+        "host (skipped)".to_owned()
+    } else {
+        "host".to_owned()
+    }];
+    who.extend(gets.to.iter().cloned());
+    who.join(", ")
+}
+
 fn harness_import(client: &Client, op: serde_json::Value) -> Result<serde_json::Value> {
     client
         .call_timeout("tools_harness_import", op, FETCH_TIME)
@@ -544,7 +555,7 @@ pub fn run(command: Command) -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&listing)?);
             } else {
                 for skill in &listing.skills {
-                    println!("{}", line(skill));
+                    println!("{}  {}", line(skill), gets_text(&skill.gets));
                 }
             }
         }
@@ -569,6 +580,15 @@ pub enum McpCommand {
         /// `NAME=REFERENCE`, once per header.
         #[arg(long = "header", value_name = "NAME=REFERENCE")]
         headers: Vec<String>,
+        /// The server signs in with OAuth: then `vendetta mcp login NAME`.
+        #[arg(long)]
+        oauth: bool,
+        /// Its OAuth client id, for a server that registers no client.
+        #[arg(long, value_name = "ID", requires = "oauth")]
+        client_id: Option<String>,
+        /// A secret reference to that client's secret.
+        #[arg(long, value_name = "REFERENCE", requires = "client_id")]
+        client_secret: Option<String>,
     },
     /// Remove a server from the library, for every agent.
     #[command(visible_alias = "uninstall")]
@@ -599,7 +619,14 @@ fn mcp_line(server: &McpRow) -> String {
 
 pub fn run_mcp(command: McpCommand) -> Result<()> {
     match command {
-        McpCommand::Add { name, url, headers } => {
+        McpCommand::Add {
+            name,
+            url,
+            headers,
+            oauth,
+            client_id,
+            client_secret,
+        } => {
             let headers = headers
                 .iter()
                 .map(|text| {
@@ -611,9 +638,19 @@ pub fn run_mcp(command: McpCommand) -> Result<()> {
                 .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
             let references = headers
                 .values()
+                .chain(client_secret.iter())
                 .any(|value| crate::mcp::is_reference(value));
-            let added = worker()?.request(&McpAdd { name, url, headers })?;
+            let added = worker()?.request(&McpAdd {
+                name: name.clone(),
+                url,
+                headers,
+                client_id,
+                client_secret,
+            })?;
             println!("Added {}", mcp_line(&added));
+            if oauth {
+                println!("Sign in: `vendetta mcp login {name}`");
+            }
             if references {
                 // Its references wait for the owner's word, like the config's.
                 use std::io::IsTerminal;
@@ -712,7 +749,7 @@ pub fn run_mcp(command: McpCommand) -> Result<()> {
                 println!("No MCP servers: `vendetta mcp add NAME URL`");
             } else {
                 for server in &listing.servers {
-                    println!("{}", mcp_line(server));
+                    println!("{}  {}", mcp_line(server), gets_text(&server.gets));
                 }
             }
         }

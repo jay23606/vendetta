@@ -50,6 +50,13 @@ pub struct Share {
     /// One item: SCHEME://VAULT/ITEM, by name or id.
     #[arg(long, value_name = "REF")]
     pub item: Vec<String>,
+    /// With `host`: the owner's own agents do not get these, on every host:
+    /// `skill:NAME`, `mcp:NAME`, `tool:SERVER/TOOL`.
+    #[arg(long, value_name = "WHAT")]
+    pub skip: Vec<String>,
+    /// With `host`: they get these again.
+    #[arg(long, value_name = "WHAT")]
+    pub unskip: Vec<String>,
     /// Stop sharing what the flags name (or, with --with, the project).
     #[arg(long)]
     pub off: bool,
@@ -277,6 +284,27 @@ pub fn share(args: Share) -> Result<()> {
         };
         let said = said.unwrap_or_else(|e| refused(&e));
         println!("{}", serde_json::to_string_pretty(&said)?);
+        return Ok(());
+    }
+    if !args.skip.is_empty() || !args.unskip.is_empty() {
+        anyhow::ensure!(
+            word == "host" && args.items().is_empty() && !args.off,
+            "--skip and --unskip are for `vendetta share host`, alone"
+        );
+        let said = client
+            .call("skip_set", json!({"add": args.skip, "remove": args.unskip}))
+            .unwrap_or_else(|e| refused(&e));
+        let skip: Vec<&str> = said["skip"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        if skip.is_empty() {
+            println!("Your own agents get everything in the library");
+        } else {
+            println!("Your own agents skip: {}", skip.join(", "));
+        }
         return Ok(());
     }
     let overview = client

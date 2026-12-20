@@ -101,6 +101,7 @@ fn library(servers: &[Entry]) -> Vec<vendetta_library::entries::McpEntry> {
                     .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
                     .collect(),
                 oauth: false,
+                client: None,
                 installed_ms: 0,
             },
         )
