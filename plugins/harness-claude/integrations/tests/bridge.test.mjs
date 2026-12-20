@@ -2317,8 +2317,8 @@ test('an approval waits two minutes; a subagent\'s dialog or a person-only tool 
 test('a reminder names the shared skills that came, changed, or went, and nothing when none did', () => {
   assert.equal(skillDescription('---\nname: probe\ndescription: "Probe things"\n---\nBody'), 'Probe things');
   assert.equal(skillDescription('No front matter'), '');
-  assert.deepEqual(sharedPluginDirs('/x/own:/var/lib/vendetta-claude/ana/host/shared/plugin'),
-    ['/var/lib/vendetta-claude/ana/host/shared/plugin']);
+  assert.deepEqual(sharedPluginDirs('/x/own:/var/lib/vendetta-tools/ana/host/vendetta-tools/shared'),
+    ['/var/lib/vendetta-tools/ana/host/vendetta-tools/shared']);
   const now = [{ name: 'shared:notes', description: 'Take notes' }, { name: 'shared:probe', description: 'Probe things' }];
   assert.equal(skillsReminder(now, now), null);
   const text = skillsReminder([{ name: 'shared:notes', description: 'Take notes' }, { name: 'shared:gone', description: 'x' }], now);

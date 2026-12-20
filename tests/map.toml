@@ -2427,7 +2427,7 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
   "python3 tests/tmux_message_resume.py",
 ]
 "plugins/harness-omp/integrations/master" = [
-  "bun test tests/omp.test.ts tests/opencode.test.ts",
+  "bun test tests/omp.test.ts tests/opencode.test.ts tests/claude_mod.test.ts",
   "python3 tests/plain_terminal_control.py",
   "python3 tests/harness_down.py",
   "python3 tests/tmux_providers.py",

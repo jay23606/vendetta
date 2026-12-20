@@ -35,7 +35,7 @@ def main():
         # `notify run` records its environment's home; `notify status` says it runs.
         stub.write_text('#!/bin/sh\n'
                         'case "$*" in\n'
-                        f'  *"notify run"*) echo "$VENDETTA_TEST_HARNESS_HOME" > {seen}; sleep 30 ;;\n'
+                        f'  *"notify run"*) echo "$VENDETTA_TEST_HARNESS_HOME" > {seen}; sleep 2 ;;\n'
                         '  *"notify status"*) echo "Notification worker running" ;;\n'
                         'esac\n')
         stub.chmod(0o755)
