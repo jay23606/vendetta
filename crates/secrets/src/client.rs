@@ -99,14 +99,26 @@ impl Client {
     }
 
     fn exchange(&self, method: &str, params: Value, wait: Duration) -> Result<Value> {
-        // The whole exchange by one deadline, however slowly the host answers.
-        let deadline = std::time::Instant::now() + wait + MARGIN;
+        self.exchange_by(method, params, std::time::Instant::now() + wait + MARGIN)
+    }
+
+    /// The whole exchange by `deadline`, however slowly the host answers or
+    /// lets it connect.
+    fn exchange_by(
+        &self,
+        method: &str,
+        params: Value,
+        deadline: std::time::Instant,
+    ) -> Result<Value> {
         let stream = vendetta_protocol::bounded::connect(&self.socket, deadline)
             .map_err(|_| anyhow!("secrets_failed: the Vendetta host is unavailable"))?;
-        stream.set_read_timeout(Some(wait + MARGIN))?;
-        stream.set_write_timeout(Some(MARGIN))?;
+        let left = vendetta_protocol::bounded::remaining(deadline)
+            .map_err(|_| anyhow!("secrets_failed: the Vendetta host did not answer in time"))?;
+        stream.set_read_timeout(Some(left))?;
+        stream.set_write_timeout(Some(left.min(MARGIN)))?;
         let end = stream.try_clone()?;
-        let cut = vendetta_protocol::bounded::CutOff::after(wait + MARGIN, move || {
+        // What the connection took counts: the rest waits only what is left.
+        let cut = vendetta_protocol::bounded::CutOff::after(left, move || {
             let _ = end.shutdown(std::net::Shutdown::Both);
         })?;
         let mut writer = stream.try_clone()?;
@@ -338,5 +350,32 @@ mod tests {
             client.resolve(&reference()),
             Err(ResolveError::Failed(_))
         ));
+    }
+
+    /// A host that lets the call connect and never answers is let go at the
+    /// one deadline.
+    #[test]
+    fn a_silent_host_is_let_go_at_the_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("control.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let held = std::thread::spawn(move || {
+            let kept: Vec<_> = listener.incoming().take(1).flatten().collect();
+            std::thread::sleep(Duration::from_secs(1));
+            drop(kept);
+        });
+        let client = Client::new(&path, "tools");
+        let began = std::time::Instant::now();
+        let deadline = began + Duration::from_millis(300);
+        let refused = client.exchange_by("plugin_secret_read", json!({}), deadline);
+        assert!(refused.is_err());
+        assert!(
+            began.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            began.elapsed()
+        );
+        let passed = client.exchange_by("plugin_secret_read", json!({}), std::time::Instant::now());
+        assert!(passed.is_err());
+        held.join().unwrap();
     }
 }
