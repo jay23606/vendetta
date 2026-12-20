@@ -172,6 +172,44 @@ fn pending(wanted: &[ProxyTarget], reported: &[ToolsTargetState]) -> Vec<String>
         .collect()
 }
 
+/// `vendetta tools cutover [--json]`: what each harness on this machine holds
+/// of its own and this worker's sharing picks; reads only.
+pub fn cutover_command(json_output: bool) -> Result<()> {
+    let client =
+        vendetta_protocol::Client::connect(&vendetta_protocol::socket_path()?, "tools-cutover")?;
+    let held = client.call("tools_harness_import", json!({"op": "list"}))?;
+    let picks: Vec<Value> = vendetta_people::people::sharing::store::read(
+        &vendetta_people::people::sharing::admin_state(),
+    )?
+    .entries
+    .iter()
+    .map(|entry| json!({"to": entry.to.to_string(), "what": entry.what.to_string()}))
+    .collect();
+    let report = json!({"harnesses": held["results"], "picks": picks});
+    if json_output {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+    let mut out = String::from("Held by a harness itself:\n");
+    match report["harnesses"].as_object() {
+        Some(harnesses) if !harnesses.is_empty() => {
+            for (harness, reply) in harnesses {
+                out.push_str(&format!("  {harness}: {reply}\n"));
+            }
+        }
+        _ => out.push_str("  nothing\n"),
+    }
+    out.push_str("Sharing picks:\n");
+    if picks.is_empty() {
+        out.push_str("  none\n");
+    }
+    for pick in &picks {
+        out.push_str(&format!("  {} <- {}\n", pick["to"], pick["what"]));
+    }
+    print!("{out}");
+    Ok(())
+}
+
 /// `vendetta tools status [--json]`: as the worker last heard it.
 pub fn status_command(json_output: bool) -> Result<()> {
     let client =

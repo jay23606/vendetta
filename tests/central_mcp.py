@@ -69,7 +69,7 @@ def main():
         env['VENDETTA_TEST_SHARE_REREAD_MS'] = '200'
         env['VENDETTA_TEST_TOOLS_REPORT_MS'] = '200'
         config = world.config
-        shared = world.state / 'tools/host/shared'
+        shared = world.state / 'tools/host/vendetta-tools/shared'
         port_file = root / 'port'
         stand = subprocess.Popen([sys.executable, str(STAND_IN), 'http', str(port_file), '-'])
 
@@ -141,6 +141,13 @@ def main():
         wait_for(lambda: [tool['name'] for tool in session.call('tools/list')['result']['tools']] == ['web_tool'],
                  'the server\'s tools are back')
         assert listed()['stand']['gets']['skipped'] is False
+
+        # The cut-over report reads what harnesses hold and the sharing picks, and changes nothing.
+        before = listed()
+        report = json.loads(vendetta('tools', 'cutover', '--json').stdout)
+        assert set(report) == {'harnesses', 'picks'}, report
+        assert isinstance(report['picks'], list), report
+        assert listed() == before
 
         # Removing the last server ends the gateway: the session ends and the entry goes.
         vendetta('mcp', 'remove', 'stand')

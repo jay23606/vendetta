@@ -58,7 +58,7 @@ def main():
         env['VENDETTA_TEST_TOOLS_REPORT_MS'] = '200'
         world.start()
         agent = world.agent('a1', 'alpha')
-        shared = world.state / 'tools/host/shared'
+        shared = world.state / 'tools/host/vendetta-tools/shared'
 
         def vendetta(*args, check=True, extra=None):
             ran = subprocess.run([str(BINARY), '--config', str(world.config), *args], env={**env, **(extra or {})},

@@ -49,6 +49,13 @@ enum ToolsCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Read-only, for each machine before the central library: what each
+    /// harness holds of its own (skills, servers) and what this worker's
+    /// sharing picks are. Nothing is removed or changed.
+    Cutover {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// `vendetta api`.
@@ -660,6 +667,12 @@ fn main() -> Result<()> {
     }) = &cli.command
     {
         return tools::status_command(*json);
+    }
+    if let Some(Action::Tools {
+        command: ToolsCommand::Cutover { json },
+    }) = &cli.command
+    {
+        return tools::cutover_command(*json);
     }
     if let Some(Action::Api {
         command: ApiCommand::Schema { app, json },
