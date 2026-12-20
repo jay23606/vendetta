@@ -1365,6 +1365,16 @@ impl Control {
         })
     }
 
+    /// The owner at their terminal, and never a supervised plugin, whatever
+    /// it relays.
+    pub(crate) fn require_terminal_owner_alone(&self, name: &str) -> Result<()> {
+        ensure!(
+            !self.supervised_caller(),
+            "owner_only: {name} is only for the owner, at their terminal: not a plugin"
+        );
+        self.require_terminal_owner(name)
+    }
+
     pub(crate) fn require_owner(&self, name: &str) -> Result<()> {
         self.owner_check().map_err(|why| {
             anyhow::anyhow!(
