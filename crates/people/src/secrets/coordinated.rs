@@ -38,9 +38,11 @@ pub(super) fn call<A: Serialize, R: DeserializeOwned>(
             "the coordinator's local:// is the owner's, not an agent's",
         ));
     }
-    let answer = vendetta_base::link::coordinator_call(
+    // Headroom over the coordinator's own 20 s wait for its `local-secrets`.
+    let answer = vendetta_base::link::ask_coordinator(
         "coordinator_local_secret",
         json!({"method": method, "args": serde_json::to_value(args)?}),
+        std::time::Duration::from_secs(35),
     )
     .map_err(|error| {
         let text = format!("{error:#}");

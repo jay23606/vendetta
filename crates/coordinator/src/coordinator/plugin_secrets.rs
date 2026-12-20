@@ -315,7 +315,8 @@ fn read_known(
     // `local://` is the coordinator's own: it waits for its provider, and
     // never goes to the Master's worker, whose `local://` is another vault.
     if reference.scheme() == LOCAL {
-        await_served(&|| serves(LOCAL), local_wait(), stop)?;
+        // Within the caller's own wait: provider and read together stay below its cutoff.
+        await_served(&|| serves(LOCAL), local_wait().min(wait), stop)?;
     }
     // A provider that went since the wait is an error, never a read at the Master's worker.
     if reference.scheme() != LOCAL && !serves(reference.scheme()) {

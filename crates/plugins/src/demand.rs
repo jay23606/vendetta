@@ -120,15 +120,15 @@ mod tests {
     fn a_second_supervisor_does_not_drop_what_the_first_enabled() {
         set(
             901,
-            names(&["local-secrets", "tools"]),
-            names(&["proton-pass"]),
+            names(&["first-a", "first-b"]),
+            names(&["first-demand"]),
         );
-        set(902, names(&["harness-claude"]), names(&[]));
-        assert!(is_enabled("local-secrets") && is_enabled("harness-claude"));
-        assert!(on_demand("proton-pass"));
+        set(902, names(&["second-a"]), names(&[]));
+        assert!(is_enabled("first-a") && is_enabled("second-a"));
+        assert!(on_demand("first-demand"));
         forget(901);
-        assert!(!is_enabled("local-secrets") && !on_demand("proton-pass"));
-        assert!(is_enabled("harness-claude"));
+        assert!(!is_enabled("first-a") && !on_demand("first-demand"));
+        assert!(is_enabled("second-a"));
         forget(902);
     }
 }

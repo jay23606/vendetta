@@ -72,7 +72,6 @@ def main():
         vendetta('coordinator', 'join', f'http://127.0.0.1:{port}', invited.stdout.strip(), '--name', 'w')
         wait_for(lambda: world.owner('coordinator_status')['state'] == 'linked', 'the worker linked', 60)
         # A worker that joined runs no local-secrets: its next start is the one that proves it.
-        world.config.write_text(world.config.read_text().replace('[plugins.local-secrets]\nkey = "file"\n', ''))
         world.restart()
         wait_for(lambda: world.owner('coordinator_status')['state'] == 'linked', 'the worker linked again', 60)
         agent = world.agent('a1', 'alpha')

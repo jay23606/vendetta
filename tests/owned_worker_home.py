@@ -59,15 +59,14 @@ def main():
                     break
                 time.sleep(0.05)
             assert seen.read_text().strip() == home, (seen.read_text(), home)
-            # Never the real systemd-creds: the worker's own guard is first on its PATH, and
-            # local-secrets is told to keep its key in a file.
+            # Never the real systemd-creds: the worker's own guard is first on its PATH.
             for _ in range(100):
                 if (root / 'creds').exists() and (root / 'creds').read_text().strip():
                     break
                 time.sleep(0.05)
             found = (root / 'creds').read_text().strip()
             assert Path(found).parent.name.startswith('vt-g-'), found
-            assert 'key = "file"' in config.read_text(), config.read_text()
+            assert config.read_text() == '', 'the worker\'s config is left as it was'
     print('PASS an owned worker keeps VENDETTA_TEST_HARNESS_HOME')
 
 

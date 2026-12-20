@@ -160,6 +160,17 @@ pub trait Providers: Send + Sync {
     fn admin_serves(&self, _scheme: &str, _project: Option<&str>) -> bool {
         false
     }
+    /// Whether `scheme` is the coordinator's, reached over the link, not this worker's own.
+    fn forwarded(&self, _scheme: &str) -> bool {
+        false
+    }
+}
+
+/// Whether a save into a vault the provider does not list yet creates it: only `local://`
+/// does, and an agent only where this worker keeps it itself (not the coordinator's, not
+/// the admin's), so no approval is asked for a vault that cannot be made.
+fn creates_vault(scheme: &str, agent: bool, forwarded: bool, admin: bool) -> bool {
+    scheme == "local" && (!agent || (!forwarded && !admin))
 }
 
 pub use asks::Command;
@@ -1545,14 +1556,23 @@ impl Secrets {
                     .filter(|vault| sees(vault))
                     .collect();
                 // A save into a new `local://` vault creates it: the provider
-                // lists only vaults that exist, and names the bad ones itself.
+                // lists only vaults that exist, and names the bad ones itself. An agent
+                // creates none where `local://` is the coordinator's or the admin's: there
+                // is nothing for the owner to approve.
+                let creates = creates_vault(
+                    &ask.scheme,
+                    agent.is_some(),
+                    self.providers.forwarded(&ask.scheme),
+                    self.providers
+                        .admin_serves(&ask.scheme, asker.project.as_deref()),
+                );
                 let created = vendetta_protocol::secrets::Vault {
                     id: ask.vault.clone(),
                     name: ask.vault.clone(),
                     writable: true,
                 };
                 let chosen = match matching.as_slice() {
-                    [] if ask.scheme == "local" && sees(&created) => &created,
+                    [] if creates && sees(&created) => &created,
                     [] => return Err(error(ErrorCode::NotFound, "")),
                     [vault] => *vault,
                     _ => return Err(error(ErrorCode::Ambiguous, "")),

@@ -289,8 +289,8 @@ def own_harness_home(env):
 
 def own_systemd_creds(env, config):
     """No owned worker reaches the real `systemd-creds` (a polkit password dialog on the owner's
-    desktop): a guard first on `env`'s PATH unless one already is (tests/fixtures/own_folders.py), and
-    local-secrets keeps its key in a file. Returns the guard folder this made, or None."""
+    desktop): a guard first on `env`'s PATH unless one already is (tests/fixtures/own_folders.py).
+    Returns the guard folder this made, or None."""
     import sys
     folder = str(Path(__file__).resolve().parent / 'fixtures')
     if folder not in sys.path:
@@ -300,17 +300,6 @@ def own_systemd_creds(env, config):
     made = None
     if not (found and Path(found).parent.name.startswith('vt-g-')):
         made = own_folders.guard(env)
-    text = Path(config).read_text()
-    # A worker that joined a coordinator runs no local-secrets of its own, and an explicit table
-    # would make it run one: the guard alone covers it.
-    joined = Path(env.get('XDG_STATE_HOME', '')) / 'vendetta/coordinator/enrollment.json'
-    if joined.is_file():
-        return made
-    table = tomllib.loads(text).get('plugins', {}).get('local-secrets')
-    if table is None:
-        Path(config).write_text(text + '\n[plugins.local-secrets]\nkey = "file"\n')
-    elif 'key' not in table:
-        Path(config).write_text(text.replace('[plugins.local-secrets]', '[plugins.local-secrets]\nkey = "file"', 1))
     return made
 
 

@@ -268,4 +268,7 @@ impl Providers for Served {
     fn admin_serves(&self, scheme: &str, project: Option<&str>) -> bool {
         crate::people::secrets::person::admin_serves(scheme, project)
     }
+    fn forwarded(&self, scheme: &str) -> bool {
+        scheme == coordinated::SCHEME && coordinated::forwarded()
+    }
 }
