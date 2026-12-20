@@ -741,34 +741,39 @@ fn host_team_call_in(
     }
 }
 
-/// `set_team_updates`: naming a sandbox manager it is forwarded; naming none,
-/// the host sets its own and every running sandbox is told the same, which
-/// `Link::refresh` repeats for one that missed it.
+/// `set_team_updates`: naming a sandbox manager it is forwarded, once its
+/// sandbox's global setting is the host's, so the sandbox compares the
+/// manager's against the host's; naming none, the host commits its own, then
+/// each of its sandboxes is marked to follow, within its own refresh.
 fn set_team_updates(
     control: &mut dyn Handle,
     links: &Arc<Links>,
     args: &Value,
 ) -> Result<Option<Value>> {
-    if args["agent"].is_string() {
+    if let Some(agent) = args["agent"].as_str() {
+        let Some((name, _)) = sandbox_identity(agent) else {
+            return Ok(None);
+        };
+        if control.agent_caller() {
+            bail!("owner_only: only the owner sets Manager updates; an agent may not");
+        }
+        control.require_owner_or_worker("set_team_updates")?;
+        link(links, name)?.sync_team_updates(true);
         let mut result = keys_call(control, links, "set_team_updates", args, &["agent"])?;
-        // The answer names the manager the caller named.
+        // The answer names the manager as its sandbox's key.
         if let Some(result) = result.as_mut() {
-            result["agent"] = args["agent"].clone();
+            result["agent"] = result["agent"]
+                .as_str()
+                .and_then(|inner| vendetta_protocol::sandbox_key(name, inner))
+                .map_or(Value::Null, Value::String);
         }
         return Ok(result);
     }
-    if control.agent_caller() {
-        bail!("owner_only: only the owner sets Manager updates; an agent may not");
+    let result = control.call("set_team_updates", args.clone())?;
+    for link in links.all() {
+        link.mark_teams();
     }
-    control.require_owner_or_worker("set_team_updates")?;
-    if let Some(on) = args["on"].as_bool() {
-        for link in links.all() {
-            if link.known().state == Some(SandboxState::Running) {
-                link.set_team_updates(on);
-            }
-        }
-    }
-    Ok(None)
+    Ok(Some(result))
 }
 
 /// `delete_agent` of a sandbox agent: a host manager may delete its own

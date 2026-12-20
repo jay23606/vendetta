@@ -38,6 +38,8 @@ const REFRESH_CALL: Duration = Duration::from_secs(10);
 const REFRESH: Duration = Duration::from_secs(5);
 /// How often the supervisor reads its sandboxes' containers.
 const POLL: Duration = Duration::from_secs(2);
+/// A failed push of the global Manager updates setting waits this long.
+const SYNC_RETRY: Duration = Duration::from_secs(5);
 /// Refreshes, and the events they publish, are at least this far apart.
 const REFRESH_GAP: Duration = Duration::from_millis(300);
 /// The most entries of a sandbox's listing the host keeps.
@@ -365,6 +367,9 @@ pub struct Link {
     snapshot: Mutex<Snapshot>,
     /// What changed since the last refresh, and the signal to refresh.
     dirty: (Mutex<Dirty>, Condvar),
+    /// When the host last pushed its global Manager updates setting here,
+    /// while that has not taken.
+    team_updates_tried: Mutex<Option<Instant>>,
     /// A host's sandbox: the fingerprint of the folders last copied in on
     /// this link, copied again when they change or it relinks.
     copied: Mutex<Option<String>>,
@@ -387,6 +392,9 @@ pub struct Snapshot {
     /// Its projects as its own worker keeps them, its checkouts this
     /// sandbox's (`places`).
     pub projects: Vec<vendetta_protocol::rpc::projects::ProjectRecord>,
+    /// Its global Manager updates setting as last read; `None` before, and
+    /// from an image that does not say.
+    pub team_updates: Option<bool>,
 }
 
 #[derive(Default)]
@@ -429,6 +437,7 @@ impl Link {
             retry: Mutex::default(),
             snapshot: Mutex::default(),
             dirty: (Mutex::new(Dirty::all()), Condvar::new()),
+            team_updates_tried: Mutex::new(None),
             activity_seq: Mutex::new(None),
             copied: Mutex::new(None),
             platform: Mutex::new((None, None)),
@@ -487,11 +496,55 @@ impl Link {
         self.dirty.1.notify_one();
     }
 
-    /// Tells the sandbox the host's global Manager updates setting, which its
-    /// own managers' replies follow unless one overrides it. Not retried.
-    pub(crate) fn set_team_updates(&self, on: bool) {
-        if let Err(error) = self.call("set_team_updates", json!({"on": on}), REFRESH_CALL) {
-            eprintln!("Sandbox {}: Manager updates: {error:#}", self.sandbox.name);
+    /// The host's global Manager updates setting changed: its sandbox reads
+    /// its own again and follows it, within its own bounded call.
+    pub(crate) fn mark_teams(&self) {
+        *self.team_updates_tried.lock().unwrap() = None;
+        self.dirty.0.lock().unwrap().teams = true;
+        self.dirty.1.notify_one();
+    }
+
+    /// Brings the sandbox's global Manager updates setting to the host's,
+    /// which its own managers' replies follow unless one overrides it. Only
+    /// the host that owns the sandbox does: an attached one has its own host.
+    /// `read` asks the sandbox now; otherwise what it last said is compared,
+    /// and a failed push waits [`SYNC_RETRY`] unless the host's setting moved.
+    pub(crate) fn sync_team_updates(&self, read: bool) {
+        if self.sandbox.attached {
+            return;
+        }
+        let host = vendetta_agents::agents::teams::current().team_updates;
+        let theirs = if read {
+            self.call("teams", json!({}), REFRESH_CALL)
+                .ok()
+                .and_then(|listing| listing["team_updates"].as_bool())
+        } else {
+            self.snapshot.lock().unwrap().team_updates
+        };
+        if theirs.is_none_or(|theirs| theirs == host) {
+            return;
+        }
+        if !read
+            && self
+                .team_updates_tried
+                .lock()
+                .unwrap()
+                .is_some_and(|at| at.elapsed() < vendetta_protocol::scaled(SYNC_RETRY))
+        {
+            return;
+        }
+        *self.team_updates_tried.lock().unwrap() = Some(Instant::now());
+        match self.call("set_team_updates", json!({"on": host}), REFRESH_CALL) {
+            Ok(_) => {
+                self.snapshot.lock().unwrap().team_updates = Some(host);
+                *self.team_updates_tried.lock().unwrap() = None;
+                // Its own managers' settings read again.
+                self.dirty.0.lock().unwrap().teams = true;
+                self.dirty.1.notify_one();
+            }
+            Err(error) => {
+                eprintln!("Sandbox {}: Manager updates: {error:#}", self.sandbox.name);
+            }
         }
     }
 
@@ -563,14 +616,10 @@ impl Link {
         if dirty.teams
             && let Ok(listing) = self.call("teams", json!({}), REFRESH_CALL)
         {
-            // The global Manager updates setting is the host's.
-            let host = vendetta_agents::agents::teams::current().team_updates;
-            if listing["team_updates"].as_bool().unwrap_or(false) != host {
-                self.set_team_updates(host);
-            }
             let mut teams = listing["teams"].as_array().cloned().unwrap_or_default();
             teams.truncate(MAX_AGENTS);
             let mut snapshot = self.snapshot.lock().unwrap();
+            snapshot.team_updates = listing["team_updates"].as_bool();
             if snapshot.teams != teams {
                 snapshot.teams = teams;
                 events.push(Event::Teams);
@@ -1200,7 +1249,9 @@ fn refresh_loop(link: &Link, links: &Links, conn: &Arc<Conn>) {
         tried = true;
         let first = !conn.fresh.load(Ordering::Acquire);
         let dirty = if first { Dirty::all() } else { dirty };
-        if link.refresh(links, dirty) && first {
+        let took = link.refresh(links, dirty);
+        link.sync_team_updates(false);
+        if took && first {
             // Its agents are this link's now: it runs.
             conn.fresh.store(true, Ordering::Release);
             link.set(

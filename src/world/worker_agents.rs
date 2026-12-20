@@ -260,8 +260,13 @@ impl Worker {
     /// Ends `agent`'s turn in its transcript with `text`, its final reply.
     pub(crate) fn reply(&self, agent: &Agent, text: &str) {
         let folder = self.agents_dir().join("fixture-home/sessions/fixture");
+        Self::reply_in(&folder, agent, text);
+    }
+
+    /// As [`Self::reply`], in the sessions folder `folder`: a sandbox keeps its own.
+    pub(crate) fn reply_in(folder: &Path, agent: &Agent, text: &str) {
         let suffix = format!("_{}.jsonl", agent.session);
-        let path = std::fs::read_dir(&folder)
+        let path = std::fs::read_dir(folder)
             .unwrap()
             .flatten()
             .map(|entry| entry.path())
