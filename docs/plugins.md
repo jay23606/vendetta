@@ -304,7 +304,7 @@ at `https://HOST/api/v3`, and the OAuth App made there.
 ```toml
 [plugins.local-secrets]                # optional: on without this table
 # key = "auto"                   # "file" always keeps the key in a private file
-# systemd_creds = "systemd-creds"  # the program, by path or name on PATH
+# systemd_creds = "systemd-creds"  # the program, by path or name on PATH; changing it asks for confirmation again
 ```
 
 The plugin serves `local://VAULT/ITEM[/FIELD]` from sealed files on this host

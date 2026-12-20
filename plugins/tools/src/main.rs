@@ -308,6 +308,7 @@ fn run() -> Result<()> {
     let mut sharing = Sharing::new(connect, callers);
     let mut served_library = (0u64, None::<String>);
     let mut declare_again = Instant::now();
+    let mut declared_revision = None::<u64>;
     client.subscribe(&[Topic::Proxy, Topic::Sandboxes, Topic::People])?;
     client.call("report_health", json!({"state": "running"}))?;
     let mut targets: BTreeMap<String, Live> = BTreeMap::new();
@@ -405,16 +406,17 @@ fn run() -> Result<()> {
             .unwrap_or_default();
         if let (Some(gateway), Some(service)) = (&gateway, &service) {
             let library = service.view();
-            if (library.revision != served_library.0 || served_library.1.is_none())
-                && Instant::now() >= declare_again
-            {
+            let declared = references(&library);
+            if library.revision != served_library.0 || served_library.1.is_none() {
                 gateway.set_servers(&library.mcp);
-                // The references the servers read wait for the owner's word.
-                let declared = references(&library);
+                served_library = (library.revision, Some(format!("{declared:?}")));
+            }
+            // The references the servers read wait for the owner's word; a
+            // declaration that failed is made again, the servers left as they are.
+            if declared_revision != Some(library.revision) && Instant::now() >= declare_again {
                 match vault.declare(&declared) {
-                    Ok(_) => served_library = (library.revision, Some(format!("{declared:?}"))),
+                    Ok(_) => declared_revision = Some(library.revision),
                     Err(error) => {
-                        // The library is served again, and declared again soon.
                         eprintln!("vendetta-tools: declaring the servers' references: {error}");
                         declare_again = Instant::now() + RETRY_DECLARE;
                     }

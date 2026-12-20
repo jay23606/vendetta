@@ -46,7 +46,8 @@ struct Settings {
     #[schemars(extend("default" = "auto"))]
     key: Option<KeySource>,
     /// The `systemd-creds` program: an absolute path or a name on `PATH`.
-    /// Unset, `systemd-creds` on `PATH`.
+    /// Unset, `systemd-creds` on `PATH`. Changing it, or the plugin's command,
+    /// asks for your confirmation again.
     systemd_creds: Option<String>,
 }
 
