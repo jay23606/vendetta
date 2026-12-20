@@ -749,6 +749,9 @@ pub(crate) fn run(
                 );
             }
         }
+        for (chat, at_ms) in awaiting.quiet_ended.drain(..) {
+            transitions.quiet_ended(chat, Instant::now(), at_ms);
+        }
         for listing in listings.iter().flat_map(Receiver::try_iter) {
             transitions.observe(&listing, Instant::now());
         }
@@ -1410,6 +1413,9 @@ struct Transitions {
     /// The latest alert by app link hash: when it was processed, and when
     /// its event happened (0 when unknown).
     recent: HashMap<String, (Instant, i64)>,
+    /// Quiet turns' ends an event told, as `recent` keeps alerts: they hold
+    /// back only a listing's showing of that same end.
+    quiet_ended: HashMap<String, (Instant, i64)>,
 }
 
 #[derive(Clone)]
@@ -1445,6 +1451,10 @@ struct Awaiting {
     held: Vec<Held>,
     /// What sandboxes' agents may still alert the owner of.
     budget: SandboxBudget,
+    /// Quiet turns whose end an event told, by chat and when it happened,
+    /// for [`Transitions`] to take: a listing showing the same end later is
+    /// no alert either, whatever its own quiet mark says by then.
+    quiet_ended: Vec<(String, i64)>,
 }
 
 struct Held {
@@ -1705,9 +1715,16 @@ impl Transitions {
         }
     }
 
+    /// An event told a quiet turn's end, at `at_ms`.
+    fn quiet_ended(&mut self, chat: String, now: Instant, at_ms: i64) {
+        self.quiet_ended.insert(chat, (now, at_ms));
+    }
+
     fn due(&mut self, now: Instant) -> Vec<Observed> {
         let repeat = vendetta_protocol::timer("ALERT_REPEAT", REPEAT);
         self.recent
+            .retain(|_, (at, _)| now.saturating_duration_since(*at) < repeat);
+        self.quiet_ended
             .retain(|_, (at, _)| now.saturating_duration_since(*at) < repeat);
         let (due, held): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending)
             .into_iter()
@@ -1716,10 +1733,17 @@ impl Transitions {
         let mut alerts = Vec::new();
         for (_, observed) in due {
             // A quiet turn's end is no alert, nor does it hold back the next.
-            if observed.quiet && observed.activity == Activity::Completed {
+            let chat = chat_link(&observed.key);
+            if observed.activity == Activity::Completed
+                && (observed.quiet
+                    || self.quiet_ended.get(&chat).is_some_and(|(_, at_ms)| {
+                        *at_ms == 0
+                            || observed.updated_ms == 0
+                            || observed.updated_ms.abs_diff(*at_ms) < repeat.as_millis() as u64
+                    }))
+            {
                 continue;
             }
-            let chat = chat_link(&observed.key);
             // A turn that resumed or ended within the hold was a flicker, not an alert.
             let current = self
                 .states
@@ -2334,6 +2358,11 @@ impl Router<'_> {
                 control.record_activity(entry);
             }
             // A quiet turn's end is no alert, nor does it hold back the next.
+            if quiet {
+                awaiting
+                    .quiet_ended
+                    .push((chat_link(&happened.key), happened.updated_ms));
+            }
             return !quiet;
         }
         let alert = (!exited)

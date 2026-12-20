@@ -1331,3 +1331,63 @@ fn a_quiet_turns_end_is_no_alert_and_the_next_question_or_approval_still_is() {
     }
     assert_eq!(awaiting.held.len(), 2, "both alert the owner");
 }
+
+/// A quiet turn's end an event told leaves a listing's showing of the same
+/// end no alert, though its quiet mark is gone by then; a question after it
+/// still alerts.
+#[test]
+fn a_listing_of_a_quiet_turns_end_an_event_told_is_no_alert_and_the_next_question_is() {
+    vendetta_layers_testing::serve();
+    let settings = Settings::default();
+    let router = Router {
+        settings: &settings,
+        master: None,
+        control: None,
+        relay: None,
+        feed: None,
+    };
+    let start = Instant::now();
+    let mut transitions = Transitions::default();
+    let mut awaiting = Awaiting::default();
+    let told = |at_ms: i64| Happened {
+        process: "a".into(),
+        key: "conversation-a".into(),
+        provider: "fixture",
+        activity: Activity::Completed,
+        title: "Manager",
+        project: "demo",
+        master: false,
+        pane: "",
+        session: "",
+        session_file: None,
+        detail: "",
+        updated_ms: at_ms,
+        expiry: EXPIRY,
+        turn_started_ms: None,
+        background: 0,
+        muted: false,
+        quiet: true,
+    };
+    let at = |state: &str, question: bool, at_ms: i64| {
+        let mut agents = listing(&[("a", state, question, "")]);
+        agents[0]["updated_ms"] = at_ms.into();
+        agents
+    };
+    transitions.observe(&at("idle", false, 1_000), start);
+    transitions.observe(&at("running", false, 2_000), start);
+    assert!(!router.route(told(3_000), &mut awaiting));
+    for (chat, at_ms) in awaiting.quiet_ended.drain(..) {
+        transitions.quiet_ended(chat, start, at_ms);
+    }
+    // The listing shows the turn over with no quiet mark: its table was cleared.
+    transitions.observe(&at("idle", false, 3_000), start);
+    assert!(
+        transitions.due(start + HOLD).is_empty(),
+        "the same end is no alert"
+    );
+    transitions.observe(&at("input", true, 4_000), start + HOLD);
+    assert_eq!(
+        kinds(transitions.due(start + HOLD * 2)),
+        [("a".to_owned(), Activity::Input as u8)]
+    );
+}
