@@ -188,6 +188,33 @@ pub fn scanned(home: &Path, config: &Path) -> Vec<PathBuf> {
     ]
 }
 
+/// Every folder a harness reads skills from: the ones `scanned` names and omp's.
+pub fn harness_skills(home: &Path, config: &Path) -> Vec<PathBuf> {
+    let mut folders = scanned(home, config);
+    folders.push(home.join(".omp/agent/skills"));
+    folders
+}
+
+/// A live skill is the owner's own folder, read where it is: never one a
+/// harness scans (its files are the harness's, and import takes them), by
+/// resolved path, so a link into one counts.
+pub fn refuse_harness_folder(folder: &Path, home: &Path, config: &Path) -> Result<()> {
+    let real = folder.canonicalize()?;
+    for root in harness_skills(home, config) {
+        let Ok(root) = root.canonicalize() else {
+            continue;
+        };
+        if real.starts_with(&root) {
+            bail!(
+                "{} is in {}, a folder a harness scans: `vendetta skill import` takes it into the library",
+                real.display(),
+                root.display()
+            );
+        }
+    }
+    Ok(())
+}
+
 /// The work tree `path` lies in (a folder with a `.git` at or above it), by
 /// its real place.
 pub fn git_checkout(path: &Path) -> Option<PathBuf> {
@@ -375,6 +402,33 @@ mod tests {
         // `--from` takes another's.
         let (found, _) = super::found(&results, &home.path().join("none"), Some("codex"));
         assert_eq!(found[0].real, two);
+    }
+
+    #[test]
+    fn a_live_skill_is_never_a_folder_a_harness_scans() {
+        let home = tempfile::tempdir().unwrap();
+        let config = home.path().join(".config");
+        for root in [
+            ".agents/skills",
+            ".claude/skills",
+            ".codex/skills",
+            ".omp/agent/skills",
+            ".config/opencode/skills",
+        ] {
+            let folder = home.path().join(root).join("mine");
+            std::fs::create_dir_all(&folder).unwrap();
+            assert!(
+                refuse_harness_folder(&folder, home.path(), &config).is_err(),
+                "{root}"
+            );
+        }
+        // A link from elsewhere into one is the same folder.
+        let own = home.path().join("mine");
+        std::fs::create_dir_all(&own).unwrap();
+        let link = home.path().join("link");
+        std::os::unix::fs::symlink(home.path().join(".claude/skills/mine"), &link).unwrap();
+        assert!(refuse_harness_folder(&link, home.path(), &config).is_err());
+        assert!(refuse_harness_folder(&own, home.path(), &config).is_ok());
     }
 
     #[test]

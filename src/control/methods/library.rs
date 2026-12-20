@@ -122,7 +122,18 @@ fn skip_set(control: &mut Control, name: &str, arguments: Value) -> Result<Value
 
 fn fetched(source: &str, git_ref: Option<&str>, live: bool) -> Result<Fetched> {
     if live {
-        source::read_live(source)
+        let fetched = source::read_live(source)?;
+        let home =
+            std::path::PathBuf::from(vendetta_protocol::dirs::var_os("HOME").context("No HOME")?);
+        let config = vendetta_protocol::dirs::var_os("XDG_CONFIG_HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| home.join(".config"));
+        vendetta_library::import::refuse_harness_folder(
+            std::path::Path::new(&fetched.text),
+            &home,
+            &config,
+        )?;
+        Ok(fetched)
     } else {
         source::fetch(source, git_ref, &staging())
     }
