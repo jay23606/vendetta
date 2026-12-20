@@ -310,14 +310,18 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     const needle = fold(q);
     // A resolved question finds what each of its menus asked, and a receipt that stands for them all they hold.
     const asked = (m: Message) => (m.questionRun ?? []).filter((r) => r.id !== m.id && (m.answered || isResolvedMenu(r))).map((r) => "\n" + r.text).join("");
-    const shownHits = messages.filter((m) => fold(m.text + "\n" + (m.transcript ?? "") + asked(m)).includes(needle)).map((m) => ({ id: m.id, ts: m.ts }));
-    // A hit inside a folded routine run: the kit names the run to open.
-    const inRuns = chat.search(store.state, q, { topic: topic ?? null, limit: 500 }).flatMap((hit) => (hit.run ? [{ id: hit.message.id, ts: hit.message.ts, run: hit.run }] : []));
-    for (const hit of inRuns) runs.set(hit.id, hit.run);
-    const all = [...shownHits, ...inRuns].sort((a, b) => a.ts - b.ts || Number(a.id) - Number(b.id));
-    return { found: all.map((h) => h.id), foundRuns: runs };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [finding, messages, topic, list]);
+    // In chat order over what draws: a folded run's own messages stand in for its first card, so a hit shows once and only inside the window.
+    const ids: string[] = [];
+    for (const m of messages) {
+      const run = drawn.routine.get(m.id);
+      for (const part of run ? run.messages : [m]) {
+        if (!fold(part.text + "\n" + (part.transcript ?? "") + asked(part)).includes(needle) || ids.includes(part.id)) continue;
+        ids.push(part.id);
+        if (run) runs.set(part.id, run.id);
+      }
+    }
+    return { found: ids, foundRuns: runs };
+  }, [finding, messages, drawn]);
 
   // Approvals in a row share one panel.
   const places = useMemo(() => groupPlaces(rows.map((row) => ("message" in row ? row.message : {}))), [rows]);
@@ -493,7 +497,12 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   useEffect(() => {
     if (!target) return;
     const el = scroller.current?.querySelector(`[data-message="${CSS.escape(target)}"]`);
-    if (!el) return;
+    if (!el) {
+      // Folded inside a routine run: open it, and this runs again once the message draws.
+      const run = [...drawn.routine.values()].find((r) => r.messages.some((m) => m.id === target));
+      if (run && !routineOpen.has(run.id)) setRoutineOpen((open) => new Set(open).add(run.id));
+      return;
+    }
     bottom.current = false;
     // A reply taller than the chat shows from its start.
     const tall = el.getBoundingClientRect().height > (scroller.current?.clientHeight ?? 0) * 0.8;
@@ -503,7 +512,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     mark();
     setTarget(undefined);
     setFlash(target);
-  }, [target, rows, mark]);
+  }, [target, rows, mark, drawn, routineOpen]);
   useEffect(() => {
     if (!flash) return;
     const timer = setTimeout(() => setFlash(undefined), 2400);
