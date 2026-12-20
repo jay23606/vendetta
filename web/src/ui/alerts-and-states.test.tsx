@@ -127,17 +127,18 @@ test("mutes and unmutes a chat from its row and its chat: a muted glyph, no noti
   await pick(user, "Mute");
   await toasted("Muted Checkout copy");
   await waitFor(() => expect(row("Checkout copy")).toHaveClass("is-muted"));
-  expect(row("Checkout copy").querySelector(".badge")).toHaveTextContent(/^2$/);
+  // Muted, its plain replies no longer count: only an approval, alert or timer does.
+  expect(row("Checkout copy").querySelector(".badge")).toBeNull();
   await waitFor(() => expect(titleCount()).toBe(before - 2));
   // Over another chat, a reply in a muted chat notifies nothing; an unmuted chat's shows in the
   // page, never as the browser's notification, and the muted chat's alert still sounds.
   await openRow(user, "Training coach");
-  // What a muted chat gets while muted never counts unread (#365): its row keeps the 2 from before.
+  // What a muted chat gets while muted never counts unread (#365): its row stays clear.
   await mock(`/say?topic=t4&text=${encodeURIComponent("Shorter copy is in.")}`);
   await mock(`/say?topic=t5&text=${encodeURIComponent("The photos are cropped.")}`);
-  // Only the unmuted chat's reply shows; by then the muted one's has come, and its row keeps the 2.
+  // Only the unmuted chat's reply shows; by then the muted one's has come, and its row stays clear.
   await waitFor(() => expect(document.querySelector(".alert-banner")).toHaveAccessibleName("Message from Product photos: The photos are cropped."));
-  expect(row("Checkout copy").querySelector(".badge")).toHaveTextContent(/^2$/);
+  expect(row("Checkout copy").querySelector(".badge")).toBeNull();
   await fireAlert("t4", "Check the checkout now", { sound: "chime" });
   await waitFor(() => expect(seen.tones.length).toBeGreaterThan(0));
   expect(seen.notes).toEqual([]);

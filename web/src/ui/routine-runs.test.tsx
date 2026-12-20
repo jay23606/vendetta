@@ -28,7 +28,7 @@ test("an owner message after the run stays its own row and the run stays folded"
   await user.click(within(main).getByRole("textbox", { name: "Message" }));
   await user.paste("Thanks, carry on");
   await user.keyboard("{Enter}");
-  expect(await within(main).findByText("Thanks, carry on")).toBeInTheDocument();
+  await waitFor(() => expect(within(main).getByText("Thanks, carry on")).toBeInTheDocument());
   expect(within(main).getByRole("button", { name: /2 routine team updates/ })).toHaveAttribute("aria-expanded", "false");
   expect(within(main).queryByText(NOTE)).toBeNull();
 });
@@ -45,10 +45,11 @@ test("a muted chat's quiet message counts no unread, in its row or the tab", asy
   expect(row("Docs lead").querySelector(".badge")).toBeNull();
 });
 
-test("an alert in a muted chat still counts", async () => {
+test("an alert in a muted chat counts on its row, not in the tab", async () => {
   await openApp("#/");
   const before = titleCount();
   await fireAlert("t6", "Disk almost full", { sound: "alarm" });
-  await waitFor(() => expect(titleCount()).toBe(before + 1));
-  await waitFor(() => expect(row("Resumed audit").querySelector(".badge")).toHaveTextContent(/^1$/));
+  await waitFor(() => expect(row("Resumed audit")).toHaveClass("is-unread"));
+  expect(row("Resumed audit").querySelector("a")).toHaveAttribute("aria-description", expect.stringContaining("1 unread"));
+  expect(titleCount()).toBe(before);
 });
