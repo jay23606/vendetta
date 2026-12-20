@@ -663,7 +663,7 @@ pub fn run_mcp(command: McpCommand) -> Result<()> {
             let references = headers
                 .values()
                 .chain(client_secret.iter())
-                .any(|value| crate::mcp::is_reference(value));
+                .any(|value| !crate::mcp::references_in(value).is_empty());
             let added = worker()?.request(&McpAdd {
                 name: name.clone(),
                 url,

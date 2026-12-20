@@ -303,10 +303,20 @@ fn headers(server: &Server, vault: &dyn Vault) -> Result<Vec<(String, String)>, 
         .headers
         .iter()
         .map(|(name, value)| {
-            let value = if vendetta_library::mcp::is_reference(value) {
-                vault.resolve(value)?
-            } else {
-                value.clone()
+            let value = match vendetta_library::mcp::pieces(value) {
+                Some(pieces) => {
+                    let mut text = String::new();
+                    for piece in pieces {
+                        match piece {
+                            vendetta_library::mcp::Piece::Text(literal) => text.push_str(literal),
+                            vendetta_library::mcp::Piece::Reference(reference) => {
+                                text.push_str(&vault.resolve(reference)?);
+                            }
+                        }
+                    }
+                    text
+                }
+                None => value.clone(),
             };
             Ok((name.clone(), value))
         })
@@ -468,6 +478,50 @@ impl<R: BufRead> Read for Chunked<R> {
             self.inner.read_exact(&mut end)?;
         }
         Ok(read)
+    }
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::*;
+    use crate::gateway::vault::fake::Fake;
+
+    #[test]
+    fn each_reference_in_a_header_is_read_when_the_call_is_made() {
+        let vault = Fake::default();
+        vault.put("pass://Homelab/Brave/token", "T-1");
+        vault.put("local://MCP/a/user", "ana");
+        let server = Server {
+            name: "brave".into(),
+            url: "https://x.test/mcp".into(),
+            headers: vec![
+                (
+                    "Authorization".into(),
+                    "Bearer {pass://Homelab/Brave/token}".into(),
+                ),
+                (
+                    "X-User".into(),
+                    "{local://MCP/a/user}:{local://MCP/a/user}".into(),
+                ),
+                ("Accept".into(), "text/event-stream".into()),
+            ],
+            oauth: false,
+            caller: false,
+            hash: String::new(),
+        };
+        let made = headers(&server, &vault).unwrap();
+        assert_eq!(made[0].1, "Bearer T-1");
+        assert_eq!(made[1].1, "ana:ana");
+        assert_eq!(made[2].1, "text/event-stream");
+        vault
+            .pending
+            .lock()
+            .unwrap()
+            .push("pass://Homelab/Brave/token".into());
+        assert_eq!(
+            headers(&server, &vault).unwrap_err(),
+            VaultError::NeedsConfirm
+        );
     }
 }
 
