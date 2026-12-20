@@ -685,6 +685,14 @@ export function Sidebar() {
   useShortcut("talkToMaster", () => store.startVoiceMode(store.masterTopic), talkOn);
   useShortcut("command", () => store.enterCommand(), !!voiceOn);
   const switcherKey = useActionKey("switcher");
+  const unreadChats = useApp((s) => s.unreadChats());
+  const markAll = () =>
+    setConfirm({
+      title: "Mark all as read?",
+      message: unreadChats === 1 ? "Mark 1 chat as read." : `Mark ${unreadChats} chats as read.`,
+      confirm: "Mark as read",
+      onConfirm: () => void store.markAllRead(),
+    });
   // Pulled down, the chat list reconnects at once and the history rereads, as on iOS.
   const pull = usePullToRefresh(() => (tab === "history" ? store.refreshHistory() : store.reconnectNow()), { scroller: list });
   const onResume = (entry: HistoryEntry) => setConfirm(resumeConfirmation(entry));
@@ -750,6 +758,11 @@ export function Sidebar() {
             </button>
             <span className="list-by__title">History</span>
           </span>
+        )}
+        {tab === "chats" && (
+          <button type="button" className="mark-all" aria-label="Mark all as read" title="Mark all as read" disabled={unreadChats === 0} onClick={markAll}>
+            <CheckCheck size={14} aria-hidden />
+          </button>
         )}
         <span className={cx("link-dot", `link-${link.kind}`)} title={link.kind === "online" ? "Connected" : link.kind === "refused" ? link.message : "Not connected"} role="img" aria-label={link.kind === "online" ? "Connected" : "Not connected"} />
       </div>

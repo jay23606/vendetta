@@ -517,6 +517,32 @@
   right: var(--space-sm);
   bottom: 9px;
 }
+/* Mark all as read: a quiet icon beside the link's dot, dimmed when nothing is unread. */
+.sidebar__search > .mark-all {
+  appearance: none;
+  position: absolute;
+  right: 30px;
+  bottom: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--q-muted);
+  cursor: pointer;
+}
+.sidebar__search > .mark-all:hover:not(:disabled) {
+  color: var(--q-ink);
+  background: var(--color-hover);
+}
+.sidebar__search > .mark-all:disabled {
+  color: var(--q-faint);
+  opacity: 0.5;
+  cursor: default;
+}
 .switcher__detail {
   flex: none;
   font: 400 var(--text-xs) / 1 var(--font-mono);

@@ -52,6 +52,17 @@ test("the switch groups the list by state or by project, and remembers it", asyn
   await waitFor(() => expect(all(".sidebar .band").length).toBeGreaterThan(0));
 });
 
+test("the list's header has a Mark all as read button that confirms first and is disabled when nothing is unread", async () => {
+  const { user } = await openApp("#/", STATE);
+  const button = () => screen.getByRole("button", { name: "Mark all as read" });
+  await waitFor(() => expect(button()).toBeEnabled());
+  await user.click(button());
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent(/Mark \d+ chats? as read/);
+  await user.click(within(dialog).getByRole("button", { name: "Mark as read" }));
+  await waitFor(() => expect(button()).toBeDisabled());
+});
+
 test("a project header shows its chat count and one state mark, open or folded, never per-state counts", async () => {
   const { user } = await openApp("#/");
   const header = () => all<HTMLElement>(".sidebar .project").find((p) => p.dataset.project === "vendetta")!;
