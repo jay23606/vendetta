@@ -72,7 +72,7 @@ pub(crate) fn directories(text: &str, keep: &Path, gone: bool) -> Result<Option<
     // From the end, so a removal leaves the indexes still to look at.
     let held: Vec<Option<String>> = list
         .values()
-        .map(|value| value.as_scalar().map(|scalar| scalar.to_string()))
+        .map(|value| value.as_scalar().map(|scalar| scalar.as_string()))
         .collect();
     for (index, entry) in held.iter().enumerate().rev() {
         let Some(entry) = entry else { continue };
@@ -103,22 +103,30 @@ pub(crate) fn directories(text: &str, keep: &Path, gone: bool) -> Result<Option<
     Ok((out != text).then_some(out))
 }
 
-/// The gateway entry the folder's `.mcp.json` holds, as omp's `mcp.json` takes it.
-/// `None` while the folder or its `.mcp.json` is not there yet.
-fn gateway(dir: &Path) -> Result<Option<Value>> {
+/// What the folder's `.mcp.json` says of the gateway.
+enum Gateway {
+    /// The folder or its `.mcp.json` is not there yet.
+    NotThere,
+    /// It names no gateway: no servers are shared.
+    Absent,
+    /// The entry, as omp's `mcp.json` takes it.
+    Entry(Value),
+}
+
+fn gateway(dir: &Path) -> Result<Gateway> {
     let text = match fs::read_to_string(dir.join(".mcp.json")) {
         Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Gateway::NotThere),
         Err(error) => {
             return Err(error).with_context(|| format!("{}/.mcp.json", dir.display()));
         }
     };
     let entry = config_edit::parse(&text)?["mcpServers"]["vendetta"].clone();
-    anyhow::ensure!(
-        entry.is_object(),
-        "the folder's .mcp.json has no vendetta server"
-    );
-    Ok(Some(entry))
+    Ok(if entry.is_object() {
+        Gateway::Entry(entry)
+    } else {
+        Gateway::Absent
+    })
 }
 
 /// Whether an `mcp.json` entry named `vendetta` is the gateway's.
@@ -154,7 +162,7 @@ pub(crate) fn register(agent: &Path, request: &RegisterRequest) -> Result<Regist
             why: format!("a server of that name is already in {}", file.display()),
         });
     }
-    let edited = if request.gone {
+    let take_out = || {
         (!own.is_null() && gateway_entry(own))
             .then(|| {
                 config_edit::remove(
@@ -162,19 +170,25 @@ pub(crate) fn register(agent: &Path, request: &RegisterRequest) -> Result<Regist
                     &["mcpServers", "vendetta"],
                 )
             })
-            .transpose()?
+            .transpose()
+    };
+    let edited = if request.gone {
+        take_out()?
     } else if own.is_null() || gateway_entry(own) {
-        let entry = gateway(&request.dir)?;
-        entry
-            .filter(|entry| own != entry)
-            .map(|entry| {
-                config_edit::set(
-                    held.as_deref().unwrap_or_default(),
-                    &["mcpServers", "vendetta"],
-                    &entry,
-                )
-            })
-            .transpose()?
+        match gateway(&request.dir)? {
+            Gateway::NotThere => None,
+            // No servers shared: the gateway entry goes, the skills stay registered.
+            Gateway::Absent => take_out()?,
+            Gateway::Entry(entry) => (own != &entry)
+                .then(|| {
+                    config_edit::set(
+                        held.as_deref().unwrap_or_default(),
+                        &["mcpServers", "vendetta"],
+                        &entry,
+                    )
+                })
+                .transpose()?,
+        }
     } else {
         // The owner's own server of that name stays.
         None
@@ -221,11 +235,7 @@ pub(crate) fn import(agent: &Path, request: &ImportRequest) -> Result<Imported> 
                 why: why.into(),
             };
             for name in names {
-                if tools_import::remove_skill(&skills, name)? {
-                    done.removed.skills.push(name.clone());
-                } else {
-                    done.skipped.push(skip(name, "not found"));
-                }
+                tools_import::remove_skill(&skills, name)?.record(name, &mut done);
             }
             let mut edited = text.clone();
             for name in servers {

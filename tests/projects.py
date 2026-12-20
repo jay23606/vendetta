@@ -67,7 +67,7 @@ def main():
         git(pushed, 'push', '-q', 'origin', 'main')
         elsewhere = temp / 'elsewhere'
         git(temp, 'clone', '-q', str(upstream), str(elsewhere))
-        env = {key: value for key, value in os.environ.items() if not key.startswith(('TMUX', 'VENDETTA'))}
+        env = {key: value for key, value in os.environ.items() if (not key.startswith(('TMUX', 'VENDETTA')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
         env.update({'TERM': 'xterm-256color', 'XDG_STATE_HOME': str(state),
                     'XDG_CONFIG_HOME': str(temp / 'config'), 'XDG_DATA_HOME': str(temp / 'data'),
                     'CLAUDE_CONFIG_DIR': str(temp / 'claude'), 'PI_CODING_AGENT_DIR': str(temp / 'omp'),

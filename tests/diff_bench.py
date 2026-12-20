@@ -258,7 +258,7 @@ def main():
     (Path.home() / '.cache').mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='vt-db-', dir=Path.home() / '.cache') as temporary:
         root = Path(temporary)
-        env = {key: value for key, value in os.environ.items() if not key.startswith(('TMUX', 'VENDETTA'))}
+        env = {key: value for key, value in os.environ.items() if (not key.startswith(('TMUX', 'VENDETTA')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
         for variable in ('XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME'):
             directory = root / variable.lower()
             directory.mkdir(mode=0o700)

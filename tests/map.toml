@@ -92,6 +92,11 @@ paths = ["tests/fixtures/own_folders.py", "tests/own_folders_stale.py", "crates/
 note = "An owned worker is refused a harness plugin binary that does not keep its tools under the check's own home (stale itest binaries)."
 
 [[test]]
+run = "python3 tests/owned_worker_home.py"
+paths = ["tests/owned_worker.py", "tests/owned_worker_home.py", "tests/fixtures/own_folders.py"]
+note = "An owned worker keeps VENDETTA_TEST_HARNESS_HOME: no test env filter strips it, and the worker helper puts it back."
+
+[[test]]
 run = "python3 tests/portable_tools.py"
 paths = ["tests/slot", "tests/fixtures/reaper.py", "tests/fixtures/procs.py", "tests/fixtures/portable/**", "tests/portable_tools.py"]
 note = "macOS's paths forced on Linux: the flock stand-in, tests/slot without nproc/flock/systemd, the reaper through ps."

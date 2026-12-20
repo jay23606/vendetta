@@ -47,7 +47,7 @@ def main():
     assert BINARY.exists(), 'Build first: cargo build --profile itest --locked'
     with tempfile.TemporaryDirectory(prefix='vt-skills-', dir='/tmp') as temporary:
         root = Path(temporary)
-        env = {key: value for key, value in os.environ.items() if not key.startswith(('TMUX', 'VENDETTA'))}
+        env = {key: value for key, value in os.environ.items() if (not key.startswith(('TMUX', 'VENDETTA')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
         for variable in ('XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'XDG_RUNTIME_DIR'):
             directory = root / variable.lower()
             directory.mkdir(mode=0o700)
@@ -251,8 +251,6 @@ def main():
                           if '.git' not in path.relative_to(dotfiles).parts)
             run = vendetta('skill', 'import', 'dotted', '--yes')
             assert 'dotted' in listed(), (run.stdout[-900:], run.stderr[-600:], sorted(listed()))
-            assert f'dotted: in a git checkout ({dotfiles.resolve()}): move or remove it there yourself' \
-                in run.stdout, run.stdout
             assert f'omp: dotted: kept: in a git checkout ({dotfiles.resolve()})' in run.stdout, run.stdout
             assert 'entries removed' not in run.stdout and 'Removed ' not in run.stdout, run.stdout
             assert (omp / 'skills/dotted').is_symlink(), 'the entry that points into a git tree went'

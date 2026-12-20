@@ -147,7 +147,7 @@ def main():
 command = ["{sys.executable}", "{root / 'plugin.py'}", "{plugin_log}"]
 ''' if with_plugin else ''))
         write_config(True)  # noqa: the plugin is declared once for the run
-        env = {key: value for key, value in os.environ.items() if not key.startswith(('TMUX', 'VENDETTA'))}
+        env = {key: value for key, value in os.environ.items() if (not key.startswith(('TMUX', 'VENDETTA')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
         env.update(XDG_STATE_HOME=str(root / 'state'), XDG_RUNTIME_DIR=str(root / 'run'),
                    VENDETTA_CONFIG=str(config), EXPECTED=SECRET, GIT_CONFIG_GLOBAL=str(root / 'g.gitconfig'))
         log = root / 'worker.log'

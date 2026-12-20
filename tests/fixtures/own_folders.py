@@ -143,6 +143,15 @@ def stale_binaries(env, bin_dir):
     return stale
 
 
+def binary_folders():
+    """Every folder a worker of a check starts harness plugins from: the itest build and the
+    sandbox image's (`tests/fixtures/sandbox_build.py`), when built."""
+    target = Path(__file__).resolve().parents[2] / 'target'
+    folders = [Path(os.environ.get('VENDETTA_TEST_BIN') or target / 'itest'),
+               Path(os.environ.get('VENDETTA_SANDBOX_BIN') or target / 'sandbox/bin')]
+    return [folder for folder in folders if folder.is_dir()]
+
+
 def refuse_stale_binaries(env, bin_dir):
     stale = stale_binaries(env, bin_dir)
     if stale:
@@ -230,11 +239,18 @@ def main(argv):
     real_state = os.environ.get('XDG_STATE_HOME') or os.path.join(os.environ.get('HOME', ''), '.local/state')
     real_include = os.path.join(real_state, 'vendetta/providers/gitconfig')
     root, env = (None, dict(os.environ)) if keep else own(real)
-    if root is not None and command[0] != 'cargo':
+    # `--real` keeps the real runtime, config and data folders (rootless Podman's), not the
+    # harnesses' configs: those get a home of the check's own either way.
+    home = None
+    if keep:
+        home = tempfile.mkdtemp(prefix='vt-h-', dir='/tmp' if os.path.isdir('/tmp') else None)
+        env['VENDETTA_TEST_HARNESS_HOME'] = home
+    if command[0] != 'cargo':
         try:
-            refuse_stale_binaries(env, os.environ.get('VENDETTA_TEST_BIN') or Path(__file__).resolve().parents[2] / 'target/itest')
+            for folder in binary_folders():
+                refuse_stale_binaries(env, folder)
         except SystemExit:
-            shutil.rmtree(root, ignore_errors=True)
+            shutil.rmtree(root or home, ignore_errors=True)
             raise
     token = uuid.uuid4().hex
     child = subprocess.Popen(command, env={**env, MARK: token})
@@ -251,6 +267,8 @@ def main(argv):
     sample(token, real, states, used)
     if root is not None:
         shutil.rmtree(root, ignore_errors=True)
+    if home is not None:
+        shutil.rmtree(home, ignore_errors=True)
     own_paths = {str(root)} if root is not None else set()
     own_paths |= {state for state in states | used if state != real_state}
     leaks = git_leaks(git_before, read_lines(configs), own_paths, real_include)

@@ -49,6 +49,28 @@ def main():
         (binaries / 'vendetta-harness-old').unlink()
         (binaries / 'vendetta-harness-wrong').unlink()
         own_folders.refuse_stale_binaries(env, binaries)
+    # `--real` and the sandbox image's binaries: a check that keeps the real folders still gets a
+    # home of its own and the stale check, on every folder.
+    with tempfile.TemporaryDirectory(prefix='vt-stale-', dir='/tmp') as temporary:
+        root = Path(temporary)
+        for name in ('itest', 'sandbox/bin'):
+            (root / name).mkdir(parents=True)
+        script(root / 'sandbox/bin', 'vendetta-harness-old', 'exit 1')
+        os.environ['VENDETTA_TEST_BIN'] = str(root / 'itest')
+        os.environ['VENDETTA_SANDBOX_BIN'] = str(root / 'sandbox/bin')
+        assert own_folders.binary_folders() == [root / 'itest', root / 'sandbox/bin'], own_folders.binary_folders()
+        saw = root / 'saw'
+        try:
+            own_folders.main(['--real', 'true'])
+        except SystemExit as refused:
+            assert 'vendetta-harness-old' in str(refused), refused
+        else:
+            raise AssertionError('a stale sandbox binary was not refused under --real')
+        (root / 'sandbox/bin/vendetta-harness-old').unlink()
+        assert own_folders.main(['--real', sys.executable, '-c',
+                                 f"import os; open({str(saw)!r}, 'w').write(os.environ['VENDETTA_TEST_HARNESS_HOME'])"]) == 0
+        assert saw.read_text().startswith('/tmp/vt-h-'), saw.read_text()
+        assert not Path(saw.read_text()).exists(), 'the check\'s home was left behind'
     print('PASS an owned worker is refused a harness binary without the tools-home hook')
 
 

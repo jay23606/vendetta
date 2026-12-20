@@ -90,13 +90,44 @@ pub fn remove(text: &str, path: &[&str]) -> Result<String> {
     Ok(root.to_string())
 }
 
-/// Writes `text` over `path` through a temporary file beside it, keeping the
-/// file's mode, when it differs from what is there.
+/// Writes `text` over `path` through a temporary file beside it that is then
+/// renamed, when it differs from what is there: never a half-written config,
+/// and no copy of the old one (a config may hold keys). The file keeps its
+/// mode; a new one is private to its owner.
 pub fn write_if_changed(path: &Path, old: Option<&str>, text: &str) -> Result<bool> {
+    use std::{
+        io::Write,
+        os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    };
     if old == Some(text) {
         return Ok(false);
     }
-    crate::install_extension_file(path, text, None)?;
+    let directory = path.parent().context("The config has no parent folder")?;
+    std::fs::create_dir_all(directory)?;
+    let mode = std::fs::metadata(path)
+        .map(|held| held.permissions().mode() & 0o7777)
+        .unwrap_or(0o600);
+    let name = path
+        .file_name()
+        .context("The config has no name")?
+        .to_string_lossy();
+    let partial = directory.join(format!(".{name}.{}.partial", std::process::id()));
+    let written = (|| -> Result<()> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&partial)?;
+        file.write_all(text.as_bytes())?;
+        file.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        file.sync_all()?;
+        std::fs::rename(&partial, path)?;
+        Ok(())
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    written.with_context(|| format!("write {}", path.display()))?;
     Ok(true)
 }
 
@@ -106,6 +137,38 @@ mod tests {
     use serde_json::json;
 
     const OWNERS: &str = "{\n    // the owner's note\n    \"model\": \"opus\",\n    \"env\": {\n        \"A\": \"1\"\n    },\n    \"hooks\": {}\n}\n";
+
+    #[test]
+    fn a_write_is_atomic_keeps_the_mode_and_leaves_no_copy() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("mcp.json");
+        // New: private to its owner.
+        assert!(write_if_changed(&path, None, "{}\n").unwrap());
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777,
+            0o600
+        );
+        // Changed: the file keeps its mode, and nothing but it is left beside it.
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        assert!(write_if_changed(&path, Some("{}\n"), "{\"a\": 1}\n").unwrap());
+        assert!(!write_if_changed(&path, Some("{\"a\": 1}\n"), "{\"a\": 1}\n").unwrap());
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777,
+            0o640
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\": 1}\n");
+        let beside: Vec<_> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(
+            beside,
+            vec![std::ffi::OsString::from("mcp.json")],
+            "{beside:?}"
+        );
+    }
 
     #[test]
     fn a_set_adds_one_entry_and_keeps_the_rest_byte_for_byte() {

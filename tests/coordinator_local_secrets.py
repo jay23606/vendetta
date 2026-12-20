@@ -34,7 +34,7 @@ def main():
     code = 1
     try:
         env = {key: value for key, value in os.environ.items()
-               if not key.startswith(('TMUX', 'VENDETTA', 'PROTON_PASS')) and not key.lower().endswith('_proxy')}
+               if (not key.startswith(('TMUX', 'VENDETTA', 'PROTON_PASS')) or key == 'VENDETTA_TEST_HARNESS_HOME') and not key.lower().endswith('_proxy')}
         env.update(XDG_STATE_HOME=str(root / 'state'), XDG_RUNTIME_DIR=str(root / 'run'),
                    XDG_CONFIG_HOME=str(root / 'config'))
         (root / 'run').mkdir(mode=0o700)

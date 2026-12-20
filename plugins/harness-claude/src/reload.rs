@@ -95,7 +95,8 @@ pub fn reload(target: &str, now: &Applied) -> Result<Reloaded> {
     let Some(shared) = SHARED.get() else {
         return Ok(Reloaded::default());
     };
-    let live = live(shared)?;
+    // The call's own deadline is 5 s (crates/harness/src/rpc.rs).
+    let live = live(shared, Duration::from_secs(3))?;
     let mut state = shared.state.lock().unwrap();
     let sessions = state.reloader.ask(target, now, &live, |session| {
         helper(shared, (&session.provider, session.pid, &session.start)).is_some()
@@ -121,10 +122,8 @@ pub fn reload(target: &str, now: &Applied) -> Result<Reloaded> {
     })
 }
 
-fn live(shared: &Shared) -> Result<Vec<Session>> {
-    let listed = shared
-        .client
-        .call_timeout("list_agents", json!({}), Duration::from_secs(20))?;
+fn live(shared: &Shared, wait: Duration) -> Result<Vec<Session>> {
+    let listed = shared.client.call_timeout("list_agents", json!({}), wait)?;
     Ok(reloader::sessions(&listed, PROVIDER))
 }
 
@@ -142,7 +141,7 @@ fn pass(shared: &Shared) -> Result<()> {
     if shared.state.lock().unwrap().reloader.pending.is_empty() {
         return Ok(());
     }
-    let live = live(shared)?;
+    let live = live(shared, Duration::from_secs(20))?;
     let mut work = Vec::new();
     {
         let mut state = shared.state.lock().unwrap();

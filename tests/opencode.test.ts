@@ -986,6 +986,52 @@ test("opencode adds the owner's workflows to a root session's system prompt, nev
   } finally { process.env.PATH = path; }
 });
 
+test("opencode reads the registered folders from a test's own home when VENDETTA_TEST_HARNESS_HOME names one", async () => {
+  await withPlugin(async ({ hooks, dir }) => {
+    const home = join(dir, "test-home");
+    const folder = join(dir, "state/tools/host/shared");
+    mkdirSync(join(home, ".config/opencode/plugins/.vendetta"), { recursive: true });
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(home, ".config/opencode/plugins/.vendetta/tools.json"), JSON.stringify({ dirs: [folder] }));
+    const old = process.env.VENDETTA_TEST_HARNESS_HOME;
+    const config = process.env.OPENCODE_CONFIG_DIR;
+    process.env.VENDETTA_TEST_HARNESS_HOME = home;
+    process.env.OPENCODE_CONFIG_DIR = join(dir, "elsewhere");
+    try {
+      const load = hooks.config as unknown as (config: Record<string, unknown>) => Promise<void>;
+      const owners: Record<string, any> = {};
+      await load(owners);
+      expect(owners.skills.paths).toEqual([join(folder, "skills")]);
+    } finally {
+      if (old === undefined) delete process.env.VENDETTA_TEST_HARNESS_HOME; else process.env.VENDETTA_TEST_HARNESS_HOME = old;
+      if (config === undefined) delete process.env.OPENCODE_CONFIG_DIR; else process.env.OPENCODE_CONFIG_DIR = config;
+    }
+  });
+});
+
+test("opencode reads the registered folders from a test's own home when VENDETTA_TEST_HARNESS_HOME names one", async () => {
+  await withPlugin(async ({ hooks, dir }) => {
+    const home = join(dir, "test-home");
+    const folder = join(dir, "state/tools/host/shared");
+    mkdirSync(join(home, ".config/opencode/plugins/.vendetta"), { recursive: true });
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(home, ".config/opencode/plugins/.vendetta/tools.json"), JSON.stringify({ dirs: [folder] }));
+    const old = process.env.VENDETTA_TEST_HARNESS_HOME;
+    const config = process.env.OPENCODE_CONFIG_DIR;
+    process.env.VENDETTA_TEST_HARNESS_HOME = home;
+    process.env.OPENCODE_CONFIG_DIR = join(dir, "elsewhere");
+    try {
+      const load = hooks.config as unknown as (config: Record<string, unknown>) => Promise<void>;
+      const owners: Record<string, any> = {};
+      await load(owners);
+      expect(owners.skills.paths).toEqual([join(folder, "skills")]);
+    } finally {
+      if (old === undefined) delete process.env.VENDETTA_TEST_HARNESS_HOME; else process.env.VENDETTA_TEST_HARNESS_HOME = old;
+      if (config === undefined) delete process.env.OPENCODE_CONFIG_DIR; else process.env.OPENCODE_CONFIG_DIR = config;
+    }
+  });
+});
+
 test("opencode adds each registered folder's skills and gateway entry at load, and never replaces the owner's", async () => {
   await withPlugin(async ({ hooks, dir }) => {
     const config = join(dir, "config");
@@ -995,6 +1041,8 @@ test("opencode adds each registered folder's skills and gateway entry at load, a
     writeFileSync(join(folder, ".mcp.json"), JSON.stringify({ mcpServers: { vendetta: { type: "stdio", command: "/bin/vendetta", args: ["mcp-bridge", "/run/s.sock"] } } }));
     writeFileSync(join(config, "plugins/.vendetta/tools.json"), JSON.stringify({ dirs: [folder, "relative", 3] }));
     const old = process.env.OPENCODE_CONFIG_DIR;
+    const testHome = process.env.VENDETTA_TEST_HARNESS_HOME;
+    delete process.env.VENDETTA_TEST_HARNESS_HOME;
     process.env.OPENCODE_CONFIG_DIR = config;
     try {
       const load = hooks.config as unknown as (config: Record<string, unknown>) => Promise<void>;
@@ -1016,6 +1064,7 @@ test("opencode adds each registered folder's skills and gateway entry at load, a
       expect(untouched).toEqual({ model: "x" });
     } finally {
       if (old === undefined) delete process.env.OPENCODE_CONFIG_DIR; else process.env.OPENCODE_CONFIG_DIR = old;
+      if (testHome !== undefined) process.env.VENDETTA_TEST_HARNESS_HOME = testHome;
     }
   });
 });

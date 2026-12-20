@@ -47,7 +47,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='vt-tcf-', dir='/tmp') as temporary, \
             contextlib.ExitStack() as stack:
         temp = Path(temporary)
-        base = {k: v for k, v in os.environ.items() if not k.startswith(('TMUX', 'VENDETTA'))}
+        base = {k: v for k, v in os.environ.items() if (not k.startswith(('TMUX', 'VENDETTA')) or k == 'VENDETTA_TEST_HARNESS_HOME')}
 
         def environment(name):
             env = {**base, 'XDG_STATE_HOME': str(temp / name / 's'),

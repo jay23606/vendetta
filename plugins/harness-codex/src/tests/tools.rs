@@ -58,7 +58,9 @@ trust_level = \"trusted\"
 
 /// A target folder in the layout: two skills and the gateway.
 fn target(root: &Path) -> PathBuf {
-    let dir = root.join("state/tools/host/shared");
+    // Under Vendetta's state directory: its links are the ones that are Vendetta's.
+    let _ = root;
+    let dir = vendetta_protocol::state_directory().join("tools/host/vendetta-tools/shared");
     for name in ["alpha", "beta"] {
         fs::create_dir_all(dir.join("skills").join(name)).unwrap();
         fs::write(
@@ -244,4 +246,42 @@ fn a_tests_own_home_holds_codexs_tools_folders_whatever_else_names_them() {
         crate::tools::home().unwrap(),
         std::path::PathBuf::from("/t/home/.codex")
     );
+}
+
+#[test]
+fn no_servers_shared_links_the_skills_and_takes_the_gateway_entry_out() {
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().join("codex");
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("config.toml"), CONFIG).unwrap();
+    let dir = target(directory.path());
+    // A fresh install, skills only: linked, and no gateway entry added.
+    fs::write(dir.join(".mcp.json"), r#"{"mcpServers":{}}"#).unwrap();
+    assert!(register(&home, &request(&dir, false)).unwrap().registered);
+    assert!(home.join("skills/alpha").exists());
+    assert!(
+        !fs::read_to_string(home.join("config.toml"))
+            .unwrap()
+            .contains("[mcp_servers.vendetta]")
+    );
+    // The gateway comes, then the last server is unpicked: the entry goes, the links stay.
+    fs::write(
+        dir.join(".mcp.json"),
+        r#"{"mcpServers":{"vendetta":{"type":"stdio","command":"/bin/vendetta","args":["mcp-bridge","/run/s.sock"]}}}"#,
+    )
+    .unwrap();
+    register(&home, &request(&dir, false)).unwrap();
+    assert!(
+        fs::read_to_string(home.join("config.toml"))
+            .unwrap()
+            .contains("[mcp_servers.vendetta]")
+    );
+    fs::write(dir.join(".mcp.json"), r#"{"mcpServers":{}}"#).unwrap();
+    assert!(register(&home, &request(&dir, false)).unwrap().registered);
+    let held = fs::read_to_string(home.join("config.toml")).unwrap();
+    assert!(
+        !held.contains("[mcp_servers.vendetta]") && held.contains("[mcp_servers.brave]"),
+        "{held}"
+    );
+    assert!(home.join("skills/alpha").exists() && home.join("skills/beta").exists());
 }

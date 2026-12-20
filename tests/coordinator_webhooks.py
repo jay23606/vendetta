@@ -43,7 +43,7 @@ def main():
         f'Build the test binaries first: {BINARY}, vendetta-webhooks'
     with tempfile.TemporaryDirectory(prefix='vt-') as temporary, contextlib.ExitStack() as stack:
         temp = Path(temporary)
-        base = {key: value for key, value in os.environ.items() if not key.startswith(('TMUX', 'VENDETTA'))}
+        base = {key: value for key, value in os.environ.items() if (not key.startswith(('TMUX', 'VENDETTA')) or key == 'VENDETTA_TEST_HARNESS_HOME')}
 
         def environment(name):
             env = {**base, 'XDG_STATE_HOME': str(temp / name / 'state'),

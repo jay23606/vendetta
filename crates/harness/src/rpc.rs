@@ -171,7 +171,8 @@ impl Request {
             // Edits the harness's config files, or reads them with their skills' sizes.
             Self::ToolsRegister(_) => limits(8 * KIB, 16 * KIB, 5),
             Self::ToolsReload(_) => limits(8 * KIB, 64 * KIB, 5),
-            Self::ToolsImport(_) => limits(64 * KIB, MIB, 5),
+            // Removing servers runs the harness's own program for each, bounded as a batch below this.
+            Self::ToolsImport(_) => limits(64 * KIB, MIB, 30),
         }
     }
 
