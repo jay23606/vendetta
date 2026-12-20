@@ -88,6 +88,7 @@ Every harness sees the one folder; each loads it its own way.
 - **OpenCode** reads its `tools.json` once at load, so each running session is told once to restart.
 - **Antigravity** links the plugin's skills and `mcp_config.json` into the folder. The next session or
   an Antigravity reload picks up changes.
+- Only the Vendetta with the default state folder registers in the harness configs; a second instance serves its own folders and leaves them alone.
 - A skill or server of your own with the same name as a shared one is never replaced or hidden: it is
   reported (`vendetta tools status`), and you settle it with `import`, a rename or a skip.
 
