@@ -2525,7 +2525,7 @@ vendetta tools [OPTIONS] <COMMAND>
 
 ### `vendetta tools status`
 
-The gateway's servers, the other workers' gateways, and each place that takes tools with the sessions using each server; never a definition
+The gateway's servers, and each place that takes tools with the sessions using each server; never a definition
 
 ```text
 vendetta tools status [OPTIONS]
