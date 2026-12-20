@@ -163,6 +163,12 @@ impl Shared for Teams {
         }
         self.next = offset + other.next;
         self.team_updates |= other.team_updates;
+        // An override the merged global value now matches is no override.
+        for team in self.managers.values_mut() {
+            if team.team_updates == Some(self.team_updates) {
+                team.team_updates = None;
+            }
+        }
     }
 
     fn dropped(&self, after: &Self) -> Vec<String> {
@@ -418,6 +424,22 @@ mod tests {
         assert_eq!(down(B, &theirs), conversation("theirs"));
         // What cannot be wrapped stays as it is.
         assert_eq!(up(A, "plain"), "plain");
+    }
+
+    #[test]
+    fn a_merge_drops_an_override_the_merged_global_value_matches() {
+        let mut a = Teams::default();
+        a.assign("m", &["a".into()]).unwrap();
+        a.set_team_updates(None, true).unwrap();
+        let mut b = Teams::default();
+        b.assign("m", &["a".into()]).unwrap();
+        b.set_team_updates(Some("m"), true).unwrap();
+        a.merge(b);
+        assert!(a.team_updates);
+        assert_eq!(a.managers["m"].team_updates, None);
+        // Turning the global value off then leaves the manager quiet.
+        a.set_team_updates(None, false).unwrap();
+        assert!(!a.alerts("m"));
     }
 
     #[test]
