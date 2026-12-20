@@ -937,30 +937,25 @@ impl Link {
         self.lease()?.call(method, params, timeout)
     }
 
-    /// What the tools plugin has delivered to this sandbox's folder, as its
-    /// worker is told: none before a first delivery, or with no folder.
+    /// What the tools plugin reported for this sandbox's target, as its worker
+    /// is told: none before a first delivery, or while the plugin's report holds
+    /// it in error.
     fn tools_report(&self) -> Option<Value> {
-        let dir = self.sandbox.claude_dir.as_ref()?;
-        let state = std::fs::read(
-            dir.join(crate::claude_proxy::TOOLS_TOP)
-                .join("shared/state.json"),
-        )
-        .ok()?;
-        let state = serde_json::from_slice::<Value>(&state).ok()?;
-        let revision = state["revision"].as_u64()?;
         let kind = if vendetta_base::settings::person::is_person() {
             "person"
         } else {
             "sandbox"
         };
+        let id = format!("{kind}:{}", self.sandbox.name);
+        let heard = HEARD_TOOLS.lock().unwrap().get(&id).cloned()?;
         Some(json!({"targets": [{
-            "id": format!("{kind}:{}", self.sandbox.name),
+            "id": id,
             "kind": kind,
             "state": "ready",
             "dir": format!("{}/shared", crate::claude_proxy::TOOLS_MOUNT),
-            "revision": revision,
-            "skills": state["skills"],
-            "gateway": state["gateway"],
+            "revision": heard.revision?,
+            "skills": heard.skills,
+            "gateway": heard.gateway,
         }]}))
     }
 
@@ -1432,6 +1427,37 @@ pub struct Links {
 
 vendetta_instance::instance_local! {
     static LINKS: OnceLock<Arc<Links>> = OnceLock::new();
+}
+
+vendetta_instance::instance_local! {
+    /// What the tools plugin last reported per ready target.
+    static HEARD_TOOLS: Mutex<HashMap<String, HeardTools>> = Mutex::new(HashMap::new());
+}
+
+/// A target's revision, skills digest and gateway, as the tools plugin reported them.
+#[derive(Clone, Debug, Default)]
+struct HeardTools {
+    revision: Option<u64>,
+    skills: Option<String>,
+    gateway: Option<bool>,
+}
+
+/// The tools plugin's report, kept for the sandboxes' links to pass on.
+pub fn heard_tools(targets: &[vendetta_protocol::rpc::ui::ToolsTargetState]) {
+    *HEARD_TOOLS.lock().unwrap() = targets
+        .iter()
+        .filter(|target| target.state == "ready")
+        .map(|target| {
+            (
+                target.id.clone(),
+                HeardTools {
+                    revision: target.revision,
+                    skills: target.skills.clone(),
+                    gateway: target.gateway,
+                },
+            )
+        })
+        .collect();
 }
 
 /// The worker's links, in the worker only.
@@ -2263,20 +2289,22 @@ for line in sys.stdin:
 
     #[test]
     fn a_sandbox_is_told_its_one_target_once_the_plugin_delivered_to_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut box_ = sandbox("shop");
-        box_.claude_dir = Some(dir.path().to_owned());
-        let link = Link::new(box_);
+        use vendetta_protocol::rpc::ui::ToolsTargetState;
+        let link = Link::new(sandbox("shop"));
         assert_eq!(link.tools_report(), None);
-        let shared = dir.path().join("vendetta-tools/shared");
-        std::fs::create_dir_all(&shared).unwrap();
-        std::fs::write(shared.join("state.json"), r#"{"skills":"a","mcp":"b"}"#).unwrap();
+        let target = |state: &str, revision: Option<u64>| ToolsTargetState {
+            id: "sandbox:shop".into(),
+            state: state.into(),
+            revision,
+            skills: Some("sha256:ab".into()),
+            gateway: Some(true),
+            ..Default::default()
+        };
+        heard_tools(&[target("ready", None)]);
         assert_eq!(link.tools_report(), None, "no revision yet");
-        std::fs::write(
-            shared.join("state.json"),
-            r#"{"revision":7,"skills":"sha256:ab","gateway":true}"#,
-        )
-        .unwrap();
+        heard_tools(&[target("error", Some(7))]);
+        assert_eq!(link.tools_report(), None, "a target in error is not told");
+        heard_tools(&[target("ready", Some(7))]);
         let report = link.tools_report().unwrap();
         let target = &report["targets"][0];
         assert_eq!(target["id"], "sandbox:shop");
