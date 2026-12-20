@@ -85,7 +85,7 @@ public struct MessageSearch: Sendable {
             let hit = found[Int(index)]
             // Found newest first: from the end of the chat.
             guard let message = messages[ChatState.key(hit.topic)]?.last(where: { $0.id == hit.id }) else { continue }
-            hits.append(SearchHit(topic: hit.topic, message: message, snippet: hit.snippet))
+            hits.append(SearchHit(topic: hit.topic, message: message, snippet: hit.snippet, run: hit.run))
         }
         return hits
     }
