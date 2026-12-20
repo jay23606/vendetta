@@ -1,23 +1,20 @@
-//! A sandbox's Claude sessions kept in step with what the admin shares: the
-//! registered folder of a target, which Claude loads
-//! (`CLAUDE_CODE_PLUGIN_DIRS`).
+//! Claude sessions kept in step with the folder a target registered.
 //!
 //! Claude reads a plugin's skills and MCP servers when a session starts or
-//! its plugins reload. A change to the shared skills reloads each idle
-//! session's plugins (`/reload-plugins`, no cost: the conversation and its
-//! cache stay). New or removed MCP servers change the session's tools, which
-//! Claude reloads only when asked to (`--force`, the next message is not
-//! cached): only at the admin's request, for the sessions that predate the
-//! change, each once idle, never one working, asking, or awaiting approval,
-//! and never again on its own. A reload is confirmed by the Mod registering
-//! again, as a plugin reload restarts it; then its chat gets a one-line
-//! note. A session the reload cannot reach (no Mod connection, or the reload
-//! is refused or never confirmed) gets one note to restart the conversation
-//! instead, once, never again and never after a reload.
+//! its plugins reload. When `tools_reload` brings a revision of a target that
+//! differs from the last one applied, each live session reloads its plugins
+//! once idle (`/reload-plugins --force`: the conversation stays, the next
+//! message is not cached), never one working, asking, or awaiting approval.
+//! A reload is confirmed by the Mod registering again, as a plugin reload
+//! restarts it; then its chat gets a one-line note. A session the reload
+//! cannot reach (no Mod connection, or the reload is refused or never
+//! confirmed) gets one note to restart the conversation instead, once, never
+//! again and never after a reload.
 //!
 //! What is kept across a restart of this plugin (`shared-reload.json` in its
-//! state folder): the digests last seen, when the servers last changed, and
-//! which sessions reloaded or were told, by process key. Never a prompt.
+//! state folder): the revision last applied per target, and which sessions
+//! reloaded or were told, by process key. Never a prompt. The folder itself
+//! is never read: a revision is all the call carries.
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -34,44 +31,12 @@ pub const CONFIRM: Duration = Duration::from_secs(30);
 /// An idle session is reloaded once it has stayed idle this long;
 /// `VENDETTA_TEST_SHARED_SETTLED_MS` in a test.
 pub const SETTLED: Duration = Duration::from_secs(3);
-/// The digest of nothing shared.
-pub const EMPTY: &str = "e3b0c44298fc1c14";
 const NOTES: usize = 64;
 /// Refusals of an idle session's reload before it is given up on.
 pub const REFUSALS: u8 = 5;
-/// How long an admin's request that found nothing waits for the server
-/// change it was made for.
-const ARM: Duration = Duration::from_secs(30);
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Digests {
-    pub skills: String,
-    pub mcp: String,
-}
-
-pub fn digests(dir: &Path) -> Option<(Digests, i64)> {
-    let path = dir.join("state.json");
-    let state: Value = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
-    let modified = std::fs::metadata(&path)
-        .ok()?
-        .modified()
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_millis() as i64;
-    Some((
-        Digests {
-            skills: state["skills"].as_str()?.to_owned(),
-            mcp: state["mcp"].as_str()?.to_owned(),
-        },
-        modified,
-    ))
-}
-
 #[derive(Clone, Debug)]
 pub struct Pending {
-    pub force: bool,
-    pub from: Option<String>,
+    pub revision: u64,
     pub id: String,
     pub conversation_key: String,
     pub provider: String,
@@ -83,14 +48,13 @@ pub struct Pending {
     pub refusals: u8,
 }
 
-/// What survives a restart: no reload runs twice for one change.
+/// What survives a restart: no reload runs twice for one revision.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Kept {
-    pub seen: Option<Digests>,
-    /// Sessions that started before this (ms) predate the shared servers.
-    pub mcp_since_ms: i64,
-    /// Sessions whose plugins reloaded since the current servers.
-    pub loaded: BTreeMap<String, String>,
+    /// The revision last applied, by target.
+    pub applied: BTreeMap<String, u64>,
+    /// Sessions whose plugins reloaded, with the revision.
+    pub loaded: BTreeMap<String, u64>,
     /// Sessions told to restart for new tools: told once, never again.
     pub told: BTreeSet<String>,
 }
@@ -99,15 +63,11 @@ pub struct Kept {
 pub struct Reloader {
     pub kept: Kept,
     pub pending: BTreeMap<String, Pending>,
-    /// Stale sessions, as the last pass counted them.
-    pub stale: usize,
     /// Notes for chats, newest last, by an id that grows across restarts.
     pub notes: VecDeque<(u64, String, String)>,
     next_note: u64,
     /// Notes not yet handed to the worker (`agent_note`).
     pub outbox: Vec<(String, String)>,
-    /// An admin's request that found nothing yet, until when, and from whom.
-    pub armed: Option<(Instant, Option<String>)>,
 }
 
 /// One live Claude session of this sandbox with a Mod bridge, outside shares.
@@ -119,7 +79,6 @@ pub struct Session {
     pub conversation_key: String,
     pub pid: u32,
     pub start: String,
-    pub started_ms: i64,
     pub idle: bool,
 }
 
@@ -137,7 +96,6 @@ pub fn sessions(listed: &Value, provider: &str) -> Vec<Session> {
             }
             let pid = u32::try_from(agent["pid"].as_u64()?).ok()?;
             let start = vendetta_protocol::process::process_start(pid);
-            let started_ms = vendetta_protocol::process::started_ms(&start)?;
             Some(Session {
                 id: agent["id"].as_str()?.to_owned(),
                 provider: provider.to_owned(),
@@ -148,7 +106,6 @@ pub fn sessions(listed: &Value, provider: &str) -> Vec<Session> {
                 process_key,
                 pid,
                 start,
-                started_ms,
                 idle: matches!(agent["state"].as_str(), Some("idle" | "input"))
                     && agent["question_pending"] != true,
             })
@@ -176,49 +133,12 @@ pub fn helper(records: &Path, provider: &str, pid: u32, start: &str) -> Option<S
 }
 
 impl Reloader {
-    /// The shared folder as it is now: a server change starts a new
-    /// "predates" (sessions that started before it), a skill change queues
-    /// a plain reload of every session, and an admin's request that came
-    /// before the change arrived applies to it. Both the pass and a request
-    /// run it, so a request that comes before the pass has seen a delivery
-    /// judges by what is there.
-    pub fn observe(&mut self, current: &Digests, modified: i64, live: &[Session]) {
-        match self.kept.seen.clone() {
-            None => self.kept.mcp_since_ms = modified,
-            Some(seen) => {
-                if seen.mcp != current.mcp {
-                    self.kept.mcp_since_ms = modified;
-                    self.kept.loaded.clear();
-                    if let Some((until, from)) = self.armed.take()
-                        && Instant::now() < until
-                    {
-                        for session in live {
-                            if self.stale(session, current, modified) {
-                                self.queue(session, true, from.as_deref());
-                            }
-                        }
-                    }
-                }
-                // Skills changed: every idle session reloads, at no cost.
-                if seen.skills != current.skills {
-                    for session in live {
-                        self.queue(session, false, None);
-                    }
-                }
-            }
-        }
-        self.kept.seen = Some(current.clone());
-    }
-
-    /// `session` waits for a reload once idle: the admin's (`force`) or a
-    /// plain one. A plain reload not yet out becomes the admin's.
-    pub fn queue(&mut self, session: &Session, force: bool, from: Option<&str>) {
-        let entry = self
-            .pending
+    /// `session` waits for a reload once idle.
+    fn queue(&mut self, session: &Session, revision: u64) {
+        self.pending
             .entry(session.process_key.clone())
             .or_insert(Pending {
-                force,
-                from: None,
+                revision,
                 id: session.id.clone(),
                 conversation_key: session.conversation_key.clone(),
                 provider: session.provider.clone(),
@@ -228,47 +148,33 @@ impl Reloader {
                 idle_since: None,
                 refusals: 0,
             });
-        if force && entry.dispatched.is_none() {
-            entry.force = true;
-            entry.from = from.map(str::to_owned);
-        }
     }
 
-    /// The conversations waiting for the admin's reload: `reload_pending`.
+    /// The conversations waiting for a reload: `reload_pending`.
     pub fn forced(&self) -> BTreeSet<String> {
         self.pending
             .values()
-            .filter(|pending| pending.force)
             .map(|pending| pending.conversation_key.clone())
             .collect()
     }
 
-    /// A reload that cannot reach `key`: it is dropped and, if it was the
-    /// admin's and the session has neither reloaded for these servers nor
-    /// been told before, its chat is told once to restart. Returns whether
-    /// a note was added.
-    pub fn give_up(&mut self, key: &str, mcp: &str) -> bool {
+    /// A reload that cannot reach `key`: it is dropped and, unless the
+    /// session reloaded for this revision or was told before, its chat is
+    /// told once to restart. Returns whether a note was added.
+    pub fn give_up(&mut self, key: &str) -> bool {
         let Some(pending) = self.pending.remove(key) else {
             return false;
         };
-        if !pending.force
-            || self.kept.loaded.get(key).map(String::as_str) == Some(mcp)
+        if self.kept.loaded.get(key) == Some(&pending.revision)
             || !self.kept.told.insert(key.to_owned())
         {
             return false;
         }
-        let from = pending.from.unwrap_or_else(|| "the admin".into());
         self.note(
             &pending.conversation_key,
-            &format!("Restart this conversation to use the new tools from {from}"),
+            "Restart this conversation to use the new tools",
         );
         true
-    }
-
-    pub fn stale(&self, session: &Session, current: &Digests, since: i64) -> bool {
-        current.mcp != EMPTY
-            && session.started_ms < since
-            && self.kept.loaded.get(&session.process_key) != Some(&current.mcp)
     }
 
     pub fn note(&mut self, conversation_key: &str, text: &str) {
@@ -284,40 +190,34 @@ impl Reloader {
             .push((conversation_key.to_owned(), text.to_owned()));
     }
 
-    /// The admin's request against the shared folder as it is now: each
-    /// session that predates its servers waits to reload once idle, and one
-    /// with no Mod connection (`has_mod`) is told to restart. Finding none,
-    /// the request holds for [`ARM`]: the delivery it was made for may not
-    /// be here yet.
+    /// `tools_reload` of `target` at `revision`. One that differs from the
+    /// last applied queues a reload of every live session; a session with no
+    /// Mod connection (`has_mod`) is told to restart now. The same revision
+    /// again changes nothing and names the sessions still waiting.
     pub fn ask(
         &mut self,
-        current: &Digests,
-        modified: i64,
+        target: &str,
+        revision: u64,
         live: &[Session],
-        from: Option<&str>,
         has_mod: impl Fn(&Session) -> bool,
     ) -> Vec<Value> {
-        self.observe(current, modified, live);
-        let since = self.kept.mcp_since_ms;
+        let changed = self.kept.applied.insert(target.to_owned(), revision) != Some(revision);
         let mut sessions = Vec::new();
         for session in live {
-            if !self.stale(session, current, since) {
-                continue;
+            if changed && self.kept.loaded.get(&session.process_key) != Some(&revision) {
+                self.queue(session, revision);
+                if !has_mod(session) {
+                    self.give_up(&session.process_key);
+                    sessions.push(json!({"conversation_key": session.conversation_key,
+                        "state": "restart"}));
+                    continue;
+                }
             }
-            self.queue(session, true, from);
-            // No Mod connection: told to restart now, not when idle.
-            if !has_mod(session) {
-                self.give_up(&session.process_key, &current.mcp);
+            if self.pending.contains_key(&session.process_key) {
                 sessions.push(json!({"conversation_key": session.conversation_key,
-                    "state": "restart"}));
-                continue;
+                    "state": if session.idle { "reloading" } else { "pending" }}));
             }
-            sessions.push(json!({"conversation_key": session.conversation_key,
-                "state": if session.idle { "reloading" } else { "pending" }}));
         }
-        self.armed = sessions
-            .is_empty()
-            .then(|| (Instant::now() + ARM, from.map(str::to_owned)));
         sessions
     }
 
@@ -366,141 +266,67 @@ pub fn save(path: &Path, kept: &Kept) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn session(started_ms: i64) -> Session {
+    fn session(key: &str, idle: bool) -> Session {
         Session {
-            id: "a".into(),
+            id: key.into(),
             provider: "claude".into(),
-            process_key: "p".into(),
-            conversation_key: "c".into(),
+            process_key: key.into(),
+            conversation_key: format!("c-{key}"),
             pid: 1,
             start: "1".into(),
-            started_ms,
-            idle: true,
-        }
-    }
-
-    fn shared(mcp: &str) -> Digests {
-        Digests {
-            skills: EMPTY.into(),
-            mcp: mcp.into(),
+            idle,
         }
     }
 
     #[test]
-    fn a_session_predates_the_shared_servers_until_it_reloads() {
-        let session = session(1_000);
+    fn a_new_revision_queues_each_session_and_the_same_one_changes_nothing() {
+        let live = [session("a", true), session("b", false)];
         let mut state = Reloader::default();
-        let current = shared("abc");
-        assert!(state.stale(&session, &current, 2_000));
-        assert!(
-            !state.stale(&session, &current, 500),
-            "started after the change"
-        );
-        state.kept.loaded.insert("p".into(), "abc".into());
-        assert!(!state.stale(&session, &current, 2_000));
-        let nothing = Digests {
-            skills: "x".into(),
-            mcp: EMPTY.into(),
-        };
-        assert!(!Reloader::default().stale(&session, &nothing, 2_000));
-    }
-
-    // 19:07, before the share at 19:38.
-    fn shopping() -> Session {
-        session(1_907)
-    }
-
-    #[test]
-    fn a_request_before_the_pass_sees_the_new_server_still_reloads_what_predates_it() {
-        let live = [shopping()];
-        let mut state = Reloader::default();
-        // The sandbox's worker started at 18:00 and its pass saw what was shared then.
-        state.observe(&shared(EMPTY), 1_800, &live);
-        // At 19:38 the server is delivered, and the admin's request comes
-        // before the next pass.
-        let said = state.ask(&shared("ebag"), 1_938, &live, Some("Georgi"), |_| true);
+        let said = state.ask("agents", 3, &live, |_| true);
         assert_eq!(
             said,
-            vec![json!({"conversation_key": "c", "state": "reloading"})]
+            vec![
+                json!({"conversation_key": "c-a", "state": "reloading"}),
+                json!({"conversation_key": "c-b", "state": "pending"}),
+            ]
         );
-        let pending = &state.pending["p"];
-        assert!(pending.force && pending.from.as_deref() == Some("Georgi"));
-        assert!(state.armed.is_none(), "it found its sessions");
-        assert_eq!(state.forced(), BTreeSet::from(["c".to_owned()]));
-        // The pass after it sees nothing new and keeps the reload.
-        state.observe(&shared("ebag"), 1_938, &live);
-        assert!(state.pending["p"].force);
-    }
-
-    #[test]
-    fn a_request_before_the_delivery_takes_the_server_that_comes_soon_after() {
-        let live = [shopping()];
-        let mut state = Reloader::default();
-        state.observe(&shared(EMPTY), 1_800, &live);
-        let said = state.ask(&shared(EMPTY), 1_800, &live, Some("Georgi"), |_| true);
-        assert!(said.is_empty() && state.pending.is_empty());
-        // Delivered after the request: the pass takes it as the admin's.
-        state.observe(&shared("ebag"), 1_938, &live);
-        let pending = &state.pending["p"];
-        assert!(pending.force && pending.from.as_deref() == Some("Georgi"));
-        // Once: a later change is not the admin's request.
+        assert_eq!(state.forced().len(), 2);
+        // The same revision again: still waiting, nothing queued twice.
+        assert_eq!(state.ask("agents", 3, &live, |_| true), said);
+        assert_eq!(state.pending.len(), 2);
+        // Another target has its own last revision.
         state.pending.clear();
-        state.observe(&shared("other"), 1_950, &live);
-        assert!(state.pending.is_empty(), "reloaded again on its own");
+        assert_eq!(state.ask("sandbox:x", 3, &live, |_| true).len(), 2);
+        // Once reloaded, the same revision is not asked of that session again.
+        state.pending.clear();
+        state.kept.loaded.insert("a".into(), 4);
+        let said = state.ask("agents", 4, &live, |_| true);
+        assert_eq!(said.len(), 1, "{said:?}");
     }
 
     #[test]
-    fn a_request_that_found_nothing_holds_only_a_while() {
-        let live = [shopping()];
+    fn a_session_with_no_mod_is_told_to_restart_once_per_session() {
+        let live = [session("a", true)];
         let mut state = Reloader::default();
-        state.observe(&shared(EMPTY), 1_800, &live);
-        state.ask(&shared(EMPTY), 1_800, &live, None, |_| true);
-        state.armed.as_mut().unwrap().0 = Instant::now() - Duration::from_secs(1);
-        state.observe(&shared("ebag"), 1_938, &live);
-        assert!(state.pending.is_empty(), "a stale request reloaded");
-    }
-
-    fn waiting(force: bool) -> Pending {
-        Pending {
-            force,
-            from: Some("Georgi".into()),
-            id: "a".into(),
-            conversation_key: "c".into(),
-            provider: "claude".into(),
-            pid: 1,
-            start: "1".into(),
-            dispatched: None,
-            idle_since: None,
-            refusals: 0,
-        }
-    }
-
-    #[test]
-    fn a_reload_that_cannot_reach_a_session_tells_its_chat_to_restart_once() {
-        let mut state = Reloader::default();
-        state.pending.insert("p".into(), waiting(true));
-        assert!(state.give_up("p", "abc"));
-        assert!(state.pending.is_empty());
-        let texts: Vec<_> = state.outbox.clone();
+        let said = state.ask("agents", 1, &live, |_| false);
         assert_eq!(
-            texts,
-            [(
-                "c".to_owned(),
-                "Restart this conversation to use the new tools from Georgi".to_owned()
-            )]
+            said,
+            vec![json!({"conversation_key": "c-a", "state": "restart"})]
         );
-        // Asked again and failing again: never a second note.
-        state.pending.insert("p".into(), waiting(true));
-        assert!(!state.give_up("p", "abc"));
         assert_eq!(state.notes.len(), 1);
-        // A skills reload is not the admin's request: nothing to say.
-        state.pending.insert("q".into(), waiting(false));
-        assert!(!state.give_up("q", "abc"));
-        // A session that already reloaded for these servers is never told.
-        state.kept.loaded.insert("r".into(), "abc".into());
-        state.pending.insert("r".into(), waiting(true));
-        assert!(!state.give_up("r", "abc"));
+        // A later revision: still named, never a second note.
+        state.ask("agents", 2, &live, |_| false);
         assert_eq!(state.notes.len(), 1);
+        assert!(state.pending.is_empty());
+    }
+
+    #[test]
+    fn a_session_that_reloaded_for_the_revision_is_never_told_to_restart() {
+        let mut state = Reloader::default();
+        state.queue(&session("a", true), 5);
+        state.kept.loaded.insert("a".into(), 5);
+        assert!(!state.give_up("a"));
+        assert!(state.notes.is_empty());
     }
 
     #[test]
@@ -508,21 +334,18 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("harness-claude/shared-reload.json");
         assert_eq!(load(&path), Kept::default());
-        let live = [shopping()];
+        let live = [session("a", true)];
         let mut state = Reloader::default();
-        state.observe(&shared(EMPTY), 1_800, &live);
-        state.ask(&shared("ebag"), 1_938, &live, Some("Georgi"), |_| true);
-        // The reload went through.
+        state.ask("agents", 7, &live, |_| true);
         state.pending.clear();
-        state.kept.loaded.insert("p".into(), "ebag".into());
+        state.kept.loaded.insert("a".into(), 7);
         save(&path, &state.kept).unwrap();
-        // A restarted plugin, asked again for the same servers.
         let mut again = Reloader {
             kept: load(&path),
             ..Reloader::default()
         };
         assert_eq!(again.kept, state.kept);
-        let said = again.ask(&shared("ebag"), 1_938, &live, Some("Georgi"), |_| true);
+        let said = again.ask("agents", 7, &live, |_| true);
         assert!(said.is_empty() && again.pending.is_empty(), "{said:?}");
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
@@ -537,15 +360,5 @@ mod tests {
         let mut second = Reloader::default();
         second.note("c", "two");
         assert!(second.notes[0].0 >= id);
-    }
-
-    #[test]
-    fn the_empty_digest_is_that_of_nothing() {
-        use sha2::{Digest, Sha256};
-        let digest: String = Sha256::digest(b"")
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        assert_eq!(&digest[..16], EMPTY);
     }
 }

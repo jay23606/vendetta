@@ -544,7 +544,7 @@ folder another harness also scans, but for Codex's links, which the link itself 
 
 A folder that is not there yet, or is read-only, still registers; the harness loads it once it appears. A container's worker registers the targets of the host's `tools_report` for that container only, and removes one only when it leaves the report.
 
-`tools_reload {target, dir, revision}` tells a harness the folder changed. It answers `{needed, sessions: [{conversation_key, state}]}` with `state` `reloading`, `pending` or `restart`; a session that must restart (Claude without its Mod, any OpenCode session) is noted once per conversation, not once per revision. A harness that picks changes up on its own answers `needed: false`.
+`tools_reload {target, dir, revision}` tells a harness the folder changed. It decides from `revision` alone, never from the folder's files. It answers `{needed, sessions: [{conversation_key, state}]}` with `state` `reloading`, `pending` or `restart`; a session that must restart (Claude without its Mod, any OpenCode session) is noted once per conversation, not once per revision. A harness that picks changes up on its own answers `needed: false`.
 
 `tools_import {op: "list"}` answers `{harness, skills, servers}`: each skill `{name, description,
 path, real_path, files, bytes}` (`path` is the entry in the harness's folder, often a link; `real_path` is where it resolves, the same for every harness linking one skill), each server `{name, state, url?, headers?, hint?}`. `state` is `importable`
@@ -2214,18 +2214,17 @@ brave-mcp types a secret for that agent alone; no call off this host carries one
 | `mcp_list {}` | the owner | `{revision, servers: [{name, url, headers, oauth}]}`; headers are references. |
 | `share_items_report {skills, mcp}` | the plugin that shares tools | The library's names and states, whole: `skills: [{id, name, description, source, state: "ok", reason}]`, `mcp: [{id, name, transport: "http", tools?, source, state: "ok"\|"failed", reason}]`, `tools` the names its last listing gave; `failed` is a server that would not answer, whose sign-in is missing (`vendetta mcp login NAME`) or whose references wait for you (`vendetta secret confirm`). Kept until the next report or its connection ends. Publishes `sharing` and `proxy`. |
 
-Each target's `shared/state.json` is `{skills, mcp}` digests. When a target's `revision` in the
-tools plugin's report moves, the worker calls `tools_reload` ([harness tools](#harness-tools)) on
-each harness that registered it, as the host's worker for the host's sessions and a sandbox's own
-worker for its sessions. Claude reloads each idle session's plugins (`/reload-plugins`; its
-conversation and cache stay) when the skills changed; when the gateway comes or goes, sessions
-that started before are stale until `/reload-plugins --force` runs in each, once idle, never in a
-session working, asking, or awaiting approval, and never again for the same change, across a
-restart of the plugin too. Done is the Mod registering again; then the chat gets the note "Reloaded
-to pick up new tools from NAME" ([`agent_note`](#annotations-and-notes)), or once, for a session the
-reload could not reach, "Restart this conversation to use the new tools from NAME". A session
-waiting carries the `reload_pending` annotation. A harness that loads its config once (OpenCode)
-names every running session `restart`; the worker notes each once per session, never once per
+When a target's `revision` in the tools plugin's report moves, the worker calls `tools_reload`
+([harness tools](#harness-tools)) on each harness that registered it, as the host's worker for the
+host's sessions and a sandbox's own worker for its sessions. A harness never reads the folder's
+state: the call's `revision` is all it decides from. Claude, when the revision differs from the last
+it applied for that target (kept per target, across a restart of the plugin too), runs
+`/reload-plugins --force` in each live session once idle (the conversation stays; the next message
+is not cached), never in a session working, asking, or awaiting approval, and never again for the
+same revision. Done is the Mod registering again; then the chat gets the note "Reloaded to pick up
+new tools" ([`agent_note`](#annotations-and-notes)), or once, for a session the reload could not
+reach, "Restart this conversation to use the new tools". A session waiting carries the
+`reload_pending` annotation. A harness that loads its config once (OpenCode) names every running session `restart`; the worker notes each once per session, never once per
 revision. A tool that comes, changes, or goes needs no reload: the gateway tells Claude
 `notifications/tools/list_changed`.
 

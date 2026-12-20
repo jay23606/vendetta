@@ -102,7 +102,7 @@ impl Plugin for Claude {
         &self,
         request: &vendetta_harness::wire::ReloadRequest,
     ) -> Result<vendetta_harness::wire::Reloaded> {
-        reload::reload(&request.dir)
+        reload::reload(&request.target, request.revision)
     }
 
     fn tools_import(

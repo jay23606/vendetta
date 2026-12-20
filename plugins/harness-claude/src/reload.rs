@@ -36,8 +36,6 @@ struct State {
     reloader: Reloader,
     /// The conversations annotated `reload_pending` now.
     annotated: BTreeSet<String>,
-    /// The registered folder whose changes it follows.
-    dir: Option<PathBuf>,
 }
 
 struct Shared {
@@ -88,28 +86,19 @@ fn run() -> Result<()> {
     }
 }
 
-/// `tools_reload` for target folder `dir`: the sessions that predate its
-/// skills or servers reload once idle (named `pending`, or `reloading` while
-/// one is on its way). A session the reload cannot reach is noted to restart
-/// once, by this plugin.
-pub fn reload(dir: &std::path::Path) -> Result<Reloaded> {
+/// `tools_reload` of `target` at `revision`: when it differs from the last
+/// one applied, the sessions that predate it reload once idle (named
+/// `pending`, or `reloading` while one is on its way). A session the reload
+/// cannot reach is noted to restart once, by this plugin.
+pub fn reload(target: &str, revision: u64) -> Result<Reloaded> {
     let Some(shared) = SHARED.get() else {
         return Ok(Reloaded::default());
     };
-    shared.state.lock().unwrap().dir = Some(dir.to_owned());
-    let Some((current, modified)) = reloader::digests(dir) else {
-        return Ok(Reloaded {
-            needed: false,
-            sessions: Vec::new(),
-        });
-    };
     let live = live(shared)?;
     let mut state = shared.state.lock().unwrap();
-    let sessions = state
-        .reloader
-        .ask(&current, modified, &live, None, |session| {
-            helper(shared, (&session.provider, session.pid, &session.start)).is_some()
-        });
+    let sessions = state.reloader.ask(target, revision, &live, |session| {
+        helper(shared, (&session.provider, session.pid, &session.start)).is_some()
+    });
     // A session that must restart was noted once by the reloader; it is not named.
     let sessions = sessions
         .iter()
@@ -147,27 +136,17 @@ fn helper(_shared: &Shared, session_or: (&str, u32, &str)) -> Option<String> {
     )
 }
 
-/// One pass over the registered folder.
+/// One pass over the sessions waiting for a reload.
 fn pass(shared: &Shared) -> Result<()> {
-    let Some(dir) = shared.state.lock().unwrap().dir.clone() else {
+    if shared.state.lock().unwrap().reloader.pending.is_empty() {
         return Ok(());
-    };
-    let Some((current, modified)) = reloader::digests(&dir) else {
-        return Ok(());
-    };
+    }
     let live = live(shared)?;
     let mut work = Vec::new();
     {
         let mut state = shared.state.lock().unwrap();
         let reloader = &mut state.reloader;
-        reloader.observe(&current, modified, &live);
         reloader.retain(&live);
-        let since = reloader.kept.mcp_since_ms;
-        let stale = live
-            .iter()
-            .filter(|session| reloader.stale(session, &current, since))
-            .count();
-        reloader.stale = stale;
         let settled = vendetta_protocol::timer("SHARED_SETTLED", SETTLED);
         for session in &live {
             let Some(pending) = reloader.pending.get_mut(&session.process_key) else {
@@ -188,19 +167,10 @@ fn pass(shared: &Shared) -> Result<()> {
         let before = helper(shared, (&pending.provider, pending.pid, &pending.start));
         // No Mod connection: nothing can reload it in place.
         if before.is_none() {
-            shared
-                .state
-                .lock()
-                .unwrap()
-                .reloader
-                .give_up(&key, &current.mcp);
+            shared.state.lock().unwrap().reloader.give_up(&key);
             continue;
         }
-        let text = if pending.force {
-            "/reload-plugins --force"
-        } else {
-            "/reload-plugins"
-        };
+        let text = "/reload-plugins --force";
         let sent = shared.client.call_timeout(
             "send_message",
             json!({"id": pending.id, "text": text, "require_idle": true}),
@@ -221,7 +191,7 @@ fn pass(shared: &Shared) -> Result<()> {
                     eprintln!(
                         "vendetta-harness-claude: the reload of {key} was refused {REFUSALS} times"
                     );
-                    reloader.give_up(&key, &current.mcp);
+                    reloader.give_up(&key);
                 }
             }
             // Out, or uncertain: the plugin reload restarts the Mod, whose
@@ -249,23 +219,14 @@ fn pass(shared: &Shared) -> Result<()> {
             eprintln!(
                 "vendetta-harness-claude: the reload of {key} was not confirmed; it is not sent again"
             );
-            reloader.give_up(&key, &current.mcp);
+            reloader.give_up(&key);
             continue;
         }
         let Some(pending) = reloader.pending.remove(&key) else {
             continue;
         };
-        if pending.force {
-            reloader
-                .kept
-                .loaded
-                .insert(key.clone(), current.mcp.clone());
-            let from = pending.from.unwrap_or_else(|| "the admin".into());
-            reloader.note(
-                &pending.conversation_key,
-                &format!("Reloaded to pick up new tools from {from}"),
-            );
-        }
+        reloader.kept.loaded.insert(key.clone(), pending.revision);
+        reloader.note(&pending.conversation_key, "Reloaded to pick up new tools");
     }
     Ok(())
 }
