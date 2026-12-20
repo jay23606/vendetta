@@ -34,6 +34,8 @@ const RESYNC: Duration = Duration::from_secs(10);
 /// How often the targets' states go to the worker, when they changed;
 /// `VENDETTA_TEST_TOOLS_REPORT_MS` in a test.
 const REPORT: Duration = Duration::from_secs(2);
+/// How long before declaring the servers' references is tried again after it failed.
+const RETRY_DECLARE: Duration = Duration::from_secs(5);
 
 #[derive(Parser)]
 #[command(
@@ -305,6 +307,7 @@ fn run() -> Result<()> {
     };
     let mut sharing = Sharing::new(connect, callers);
     let mut served_library = (0u64, None::<String>);
+    let mut declare_again = Instant::now();
     client.subscribe(&[Topic::Proxy, Topic::Sandboxes, Topic::People])?;
     client.call("report_health", json!({"state": "running"}))?;
     let mut targets: BTreeMap<String, Live> = BTreeMap::new();
@@ -402,13 +405,19 @@ fn run() -> Result<()> {
             .unwrap_or_default();
         if let (Some(gateway), Some(service)) = (&gateway, &service) {
             let library = service.view();
-            if library.revision != served_library.0 || served_library.1.is_none() {
+            if (library.revision != served_library.0 || served_library.1.is_none())
+                && Instant::now() >= declare_again
+            {
                 gateway.set_servers(&library.mcp);
                 // The references the servers read wait for the owner's word.
                 let declared = references(&library);
-                served_library = (library.revision, Some(format!("{declared:?}")));
-                if let Err(error) = vault.declare(&declared) {
-                    eprintln!("vendetta-tools: declaring the servers' references: {error}");
+                match vault.declare(&declared) {
+                    Ok(_) => served_library = (library.revision, Some(format!("{declared:?}"))),
+                    Err(error) => {
+                        // The library is served again, and declared again soon.
+                        eprintln!("vendetta-tools: declaring the servers' references: {error}");
+                        declare_again = Instant::now() + RETRY_DECLARE;
+                    }
                 }
             }
             gateway.tick();

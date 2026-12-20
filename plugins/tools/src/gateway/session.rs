@@ -28,6 +28,8 @@ use std::{
 const FIRST_LIST_POLL: Duration = Duration::from_millis(50);
 /// How long one call may run.
 const CALL: Duration = Duration::from_secs(30 * 60);
+/// How long a write to a session's client may block.
+const WRITE: Duration = Duration::from_secs(10);
 /// Calls one session runs at once; more are refused until one ends.
 const CALLS: usize = 32;
 /// The notification a target's bridge names its agent with: `{token}`, the
@@ -48,7 +50,11 @@ impl Session {
     fn send(&self, message: &Value) {
         let mut line = serde_json::to_vec(message).unwrap_or_default();
         line.push(b'\n');
-        let _ = self.writer.lock().unwrap().write_all(&line);
+        let mut writer = self.writer.lock().unwrap();
+        // A client that stopped reading is cut, not waited for.
+        if writer.write_all(&line).is_err() {
+            let _ = writer.shutdown(std::net::Shutdown::Both);
+        }
     }
 
     pub fn list_changed(&self) {
@@ -151,6 +157,7 @@ pub fn serve(
     gate: Arc<Gate>,
     gateway: Arc<Gateway>,
 ) -> Result<()> {
+    stream.set_write_timeout(Some(WRITE))?;
     let session = Arc::new(Session {
         writer: Mutex::new(stream.try_clone()?),
         upstreams: Mutex::default(),

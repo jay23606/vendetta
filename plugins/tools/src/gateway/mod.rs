@@ -142,8 +142,15 @@ impl Gate {
                 return false;
             }
         }
-        for session in self.live_sessions() {
-            session.list_changed();
+        // Off the caller's thread: one session that reads slowly holds
+        // up neither the worker's heartbeat nor the other sessions.
+        let sessions = self.live_sessions();
+        if !sessions.is_empty() {
+            thread::spawn(move || {
+                for session in sessions {
+                    session.list_changed();
+                }
+            });
         }
         true
     }

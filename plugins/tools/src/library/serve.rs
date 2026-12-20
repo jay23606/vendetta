@@ -189,6 +189,8 @@ fn provided(
 
 /// A line per change of the manifest, a keepalive between.
 fn manifests(service: &Arc<Service>, stream: &mut UnixStream) -> Result<()> {
+    // A reader that stopped reading ends this connection, nothing else.
+    stream.set_write_timeout(Some(KEEPALIVE * 2))?;
     let mut seen = u64::MAX;
     loop {
         let tick = service.tick();
