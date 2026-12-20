@@ -44,11 +44,8 @@ pub fn serve(
     stream.set_read_timeout(None)?;
     let id = format!("{from}/{target}");
     let allow = Allow::of(relay);
-    let (gate, applied) = gateway.apply_rules(&id, allow.clone(), generation_of(relay));
     // A stale first frame leaves the gate as the newer rules made it.
-    if applied {
-        gate.set_view(gateway.view(&id, &allow));
-    }
+    let (gate, _) = gateway.apply_rules(&id, allow, generation_of(relay));
     session::serve(stream, reader, gate, gateway.clone())
 }
 
@@ -107,6 +104,13 @@ fn is_relay_frame(line: &[u8]) -> bool {
     serde_json::from_slice::<Value>(line).is_ok_and(|message| message.get("relay").is_some())
 }
 
+/// Microseconds since the epoch: the generations' common clock.
+fn clock() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_micros() as u64)
+}
+
 /// What a target's relay says now, with the generation of that change; read
 /// when a session starts. A later change has a larger generation, which the
 /// gateway checks, so a frame that arrives late never undoes a revoke.
@@ -115,7 +119,9 @@ pub struct Rules(RwLock<(Target, u64)>);
 
 impl Rules {
     pub fn new(target: Target) -> Arc<Self> {
-        Arc::new(Self(RwLock::new((target, 0))))
+        // From the clock, as `set` goes on: a restarted plugin's first rules are later than any
+        // the gateway heard before it went.
+        Arc::new(Self(RwLock::new((target, clock()))))
     }
 
     pub fn get(&self) -> (Target, u64) {
@@ -129,10 +135,7 @@ impl Rules {
             return None;
         }
         // Strictly later, and later than any a restarted plugin gave before.
-        let clock = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| since.as_micros() as u64);
-        held.1 = clock.max(held.1 + 1);
+        held.1 = clock().max(held.1 + 1);
         held.0 = now.clone();
         Some(held.1)
     }
@@ -144,18 +147,27 @@ type Open = (Arc<Mutex<UnixStream>>, UnixStream);
 /// The gateway-side writers of a target's open sessions, so a change in
 /// what the target may use reaches them.
 #[derive(Clone, Default)]
-pub struct Sessions(Arc<Mutex<Vec<Open>>>);
+pub struct Sessions(Arc<Mutex<(bool, Vec<Open>)>>);
 
 impl Sessions {
     /// `end` is the same socket, to end it without waiting for the writer.
-    fn add(&self, writer: &Arc<Mutex<UnixStream>>, end: UnixStream) {
-        self.0.lock().unwrap().push((writer.clone(), end));
+    /// Refused, with the socket shut, once the target is closed: a session
+    /// that was still starting when it went never outlives it.
+    fn add(&self, writer: &Arc<Mutex<UnixStream>>, end: UnixStream) -> Result<()> {
+        let mut state = self.0.lock().unwrap();
+        if state.0 {
+            let _ = end.shutdown(std::net::Shutdown::Both);
+            anyhow::bail!("The target is gone");
+        }
+        state.1.push((writer.clone(), end));
+        Ok(())
     }
 
     fn remove(&self, writer: &Arc<Mutex<UnixStream>>) {
         self.0
             .lock()
             .unwrap()
+            .1
             .retain(|(open, _)| !Arc::ptr_eq(open, writer));
     }
 
@@ -170,6 +182,7 @@ impl Sessions {
             .0
             .lock()
             .unwrap()
+            .1
             .iter()
             .map(|(w, _)| w.clone())
             .collect();
@@ -190,7 +203,9 @@ impl Sessions {
 
     /// Ends every open session: its target is gone.
     pub fn close(&self) {
-        for (_, end) in self.0.lock().unwrap().drain(..) {
+        let mut state = self.0.lock().unwrap();
+        state.0 = true;
+        for (_, end) in state.1.drain(..) {
             let _ = end.shutdown(std::net::Shutdown::Both);
         }
     }
@@ -265,6 +280,10 @@ fn pass_naming_within(
     if first.len() as u64 > MAX_LINE {
         return Err(refuse("a message over 4 MiB"));
     }
+    // A line with no end is no line: the next frame would be glued to it.
+    if !first.ends_with(b"\n") {
+        return Err(refuse("a first line with no end; refused"));
+    }
     // What goes to the gateway after the rules: the caller line, or for a
     // target with none the session's first line unless it is a naming.
     let mut pending = None;
@@ -299,7 +318,7 @@ fn pass_naming_within(
     let mut back = upstream.try_clone()?;
     let upstream_end = upstream.try_clone()?;
     let writer = Arc::new(Mutex::new(upstream));
-    sessions.add(&writer, upstream_end.try_clone()?);
+    sessions.add(&writer, upstream_end.try_clone()?)?;
     let send = |bytes: &[u8]| -> Result<()> {
         let mut stream = writer.lock().unwrap();
         stream.write_all(bytes)?;
@@ -567,7 +586,7 @@ mod tests {
         )
         .unwrap();
         wait_until(|| String::from_utf8_lossy(&heard.lock().unwrap()).contains("tools/list"));
-        wait_until(|| open.0.lock().unwrap().len() == 1);
+        wait_until(|| open.0.lock().unwrap().1.len() == 1);
         // A pick is revoked: the gateway is told on the open session.
         let revoked = Target {
             allow: vec!["mcp:other".into()],
@@ -647,6 +666,36 @@ mod tests {
     }
 
     #[test]
+    fn a_first_line_with_no_end_is_refused_and_a_session_added_after_close_is_shut() {
+        // The naming padded to the limit with no newline is no line.
+        let (mut bridge, far) = UnixStream::pair().unwrap();
+        let (heard, connect, _) = gateway();
+        let line = json!({"jsonrpc": "2.0", "method": CALLER, "params": {"token": "vc1.mine"}})
+            .to_string();
+        let mut padded = line.into_bytes();
+        padded.resize(MAX_NAMING as usize, b' ');
+        bridge.write_all(&padded).unwrap();
+        bridge.shutdown(std::net::Shutdown::Write).unwrap();
+        let refused = pass(
+            far,
+            &*connect,
+            &Rules::new(target("sandbox:shop")),
+            &|_: &str| true,
+            &Sessions::default(),
+        );
+        assert!(refused.unwrap_err().to_string().contains("no end"));
+        assert!(heard.lock().unwrap().is_empty());
+        // A session registered after its target closed is shut, not kept.
+        let sessions = Sessions::default();
+        sessions.close();
+        let (near, other) = UnixStream::pair().unwrap();
+        let writer = Arc::new(Mutex::new(near));
+        assert!(sessions.add(&writer, other.try_clone().unwrap()).is_err());
+        let mut byte = [0u8; 1];
+        assert_eq!(std::io::Read::read(&mut &other, &mut byte).unwrap(), 0);
+    }
+
+    #[test]
     fn rules_changed_while_a_caller_is_confirmed_are_the_ones_the_gateway_hears() {
         let (bridge, far) = UnixStream::pair().unwrap();
         let (heard, connect, _) = gateway();
@@ -696,12 +745,12 @@ mod tests {
         let (pass_rules, pass_open) = (rules.clone(), open.clone());
         let session =
             thread::spawn(move || pass(far, &*connect, &pass_rules, &|_: &str| true, &pass_open));
-        wait_until(|| open.0.lock().unwrap().len() == 1);
+        wait_until(|| open.0.lock().unwrap().1.len() == 1);
         open.close();
         let _ = session.join();
         let mut rest = Vec::new();
         let _ = bridge.read_to_end(&mut rest);
-        assert!(open.0.lock().unwrap().is_empty());
+        assert!(open.0.lock().unwrap().1.is_empty());
     }
 
     #[test]
