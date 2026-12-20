@@ -42,13 +42,16 @@ impl Watch {
                 if self.seen.get(&name) == Some(&hash) {
                     return Ok(());
                 }
-                self.seen.insert(name.clone(), hash);
                 let open = scan::unconfirmed(&scan::flags(&read), &entry.confirmed).len();
                 anyhow::ensure!(
                     open == 0,
                     "{open} flagged file(s) not confirmed: `vendetta skill review` shows them"
                 );
-                send(&name, &read)
+                send(&name, &read)?;
+                // Only what went out is seen: an edit made while the
+                // library is unreachable is sent again.
+                self.seen.insert(name.clone(), hash);
+                Ok(())
             });
             if let Err(error) = outcome {
                 failed.push((name, error));
@@ -107,5 +110,33 @@ mod tests {
         let mut again = Watch::default();
         assert!(again.tick(&live, &send).is_empty());
         assert_eq!(sent.borrow().len(), 3);
+    }
+
+    #[test]
+    fn an_edit_made_while_the_library_is_unreachable_is_sent_when_it_is_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("mine");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("SKILL.md"), "---\nname: mine\n---\n").unwrap();
+        let live = dir.path().join("live.json");
+        std::fs::write(
+            &live,
+            serde_json::json!({"mine": {"path": folder}}).to_string(),
+        )
+        .unwrap();
+        let sent = RefCell::new(0);
+        let up = std::cell::Cell::new(false);
+        let send = |_: &str, _: &[File]| {
+            if !up.get() {
+                anyhow::bail!("unreachable");
+            }
+            *sent.borrow_mut() += 1;
+            Ok(())
+        };
+        let mut watch = Watch::default();
+        assert_eq!(watch.tick(&live, &send).len(), 1);
+        up.set(true);
+        assert!(watch.tick(&live, &send).is_empty());
+        assert_eq!(*sent.borrow(), 1);
     }
 }

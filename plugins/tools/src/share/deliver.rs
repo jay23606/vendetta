@@ -166,16 +166,23 @@ fn link(place: &Place, skill: &str, copy: &str) -> Result<()> {
     Ok(())
 }
 
+/// What a sync delivered: the `state.json` digests and the skills the store
+/// did not hold yet (they keep the copy they had).
+#[derive(Debug, PartialEq)]
+pub struct Synced {
+    pub skills: String,
+    pub servers: String,
+    pub missing: Vec<String>,
+}
+
 /// Brings the target's folder to these skills (each in `store`) and servers.
-/// Returns the `state.json` digests. A skill the store does not hold yet
-/// keeps the copy it had.
 pub fn sync(
     place: &Place,
     store: &Store,
     skills: &[Skill],
     servers: &[&str],
     revision: u64,
-) -> Result<(String, String)> {
+) -> Result<Synced> {
     let root = place.root();
     let copies = place.store_dir();
     for path in [
@@ -197,11 +204,13 @@ pub fn sync(
     }
     let mut kept = Vec::new();
     let mut linked = Vec::new();
+    let mut missing = Vec::new();
     for (name, hash) in skills {
         let copy = bare(hash)?.to_owned();
         let at = copies.join(&copy);
         if !at.is_dir() {
             if !store.has(hash) {
+                missing.push((*name).to_owned());
                 // Not fetched yet: what the link had stays.
                 if let Ok(current) = std::fs::read_link(root.join("skills").join(name))
                     && let Some(old) = current.file_name()
@@ -260,7 +269,11 @@ pub fn sync(
     if std::fs::read(&state_path).ok().as_deref() != Some(state.as_bytes()) {
         write(&state_path, state.as_bytes(), 0o600)?;
     }
-    Ok((skill_digest, server_digest))
+    Ok(Synced {
+        skills: skill_digest,
+        servers: server_digest,
+        missing,
+    })
 }
 
 /// The folder's revision: it differs whenever what the folder holds does,
@@ -363,7 +376,8 @@ mod tests {
         );
         // A skill not fetched yet keeps its old copy.
         let missing = "sha256:".to_owned() + &"9".repeat(64);
-        sync(&place, &store, &[("one", &missing)], &[], 3).unwrap();
+        let third = sync(&place, &store, &[("one", &missing)], &[], 3).unwrap();
+        assert_eq!(third.missing, ["one"]);
         assert_eq!(
             std::fs::read_to_string(root.join("skills/one/SKILL.md")).unwrap(),
             "changed"

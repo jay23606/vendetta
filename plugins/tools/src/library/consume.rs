@@ -122,6 +122,15 @@ impl Consumer {
         let (thread_held, thread_stop) = (held.clone(), stop.clone());
         let thread_store = store.clone();
         let sink = Sink::Remote(socket.clone());
+        // A skill that failed to arrive is asked for again.
+        let (retry_held, retry_stop, retry_store, retry_socket) =
+            (held.clone(), stop.clone(), store.clone(), socket.clone());
+        std::thread::spawn(move || {
+            while !retry_stop.load(Ordering::Acquire) {
+                sleep_unless(&retry_stop, RETRY);
+                refetch(&retry_socket, &retry_store, &retry_held);
+            }
+        });
         std::thread::spawn(move || {
             while !thread_stop.load(Ordering::Acquire) {
                 if let Err(error) =
@@ -191,6 +200,30 @@ fn follow(
         };
     }
     Ok(())
+}
+
+/// Fetches what the held manifest lists and the store still lacks.
+fn refetch(socket: &Path, store: &Store, held: &Mutex<Held>) {
+    let manifest = {
+        let held = held.lock().unwrap();
+        match &held.manifest {
+            Some(manifest)
+                if manifest
+                    .skills
+                    .iter()
+                    .any(|s| !held.present.contains(&s.hash)) =>
+            {
+                manifest.clone()
+            }
+            _ => return,
+        }
+    };
+    let present = fetch_missing(socket, store, &manifest);
+    let mut held = held.lock().unwrap();
+    // Only while it is still the manifest that was fetched for.
+    if held.manifest.as_ref() == Some(&manifest) {
+        held.present = present;
+    }
 }
 
 /// Fetches each listed skill the store lacks, each checked against its hash.

@@ -206,14 +206,17 @@ impl Sharing {
                 .clone()
                 .or_else(|| deliver::delivered_servers(&spot.dir));
             match deliver::sync(&place, store, &skills, &servers, revision) {
-                Ok(_) => {
+                Ok(synced) => {
                     let now: BTreeSet<String> = key.0.iter().cloned().collect();
                     changed = before.is_some_and(|before| before != now);
                     served.offered = Some(now);
-                    served.skills = Some(key.1.clone());
+                    served.skills = synced.missing.is_empty().then(|| key.1.clone());
                     served.gateway = Some(has_servers);
-                    served.delivered = Some(key);
-                    served.error = None;
+                    // A skill not fetched yet leaves the target unready, so
+                    // the next pass delivers it.
+                    served.delivered = synced.missing.is_empty().then_some(key);
+                    served.error = (!synced.missing.is_empty())
+                        .then(|| format!("skills not fetched yet: {}", synced.missing.join(", ")));
                 }
                 Err(error) => {
                     eprintln!("vendetta-tools: {}: shared: {error:#}", spot.id);
