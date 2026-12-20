@@ -709,12 +709,18 @@ pub fn run_mcp(command: McpCommand) -> Result<()> {
                 },
                 FETCH_TIME,
             )?;
+            anyhow::ensure!(
+                started.url.bytes().all(|byte| byte.is_ascii_graphic()),
+                "The sign-in address holds a space or a control character; refused"
+            );
             println!("Open this address to sign in to {name}:\n{}", started.url);
-            let _ = std::process::Command::new("xdg-open")
-                .arg(&started.url)
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn();
+            if opens(&started.url) {
+                let _ = std::process::Command::new("xdg-open")
+                    .arg(&started.url)
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn();
+            }
             let deadline = std::time::Instant::now() + Duration::from_secs(5 * 60);
             let (code, state) = loop {
                 anyhow::ensure!(
@@ -810,4 +816,27 @@ fn decode(text: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Whether a sign-in address is opened in the browser: https alone, so no
+/// other scheme reaches `xdg-open`.
+fn opens(url: &str) -> bool {
+    url.starts_with("https://") && url.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+#[cfg(test)]
+mod opens_tests {
+    #[test]
+    fn only_an_https_sign_in_address_is_opened() {
+        assert!(super::opens("https://auth.example.com/authorize?x=1"));
+        for url in [
+            "http://auth.example.com/authorize",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "https://a b",
+            "https://a\n",
+        ] {
+            assert!(!super::opens(url), "{url}");
+        }
+    }
 }

@@ -91,6 +91,14 @@ fn get_json(url: &str) -> Result<Value> {
     serde_json::from_slice(&bytes).with_context(|| format!("{url} is not JSON"))
 }
 
+/// An endpoint the sign-in may use: https, or plain http only to this
+/// machine or the tailnet, as `mcp add` takes a server.
+fn checked(what: &str, url: &str) -> Result<String> {
+    vendetta_library::mcp::server_url(url)
+        .with_context(|| format!("The {what} {url} is refused"))?;
+    Ok(url.to_owned())
+}
+
 fn origin(url: &str) -> Result<(String, String)> {
     let (scheme, rest) = url.split_once("://").context("The server's URL")?;
     let (authority, path) = match rest.find('/') {
@@ -130,6 +138,7 @@ pub fn discover(url: &str) -> Result<Discovered> {
         .unwrap_or(&origin)
         .trim_end_matches('/')
         .to_owned();
+    let server = checked("authorization server", &server)?;
     let (issuer, issuer_path) = origin_of(&server)?;
     let found = [
         format!("{issuer}/.well-known/oauth-authorization-server{issuer_path}"),
@@ -140,11 +149,15 @@ pub fn discover(url: &str) -> Result<Discovered> {
     .find_map(|url| get_json(url).ok())
     .with_context(|| format!("{server} publishes no authorization server metadata"))?;
     let endpoint = |field: &str| found[field].as_str().map(str::to_owned);
+    let authorize =
+        endpoint("authorization_endpoint").context("It names no authorization endpoint")?;
+    let token = endpoint("token_endpoint").context("It names no token endpoint")?;
     Ok(Discovered {
-        authorize: endpoint("authorization_endpoint")
-            .context("It names no authorization endpoint")?,
-        token: endpoint("token_endpoint").context("It names no token endpoint")?,
-        register: endpoint("registration_endpoint"),
+        authorize: checked("authorization endpoint", &authorize)?,
+        token: checked("token endpoint", &token)?,
+        register: endpoint("registration_endpoint")
+            .map(|register| checked("registration endpoint", &register))
+            .transpose()?,
     })
 }
 
@@ -430,6 +443,7 @@ impl Tokens {
         let id = self.read(name, CLIENT)?;
         let secret = self.read(name, SECRET).ok();
         let resource = self.read(name, RESOURCE).unwrap_or_else(|_| url.to_owned());
+        let endpoint = checked("token endpoint", &endpoint)?;
         let response = client(&id, secret.as_deref(), &endpoint)?
             .exchange_refresh_token(&RefreshToken::new(refresh.to_owned()))
             .add_extra_param("resource", resource)
@@ -525,6 +539,61 @@ mod tests {
             }
         });
         (base, bodies)
+    }
+
+    /// A server whose metadata names `endpoints`, for every path.
+    fn naming(endpoints: Value) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
+                    line.clear();
+                }
+                let text = endpoints.to_string();
+                let mut out = stream;
+                let _ = write!(
+                    out,
+                    "HTTP/1.1 200 X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
+                    text.len()
+                );
+            }
+        });
+        base
+    }
+
+    /// Each endpoint discovery names is https, or plain http to this machine
+    /// or the tailnet; the issuer a resource names, too.
+    #[test]
+    fn discovered_endpoints_must_be_https_off_this_machine() {
+        let good = json!({"authorization_endpoint": "https://auth.example.com/authorize",
+            "token_endpoint": "https://auth.example.com/token",
+            "registration_endpoint": "https://auth.example.com/register"});
+        let base = naming(good.clone());
+        assert!(discover(&format!("{base}/mcp")).is_ok());
+        for (field, bad) in [
+            (
+                "authorization_endpoint",
+                "http://auth.example.com/authorize",
+            ),
+            ("authorization_endpoint", "file:///etc/passwd"),
+            ("token_endpoint", "http://auth.example.com/token"),
+            (
+                "registration_endpoint",
+                "http://127.0.0.1.example.com/register",
+            ),
+        ] {
+            let mut answer = good.clone();
+            answer[field] = json!(bad);
+            let base = naming(answer);
+            assert!(discover(&format!("{base}/mcp")).is_err(), "{field} {bad}");
+        }
+        let mut issuer = good.clone();
+        issuer["authorization_servers"] = json!(["http://auth.example.com"]);
+        let base = naming(issuer);
+        assert!(discover(&format!("{base}/mcp")).is_err());
     }
 
     #[test]
