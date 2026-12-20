@@ -13,6 +13,7 @@ Usage, after cargo build --profile itest --locked: tests/central_coordinator.py
 import http.client
 import json
 import os
+import secrets
 from pathlib import Path
 import shutil
 import signal
@@ -45,7 +46,7 @@ def main():
         (root / 'c/run').mkdir(parents=True, mode=0o700)
         (root / 'c/config/vendetta').mkdir(parents=True)
         port = waiting.free_port()
-        (root / 'c/config/vendetta/coordinator.toml').write_text(f'[coordinator]\nlisten = "127.0.0.1:{port}"\n')
+        (root / 'c/config/vendetta/coordinator.toml').write_text(f'[coordinator]\nlisten = "127.0.0.1:{port}"\n[plugins.local-secrets]\nkey = "file"\n')
         coordinator_log = root / 'coordinator.log'
         with open(coordinator_log, 'ab') as log:
             coordinator = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coordinator_env,
@@ -57,7 +58,6 @@ def main():
         env['VENDETTA_TEST_SHARE_REREAD_MS'] = '200'
         env['VENDETTA_TEST_TOOLS_REPORT_MS'] = '200'
         world.start()
-        agent = world.agent('a1', 'alpha')
         shared = world.state / 'tools/host/vendetta-tools/shared'
 
         def vendetta(*args, check=True, extra=None):
@@ -71,6 +71,10 @@ def main():
         assert invited.returncode == 0, invited
         vendetta('coordinator', 'join', f'http://127.0.0.1:{port}', invited.stdout.strip(), '--name', 'w')
         wait_for(lambda: world.owner('coordinator_status')['state'] == 'linked', 'the worker linked', 60)
+        # A worker that joined runs no local-secrets: its next start is the one that proves it.
+        world.restart()
+        wait_for(lambda: world.owner('coordinator_status')['state'] == 'linked', 'the worker linked again', 60)
+        agent = world.agent('a1', 'alpha')
 
         def listed(kind):
             return {row['name']: row for row in json.loads(vendetta(kind, 'list', '--json').stdout)[f'{kind}s' if kind == 'skill' else 'servers']}
@@ -222,6 +226,36 @@ def main():
                     assert token.encode() not in data, f'{path} holds a token'
         assert b'shop' not in vault.read_bytes(), 'the vault shows a title'
         print('PASS  the sign-in is sealed in the coordinator\'s local://MCP and nowhere else')
+
+        # The owner's terminal on the joined worker (which runs no local-secrets) saves into the
+        # coordinator's local://, a server's header names it, the owner confirms it, and the gateway
+        # sends the value. No agent sees or saves there.
+        session2 = central_mcp.Session(gateway, agent.cli('caller')['stdout'].strip())
+        session2.call('initialize', {'protocolVersion': '2025-06-18'})
+        value = 'tok-' + secrets.token_hex(12)
+        keyed_port = root / 'keyed-port'
+        stands.append(subprocess.Popen([sys.executable, str(STAND_IN), 'http', str(keyed_port), value]))
+        wait_for(keyed_port.exists, 'the token-checking stand-in started')
+        saved = subprocess.run([str(BINARY), '--config', str(world.config), 'secret', 'save', '--vault', 'local://MCP', '--title', 'keyed'],
+                               env=env, input=value, capture_output=True, text=True, timeout=120)
+        assert saved.returncode == 0, (saved.stdout, saved.stderr)
+        assert value not in saved.stdout + saved.stderr
+        assert 'local://MCP/keyed' in saved.stdout, saved.stdout
+        assert list((root / 'c/state').rglob('MCP.vault')) and not list((world.root / 'state').rglob('MCP.vault'))
+        found = agent.cli('search', 'keyed')
+        assert 'keyed' not in found['stdout'], found
+        refused = agent.cli('save', '--vault', 'local://MCP', '--title', 'sneaky', '--reason', 'test', '--wait', '0')
+        assert refused['code'] != 0 and 'local://MCP/sneaky' not in refused['stdout'], refused
+        vendetta('mcp', 'add', 'keyed', f'http://127.0.0.1:{keyed_port.read_text()}/mcp',
+                 '--header', 'Authorization=Bearer {local://MCP/keyed}')
+        pending = wait_for(lambda: world.owner('secret_policy').get('config_pending'), 'the header reference waits')
+        world.owner('secret_policy_confirm', {'hash': pending['hash']})
+        names = lambda: [tool['name'] for tool in session2.call('tools/list')['result']['tools']]
+        wait_for(lambda: 'keyed__web_tool' in names(), 'the keyed server\'s tools are listed (its header carried the value)', 60)
+        called = session2.call('tools/call', {'name': 'keyed__web_tool', 'arguments': {}})
+        assert 'result' in called and not called['result'].get('isError'), called
+        print('PASS  the owner saved into the coordinator\'s local:// from the joined worker and the gateway sent it')
+        session2.close()
     finally:
         for stand in stands:
             stand.terminate()
