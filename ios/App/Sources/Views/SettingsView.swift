@@ -354,7 +354,7 @@ enum RowSize: String, CaseIterable, Identifiable {
     func pad(shrunk: Bool = false) -> CGFloat {
         if shrunk { return 3 }
         switch self {
-        case .compact: return 4
+        case .compact: return 3
         case .regular: return 8
         case .large: return 11
         }
