@@ -186,6 +186,23 @@ test.describe("on a computer", () => {
     await expect(page).toHaveURL(/#\/topic\//);
   });
 
+  test("the list's last row stays above the foot when its keys wrap at a 280px sidebar", async ({ page }) => {
+    await open(page, "#/");
+    await page.addStyleTag({ content: ":root { --sidebar: 280px; }" });
+    await page.keyboard.down("Alt");
+    await expect(page.locator(".shows-keys")).toHaveCount(1);
+    const list = page.locator(".sidebar__list");
+    await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    const foot = page.locator(".sidebar__foot");
+    expect((await page.locator(".sidebar").boundingBox())!.width).toBeLessThanOrEqual(281);
+    const screens = await page.locator(".sidebar__screens .foot-item").evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
+    expect(screens).toBeGreaterThan(1);
+    const last = await list.locator(".row").last().boundingBox();
+    const top = (await foot.boundingBox())!.y;
+    expect(last!.y + last!.height).toBeLessThanOrEqual(top + 0.5);
+    await page.keyboard.up("Alt");
+  });
+
   test("Settings rebinds a key, refuses one another action has, edits the list pages, and resets", async ({ page }) => {
     await open(page, "#/settings");
     const panel = page.getByRole("region", { name: "Shortcuts" });
