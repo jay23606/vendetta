@@ -175,6 +175,8 @@ pub struct Manifest {
     pub host_commands: bool,
     /// It serves a harness (`set_harness`, docs/plugins.md "Harnesses").
     pub harness: bool,
+    /// It runs with no `[plugins.NAME]` table, until `enabled = false` turns it off.
+    pub default_on: bool,
     /// The `vendetta` commands a plugin Vendetta ships registers; any other's
     /// come from its table.
     pub commands: &'static [crate::commands::Shipped],
@@ -208,6 +210,7 @@ const NONE: Manifest = Manifest {
     commands_only: false,
     host_commands: false,
     harness: false,
+    default_on: false,
     commands: &[],
     lease: None,
     on_demand: false,
@@ -305,6 +308,7 @@ const SHIPPED: [(&str, Manifest); 38] = [
         "tools",
         Manifest {
             shares_tools: true,
+            default_on: true,
             ..HOST_ONLY
         },
     ),
@@ -337,7 +341,13 @@ const SHIPPED: [(&str, Manifest); 38] = [
         },
     ),
     // The `local` secrets provider: sealed files on this host.
-    ("local-secrets", NONE),
+    (
+        "local-secrets",
+        Manifest {
+            default_on: true,
+            ..NONE
+        },
+    ),
     ("dashboard", NONE),
     (
         "pictures",
@@ -549,6 +559,7 @@ impl Plugin {
             commands_only: false,
             host_commands: false,
             harness: self.harness,
+            default_on: false,
             commands: &[],
             lease: None,
             on_demand: false,
@@ -789,15 +800,26 @@ pub fn configured<'a>(plugins: &'a Plugins, name: &str) -> Option<&'a Plugin> {
     })
 }
 
-/// The harness plugins Vendetta ships, each on without a table.
+/// The plugins Vendetta ships that run without a table: the harnesses, `tools` and `local-secrets`.
 static SHIPPED_HARNESSES: std::sync::LazyLock<Vec<(String, Plugin)>> =
     std::sync::LazyLock::new(|| {
         SHIPPED
             .iter()
-            .filter(|(_, manifest)| manifest.harness)
+            .filter(|(_, manifest)| manifest.harness || manifest.default_on)
             .map(|(name, _)| ((*name).to_owned(), implicit()))
             .collect()
     });
+
+/// `plugins` with a table for each shipped plugin that runs without one.
+pub fn with_defaults(plugins: &mut Plugins) {
+    for (name, plugin) in SHIPPED_HARNESSES.iter() {
+        if shipped_manifest(name).is_some_and(|manifest| manifest.default_on) {
+            plugins
+                .entry(name.clone())
+                .or_insert_with(|| plugin.clone());
+        }
+    }
+}
 
 /// A plugin with no table.
 fn implicit() -> Plugin {
@@ -1740,7 +1762,7 @@ mod tests {
             enabled_plugins(&config)
                 .map(|(name, _)| name.as_str())
                 .collect::<Vec<_>>(),
-            ["app", "terminal-tmux"]
+            ["app", "terminal-tmux", "tools", "local-secrets"]
         );
         assert_eq!(
             config["terminal-tmux"]
@@ -1767,6 +1789,8 @@ mod tests {
         assert_eq!(
             enabled(&config, true),
             [
+                "tools",
+                "local-secrets",
                 "harness-codex",
                 "harness-omp",
                 "harness-claude",
@@ -1781,6 +1805,8 @@ mod tests {
         assert_eq!(
             enabled(&config, true),
             [
+                "tools",
+                "local-secrets",
                 "harness-codex",
                 "harness-omp",
                 "harness-claude",
@@ -1882,8 +1908,14 @@ mod tests {
                 .map(|(name, _)| name.clone())
                 .collect()
         };
-        assert_eq!(named(&config), ["harness-agy", "harness-claude"]);
-        assert_eq!(named(&load("").unwrap()), ["harness-claude"]);
+        assert_eq!(
+            named(&config),
+            ["harness-agy", "tools", "local-secrets", "harness-claude"]
+        );
+        assert_eq!(
+            named(&load("").unwrap()),
+            ["tools", "local-secrets", "harness-claude"]
+        );
     }
 
     #[test]
@@ -2276,7 +2308,12 @@ mod tests {
                 runs.display()
             )
         };
-        let parsed = |text: &str| (load(text).unwrap(), text.parse::<toml::Table>().unwrap());
+        // The plugins that run with no table stay out of it.
+        let off = "[plugins.tools]\nenabled = false\n[plugins.local-secrets]\nenabled = false\n";
+        let parsed = |text: &str| {
+            let text = format!("{off}{text}");
+            (load(&text).unwrap(), text.parse::<toml::Table>().unwrap())
+        };
         let count = |plugin: &str| {
             fs::read_to_string(&runs)
                 .unwrap_or_default()

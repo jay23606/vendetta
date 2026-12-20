@@ -63,6 +63,7 @@ pub fn plugins(config: &super::Config) -> Result<vendetta_plugins::Plugins> {
         .try_into()
         .context("[plugins]")?;
     vendetta_plugins::validate(&plugins, false)?;
+    vendetta_plugins::with_defaults(&mut plugins);
     // A coordinator runs no harness, though a worker runs Vendetta's with no table.
     let off: vendetta_plugins::Plugin = toml::from_str("enabled = false")?;
     for harness in vendetta_plugins::harness_plugin_names(&plugins) {

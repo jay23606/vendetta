@@ -179,7 +179,7 @@ The tools plugin keeps your skills and MCP servers in one library and gives them
 agent of yours. What it takes, and how: [Skills and MCP servers](skills-and-tools.md).
 
 ```toml
-[plugins.tools]                        # optional: these are the defaults
+[plugins.tools]                        # optional: on without this table; these are the defaults
 # tokens = "local://MCP"                # where `vendetta mcp login` keeps sign-ins; local:// only
 ```
 
@@ -302,7 +302,7 @@ at `https://HOST/api/v3`, and the OAuth App made there.
 ### Local secrets
 
 ```toml
-[plugins.local-secrets]
+[plugins.local-secrets]                # optional: on without this table
 # key = "auto"                   # "file" always keeps the key in a private file
 # systemd_creds = "systemd-creds"  # the program, by path or name on PATH
 ```

@@ -8,11 +8,11 @@ or Vendetta's state.
 ## Turn it on
 
 A password manager plugin serves your vaults to the worker. Vendetta ships one for
-Proton Pass and one that keeps items sealed in files on your host:
+Proton Pass and one that keeps items sealed in files on your host. The sealed-file one
+runs with no table; Proton Pass is turned on with its table:
 
 ```toml
 [plugins.proton-pass]
-[plugins.local-secrets]
 ```
 
 Or press **Turn on Proton Pass** in the app, under Sharing → Passwords, which adds that

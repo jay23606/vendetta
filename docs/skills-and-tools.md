@@ -13,8 +13,9 @@ folders, say) is one import; the folder itself goes only when it lies in a harne
 folder, never a repository checkout a link points to. A server with a secret in a header is
 never copied: it says to save the secret and add the server with `vendetta mcp add`.
 
-The [coordinator](coordinator.md) holds the library, so `[plugins.tools]` must be on in its
-`coordinator.toml`. On a single host with no coordinator, the worker holds it.
+The [coordinator](coordinator.md) holds the library. On a single host with no coordinator, the
+worker holds it. The `tools` and `local-secrets` plugins run with no table, on a coordinator and
+on a worker; `enabled = false` in their table turns one off.
 
 ## Skills
 
