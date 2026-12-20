@@ -150,7 +150,12 @@ impl Store {
         if file_bytes.len() as u64 > MAX_VAULT {
             return Err(fault::TOO_LARGE);
         }
-        let temporary = self.dir.join(format!(".{name}.{}.tmp", std::process::id()));
+        static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let temporary = self.dir.join(format!(
+            ".{name}.{}.{}.tmp",
+            std::process::id(),
+            CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
         let written = (|| -> std::io::Result<()> {
             let mut file = fs::OpenOptions::new()
                 .write(true)

@@ -49,10 +49,11 @@ impl Creds {
         let writer = thread::spawn(move || {
             let _ = stdin.write_all(&input);
         });
-        let reader = thread::spawn(move || {
+        let (done, output) = std::sync::mpsc::channel();
+        thread::spawn(move || {
             let mut out = Zeroizing::new(Vec::new());
             let _ = stdout.by_ref().take(4096).read_to_end(&mut out);
-            out
+            let _ = done.send(out);
         });
         let until = Instant::now() + TOOL_LIMIT;
         let status = loop {
@@ -67,7 +68,11 @@ impl Creds {
             }
         };
         let _ = writer.join();
-        let out = reader.join().ok()?;
+        // A grandchild that kept the pipe open must not hold this up: what
+        // was read in a moment is what there is.
+        let out = output
+            .recv_timeout(Duration::from_millis(500))
+            .unwrap_or_default();
         status.filter(|status| status.success()).map(|_| out)
     }
 
@@ -120,7 +125,14 @@ pub fn open(dir: &Path, creds: &Creds) -> Result<Key, Fault> {
         return key;
     }
     let key = random()?;
-    if creds.has_tpm() && creds.seal(&*key, &sealed) {
+    if creds.has_tpm() && {
+        let sealed_ok = creds.seal(&*key, &sealed);
+        if !sealed_ok {
+            // A failed seal leaves no half credential to be trusted later.
+            let _ = fs::remove_file(&sealed);
+        }
+        sealed_ok
+    } {
         // The credential must open before it is trusted with the only copy;
         // one that does not is removed, and the key falls back to a file.
         if creds
@@ -133,7 +145,12 @@ pub fn open(dir: &Path, creds: &Creds) -> Result<Key, Fault> {
     }
     // Written whole beside its place, then linked in: a crash leaves no
     // half key, and a key made meanwhile is kept.
-    let partial = dir.join(format!(".key.{}.tmp", std::process::id()));
+    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let partial = dir.join(format!(
+        ".key.{}.{}.tmp",
+        std::process::id(),
+        CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let _ = fs::remove_file(&partial);
     let mut file = fs::OpenOptions::new()
         .write(true)
@@ -146,7 +163,17 @@ pub fn open(dir: &Path, creds: &Creds) -> Result<Key, Fault> {
         .and_then(|()| file.sync_all())
         .and_then(|()| fs::hard_link(&partial, &plain));
     let _ = fs::remove_file(&partial);
-    written.map_err(|_| fault::STORE)?;
+    match written {
+        Ok(()) => {}
+        // Another started first: its key is the key.
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let mut bytes = fs::read(&plain).map_err(|_| fault::LOCKED)?;
+            let theirs = fixed(&bytes);
+            bytes.zeroize();
+            return theirs;
+        }
+        Err(_) => return Err(fault::STORE),
+    }
     Ok(key)
 }
 

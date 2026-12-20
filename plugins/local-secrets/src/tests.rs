@@ -549,3 +549,35 @@ fn a_value_or_a_vault_over_its_cap_is_refused_and_the_first_status_names_the_key
         .unwrap_err();
     assert_eq!(code(refused), ErrorCode::TooLarge);
 }
+
+#[test]
+fn a_grandchild_that_keeps_the_pipe_open_does_not_hold_the_key_up() {
+    let dir = TempDir::new().unwrap();
+    let tools = TempDir::new().unwrap();
+    let script = tools.path().join("systemd-creds");
+    // Answers at once, leaving a child that holds its stdout for seconds.
+    fs::write(
+        &script,
+        "#!/bin/sh\nsleep 3 &\ncase \"$1\" in\n has-tpm2) exit 1;;\n *) exit 2;;\nesac\n",
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let root = dir.path().join("held");
+    fs::create_dir_all(&root).unwrap();
+    let started = std::time::Instant::now();
+    crate::key::open(&root, &Creds(Some(script))).unwrap();
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(1800),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(root.join("key.bin").exists());
+}
+
+#[test]
+fn a_key_made_meanwhile_by_another_is_the_key() {
+    let dir = TempDir::new().unwrap();
+    let first = crate::key::open(dir.path(), &Creds(None)).unwrap();
+    let again = crate::key::open(dir.path(), &Creds(None)).unwrap();
+    assert_eq!(*first, *again);
+}
