@@ -111,6 +111,13 @@
     },
     {
       "message": {
+        "approval": {
+          "answerable": {
+            "by": "now"
+          },
+          "title": "List the call sites",
+          "tool": "Bash"
+        },
         "format": "markdown",
         "from": "agent",
         "id": "502",

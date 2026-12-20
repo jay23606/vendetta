@@ -506,6 +506,16 @@ pub struct Chat {
     changes: Changes,
 }
 
+/// Whether a message adds to a chat's unread count; a muted chat's own replies
+/// never do, since the owner muted them.
+fn counts(message: &Message, muted: bool) -> bool {
+    if muted {
+        message.counts_unread_muted()
+    } else {
+        message.counts_unread()
+    }
+}
+
 impl Chat {
     pub fn new() -> Chat {
         Chat::default()
@@ -1689,11 +1699,12 @@ impl Chat {
 
     /// The marker that would mark everything read, if it is past the current one.
     pub fn unread_upto(&self, topic: Option<&str>) -> Option<u64> {
+        let muted = self.is_muted(topic);
         let newest = self
             .list(&key(topic))
             .iter()
             .rev()
-            .find(|m| m.counts_unread())?;
+            .find(|m| counts(m, muted))?;
         (newest.numeric_id() > self.read_marker(topic)).then(|| newest.numeric_id())
     }
 
@@ -1704,7 +1715,12 @@ impl Chat {
         Some(upto)
     }
 
+    fn is_muted(&self, topic: Option<&str>) -> bool {
+        topic.is_some_and(|t| self.state.topics.get(t).is_some_and(|t| t.muted))
+    }
+
     pub fn unread(&self, topic: Option<&str>) -> usize {
+        let muted = self.is_muted(topic);
         let read = self.read_marker(topic);
         let mut count = 0;
         // Lists are in ID order: everything before the first read message is read.
@@ -1714,7 +1730,7 @@ impl Chat {
                 break;
             }
             // Progress, a worker's note or a quiet message counts as read.
-            if message.counts_unread() && id > read {
+            if counts(message, muted) && id > read {
                 count += 1;
             }
         }
