@@ -371,6 +371,10 @@ fn expires(expires_in: Option<Duration>) -> u64 {
     now_ms().saturating_add(u64::try_from(within).unwrap_or(u64::MAX))
 }
 
+/// One server's renewal: held while it runs, with the refresh token that
+/// last failed and until when it is not tried again.
+type Renewal = Arc<Mutex<Option<(String, Instant)>>>;
+
 /// The owner's sign-ins, by server name.
 pub struct Tokens {
     vault: Arc<dyn Vault>,
@@ -378,7 +382,7 @@ pub struct Tokens {
     root: String,
     /// Per server, a renewal runs one at a time and a failed one waits; one
     /// server's renewal never holds up another's.
-    renewing: Mutex<HashMap<String, Arc<Mutex<Option<(String, Instant)>>>>>,
+    renewing: Mutex<HashMap<String, Renewal>>,
 }
 
 impl Tokens {
