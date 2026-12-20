@@ -1114,6 +1114,7 @@ final class AppModel {
             facts.renaming = renaming.contains(id)
             facts.muting = muting.contains(id)
             facts.keeping = keeping.contains(id)
+            facts.teamUpdating = teamUpdating.contains(id)
             // The chat's header: what is on its way alone.
             var header = facts
             header.header = true
@@ -1162,7 +1163,8 @@ final class AppModel {
                 names: Dictionary(
                     topic.managers.compactMap { manager in listing.topics[manager].map { (manager, $0.title) } },
                     uniquingKeysWith: { first, _ in first }),
-                pending: (interrupting.contains(id) ? [.interrupt] : []) + (restarting.contains(id) ? [.restart] : []))
+                pending: (interrupting.contains(id) ? [.interrupt] : []) + (restarting.contains(id) ? [.restart] : [])
+                    + (teamUpdating.contains(id) ? [.teamUpdatesOn] : []))
             guard menuFacts[id] != facts else { continue }
             menuFacts[id] = facts
             changed.append((feed, facts))

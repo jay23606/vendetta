@@ -23,6 +23,8 @@ struct ChatView: View {
     /// as the reader reaches the top, a page again once they are back at the end.
     /// The list lays out only the rows that show, whatever it holds.
     @State private var shown = 0
+    /// The routine team update runs opened here, by the run's first card; folded again on leaving the chat.
+    @State private var openRuns: Set<String> = []
     static let page = 60
 
     /// How many rows the chat holds: those set, or a page.
@@ -461,6 +463,9 @@ struct ChatView: View {
         var replies: Set<String> = []
         /// Which of its tool calls are open and what they show: opening one changes its height.
         var tools = 0
+        /// The routine run this row stands for, and whether it shows its messages.
+        var routine: RoutineRun?
+        var routineOpen = false
     }
 
     /// The open tool calls among a row's messages, and how far each is read, as a number.
@@ -536,6 +541,8 @@ struct ChatView: View {
         hasher.combine(look.marked)
         hasher.combine(look.speaking != nil)
         hasher.combine(look.tools)
+        hasher.combine(look.routine?.messages.map(\.revision))
+        hasher.combine(look.routineOpen)
         return UInt64(bitPattern: Int64(hasher.finalize()))
     }
 
@@ -710,6 +717,8 @@ struct ChatView: View {
             look.first = drawn.looks[start.id]?.first ?? true
             look.last = drawn.looks[start.id]?.last ?? true
             look.thread = drawn.threads[start.id]
+            look.routine = drawn.routine[start.id]
+            look.routineOpen = openRuns.contains(start.id)
             look.place = places[index]
             if let newest, ids.contains(newest) {
                 look.latest = newest
@@ -819,7 +828,13 @@ struct ChatView: View {
             if let day = look.day { DayHeader(date: day) }
             switch look.row {
             case .message(let message):
-                messageRow(message, look, first: look.first)
+                if let run = look.routine {
+                    RoutineRunRow(
+                        run: run, open: look.routineOpen, readOnly: look.readOnly,
+                        toggle: { toggleRun(run.id) }, reading: { reading = $0 })
+                } else {
+                    messageRow(message, look, first: look.first)
+                }
             }
             // Where an app interrupted the turn, kept with the chat for every device.
             if look.marked { InterruptedMark() }
@@ -868,7 +883,7 @@ struct ChatView: View {
     /// a reference, or the speaker, with no question thread around it.
     func native(_ item: ChatItem) -> ChatBubble.Row? {
         guard case .row(let look) = item.look, case .message(let message) = look.row, look.match != message.id,
-            look.highlighted != message.id, !look.marked, look.speaking != message.id, look.thread == nil,
+            look.highlighted != message.id, look.routine == nil, !look.marked, look.speaking != message.id, look.thread == nil,
             let drawn = look.looks[message.id]
         else { return nil }
         let sender = message.origin?.topic.flatMap { model.listing.topics[$0] != nil ? $0 : nil }
@@ -1258,6 +1273,15 @@ extension ChatView {
     }
 
     /// Collapsing shrinks the content under the reader; keep the message in view.
+    /// Opens or folds a routine run; where the reader is stays.
+    func toggleRun(_ id: String) {
+        Haptics.select()
+        puller.holdPlace()
+        withAnimation(.quietMotion) {
+            if !openRuns.insert(id).inserted { openRuns.remove(id) }
+        }
+    }
+
     func toggleCollapsed(_ id: String) {
         let collapsing = !model.isCollapsed(id)
         puller.holdPlace()

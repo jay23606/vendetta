@@ -41,6 +41,36 @@ final class RowsFixturesTests: XCTestCase {
             running: c["running"].bool ?? false)
     }
 
+    /// fixtures/kit/routine.json: each run stands in for its first card in `shown`, holds its
+    /// messages whole, and the expanded rows draw them without folding again.
+    func testRoutineRunsStandInForTheirFirstCard() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../../fixtures/kit/routine.json").standardized
+        let fixture = try JSON.parse(String(contentsOf: url, encoding: .utf8))
+        var chats: [String: ChatState] = [:]
+        for chat in fixture["chats"].array ?? [] { chats[chat["name"].string!] = Self.state(chat["messages"]) }
+        var checked = 0
+        for c in fixture["cases"].array ?? [] {
+            guard let expect = c["expect"].object else { continue }
+            let drawn = chats[c["chat"].string!]!.rows(
+                nil, RowsOptions(rows: c["rows"].int!, showThinking: true, showToolCalls: true, running: false))
+            XCTAssertEqual(drawn.shown.map(\.id).map(JSON.string), expect["shown"]?.array)
+            for run in expect["runs"]?.array ?? [] {
+                let got = try XCTUnwrap(drawn.routine[run["id"].string!])
+                XCTAssertEqual(got.title, run["title"].string)
+                XCTAssertEqual(got.updates, run["updates"].int)
+                XCTAssertEqual(got.messages.map(\.id).map(JSON.string), run["messages"].array)
+                XCTAssertTrue(drawn.shown.contains { $0.id == got.id })
+                // Expanded, none folds again.
+                XCTAssertTrue(got.rows().routine.isEmpty)
+                XCTAssertFalse(got.rows().rows.isEmpty)
+            }
+            XCTAssertEqual(drawn.routine.count, expect["runs"]?.array?.count)
+            checked += 1
+        }
+        XCTAssertGreaterThan(checked, 0)
+    }
+
     func testChatsDrawTheirRowsAsBefore() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../../../fixtures/kit/rows.json").standardized

@@ -95,6 +95,28 @@ extension Array {
     }
 }
 
+/// A manager's run of routine team updates, folded in one row under its first card.
+public struct RoutineRun: Equatable, Sendable, Identifiable {
+    /// The shown message it stands in for, the run's first card: its expanded state is keyed by it.
+    public var id: String
+    public var updates: Int
+    /// "1 routine team update" or "N routine team updates".
+    public var title: String
+    /// Every message of the run, in order.
+    public var messages: [Message]
+
+    /// What an expanded run draws: its messages as a chat draws them, none folded again.
+    public func rows(_ options: RowsOptions = RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, running: false)) -> ChatRows {
+        var state = ChatState()
+        state.upsert(contentsOf: messages.map { message in
+            var open = message
+            open.routine = nil
+            return open
+        })
+        return state.rows(messages.first?.topic, options)
+    }
+}
+
 /// What a chat draws of its messages, as the kit works it out (`rows::chat_rows`).
 public struct ChatRows: Equatable, Sendable {
     /// Where the window starts among the chat's messages.
@@ -108,6 +130,8 @@ public struct ChatRows: Equatable, Sendable {
     public var status: Message?
     /// Question threads by the shown message each stands in for.
     public var threads: [String: QuestionThread]
+    /// Routine team update runs by the shown message each stands in for.
+    public var routine: [String: RoutineRun]
     /// The shown messages an "Interrupted" mark goes under.
     public var interrupted: Set<String>
     /// What each shown message's row shows, by its ID, as the kit decides it (`row_look`).
@@ -142,6 +166,10 @@ public struct ChatRows: Equatable, Sendable {
                 note: thread.note, receiptLine: thread.receiptLine)
         }
         self.threads = threads
+        routine = Dictionary(
+            kit.routine.map {
+                ($0.id, RoutineRun(id: $0.id, updates: Int($0.updates), title: $0.title, messages: Pack.messages($0.messages)))
+            }, uniquingKeysWith: { first, _ in first })
         interrupted = Set(kit.interrupted)
     }
 }
