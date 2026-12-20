@@ -89,6 +89,77 @@ pub fn found(results: &Value, agents: &Path) -> (Vec<Found>, Vec<String>) {
     (found, clashes)
 }
 
+/// A server some harness holds that can be taken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundServer {
+    pub name: String,
+    pub url: String,
+    pub headers: std::collections::BTreeMap<String, String>,
+    pub who: Vec<String>,
+}
+
+/// The servers in `results` (`tools_harness_import` with `op: "list"`) that
+/// are `importable`, one per name; a name two harnesses hold at different
+/// URLs, one a harness cannot give (`blocked`, `not_importable`), or one not
+/// among `names` (when any) is left out, with a note saying why.
+pub fn servers(results: &Value, names: &[String]) -> (Vec<FoundServer>, Vec<(String, String)>) {
+    let mut found: Vec<FoundServer> = Vec::new();
+    let mut notes = Vec::new();
+    for (harness, reply) in results.as_object().into_iter().flatten() {
+        for server in reply["servers"].as_array().into_iter().flatten() {
+            let Some(name) = server["name"].as_str() else {
+                continue;
+            };
+            if !names.is_empty() && !names.iter().any(|wanted| wanted == name) {
+                continue;
+            }
+            match server["state"].as_str() {
+                Some("importable") => {
+                    let url = server["url"].as_str().unwrap_or_default().to_owned();
+                    let headers = server["headers"]
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned())))
+                        .collect();
+                    match found.iter_mut().find(|held| held.name == name) {
+                        Some(held) if held.url == url && held.headers == headers => {
+                            held.who.push(harness.clone());
+                        }
+                        Some(_) => notes.push((
+                            name.to_owned(),
+                            format!("{harness} holds a different {name} than another harness"),
+                        )),
+                        None => found.push(FoundServer {
+                            name: name.to_owned(),
+                            url,
+                            headers,
+                            who: vec![harness.clone()],
+                        }),
+                    }
+                }
+                Some("blocked") => notes.push((
+                    name.to_owned(),
+                    format!(
+                        "{harness}: {}",
+                        server["hint"].as_str().unwrap_or("a header holds a secret")
+                    ),
+                )),
+                _ => notes.push((
+                    name.to_owned(),
+                    format!("{harness}: it runs a process, which Vendetta does not run; add its URL with `vendetta mcp add`"),
+                )),
+            }
+        }
+    }
+    // A name left out for a clash is not imported at all.
+    for (name, _) in &notes {
+        found.retain(|held| &held.name != name);
+    }
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    (found, notes)
+}
+
 /// The skills folders of the owner's harnesses under `home`, where an
 /// imported folder may be removed.
 pub fn scanned(home: &Path, config: &Path) -> Vec<PathBuf> {
@@ -175,6 +246,31 @@ mod tests {
         who.sort();
         assert_eq!(who, ["agents", "claude", "codex"]);
         assert_eq!(pass.real, real.canonicalize().unwrap_or(real.clone()));
+    }
+
+    #[test]
+    fn servers_are_taken_once_and_a_clash_or_a_secret_is_left_out() {
+        let results = json!({
+            "claude": {"servers": [
+                {"name": "a", "state": "importable", "url": "https://a.test/mcp"},
+                {"name": "b", "state": "importable", "url": "https://b.test/mcp"},
+                {"name": "c", "state": "blocked", "hint": "save it"},
+                {"name": "d", "state": "not_importable"},
+            ]},
+            "codex": {"servers": [
+                {"name": "a", "state": "importable", "url": "https://a.test/mcp"},
+                {"name": "b", "state": "importable", "url": "https://other.test/mcp"},
+            ]},
+        });
+        let (found, notes) = servers(&results, &[]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "a");
+        assert_eq!(found[0].who, ["claude", "codex"]);
+        let mut named: Vec<&str> = notes.iter().map(|(name, _)| name.as_str()).collect();
+        named.sort();
+        assert_eq!(named, ["b", "c", "d"], "{notes:?}");
+        let (only, _) = servers(&results, &["a".to_owned()]);
+        assert_eq!(only.len(), 1);
     }
 
     #[test]
