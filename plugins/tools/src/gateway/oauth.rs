@@ -5,6 +5,7 @@
 //! ([`Vault`]). A token is renewed here when due. Tokens stay in this
 //! process: never sent to a target, logged, or put in an error.
 
+use super::reach::{self, Class};
 use super::vault::{Vault, VaultError};
 use anyhow::{Context, Result, ensure};
 use oauth2::{
@@ -56,9 +57,13 @@ impl std::fmt::Display for SendError {
 
 impl std::error::Error for SendError {}
 
-/// One HTTP exchange for the `oauth2` crate: no redirects, a bounded body.
-fn send(request: oauth2::HttpRequest) -> std::result::Result<oauth2::HttpResponse, SendError> {
-    let agent: ureq::Agent = vendetta_http::strict(REQUEST).build().into();
+/// One HTTP exchange for the `oauth2` crate: no redirects, a bounded body,
+/// nothing more private than `ceiling`.
+fn send(
+    ceiling: Class,
+    request: oauth2::HttpRequest,
+) -> std::result::Result<oauth2::HttpResponse, SendError> {
+    let agent = reach::agent(ceiling, REQUEST);
     let response = agent
         .run(request)
         .map_err(|error| SendError(error.to_string()))?;
@@ -71,8 +76,8 @@ fn send(request: oauth2::HttpRequest) -> std::result::Result<oauth2::HttpRespons
     Ok(oauth2::HttpResponse::from_parts(parts, bytes))
 }
 
-fn get_json(url: &str) -> Result<Value> {
-    let agent: ureq::Agent = vendetta_http::strict(REQUEST).build().into();
+fn get_json(ceiling: Class, url: &str) -> Result<Value> {
+    let agent = reach::agent(ceiling, REQUEST);
     let mut response = agent
         .get(url)
         .header("accept", "application/json")
@@ -114,12 +119,18 @@ pub struct Discovered {
     pub authorize: String,
     pub token: String,
     pub register: Option<String>,
+    /// The most private address any of them may be at: the server's own.
+    pub ceiling: Class,
 }
 
 /// The authorization server of the MCP server at `url`: its protected
 /// resource metadata names one (RFC 9728), else it is the server itself; its
 /// metadata (RFC 8414, else OpenID's) gives the endpoints.
 pub fn discover(url: &str) -> Result<Discovered> {
+    discover_within(url, reach::ceiling(url)?)
+}
+
+fn discover_within(url: &str, ceiling: Class) -> Result<Discovered> {
     let (origin, path) = origin(url)?;
     let path = path
         .split('?')
@@ -131,7 +142,7 @@ pub fn discover(url: &str) -> Result<Discovered> {
         format!("{origin}/.well-known/oauth-protected-resource"),
     ]
     .iter()
-    .find_map(|url| get_json(url).ok());
+    .find_map(|url| get_json(ceiling, url).ok());
     let server = resource
         .as_ref()
         .and_then(|meta| meta["authorization_servers"][0].as_str())
@@ -146,7 +157,7 @@ pub fn discover(url: &str) -> Result<Discovered> {
         format!("{server}/.well-known/openid-configuration"),
     ]
     .iter()
-    .find_map(|url| get_json(url).ok())
+    .find_map(|url| get_json(ceiling, url).ok())
     .with_context(|| format!("{server} publishes no authorization server metadata"))?;
     let endpoint = |field: &str| found[field].as_str().map(str::to_owned);
     let authorize =
@@ -158,6 +169,7 @@ pub fn discover(url: &str) -> Result<Discovered> {
         register: endpoint("registration_endpoint")
             .map(|register| checked("registration endpoint", &register))
             .transpose()?,
+        ceiling,
     })
 }
 
@@ -186,7 +198,7 @@ pub fn register(found: &Discovered, redirect: &str) -> Result<Client> {
         "response_types": ["code"],
         "token_endpoint_auth_method": "none",
     });
-    let agent: ureq::Agent = vendetta_http::strict(REQUEST).build().into();
+    let agent = reach::agent(found.ceiling, REQUEST);
     let mut response = agent
         .post(endpoint)
         .header("accept", "application/json")
@@ -309,11 +321,12 @@ impl Pending {
             &self.found.token,
         )?
         .set_redirect_uri(RedirectUrl::new(self.redirect.clone())?);
+        let ceiling = self.found.ceiling;
         let response = oauth
             .exchange_code(AuthorizationCode::new(code.to_owned()))
             .set_pkce_verifier(self.verifier)
             .add_extra_param("resource", self.url.clone())
-            .request(&send)
+            .request(&|request| send(ceiling, request))
             .map_err(|error| {
                 anyhow::anyhow!("The server refused the sign-in: {}", brief(&error))
             })?;
@@ -467,10 +480,11 @@ impl Tokens {
             .filter(|secret| !secret.is_empty());
         let resource = self.read(name, RESOURCE).unwrap_or_else(|_| url.to_owned());
         let endpoint = checked("token endpoint", &endpoint)?;
+        let ceiling = reach::ceiling(url)?;
         let response = client(&id, secret.as_deref(), &endpoint)?
             .exchange_refresh_token(&RefreshToken::new(refresh.to_owned()))
             .add_extra_param("resource", resource)
-            .request(&send)
+            .request(&|request| send(ceiling, request))
             .map_err(|error| anyhow::anyhow!("{}", brief(&error)))?;
         let token = response.access_token().secret().clone();
         let mut fields = BTreeMap::new();
@@ -617,6 +631,45 @@ mod tests {
         issuer["authorization_servers"] = json!(["http://auth.example.com"]);
         let base = naming(issuer);
         assert!(discover(&format!("{base}/mcp")).is_err());
+    }
+
+    /// A server reached on the internet may name no endpoint on this machine
+    /// or a private network: its metadata is never fetched from one, nor a
+    /// client registered or a token asked there.
+    #[test]
+    fn a_public_server_reaches_nothing_more_private_than_itself() {
+        let (base, bodies) = server();
+        let url = format!("{base}/mcp");
+        assert!(discover_within(&url, Class::Public).is_err());
+        assert!(discover_within(&url, Class::Private).is_err());
+        assert!(bodies.lock().unwrap().is_empty(), "a request was made");
+        let mut found = discover_within(&url, Class::Loopback).unwrap();
+        found.ceiling = Class::Public;
+        assert!(register(&found, "http://127.0.0.1:1/callback").is_err());
+        let pending = Pending {
+            name: "shop".into(),
+            url: url.clone(),
+            client: Client {
+                id: "c".into(),
+                secret: None,
+            },
+            redirect: "http://127.0.0.1:1/callback".into(),
+            verifier: PkceCodeVerifier::new("v".repeat(43)),
+            state: "s".into(),
+            began: Instant::now(),
+            found,
+        };
+        let tokens = Tokens::new(Arc::new(Fake::default()), "local://MCP");
+        assert!(pending.finish("code", "s", &tokens).is_err());
+        assert!(
+            !bodies
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|seen| seen.starts_with("/register") || seen.starts_with("/token")),
+            "{:?}",
+            bodies.lock().unwrap()
+        );
     }
 
     /// Signing in again replaces the whole sign-in: no client secret of the

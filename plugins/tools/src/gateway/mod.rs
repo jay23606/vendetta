@@ -16,6 +16,7 @@
 pub mod http;
 pub mod names;
 pub mod oauth;
+pub mod reach;
 pub mod relay;
 pub mod session;
 pub mod upstream;
