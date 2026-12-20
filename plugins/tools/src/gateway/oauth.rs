@@ -5,7 +5,7 @@
 //! ([`Vault`]). A token is renewed here when due. Tokens stay in this
 //! process: never sent to a target, logged, or put in an error.
 
-use super::reach::{self, Class};
+use super::reach::{self, Class, Reach};
 use super::vault::{Vault, VaultError};
 use anyhow::{Context, Result, ensure};
 use oauth2::{
@@ -44,6 +44,8 @@ const CLIENT: &str = "client_id";
 const SECRET: &str = "client_secret";
 const ENDPOINT: &str = "token_endpoint";
 const RESOURCE: &str = "resource";
+/// How private an address the sign-in's server was at ([`Class::name`]).
+const REACH: &str = "reach";
 
 /// A request that did not get an answer.
 #[derive(Debug)]
@@ -60,10 +62,10 @@ impl std::error::Error for SendError {}
 /// One HTTP exchange for the `oauth2` crate: no redirects, a bounded body,
 /// nothing more private than `ceiling`.
 fn send(
-    ceiling: Class,
+    reach: &Reach,
     request: oauth2::HttpRequest,
 ) -> std::result::Result<oauth2::HttpResponse, SendError> {
-    let agent = reach::agent(ceiling, REQUEST);
+    let agent = reach::agent(reach, REQUEST);
     let response = agent
         .run(request)
         .map_err(|error| SendError(error.to_string()))?;
@@ -76,8 +78,8 @@ fn send(
     Ok(oauth2::HttpResponse::from_parts(parts, bytes))
 }
 
-fn get_json(ceiling: Class, url: &str) -> Result<Value> {
-    let agent = reach::agent(ceiling, REQUEST);
+fn get_json(reach: &Reach, url: &str) -> Result<Value> {
+    let agent = reach::agent(reach, REQUEST);
     let mut response = agent
         .get(url)
         .header("accept", "application/json")
@@ -119,18 +121,19 @@ pub struct Discovered {
     pub authorize: String,
     pub token: String,
     pub register: Option<String>,
-    /// The most private address any of them may be at: the server's own.
-    pub ceiling: Class,
+    /// What they may reach: nothing more private than the server's own
+    /// address, the server at the address it was looked up at.
+    pub reach: Reach,
 }
 
 /// The authorization server of the MCP server at `url`: its protected
 /// resource metadata names one (RFC 9728), else it is the server itself; its
 /// metadata (RFC 8414, else OpenID's) gives the endpoints.
 pub fn discover(url: &str) -> Result<Discovered> {
-    discover_within(url, reach::ceiling(url)?)
+    discover_within(url, Reach::of_server(url)?)
 }
 
-fn discover_within(url: &str, ceiling: Class) -> Result<Discovered> {
+fn discover_within(url: &str, reach: Reach) -> Result<Discovered> {
     let (origin, path) = origin(url)?;
     let path = path
         .split(['?', '#'])
@@ -142,7 +145,7 @@ fn discover_within(url: &str, ceiling: Class) -> Result<Discovered> {
         format!("{origin}/.well-known/oauth-protected-resource"),
     ]
     .iter()
-    .find_map(|url| get_json(ceiling, url).ok());
+    .find_map(|url| get_json(&reach, url).ok());
     let server = resource
         .as_ref()
         .and_then(|meta| meta["authorization_servers"][0].as_str())
@@ -157,7 +160,7 @@ fn discover_within(url: &str, ceiling: Class) -> Result<Discovered> {
         format!("{server}/.well-known/openid-configuration"),
     ]
     .iter()
-    .find_map(|url| get_json(ceiling, url).ok())
+    .find_map(|url| get_json(&reach, url).ok())
     .with_context(|| format!("{server} publishes no authorization server metadata"))?;
     let endpoint = |field: &str| found[field].as_str().map(str::to_owned);
     let authorize =
@@ -169,7 +172,7 @@ fn discover_within(url: &str, ceiling: Class) -> Result<Discovered> {
         register: endpoint("registration_endpoint")
             .map(|register| checked("registration endpoint", &register))
             .transpose()?,
-        ceiling,
+        reach,
     })
 }
 
@@ -198,7 +201,7 @@ pub fn register(found: &Discovered, redirect: &str) -> Result<Client> {
         "response_types": ["code"],
         "token_endpoint_auth_method": "none",
     });
-    let agent = reach::agent(found.ceiling, REQUEST);
+    let agent = reach::agent(&found.reach, REQUEST);
     let mut response = agent
         .post(endpoint)
         .header("accept", "application/json")
@@ -321,12 +324,12 @@ impl Pending {
             &self.found.token,
         )?
         .set_redirect_uri(RedirectUrl::new(self.redirect.clone())?);
-        let ceiling = self.found.ceiling;
+        let reach = self.found.reach.clone();
         let response = oauth
             .exchange_code(AuthorizationCode::new(code.to_owned()))
             .set_pkce_verifier(self.verifier)
             .add_extra_param("resource", self.url.clone())
-            .request(&|request| send(ceiling, request))
+            .request(&|request| send(&reach, request))
             .map_err(|error| {
                 anyhow::anyhow!("The server refused the sign-in: {}", brief(&error))
             })?;
@@ -351,6 +354,8 @@ impl Pending {
             self.client.secret.clone().unwrap_or_default(),
         );
         fields.insert(ENDPOINT.to_owned(), self.found.token.clone());
+        // What a renewal may reach is what the sign-in reached, never looked up again.
+        fields.insert(REACH.to_owned(), self.found.reach.ceiling.name().to_owned());
         fields.insert(RESOURCE.to_owned(), self.url.clone());
         tokens.keep(&self.name, &fields)
     }
@@ -486,11 +491,11 @@ impl Tokens {
             .filter(|secret| !secret.is_empty());
         let resource = self.read(name, RESOURCE).unwrap_or_else(|_| url.to_owned());
         let endpoint = checked("token endpoint", &endpoint)?;
-        let ceiling = reach::ceiling(url)?;
+        let reach = Reach::kept(Class::named(&self.read(name, REACH).unwrap_or_default()));
         let response = client(&id, secret.as_deref(), &endpoint)?
             .exchange_refresh_token(&RefreshToken::new(refresh.to_owned()))
             .add_extra_param("resource", resource)
-            .request(&|request| send(ceiling, request))
+            .request(&|request| send(&reach, request))
             .map_err(|error| anyhow::anyhow!("{}", brief(&error)))?;
         let token = response.access_token().secret().clone();
         let mut fields = BTreeMap::new();
@@ -662,11 +667,12 @@ mod tests {
     fn a_public_server_reaches_nothing_more_private_than_itself() {
         let (base, bodies) = server();
         let url = format!("{base}/mcp");
-        assert!(discover_within(&url, Class::Public).is_err());
-        assert!(discover_within(&url, Class::Private).is_err());
+        assert!(discover_within(&url, Reach::kept(Class::Public)).is_err());
+        assert!(discover_within(&url, Reach::kept(Class::Private)).is_err());
         assert!(bodies.lock().unwrap().is_empty(), "a request was made");
-        let mut found = discover_within(&url, Class::Loopback).unwrap();
-        found.ceiling = Class::Public;
+        let mut found = discover_within(&url, Reach::of_server(&url).unwrap()).unwrap();
+        assert_eq!(found.reach.ceiling, Class::Loopback);
+        found.reach = Reach::kept(Class::Public);
         assert!(register(&found, "http://127.0.0.1:1/callback").is_err());
         let pending = Pending {
             name: "shop".into(),
@@ -692,6 +698,48 @@ mod tests {
             "{:?}",
             bodies.lock().unwrap()
         );
+    }
+
+    /// A renewal reaches only what the sign-in did: its kept class, never the
+    /// server's name looked up again; a sign-in that kept none is the strictest.
+    #[test]
+    fn a_renewal_reaches_no_more_than_the_sign_in_did() {
+        let (base, bodies) = server();
+        for (kept, renews) in [
+            (Some("loopback"), true),
+            (Some("public"), false),
+            (None, false),
+        ] {
+            let vault = Arc::new(Fake::default());
+            let tokens = Tokens::new(vault.clone(), "local://MCP");
+            let mut fields: BTreeMap<String, String> = [
+                (ACCESS, "old"),
+                (REFRESH, "refresh-0"),
+                (EXPIRES, "0"),
+                (CLIENT, "c"),
+                (ENDPOINT, &format!("{base}/token")),
+                (RESOURCE, "https://mcp.example.com/mcp"),
+            ]
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .collect();
+            if let Some(kept) = kept {
+                fields.insert(REACH.to_owned(), kept.to_owned());
+            }
+            tokens.keep("shop", &fields).unwrap();
+            bodies.lock().unwrap().clear();
+            let renewed = tokens.token("shop", "https://mcp.example.com/mcp", None);
+            assert_eq!(renewed.is_ok(), renews, "{kept:?}");
+            assert_eq!(
+                bodies
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|seen| seen.starts_with("/token")),
+                renews,
+                "{kept:?}"
+            );
+        }
     }
 
     /// Signing in again replaces the whole sign-in: no client secret of the

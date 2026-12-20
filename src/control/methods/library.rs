@@ -406,7 +406,7 @@ fn mcp_login_finish(control: &mut Control, name: &str, arguments: Value) -> Resu
 /// its real folder goes (only one inside a harness's skills folder). The
 /// harnesses' own entries are removed afterwards by the caller.
 fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
-    control.require_owner_decision(name)?;
+    control.require_terminal_owner_alone(name)?;
     let args: SkillImport = serde_json::from_value(arguments)?;
     let (home, config) = vendetta_library::import::homes()?;
     let roots = vendetta_library::import::scanned(&home, &config);
@@ -615,7 +615,7 @@ fn harness_remove(control: &mut Control, request: Value) -> Value {
 /// from the harnesses: the library gets each entry first, and the removal
 /// names exactly those added.
 fn mcp_import(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
-    control.require_owner_decision(name)?;
+    control.require_terminal_owner_alone(name)?;
     let args: McpImport = serde_json::from_value(arguments)?;
     let listed = control
         .call_handler("tools_harness_import", json!({"op": "list"}))

@@ -311,7 +311,7 @@ def main():
         reader = Reader(temp)
         ntfy = Ntfy()
         config.write_text('[harnesses]\ndefault = "codex"\n\n[secrets]\nagent_vaults = ["pass://Agents"]\n\n'
-                          f'[plugins.proton-pass]\npass_cli = "{temp / "bin/pass-cli"}"\n\n'
+                          '[plugins.proton-pass]\n\n'
                           + reader.table('pass://Personal/Telegram token')
                           + f'\n[plugins.ntfy]\nurl = "http://127.0.0.1:{ntfy.port}/e2e-topic"\n'
                           'token = { secret = "pass://Personal/ntfy push" }\n')
@@ -402,7 +402,7 @@ def main():
                                'hooks': sorted(path.name for path in hooks.glob('*.json'))}))
             seen = agent.call('secret_status')
             assert seen.get('error') is None, seen
-            [provider] = seen['result']['providers']
+            [provider] = [p for p in seen['result']['providers'] if p['scheme'] == 'pass']
             assert [v['id'] for v in provider['status']['vaults']] == ['s-agents'], provider
             assert provider['status'].get('account') is None, provider
             found = agent.call('secret_search', {'query': 'token'})

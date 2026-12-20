@@ -68,17 +68,12 @@ fn relayable(request: &vendetta_harness::rpc::Request) -> Result<()> {
 
 /// What the harnesses on this host hold of the owner's skills and servers, or
 /// the removal of what the owner confirmed (`vendetta skill import`, `mcp
-/// import`). A list is for the owner or a plugin of this worker's; a removal
-/// is the owner's decision alone, at their terminal or through a plugin that
-/// relays their decisions, never a plugin an agent added.
+/// import`): the owner's, at their terminal, list included. No agent and no
+/// plugin calls it, one that relays the owner's decisions neither.
 fn tools_harness_import(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
     use vendetta_harness::wire::ImportRequest;
+    control.require_terminal_owner_alone(name)?;
     let call: ToolsHarnessImport = serde_json::from_value(arguments)?;
-    if call.op == "remove" {
-        control.require_owner_decision(name)?;
-    } else {
-        control.require_owner(name)?;
-    }
     let request = match call.op.as_str() {
         "list" => ImportRequest::List,
         "remove" => ImportRequest::Remove {
