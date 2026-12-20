@@ -13,8 +13,9 @@ folders, say) is one import; the folder itself goes only when it lies in a harne
 folder, never a repository checkout a link points to. A server with a secret in a header is
 never copied: it says to save the secret and add the server with `vendetta mcp add`.
 
-The [coordinator](coordinator.md) holds the library, so `[plugins.tools]` must be on in its
-`coordinator.toml`. On a single host with no coordinator, the worker holds it.
+The [coordinator](coordinator.md) holds the library. On a single host with no coordinator, the
+worker holds it. The `tools` and `local-secrets` plugins run with no table, on a coordinator and
+on a worker; `enabled = false` in their table turns one off.
 
 ## Skills
 
@@ -80,5 +81,7 @@ vendetta mcp remove NAME
   says `vendetta mcp login NAME` is needed.
 - A server on this machine may be given the calling agent's identity (`X-Vendetta-Caller`), which
   a filler such as brave-mcp uses to type a secret for that agent alone; no other server is.
-- Agents on the owner's hosts can reach the gateway's socket and name any target. They are
-  your agents; sandboxes see only the folder mounted into them.
+- A target's socket is the only way in, and its target is the socket, never a name the session sends. A
+  session must first name its agent with the agent's caller token; the worker accepts it only for a
+  live agent of that same target, and ends anything else before any MCP. A host agent's token
+  is refused on a sandbox's or a person's socket.

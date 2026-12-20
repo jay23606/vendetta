@@ -2187,13 +2187,15 @@ prefixed `SERVER__TOOL` (a name once given stays while the tool does), and calls
 server over HTTP. A server's URL, headers and sign-in never leave the coordinator; a header
 value is a [secret reference](#plugin-secrets) read when a session starts.
 
-The bridge names the agent it runs under: on each connection it sends
-`notifications/vendetta/caller {token}`, the agent's [`secret_caller`](#secrets) token. The
-worker's relay asks the worker (`tools_caller`) whether it names a live agent of that very
-target and passes the line on only if so; each call the session makes to an HTTP server on
-loopback then carries it as `X-Vendetta-Caller`, so a filler such as brave-mcp types a secret
-for that agent alone. Any other token is dropped and the session's calls carry none; no call
-off this host carries one.
+The bridge names the agent it runs under: the first line of each connection is
+`notifications/vendetta/caller {token}`, the agent's [`secret_caller`](#secrets) token. A target's
+socket is its only way in, and the target is the socket, never a name the session sends. The
+worker's relay asks the worker (`tools_caller`) whether the token names a live agent of that very
+target, and ends a connection whose first line is anything else, or whose token it does not
+confirm, before any MCP; only then does it open the gateway. The relay's `coordinator/tools.sock`
+and the gateway's `provide.sock` are reached by the worker's tools plugin alone. Each call a session
+makes to an HTTP server on loopback carries the token as `X-Vendetta-Caller`, so a filler such as
+brave-mcp types a secret for that agent alone; no call off this host carries one.
 
 | Method | Callers | Result |
 |---|---|---|
@@ -2205,7 +2207,8 @@ off this host carries one.
 | `skill_install {source, ref?, commit?, names, confirm, live}` | the owner (`owner_only`) | Installs `names` (the source's skills when empty) at `commit`, the one reviewed: refused with `changed: ...` when the source moved, and when a flagged file is not in `confirm` (`[{path, sha256}]`, by digest). `{installed: [skill row]}`. |
 | `skill_update {name, commit, confirm}` | the owner | Moves a skill to `commit` of its source after the same checks. The row. |
 | `skill_remove {name}` | the owner | Removes a skill from the library (not a built-in one). |
-| `skill_import {skills: [{name, folder, remove_real, confirm}]}` | the owner | Copies each skill folder (absolute) into the library once, scanned and confirmed as an install is, checks the library's copy against what it read, and only then removes `folder` when `remove_real` (refused, with nothing done, unless `folder` is inside a harness's skills folder: `~/.agents/skills`, `~/.claude/skills`, `~/.codex/skills`, OpenCode's). `{installed: [skill row], removed: [folder]}`. The caller removes the harnesses' own entries with `tools_harness_import`. |
+| `skill_import {skills: [{name, folder, remove_real, confirm}]}` | the owner | Copies each skill folder (absolute) into the library once, scanned and confirmed as an install is, checks the library's copy against what it read, and only then removes `folder` when `remove_real` (refused, with nothing done, unless `folder` is inside a harness's skills folder: `~/.agents/skills`, `~/.claude/skills`, `~/.codex/skills`, OpenCode's). `{installed: [skill row], removed: [folder]}`. Only after the copies are checked does the worker ask each harness to remove exactly these skills (`tools_harness_import`), and answers what each said in `harnesses`; the CLI never removes anything itself. |
+| `mcp_import {names}` | the owner | Lists what the harnesses hold, takes each `importable` HTTP server (named in `names`, all when empty) into the library, and only then asks each harness to remove exactly those. `{installed: [server row], skipped: [{name, why}], harnesses}`; a name two harnesses hold at different URLs, a server with a secret in a header, and one that runs a process are skipped with the reason. |
 | `skill_list {}` | the owner | `{revision, skills: [{name, description, hash, bytes, source, ref, commit, live, builtin}]}`. |
 | `mcp_add {name, url, headers}` | the owner | Adds an MCP server: an `https` URL (`http` only on this machine) with no login in it, and header values that are secret references (`scheme://...`), a literal only for a plain header (`accept`, `content-type`, `user-agent`, ...). `{name, url, headers, oauth}`. |
 | `mcp_remove {name}` | the owner | Removes a server from the library. |

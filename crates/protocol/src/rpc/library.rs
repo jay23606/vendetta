@@ -21,6 +21,7 @@ pub(crate) fn schemas() -> Vec<Typed> {
         typed::<McpLoginBegin>(),
         typed::<McpLoginFinish>(),
         typed::<SkillImport>(),
+        typed::<McpImport>(),
     ]
 }
 
@@ -273,4 +274,37 @@ pub struct SkillImported {
     pub installed: Vec<SkillRow>,
     /// The folders removed.
     pub removed: Vec<String>,
+    /// What each harness answered to removing exactly these skills from its
+    /// own folders (`tools_harness_import`), or why it was not asked.
+    #[serde(default)]
+    pub harnesses: serde_json::Value,
+}
+
+/// Copies the HTTP servers the owner's harnesses hold into the library, then
+/// removes exactly those from the harnesses. The worker lists them itself:
+/// only a server a harness reports `importable` is taken.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct McpImport {
+    /// Only these; all importable ones when empty.
+    #[serde(default)]
+    pub names: Vec<String>,
+}
+
+request!(McpImport = "mcp_import" => McpImported);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct McpImported {
+    pub installed: Vec<McpRow>,
+    /// Servers not taken, and why.
+    pub skipped: Vec<SkippedImport>,
+    /// What each harness answered to the removal.
+    #[serde(default)]
+    pub harnesses: serde_json::Value,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SkippedImport {
+    pub name: String,
+    pub why: String,
 }

@@ -24,8 +24,8 @@ use std::{
 };
 
 /// The link's target a pipe to the coordinator's tools plugin names, and its
-/// two sockets: `provide` (the plugin's, and any process of this account may
-/// reach it) and `library` (the owner's, opened by this worker alone).
+/// two sockets: `provide` (the plugin's, which only this worker's tools
+/// plugin reaches) and `library` (the owner's, opened by this worker alone).
 const TARGET: &str = "tools:coordinator";
 const PROVIDE: &str = "provide";
 const LIBRARY: &str = "library";
@@ -219,8 +219,14 @@ fn accept(listener: UnixListener, wake: &UnixStream, stop: &AtomicBool) -> Optio
                 continue;
             }
         };
-        // This account's processes only: its tools plugin.
-        if !vendetta_protocol::process::peer(&stream).is_ok_and(|(_, uid)| uid == me) {
+        // This worker's tools plugin only, a child of this process: no other
+        // process of the account, an agent included, reaches the coordinator's.
+        let ours = vendetta_protocol::process::peer(&stream).is_ok_and(|(pid, uid)| {
+            uid == me
+                && vendetta_protocol::process::info(pid)
+                    .is_some_and(|(parent, _)| parent == std::process::id())
+        });
+        if !ours {
             continue;
         }
         let spawned = vendetta_instance::Builder::new()

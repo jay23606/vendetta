@@ -6,9 +6,9 @@ use clap::Subcommand;
 use std::time::Duration;
 use vendetta_protocol::Client;
 use vendetta_protocol::rpc::library::{
-    Confirmed, ImportedSkill, McpAdd, McpList, McpLoginBegin, McpLoginFinish, McpRemove, McpRow,
-    ReviewedSkill, SkillImport, SkillInstall, SkillList, SkillRemove, SkillReview, SkillReviewed,
-    SkillRow, SkillUpdate,
+    Confirmed, ImportedSkill, McpAdd, McpImport, McpList, McpLoginBegin, McpLoginFinish, McpRemove,
+    McpRow, ReviewedSkill, SkillImport, SkillInstall, SkillList, SkillRemove, SkillReview,
+    SkillReviewed, SkillRow, SkillUpdate,
 };
 
 /// How long a fetch may take through the worker.
@@ -314,82 +314,43 @@ fn import_skills(names: Vec<String>, given: Vec<String>, yes: bool) -> Result<()
     for folder in &done.removed {
         println!("Removed {folder}");
     }
-    // The copies are verified: the harnesses' entries go, exactly these.
-    let removed = harness_import(
-        &client,
-        serde_json::json!({"op": "remove", "skills": done.installed.iter().map(|s| &s.name).collect::<Vec<_>>()}),
-    )?;
-    for (harness, reply) in removed["results"].as_object().into_iter().flatten() {
+    // The worker removed the harnesses' entries after it verified the copies.
+    print_harnesses(&done.harnesses);
+    Ok(())
+}
+
+fn print_harnesses(answers: &serde_json::Value) {
+    if let Some(error) = answers["error"].as_str() {
+        eprintln!("The harnesses were not asked to remove theirs: {error}");
+        return;
+    }
+    for (harness, reply) in answers.as_object().into_iter().flatten() {
         match reply["error"].as_str() {
             Some(error) => eprintln!("{harness}: could not remove its entries: {error}"),
             None => println!("{harness}: entries removed"),
         }
     }
-    Ok(())
-}
-
-/// A server some harness holds, and which ones.
-struct Wanted {
-    url: String,
-    headers: std::collections::BTreeMap<String, String>,
-    who: Vec<String>,
 }
 
 fn import_servers(names: Vec<String>, yes: bool) -> Result<()> {
     let client = worker()?;
     let listed = harness_import(&client, serde_json::json!({"op": "list"}))?;
-    let mut take: std::collections::BTreeMap<String, Wanted> = std::collections::BTreeMap::new();
-    for (harness, reply) in listed["results"].as_object().into_iter().flatten() {
-        for server in reply["servers"].as_array().into_iter().flatten() {
-            let Some(name) = server["name"].as_str() else {
-                continue;
-            };
-            if !names.is_empty() && !names.iter().any(|wanted| wanted == name) {
-                continue;
-            }
-            match server["state"].as_str() {
-                Some("importable") => {
-                    let url = server["url"].as_str().unwrap_or_default().to_owned();
-                    let headers = server["headers"]
-                        .as_object()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
-                        .collect();
-                    match take.get_mut(name) {
-                        Some(same) if same.url == url => same.who.push(harness.clone()),
-                        Some(_) => eprintln!(
-                            "Skipped {name} in {harness}: another harness holds a different {name}"
-                        ),
-                        None => {
-                            take.insert(
-                                name.to_owned(),
-                                Wanted {
-                                    url,
-                                    headers,
-                                    who: vec![harness.clone()],
-                                },
-                            );
-                        }
-                    }
-                }
-                Some("blocked") => eprintln!(
-                    "{name} in {harness}: {}",
-                    server["hint"].as_str().unwrap_or("a header holds a secret")
-                ),
-                _ => eprintln!(
-                    "{name} in {harness}: runs a process, which Vendetta does not run; add its URL with `vendetta mcp add`"
-                ),
-            }
-        }
+    let (found, notes) = crate::import::servers(&listed["results"], &names);
+    for (name, why) in &notes {
+        eprintln!("Not taken, {name}: {why}");
     }
-    if take.is_empty() {
+    if found.is_empty() {
         println!("No servers to import");
         return Ok(());
     }
-    for (name, wanted) in &take {
-        println!("{name}  {}  (in {})", wanted.url, wanted.who.join(", "));
-        for (header, value) in &wanted.headers {
+    for server in &found {
+        println!(
+            "{}  {}  (in {})",
+            server.name,
+            server.url,
+            server.who.join(", ")
+        );
+        for (header, value) in &server.headers {
             println!("  {header}: {value}");
         }
     }
@@ -399,30 +360,19 @@ fn import_servers(names: Vec<String>, yes: bool) -> Result<()> {
     )? {
         bail!("Not imported");
     }
-    let mut imported = Vec::new();
-    for (name, wanted) in take {
-        match client.request(&McpAdd {
-            name: name.clone(),
-            url: wanted.url,
-            headers: wanted.headers,
-        }) {
-            Ok(row) => {
-                println!("Imported {}", mcp_line(&row));
-                imported.push(name);
-            }
-            Err(error) => eprintln!("Skipped {name}: {error:#}"),
-        }
-    }
-    let removed = harness_import(
-        &client,
-        serde_json::json!({"op": "remove", "servers": imported}),
+    let done = client.request_timeout(
+        &McpImport {
+            names: found.iter().map(|server| server.name.clone()).collect(),
+        },
+        FETCH_TIME,
     )?;
-    for (harness, reply) in removed["results"].as_object().into_iter().flatten() {
-        match reply["error"].as_str() {
-            Some(error) => eprintln!("{harness}: could not remove its entries: {error}"),
-            None => println!("{harness}: entries removed"),
-        }
+    for row in &done.installed {
+        println!("Imported {}", mcp_line(row));
     }
+    for skipped in &done.skipped {
+        eprintln!("Skipped {}: {}", skipped.name, skipped.why);
+    }
+    print_harnesses(&done.harnesses);
     Ok(())
 }
 

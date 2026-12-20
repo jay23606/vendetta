@@ -14,10 +14,10 @@ use vendetta_library::{
     wire,
 };
 use vendetta_protocol::rpc::library::{
-    Confirmed, McpAdd, McpList, McpListing, McpLoginBegin, McpLoginFinish, McpLoginStarted,
-    McpRemove, McpRow, ReviewedFile, ReviewedSkill, SkillImport, SkillImported, SkillInstall,
-    SkillList, SkillListing, SkillRemove, SkillReview, SkillReviewed, SkillRow, SkillUpdate,
-    SkillsInstalled,
+    Confirmed, McpAdd, McpImport, McpImported, McpList, McpListing, McpLoginBegin, McpLoginFinish,
+    McpLoginStarted, McpRemove, McpRow, ReviewedFile, ReviewedSkill, SkillImport, SkillImported,
+    SkillInstall, SkillList, SkillListing, SkillRemove, SkillReview, SkillReviewed, SkillRow,
+    SkillUpdate, SkillsInstalled, SkippedImport,
 };
 use vendetta_protocol::rpc::plugins::Done;
 
@@ -33,6 +33,7 @@ pub(super) const METHODS: &[Method] = &[
     ("mcp_login_begin", mcp_login_begin),
     ("mcp_login_finish", mcp_login_finish),
     ("skill_import", skill_import),
+    ("mcp_import", mcp_import),
 ];
 
 /// How long one call to the library may take: a skill's files cross it.
@@ -381,7 +382,85 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
         }
         installed.push(row(&entry));
     }
-    Ok(serde_json::to_value(SkillImported { installed, removed })?)
+    // The library holds verified copies: only now the harnesses give theirs up.
+    let harnesses = harness_remove(
+        control,
+        json!({"op": "remove", "skills": installed.iter().map(|skill| &skill.name).collect::<Vec<_>>()}),
+    );
+    Ok(serde_json::to_value(SkillImported {
+        installed,
+        removed,
+        harnesses,
+    })?)
+}
+
+/// Asks each running harness to remove exactly what was imported, as the
+/// owner's decision already taken here; a harness that cannot says why and
+/// the import stands.
+fn harness_remove(control: &mut Control, request: Value) -> Value {
+    match control.call_handler("tools_harness_import", request) {
+        Ok(answer) => answer["results"].clone(),
+        Err(error) => json!({"error": format!("{error:#}")}),
+    }
+}
+
+/// The servers the harnesses hold, taken into the library and then removed
+/// from the harnesses: the library gets each entry first, and the removal
+/// names exactly those added.
+fn mcp_import(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    control.require_owner_decision(name)?;
+    let args: McpImport = serde_json::from_value(arguments)?;
+    let listed = control
+        .call_handler("tools_harness_import", json!({"op": "list"}))
+        .context("Asking the harnesses")?;
+    let (found, notes) = vendetta_library::import::servers(&listed["results"], &args.names);
+    let mut skipped: Vec<SkippedImport> = notes
+        .into_iter()
+        .map(|(name, why)| SkippedImport { name, why })
+        .collect();
+    let mut installed = Vec::new();
+    for server in found {
+        let request = McpAdd {
+            name: server.name.clone(),
+            url: server.url.clone(),
+            headers: server.headers.clone(),
+        };
+        let added =
+            vendetta_library::mcp::entry(&request.name, &request.url, request.headers.clone())
+                .and_then(|_| {
+                    let (reply, _) = call(json!({"op": "add_mcp", "request": request}), &[])?;
+                    serde_json::from_value::<McpEntry>(reply["entry"].clone())
+                        .context("The library's entry")
+                });
+        match added {
+            Ok(entry) => installed.push(mcp_row(&entry)),
+            Err(error) => skipped.push(SkippedImport {
+                name: server.name,
+                why: format!("{error:#}"),
+            }),
+        }
+    }
+    let harnesses = if installed.is_empty() {
+        Value::Null
+    } else {
+        // Only after the library listed them.
+        let held = library()?;
+        let names: Vec<&String> = installed
+            .iter()
+            .filter(|row| {
+                held.mcp
+                    .iter()
+                    .any(|entry| entry.name == row.name && entry.url == row.url)
+            })
+            .map(|row| &row.name)
+            .collect();
+        harness_remove(control, json!({"op": "remove", "servers": names}))
+    };
+    Ok(serde_json::to_value(McpImported {
+        installed,
+        skipped,
+        harnesses,
+    })?)
 }
 
 /// The folders this worker reads live, which its tools plugin watches

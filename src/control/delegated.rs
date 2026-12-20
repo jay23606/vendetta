@@ -53,6 +53,7 @@ pub(crate) const NEVER_ASKED: &[&str] = &[
     "mcp_login_begin",
     "mcp_login_finish",
     "skill_import",
+    "mcp_import",
 ];
 
 /// Secrets, credentials, and what is shared with people (logins, passwords,

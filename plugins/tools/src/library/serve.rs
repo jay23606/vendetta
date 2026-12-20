@@ -4,8 +4,8 @@
 //! through the coordinator, which writes `{"from": WORKER}` first. It serves
 //! the manifest (a line on every change), a skill's files by hash, a live
 //! skill's new files from the worker that holds the folder, and the gateway's
-//! relays (`gateway::relay`). Anything else
-//! is refused: any process of this account may reach it from a worker.
+//! relays (`gateway::relay`). Anything else is refused. Only this plugin and
+//! its supervisor connect to it: no other process of the account does.
 //!
 //! `library.sock` is the owner's: only the process that supervises this
 //! plugin connects (the worker, or the coordinator joining a worker's pipe
@@ -47,6 +47,15 @@ pub struct Served {
 /// Whether a connection's peer process may use `library.sock`.
 pub type Admit = Arc<dyn Fn(i32) -> bool + Send + Sync>;
 
+fn own_pid() -> i32 {
+    std::process::id() as i32
+}
+
+fn supervisor_pid() -> i32 {
+    // SAFETY: getppid has no failure mode.
+    unsafe { libc::getppid() }
+}
+
 /// This plugin's supervisor, as the kernel names it.
 pub fn supervisor() -> Admit {
     // SAFETY: getppid has no failure mode.
@@ -74,6 +83,14 @@ pub fn start(
         .then(|| {
             let (service, gateway) = (service.clone(), gateway.clone());
             let handler: Handler = Arc::new(move |stream| {
+                // Only this plugin (a worker with no coordinator) or its
+                // supervisor, which joins a worker's pipe to it, reach it: a
+                // process of the account, such as an agent, never does.
+                let allowed = crate::listen::peer_uid(&stream)
+                    .is_some_and(|(_, pid)| pid == own_pid() || pid == supervisor_pid());
+                if !allowed {
+                    return;
+                }
                 if let Err(error) = provided(&service, &gateway, stream) {
                     quiet_error("library", &error);
                 }
