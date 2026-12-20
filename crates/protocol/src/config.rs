@@ -4,6 +4,10 @@ use std::path::PathBuf;
 /// The core's selection of the config file for the plugins it supervises.
 pub const CONFIG_ENV: &str = "VENDETTA_CONFIG";
 
+/// Set by `vendetta person NAME` to the person's name: a worker enrolled as a
+/// person's, and the plugins it supervises, know what they are by it.
+pub const PERSON_ENV: &str = "VENDETTA_PERSON";
+
 /// The config file a plugin reads and whether it was named explicitly. An
 /// explicit path wins; otherwise `VENDETTA_CONFIG`, then the core's default
 /// location, which may be absent.

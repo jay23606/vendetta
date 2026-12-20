@@ -12,5 +12,6 @@ Rules for `crates/harness` and the `plugins/harness-*` serving it; calls: `docs/
   `tests/fixtures/own_folders.py`, which first asks each plugin binary `tools-home` and refuses a
   stale one). `tests/run.py` hashes the real configs before and after a run
   (`tests/fixtures/real_harness.py`) and fails it naming a changed file.
-- `Served` (`real_home.rs`) refuses `tools_register` and `tools_import` removal unless the worker's
-  state folder is the home's default or the test home is set; new config writes stay behind it.
+- `Served` (`real_home.rs`) refuses `tools_register` and `tools_import` removal for a person's worker
+  (`VENDETTA_PERSON`) and for a temp or nested state folder, unless the test home is set; new config
+  writes stay behind it.
