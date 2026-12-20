@@ -72,6 +72,7 @@ pub enum Request {
     TalkCommand(TalkRequest),
     MasterCommand(MasterRequest),
     ToolsRegister(RegisterRequest),
+    ToolsReload(ReloadRequest),
     ToolsImport(ImportRequest),
 }
 
@@ -119,6 +120,7 @@ impl Request {
             Self::TalkCommand(_) => "talk_command",
             Self::MasterCommand(_) => "master_command",
             Self::ToolsRegister(_) => "tools_register",
+            Self::ToolsReload(_) => "tools_reload",
             Self::ToolsImport(_) => "tools_import",
         }
     }
@@ -168,6 +170,7 @@ impl Request {
             Self::MasterCommand(_) => limits(64 * KIB, 64 * KIB, 5),
             // Edits the harness's config files, or reads them with their skills' sizes.
             Self::ToolsRegister(_) => limits(8 * KIB, 16 * KIB, 5),
+            Self::ToolsReload(_) => limits(8 * KIB, 64 * KIB, 5),
             Self::ToolsImport(_) => limits(64 * KIB, MIB, 5),
         }
     }
@@ -384,6 +387,7 @@ pub fn answer(harness: &dyn Harness, request: Request) -> Result<Value> {
         Request::TalkCommand(request) => json(harness.talk_command(&request)?),
         Request::MasterCommand(request) => json(harness.master_command(&request)?),
         Request::ToolsRegister(request) => json(harness.tools_register(&request)?),
+        Request::ToolsReload(request) => json(harness.tools_reload(&request)?),
         Request::ToolsImport(request) => json(harness.tools_import(&request)?),
     }
 }
@@ -690,6 +694,9 @@ macro_rules! by_requests {
         }
         fn talk_command(&self, request: &TalkRequest) -> Result<TalkCommand> {
             self.call(&Request::TalkCommand(request.clone()))
+        }
+        fn tools_reload(&self, request: &ReloadRequest) -> Result<Reloaded> {
+            self.call(&Request::ToolsReload(request.clone()))
         }
         fn tools_register(&self, request: &RegisterRequest) -> Result<Registered> {
             self.call(&Request::ToolsRegister(request.clone()))

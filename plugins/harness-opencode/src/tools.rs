@@ -76,6 +76,7 @@ pub(crate) fn register(config: &Path, request: &RegisterRequest) -> Result<Regis
         registered: !request.gone,
         removed: request.gone,
         how: HOW.into(),
+        paths: vec![file],
         clashes: if request.gone {
             Vec::new()
         } else {

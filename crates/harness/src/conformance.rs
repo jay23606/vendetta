@@ -207,6 +207,56 @@ pub fn tools(plugin: &'static dyn Plugin, dir: &std::path::Path, expect: &ToolsE
         "{id} must register again after removal"
     );
 
+    // A read-only folder registers: nothing is written inside it.
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(meta) = std::fs::metadata(dir) {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+            let held = register("host", dir, false);
+            std::fs::set_permissions(dir, meta.permissions()).unwrap();
+            assert!(
+                held.as_ref().is_ok_and(|done| done.registered),
+                "{id} must register a read-only folder: {held:?}"
+            );
+        }
+    }
+    // A folder that is not there yet registers, and again once it is; a folder
+    // that is removed unregisters.
+    if dir.parent().is_some_and(std::path::Path::is_dir) {
+        let late = dir.with_file_name(format!(
+            "{}-late",
+            dir.file_name().unwrap().to_string_lossy()
+        ));
+        let _ = std::fs::remove_dir_all(&late);
+        let first = register("late", &late, false);
+        assert!(
+            first.as_ref().is_ok_and(|done| done.registered),
+            "{id} must register a folder that is not there yet: {first:?}"
+        );
+        std::fs::create_dir_all(late.join("skills")).unwrap();
+        assert!(
+            register("late", &late, false).is_ok_and(|done| done.registered),
+            "{id} must register again once the folder is there"
+        );
+        std::fs::remove_dir_all(&late).unwrap();
+        assert!(
+            register("late", &late, true).is_ok_and(|done| done.removed),
+            "{id} must unregister a folder that was removed"
+        );
+    }
+    // A reload names sessions only when one is needed, each in a known state.
+    let reloaded = harness
+        .tools_reload(&crate::wire::ReloadRequest {
+            target: "host".into(),
+            dir: dir.to_owned(),
+            revision: 1,
+        })
+        .unwrap_or_else(|error| panic!("{id} could not answer a reload: {error:#}"));
+    assert!(
+        reloaded.needed || reloaded.sessions.is_empty(),
+        "{id} named sessions but said none was needed"
+    );
+
     let names = |servers: &[crate::wire::ImportServer], state| {
         servers
             .iter()
@@ -327,6 +377,7 @@ mod tests {
                 removed: request.gone,
                 how: "in memory".into(),
                 clashes: Vec::new(),
+                paths: Vec::new(),
             })
         }
         fn tools_import(&self, request: &ImportRequest) -> Result<Imported> {
@@ -441,6 +492,7 @@ mod tests {
                     removed: request.gone,
                     how: format!("call {count}"),
                     clashes: Vec::new(),
+                    paths: Vec::new(),
                 })
             }
         }
