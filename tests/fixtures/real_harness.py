@@ -63,7 +63,12 @@ def snapshot():
         '~/.claude/settings.json': file_hash(home() / '.claude/settings.json'),
         '~/.claude.json (mcpServers)': claude_servers(),
         '~/.codex/config.toml': file_hash(home() / '.codex/config.toml'),
+        # The entries and links of every skills folder an import may remove from, not their contents.
+        '~/.agents/skills': tree_hash(home() / '.agents/skills', links_only=True),
+        '~/.claude/skills': tree_hash(home() / '.claude/skills', links_only=True),
         '~/.codex/skills': tree_hash(home() / '.codex/skills', links_only=True),
+        '~/.config/opencode/skills': tree_hash(config_home() / 'opencode/skills', links_only=True),
+        '~/.gemini/skills': tree_hash(home() / '.gemini/skills', links_only=True),
         '~/.omp/agent/config.yml': file_hash(home() / '.omp/agent/config.yml'),
         '~/.omp/agent/mcp.json': file_hash(home() / '.omp/agent/mcp.json'),
         "OpenCode's plugins/.vendetta/tools.json": file_hash(config_home() / 'opencode/plugins/.vendetta/tools.json'),

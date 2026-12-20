@@ -177,6 +177,20 @@ def main():
                                              'remove_real': True}]}, error=True, timeout=180)
             assert 'outside' in json.dumps(refused), refused
             assert 'imported' not in listed()
+            # The folders a worker may remove from are the test home's, never the real home's:
+            # a fake real home's harness skills folders (and an entry listed beside them) stay.
+            fake_real = root / 'fake-real-home'
+            for folder in ('.agents/skills', '.claude/skills', '.codex/skills', '.config/opencode/skills'):
+                skill(fake_real / folder, 'decoy', 'the owner\'s')
+            before_real = sorted(str(path) for path in fake_real.rglob('*'))
+            for folder in ('.agents/skills', '.claude/skills', '.codex/skills', '.config/opencode/skills'):
+                decoy = fake_real / folder / 'decoy'
+                refused = control.call(
+                    'skill_import', {'skills': [{'name': 'decoy', 'folder': str(decoy), 'remove_real': True}]},
+                    error=True, timeout=180)
+                assert 'outside' in json.dumps(refused), refused
+            assert sorted(str(path) for path in fake_real.rglob('*')) == before_real, 'a real-home entry changed'
+            assert 'decoy' not in listed()
             done = control.call('skill_import', {'skills': [{'name': 'imported', 'folder': str(taken / 'imported')}]},
                                 timeout=180)
             assert [row['name'] for row in done['installed']] == ['imported'] and done['removed'] == [], done
