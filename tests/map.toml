@@ -2695,3 +2695,11 @@ tier = "nightly"
 paths = ["crates/library/**", "plugins/tools/**", "src/control/methods/library.rs", "src/tools/**", "crates/coordinator/src/coordinator/tools.rs", "tests/skills_library.py"]
 before = ["itest"]
 note = "The skill library: review, pinned install, update, flagged-file confirmation, live folders, remove."
+
+
+[[test]]
+run = "python3 tests/worker_local_secrets.py"
+tier = "nightly"
+paths = ["plugins/local-secrets/**", "crates/secrets/src/plugin_api.rs", "crates/secrets/src/plugin_api/**", "crates/secrets/src/methods.rs", "crates/secrets/src/lib.rs", "crates/people/src/secrets/**", "tests/worker_local_secrets.py", "tests/fixtures/plugin_secrets_peers.py"]
+before = ["itest"]
+note = "Plugin secrets on a worker with no coordinator: a plugin's own local:// item saved, updated and read, another plugin refused, sealed at rest."

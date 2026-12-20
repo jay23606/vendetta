@@ -88,10 +88,12 @@ and every call in flight turns uncertain. So:
 
 ## Where things live
 
+- `crates/base` uses no area crate.
 - `coordinator.toml` takes `[coordinator]` and `[plugins.app|ntfy|claude-proxy|git-proxy|tools|local-secrets|webhooks]` only.
 - `coordinator::setup` never writes over a `coordinator.toml` without `--force`.
 - `src/worker/coordinator.rs` rereads the table and enrollment every `COORDINATOR_POLL`, so join
   and leave need no restart. It keeps the Master's worker in `master.json`.
+- `people::identity`: `identity.pk8` and `seal.key` are 0600.
 
 ## Validation
 
