@@ -160,6 +160,11 @@ fn tailnet(host: &str) -> bool {
 }
 
 impl ServerUrl {
+    /// Whether the host is this machine.
+    pub fn loopback(&self) -> bool {
+        loopback(&self.host)
+    }
+
     /// Whether the host is this machine or on the owner's tailnet.
     pub fn private(&self) -> bool {
         loopback(&self.host) || tailnet(&self.host)

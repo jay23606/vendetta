@@ -736,6 +736,8 @@ pub fn run_mcp(command: McpCommand) -> Result<()> {
                     .stderr(std::process::Stdio::null())
                     .spawn();
             }
+            let expected = query_value(&started.url, "state");
+            anyhow::ensure!(expected.is_some(), "The sign-in address names no state");
             let deadline = std::time::Instant::now() + Duration::from_secs(5 * 60);
             let (code, state) = loop {
                 anyhow::ensure!(
@@ -750,22 +752,23 @@ pub fn run_mcp(command: McpCommand) -> Result<()> {
                 stream.set_nonblocking(false)?;
                 stream.set_read_timeout(Some(Duration::from_secs(10)))?;
                 let mut line = String::new();
-                BufReader::new(&stream).read_line(&mut line)?;
+                if std::io::Read::take(BufReader::new(&stream), 8192)
+                    .read_line(&mut line)
+                    .is_err()
+                {
+                    continue;
+                }
                 let target = line
                     .split_whitespace()
                     .nth(1)
                     .unwrap_or_default()
                     .to_owned();
-                let query = target.split_once('?').map_or("", |(_, query)| query);
-                let get = |key: &str| {
-                    query
-                        .split('&')
-                        .filter_map(|pair| pair.split_once('='))
-                        .find(|(name, _)| *name == key)
-                        .map(|(_, value)| decode(value))
-                };
                 let mut stream = stream;
-                let (Some(code), Some(state)) = (get("code"), get("state")) else {
+                // Only the browser's way back from this sign-in, by its state.
+                let (Some(code), Some(state)) = (
+                    query_value(&target, "code"),
+                    query_value(&target, "state").filter(|state| Some(state) == expected.as_ref()),
+                ) else {
                     let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
                     continue;
                 };
@@ -805,21 +808,27 @@ pub fn run_mcp(command: McpCommand) -> Result<()> {
 
 /// A query value with its percent escapes decoded.
 fn decode(text: &str) -> String {
+    let hex = |byte: u8| (byte as char).to_digit(16).map(|digit| digit as u8);
     let bytes = text.as_bytes();
     let mut out = Vec::new();
     let mut at = 0;
     while at < bytes.len() {
         match bytes[at] {
-            b'%' if at + 2 < bytes.len() => match u8::from_str_radix(&text[at + 1..at + 3], 16) {
-                Ok(byte) => {
-                    out.push(byte);
-                    at += 3;
+            b'%' => {
+                match (
+                    bytes.get(at + 1).and_then(|b| hex(*b)),
+                    bytes.get(at + 2).and_then(|b| hex(*b)),
+                ) {
+                    (Some(high), Some(low)) => {
+                        out.push(high << 4 | low);
+                        at += 3;
+                    }
+                    _ => {
+                        out.push(b'%');
+                        at += 1;
+                    }
                 }
-                Err(_) => {
-                    out.push(b'%');
-                    at += 1;
-                }
-            },
+            }
             b'+' => {
                 out.push(b' ');
                 at += 1;
@@ -833,10 +842,35 @@ fn decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// The value of `key` in a URL's query, decoded.
+fn query_value(url: &str, key: &str) -> Option<String> {
+    let query = url.split_once('?')?.1.split('#').next()?;
+    query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(name, _)| *name == key)
+        .map(|(_, value)| decode(value))
+}
+
 /// Whether a sign-in address is opened in the browser: https alone, so no
 /// other scheme reaches `xdg-open`.
 fn opens(url: &str) -> bool {
     url.starts_with("https://") && url.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+#[cfg(test)]
+mod decode_tests {
+    #[test]
+    fn escapes_decode_and_odd_bytes_never_panic() {
+        assert_eq!(super::decode("a%20b+c%41"), "a b cA");
+        assert_eq!(super::decode("%é%"), "%é%");
+        assert_eq!(super::decode("%4"), "%4");
+        assert_eq!(
+            super::query_value("http://x/cb?code=c%2F1&state=s1#f", "state").as_deref(),
+            Some("s1")
+        );
+        assert_eq!(super::query_value("http://x/cb", "state"), None);
+    }
 }
 
 #[cfg(test)]

@@ -275,8 +275,7 @@ fn owned(
                     .as_str()
                     .context("login_begin names the redirect")?;
                 ensure!(
-                    redirect.starts_with("http://127.0.0.1:")
-                        || redirect.starts_with("http://localhost:"),
+                    loopback_redirect(redirect),
                     "A sign-in returns to a loopback address"
                 );
                 let entry = service
@@ -463,5 +462,28 @@ mod tests {
         let result = ask(&dir.path().join(LIBRARY), "w", &json!({"op": "list"}), &[]);
         assert!(result.is_err());
         served.stop();
+    }
+}
+
+/// Whether a sign-in's redirect is plain http to this machine: parsed, so
+/// `http://127.0.0.1:80@evil.com/` is not.
+fn loopback_redirect(redirect: &str) -> bool {
+    vendetta_library::mcp::server_url(redirect).is_ok_and(|url| !url.tls && url.loopback())
+}
+
+#[cfg(test)]
+mod redirect_tests {
+    #[test]
+    fn a_sign_in_returns_only_to_this_machine() {
+        assert!(super::loopback_redirect("http://127.0.0.1:4321/callback"));
+        assert!(super::loopback_redirect("http://localhost:4321/callback"));
+        for bad in [
+            "http://127.0.0.1:80@evil.com/cb",
+            "http://127.0.0.1.evil.com:80/cb",
+            "https://127.0.0.1:1/cb",
+            "http://100.64.0.1:1/cb",
+        ] {
+            assert!(!super::loopback_redirect(bad), "{bad}");
+        }
     }
 }
