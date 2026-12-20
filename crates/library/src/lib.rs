@@ -7,6 +7,7 @@ pub mod discover;
 pub mod entries;
 pub mod files;
 pub mod scan;
+pub mod source;
 pub mod store;
 pub mod wire;
 

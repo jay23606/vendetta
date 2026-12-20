@@ -65,6 +65,7 @@ test-hooks = ["vendetta-people/test-hooks"]
 [dependencies]
 vendetta-instance = { path = "crates/instance" }
 vendetta-tools = { path = "plugins/tools" }
+vendetta-library = { path = "crates/library" }
 vendetta-base = { path = "crates/base" }
 vendetta-agents = { path = "crates/agents" }
 vendetta-people = { path = "crates/people" }

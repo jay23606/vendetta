@@ -838,9 +838,21 @@ pub struct GitTarget {
 pub struct ToolsReport {
     /// At most 4096.
     pub targets: Vec<ToolsTargetState>,
-    /// Whether it offers its gateway to the fleet; offered without.
+    /// The library this worker holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub offered: Option<bool>,
+    pub library: Option<ToolsLibrary>,
+}
+
+/// The library as a worker holds it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolsLibrary {
+    /// The manifest revision last heard, none before the first.
+    #[serde(default)]
+    pub revision: Option<u64>,
+    /// Whether the coordinator (or this worker's own library) answered last time.
+    #[serde(default)]
+    pub connected: bool,
 }
 
 request!(ToolsReport = "tools_report" => Done);
@@ -860,6 +872,15 @@ pub struct ToolsTargetState {
     pub state: String,
     #[serde(default)]
     pub error: Option<String>,
+    /// The target's `shared/` folder: where the worker's harness plugins
+    /// register it, and as the target's own processes see it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inside: Option<String>,
+    /// The manifest revision the folder reflects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<u64>,
     /// The Claude sessions using each server now, at most 256 servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp_in_use: Option<BTreeMap<String, u64>>,
@@ -880,7 +901,7 @@ request!(ToolsStatus = "tools_status" => ToolsState);
 pub struct ToolsState {
     pub targets: Vec<ToolsTargetState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub offered: Option<bool>,
+    pub library: Option<ToolsLibrary>,
     pub plugin: PluginState,
     /// The targets whose picks the plugin does not serve yet, but for those
     /// in error.

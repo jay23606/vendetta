@@ -3,7 +3,7 @@
 //! it (`vendetta_people::claude_proxy::current_targets`, the same targets the Claude
 //! proxy serves the login to), and its report: each target's state and the
 //! sessions using each server, counts only.
-pub(crate) mod fleet;
+pub(crate) mod pipe;
 
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -30,8 +30,8 @@ fn valid(report: &Value) -> bool {
     report.as_object().is_some_and(|object| {
         object
             .keys()
-            .all(|key| matches!(key.as_str(), "targets" | "offered"))
-    }) && (report["offered"].is_null() || report["offered"].is_boolean())
+            .all(|key| matches!(key.as_str(), "targets" | "library"))
+    }) && (report["library"].is_null() || report["library"].is_object())
         && report["targets"].as_array().is_some_and(|targets| {
             targets.len() <= 4096
                 && targets.iter().all(|target| {
@@ -44,6 +44,9 @@ fn valid(report: &Value) -> bool {
                                     | "sandbox"
                                     | "state"
                                     | "error"
+                                    | "dir"
+                                    | "inside"
+                                    | "revision"
                                     | "mcp_in_use"
                                     | "served"
                             )
@@ -94,7 +97,7 @@ pub fn status() -> ToolsState {
             ToolsState {
                 pending: pending(&wanted, &report.targets),
                 targets: report.targets,
-                offered: report.offered,
+                library: report.library,
                 plugin: PluginState::Running,
             }
         }
@@ -145,13 +148,13 @@ fn describe(status: &Value, sources: &Value) -> String {
         );
         return out;
     }
-    let offered = status["offered"] != false;
+    let library = &status["library"];
     out.push_str(&format!(
-        "Tools plugin: running, {}\n",
-        if offered {
-            "offered to the fleet"
-        } else {
-            "not offered to the fleet"
+        "Tools plugin: running, library {}\n",
+        match (library["revision"].as_u64(), library["connected"] == true) {
+            (Some(revision), true) => format!("at revision {revision}"),
+            (Some(revision), false) => format!("at revision {revision}, the coordinator is away"),
+            (None, _) => "not heard yet".to_owned(),
         }
     ));
     out.push_str("Servers:\n");
@@ -203,12 +206,12 @@ mod tests {
 
     #[test]
     fn the_status_says_the_plugin_servers_and_targets() {
-        let status = json!({"plugin": "running", "offered": true, "targets": [
+        let status = json!({"plugin": "running", "library": {"revision": 7, "connected": true}, "targets": [
             {"id": "sandbox:shop", "state": "ready", "error": null, "mcp_in_use": {"web": 2, "stand": 0}}]});
         let sources = json!({"items": [{"title": "web", "state": "ok"},
                                        {"title": "broken", "state": "failed", "reason": "Couldn't start"}]});
         let text = describe(&status, &sources);
-        assert!(text.contains("offered to the fleet"), "{text}");
+        assert!(text.contains("library at revision 7"), "{text}");
         assert!(
             text.contains("broken") && text.contains("(Couldn't start)"),
             "{text}"

@@ -45,6 +45,9 @@ pub(crate) const NEVER_ASKED: &[&str] = &[
     "answer_agent_approval",
     "answer_agent_question",
     "owner_agents_confirm",
+    "skill_install",
+    "skill_update",
+    "skill_remove",
 ];
 
 /// Secrets, credentials, and what is shared with people (logins, passwords,

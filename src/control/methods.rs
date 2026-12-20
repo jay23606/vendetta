@@ -5874,6 +5874,7 @@ mod restart;
 mod schedules;
 mod teams;
 pub(crate) use teams::{ListPart, ListReading, list_order_of};
+mod library;
 mod uploads;
 mod workflows;
 
@@ -5901,6 +5902,7 @@ const METHODS: &[&[Method]] = &[
     desktop::METHODS,
     hosts::METHODS,
     launch::METHODS,
+    library::METHODS,
     links::METHODS,
     overview::METHODS,
     projects::METHODS,

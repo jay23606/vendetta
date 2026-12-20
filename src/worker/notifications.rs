@@ -898,7 +898,7 @@ fn adopt_handover() {
     if meta.tools
         && let Some(fd) = iter.next()
     {
-        crate::tools::fleet::adopt(UnixListener::from(fd));
+        crate::tools::pipe::adopt(UnixListener::from(fd));
     }
     if let Some(bridge) = meta.login_bridge {
         let listener = if meta.login_bridge_listener {
@@ -947,7 +947,7 @@ fn handover_before_exit() {
         return;
     }
     let proxy_handover = crate::worker::proxies::stop_for_handover();
-    let tools = crate::tools::fleet::stop_for_handover();
+    let tools = crate::tools::pipe::stop_for_handover();
     let bridge = vendetta_people::login_bridge::stop_for_handover();
     let pipes = crate::worker::coordinator::suspend_for_handover();
     if proxy_handover.listeners.is_empty()

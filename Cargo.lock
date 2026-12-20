@@ -4437,6 +4437,7 @@ dependencies = [
  "vendetta-instance",
  "vendetta-kit",
  "vendetta-layers-testing",
+ "vendetta-library",
  "vendetta-link",
  "vendetta-list-order",
  "vendetta-media",

@@ -202,6 +202,7 @@ pub fn typed_methods() -> Vec<Typed> {
     .chain(rpc::hosts::schemas())
     .chain(rpc::plugins::schemas())
     .chain(rpc::ui::schemas())
+    .chain(rpc::library::schemas())
     .chain(rpc::workflows::schemas())
     .chain(rpc::owner::schemas())
     .collect()
@@ -396,6 +397,7 @@ mod tests {
             include_str!("rpc/desktop.rs"),
             include_str!("rpc/harnesses.rs"),
             include_str!("rpc/launch.rs"),
+            include_str!("rpc/library.rs"),
             include_str!("rpc/overview.rs"),
             include_str!("rpc/people.rs"),
             include_str!("rpc/plugins.rs"),

@@ -1,11 +1,9 @@
-//! The worker's side of gateways chained across the fleet
-//! (plugins/tools/AGENTS.md): while joined, `coordinator/tools.sock`
-//! carries each connection of this worker's tools plugin to another
-//! gateway over the link, after its first line `{"to": PROVIDER}`; and a
-//! pipe the coordinator opens to this worker's gateway is joined to its
-//! tools plugin's `tools/provide.sock`, the coordinator's line
-//! `{"from": CONSUMER}` first. Only bytes cross: no definition, token, or
-//! skill passes through here but as the plugins' own MCP.
+//! The worker's side of the library's pipe (docs/skills-and-tools.md): while
+//! joined, `coordinator/tools.sock` carries each connection of this worker's
+//! tools plugin to the coordinator's over the link, after its first line
+//! `{"to": "coordinator"}`, and [`library`] opens the owner's pipe for the
+//! worker's own calls. Only bytes cross; the coordinator writes who is
+//! calling before them.
 use anyhow::{Context, Result, ensure};
 use std::{
     io::{ErrorKind, Read},
@@ -25,10 +23,12 @@ use std::{
     time::Duration,
 };
 
-/// The link's target and socket a fleet pipe names: `tools:PROVIDER` and
-/// `provide` from a worker; `tools` and `provide` from the coordinator.
-pub const TARGET: &str = "tools";
-pub const SOCKET: &str = "provide";
+/// The link's target a pipe to the coordinator's tools plugin names, and its
+/// two sockets: `provide` (the plugin's, and any process of this account may
+/// reach it) and `library` (the owner's, opened by this worker alone).
+const TARGET: &str = "tools:coordinator";
+const PROVIDE: &str = "provide";
+const LIBRARY: &str = "library";
 const MAX_HEADER: usize = 512;
 
 /// Where this worker's tools plugin reaches other gateways.
@@ -36,12 +36,30 @@ pub fn socket() -> PathBuf {
     vendetta_protocol::state_directory().join("coordinator/tools.sock")
 }
 
-/// Where this worker's tools plugin takes the fleet's connections.
-pub fn provide_socket() -> PathBuf {
-    vendetta_protocol::state_directory().join("tools/provide.sock")
+/// Where this worker's tools plugin takes the owner's library calls.
+pub fn library_socket() -> PathBuf {
+    vendetta_protocol::state_directory().join("tools/library.sock")
 }
 
-use vendetta_people::people::sharing::reported::valid_provider;
+/// A stream to the coordinator's library, for a call the owner decided on
+/// this worker: over the link when joined, else to this worker's own plugin.
+/// The coordinator's library speaks after its `{"from": …}` line, which the
+/// link's end writes for it; here it is written for the plugin's.
+pub fn library() -> Result<UnixStream> {
+    use std::io::Write;
+    if vendetta_base::enrollment::enrolled() {
+        let link = vendetta_base::link::link()
+            .filter(|link| !link.closed())
+            .context("The coordinator is not reachable")?;
+        let (near, far) = UnixStream::pair()?;
+        link.open_pipe(TARGET, LIBRARY, far)?;
+        return Ok(near);
+    }
+    let mut stream = UnixStream::connect(library_socket())
+        .context("The tools plugin is not running: add [plugins.tools] and restart the worker")?;
+    stream.write_all(b"{\"from\":\"local\"}\n")?;
+    Ok(stream)
+}
 
 struct Listening {
     stop: Arc<AtomicBool>,
@@ -67,7 +85,7 @@ pub fn adopt(listener: UnixListener) {
     }
     match spawn_accept(listener) {
         Ok(listening) => *served = Some(listening),
-        Err(error) => eprintln!("Fleet tools: adopt: {error:#}"),
+        Err(error) => eprintln!("Tools: adopt: {error:#}"),
     }
 }
 
@@ -95,7 +113,7 @@ pub fn sync() {
     match (joined, served.is_some()) {
         (true, false) => match bind() {
             Ok(listening) => *served = Some(listening),
-            Err(error) => eprintln!("Fleet tools: {error:#}"),
+            Err(error) => eprintln!("Tools: {error:#}"),
         },
         (false, true) => {
             if let Some(mut listening) = served.take() {
@@ -118,7 +136,7 @@ fn spawn_accept(listener: UnixListener) -> Result<Listening> {
     let thread = {
         let stop = stop.clone();
         vendetta_instance::Builder::new()
-            .name("fleet tools".into())
+            .name("tools pipe".into())
             .spawn(move || accept(listener, &wake_r, &stop))
             .context("Start the fleet tools' thread")?
     };
@@ -206,25 +224,22 @@ fn accept(listener: UnixListener, wake: &UnixStream, stop: &AtomicBool) -> Optio
             continue;
         }
         let spawned = vendetta_instance::Builder::new()
-            .name("fleet tools connect".into())
+            .name("tools connect".into())
             .spawn(move || {
-                let provider = match header(&mut stream) {
-                    Ok(header) => header["to"].as_str().unwrap_or_default().to_owned(),
-                    Err(_) => return,
-                };
-                if !valid_provider(&provider) {
-                    return;
+                // The one thing a process of this account may ask for here.
+                match header(&mut stream) {
+                    Ok(header) if header["to"] == "coordinator" => {}
+                    _ => return,
                 }
                 let Some(link) = vendetta_base::link::link().filter(|link| !link.closed()) else {
                     return;
                 };
-                if let Err(error) = link.open_pipe(&format!("{TARGET}:{provider}"), SOCKET, stream)
-                {
-                    eprintln!("Fleet tools: to {provider}: {error:#}");
+                if let Err(error) = link.open_pipe(TARGET, PROVIDE, stream) {
+                    eprintln!("Tools: to the coordinator: {error:#}");
                 }
             });
         if let Err(error) = spawned {
-            eprintln!("Fleet tools: {error}");
+            eprintln!("Tools: {error}");
         }
     }
     Some(listener)
