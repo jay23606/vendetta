@@ -51,7 +51,18 @@ pub fn class(address: IpAddr) -> Class {
             if let Some(v4) = v6.to_ipv4_mapped() {
                 return class(IpAddr::V4(v4));
             }
-            let first = v6.segments()[0];
+            let segments = v6.segments();
+            // NAT64's well-known prefix (64:ff9b::/96) reaches the IPv4 address it carries.
+            if segments[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                let [a, b] = segments[6].to_be_bytes();
+                let [c, d] = segments[7].to_be_bytes();
+                return class(IpAddr::V4(std::net::Ipv4Addr::new(a, b, c, d)));
+            }
+            // A local NAT64 prefix (64:ff9b:1::/48) reaches whatever its network maps.
+            if segments[..3] == [0x64, 0xff9b, 1] {
+                return Class::Private;
+            }
+            let first = segments[0];
             if v6.is_loopback() || v6.is_unspecified() {
                 Class::Loopback
             } else if (first & 0xfe00) == 0xfc00
@@ -222,6 +233,13 @@ mod tests {
             ("fd7a:115c:a1e0::1", Class::Private),
             ("fe80::1", Class::Private),
             ("::ffff:10.0.0.1", Class::Private),
+            ("64:ff9b::10.0.0.1", Class::Private),
+            ("64:ff9b::169.254.169.254", Class::Private),
+            ("64:ff9b::127.0.0.1", Class::Loopback),
+            ("64:ff9b::8.8.8.8", Class::Public),
+            ("64:ff9b:1::8.8.8.8", Class::Private),
+            ("64:ff9b:1:ffff::1", Class::Private),
+            ("64:ff9b:2::1", Class::Public),
         ] {
             assert_eq!(class(address.parse().unwrap()), expected, "{address}");
         }
