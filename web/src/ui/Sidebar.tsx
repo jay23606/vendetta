@@ -685,6 +685,7 @@ export function Sidebar() {
   useShortcut("talkToMaster", () => store.startVoiceMode(store.masterTopic), talkOn);
   useShortcut("command", () => store.enterCommand(), !!voiceOn);
   const switcherKey = useActionKey("switcher");
+  const markAllKey = useActionKey("markAllRead");
   const unreadChats = useApp((s) => s.unreadChats());
   const markAll = () =>
     setConfirm({
@@ -760,7 +761,7 @@ export function Sidebar() {
           </span>
         )}
         {tab === "chats" && (
-          <button type="button" className="mark-all" aria-label="Mark all as read" title="Mark all as read" disabled={unreadChats === 0} onClick={markAll}>
+          <button type="button" className="mark-all" aria-label="Mark all as read" title={markAllKey ? `Mark all as read (${markAllKey})` : "Mark all as read"} disabled={unreadChats === 0} onClick={markAll}>
             <CheckCheck size={14} aria-hidden />
           </button>
         )}

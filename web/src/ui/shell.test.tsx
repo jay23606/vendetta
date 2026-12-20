@@ -56,6 +56,7 @@ test("the list's header has a Mark all as read button that confirms first and is
   const { user } = await openApp("#/", STATE);
   const button = () => screen.getByRole("button", { name: "Mark all as read" });
   await waitFor(() => expect(button()).toBeEnabled());
+  expect(button()).toHaveAttribute("title", "Mark all as read (Shift+R)");
   await user.click(button());
   const dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveTextContent(/Mark \d+ chats? as read/);

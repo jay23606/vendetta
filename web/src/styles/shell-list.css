@@ -559,6 +559,14 @@
   color: var(--q-muted);
   cursor: pointer;
 }
+/* A finger's hit area, the look unchanged. */
+@media (pointer: coarse) {
+  .sidebar__search > .mark-all::after {
+    content: "";
+    position: absolute;
+    inset: -10px;
+  }
+}
 .sidebar__search > .mark-all:hover:not(:disabled) {
   color: var(--q-ink);
   background: var(--color-hover);
