@@ -838,6 +838,7 @@ export class AppStore {
     const topic = match[1] ? decodeURIComponent(match[1]) : undefined;
     history.replaceState(null, "", topic ? `#/topic/${encodeURIComponent(topic)}` : location.pathname + location.search + (this.route.kind === "home" ? "#/" : "#/" + routePath(this.route)));
     if (topic) this.route = { kind: "topic", topic };
+    this.syncOverride();
     this.noteVisit();
     this.startVoiceMode(topic ?? this.masterTopic);
     this.changed();
@@ -867,13 +868,13 @@ export class AppStore {
   /** Unfolds the chat list where it lists a chat: its projects and every team above it. */
   reveal(topic: string) {
     if (!this.state.topics[topic]) return;
-    const listing = new Set(chat.tree(this.view, "", true).sections.filter((s) => s.topics.some((t) => t.id === topic)).map((s) => s.id));
+    const listing = new Set(chat.tree(this.view, "", true, { once: true }).sections.filter((s) => s.topics.some((t) => t.id === topic)).map((s) => s.id));
     this.unfold(listing, new Set(above(this.state, topic)));
   }
 
   /** Unfolds a project in the chat list: each of its sections, folded by their group. */
   revealProject(project: string) {
-    this.unfold(new Set(chat.tree(this.view, "", true).sections.filter((s) => s.title === project).map((s) => s.id)), new Set());
+    this.unfold(new Set(chat.tree(this.view, "", true, { once: true }).sections.filter((s) => s.title === project).map((s) => s.id)), new Set());
   }
 
   /** Opens `projects` in the list. Following the screen, that is lifting the owner's fold of them; the manual folds are left as they were. */
@@ -910,7 +911,7 @@ export class AppStore {
     const memo = this.focusMemo;
     if (memo && memo.view === view && memo.topic === topic && memo.project === project) return memo.focus;
     const ids = new Set(
-      !topic && !project ? [] : chat.tree(view, "", true).sections.filter((s) => (topic ? s.topics.some((t) => t.id === topic) : s.title === project)).map((s) => s.id),
+      !topic && !project ? [] : chat.tree(view, "", true, { once: true }).sections.filter((s) => (topic ? s.topics.some((t) => t.id === topic) : s.title === project)).map((s) => s.id),
     );
     const focus = { ids, key: [...ids].sort().join("|") };
     this.focusMemo = { view, topic, project, focus };
@@ -928,7 +929,8 @@ export class AppStore {
 
   /** The hand fold of a project ends once the screen's focus moves on, wherever the list is. */
   private syncOverride() {
-    if (this.projectOverride.focus === this.projectFocus().key || !Object.keys(this.projectOverride.open).length) return;
+    // Nothing to end unless the owner folded or opened a project by hand: no tree is built per event otherwise.
+    if (!Object.keys(this.projectOverride.open).length || this.projectOverride.focus === this.projectFocus().key) return;
     this.projectOverride = { focus: "", open: {} };
   }
 
@@ -1378,6 +1380,8 @@ export class AppStore {
     const topicsBefore = this.state.topics;
     const [next, effects] = chat.apply(this.state, frame, text);
     this.state = next;
+    // A chat that moved project ends the hand fold made under its old one.
+    if (next !== stateBefore) this.syncOverride();
     if (frame.type === "snapshot" && this.switching) {
       this.switching = false;
       this.carry(this.carrySwitch.landed(JSON.stringify(this.carryTopics()), JSON.stringify(this.drafts)));

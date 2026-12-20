@@ -160,3 +160,11 @@ test("a fold by hand ends when the chat moves to another project, even with Hist
   await user.click(screen.getByRole("button", { name: "Chats" }));
   await waitFor(() => expect(groupRows("acme-art.shop").length).toBeGreaterThan(0));
 });
+
+test("a team member listed under a manager in another project does not open that project", async () => {
+  // Changelog sweep (t12) runs in acme-art.shop and is listed beneath Docs lead in docs-site.
+  await openApp("#/topic/t12", { prefs: follow });
+  await waitFor(() => expect(all(".sidebar .row").some((r) => r.textContent?.includes("Changelog sweep"))).toBe(true));
+  const open = all(".sidebar section.group").filter((g) => g.querySelector(".row"));
+  expect(open.map((g) => g.getAttribute("aria-label"))).toEqual(["docs-site"]);
+});
