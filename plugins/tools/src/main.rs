@@ -146,7 +146,7 @@ fn relay_of(target: &Target, manifest: &vendetta_library::entries::Manifest) -> 
             id: target.id.clone(),
             allow,
             all: host,
-            skip: relay::skips_for(host, &manifest.skip),
+            skip: vendetta_tools::gateway::relay::skips_for(host, &manifest.skip),
         },
         has,
     )
