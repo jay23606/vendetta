@@ -768,10 +768,10 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
             {busy && <Spinner size={13} label={busy} className="chat__busy" />}
             <span className="chat__end">
               {info?.muted && <MutedMark className="chat__muted" />}
-              <RowHost place={place} away={away} sandbox={info?.sandbox} />
             </span>
           </div>
           <p>
+            <RowHost place={place} away={away} sandbox={info?.sandbox} />
             {tagBelow && <TeamTags topic={topic} opens className="chat__tag line-tag" />}
             {info ? (
               <>

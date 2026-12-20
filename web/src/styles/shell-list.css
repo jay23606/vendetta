@@ -203,7 +203,8 @@
 .foot-usage__faint {
   color: var(--q-faint);
 }
-.row--master .row__top .row__time {
+/* Master has no age gap to fill from the title's side when its host mark holds the auto margin: the mark and the age stay together. */
+.row--master .row__top .row__end:empty + .row__time {
   margin-left: auto;
 }
 
