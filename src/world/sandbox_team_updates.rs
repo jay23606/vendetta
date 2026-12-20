@@ -31,7 +31,10 @@ fn pair() -> Pair {
         "host",
         &[NAME],
         "",
-        &[("VENDETTA_TEST_LINK_REFRESH_MS", "300")],
+        &[
+            ("VENDETTA_TEST_LINK_REFRESH_MS", "300"),
+            ("VENDETTA_TEST_RELAY_WINDOW_MS", "400"),
+        ],
     );
     host.create(NAME);
     let repo = &host.repos[NAME];
