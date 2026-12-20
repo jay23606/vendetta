@@ -30,6 +30,27 @@ pub fn dir() -> PathBuf {
     vendetta_protocol::state_directory().join("tools")
 }
 
+/// The references the library's servers read, which the owner confirms.
+pub fn references(library: &Library) -> Vec<(String, String)> {
+    library
+        .mcp
+        .iter()
+        .flat_map(|server| {
+            server
+                .headers
+                .values()
+                .chain(
+                    server
+                        .client
+                        .iter()
+                        .filter_map(|client| client.secret.as_ref()),
+                )
+                .flat_map(|value| vendetta_library::mcp::references_in(value))
+                .map(|reference| (reference.to_owned(), format!("mcp:{}", server.name)))
+        })
+        .collect()
+}
+
 /// What a skill's `put` is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]

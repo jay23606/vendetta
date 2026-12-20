@@ -152,27 +152,6 @@ fn relay_of(target: &Target, manifest: &vendetta_library::entries::Manifest) -> 
     )
 }
 
-/// The references the library's servers read, which the owner confirms.
-fn references(library: &vendetta_library::entries::Library) -> Vec<(String, String)> {
-    library
-        .mcp
-        .iter()
-        .flat_map(|server| {
-            server
-                .headers
-                .values()
-                .chain(
-                    server
-                        .client
-                        .iter()
-                        .filter_map(|client| client.secret.as_ref()),
-                )
-                .flat_map(|value| vendetta_library::mcp::references_in(value))
-                .map(|reference| (reference.to_owned(), format!("mcp:{}", server.name)))
-        })
-        .collect()
-}
-
 /// The skills a target gets: for the owner's own agents on this host, the
 /// whole library but what they skip; for others, what was picked for them.
 fn given(target: &Target, manifest: &vendetta_library::entries::Manifest) -> Vec<(String, String)> {
@@ -408,7 +387,7 @@ fn run() -> Result<()> {
             .unwrap_or_default();
         if let (Some(gateway), Some(service)) = (&gateway, &service) {
             let library = service.view();
-            let declared = references(&library);
+            let declared = library::references(&library);
             if library.revision != served_library.0 || served_library.1.is_none() {
                 gateway.set_servers(&library.mcp);
                 served_library = (library.revision, Some(format!("{declared:?}")));

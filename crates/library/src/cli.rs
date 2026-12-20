@@ -744,6 +744,91 @@ fn mcp_line(server: &McpRow) -> String {
     format!("{:<24} {}{login}", server.name, server.url)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReferenceState {
+    Pending,
+    Confirmed,
+}
+
+fn reference_state(
+    server: &str,
+    reference: &str,
+    policy: Option<&vendetta_protocol::secrets::PolicyView>,
+) -> ReferenceState {
+    let Some(view) = policy else {
+        return ReferenceState::Pending;
+    };
+    let Some(pending) = &view.config_pending else {
+        return ReferenceState::Confirmed;
+    };
+    let owner = format!("mcp:{server}");
+    let parsed = vendetta_credentials::SecretRef::parse(reference).ok();
+    let found = pending.references.iter().find(|entry| {
+        entry.path.len() == 2
+            && entry.path[0] == "references"
+            && entry.path[1] == owner
+            && parsed
+                .as_ref()
+                .is_some_and(|secret| entry.reference == *secret)
+    });
+    match found {
+        Some(entry) if !entry.new => ReferenceState::Confirmed,
+        Some(_) | None => ReferenceState::Pending,
+    }
+}
+
+/// Formats each header's (and optional client secret's) reference state for
+/// `server`, returning the lines to print and whether any reference is pending.
+fn mcp_reference_lines(
+    server: &str,
+    headers: &std::collections::BTreeMap<String, String>,
+    client_secret: Option<&str>,
+    policy: Option<&vendetta_protocol::secrets::PolicyView>,
+) -> (Vec<String>, bool) {
+    let mut lines = Vec::new();
+    let mut any_pending = false;
+    let format_ref = |label: &str, reference: &str| match reference_state(server, reference, policy)
+    {
+        ReferenceState::Pending => (
+            format!(
+                "  {server}  {label}: {reference} (pending: confirm with `vendetta secret confirm`)"
+            ),
+            true,
+        ),
+        ReferenceState::Confirmed => (
+            format!("  {server}  {label}: {reference} (already confirmed)"),
+            false,
+        ),
+    };
+    for (header, value) in headers {
+        let refs = crate::mcp::references_in(value);
+        if refs.is_empty() {
+            lines.push(format!("  {server}  {header}: not a secret"));
+        } else {
+            for reference in refs {
+                let (line, pending) = format_ref(header, reference);
+                any_pending |= pending;
+                lines.push(line);
+            }
+        }
+    }
+    if let Some(secret) = client_secret {
+        let refs = crate::mcp::references_in(secret);
+        if refs.is_empty() {
+            let (line, pending) = format_ref("--client-secret", secret);
+            any_pending |= pending;
+            lines.push(line);
+        } else {
+            for reference in refs {
+                let (line, pending) = format_ref("--client-secret", reference);
+                any_pending |= pending;
+                lines.push(line);
+            }
+        }
+    }
+    (lines, any_pending)
+}
+
 pub fn run_mcp(command: McpCommand) -> Result<()> {
     match command {
         McpCommand::Add {
@@ -764,23 +849,40 @@ pub fn run_mcp(command: McpCommand) -> Result<()> {
                     Ok((name.to_owned(), value.to_owned()))
                 })
                 .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
-            let references = headers
+            let has_references = headers
                 .values()
                 .chain(client_secret.iter())
                 .any(|value| !crate::mcp::references_in(value).is_empty());
-            let added = worker()?.request(&McpAdd {
+            let client = worker()?;
+            let added = client.request(&McpAdd {
                 name: name.clone(),
                 url,
-                headers,
+                headers: headers.clone(),
                 client_id,
-                client_secret,
+                client_secret: client_secret.clone(),
                 caller,
             })?;
             println!("Added {}", mcp_line(&added));
             if oauth {
                 println!("Sign in: `vendetta mcp login {name}`");
             }
-            if references {
+            let policy = if has_references {
+                client
+                    .call(
+                        vendetta_protocol::secrets::SECRET_POLICY,
+                        serde_json::json!({}),
+                    )
+                    .ok()
+                    .and_then(|value| serde_json::from_value(value).ok())
+            } else {
+                None
+            };
+            let (lines, any_pending) =
+                mcp_reference_lines(&name, &headers, client_secret.as_deref(), policy.as_ref());
+            for line in lines {
+                println!("{line}");
+            }
+            if any_pending {
                 // Its references wait for the owner's word, like the config's.
                 use std::io::IsTerminal;
                 if std::io::stdin().is_terminal() {
@@ -788,8 +890,6 @@ pub fn run_mcp(command: McpCommand) -> Result<()> {
                         .args(["secret", "confirm"])
                         .status()?;
                     anyhow::ensure!(status.success(), "`vendetta secret confirm` did not finish");
-                } else {
-                    println!("Confirm its references: `vendetta secret confirm`");
                 }
             }
         }
@@ -976,5 +1076,93 @@ mod opens_tests {
         ] {
             assert!(!super::opens(url), "{url}");
         }
+    }
+}
+
+#[cfg(test)]
+mod mcp_reference_tests {
+    use super::mcp_reference_lines;
+    use std::collections::BTreeMap;
+    use vendetta_credentials::SecretRef;
+    use vendetta_protocol::secrets::{ConfigReference, PendingConfig, Policy, PolicyView};
+
+    fn policy_with(entries: Vec<(&str, &str, bool)>) -> PolicyView {
+        let references: Vec<ConfigReference> = entries
+            .into_iter()
+            .map(|(server, reference, new)| ConfigReference {
+                plugin: "tools".to_owned(),
+                path: vec!["references".to_owned(), format!("mcp:{server}")],
+                reference: SecretRef::parse(reference).unwrap(),
+                command: Vec::new(),
+                new,
+            })
+            .collect();
+        let any_new = references.iter().any(|entry| entry.new);
+        PolicyView {
+            effective: Policy::default(),
+            config: Policy::default(),
+            app: Policy::default(),
+            config_pending: any_new.then(|| PendingConfig {
+                hash: "deadbeef".to_owned(),
+                policy: Policy::default(),
+                references,
+                providers: Vec::new(),
+            }),
+        }
+    }
+
+    #[test]
+    fn reports_pending_confirmed_and_not_a_secret_per_server() {
+        let mut headers = BTreeMap::new();
+        headers.insert(
+            "Authorization".to_owned(),
+            "Bearer {pass://Vault/Brave}".to_owned(),
+        );
+        headers.insert("Accept".to_owned(), "application/json".to_owned());
+
+        // Pending (even when another server `gateway` is also pending).
+        let pending_policy = policy_with(vec![
+            ("gateway", "pass://Vault/Gateway", true),
+            ("brave", "pass://Vault/Brave", true),
+        ]);
+        let (lines, any_pending) =
+            mcp_reference_lines("brave", &headers, None, Some(&pending_policy));
+        assert!(any_pending);
+        assert_eq!(lines.len(), 2);
+        assert!(
+            lines[0].contains("brave") && lines[0].contains("not a secret"),
+            "{lines:?}"
+        );
+        assert!(
+            lines[1].contains("brave")
+                && lines[1].contains("pass://Vault/Brave")
+                && lines[1].contains("pending")
+                && lines[1].contains("vendetta secret confirm"),
+            "{lines:?}"
+        );
+        assert!(!lines.iter().any(|l| l.contains("gateway")), "{lines:?}");
+
+        // Already confirmed while another server `gateway` is still pending.
+        let confirmed_with_other_pending = policy_with(vec![
+            ("gateway", "pass://Vault/Gateway", true),
+            ("brave", "pass://Vault/Brave", false),
+        ]);
+        let (lines, any_pending) =
+            mcp_reference_lines("brave", &headers, None, Some(&confirmed_with_other_pending));
+        assert!(!any_pending);
+        assert!(
+            lines[1].contains("brave")
+                && lines[1].contains("pass://Vault/Brave")
+                && lines[1].contains("already confirmed"),
+            "{lines:?}"
+        );
+        assert!(!lines.iter().any(|l| l.contains("gateway")), "{lines:?}");
+
+        // Already confirmed when nothing at all is pending (`config_pending: None`).
+        let none_pending = policy_with(vec![("brave", "pass://Vault/Brave", false)]);
+        let (lines, any_pending) =
+            mcp_reference_lines("brave", &headers, None, Some(&none_pending));
+        assert!(!any_pending);
+        assert!(lines[1].contains("already confirmed"), "{lines:?}");
     }
 }
