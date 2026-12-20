@@ -10,6 +10,18 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Whether `entry` is a target's folder as Vendetta registers it:
+/// `…/tools/TARGET/shared`.
+pub fn registered_folder(entry: &str) -> bool {
+    let path = Path::new(entry);
+    path.file_name().is_some_and(|name| name == "shared")
+        && path
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == "tools")
+}
+
 /// A skill's size is read for no more than this many files.
 const MOST_FILES: u64 = 20_000;
 

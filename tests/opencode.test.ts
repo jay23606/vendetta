@@ -985,3 +985,37 @@ test("opencode adds the owner's workflows to a root session's system prompt, nev
     });
   } finally { process.env.PATH = path; }
 });
+
+test("opencode adds each registered folder's skills and gateway entry at load, and never replaces the owner's", async () => {
+  await withPlugin(async ({ hooks, dir }) => {
+    const config = join(dir, "config");
+    const folder = join(dir, "state/tools/host/shared");
+    mkdirSync(join(config, "plugins/.vendetta"), { recursive: true });
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, ".mcp.json"), JSON.stringify({ mcpServers: { vendetta: { type: "stdio", command: "/bin/vendetta", args: ["mcp-bridge", "/run/s.sock"] } } }));
+    writeFileSync(join(config, "plugins/.vendetta/tools.json"), JSON.stringify({ dirs: [folder, "relative", 3] }));
+    const old = process.env.OPENCODE_CONFIG_DIR;
+    process.env.OPENCODE_CONFIG_DIR = config;
+    try {
+      const load = hooks.config as unknown as (config: Record<string, unknown>) => Promise<void>;
+      const owners: Record<string, any> = { skills: { paths: ["/owner/skills"] }, mcp: { brave: { type: "remote", url: "https://b.example/mcp" } } };
+      await load(owners);
+      expect(owners.skills.paths).toEqual(["/owner/skills", join(folder, "skills")]);
+      expect(owners.mcp.brave.url).toBe("https://b.example/mcp");
+      expect(owners.mcp.vendetta).toEqual({ type: "local", command: ["/bin/vendetta", "mcp-bridge", "/run/s.sock"], enabled: true });
+      // Loading again adds nothing twice, and an owner's own `vendetta` entry stays.
+      await load(owners);
+      expect(owners.skills.paths).toHaveLength(2);
+      const own: Record<string, any> = { mcp: { vendetta: { type: "remote", url: "https://mine.example/mcp" } } };
+      await load(own);
+      expect(own.mcp.vendetta.url).toBe("https://mine.example/mcp");
+      // Nothing registered: the config stands as it is.
+      rmSync(join(config, "plugins/.vendetta/tools.json"));
+      const untouched: Record<string, any> = { model: "x" };
+      await load(untouched);
+      expect(untouched).toEqual({ model: "x" });
+    } finally {
+      if (old === undefined) delete process.env.OPENCODE_CONFIG_DIR; else process.env.OPENCODE_CONFIG_DIR = old;
+    }
+  });
+});

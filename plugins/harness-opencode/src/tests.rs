@@ -103,3 +103,117 @@ fn a_sandbox_launch_allows_everything_and_a_model_is_its_flag() {
 fn settings_schema_is_current() {
     vendetta_protocol::plugin_settings::check_settings_schema::<Settings>("harness-opencode");
 }
+
+mod tools {
+    use super::*;
+    use crate::tools::{import, register};
+    use vendetta_harness::{
+        conformance::{ToolsExpect, tools},
+        wire::{ImportRequest, ImportState, Imported, RegisterRequest, Registered},
+    };
+
+    /// OpenCode, its tools calls answered in a temporary config folder.
+    struct InTemp(PathBuf);
+
+    impl Plugin for InTemp {
+        fn id(&self) -> &'static str {
+            "opencode"
+        }
+        fn declaration(&self) -> Declaration {
+            OpenCode.declaration()
+        }
+        fn tools_register(&self, request: &RegisterRequest) -> Result<Registered> {
+            register(&self.0, request)
+        }
+        fn tools_import(&self, request: &ImportRequest) -> Result<Imported> {
+            import(&self.0, request)
+        }
+    }
+
+    const CONFIG: &str = "{\n\t// the owner's\n\t\"$schema\": \"https://opencode.ai/config.json\",\n\t\"mcp\": {\n\t\t\"brave\": {\"type\": \"remote\", \"url\": \"https://b.example/mcp\"},\n\t\t\"plane\": {\"type\": \"remote\", \"url\": \"https://p.example/mcp\", \"headers\": {\"Authorization\": \"Bearer ${PLANE}\"}},\n\t\t\"fs\": {\"type\": \"local\", \"command\": [\"node\", \"fs.js\"]},\n\t\t\"wrapped\": {\"type\": \"local\", \"command\": [\"npx\", \"-y\", \"mcp-remote\", \"https://w.example/mcp\"]}\n\t},\n\t\"theme\": \"dark\"\n}\n";
+
+    fn seed(config: &Path) {
+        fs::create_dir_all(config.join("skills/proton-pass")).unwrap();
+        fs::write(
+            config.join("skills/proton-pass/SKILL.md"),
+            "---\nname: proton-pass\ndescription: Passwords\n---\n",
+        )
+        .unwrap();
+        fs::write(config.join("opencode.json"), CONFIG).unwrap();
+    }
+
+    #[test]
+    fn it_satisfies_the_tools_calls() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("opencode");
+        seed(&config);
+        let folder = directory.path().join("state/tools/host/shared");
+        fs::create_dir_all(&folder).unwrap();
+        tools(
+            Box::leak(Box::new(InTemp(config))),
+            &folder,
+            &ToolsExpect {
+                skills: &["proton-pass"],
+                importable: &["brave", "wrapped"],
+                blocked: &["plane"],
+                not_importable: &["fs"],
+            },
+        );
+    }
+
+    #[test]
+    fn registration_lists_folders_for_the_plugin_and_drops_a_gone_one() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("opencode");
+        let folder = directory.path().join("state/tools/host/shared");
+        fs::create_dir_all(&folder).unwrap();
+        let request = |gone| RegisterRequest {
+            target: "host".into(),
+            dir: folder.clone(),
+            gone,
+        };
+        register(&config, &request(false)).unwrap();
+        let file = config.join("plugins/.vendetta/tools.json");
+        let listed: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            listed["dirs"],
+            serde_json::json!([folder.display().to_string()])
+        );
+        register(&config, &request(true)).unwrap();
+        let listed: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(listed["dirs"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn an_import_keeps_the_owners_other_entries_and_their_formatting() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("opencode");
+        seed(&config);
+        import(
+            &config,
+            &ImportRequest::Remove {
+                skills: vec!["proton-pass".into()],
+                servers: vec!["brave".into(), "wrapped".into()],
+            },
+        )
+        .unwrap();
+        let text = fs::read_to_string(config.join("opencode.json")).unwrap();
+        assert!(text.starts_with("{\n\t// the owner's\n\t\"$schema\""));
+        assert!(
+            text.contains("\"plane\"")
+                && text.contains("\"fs\"")
+                && text.contains("\"theme\": \"dark\"")
+        );
+        assert!(!text.contains("brave") && !text.contains("wrapped"));
+        let Imported::List(list) = import(&config, &ImportRequest::List).unwrap() else {
+            panic!("a list")
+        };
+        assert!(
+            list.servers
+                .iter()
+                .any(|s| s.name == "plane" && s.state == ImportState::Blocked)
+        );
+    }
+}

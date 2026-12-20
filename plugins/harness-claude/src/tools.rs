@@ -58,17 +58,6 @@ fn read(path: &Path) -> Result<Option<String>> {
     }
 }
 
-/// A folder Vendetta registered: a target's `…/tools/TARGET/shared`.
-fn ours(entry: &str) -> bool {
-    let path = Path::new(entry);
-    path.file_name().is_some_and(|name| name == "shared")
-        && path
-            .parent()
-            .and_then(Path::parent)
-            .and_then(Path::file_name)
-            .is_some_and(|name| name == "tools")
-}
-
 pub(crate) fn register(paths: &Paths, request: &RegisterRequest) -> Result<Registered> {
     let file = paths.config.join("settings.json");
     let text = read(&file)?;
@@ -81,7 +70,7 @@ pub(crate) fn register(paths: &Paths, request: &RegisterRequest) -> Result<Regis
     let mut entries: Vec<&str> = held
         .split(':')
         .filter(|entry| !entry.is_empty() && *entry != dir)
-        .filter(|entry| !ours(entry) || Path::new(entry).exists())
+        .filter(|entry| !tools_import::registered_folder(entry) || Path::new(entry).exists())
         .collect();
     if !request.gone {
         entries.push(dir);

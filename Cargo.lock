@@ -4960,6 +4960,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "schemars",
+ "serde_json",
  "tempfile",
  "vendetta-harness",
  "vendetta-protocol",
