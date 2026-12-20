@@ -1040,7 +1040,7 @@ EOF''')
         # The Mod removed with one rm, then reinstalled.
         vm.ssh('rm -rf ~/.claude/skills/vendetta')
         vm.ssh(f'{path} vendetta-harness-claude install')
-        vm.ssh('test -f ~/.claude/skills/vendetta/SKILL.md')
+        vm.ssh('test -f ~/.claude/skills/vendetta/.claude-plugin/plugin.json')
         done = vt('agent create --provider claude --cwd ~/projects/demo --prompt VM-PING-reinstalled', check=False,
                   timeout=180)
         assert done.returncode == 0, f'agent create after reinstall failed:\n{done.stdout}\n{done.stderr}'
