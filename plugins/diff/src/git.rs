@@ -899,13 +899,21 @@ impl Mirror {
 
     /// `from..to`'s commits, newest first, with author and subject, counts zero:
     /// `commit_counts` reads those, for the commits not yet known.
-    pub fn commit_list(&self, from: &str, to: &str) -> Result<Vec<CommitStat>> {
-        let out = self.git(&[
-            "log",
-            "--no-show-signature",
-            "--format=%H%x00%an%x00%ct%x00%s",
-            &format!("{from}..{to}"),
-        ])?;
+    pub fn commit_list(&self, from: &str, to: &str, deadline: Instant) -> Result<Vec<CommitStat>> {
+        let (ok, out) = run_env(
+            Some(&self.dir),
+            &[
+                "log",
+                "--no-show-signature",
+                "--format=%H%x00%an%x00%ct%x00%s",
+                &format!("{from}..{to}"),
+            ],
+            None,
+            &[],
+            deadline.saturating_duration_since(Instant::now()),
+        )?;
+        ensure!(ok, "git log found nothing");
+        let out = text(out);
         Ok(out
             .lines()
             .filter_map(|line| {
@@ -924,7 +932,11 @@ impl Mirror {
 
     /// Lines added and removed by each of `shas` (a merge or an empty commit
     /// has none), read by at most [`NUMSTAT_JOBS`] git calls at once.
-    pub fn commit_counts(&self, shas: &[String]) -> Result<HashMap<String, (u32, u32)>> {
+    pub fn commit_counts(
+        &self,
+        shas: &[String],
+        deadline: Instant,
+    ) -> Result<HashMap<String, (u32, u32)>> {
         let size = shas.len().div_ceil(NUMSTAT_JOBS).max(NUMSTAT_MIN);
         let dir = self.dir.as_path();
         let outs: Vec<Result<String>> = thread::scope(|scope| {
@@ -933,7 +945,7 @@ impl Mirror {
                 .map(|chunk| {
                     scope.spawn(move || {
                         let input = chunk.join("\n") + "\n";
-                        let (ok, out) = run(
+                        let (ok, out) = run_env(
                             Some(dir),
                             &[
                                 "diff-tree",
@@ -942,8 +954,11 @@ impl Mirror {
                                 "--no-renames",
                                 "-r",
                                 "--root",
+                                "-z",
                             ],
                             Some(input.as_bytes()),
+                            &[],
+                            deadline.saturating_duration_since(Instant::now()),
                         )?;
                         ensure!(ok, "git diff-tree found nothing");
                         Ok(text(out))
@@ -953,7 +968,7 @@ impl Mirror {
             jobs.into_iter()
                 .map(|job| {
                     job.join()
-                        .unwrap_or_else(|_| Err(anyhow::anyhow!("a numstat job panicked")))
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
                 })
                 .collect()
         });
@@ -962,13 +977,15 @@ impl Mirror {
         for out in outs {
             let out = out?;
             let mut current: Option<String> = None;
-            for line in out.lines() {
-                if !line.contains('\t') {
-                    current = Some(line.trim().to_owned());
+            // `-z`: records end in NUL, so a path with a newline stays one record;
+            // a stat record has tabs, the commit id before its records has none.
+            for record in out.split('\0') {
+                if !record.contains('\t') {
+                    current = Some(record.trim().to_owned());
                     continue;
                 }
                 if let Some(total) = current.as_ref().and_then(|sha| counts.get_mut(sha)) {
-                    let mut parts = line.split('\t');
+                    let mut parts = record.split('\t');
                     total.0 += parts
                         .next()
                         .and_then(|n| n.parse::<u32>().ok())

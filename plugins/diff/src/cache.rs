@@ -11,12 +11,16 @@ use anyhow::Result;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 /// Diffs kept.
 const SETS: usize = 24;
 /// Commits whose counts are kept.
 const NUMSTATS: usize = 20_000;
+/// The longest a range's commit list and counts take together: below the
+/// plugin's 120 s heartbeat.
+const RANGE_LIMIT: Duration = Duration::from_secs(90);
 /// Lines of patches kept across them all.
 const LINES: usize = 400_000;
 
@@ -44,11 +48,32 @@ pub struct Cache {
     numstats: HashMap<String, (u32, u32)>,
     /// Commits whose counts were read from git.
     pub numstat_reads: usize,
+    /// Commits whose counts are kept; zero is [`NUMSTATS`].
+    pub numstat_cap: usize,
     /// Each tip's commits on no remote branch; forgotten when its repo is fetched.
     remote: HashMap<String, Rc<HashSet<String>>>,
 }
 
 impl Cache {
+    #[cfg(test)]
+    pub fn numstat_len(&self) -> usize {
+        self.numstats.len()
+    }
+
+    /// Forgets the ranges read, keeping each commit's counts.
+    #[cfg(test)]
+    pub fn forget_ranges(&mut self) {
+        self.commits.clear();
+    }
+
+    fn cap(&self) -> usize {
+        if self.numstat_cap == 0 {
+            NUMSTATS
+        } else {
+            self.numstat_cap
+        }
+    }
+
     fn touch(&mut self, key: &(String, String)) {
         self.order.retain(|k| k != key);
         self.order.push_back(key.clone());
@@ -162,21 +187,45 @@ impl Cache {
         if let Some(found) = self.commits.get(&key) {
             return Ok(found.clone());
         }
-        let mut list = mirror.commit_list(from, to)?;
-        if self.numstats.len() + list.len() > NUMSTATS {
-            self.numstats.clear();
-        }
+        let deadline = Instant::now() + RANGE_LIMIT;
+        let mut list = mirror.commit_list(from, to, deadline)?;
         let unknown: Vec<String> = list
             .iter()
             .filter(|c| !self.numstats.contains_key(&c.sha))
             .map(|c| c.sha.clone())
             .collect();
+        let mut fresh = HashMap::new();
         if !unknown.is_empty() {
             self.numstat_reads += unknown.len();
-            self.numstats.extend(mirror.commit_counts(&unknown)?);
+            fresh = mirror.commit_counts(&unknown, deadline)?;
+            // Room for what was read, taken from commits this range lacks.
+            let cap = self.cap();
+            let need = (self.numstats.len() + fresh.len()).saturating_sub(cap);
+            if need > 0 {
+                let here: HashSet<&str> = list.iter().map(|c| c.sha.as_str()).collect();
+                let victims: Vec<String> = self
+                    .numstats
+                    .keys()
+                    .filter(|sha| !here.contains(sha.as_str()))
+                    .take(need)
+                    .cloned()
+                    .collect();
+                for sha in victims {
+                    self.numstats.remove(&sha);
+                }
+            }
+            for (sha, counts) in &fresh {
+                if self.numstats.len() >= cap {
+                    break;
+                }
+                self.numstats.insert(sha.clone(), *counts);
+            }
         }
         for commit in &mut list {
-            if let Some(&(add, del)) = self.numstats.get(&commit.sha) {
+            if let Some(&(add, del)) = fresh
+                .get(&commit.sha)
+                .or_else(|| self.numstats.get(&commit.sha))
+            {
                 (commit.add, commit.del) = (add, del);
             }
         }
