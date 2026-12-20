@@ -25,9 +25,12 @@ above() {
 # The project page's rows in a dump of file $1: those after the home list's grouping switch, empty
 # until the page (project-view) is drawn over it.
 page_rows() {
-  local from
+  local from rest
   from=$(grep -n "id=home-grouping\b" "$1" | tail -1 | cut -d: -f1)
-  [ -n "$from" ] && tail -n +"$((from + 1))" "$1" | grep -q "id=project-view\b" && tail -n +"$((from + 1))" "$1"
+  [ -n "$from" ] || return 1
+  rest=$(tail -n +"$((from + 1))" "$1")
+  grep -q "id=project-view\b" <<< "$rest" || return 1
+  printf '%s\n' "$rest"
 }
 # Whether, on the project page of dump file $3, id $1 is drawn above id $2.
 page_above() {
@@ -38,7 +41,11 @@ page_above() {
   [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
 }
 # Whether the project page of dump file $2 draws id $1.
-page_has() { page_rows "$2" | grep -q "id=$1\b"; }
+page_has() {
+  local rows
+  rows=$(page_rows "$2") || return 1
+  grep -q "id=$1\b" <<< "$rows"
+}
 above_page() { page_above "$2" "$3" "$out/$1.txt"; }
 theme=${ISIM_DARK:+-dark}
 theme=${theme:--light}
