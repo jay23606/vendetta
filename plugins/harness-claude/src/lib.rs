@@ -102,7 +102,13 @@ impl Plugin for Claude {
         &self,
         request: &vendetta_harness::wire::ReloadRequest,
     ) -> Result<vendetta_harness::wire::Reloaded> {
-        reload::reload(&request.target, request.revision)
+        reload::reload(
+            &request.target,
+            &reload::Applied {
+                skills: request.skills.clone(),
+                gateway: request.gateway,
+            },
+        )
     }
 
     fn tools_import(

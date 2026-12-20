@@ -19,7 +19,17 @@ use vendetta_harness::wire::{
 };
 
 /// The folder of each target now, and the revision it reflects.
-static DESIRED: Mutex<BTreeMap<String, (PathBuf, Option<u64>)>> = Mutex::new(BTreeMap::new());
+static DESIRED: Mutex<BTreeMap<String, (PathBuf, Content)>> = Mutex::new(BTreeMap::new());
+
+/// What a target's folder holds, as its report says.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Content {
+    pub revision: Option<u64>,
+    /// `sha256:<hex>` over the skills' names and hashes.
+    pub skills: String,
+    /// Whether `.mcp.json` names the gateway.
+    pub gateway: bool,
+}
 /// The sessions told to restart, once each, never once per revision.
 static TOLD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 /// The most sessions remembered as told.
@@ -64,13 +74,13 @@ fn harnesses() -> Vec<String> {
 /// The tools plugin reported these targets and folders: every running
 /// harness registers them, and removes the ones that are gone. Returns at
 /// once; the calls run as jobs, each bounded by its own deadline.
-pub fn desired(targets: Vec<(String, PathBuf, Option<u64>)>) {
-    let moved: Vec<(String, PathBuf, u64)>;
+pub fn desired(targets: Vec<(String, PathBuf, Content)>) {
+    let moved: Vec<(String, PathBuf, Content)>;
     {
         let mut held = DESIRED.lock().unwrap();
-        let next: BTreeMap<String, (PathBuf, Option<u64>)> = targets
+        let next: BTreeMap<String, (PathBuf, Content)> = targets
             .into_iter()
-            .map(|(id, dir, revision)| (id, (dir, revision)))
+            .map(|(id, dir, content)| (id, (dir, content)))
             .collect();
         if *held == next {
             return;
@@ -78,10 +88,17 @@ pub fn desired(targets: Vec<(String, PathBuf, Option<u64>)>) {
         // A target already held whose revision moved: its sessions reload.
         moved = next
             .iter()
-            .filter_map(|(id, (dir, revision))| {
-                let was = held.get(id)?.1?;
-                let now = (*revision).filter(|now| *now != was)?;
-                Some((id.clone(), dir.clone(), now))
+            .filter_map(|(id, (dir, content))| {
+                let was = held.get(id)?.1.revision?;
+                let now = content.revision.filter(|now| *now != was)?;
+                Some((
+                    id.clone(),
+                    dir.clone(),
+                    Content {
+                        revision: Some(now),
+                        ..content.clone()
+                    },
+                ))
             })
             .collect();
         *held = next;
@@ -95,8 +112,8 @@ pub fn desired(targets: Vec<(String, PathBuf, Option<u64>)>) {
 /// Tells each registered harness's running sessions that `target`'s folder
 /// changed (`tools_reload`), and notes once per session those that must be
 /// restarted.
-fn reload(id: &str, moved: &[(String, PathBuf, u64)]) {
-    for (target, dir, revision) in moved {
+fn reload(id: &str, moved: &[(String, PathBuf, Content)]) {
+    for (target, dir, content) in moved {
         let registered = DONE
             .lock()
             .unwrap()
@@ -108,7 +125,9 @@ fn reload(id: &str, moved: &[(String, PathBuf, u64)]) {
         let request = ReloadRequest {
             target: target.clone(),
             dir: dir.clone(),
-            revision: *revision,
+            revision: content.revision.unwrap_or_default(),
+            skills: content.skills.clone(),
+            gateway: content.gateway,
         };
         let answer = harness_link::link(id).and_then(|link| link.get().tools_reload(&request));
         match answer {
@@ -148,7 +167,7 @@ fn apply_later(harness: String) {
 }
 
 /// Registers, then reloads what `moved` names.
-fn apply_later_then(harness: String, moved: Vec<(String, PathBuf, u64)>) {
+fn apply_later_then(harness: String, moved: Vec<(String, PathBuf, Content)>) {
     let name = harness.clone();
     if !harness_link::later(move || {
         apply(&harness);

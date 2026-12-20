@@ -250,6 +250,8 @@ pub fn tools(plugin: &'static dyn Plugin, dir: &std::path::Path, expect: &ToolsE
             target: "host".into(),
             dir: dir.to_owned(),
             revision: 1,
+            skills: "sha256:00".into(),
+            gateway: false,
         })
         .unwrap_or_else(|error| panic!("{id} could not answer a reload: {error:#}"));
     assert!(

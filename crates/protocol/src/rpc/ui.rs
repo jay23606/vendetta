@@ -879,6 +879,13 @@ pub struct ToolsTargetState {
     /// The manifest revision the folder reflects.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<u64>,
+    /// A digest over the folder's skill names and content hashes, sorted
+    /// (`sha256:<hex>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<String>,
+    /// Whether `.mcp.json` names the gateway.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway: Option<bool>,
     /// The Claude sessions using each server now, at most 256 servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp_in_use: Option<BTreeMap<String, u64>>,

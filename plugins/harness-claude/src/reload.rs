@@ -9,6 +9,7 @@
 mod reloader;
 
 use anyhow::Result;
+pub use reloader::Applied;
 use reloader::{CONFIRM, REFUSALS, Reloader, SETTLED, Session};
 use serde_json::{Value, json};
 use std::{
@@ -86,17 +87,17 @@ fn run() -> Result<()> {
     }
 }
 
-/// `tools_reload` of `target` at `revision`: when it differs from the last
-/// one applied, the sessions that predate it reload once idle (named
+/// `tools_reload` of `target` holding `now`: when its skills or gateway differ
+/// from the last applied, the sessions that predate it reload once idle (named
 /// `pending`, or `reloading` while one is on its way). A session the reload
 /// cannot reach is noted to restart once, by this plugin.
-pub fn reload(target: &str, revision: u64) -> Result<Reloaded> {
+pub fn reload(target: &str, now: &Applied) -> Result<Reloaded> {
     let Some(shared) = SHARED.get() else {
         return Ok(Reloaded::default());
     };
     let live = live(shared)?;
     let mut state = shared.state.lock().unwrap();
-    let sessions = state.reloader.ask(target, revision, &live, |session| {
+    let sessions = state.reloader.ask(target, now, &live, |session| {
         helper(shared, (&session.provider, session.pid, &session.start)).is_some()
     });
     // A session that must restart was noted once by the reloader; it is not named.
@@ -225,7 +226,10 @@ fn pass(shared: &Shared) -> Result<()> {
         let Some(pending) = reloader.pending.remove(&key) else {
             continue;
         };
-        reloader.kept.loaded.insert(key.clone(), pending.revision);
+        reloader
+            .kept
+            .loaded
+            .insert(key.clone(), pending.applied.clone());
         reloader.note(&pending.conversation_key, "Reloaded to pick up new tools");
     }
     Ok(())

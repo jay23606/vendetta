@@ -1,8 +1,9 @@
 //! Claude sessions kept in step with the folder a target registered.
 //!
 //! Claude reads a plugin's skills and MCP servers when a session starts or
-//! its plugins reload. When `tools_reload` brings a revision of a target that
-//! differs from the last one applied, each live session reloads its plugins
+//! its plugins reload. When `tools_reload` brings a target's skills digest or
+//! gateway that differs from the last applied (a tool change needs none: the
+//! gateway tells sessions by `list_changed`), each live session reloads its plugins
 //! once idle (`/reload-plugins --force`: the conversation stays, the next
 //! message is not cached), never one working, asking, or awaiting approval.
 //! A reload is confirmed by the Mod registering again, as a plugin reload
@@ -12,9 +13,9 @@
 //! again and never after a reload.
 //!
 //! What is kept across a restart of this plugin (`shared-reload.json` in its
-//! state folder): the revision last applied per target, and which sessions
+//! state folder): the skills digest and gateway last applied per target, and which sessions
 //! reloaded or were told, by process key. Never a prompt. The folder itself
-//! is never read: a revision is all the call carries.
+//! is never read: its digest and gateway are all the call carries.
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -36,7 +37,7 @@ const NOTES: usize = 64;
 pub const REFUSALS: u8 = 5;
 #[derive(Clone, Debug)]
 pub struct Pending {
-    pub revision: u64,
+    pub applied: Applied,
     pub id: String,
     pub conversation_key: String,
     pub provider: String,
@@ -48,13 +49,21 @@ pub struct Pending {
     pub refusals: u8,
 }
 
-/// What survives a restart: no reload runs twice for one revision.
+/// What a target's folder held when its sessions were last reloaded for it:
+/// the skills digest and whether the gateway is named.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Applied {
+    pub skills: String,
+    pub gateway: bool,
+}
+
+/// What survives a restart: no reload runs twice for one content.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Kept {
-    /// The revision last applied, by target.
-    pub applied: BTreeMap<String, u64>,
-    /// Sessions whose plugins reloaded, with the revision.
-    pub loaded: BTreeMap<String, u64>,
+    /// The content last applied, by target.
+    pub applied: BTreeMap<String, Applied>,
+    /// Sessions whose plugins reloaded, with the content.
+    pub loaded: BTreeMap<String, Applied>,
     /// Sessions told to restart for new tools: told once, never again.
     pub told: BTreeSet<String>,
 }
@@ -134,11 +143,11 @@ pub fn helper(records: &Path, provider: &str, pid: u32, start: &str) -> Option<S
 
 impl Reloader {
     /// `session` waits for a reload once idle.
-    fn queue(&mut self, session: &Session, revision: u64) {
+    fn queue(&mut self, session: &Session, applied: &Applied) {
         self.pending
             .entry(session.process_key.clone())
             .or_insert(Pending {
-                revision,
+                applied: applied.clone(),
                 id: session.id.clone(),
                 conversation_key: session.conversation_key.clone(),
                 provider: session.provider.clone(),
@@ -165,7 +174,7 @@ impl Reloader {
         let Some(pending) = self.pending.remove(key) else {
             return false;
         };
-        if self.kept.loaded.get(key) == Some(&pending.revision)
+        if self.kept.loaded.get(key) == Some(&pending.applied)
             || !self.kept.told.insert(key.to_owned())
         {
             return false;
@@ -190,22 +199,29 @@ impl Reloader {
             .push((conversation_key.to_owned(), text.to_owned()));
     }
 
-    /// `tools_reload` of `target` at `revision`. One that differs from the
-    /// last applied queues a reload of every live session; a session with no
-    /// Mod connection (`has_mod`) is told to restart now. The same revision
-    /// again changes nothing and names the sessions still waiting.
+    /// `tools_reload` of `target` holding `now`. Skills or a gateway that
+    /// differ from the last applied queue a reload of every live session; a
+    /// session with no Mod connection (`has_mod`) is told to restart now.
+    /// The same content again (another revision of picks that changed no
+    /// skill nor the gateway) changes nothing and names the sessions still
+    /// waiting.
     pub fn ask(
         &mut self,
         target: &str,
-        revision: u64,
+        now: &Applied,
         live: &[Session],
         has_mod: impl Fn(&Session) -> bool,
     ) -> Vec<Value> {
-        let changed = self.kept.applied.insert(target.to_owned(), revision) != Some(revision);
+        let changed = self
+            .kept
+            .applied
+            .insert(target.to_owned(), now.clone())
+            .as_ref()
+            != Some(now);
         let mut sessions = Vec::new();
         for session in live {
-            if changed && self.kept.loaded.get(&session.process_key) != Some(&revision) {
-                self.queue(session, revision);
+            if changed && self.kept.loaded.get(&session.process_key) != Some(now) {
+                self.queue(session, now);
                 if !has_mod(session) {
                     self.give_up(&session.process_key);
                     sessions.push(json!({"conversation_key": session.conversation_key,
@@ -278,11 +294,18 @@ mod tests {
         }
     }
 
+    fn content(skills: &str, gateway: bool) -> Applied {
+        Applied {
+            skills: skills.into(),
+            gateway,
+        }
+    }
+
     #[test]
-    fn a_new_revision_queues_each_session_and_the_same_one_changes_nothing() {
+    fn changed_skills_or_gateway_queue_each_session_and_the_same_content_changes_nothing() {
         let live = [session("a", true), session("b", false)];
         let mut state = Reloader::default();
-        let said = state.ask("agents", 3, &live, |_| true);
+        let said = state.ask("agents", &content("sha256:1", false), &live, |_| true);
         assert_eq!(
             said,
             vec![
@@ -291,40 +314,72 @@ mod tests {
             ]
         );
         assert_eq!(state.forced().len(), 2);
-        // The same revision again: still waiting, nothing queued twice.
-        assert_eq!(state.ask("agents", 3, &live, |_| true), said);
+        // The same content again (a pick of tools moved the revision): nothing new.
+        assert_eq!(
+            state.ask("agents", &content("sha256:1", false), &live, |_| true),
+            said
+        );
         assert_eq!(state.pending.len(), 2);
-        // Another target has its own last revision.
+        // Done: the same content asks nothing of anyone.
         state.pending.clear();
-        assert_eq!(state.ask("sandbox:x", 3, &live, |_| true).len(), 2);
-        // Once reloaded, the same revision is not asked of that session again.
+        for key in ["a", "b"] {
+            state
+                .kept
+                .loaded
+                .insert(key.into(), content("sha256:1", false));
+        }
+        assert!(
+            state
+                .ask("agents", &content("sha256:1", false), &live, |_| true)
+                .is_empty()
+        );
+        // New skills, or the gateway coming, reload again.
+        assert_eq!(
+            state
+                .ask("agents", &content("sha256:2", false), &live, |_| true)
+                .len(),
+            2
+        );
         state.pending.clear();
-        state.kept.loaded.insert("a".into(), 4);
-        let said = state.ask("agents", 4, &live, |_| true);
-        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!(
+            state
+                .ask("agents", &content("sha256:2", true), &live, |_| true)
+                .len(),
+            2
+        );
+        // Another target has its own last content.
+        state.pending.clear();
+        assert_eq!(
+            state
+                .ask("sandbox:x", &content("sha256:2", true), &live, |_| true)
+                .len(),
+            2
+        );
     }
 
     #[test]
     fn a_session_with_no_mod_is_told_to_restart_once_per_session() {
         let live = [session("a", true)];
         let mut state = Reloader::default();
-        let said = state.ask("agents", 1, &live, |_| false);
+        let said = state.ask("agents", &content("sha256:1", false), &live, |_| false);
         assert_eq!(
             said,
             vec![json!({"conversation_key": "c-a", "state": "restart"})]
         );
         assert_eq!(state.notes.len(), 1);
-        // A later revision: still named, never a second note.
-        state.ask("agents", 2, &live, |_| false);
+        state.ask("agents", &content("sha256:2", true), &live, |_| false);
         assert_eq!(state.notes.len(), 1);
         assert!(state.pending.is_empty());
     }
 
     #[test]
-    fn a_session_that_reloaded_for_the_revision_is_never_told_to_restart() {
+    fn a_session_that_reloaded_for_the_content_is_never_told_to_restart() {
         let mut state = Reloader::default();
-        state.queue(&session("a", true), 5);
-        state.kept.loaded.insert("a".into(), 5);
+        state.queue(&session("a", true), &content("sha256:5", true));
+        state
+            .kept
+            .loaded
+            .insert("a".into(), content("sha256:5", true));
         assert!(!state.give_up("a"));
         assert!(state.notes.is_empty());
     }
@@ -336,16 +391,19 @@ mod tests {
         assert_eq!(load(&path), Kept::default());
         let live = [session("a", true)];
         let mut state = Reloader::default();
-        state.ask("agents", 7, &live, |_| true);
+        state.ask("agents", &content("sha256:7", true), &live, |_| true);
         state.pending.clear();
-        state.kept.loaded.insert("a".into(), 7);
+        state
+            .kept
+            .loaded
+            .insert("a".into(), content("sha256:7", true));
         save(&path, &state.kept).unwrap();
         let mut again = Reloader {
             kept: load(&path),
             ..Reloader::default()
         };
         assert_eq!(again.kept, state.kept);
-        let said = again.ask("agents", 7, &live, |_| true);
+        let said = again.ask("agents", &content("sha256:7", true), &live, |_| true);
         assert!(said.is_empty() && again.pending.is_empty(), "{said:?}");
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();

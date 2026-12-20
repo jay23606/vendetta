@@ -109,7 +109,11 @@ pub fn register_reported() {
             Some((
                 target.id.clone(),
                 target.dir.clone()?.into(),
-                target.revision,
+                vendetta_agents::agents::harness_tools::Content {
+                    revision: target.revision,
+                    skills: target.skills.clone().unwrap_or_default(),
+                    gateway: target.gateway.unwrap_or_default(),
+                },
             ))
         })
         .collect();

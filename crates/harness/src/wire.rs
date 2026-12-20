@@ -497,6 +497,11 @@ pub struct ReloadRequest {
     /// The target's folder, as in `tools_register`.
     pub dir: PathBuf,
     pub revision: u64,
+    /// A digest over the folder's skill names and content hashes, sorted
+    /// (`sha256:<hex>`).
+    pub skills: String,
+    /// Whether `.mcp.json` names the gateway.
+    pub gateway: bool,
 }
 
 /// What a `tools_reload` did. `needed` is false for a harness whose next
