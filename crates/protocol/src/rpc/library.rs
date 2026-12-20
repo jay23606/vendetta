@@ -20,6 +20,7 @@ pub(crate) fn schemas() -> Vec<Typed> {
         typed::<McpList>(),
         typed::<McpLoginBegin>(),
         typed::<McpLoginFinish>(),
+        typed::<SkillImport>(),
     ]
 }
 
@@ -238,3 +239,38 @@ pub struct McpLoginFinish {
 }
 
 request!(McpLoginFinish = "mcp_login_finish" => McpRow);
+
+/// Copies skills the owner's harnesses hold into the library, once, and
+/// removes the real folder of each that lies in a skills folder of
+/// theirs (`~/.agents/skills`, `~/.claude/skills`, `~/.codex/skills`,
+/// OpenCode's). The harnesses' own entries are removed afterwards, by the
+/// caller, through `tools_harness_import`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SkillImport {
+    pub skills: Vec<ImportedSkill>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImportedSkill {
+    pub name: String,
+    /// The folder the skill really is in, absolute.
+    pub folder: String,
+    /// Remove `folder` once the library holds a verified copy: refused
+    /// unless it lies in a skills folder of a harness.
+    #[serde(default)]
+    pub remove_real: bool,
+    /// Flagged files, by path and digest.
+    #[serde(default)]
+    pub confirm: Vec<Confirmed>,
+}
+
+request!(SkillImport = "skill_import" => SkillImported);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SkillImported {
+    pub installed: Vec<SkillRow>,
+    /// The folders removed.
+    pub removed: Vec<String>,
+}

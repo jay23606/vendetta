@@ -152,6 +152,27 @@ def main():
             skill(root, 'mine', 'live two')
             wait_for(lambda: 'live two' in live.read_text(), 'a change to the live folder is delivered')
 
+            # Import copies a folder of a harness into the library once and checks it; a
+            # folder outside the harnesses' skills folders (a repository checkout a link
+            # points at) is never removed, and a request to is refused whole.
+            taken = root / 'taken'
+            skill(taken, 'imported', 'taken from a harness')
+            refused = control.call(
+                'skill_import', {'skills': [{'name': 'imported', 'folder': str(taken / 'imported'),
+                                             'remove_real': True}]}, error=True, timeout=180)
+            assert 'outside' in json.dumps(refused), refused
+            assert 'imported' not in listed()
+            done = control.call('skill_import', {'skills': [{'name': 'imported', 'folder': str(taken / 'imported')}]},
+                                timeout=180)
+            assert [row['name'] for row in done['installed']] == ['imported'] and done['removed'] == [], done
+            assert (taken / 'imported/SKILL.md').is_file()
+            wait_for(lambda: (shared / 'skills/imported/SKILL.md').is_file()
+                     and 'taken from a harness' in (shared / 'skills/imported/SKILL.md').read_text(),
+                     'the imported skill is delivered')
+            twice = control.call('skill_import', {'skills': [{'name': 'imported', 'folder': str(taken / 'imported')}]},
+                                 error=True, timeout=180)
+            assert 'already' in json.dumps(twice), twice
+
             # Remove takes it from the library and the folder.
             vendetta('skill', 'remove', 'pass', '--yes')
             wait_for(lambda: not copy.exists() and 'pass' not in listed(), 'the removed skill is gone')

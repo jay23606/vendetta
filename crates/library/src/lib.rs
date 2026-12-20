@@ -7,6 +7,7 @@ pub mod cli;
 pub mod discover;
 pub mod entries;
 pub mod files;
+pub mod import;
 pub mod mcp;
 pub mod scan;
 pub mod source;

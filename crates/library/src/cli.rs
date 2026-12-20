@@ -6,8 +6,9 @@ use clap::Subcommand;
 use std::time::Duration;
 use vendetta_protocol::Client;
 use vendetta_protocol::rpc::library::{
-    Confirmed, McpAdd, McpList, McpLoginBegin, McpLoginFinish, McpRemove, McpRow, ReviewedSkill,
-    SkillInstall, SkillList, SkillRemove, SkillReview, SkillReviewed, SkillRow, SkillUpdate,
+    Confirmed, ImportedSkill, McpAdd, McpList, McpLoginBegin, McpLoginFinish, McpRemove, McpRow,
+    ReviewedSkill, SkillImport, SkillInstall, SkillList, SkillRemove, SkillReview, SkillReviewed,
+    SkillRow, SkillUpdate,
 };
 
 /// How long a fetch may take through the worker.
@@ -51,6 +52,19 @@ pub enum Command {
         /// Only say whether it changed.
         #[arg(long)]
         check: bool,
+        /// Confirm a flagged file, `PATH:SHA256`.
+        #[arg(long = "confirm")]
+        confirm: Vec<String>,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Take the skills your harnesses hold (Claude's, Codex's, omp's, OpenCode's,
+    /// Antigravity's and `~/.agents/skills`) into the library, once: each is
+    /// copied and checked, then removed from the harnesses. A skill several
+    /// of them link is one.
+    Import {
+        /// Only these; all when none.
+        names: Vec<String>,
         /// Confirm a flagged file, `PATH:SHA256`.
         #[arg(long = "confirm")]
         confirm: Vec<String>,
@@ -207,8 +221,211 @@ fn line(skill: &SkillRow) -> String {
     format!("{:<24} {from}", skill.name)
 }
 
+fn harness_import(client: &Client, op: serde_json::Value) -> Result<serde_json::Value> {
+    client
+        .call_timeout("tools_harness_import", op, FETCH_TIME)
+        .context("Asking the harnesses")
+}
+
+fn import_skills(names: Vec<String>, given: Vec<String>, yes: bool) -> Result<()> {
+    let client = worker()?;
+    let home =
+        std::path::PathBuf::from(vendetta_protocol::dirs::var_os("HOME").context("No HOME")?);
+    let config = vendetta_protocol::dirs::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join(".config"));
+    let listed = harness_import(&client, serde_json::json!({"op": "list"}))?;
+    let (mut found, clashes) =
+        crate::import::found(&listed["results"], &home.join(".agents/skills"));
+    found.retain(|skill| names.is_empty() || names.contains(&skill.name));
+    for clash in &clashes {
+        eprintln!("Skipped: {clash}");
+    }
+    if found.is_empty() {
+        println!("No skills to import");
+        return Ok(());
+    }
+    let roots = crate::import::scanned(&home, &config);
+    let mut reviewed = Vec::new();
+    for skill in &found {
+        let review = client.request_timeout(
+            &SkillReview {
+                source: skill.real.display().to_string(),
+                git_ref: None,
+                live: true,
+            },
+            FETCH_TIME,
+        )?;
+        let Some(one) = review.skills.into_iter().find(|one| one.name == skill.name) else {
+            eprintln!(
+                "Skipped {}: {} holds no skill of that name",
+                skill.name,
+                skill.real.display()
+            );
+            continue;
+        };
+        println!();
+        print_skill(&one);
+        println!(
+            "In: {}",
+            skill
+                .entries
+                .iter()
+                .map(|(harness, path)| format!("{harness} ({})", path.display()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        reviewed.push((skill, one));
+    }
+    println!();
+    anyhow::ensure!(!reviewed.is_empty(), "Nothing to import");
+    let picked: Vec<&ReviewedSkill> = reviewed.iter().map(|(_, one)| one).collect();
+    if !confirm(
+        &format!(
+            "Copy {} into the library and remove them from your harnesses?",
+            picked
+                .iter()
+                .map(|s| s.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        yes,
+    )? {
+        bail!("Not imported");
+    }
+    let confirmed = flagged(&picked, confirmed(&given)?, yes)?;
+    let skills = reviewed
+        .iter()
+        .map(|(skill, one)| ImportedSkill {
+            name: skill.name.clone(),
+            folder: skill.real.display().to_string(),
+            remove_real: crate::import::removable(&skill.real, &roots).is_ok(),
+            confirm: confirmed
+                .iter()
+                .filter(|file| one.files.iter().any(|f| f.path == file.path))
+                .cloned()
+                .collect(),
+        })
+        .collect();
+    let done = client.request_timeout(&SkillImport { skills }, FETCH_TIME)?;
+    for skill in &done.installed {
+        println!("Imported {}", line(skill));
+    }
+    for folder in &done.removed {
+        println!("Removed {folder}");
+    }
+    // The copies are verified: the harnesses' entries go, exactly these.
+    let removed = harness_import(
+        &client,
+        serde_json::json!({"op": "remove", "skills": done.installed.iter().map(|s| &s.name).collect::<Vec<_>>()}),
+    )?;
+    for (harness, reply) in removed["results"].as_object().into_iter().flatten() {
+        match reply["error"].as_str() {
+            Some(error) => eprintln!("{harness}: could not remove its entries: {error}"),
+            None => println!("{harness}: entries removed"),
+        }
+    }
+    Ok(())
+}
+
+fn import_servers(names: Vec<String>, yes: bool) -> Result<()> {
+    let client = worker()?;
+    let listed = harness_import(&client, serde_json::json!({"op": "list"}))?;
+    let mut take: std::collections::BTreeMap<
+        String,
+        (
+            String,
+            std::collections::BTreeMap<String, String>,
+            Vec<String>,
+        ),
+    > = std::collections::BTreeMap::new();
+    for (harness, reply) in listed["results"].as_object().into_iter().flatten() {
+        for server in reply["servers"].as_array().into_iter().flatten() {
+            let Some(name) = server["name"].as_str() else {
+                continue;
+            };
+            if !names.is_empty() && !names.iter().any(|wanted| wanted == name) {
+                continue;
+            }
+            match server["state"].as_str() {
+                Some("importable") => {
+                    let url = server["url"].as_str().unwrap_or_default().to_owned();
+                    let headers = server["headers"]
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                        .collect();
+                    match take.get_mut(name) {
+                        Some((same, _, who)) if *same == url => who.push(harness.clone()),
+                        Some(_) => eprintln!(
+                            "Skipped {name} in {harness}: another harness holds a different {name}"
+                        ),
+                        None => {
+                            take.insert(name.to_owned(), (url, headers, vec![harness.clone()]));
+                        }
+                    }
+                }
+                Some("blocked") => eprintln!(
+                    "{name} in {harness}: {}",
+                    server["hint"].as_str().unwrap_or("a header holds a secret")
+                ),
+                _ => eprintln!(
+                    "{name} in {harness}: runs a process, which Vendetta does not run; add its URL with `vendetta mcp add`"
+                ),
+            }
+        }
+    }
+    if take.is_empty() {
+        println!("No servers to import");
+        return Ok(());
+    }
+    for (name, (url, headers, who)) in &take {
+        println!("{name}  {url}  (in {})", who.join(", "));
+        for (header, value) in headers {
+            println!("  {header}: {value}");
+        }
+    }
+    if !confirm(
+        "Add them to the library and remove them from your harnesses?",
+        yes,
+    )? {
+        bail!("Not imported");
+    }
+    let mut imported = Vec::new();
+    for (name, (url, headers, _)) in take {
+        match client.request(&McpAdd {
+            name: name.clone(),
+            url,
+            headers,
+        }) {
+            Ok(row) => {
+                println!("Imported {}", mcp_line(&row));
+                imported.push(name);
+            }
+            Err(error) => eprintln!("Skipped {name}: {error:#}"),
+        }
+    }
+    let removed = harness_import(
+        &client,
+        serde_json::json!({"op": "remove", "servers": imported}),
+    )?;
+    for (harness, reply) in removed["results"].as_object().into_iter().flatten() {
+        match reply["error"].as_str() {
+            Some(error) => eprintln!("{harness}: could not remove its entries: {error}"),
+            None => println!("{harness}: entries removed"),
+        }
+    }
+    Ok(())
+}
+
 pub fn run(command: Command) -> Result<()> {
     match command {
+        Command::Import {
+            names,
+            confirm,
+            yes,
+        } => import_skills(names, confirm, yes)?,
         Command::Review {
             source,
             git_ref,
@@ -402,6 +619,15 @@ pub enum McpCommand {
     /// Sign in to a server that asks for it: your browser opens its page, and
     /// the token is kept in the `[plugins.tools] tokens` vault.
     Login { name: String },
+    /// Take the HTTP servers your harnesses hold into the library, once, and
+    /// remove them from the harnesses. A server with a secret in its header is
+    /// listed with what to do, never copied.
+    Import {
+        /// Only these; all when none.
+        names: Vec<String>,
+        #[arg(long)]
+        yes: bool,
+    },
     /// The library's servers.
     List {
         #[arg(long)]
@@ -448,6 +674,7 @@ pub fn run_mcp(command: McpCommand) -> Result<()> {
             worker()?.request(&McpRemove { name: name.clone() })?;
             println!("Removed {name}");
         }
+        McpCommand::Import { names, yes } => import_servers(names, yes)?,
         McpCommand::Login { name } => {
             use std::io::{BufRead, BufReader, Write};
             let client = worker()?;

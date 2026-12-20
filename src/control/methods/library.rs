@@ -15,8 +15,9 @@ use vendetta_library::{
 };
 use vendetta_protocol::rpc::library::{
     Confirmed, McpAdd, McpList, McpListing, McpLoginBegin, McpLoginFinish, McpLoginStarted,
-    McpRemove, McpRow, ReviewedFile, ReviewedSkill, SkillInstall, SkillList, SkillListing,
-    SkillRemove, SkillReview, SkillReviewed, SkillRow, SkillUpdate, SkillsInstalled,
+    McpRemove, McpRow, ReviewedFile, ReviewedSkill, SkillImport, SkillImported, SkillInstall,
+    SkillList, SkillListing, SkillRemove, SkillReview, SkillReviewed, SkillRow, SkillUpdate,
+    SkillsInstalled,
 };
 use vendetta_protocol::rpc::plugins::Done;
 
@@ -31,6 +32,7 @@ pub(super) const METHODS: &[Method] = &[
     ("mcp_list", mcp_list),
     ("mcp_login_begin", mcp_login_begin),
     ("mcp_login_finish", mcp_login_finish),
+    ("skill_import", skill_import),
 ];
 
 /// How long one call to the library may take: a skill's files cross it.
@@ -311,6 +313,75 @@ fn mcp_login_finish(control: &mut Control, name: &str, arguments: Value) -> Resu
     let entry: McpEntry =
         serde_json::from_value(reply["entry"].clone()).context("The library's entry")?;
     Ok(serde_json::to_value(mcp_row(&entry))?)
+}
+
+/// The skills of a harness's folders, copied into the library once: each
+/// scanned, confirmed if flagged, put, and read back to check its hash before
+/// its real folder goes (only one inside a harness's skills folder). The
+/// harnesses' own entries are removed afterwards by the caller.
+fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    control.require_owner_decision(name)?;
+    let args: SkillImport = serde_json::from_value(arguments)?;
+    let home =
+        std::path::PathBuf::from(vendetta_protocol::dirs::var_os("HOME").context("No HOME")?);
+    let config = vendetta_protocol::dirs::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join(".config"));
+    let roots = vendetta_library::import::scanned(&home, &config);
+    let library = library()?;
+    // All or none before anything is written.
+    let mut picks = Vec::new();
+    for wanted in &args.skills {
+        let folder = std::path::Path::new(&wanted.folder);
+        ensure!(
+            folder.is_absolute(),
+            "{} is not an absolute path",
+            wanted.folder
+        );
+        vendetta_library::import::check_name(&wanted.name, folder)?;
+        ensure!(
+            library.skill(&wanted.name).is_none(),
+            "{} is already in the library",
+            wanted.name
+        );
+        let read = source::read_live(&wanted.folder)?;
+        let skill = read
+            .skills
+            .into_iter()
+            .find(|skill| skill.folder == folder && skill.name == wanted.name)
+            .with_context(|| format!("{} does not hold {}", wanted.folder, wanted.name))?;
+        source::confirmed(&skill, &confirms(&wanted.confirm))?;
+        if wanted.remove_real {
+            vendetta_library::import::removable(folder, &roots)?;
+        }
+        picks.push((wanted, skill));
+    }
+    let mut installed = Vec::new();
+    let mut removed = Vec::new();
+    for (wanted, skill) in picks {
+        let request = json!({
+            "name": skill.name, "mode": "install", "description": skill.description,
+            "source": null, "ref": null, "commit": null, "live_path": null, "hash": skill.hash,
+        });
+        let (reply, _) = call(json!({"op": "put_skill", "request": request}), &skill.files)?;
+        let entry: SkillEntry =
+            serde_json::from_value(reply["entry"].clone()).context("The library's entry")?;
+        // The copy is checked before the original goes.
+        let (_, kept) = call(json!({"op": "get", "name": skill.name}), &[])?;
+        ensure!(
+            files::hash(&kept) == skill.hash,
+            "The library's copy of {} differs: nothing was removed",
+            skill.name
+        );
+        if wanted.remove_real {
+            let real =
+                vendetta_library::import::removable(std::path::Path::new(&wanted.folder), &roots)?;
+            std::fs::remove_dir_all(&real)?;
+            removed.push(real.display().to_string());
+        }
+        installed.push(row(&entry));
+    }
+    Ok(serde_json::to_value(SkillImported { installed, removed })?)
 }
 
 /// The folders this worker reads live, which its tools plugin watches
