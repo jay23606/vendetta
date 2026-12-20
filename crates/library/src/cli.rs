@@ -598,6 +598,10 @@ pub enum McpCommand {
         /// A secret reference to that client's secret.
         #[arg(long, value_name = "REFERENCE", requires = "client_id")]
         client_secret: Option<String>,
+        /// Send the server `X-Vendetta-Caller`, the token of the agent calling, for a server that
+        /// checks it: only one on this machine or your tailnet.
+        #[arg(long)]
+        caller: bool,
     },
     /// Remove a server from the library, for every agent.
     #[command(visible_alias = "uninstall")]
@@ -635,6 +639,7 @@ pub fn run_mcp(command: McpCommand) -> Result<()> {
             oauth,
             client_id,
             client_secret,
+            caller,
         } => {
             let headers = headers
                 .iter()
@@ -655,6 +660,7 @@ pub fn run_mcp(command: McpCommand) -> Result<()> {
                 headers,
                 client_id,
                 client_secret,
+                caller,
             })?;
             println!("Added {}", mcp_line(&added));
             if oauth {

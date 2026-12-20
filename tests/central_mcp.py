@@ -92,6 +92,8 @@ def main():
         assert refused.returncode != 0 and 'not encrypted' in refused.stderr, refused.stderr
         assert listed() == {}
 
+        public = vendetta('mcp', 'add', 'open', 'https://mcp.example.com/mcp', '--caller', check=False)
+        assert public.returncode != 0 and '--caller' in public.stderr and listed() == {}, public.stderr
         vendetta('mcp', 'add', 'stand', url)
         assert listed()['stand']['url'] == url
         duplicate = vendetta('mcp', 'add', 'stand', url, check=False)

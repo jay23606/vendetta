@@ -500,6 +500,7 @@ fn mcp_import(control: &mut Control, name: &str, arguments: Value) -> Result<Val
             headers: server.headers.clone(),
             client_id: None,
             client_secret: None,
+            caller: false,
         };
         let added = vendetta_library::mcp::from_add(&request).and_then(|_| {
             let (reply, _) = call(json!({"op": "add_mcp", "request": request}), &[])?;

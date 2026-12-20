@@ -104,10 +104,10 @@ fn address(url: &str) -> Result<Address> {
     })
 }
 
-/// Whether a server takes the caller header: an HTTP server on this
-/// host, the only place a filler can use it.
+/// Whether a server is sent the caller header: the owner marked it, and it
+/// is on this host or the tailnet (the add refused any other).
 pub fn takes_caller(server: &Server) -> bool {
-    address(&server.url).is_ok_and(|address| loopback(&address.authority))
+    server.caller && vendetta_library::mcp::caller_host(&server.url)
 }
 
 struct Session {
@@ -481,5 +481,42 @@ impl<R: BufRead> Read for Chunked<R> {
             self.inner.read_exact(&mut end)?;
         }
         Ok(read)
+    }
+}
+
+#[cfg(test)]
+mod caller_tests {
+    use super::*;
+    use vendetta_library::entries::McpEntry;
+
+    fn server(url: &str, caller: bool) -> Server {
+        Server::of(&McpEntry {
+            name: "s".into(),
+            url: url.into(),
+            headers: Default::default(),
+            oauth: false,
+            client: None,
+            caller,
+            installed_ms: 0,
+        })
+    }
+
+    #[test]
+    fn the_caller_goes_only_to_a_flagged_server_on_this_machine_or_the_tailnet() {
+        assert!(
+            !takes_caller(&server("http://127.0.0.1:1/mcp", false)),
+            "loopback with no flag"
+        );
+        assert!(takes_caller(&server("http://127.0.0.1:1/mcp", true)));
+        assert!(takes_caller(&server("http://100.100.1.1:1/mcp", true)));
+        assert!(
+            !takes_caller(&server("https://mcp.example.com/mcp", true)),
+            "a public host"
+        );
+        assert_ne!(
+            server("http://127.0.0.1:1/mcp", false).hash,
+            server("http://127.0.0.1:1/mcp", true).hash,
+            "the flag changes the definition"
+        );
     }
 }

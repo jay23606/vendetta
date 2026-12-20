@@ -48,6 +48,10 @@ pub struct McpEntry {
     /// The OAuth client the owner gave, for a server that registers none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client: Option<OauthClient>,
+    /// The server is sent `X-Vendetta-Caller` (the owner's choice, for a server on this
+    /// machine or the tailnet that checks it).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub caller: bool,
     #[serde(default)]
     pub installed_ms: i64,
 }
@@ -238,6 +242,7 @@ mod tests {
                 headers: BTreeMap::new(),
                 oauth: false,
                 client: None,
+                caller: false,
                 installed_ms: 0,
             })
             .unwrap();

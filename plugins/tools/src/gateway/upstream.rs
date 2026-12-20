@@ -32,6 +32,8 @@ pub struct Server {
     pub headers: Vec<(String, String)>,
     /// The owner signed in to it (`mcp login`).
     pub oauth: bool,
+    /// The owner marked it to receive the caller's token (`--caller`).
+    pub caller: bool,
     /// What tells a changed definition.
     pub hash: String,
 }
@@ -45,8 +47,8 @@ impl Server {
             .collect();
         let mut digest = Sha256::new();
         digest.update(format!(
-            "{}\0{}\0{:?}\0{}",
-            entry.name, entry.url, headers, entry.oauth
+            "{}\0{}\0{:?}\0{}\0{}",
+            entry.name, entry.url, headers, entry.oauth, entry.caller
         ));
         let hash = digest
             .finalize()
@@ -58,6 +60,7 @@ impl Server {
             url: entry.url.clone(),
             headers,
             oauth: entry.oauth,
+            caller: entry.caller,
             hash,
         }
     }

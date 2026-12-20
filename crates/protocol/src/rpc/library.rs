@@ -199,6 +199,9 @@ pub struct McpAdd {
     /// A secret reference to that client's secret.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_secret: Option<String>,
+    /// The server is sent `X-Vendetta-Caller`: only on this machine or the tailnet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub caller: bool,
 }
 
 request!(McpAdd = "mcp_add" => McpRow);

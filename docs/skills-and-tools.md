@@ -77,9 +77,10 @@ the folder's; settle each with `vendetta skill import`, a rename or a skip.
 ## MCP servers
 
 ```sh
-vendetta mcp add NAME URL                          # an https URL; http only on this machine
+vendetta mcp add NAME URL                          # an https URL; http only on this machine or your tailnet
 vendetta mcp add NAME URL --header X-Api-Key=local://MCP/NAME/key
 vendetta mcp add NAME URL --oauth --client-id ID [--client-secret local://MCP/NAME/secret]
+vendetta mcp add NAME URL --caller                 # send it the calling agent's token (X-Vendetta-Caller)
 vendetta mcp login NAME                            # sign in, when the server asks for it
 vendetta mcp list [--json]
 vendetta mcp remove NAME
@@ -101,8 +102,12 @@ vendetta mcp remove NAME
   says `vendetta mcp login NAME` is needed. A server that takes no client registration needs
   `--oauth --client-id ID` at `mcp add`, with `--client-secret REFERENCE` if the client has a secret
   (a reference, confirmed like a header's).
-- A server on this machine may be given the calling agent's identity (`X-Vendetta-Caller`), which
-  a filler such as brave-mcp uses to type a secret for that agent alone; no other server is.
+- `--caller` (off by default) sends a server the calling agent's token in `X-Vendetta-Caller`, which
+  a filler such as brave-mcp checks with the worker it runs beside to type a secret for that agent
+  alone. It is accepted only for a server on this machine or your tailnet (100.64.0.0/10,
+  fd7a:115c:a1e0::/48, `*.ts.net`), and refused for any other. Without it no server gets the header,
+  loopback included. A token is checked only by the worker that signed it: one from an agent on
+  another worker, or in a sandbox, is refused there.
 - A target's socket is the only way in, and its target is the socket, never a name the session sends. A
   session must first name its agent with the agent's caller token; the worker accepts it only for a
   live agent of that same target, and ends anything else before any MCP. A host agent's token

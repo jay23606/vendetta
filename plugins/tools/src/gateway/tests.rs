@@ -102,6 +102,7 @@ fn library(servers: &[Entry]) -> Vec<vendetta_library::entries::McpEntry> {
                     .collect(),
                 oauth: false,
                 client: None,
+                caller: *name == "callers",
                 installed_ms: 0,
             },
         )
