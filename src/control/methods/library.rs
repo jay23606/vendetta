@@ -243,6 +243,7 @@ fn skill_install(control: &mut Control, name: &str, arguments: Value) -> Result<
     let confirmed = confirms(&args.confirm);
     let library = library()?;
     // All or none: a refusal on the last skill leaves the first uninstalled.
+    source::unique(picks.iter().map(|skill| skill.name.as_str()))?;
     for skill in &picks {
         source::confirmed(skill, &confirmed)?;
         ensure!(
@@ -409,6 +410,7 @@ fn skill_import(control: &mut Control, name: &str, arguments: Value) -> Result<V
     let library = library()?;
     // All or none before anything is written.
     let mut picks = Vec::new();
+    source::unique(args.skills.iter().map(|wanted| wanted.name.as_str()))?;
     for wanted in &args.skills {
         let folder = std::path::Path::new(&wanted.folder);
         ensure!(

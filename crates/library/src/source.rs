@@ -74,6 +74,19 @@ pub fn fetch(text: &str, git_ref: Option<&str>, staging: &Path) -> Result<Fetche
 
 /// A folder of the owner's, named by its absolute path (or `~/…`), read
 /// where it is.
+/// Refuses a name twice among what one install or import takes, before
+/// anything is written: the second would fail after the first was.
+pub fn unique<'a>(names: impl Iterator<Item = &'a str>) -> Result<()> {
+    let mut seen = std::collections::BTreeSet::new();
+    for name in names {
+        ensure!(
+            seen.insert(name),
+            "{name} is there twice: take one (`--skill`, or import one folder)"
+        );
+    }
+    Ok(())
+}
+
 pub fn read_live(text: &str) -> Result<Fetched> {
     let folder = expand(text)?;
     ensure!(
@@ -157,6 +170,13 @@ pub fn confirmed(skill: &Candidate, confirm: &[(String, String)]) -> Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_taken_twice_is_refused_before_anything_is_written() {
+        assert!(unique(["a", "b"].into_iter()).is_ok());
+        let error = unique(["a", "b", "a"].into_iter()).unwrap_err();
+        assert!(error.to_string().contains("a is there twice"), "{error}");
+    }
     use std::process::Command;
 
     fn git(dir: &Path, args: &[&str]) {
