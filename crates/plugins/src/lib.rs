@@ -177,6 +177,9 @@ pub struct Manifest {
     pub harness: bool,
     /// It runs with no `[plugins.NAME]` table, until `enabled = false` turns it off.
     pub default_on: bool,
+    /// With `default_on`: not on a worker that joined a coordinator, which keeps its
+    /// own table's word (the coordinator runs it once for all).
+    pub standalone: bool,
     /// The `vendetta` commands a plugin Vendetta ships registers; any other's
     /// come from its table.
     pub commands: &'static [crate::commands::Shipped],
@@ -211,6 +214,7 @@ const NONE: Manifest = Manifest {
     host_commands: false,
     harness: false,
     default_on: false,
+    standalone: false,
     commands: &[],
     lease: None,
     on_demand: false,
@@ -345,6 +349,7 @@ const SHIPPED: [(&str, Manifest); 38] = [
         "local-secrets",
         Manifest {
             default_on: true,
+            standalone: true,
             ..NONE
         },
     ),
@@ -560,6 +565,7 @@ impl Plugin {
             host_commands: false,
             harness: self.harness,
             default_on: false,
+            standalone: false,
             commands: &[],
             lease: None,
             on_demand: false,
@@ -792,7 +798,15 @@ fn installed(name: &str, plugin: &Plugin, exists: impl Fn(&Path) -> bool) -> boo
 /// Plugin `name` as `config` has it: its table, or for a harness Vendetta
 /// ships, none at all, which runs it.
 pub fn configured<'a>(plugins: &'a Plugins, name: &str) -> Option<&'a Plugin> {
+    configured_as(plugins, name, joined())
+}
+
+fn configured_as<'a>(plugins: &'a Plugins, name: &str, joined: bool) -> Option<&'a Plugin> {
     plugins.get(name).or_else(|| {
+        // A plugin that runs once for the fleet is not on by default on a joined worker.
+        if joined && shipped_manifest(name).is_some_and(|manifest| manifest.standalone) {
+            return None;
+        }
         SHIPPED_HARNESSES
             .iter()
             .find(|(shipped, _)| shipped == name)
@@ -809,6 +823,13 @@ static SHIPPED_HARNESSES: std::sync::LazyLock<Vec<(String, Plugin)>> =
             .map(|(name, _)| ((*name).to_owned(), implicit()))
             .collect()
     });
+
+/// Whether this worker joined a coordinator (`coordinator/enrollment.json`).
+fn joined() -> bool {
+    vendetta_protocol::state_directory()
+        .join("coordinator/enrollment.json")
+        .is_file()
+}
 
 /// `plugins` with a table for each shipped plugin that runs without one.
 pub fn with_defaults(plugins: &mut Plugins) {
@@ -1740,6 +1761,24 @@ mod secrets_role_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn local_secrets_runs_with_no_table_only_where_it_is_the_coordinators_or_alone() {
+        let none = Plugins::new();
+        assert!(configured_as(&none, "local-secrets", false).is_some());
+        assert!(
+            configured_as(&none, "local-secrets", true).is_none(),
+            "a joined worker"
+        );
+        assert!(
+            configured_as(&none, "tools", true).is_some(),
+            "tools stays on a joined worker"
+        );
+        // A table of its own is the owner's word, joined or not.
+        let mut own = Plugins::new();
+        own.insert("local-secrets".into(), implicit());
+        assert!(configured_as(&own, "local-secrets", true).is_some());
+    }
+
     use super::*;
     use std::fs;
 
