@@ -16,11 +16,12 @@ mod install;
 fn registered(
     request: &vendetta_harness::wire::RegisterRequest,
     plugin: std::path::PathBuf,
+    gemini: &std::path::Path,
 ) -> vendetta_harness::wire::Registered {
     let clashes = if request.gone {
         Vec::new()
     } else {
-        install::clashes(&plugin)
+        install::all_clashes(&plugin, &request.dir, gemini)
     };
     vendetta_harness::wire::Registered {
         registered: !request.gone,
@@ -28,31 +29,6 @@ fn registered(
         how: "links in ~/.gemini/config/plugins/vendetta".into(),
         clashes,
         paths: vec![plugin],
-    }
-}
-
-/// agy keeps no skills or MCP servers of the owner's for the library to take:
-/// it lists none, and a name to remove is not found.
-fn imported(request: &vendetta_harness::wire::ImportRequest) -> vendetta_harness::wire::Imported {
-    use vendetta_harness::wire::{ImportDone, ImportList, ImportRequest, Imported, Skipped};
-    match request {
-        ImportRequest::List => Imported::List(ImportList {
-            harness: "agy".into(),
-            ..Default::default()
-        }),
-        ImportRequest::Remove {
-            skills, servers, ..
-        } => Imported::Done(ImportDone {
-            skipped: skills
-                .iter()
-                .chain(servers)
-                .map(|name| Skipped {
-                    name: name.clone(),
-                    why: "not found".into(),
-                })
-                .collect(),
-            ..Default::default()
-        }),
     }
 }
 mod screen;
@@ -223,16 +199,18 @@ impl Plugin for Agy {
         &self,
         request: &vendetta_harness::wire::RegisterRequest,
     ) -> Result<vendetta_harness::wire::Registered> {
-        let plugin = install::tools_plugin_dir()?;
+        let gemini = install::tools_gemini_home()?;
+        let plugin = gemini.join("config/plugins/vendetta");
         install::register_in(&plugin, &request.dir, request.gone)?;
-        Ok(registered(request, plugin))
+        Ok(registered(request, plugin, &gemini))
     }
 
     fn tools_import(
         &self,
         request: &vendetta_harness::wire::ImportRequest,
     ) -> Result<vendetta_harness::wire::Imported> {
-        Ok(imported(request))
+        let gemini = install::tools_gemini_home()?;
+        install::import(&gemini, request)
     }
 
     fn status_records(&self) -> Option<Box<dyn vendetta_harness::StatusRecords>> {
