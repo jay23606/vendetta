@@ -216,7 +216,8 @@ pub fn plugin_provider(scheme: &str) -> vendetta_secrets::plugin_api::Provider {
     let service = service_for(scheme);
     if vendetta_plugins::services::declares(&service, vendetta_protocol::secrets::UPDATE) {
         Provider::Owning
-    } else if vendetta_plugins::services::declares(&service, REVEAL) {
+    } else if vendetta_plugins::services::declares(&service, REVEAL) || asleep(scheme) {
+        // A manager that runs on demand and sleeps now serves no update either.
         Provider::Plain
     } else {
         Provider::None
