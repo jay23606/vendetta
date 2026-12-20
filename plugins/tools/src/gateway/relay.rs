@@ -52,6 +52,12 @@ pub fn serve(
     session::serve(stream, reader, gate, gateway.clone())
 }
 
+/// What the owner leaves out for their own agents (`skip`) is the host's
+/// alone: a sandbox or a person gets what it was picked.
+pub fn skips_for(host: bool, skip: &[String]) -> Vec<String> {
+    if host { skip.to_vec() } else { Vec::new() }
+}
+
 /// The generation a relay frame carries: later rules have a larger one.
 pub fn generation_of(relay: &Value) -> u64 {
     relay["gen"].as_u64().unwrap_or(0)
@@ -619,6 +625,13 @@ mod tests {
             text.find("relay").unwrap() < text.find(CALLER).unwrap(),
             "{text}"
         );
+    }
+
+    #[test]
+    fn what_the_owner_leaves_out_for_their_own_agents_is_the_hosts_alone() {
+        let skip = vec!["mcp:one".to_owned()];
+        assert_eq!(skips_for(true, &skip), skip);
+        assert!(skips_for(false, &skip).is_empty());
     }
 
     #[test]
