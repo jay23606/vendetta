@@ -18,6 +18,8 @@ export interface StateChat {
   settled?: boolean;
   /** Its project's group, which names its project in By state. */
   group?: string;
+  /** Muted: By state leaves it out unless an approval waits. */
+  muted?: boolean;
 }
 
 export interface SectionRow {

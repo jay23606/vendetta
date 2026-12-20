@@ -57,6 +57,15 @@ pub struct StateChat {
     pub settled: bool,
     /// Its project's group, which names its project in By state.
     pub group: Option<String>,
+    /// The owner muted it, or its manager did: By state leaves it out unless
+    /// it waits on an approval.
+    pub muted: bool,
+}
+
+/// Whether By state lists a chat: a muted one only while an approval waits on
+/// the owner, which alerts them anyway.
+fn listed(chat: &StateChat, placed: Kind) -> bool {
+    !chat.muted || (placed == Kind::NeedsYou && chat.state == Some(AgentState::Approval))
 }
 
 /// One row: the list's, and the project it belongs to.
@@ -229,7 +238,7 @@ pub fn by_state(list: &ChatList, chats: &[StateChat], now_ms: i64) -> StateList 
             let (Some(chat), Some(&placed)) = (by_topic.get(topic), kind.get(topic)) else {
                 continue;
             };
-            if !seen.insert(topic) {
+            if !listed(chat, placed) || !seen.insert(topic) {
                 continue;
             }
             let (project, project_name) = project_of(Some(chat), section, &titles);
@@ -507,6 +516,63 @@ mod tests {
             group: group.map(str::to_owned),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_muted_chat_is_left_out_unless_an_approval_waits() {
+        let list = ChatList {
+            master: None,
+            sections: vec![section(
+                "g1",
+                "web",
+                vec![
+                    row("q", 0),
+                    row("a", 0),
+                    row("w", 0),
+                    row("r", 0),
+                    row("n", 0),
+                ],
+            )],
+        };
+        let muted = |topic, state| StateChat {
+            muted: true,
+            ..chat(topic, state, Some("g1"))
+        };
+        let chats = vec![
+            muted("q", AgentState::Question),
+            muted("a", AgentState::Approval),
+            muted("w", AgentState::Running),
+            StateChat {
+                unread: true,
+                ..muted("r", AgentState::Idle)
+            },
+            chat("n", AgentState::Running, Some("g1")),
+        ];
+        let got = by_state(&list, &chats, 0);
+        let shown: Vec<_> = got
+            .sections
+            .iter()
+            .map(|s| {
+                (
+                    s.kind,
+                    s.count,
+                    s.rows
+                        .iter()
+                        .map(|r| r.row.topic.as_str())
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            vec![
+                (Kind::NeedsYou, 1, vec!["a"]),
+                (Kind::Working, 1, vec!["n"])
+            ]
+        );
+        // By project keeps them all.
+        let all = by_project(&list, &chats, 0);
+        assert_eq!(all.sections[0].count, 5);
     }
 
     #[test]

@@ -523,7 +523,7 @@ Another worker's chat may be snoozed or settled too: the state is the owner's, h
 
 The list sections are the kit's (`list_state`): By state puts the Master first, then Needs
 you, Review, Working, Snoozed and Settled, flat: each chat once in the section of its own state, a team's
-member still naming its manager; By project is the list above, each project's
+member still naming its manager, and a muted chat left out unless an approval waits on the owner; By project is the list above, each project's
 Needs you rows first.
 
 ### Workers

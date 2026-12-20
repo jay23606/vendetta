@@ -48,7 +48,7 @@ chat hold the rest. A chat's top bar shows its avatar, its host at the end of it
 below, its state and, for a manager, its team's counts by state.
 
 The web list groups **By state** (Needs you, Review, Working, then folded Snoozed and
-Settled) or **By project**, the tree with teams under their managers, pins, and per-project
+Settled; muted chats are left out, except one waiting on an approval) or **By project**, the tree with teams under their managers, pins, and per-project
 menus; a switch above the list picks one for this device. A project's header shows its chat count and one mark for its most urgent state. In the web client Ctrl+K is the
 one box for jumping and doing: empty, it lists what needs you, recent chats, and a few
 actions; typing searches chats, projects, and messages; `>` lists only actions, which

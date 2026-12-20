@@ -16,6 +16,7 @@ export function stateChats(state: chat.ChatState): StateChat[] {
     snoozedUntilMs: topic.snoozedUntilMs,
     settled: !!topic.settled,
     group: topic.group,
+    muted: topic.muted,
   }));
 }
 
