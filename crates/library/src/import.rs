@@ -275,6 +275,10 @@ pub fn homes() -> Result<(PathBuf, PathBuf)> {
 /// Every folder a harness reads skills from: the ones `scanned` names, omp's,
 /// and where the harnesses' own variables move them.
 pub fn harness_skills(home: &Path, config: &Path) -> Vec<PathBuf> {
+    // A test's home holds every folder: the harnesses' variables name the owner's.
+    if vendetta_protocol::test_harness_home().is_some() {
+        return harness_skills_in(home, config, &|_| None);
+    }
     harness_skills_in(home, config, &vendetta_protocol::dirs::var_os)
 }
 
@@ -286,10 +290,6 @@ pub fn harness_skills_in(
 ) -> Vec<PathBuf> {
     let mut folders = scanned(home, config);
     folders.push(home.join(".omp/agent/skills"));
-    // A test's home holds every folder: the variables name the owner's.
-    if vendetta_protocol::test_harness_home().is_some() {
-        return folders;
-    }
     for variable in [
         "CLAUDE_CONFIG_DIR",
         "CODEX_HOME",
