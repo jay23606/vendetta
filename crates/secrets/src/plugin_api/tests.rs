@@ -312,3 +312,40 @@ fn a_save_waits_longer_for_an_enabled_provider_that_is_starting_than_for_none() 
     .unwrap_err();
     assert_eq!(code_of(&error), Some(ErrorCode::Unavailable));
 }
+
+#[test]
+fn a_read_waits_for_provider_and_confirmation_within_its_one_wait() {
+    // SAFETY: first in the test, before any thread; nextest runs one test per process.
+    unsafe { std::env::set_var("VENDETTA_TEST_PLUGIN_STARTING_MS", "20000") };
+    let (fake, declared) = (Fake::default(), Declares::default());
+    let never = Slow(&fake, Default::default(), usize::MAX, Provider::Starting);
+    let begun = std::time::Instant::now();
+    let _ = serve(
+        &never,
+        &declared,
+        "tools",
+        "plugin_secret_read",
+        json!({"reference": "local://MCP/x", "wait_ms": 300}),
+        &AtomicBool::new(false),
+    );
+    assert!(
+        begun.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        begun.elapsed()
+    );
+    let stop = AtomicBool::new(true);
+    let begun = std::time::Instant::now();
+    let _ = serve(
+        &never,
+        &declared,
+        "tools",
+        "plugin_secret_save",
+        json!({"vault": "local://MCP", "title": "x", "fields": {"t": "1"}}),
+        &stop,
+    );
+    assert!(
+        begun.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        begun.elapsed()
+    );
+}

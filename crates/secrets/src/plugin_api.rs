@@ -120,9 +120,15 @@ fn starting() -> Duration {
     vendetta_protocol::timer("PLUGIN_STARTING", Duration::from_secs(20))
 }
 
-/// `scheme`'s provider, waiting a moment for one that has not declared yet
-/// (a plugin and its provider start together).
-fn settled(provide: &dyn Provide, scheme: &str) -> Provider {
+/// `scheme`'s provider, waiting for one that has not declared yet (a plugin
+/// and its provider start together): a few seconds for none known, longer for
+/// an enabled one still starting, and never past `cap` or after `stop`.
+fn settled(
+    provide: &dyn Provide,
+    scheme: &str,
+    stop: &AtomicBool,
+    cap: Option<std::time::Instant>,
+) -> Provider {
     let begun = std::time::Instant::now();
     let mut state = provide.provider(scheme);
     while matches!(state, Provider::None | Provider::Starting) {
@@ -131,7 +137,10 @@ fn settled(provide: &dyn Provide, scheme: &str) -> Provider {
         } else {
             declaring()
         };
-        if begun.elapsed() >= allowed {
+        if begun.elapsed() >= allowed
+            || cap.is_some_and(|cap| std::time::Instant::now() >= cap)
+            || stop.load(std::sync::atomic::Ordering::Acquire)
+        {
             break;
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -140,8 +149,8 @@ fn settled(provide: &dyn Provide, scheme: &str) -> Provider {
     state
 }
 
-fn owning(provide: &dyn Provide, scheme: &str) -> Result<()> {
-    match settled(provide, scheme) {
+fn owning(provide: &dyn Provide, scheme: &str, stop: &AtomicBool) -> Result<()> {
+    match settled(provide, scheme, stop, None) {
         Provider::Owning => Ok(()),
         Provider::None | Provider::Starting => Err(coded(
             ErrorCode::Unavailable,
@@ -210,7 +219,7 @@ pub fn serve(
                 "A title is 1 to 256 bytes, no control characters"
             );
             check_fields(&call.fields)?;
-            owning(provide, &scheme)?;
+            owning(provide, &scheme, stop)?;
             let save = SaveArgs {
                 vault: vault.clone(),
                 title: call.title.clone(),
@@ -236,7 +245,7 @@ pub fn serve(
         wire::PLUGIN_SECRET_UPDATE => {
             let call: wire::PluginSecretUpdateArgs = args(params)?;
             check_fields(&call.fields)?;
-            owning(provide, call.reference.scheme())?;
+            owning(provide, call.reference.scheme(), stop)?;
             let found = describe(provide, &call.reference, &behalf, stop)?;
             let update = UpdateArgs {
                 vault: found.item.vault.id,
@@ -263,7 +272,9 @@ pub fn serve(
                 .map_or(READ_WAIT, Duration::from_millis)
                 .min(MAX_WAIT);
             let reference = &call.reference;
-            if settled(provide, reference.scheme()) == Provider::Owning {
+            // One deadline for the provider and the confirmation together.
+            let until = std::time::Instant::now() + wait;
+            if settled(provide, reference.scheme(), stop, Some(until)) == Provider::Owning {
                 // An item this plugin saved: its provider answers it alone.
                 let owned = describe(provide, reference, &behalf, stop).and_then(|found| {
                     let answer = provide.call(
@@ -295,7 +306,8 @@ pub fn serve(
                     Err(error) => return Err(error),
                 }
             }
-            let value = declared.read(plugin, reference, wait, stop)?;
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            let value = declared.read(plugin, reference, left, stop)?;
             Ok(json!({"value": value}))
         }
         wire::PLUGIN_SECRET_REFERENCES => {
