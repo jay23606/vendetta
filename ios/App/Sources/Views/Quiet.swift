@@ -727,7 +727,7 @@ struct RowMark: View {
                     if let state { StateGlyph(state: state, size: size * 0.35) }
                 }
                 .frame(width: size, height: size)
-                .opacity(dimmed ? 0.55 : 1)
+                .opacity(dimmed ? 0.7 : 1)
             } else {
                 circled(size)
             }
@@ -751,7 +751,7 @@ struct RowMark: View {
                     }
                 }
                 .frame(width: size, height: size)
-                .opacity(dimmed ? 0.55 : 1)
+                .opacity(dimmed ? 0.7 : 1)
             if let team {
                 Image(systemName: "person.2.fill")
                     .font(.system(size: size * 0.17, weight: .bold))
