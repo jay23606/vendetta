@@ -305,7 +305,7 @@ pub(super) fn sources(args: &Value) -> Result<Value> {
             }
         }
         wire::SourcesKind::Vault => {
-            let served = crate::secrets::providers::served();
+            let served = catalog::trusted_providers();
             plugin = running(!served.is_empty());
             for (scheme, _) in served {
                 let Some(vaults) = catalog::vaults(&scheme) else {
@@ -349,7 +349,7 @@ pub(super) fn search(control: &dyn Handle, args: &Value) -> Result<Value> {
     ensure!(query.len() <= 256, "Search for 1 to 256 bytes");
     let resolved = resolve_in(&store::read(&super::admin_state())?, &to);
     let mut items = Vec::new();
-    for (scheme, _) in crate::secrets::providers::served() {
+    for (scheme, _) in catalog::trusted_providers() {
         if catalog::vaults(&scheme).is_none() {
             continue;
         }

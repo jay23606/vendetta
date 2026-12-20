@@ -181,6 +181,27 @@ fn config_names(coordinator: &Coordinator, plugin: &str, reference: &SecretRef) 
         .any(|found| found.plugin == name && found.reference == *reference)
 }
 
+/// Whether the provider of `scheme` may be asked anything: only as shipped.
+/// A `coordinator.toml` table that runs it with another command or program
+/// (`systemd_creds`) is refused, as there is no owner here to confirm it.
+fn provider_trusted(commands: &BTreeMap<String, Vec<String>>, scheme: &str) -> Result<()> {
+    let plugin = PROVIDERS
+        .iter()
+        .find(|plugin| plugin.strip_suffix("-secrets") == Some(scheme))
+        .ok_or_else(|| coded(ErrorCode::Unavailable, "no such password manager"))?;
+    let changed =
+        commands.contains_key(&format!("{}{plugin}", vendetta_secrets::COORDINATOR_PLUGIN));
+    if changed {
+        return Err(coded(
+            ErrorCode::Unavailable,
+            &format!(
+                "coordinator.toml runs {plugin} with another command or program; the coordinator uses it only as shipped"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// The coordinator as the host of its plugins' secrets.
 struct Host<'a> {
     coordinator: &'a Coordinator,
@@ -198,6 +219,7 @@ impl Provide for Host<'_> {
         on_behalf: Option<&str>,
         stop: &AtomicBool,
     ) -> Result<Value> {
+        provider_trusted(&self.coordinator.commands, scheme)?;
         providers::plugin_call(scheme, method, args, on_behalf, stop)
     }
 }
@@ -273,6 +295,7 @@ fn read_known(
             .map(|answer| answer.value)
             .map_err(|_| coded(ErrorCode::Failed, "the worker answered wrongly"));
     }
+    provider_trusted(&coordinator.commands, reference.scheme())?;
     confirmed(coordinator, plugin, reference)?;
     let ask = |method: &str, args: Value| {
         providers::plugin_call(reference.scheme(), method, args, None, stop)
@@ -522,5 +545,33 @@ mod tests {
                 .unwrap()
                 .contains(&first)
         );
+    }
+
+    /// The coordinator's password manager is asked only as shipped: another
+    /// command or `systemd_creds` in coordinator.toml is refused.
+    #[test]
+    fn a_provider_run_otherwise_than_shipped_is_never_asked() {
+        let commands = |toml: &str| {
+            vendetta_secrets::policy::coordinator_commands(&toml::from_str(toml).unwrap())
+        };
+        assert!(provider_trusted(&commands("[local-secrets]\nkey = \"file\"\n"), "local").is_ok());
+        assert!(
+            provider_trusted(
+                &commands("[local-secrets]\nsystemd_creds = \"systemd-creds\"\n"),
+                "local"
+            )
+            .is_ok()
+        );
+        for changed in [
+            "[local-secrets]\nsystemd_creds = \"/tmp/evil\"\n",
+            "[local-secrets]\ncommand = [\"/tmp/evil\"]\n",
+        ] {
+            let refused = provider_trusted(&commands(changed), "local").unwrap_err();
+            assert!(
+                format!("{refused:#}").contains("only as shipped"),
+                "{changed}"
+            );
+        }
+        assert!(provider_trusted(&BTreeMap::new(), "pass").is_err());
     }
 }

@@ -56,7 +56,7 @@ pub fn available() -> Available {
         git: crate::git_proxy::status()["plugin"] == "running",
         voice: crate::people::shared_services::gives(&vendetta_plugins::services::shared()),
         skills: crate::people::sharing::reported::reported("skills").is_some(),
-        passwords: !crate::secrets::providers::served().is_empty(),
+        passwords: !trusted_providers().is_empty(),
     }
 }
 
@@ -272,29 +272,34 @@ fn vault_cache() -> &'static Cache<Vaults> {
     CACHE.get_or_init(Mutex::default)
 }
 
+/// The password managers the owner trusts: no other is asked anything here,
+/// as no other is for an agent or a plugin.
+pub(super) fn trusted_providers() -> Vec<(String, String)> {
+    crate::secrets::worker().trusted_providers()
+}
+
+fn trusted(scheme: &str) -> bool {
+    trusted_providers()
+        .iter()
+        .any(|(served, _)| served == scheme)
+}
+
 /// The vaults `scheme`'s provider lists now; none while it is not served,
 /// locked, or signed out.
 pub fn vaults(scheme: &str) -> Option<Vaults> {
+    if !trusted(scheme) {
+        return None;
+    }
     if let Some((at, vaults)) = vault_cache().lock().unwrap().get(scheme)
         && at.elapsed() < FRESH
     {
         return vaults.clone();
     }
-    let served = crate::secrets::providers::served()
-        .iter()
-        .any(|(served, _)| served == scheme);
-    let vaults = served
-        .then(|| {
-            crate::secrets::providers::status(
-                scheme,
-                true,
-                &std::sync::atomic::AtomicBool::new(false),
-            )
+    let vaults =
+        crate::secrets::providers::status(scheme, true, &std::sync::atomic::AtomicBool::new(false))
             .ok()
-        })
-        .flatten()
-        .filter(|status| status.state == vendetta_protocol::secrets::ProviderState::Ready)
-        .map(|status| status.vaults);
+            .filter(|status| status.state == vendetta_protocol::secrets::ProviderState::Ready)
+            .map(|status| status.vaults);
     vault_cache()
         .lock()
         .unwrap()
@@ -318,6 +323,9 @@ fn described(scheme: &str, vault: &str, item: &str) -> Option<(String, String)> 
         && at.elapsed() < FRESH * 6
     {
         return found.clone();
+    }
+    if !trusted(scheme) {
+        return None;
     }
     let reference = vendetta_protocol::secrets::SecretRef::new(scheme, vault, item, None).ok()?;
     let found = crate::secrets::providers::describe(
@@ -368,6 +376,10 @@ pub(crate) fn item_by_name(scheme: &str, vault: &str, reference: &str) -> anyhow
     if let Some((id, _)) = described(scheme, vault, reference) {
         return Ok(id);
     }
+    anyhow::ensure!(
+        trusted(scheme),
+        "secrets_unavailable: {scheme}'s password manager is not trusted yet: confirm it with `vendetta secret confirm`"
+    );
     let found = crate::secrets::providers::search(
         scheme,
         &vendetta_protocol::secrets::SearchArgs {
