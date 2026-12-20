@@ -1,0 +1,333 @@
+//! What every harness's `tools_import` shares: the skills in a folder, an
+//! MCP server's entry read as the library takes it, and the removal of a
+//! skill. The config formats stay each harness's own.
+
+use crate::wire::{ImportServer, ImportSkill, ImportState};
+use anyhow::{Context, Result};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
+
+/// A skill's size is read for no more than this many files.
+const MOST_FILES: u64 = 20_000;
+
+/// The skills in `folder`: each subfolder holding a `SKILL.md`, a link to
+/// one too. Folders named by `skip` (Vendetta's own links, a harness's
+/// built-ins) are not listed.
+pub fn skills_in(folder: &Path, skip: impl Fn(&str, &Path) -> bool) -> Vec<ImportSkill> {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut skills: Vec<ImportSkill> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let path = entry.path();
+            let skill = path.join("SKILL.md");
+            if name.starts_with('.') || !skill.is_file() || skip(&name, &path) {
+                return None;
+            }
+            let (files, bytes) = size(&path);
+            Some(ImportSkill {
+                description: description(&fs::read_to_string(&skill).ok()?),
+                name,
+                path,
+                files,
+                bytes,
+            })
+        })
+        .collect();
+    skills.sort_by(|a, b| a.name.cmp(&b.name));
+    skills
+}
+
+fn size(folder: &Path) -> (u64, u64) {
+    let (mut files, mut bytes) = (0, 0);
+    let mut pending = vec![folder.to_owned()];
+    while let Some(next) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&next) else {
+            continue;
+        };
+        for entry in entries.filter_map(Result::ok) {
+            let Ok(metadata) = fs::metadata(entry.path()) else {
+                continue;
+            };
+            if metadata.is_dir() {
+                pending.push(entry.path());
+            } else {
+                files += 1;
+                bytes += metadata.len();
+            }
+            if files >= MOST_FILES {
+                return (files, bytes);
+            }
+        }
+    }
+    (files, bytes)
+}
+
+/// The `description` of a `SKILL.md`'s frontmatter, on one line.
+pub fn description(text: &str) -> String {
+    let Some(rest) = text.strip_prefix("---\n") else {
+        return String::new();
+    };
+    let front = rest.split("\n---").next().unwrap_or_default();
+    let mut lines = front.lines();
+    while let Some(line) = lines.next() {
+        let Some(value) = line.strip_prefix("description:") else {
+            continue;
+        };
+        let value = value.trim();
+        // A block scalar's text is on the lines after it.
+        let text = if matches!(value, ">" | "|" | ">-" | "|-") {
+            lines
+                .by_ref()
+                .take_while(|line| line.starts_with(' ') || line.is_empty())
+                .map(str::trim)
+                .collect::<Vec<_>>()
+                .join(" ")
+        } else {
+            value.trim_matches(|c| c == '"' || c == '\'').to_owned()
+        };
+        return text.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+    String::new()
+}
+
+/// Takes skill `name` out of `folder`: its folder, or the link to it. Not
+/// found is `false`, and a name that is a path is refused.
+pub fn remove_skill(folder: &Path, name: &str) -> Result<bool> {
+    anyhow::ensure!(
+        !name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != "..",
+        "{name} is no skill name"
+    );
+    let path: PathBuf = folder.join(name);
+    let Ok(metadata) = fs::symlink_metadata(&path) else {
+        return Ok(false);
+    };
+    if metadata.file_type().is_symlink() || metadata.is_file() {
+        fs::remove_file(&path)
+    } else {
+        fs::remove_dir_all(&path)
+    }
+    .with_context(|| format!("remove {}", path.display()))?;
+    Ok(true)
+}
+
+/// The headers whose values are not credentials, whatever they hold.
+const PLAIN_HEADERS: &[&str] = &[
+    "accept",
+    "content-type",
+    "user-agent",
+    "mcp-protocol-version",
+    "x-mcp-client",
+];
+
+/// Whether `value` is a Vendetta secret reference alone or inside a longer
+/// value (`{pass://Vault/Item}`, `Bearer {local://MCP/x/token}`).
+fn is_reference(value: &str) -> bool {
+    let value = value.trim();
+    let brace = value.find('{');
+    brace.is_some_and(|start| {
+        value[start + 1..]
+            .split('}')
+            .next()
+            .is_some_and(|inside| inside.contains("://") && !inside.contains(char::is_whitespace))
+    })
+}
+
+/// A server of a harness's config that is an HTTP URL with `headers`: the
+/// library takes it when no header holds a literal secret or `${VAR}`, and
+/// says why when one does, without the value.
+pub fn http_server(name: &str, url: &str, headers: BTreeMap<String, String>) -> ImportServer {
+    let blocked = headers.iter().find(|(header, value)| {
+        let plain = PLAIN_HEADERS.contains(&header.to_ascii_lowercase().as_str());
+        let empty = value.trim().is_empty();
+        !plain && !empty && !is_reference(value)
+    });
+    if let Some((header, _)) = blocked {
+        return ImportServer {
+            name: name.to_owned(),
+            state: ImportState::Blocked,
+            url: Some(url.to_owned()),
+            headers: BTreeMap::new(),
+            hint: format!(
+                "header {header} holds a literal secret or a variable: save it with `vendetta secret save`, then add the server with `vendetta mcp add {name} URL --header '{header}=…{{REFERENCE}}'`"
+            ),
+        };
+    }
+    ImportServer {
+        name: name.to_owned(),
+        state: ImportState::Importable,
+        url: Some(url.to_owned()),
+        headers,
+        hint: String::new(),
+    }
+}
+
+/// A server the library cannot take: a stdio program that is no URL wrapper.
+pub fn stdio_server(name: &str) -> ImportServer {
+    ImportServer {
+        name: name.to_owned(),
+        state: ImportState::NotImportable,
+        url: None,
+        headers: BTreeMap::new(),
+        hint: "a stdio server: put it behind HTTP and add it with `vendetta mcp add`".into(),
+    }
+}
+
+/// A stdio entry that is `mcp-remote URL --header …` (alone or through
+/// `npx`/`bunx`) as the URL and headers it wraps; `None` for any other.
+pub fn mcp_remote(command: &str, args: &[String]) -> Option<(String, BTreeMap<String, String>)> {
+    let program = Path::new(command).file_name()?.to_str()?;
+    let at = if program == "mcp-remote" {
+        0
+    } else if matches!(program, "npx" | "bunx" | "pnpx" | "pnpm" | "npm" | "bun") {
+        args.iter()
+            .position(|arg| arg == "mcp-remote" || arg.starts_with("mcp-remote@"))?
+            + 1
+    } else {
+        return None;
+    };
+    let rest = args.get(at..)?;
+    let mut url = None;
+    let mut headers = BTreeMap::new();
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if word == "--header" || word == "-H" {
+            let (header, value) = words.next()?.split_once(':')?;
+            headers.insert(header.trim().to_owned(), value.trim().to_owned());
+        } else if let Some(header) = word.strip_prefix("--header=") {
+            let (header, value) = header.split_once(':')?;
+            headers.insert(header.trim().to_owned(), value.trim().to_owned());
+        } else if word == "--transport"
+            || word == "--host"
+            || word == "--static-oauth-client-info"
+            || word == "--debug-file"
+        {
+            words.next();
+        } else if word.starts_with("http://") || word.starts_with("https://") {
+            url.get_or_insert(word.clone());
+        }
+    }
+    Some((url?, headers))
+}
+
+/// The servers of a JSON config's `key` object, in the shape Claude and omp
+/// share: `{type, url, headers}` for HTTP, `{command, args}` for stdio.
+pub fn json_servers(config: &serde_json::Value, key: &str) -> Vec<ImportServer> {
+    let Some(servers) = config.get(key).and_then(serde_json::Value::as_object) else {
+        return Vec::new();
+    };
+    let mut list: Vec<ImportServer> = servers
+        .iter()
+        .map(|(name, entry)| {
+            let text = |field: &str| entry.get(field).and_then(serde_json::Value::as_str);
+            let headers = || -> BTreeMap<String, String> {
+                entry
+                    .get("headers")
+                    .and_then(serde_json::Value::as_object)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                    .collect()
+            };
+            if entry.get("headersHelper").is_some() {
+                let mut server = stdio_server(name);
+                server.hint = "its headers come from a helper program: add it with `vendetta mcp add` and a secret reference".into();
+                return server;
+            }
+            match (text("url"), text("command")) {
+                (Some(url), None) => http_server(name, url, headers()),
+                (_, Some(command)) => {
+                    let args: Vec<String> = entry
+                        .get("args")
+                        .and_then(serde_json::Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|arg| arg.as_str().map(str::to_owned))
+                        .collect();
+                    match mcp_remote(command, &args) {
+                        Some((url, headers)) => http_server(name, &url, headers),
+                        None => stdio_server(name),
+                    }
+                }
+                _ => stdio_server(name),
+            }
+        })
+        .collect();
+    list.sort_by(|a, b| a.name.cmp(&b.name));
+    list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strings(words: &[&str]) -> Vec<String> {
+        words.iter().map(|w| w.to_string()).collect()
+    }
+
+    #[test]
+    fn a_wrapped_url_is_the_url_and_a_token_in_its_header_blocks_it() {
+        let (url, headers) = mcp_remote(
+            "npx",
+            &strings(&[
+                "-y",
+                "mcp-remote",
+                "https://m.example/mcp",
+                "--header",
+                "Authorization: Bearer ${TOKEN}",
+                "--transport",
+                "http-only",
+            ]),
+        )
+        .unwrap();
+        assert_eq!(url, "https://m.example/mcp");
+        let server = http_server("m", &url, headers);
+        assert_eq!(server.state, ImportState::Blocked);
+        assert!(server.headers.is_empty() && !server.hint.contains("TOKEN"));
+        assert!(mcp_remote("node", &strings(&["server.js"])).is_none());
+        assert!(mcp_remote("/usr/bin/mcp-remote", &strings(&["https://a.example/x"])).is_some());
+    }
+
+    #[test]
+    fn headers_pass_only_as_references_or_plain_ones() {
+        let h = |pairs: &[(&str, &str)]| {
+            pairs
+                .iter()
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect()
+        };
+        let ok = http_server(
+            "a",
+            "https://a",
+            h(&[("Authorization", "Bearer {pass://V/I}"), ("Accept", "x")]),
+        );
+        assert_eq!(ok.state, ImportState::Importable);
+        assert_eq!(ok.headers.len(), 2);
+        assert_eq!(
+            http_server("a", "https://a", h(&[("X-Api-Key", "sk-live-abc")])).state,
+            ImportState::Blocked
+        );
+        assert_eq!(
+            http_server("a", "https://a", BTreeMap::new()).state,
+            ImportState::Importable
+        );
+    }
+
+    #[test]
+    fn the_description_reads_plain_quoted_and_block_forms() {
+        assert_eq!(
+            description("---\nname: a\ndescription: \"Does a thing\"\n---\nbody"),
+            "Does a thing"
+        );
+        assert_eq!(
+            description("---\nname: a\ndescription: >\n  one\n  two\n---\nx"),
+            "one two"
+        );
+        assert_eq!(description("no frontmatter"), "");
+    }
+}

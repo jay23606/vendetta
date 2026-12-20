@@ -5,6 +5,7 @@
 //! with: [`Plugin`], answered over that socket by [`served`] and [`run`].
 
 pub mod commands;
+pub mod config_edit;
 pub mod conformance;
 mod declaration;
 pub mod detect;
@@ -22,6 +23,7 @@ mod session;
 pub mod status;
 pub mod testing;
 mod tools;
+pub mod tools_import;
 mod transcript;
 mod transcript_status;
 pub mod usage;
