@@ -61,14 +61,31 @@ final class RowsFixturesTests: XCTestCase {
                 XCTAssertEqual(got.updates, run["updates"].int)
                 XCTAssertEqual(got.messages.map(\.id).map(JSON.string), run["messages"].array)
                 XCTAssertTrue(drawn.shown.contains { $0.id == got.id })
-                // Expanded, none folds again.
-                XCTAssertTrue(got.rows().routine.isEmpty)
-                XCTAssertFalse(got.rows().rows.isEmpty)
+                // Each message of the run has the kit's look, and the run holds it.
+                XCTAssertEqual(Set(got.looks.keys), Set(got.messages.map(\.id)))
+                for message in got.messages { XCTAssertEqual(drawn.run(holding: message.id), got.id) }
             }
             XCTAssertEqual(drawn.routine.count, expect["runs"]?.array?.count)
             checked += 1
         }
         XCTAssertGreaterThan(checked, 0)
+    }
+
+    /// A search hit inside a folded run names the run, so the chat opens it before scrolling.
+    func testASearchHitInAFoldedRunNamesTheRun() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../../fixtures/kit/routine.json").standardized
+        let fixture = try JSON.parse(String(contentsOf: url, encoding: .utf8))
+        let chat = try XCTUnwrap(fixture["chats"].array?.first { $0["name"].string == "routine" })
+        let state = Self.state(chat["messages"])
+        let hits = state.search("Routine A.")
+        let hit = try XCTUnwrap(hits.first { $0.message.text == "Routine A." })
+        XCTAssertEqual(hit.run, "1001")
+        // The chat finds it too: in the run's place, and the run is the row to scroll to.
+        let drawn = state.rows(nil, RowsOptions(rows: 60, showThinking: true, showToolCalls: true, running: false))
+        XCTAssertFalse(drawn.shown.contains { $0.id == hit.message.id })
+        XCTAssertEqual(drawn.run(holding: hit.message.id), "1001")
+        XCTAssertNil(drawn.run(holding: "1006"), "an open message is in no run")
     }
 
     func testChatsDrawTheirRowsAsBefore() throws {

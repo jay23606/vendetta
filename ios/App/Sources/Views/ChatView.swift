@@ -135,7 +135,7 @@ struct ChatView: View {
         let drawn = feed.rows(options(rows: window)) { model.rows(topic, $0) }
         let messages = drawn.shown
         let threads = drawn.threads
-        let found = matches(in: messages)
+        let found = matches(in: messages, runs: drawn.routine)
         let rows = drawn.rows
         // Where an app interrupted a turn: under the last shown message at or before it.
         let interruptMarks = drawn.interrupted
@@ -167,7 +167,7 @@ struct ChatView: View {
                         move: { step in
                             guard !found.isEmpty else { return }
                             match = (match + step + found.count) % found.count
-                            puller.scroll(to: rowId(for: found[match]), center: true, animated: true)
+                            showMatch(found[match])
                         },
                         done: { finding = nil })
                 }
@@ -410,7 +410,7 @@ struct ChatView: View {
             .onChange(of: found) { _, found in
                 // A new search starts at the newest match.
                 match = max(0, found.count - 1)
-                if let newest = found.last { puller.scroll(to: rowId(for: newest), center: true, animated: true) }
+                if let newest = found.last { showMatch(newest) }
             }
             .onChange(of: messages.last?.id) { previous, _ in
                 // History fills in at the end already; a new newest message is followed while
@@ -941,8 +941,21 @@ struct ChatView: View {
     }
 
     /// The entry a message shows in: its own row, or its folded run's.
+    /// Scrolls to a search match; one inside a folded run opens the run first.
+    func showMatch(_ id: String) {
+        let drawn = feed.rows(options(rows: window)) { model.rows(topic, $0) }
+        if let run = drawn.run(holding: id), !openRuns.contains(run) {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { openRuns.insert(run) }
+        }
+        puller.scroll(to: rowId(for: id), center: true, animated: true)
+    }
+
     func rowId(for message: String) -> String {
-        let rows = feed.rows(options(rows: window)) { model.rows(topic, $0) }.rows
+        let drawn = feed.rows(options(rows: window)) { model.rows(topic, $0) }
+        if let run = drawn.run(holding: message) { return run }
+        let rows = drawn.rows
         return rows.first { row in row.messages.contains { $0.id == message } }?.id ?? message
     }
 }
@@ -1238,12 +1251,17 @@ extension ChatView {
     }
 
     /// Messages matching the in-chat search, oldest first.
-    func matches(in messages: [Message]) -> [String] {
+    func matches(in messages: [Message], runs: [String: RoutineRun] = [:]) -> [String] {
         guard let finding, finding.trimmingCharacters(in: .whitespaces).count >= 2 else { return [] }
-        return messages.filter {
-            ($0.text + "\n" + ($0.transcript ?? "")).range(of: finding, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        // A folded run's messages are searched in its place, in chat order.
+        var ids: [String] = []
+        for shown in messages {
+            for message in runs[shown.id]?.messages ?? [shown] {
+                let text: String = message.text + "\n" + (message.transcript ?? "")
+                if text.range(of: finding, options: [.caseInsensitive, .diacriticInsensitive]) != nil { ids.append(message.id) }
+            }
         }
-        .map(\.id)
+        return ids
     }
 
     /// Shows the reply a reference link opened in this chat: held, even if

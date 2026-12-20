@@ -104,17 +104,8 @@ public struct RoutineRun: Equatable, Sendable, Identifiable {
     public var title: String
     /// Every message of the run, in order.
     public var messages: [Message]
-
-    /// What an expanded run draws: its messages as a chat draws them, none folded again.
-    public func rows(_ options: RowsOptions = RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, running: false)) -> ChatRows {
-        var state = ChatState()
-        state.upsert(contentsOf: messages.map { message in
-            var open = message
-            open.routine = nil
-            return open
-        })
-        return state.rows(messages.first?.topic, options)
-    }
+    /// What each message's row shows, by its ID, as the kit decides it.
+    public var looks: [String: MessageLook]
 }
 
 /// What a chat draws of its messages, as the kit works it out (`rows::chat_rows`).
@@ -134,6 +125,11 @@ public struct ChatRows: Equatable, Sendable {
     public var routine: [String: RoutineRun]
     /// The shown messages an "Interrupted" mark goes under.
     public var interrupted: Set<String>
+    /// The run, by its ID, that folds the message, when one does.
+    public func run(holding message: String) -> String? {
+        routine.values.first { run in run.messages.contains { $0.id == message } }?.id
+    }
+
     /// What each shown message's row shows, by its ID, as the kit decides it (`row_look`).
     public var looks: [String: MessageLook]
     /// Each row starts a day, the row before it ending on another.
@@ -166,10 +162,14 @@ public struct ChatRows: Equatable, Sendable {
                 note: thread.note, receiptLine: thread.receiptLine)
         }
         self.threads = threads
-        routine = Dictionary(
-            kit.routine.map {
-                ($0.id, RoutineRun(id: $0.id, updates: Int($0.updates), title: $0.title, messages: Pack.messages($0.messages)))
-            }, uniquingKeysWith: { first, _ in first })
+        var routine: [String: RoutineRun] = [:]
+        for run in kit.routine where routine[run.id] == nil {
+            let messages = Pack.messages(run.messages)
+            routine[run.id] = RoutineRun(
+                id: run.id, updates: Int(run.updates), title: run.title, messages: messages,
+                looks: Dictionary(zip(messages.map(\.id), run.looks), uniquingKeysWith: { first, _ in first }))
+        }
+        self.routine = routine
         interrupted = Set(kit.interrupted)
     }
 }

@@ -296,13 +296,12 @@ struct RoutineRunRow: View {
     }
 
     @ViewBuilder private var messages: some View {
-        let drawn = run.rows()
         VStack(spacing: 2) {
-            ForEach(drawn.rows, id: \.id) { row in
-                if case .message(let message) = row, let look = drawn.looks[message.id] {
+            ForEach(run.messages, id: \.id) { message in
+                if let look = run.looks[message.id] {
                     MessageRow(
                         message: message, look: look, latest: false, running: false,
-                        reply: { _ in }, open: reading, toggle: {}, thread: drawn.threads[message.id], place: .none,
+                        reply: { _ in }, open: reading, toggle: {}, thread: nil, place: .none,
                         collapsed: false, shared: nil, readOnly: readOnly, speaking: false)
                 }
             }
