@@ -34,14 +34,15 @@ pub(super) fn started(key: Key, signal: &Signal, now: i64) -> Option<i64> {
         .map(|(at, _)| *at);
     let mut ended = ENDED.lock().unwrap();
     let ended = ended.get_or_insert_with(HashMap::new);
-    if known.is_none()
-        && signal.state == State::Running
-        && signal.background.is_none()
-        && let Some(id) = signal.turn.as_deref()
-        && let Some((was, at)) = ended.remove(&key)
-        && was == id
-    {
-        known = Some(at);
+    if known.is_none() && signal.state == State::Running && signal.background.is_none() {
+        // A turn running anew settles the ended one: only the same id resumes
+        // it; a turn with no id, or another, is a new one and the ended id is
+        // never held for a later one.
+        if let Some((was, at)) = ended.remove(&key)
+            && signal.turn.as_deref() == Some(was.as_str())
+        {
+            known = Some(at);
+        }
     }
     let id = signal
         .turn
@@ -341,6 +342,37 @@ mod tests {
                 2_600
             ));
         }
+    }
+
+    #[test]
+    fn a_turn_with_no_id_forgets_the_ended_turns_id() {
+        let key: Key = (u32::MAX - 40, "start".into(), "turns-test-forget".into());
+        let turn = |state, updated_ms, id: Option<&str>| Signal {
+            turn: id.map(Into::into),
+            ..signal(state, updated_ms)
+        };
+        assert_eq!(
+            started(key.clone(), &turn(State::Running, 1_000, Some("a")), 1_100),
+            Some(1_000)
+        );
+        assert_eq!(
+            started(key.clone(), &turn(State::Idle, 1_200, Some("a")), 1_300),
+            None
+        );
+        // The next turn names none: a new start, and the ended id is dropped...
+        assert_eq!(
+            started(key.clone(), &turn(State::Running, 2_000, None), 2_100),
+            Some(2_000)
+        );
+        assert_eq!(
+            started(key.clone(), &turn(State::Idle, 2_200, None), 2_300),
+            None
+        );
+        // ...so a later record naming it again resumes nothing.
+        assert_eq!(
+            started(key, &turn(State::Running, 3_000, Some("a")), 3_100),
+            Some(3_000)
+        );
     }
 
     #[test]

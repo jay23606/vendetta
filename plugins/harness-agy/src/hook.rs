@@ -81,7 +81,8 @@ fn record(value: &mut Value) -> anyhow::Result<()> {
         // The owner's prompt the turn answers, the same turn after a brief idle.
         record.turn = value["transcriptPath"]
             .as_str()
-            .and_then(|path| last_prompt(Path::new(path)));
+            .and_then(|path| last_prompt(Path::new(path)))
+            .or(record.turn.take());
         if ended_with_work(value) {
             record.background = value["transcriptPath"]
                 .as_str()
@@ -356,25 +357,47 @@ pub fn last_reply(transcript: &Path) -> Option<String> {
     })?
 }
 
-/// The id of the conversation's current turn: its last prompt's step, from
-/// its transcript's tail. None when the tail holds no prompt (a long turn).
+/// The windows a transcript is read back through for its last prompt: most
+/// turns' prompt is near its end, a long one's is not.
+const PROMPT_WINDOWS: [u64; 3] = [256 * 1024, TAIL, TASKS_TAIL];
+
+/// The id of the conversation's current turn: its last explicit prompt's
+/// step, as `Agy::turn_event` names it, read back from the transcript's end.
+/// None when the prompt is past the furthest window: no id, never an old one.
 pub fn last_prompt(transcript: &Path) -> Option<String> {
     let mut file = std::fs::File::open(transcript).ok()?;
     let length = file.metadata().ok()?.len();
-    file.seek(SeekFrom::Start(length.saturating_sub(TAIL)))
-        .ok()?;
-    let mut tail = Vec::new();
-    file.take(TAIL).read_to_end(&mut tail).ok()?;
-    tail.split(|byte| *byte == b'\n').rev().find_map(|line| {
-        let record: Value = serde_json::from_slice(line).ok()?;
-        (record["type"] == "USER_INPUT")
-            .then(|| {
-                record["step_index"]
-                    .as_u64()
-                    .map(|step| format!("step-{step}"))
-            })
-            .flatten()
-    })
+    for window in PROMPT_WINDOWS {
+        let start = length.saturating_sub(window);
+        file.seek(SeekFrom::Start(start)).ok()?;
+        let mut tail = Vec::new();
+        (&mut file).take(window).read_to_end(&mut tail).ok()?;
+        let mut lines = tail.split(|byte| *byte == b'\n').rev().peekable();
+        let found = std::iter::from_fn(|| {
+            let line = lines.next()?;
+            // The first line of a window that starts mid-file is cut short.
+            Some((line, start > 0 && lines.peek().is_none()))
+        })
+        .filter(|(line, cut)| !cut && contains(line, b"USER_INPUT"))
+        .find_map(|(line, _)| {
+            let record: Value = serde_json::from_slice(line).ok()?;
+            (record["type"] == "USER_INPUT" && record["source"] == "USER_EXPLICIT")
+                .then(|| {
+                    record["step_index"]
+                        .as_u64()
+                        .map(|step| format!("step-{step}"))
+                })
+                .flatten()
+        });
+        if found.is_some() || start == 0 {
+            return found;
+        }
+    }
+    None
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|part| part == needle)
 }
 
 /// The reply's `vendetta://` links that open nothing, as the worker finds them.
@@ -617,33 +640,55 @@ mod tests {
     }
 
     #[test]
-    fn the_turn_is_the_last_prompts_step() {
+    fn the_turn_is_the_last_explicit_prompts_step() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.jsonl");
-        let line =
-            |kind: &str, step: u64| format!("{}\n", json!({"type": kind, "step_index": step}));
+        let line = |kind: &str, source: &str, step: u64| {
+            format!(
+                "{}\n",
+                json!({"type": kind, "source": source, "step_index": step})
+            )
+        };
+        let user = |step| line("USER_INPUT", "USER_EXPLICIT", step);
+        let reply = |step| line("PLANNER_RESPONSE", "MODEL", step);
+        std::fs::write(&path, [user(0), reply(1)].concat()).unwrap();
+        assert_eq!(last_prompt(&path).as_deref(), Some("step-0"));
+        // Another prompt is another turn.
+        std::fs::write(&path, [user(0), reply(1), user(4), reply(5)].concat()).unwrap();
+        assert_eq!(last_prompt(&path).as_deref(), Some("step-4"));
+        // A system's USER_INPUT step mid-turn is no prompt of the owner's.
         std::fs::write(
             &path,
-            [line("USER_INPUT", 0), line("PLANNER_RESPONSE", 1)].concat(),
+            [user(0), reply(1), line("USER_INPUT", "SYSTEM", 2), reply(3)].concat(),
         )
         .unwrap();
         assert_eq!(last_prompt(&path).as_deref(), Some("step-0"));
-        // Tool steps and a brief idle between change nothing; another prompt does.
-        std::fs::write(
-            &path,
-            [
-                line("USER_INPUT", 0),
-                line("PLANNER_RESPONSE", 1),
-                line("USER_INPUT", 4),
-                line("PLANNER_RESPONSE", 5),
-            ]
-            .concat(),
-        )
-        .unwrap();
-        assert_eq!(last_prompt(&path).as_deref(), Some("step-4"));
-        std::fs::write(&path, line("PLANNER_RESPONSE", 1)).unwrap();
+        std::fs::write(&path, reply(1)).unwrap();
         assert_eq!(last_prompt(&path), None);
         assert_eq!(last_prompt(&dir.path().join("none")), None);
+    }
+
+    #[test]
+    fn a_long_turns_prompt_is_found_past_the_first_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        let filler = format!(
+            "{}\n",
+            json!({"type": "PLANNER_RESPONSE", "content": "x".repeat(4096)})
+        );
+        let mut text = format!(
+            "{}\n",
+            json!({"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 9})
+        );
+        // Past 256 KiB and 2 MiB of the turn's own records.
+        text.push_str(&filler.repeat(600));
+        std::fs::write(&path, &text).unwrap();
+        assert_eq!(last_prompt(&path).as_deref(), Some("step-9"));
+        // Past every window: no id, never another turn's.
+        let long =
+            format!("{}{}", text.lines().next().unwrap(), "\n").to_string() + &filler.repeat(4_200);
+        std::fs::write(&path, long).unwrap();
+        assert_eq!(last_prompt(&path), None);
     }
 
     #[test]

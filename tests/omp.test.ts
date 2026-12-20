@@ -404,7 +404,7 @@ test.each([
   } finally { await f.close(); }
 });
 
-test("omp names the turn a prompt starts, kept across an idle and a retry, new for the next prompt", async () => {
+test("omp names the turn a prompt starts, and no ended or other session's turn is reused", async () => {
   const f = await interactiveFixture();
   const state = () => JSON.parse(readFileSync(f.stateFile, "utf8"));
   try {
@@ -412,15 +412,28 @@ test("omp names the turn a prompt starts, kept across an idle and a retry, new f
     await f.emit("agent_start");
     const turn = state().turn;
     expect(turn).toMatch(/^[\w.:-]{1,64}$/);
-    await f.emit("agent_end", { messages: [] });
-    expect(state()).toMatchObject({ state: "input", turn });
-    // The loop running again with no new prompt (a retry) is the same turn.
-    await f.emit("agent_start");
+    // A continuation is the same turn, ended record and all.
+    await f.emit("agent_end", { messages: [], willContinue: true });
     expect(state()).toMatchObject({ state: "running", turn });
     await f.emit("agent_end", { messages: [] });
+    expect(state()).toMatchObject({ state: "input", turn });
+    // A loop no prompt began (no before_agent_start) never runs under the ended turn's id.
+    await f.emit("agent_start");
+    const unprompted = state().turn;
+    expect(unprompted).not.toBe(turn);
+    await f.emit("agent_end", { messages: [] });
+    await f.emit("agent_start");
+    expect(state().turn).not.toBe(unprompted);
+    await f.emit("agent_end", { messages: [] });
+    // The next prompt is another turn.
     await f.emit("before_agent_start", {});
     await f.emit("agent_start");
     expect(state().turn).not.toBe(turn);
+    // Another session carries none of it.
+    await f.emit("session_switch");
+    expect(state().turn).toBeUndefined();
+    await f.emit("session_branch");
+    expect(state().turn).toBeUndefined();
   } finally { await f.close(); }
 });
 

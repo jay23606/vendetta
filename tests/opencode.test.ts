@@ -227,27 +227,42 @@ exec /bin/cat '${response}'
 });
 
 
-test("opencode names the turn by its latest prompt message, kept across an idle", async () => {
+test("opencode names the turn by the prompt its assistant message answers, never a queued or older one", async () => {
   await withPlugin(async ({ emit, state }) => {
     await emit("session.created", { info: { id: "root" } });
-    const prompt = (id: string) => emit("message.updated", { info: { id, sessionID: "root", role: "user" } });
-    await prompt("msg_one");
-    await emit("session.status", { sessionID: "root", status: { type: "busy" } });
-    expect(state()).toMatchObject({ state: "running", turn: "msg_one" });
-    // A reply or a tool message names no turn.
-    await emit("message.updated", { info: { id: "msg_reply", sessionID: "root", role: "assistant" } });
-    await emit("session.status", { sessionID: "root", status: { type: "idle" } });
-    expect(state()).toMatchObject({ state: "input", turn: "msg_one" });
-    await emit("session.status", { sessionID: "root", status: { type: "busy" } });
-    expect(state()).toMatchObject({ state: "running", turn: "msg_one" });
-    await emit("session.status", { sessionID: "root", status: { type: "idle" } });
-    await prompt("msg_two");
-    await emit("session.status", { sessionID: "root", status: { type: "busy" } });
-    expect(state()).toMatchObject({ state: "running", turn: "msg_two" });
+    const user = (id: string) => emit("message.updated", { info: { id, sessionID: "root", role: "user" } });
+    const reply = (id: string, parentID: string) =>
+      emit("message.updated", { info: { id, sessionID: "root", role: "assistant", parentID } });
+    const status = (type: string) => emit("session.status", { sessionID: "root", status: { type } });
+    await user("msg_01");
+    await status("busy");
+    expect(state().turn).toBeUndefined();
+    await reply("msg_02", "msg_01");
+    expect(state()).toMatchObject({ state: "running", turn: "msg_01" });
+    // A prompt queued while it runs does not rename it, and is no turn until answered.
+    await user("msg_03");
+    await emit("message.part.updated", { part: { type: "tool", sessionID: "root", callID: "c", state: { status: "running" } } });
+    expect(state()).toMatchObject({ state: "running" });
+    expect(state().turn).toBeUndefined();
+    // An older user message updating again (its summary) is no newer prompt.
+    await user("msg_01");
+    await status("idle");
+    await status("busy");
+    expect(state().turn).toBeUndefined();
+    // Its answer names the queued prompt's turn.
+    await reply("msg_04", "msg_03");
+    expect(state()).toMatchObject({ state: "running", turn: "msg_03" });
+    // A late reply to the older prompt does not rename it.
+    await reply("msg_05", "msg_01");
+    expect(state().turn).toBe("msg_03");
+    // A brief idle keeps it.
+    await status("idle");
+    expect(state()).toMatchObject({ state: "input", turn: "msg_03" });
+    await status("busy");
+    expect(state()).toMatchObject({ state: "running", turn: "msg_03" });
     // Free text is no turn id.
-    await prompt("two words with PRIVATE text");
-    await emit("session.status", { sessionID: "root", status: { type: "idle" } });
-    expect(state().turn).toBe("msg_two");
+    await reply("msg_06", "two words with PRIVATE text");
+    expect(state().turn).toBe("msg_03");
   });
 });
 

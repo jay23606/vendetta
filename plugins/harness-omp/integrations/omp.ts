@@ -873,7 +873,8 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
   // same id running again is that turn resuming. omp names none itself.
   let turn = "";
   let turns = 0;
-  const nextTurn = () => { turn = `t${Date.now().toString(36)}-${++turns}`; };
+  const loadId = randomBytes(4).toString("hex");
+  const nextTurn = () => { turn = `t${loadId}-${++turns}`; };
   let phase: Activity = "started";
   let detail = "Ready for a prompt";
   // The last turn ended on its login refused, until another starts.
@@ -1381,6 +1382,8 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
     cwd = ctx.cwd;
     sessionFile = ctx.sessionManager.getSessionFile() ?? "";
     active = !ctx.isIdle();
+    // Another session's turn is no turn of this one.
+    turn = "";
     phase = "started";
     refused = false;
     resets = undefined;
@@ -1502,6 +1505,8 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
       : refused ? "Login refused · sign in again with /login"
       : phase === "error" ? "Agent error · needs attention" : "Turn complete · ready for you";
     publish();
+    // The turn ends with its record: a later loop that no prompt began is a turn of its own.
+    turn = "";
     // A usage limit asks for the account's usage again, for when it resets.
     const limited = phase === "limited";
     const provider = (last as { provider?: string } | undefined)?.provider ?? ctx.model?.provider;

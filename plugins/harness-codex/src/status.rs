@@ -18,6 +18,9 @@ pub(crate) struct Rollout {
     exhausted_until_ms: Option<i64>,
     /// The id Codex gave the turn its records belong to.
     turn: Option<String>,
+    /// A turn record opened `turn` since the last turn ended or prompt: a
+    /// prompt that no record opened must not run under the ended turn's id.
+    opened: bool,
 }
 
 /// The detail of an agent at its usage limit.
@@ -57,8 +60,30 @@ impl Rollout {
     fn event(&mut self, value: &Value) {
         let p = &value["payload"];
         let kind = p["type"].as_str().unwrap_or_default();
-        if matches!(kind, "task_started" | "turn_started") || value["type"] == "turn_context" {
+        let record = value["type"].as_str().unwrap_or_default();
+        if record == "event_msg" && matches!(kind, "task_started" | "turn_started") {
+            // A turn record that names none is a turn with no id, never the last one's.
             self.turn = turn_id(p);
+            self.opened = self.turn.is_some();
+        } else if record == "turn_context"
+            && let Some(id) = turn_id(p)
+        {
+            self.turn = Some(id);
+            self.opened = true;
+            // The id of a turn already running is published as soon as it is known.
+            if let Some(status) = self.status.as_mut().filter(|s| s.state == State::Running) {
+                status.turn = self.turn.clone();
+            }
+        } else if record == "event_msg" && kind == "user_message" && !self.opened {
+            self.turn = None;
+        }
+        if record == "event_msg"
+            && matches!(
+                kind,
+                "task_complete" | "task_completed" | "turn_aborted" | "error"
+            )
+        {
+            self.opened = false;
         }
         let mut next = None;
         let mut question_pending = false;
@@ -211,6 +236,32 @@ mod tests {
         assert_eq!(rollout.status().unwrap().turn.as_deref(), Some("t2"));
         // An id that is not a short token is none.
         rollout.observe(&event("task_started", "not a token"));
+        assert_eq!(rollout.status().unwrap().turn, None);
+    }
+
+    #[test]
+    fn a_prompt_no_turn_record_opened_never_runs_under_the_ended_turns_id() {
+        let mut rollout = Rollout::default();
+        let event = |kind: &str| json!({"type":"event_msg","payload":{"type":kind}});
+        rollout
+            .observe(&json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}));
+        rollout.observe(&event("user_message"));
+        // Its own prompt opened by its turn record keeps the id.
+        assert_eq!(rollout.status().unwrap().turn.as_deref(), Some("t1"));
+        rollout.observe(&event("task_complete"));
+        // A prompt with no turn record before it: no id, not t1.
+        rollout.observe(&event("user_message"));
+        let status = rollout.status().unwrap();
+        assert_eq!((status.state, status.turn), (State::Running, None));
+        // A turn record naming it mid-run is published as it arrives.
+        rollout.observe(&json!({"type":"turn_context","payload":{"turn_id":"t2"}}));
+        assert_eq!(rollout.status().unwrap().turn.as_deref(), Some("t2"));
+        // A turn record without an id changes nothing mid-turn.
+        rollout.observe(&json!({"type":"turn_context","payload":{"cwd":"/"}}));
+        assert_eq!(rollout.status().unwrap().turn.as_deref(), Some("t2"));
+        // A turn record that names no id is a turn with none.
+        rollout.observe(&event("task_complete"));
+        rollout.observe(&event("task_started"));
         assert_eq!(rollout.status().unwrap().turn, None);
     }
 
