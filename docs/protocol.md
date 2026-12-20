@@ -2148,13 +2148,15 @@ prefixed `SERVER__TOOL` (a name once given stays while the tool does), and calls
 server over HTTP. A server's URL, headers and sign-in never leave the coordinator; a header
 value is a [secret reference](#plugin-secrets) read when a session starts.
 
-The bridge names the agent it runs under: on each connection it sends
-`notifications/vendetta/caller {token}`, the agent's [`secret_caller`](#secrets) token. The
-worker's relay asks the worker (`tools_caller`) whether it names a live agent of that very
-target and passes the line on only if so; each call the session makes to an HTTP server on
-loopback then carries it as `X-Vendetta-Caller`, so a filler such as brave-mcp types a secret
-for that agent alone. Any other token is dropped and the session's calls carry none; no call
-off this host carries one.
+The bridge names the agent it runs under: the first line of each connection is
+`notifications/vendetta/caller {token}`, the agent's [`secret_caller`](#secrets) token. A target's
+socket is its only way in, and the target is the socket, never a name the session sends. The
+worker's relay asks the worker (`tools_caller`) whether the token names a live agent of that very
+target, and ends a connection whose first line is anything else, or whose token it does not
+confirm, before any MCP; only then does it open the gateway. The relay's `coordinator/tools.sock`
+and the gateway's `provide.sock` are reached by the worker's tools plugin alone. Each call a session
+makes to an HTTP server on loopback carries the token as `X-Vendetta-Caller`, so a filler such as
+brave-mcp types a secret for that agent alone; no call off this host carries one.
 
 | Method | Callers | Result |
 |---|---|---|

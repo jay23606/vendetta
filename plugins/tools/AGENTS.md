@@ -22,8 +22,10 @@ User docs: `docs/skills-and-tools.md`. The Claude login is the Claude proxy's.
 - A server is a URL. Header values are secret references, a literal only for a plain header
   (`PLAIN_HEADERS`). No credential is kept in plugin state: tokens go through the plugin
   secret client, to the `tokens` vault, `local://` only. Vendetta runs no server process.
-- A relay's first frame names the target and what it may use. Only the worker confirms a caller
-  token (`tools_caller`); the gateway sends `X-Vendetta-Caller` to loopback servers alone.
+- A target is the socket a session arrived on, never a name it sends. The worker takes a session
+  only after its first line, a caller token it confirms (`tools_caller`) as a live agent of that
+  target; `provide.sock` and `coordinator/tools.sock` are the tools plugin's alone. The gateway
+  sends `X-Vendetta-Caller` to loopback servers alone.
 - A plugin never reads or writes another plugin's files.
 - Names a target sees stick while the tool stays allowed; changes arrive as
   `notifications/tools/list_changed`, never a reload.

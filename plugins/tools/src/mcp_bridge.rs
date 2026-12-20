@@ -92,9 +92,6 @@ fn name_caller(shared: &Shared) {
     })();
     let mut state = shared.state.lock().unwrap();
     if let Ok(token) = token {
-        if let Some(server) = state.server.as_mut() {
-            let _ = server.write_all(&caller_line(&token));
-        }
         state.caller = Some(token);
     }
     state.caller_asked = true;
@@ -228,6 +225,23 @@ fn connector(shared: Arc<Shared>, socket: PathBuf) {
             thread::sleep(RETRY);
             continue;
         };
+        // The gateway takes a connection only from an agent its worker
+        // confirms: the caller token is the first line, before any MCP.
+        let caller = {
+            let mut state = shared.state.lock().unwrap();
+            while !state.caller_asked {
+                state = shared.changed.wait(state).unwrap();
+            }
+            state.caller.clone()
+        };
+        let Some(token) = caller else {
+            quiet = unheard(quiet);
+            continue;
+        };
+        if writer.write_all(&caller_line(&token)).is_err() {
+            quiet = unheard(quiet);
+            continue;
+        }
         let replayed = {
             let state = shared.state.lock().unwrap();
             (state.initialize.clone(), state.initialized.clone())
@@ -271,9 +285,6 @@ fn connector(shared: Arc<Shared>, socket: PathBuf) {
         }
         {
             let mut state = shared.state.lock().unwrap();
-            if let Some(token) = &state.caller {
-                let _ = writer.write_all(&caller_line(token));
-            }
             state.server = Some(writer);
             state.gone = false;
         }

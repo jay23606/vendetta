@@ -245,8 +245,7 @@ impl Sharing {
         let handler: Handler = Arc::new(move |stream| {
             sessions.fetch_add(1, Ordering::Relaxed);
             let confirm = |token: &str| callers(&target.id, token);
-            let result =
-                connect().and_then(|upstream| relay::pass(stream, upstream, &target, &confirm));
+            let result = relay::pass(stream, &*connect, &target, &confirm);
             sessions.fetch_sub(1, Ordering::Relaxed);
             if let Err(error) = result {
                 crate::listen::quiet_error(&format!("{id} gateway"), &error);
