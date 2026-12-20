@@ -55,6 +55,9 @@ pub(crate) const NEVER_ASKED: &[&str] = &[
     "skill_import",
     "mcp_import",
     "skip_set",
+    // Its `remove` deletes from a harness: only `skill_import` and
+    // `mcp_import` call it, after the library holds the entry.
+    "tools_harness_import",
 ];
 
 /// Secrets, credentials, and what is shared with people (logins, passwords,
