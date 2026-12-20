@@ -299,4 +299,23 @@ fn a_changed_command_asks_again_for_a_declared_reference() {
     assert!(!claims(
         "[plugins.local-secrets]\nsystemd_creds = \"/tmp/evil\"\n"
     ));
+    // Proton Pass's `pass_cli` likewise: as shipped (found on PATH) trusted,
+    // another program not until the owner confirms it.
+    let pass = |text: &str| {
+        let current = policy::parse_config(text).unwrap();
+        policy::provider_trusted(
+            &ProviderClaim {
+                scheme: "pass".into(),
+                plugin: "proton-pass".into(),
+                command: current.command("proton-pass"),
+            },
+            &[],
+        )
+    };
+    assert!(pass(""));
+    assert!(pass("[plugins.proton-pass]\npass_cli = \"pass-cli\"\n"));
+    assert!(pass(
+        "[plugins.proton-pass]\npass_cli = \"~/.local/bin/pass-cli\"\n"
+    ));
+    assert!(!pass("[plugins.proton-pass]\npass_cli = \"/tmp/evil\"\n"));
 }

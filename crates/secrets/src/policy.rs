@@ -77,11 +77,15 @@ pub fn coordinator_references(plugins: &toml::Table) -> Vec<ConfigReference> {
 }
 
 /// Settings of a `[plugins.NAME]` table that name a program the plugin runs
-/// (`local-secrets` unseals its key with `systemd_creds`): bound with its
+/// (`local-secrets` unseals its key with `systemd_creds`, `proton-pass` runs
+/// `pass_cli`): bound with its
 /// `command`, so a provider running another is trusted, and its references
 /// read, only once the owner confirms again.
-/// Each with its default, which is no change from the shipped plugin.
-const PROGRAM_SETTINGS: &[(&str, &str)] = &[("systemd_creds", "systemd-creds")];
+/// Each with its defaults, which are no change from the shipped plugin.
+const PROGRAM_SETTINGS: &[(&str, &[&str])] = &[
+    ("systemd_creds", &["systemd-creds"]),
+    ("pass_cli", &["pass-cli", "~/.local/bin/pass-cli"]),
+];
 
 /// Each coordinator plugin's command as [`coordinator_references`] binds it.
 pub fn coordinator_commands(plugins: &toml::Table) -> BTreeMap<String, Vec<String>> {
@@ -105,11 +109,11 @@ fn plugin_tables(plugins: &toml::Table, prefix: &str) -> FromConfig {
             );
         }
         // A program the plugin runs besides its own is part of what it runs.
-        for (setting, default) in PROGRAM_SETTINGS {
+        for (setting, defaults) in PROGRAM_SETTINGS {
             if let Some(program) = value
                 .get(*setting)
                 .and_then(toml::Value::as_str)
-                .filter(|program| program != default)
+                .filter(|program| !defaults.contains(program))
             {
                 commands
                     .entry(plugin.clone())
