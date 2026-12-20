@@ -303,6 +303,12 @@ Every key the worker's `~/.config/vendetta/config.toml` takes. Shared says wheth
 | `[[plugins.hud.sections]] seconds` | integer | `10` |  | How long each alert shows while the card is folded, in seconds, 1 to 3600. (only `notifications`) |
 | `[[plugins.hud.sections]] type` | `"agents"`, `"todo"`, `"command"`, `"dictation"`, `"notifications"` |  |  | Which kind: `agents`: Your agents, running first, then the most recent; `todo`: The Personal Hub's tasks; needs a plugin serving tasks, such as `personal-hub`; `command`: A program of your own that prints its section as JSON lines; `dictation`: Where a running dictation's card goes; on top when not listed; `notifications`: The worker's alerts, each shown for `seconds`, with their history. |
 | `[[plugins.hud.sections]] visible` | integer | `8` |  | History rows shown before the rest scroll, 1 to 50. (only `notifications`) |
+| `[plugins.local-secrets]` | table |  | some | Items sealed in files on this host, as `local://VAULT/ITEM`. |
+| `[plugins.local-secrets] command` | list of string |  |  | The argv that starts the plugin; Vendetta's own plugins default to their program beside `vendetta`. |
+| `[plugins.local-secrets] enabled` | boolean | `true` | yes | Run the plugin. |
+| `[plugins.local-secrets] key` | `"auto"`, `"file"`, `null` | `"auto"` |  | Where the key comes from: `auto` seals it to the TPM through `systemd-creds` where this host has one and keeps it in a private file otherwise; `file` always keeps a private file. |
+| `[plugins.local-secrets] source` | string |  | yes | Where it is installed from where it is enabled and missing: `"shipped"` (built with Vendetta, the default for Vendetta's own), `"index"` (the plugin index's entry of its name, the default for any other), or a repository as `vendetta plugin install` takes it. |
+| `[plugins.local-secrets] systemd_creds` | string |  |  | The `systemd-creds` program: an absolute path or a name on `PATH`. Unset, `systemd-creds` on `PATH`. |
 | `[plugins.ntfy]` | table |  | some | Alerts pushed to an ntfy topic, so a phone without the Vendetta app still hears them. |
 | `[plugins.ntfy] app_links` | boolean | `false` | yes | Tapping an alert opens its chat in the Vendetta app. |
 | `[plugins.ntfy] command` | list of string |  |  | The argv that starts the plugin; Vendetta's own plugins default to their program beside `vendetta`. |
@@ -586,7 +592,7 @@ Every key the coordinator's `~/.config/vendetta/coordinator.toml` takes.
 | `[[placement]] on.tag` | string |  | One of the place's tags (`[worker] tags`, a sandbox's `[hosts.NAME] tags`). |
 | `[[placement]] on.worker` | string |  | A worker's name: its host and its sandboxes. |
 | `[[placement]] reason` | string |  | What a refused start says. |
-| `[plugins.NAME]` | table |  | The plugins the coordinator runs, each `enabled` and its own keys. NAME is one of `app`, `ntfy`, `claude-proxy`, `git-proxy`, `tools`, `webhooks`. |
+| `[plugins.NAME]` | table |  | The plugins the coordinator runs, each `enabled` and its own keys. NAME is one of `app`, `ntfy`, `claude-proxy`, `git-proxy`, `tools`, `local-secrets`, `webhooks`. |
 | `[[shared]]` | list of table |  | Settings joined workers take under their own config: each entry's `settings` where its `on` selects, a later entry winning per key. |
 | `[[shared]] on` | table |  | The workers it applies to, every key given matching; absent, every worker. |
 | `[[shared]] on.os` | `"linux"`, `"macos"`, `null` |  | `linux` or `macos`. |

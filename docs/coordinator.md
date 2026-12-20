@@ -609,7 +609,7 @@ Workers then join with the `https://` URL.
 | --- | --- | --- |
 | `[coordinator]` | The coordinator itself: where it listens and how workers reach it. | [The coordinator's config](coordinator.md#the-coordinators-config) |
 | `[[placement]]` | The placement rules every joined worker takes instead of its own. | [Placement rules](coordinator.md#placement-rules) |
-| `[plugins.NAME]` | The plugins the coordinator runs, each `enabled` and its own keys. NAME is one of `app`, `ntfy`, `claude-proxy`, `git-proxy`, `tools`, `webhooks`. | [Plugins](plugins.md) |
+| `[plugins.NAME]` | The plugins the coordinator runs, each `enabled` and its own keys. NAME is one of `app`, `ntfy`, `claude-proxy`, `git-proxy`, `tools`, `local-secrets`, `webhooks`. | [Plugins](plugins.md) |
 | `[[shared]]` | Settings joined workers take under their own config: each entry's `settings` where its `on` selects, a later entry winning per key. | [Shared settings](coordinator.md#shared-settings) |
 <!-- /generated -->
 

@@ -386,3 +386,8 @@ fn a_store_reports_the_vaults_it_holds() {
     assert!(store.names().is_empty());
     assert!(store.read("none").unwrap().is_none());
 }
+
+#[test]
+fn settings_schema_is_current() {
+    vendetta_protocol::plugin_settings::check_settings_schema::<crate::Settings>("local-secrets");
+}

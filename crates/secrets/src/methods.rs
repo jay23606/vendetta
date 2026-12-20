@@ -17,7 +17,7 @@ use vendetta_protocol::secrets::{
 
 /// Whether `method` is one of these.
 pub fn serves(method: &str) -> bool {
-    method.starts_with("secret_")
+    method.starts_with("secret_") || crate::plugin_api::serves(method)
 }
 
 fn args<T: DeserializeOwned>(params: Value) -> Result<T> {
@@ -260,6 +260,25 @@ pub fn serve_as(
                 .min(crate::MAX_CONFIG_WAIT);
             let value = secrets.config_value(name, &args.reference, wait, stop)?;
             serde_json::to_value(ConfigSecretAnswer { value })?
+        }
+        method if crate::plugin_api::serves(method) => {
+            let Who::Plugin { name, .. } = who else {
+                return Err(refuse(method, "supervised plugins"));
+            };
+            let hosted = secrets.hosted();
+            return crate::plugin_api::serve(&hosted, &hosted, name, method, params, stop);
+        }
+        wire::SECRET_CONFIRMED => {
+            let Who::Plugin { name, .. } = who else {
+                return Err(refuse(method, "the coordinator's plugins"));
+            };
+            if !name.starts_with(crate::COORDINATOR_PLUGIN) {
+                return Err(refuse(method, "the coordinator's plugins"));
+            }
+            let args: wire::SecretConfirmedArgs = args(params)?;
+            serde_json::to_value(wire::SecretConfirmedAnswer {
+                confirmed: secrets.reference_confirmed(name, &args.reference)?,
+            })?
         }
         wire::SECRET_SAVE => {
             if matches!(who, Who::Plugin { .. }) {

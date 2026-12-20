@@ -71,13 +71,29 @@ pub fn plugins(config: &super::Config) -> Result<vendetta_plugins::Plugins> {
     Ok(plugins)
 }
 
-/// Starts the coordinator's plugins on its control socket.
+/// Which of the coordinator's plugins start together.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    /// The password managers: they need no worker.
+    Standalone,
+    /// The others: once a worker links.
+    Linked,
+}
+
+/// Starts one group of the coordinator's plugins on its control socket.
 pub fn start(
     config: &super::Config,
     control: &std::path::Path,
     supervision: &vendetta_plugins::Supervision,
+    group: Group,
 ) -> Result<vendetta_plugins::Supervisor> {
-    let plugins = plugins(config)?;
+    let mut plugins = plugins(config)?;
+    let off: vendetta_plugins::Plugin = toml::from_str("enabled = false")?;
+    for name in plugins.keys().cloned().collect::<Vec<_>>() {
+        if super::plugin_secrets::is_provider(&name) != (group == Group::Standalone) {
+            plugins.insert(name, off.clone());
+        }
+    }
     let raw: toml::Table = [(
         "plugins".to_owned(),
         toml::Value::Table(config.plugins.clone()),
@@ -236,6 +252,10 @@ fn answered(
     params: &Value,
 ) -> Option<Result<Value>> {
     match method {
+        // A reference a provider of the coordinator's serves is read here.
+        vendetta_protocol::secrets::SECRET_CONFIG => {
+            super::plugin_secrets::config(coordinator, plugin, params)
+        }
         "worker_set_icon" if !speaks_for_devices(plugin) => Some(Err(anyhow::anyhow!(
             "admin_only: only the admin's devices set a worker's icon, not the {plugin} plugin"
         ))),
@@ -265,23 +285,79 @@ fn relay_hello(coordinator: &Coordinator, plugin: &str) -> Value {
     json!({
         "plugin": format!("relay:{plugin}"),
         "protocol": vendetta_protocol::PROTOCOL,
-        "references": coordinator.references,
+        "references": super::plugin_secrets::all_references(coordinator),
     })
+}
+
+/// Tells the worker the coordinator's plugins relay to the references they
+/// name now, as a relayed plugin's hello would, so `vendetta secret confirm`
+/// lists a plugin's new declaration without waiting for one. Best effort, on a
+/// thread of its own: a worker told nothing hears at its next hello.
+pub fn announce(coordinator: &Coordinator, plugin: &str) {
+    let Some((_, link)) = pick(coordinator) else {
+        return;
+    };
+    let hello = relay_hello(coordinator, plugin);
+    let _ = vendetta_instance::Builder::new()
+        .name("coordinator announce".into())
+        .spawn(move || {
+            let Ok(channel) = link.open_stream() else {
+                return;
+            };
+            let _ = channel.set_read_timeout(Some(Duration::from_secs(15)));
+            let (Ok(mut to_worker), Ok(clone)) = (channel.try_clone(), channel.try_clone()) else {
+                return;
+            };
+            let mut from_worker = BufReader::new(clone);
+            let sent = vendetta_protocol::write_frame(
+                &mut to_worker,
+                &Frame::Request {
+                    id: 0,
+                    method: "hello".into(),
+                    params: hello,
+                },
+            );
+            if sent.is_ok() {
+                let _ = vendetta_protocol::read_frame(&mut from_worker);
+            }
+            let _ = channel.shutdown(std::net::Shutdown::Both);
+        });
 }
 
 /// `secret_config` from the coordinator's plugin `plugin` that is not
 /// relayed (a proxy, or another): asked of the worker its relayed plugins go
 /// to, which reads only what `coordinator.toml`'s `[plugins.PLUGIN]` names.
 pub fn secret_config(coordinator: &Coordinator, plugin: &str, params: Value) -> Result<Value> {
-    let (worker, link) =
-        pick(coordinator).context("coordinator_unreachable: no worker is linked; try again")?;
+    if let Some(answer) = super::plugin_secrets::config(coordinator, plugin, &params) {
+        return answer;
+    }
     let wait = params
         .get("wait_ms")
         .and_then(Value::as_u64)
         .unwrap_or(vendetta_protocol::secrets::DEFAULT_WAIT_MS)
         .min(vendetta_protocol::secrets::MAX_WAIT_MS);
+    worker_call(
+        coordinator,
+        plugin,
+        vendetta_protocol::secrets::SECRET_CONFIG,
+        params,
+        Duration::from_millis(wait) + Duration::from_secs(15),
+    )
+}
+
+/// One call of relayed plugin `plugin`'s to the worker its connections go to:
+/// a channel with the plugin's hello, one request, its answer.
+pub fn worker_call(
+    coordinator: &Coordinator,
+    plugin: &str,
+    method: &str,
+    params: Value,
+    within: Duration,
+) -> Result<Value> {
+    let (worker, link) =
+        pick(coordinator).context("coordinator_unreachable: no worker is linked; try again")?;
     let channel = link.open_stream()?;
-    channel.set_read_timeout(Some(Duration::from_millis(wait) + Duration::from_secs(15)))?;
+    channel.set_read_timeout(Some(within))?;
     let mut to_worker = channel.try_clone()?;
     let mut from_worker = BufReader::new(channel.try_clone()?);
     let mut call = |id: u64, method: &str, params: Value| -> Result<Value> {
@@ -306,7 +382,7 @@ pub fn secret_config(coordinator: &Coordinator, plugin: &str, params: Value) -> 
         }
     };
     call(0, "hello", relay_hello(coordinator, plugin))?;
-    let answer = call(1, vendetta_protocol::secrets::SECRET_CONFIG, params);
+    let answer = call(1, method, params);
     let _ = channel.shutdown(std::net::Shutdown::Both);
     answer
 }

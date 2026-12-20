@@ -106,8 +106,17 @@ fn check_fields(fields: &BTreeMap<String, SecretValue>) -> Result<()> {
     Ok(())
 }
 
+/// How long a save or update waits for a provider that has not declared yet.
+const DECLARING: Duration = Duration::from_secs(3);
+
 fn owning(provide: &dyn Provide, scheme: &str) -> Result<()> {
-    match provide.provider(scheme) {
+    let until = std::time::Instant::now() + DECLARING;
+    let mut state = provide.provider(scheme);
+    while state == Provider::None && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+        state = provide.provider(scheme);
+    }
+    match state {
         Provider::Owning => Ok(()),
         Provider::None => Err(coded(
             ErrorCode::Unavailable,

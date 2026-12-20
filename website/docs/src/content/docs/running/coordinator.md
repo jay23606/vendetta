@@ -616,7 +616,7 @@ Workers then join with the `https://` URL.
 | --- | --- | --- |
 | `[coordinator]` | The coordinator itself: where it listens and how workers reach it. | [The coordinator's config](/running/coordinator/#the-coordinators-config) |
 | `[[placement]]` | The placement rules every joined worker takes instead of its own. | [Placement rules](/running/coordinator/#placement-rules) |
-| `[plugins.NAME]` | The plugins the coordinator runs, each `enabled` and its own keys. NAME is one of `app`, `ntfy`, `claude-proxy`, `git-proxy`, `tools`, `webhooks`. | [Plugins](/running/plugins/) |
+| `[plugins.NAME]` | The plugins the coordinator runs, each `enabled` and its own keys. NAME is one of `app`, `ntfy`, `claude-proxy`, `git-proxy`, `tools`, `local-secrets`, `webhooks`. | [Plugins](/running/plugins/) |
 | `[[shared]]` | Settings joined workers take under their own config: each entry's `settings` where its `on` selects, a later entry winning per key. | [Shared settings](/running/coordinator/#shared-settings) |
 <!-- /generated -->
 
