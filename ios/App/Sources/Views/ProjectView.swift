@@ -310,7 +310,7 @@ struct DeclaredAgentRow: View {
         let agent = model.projectFiles.agent(topic.declared)
         let pending = file?.pending.first { $0.kind == "agent" && $0.id == agent?.id }
         HStack(alignment: .center, spacing: Quiet.Metrics.markGap) {
-            RowMark(state: topic.state, size: TopicRow.mark(nested: depth > 0, shrunk: false),
+            RowMark(state: topic.state, size: RowSize.regular.mark(nested: depth > 0),
                     dimmed: topic.state == .exited, bare: true)
             VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
                 HStack(alignment: .center, spacing: 6) {
@@ -337,7 +337,7 @@ struct DeclaredAgentRow: View {
         .overlay(alignment: .bottom) {
             if let team {
                 TeamStrip(team: team)
-                    .padding(.leading, TopicRow.mark(nested: depth > 0, shrunk: false) + Quiet.Metrics.markGap)
+                    .padding(.leading, RowSize.regular.mark(nested: depth > 0) + Quiet.Metrics.markGap)
                     .padding(.bottom, -8)
             }
         }

@@ -140,6 +140,7 @@ extension SnoozeOption: Identifiable {}
 
 /// A By State section's label: its name and count; a folding one opens and closes.
 struct StateHeader: View {
+    @Environment(\.rowSize) private var size
     var group: StateGroup
     var open: Bool
     var toggle: () -> Void
@@ -167,7 +168,7 @@ struct StateHeader: View {
                 label
             }
         }
-        .padding(.top, 10)
+        .padding(.top, size.pad() + 2)
         .padding(.bottom, 2)
         .quietHeaderSurface()
         .accessibilityAddTraits(.isHeader)
