@@ -84,13 +84,20 @@ pub(crate) fn register(paths: &Paths, request: &RegisterRequest) -> Result<Regis
     let dir = request.dir.to_str().context("the folder must be UTF-8")?;
     let held = current["env"][VARIABLE].as_str().unwrap_or_default();
     // The owner's own entries stay; Vendetta's whose folder is gone go with
-    // this one; this one is added unless it is gone.
-    let mut entries: Vec<&str> = held
-        .split(':')
-        .filter(|entry| !entry.is_empty() && *entry != dir)
-        .filter(|entry| !tools_import::registered_folder(entry) || Path::new(entry).exists())
-        .collect();
-    if !request.gone {
+    // this one; this one stays where it is, or is added at the end, unless it
+    // is gone. The same folders give the same text, so nothing is written.
+    let mut entries: Vec<&str> = Vec::new();
+    for entry in held.split(':') {
+        let keep = if entry == dir {
+            !request.gone
+        } else {
+            !tools_import::registered_folder(entry) || Path::new(entry).exists()
+        };
+        if keep && !entry.is_empty() && !entries.contains(&entry) {
+            entries.push(entry);
+        }
+    }
+    if !request.gone && !entries.contains(&dir) {
         entries.push(dir);
     }
     let next = entries.join(":");

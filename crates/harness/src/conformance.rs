@@ -155,6 +155,41 @@ pub struct ToolsExpect<'a> {
     pub not_importable: &'a [&'a str],
 }
 
+/// What a registration's files are on disk: each file's, folder's and
+/// folder entry's inode, modification time and size, so a rewrite with the
+/// same content still shows.
+fn on_disk(paths: &[std::path::PathBuf]) -> Vec<(std::path::PathBuf, u64, i64, i64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let mut seen = Vec::new();
+    let mut note = |path: &std::path::Path| {
+        if let Ok(meta) = std::fs::symlink_metadata(path) {
+            seen.push((
+                path.to_owned(),
+                meta.ino(),
+                meta.mtime(),
+                meta.mtime_nsec(),
+                meta.len(),
+            ));
+        }
+    };
+    for path in paths {
+        note(path);
+        if path.is_dir() {
+            let mut entries: Vec<_> = std::fs::read_dir(path)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.path())
+                .collect();
+            entries.sort();
+            for entry in entries {
+                note(&entry);
+            }
+        }
+    }
+    seen
+}
+
 /// Panics, naming the rule, where `plugin` breaks the central tools calls.
 /// `dir` is a folder in the target layout; the plugin's config must be a
 /// temporary one seeded as `expect` says.
@@ -190,10 +225,17 @@ pub fn tools(plugin: &'static dyn Plugin, dir: &std::path::Path, expect: &ToolsE
         first.registered && !first.how.is_empty(),
         "{id} must say how"
     );
+    let files = first.paths.clone();
+    let held = on_disk(&files);
     assert_eq!(
         register("host", dir, false).unwrap(),
         first,
         "{id}'s registration must be idempotent"
+    );
+    assert_eq!(
+        on_disk(&files),
+        held,
+        "{id} must write nothing registering the same folder again"
     );
     let removed = register("host", dir, true).unwrap();
     assert!(removed.removed, "{id} must remove a gone folder");
@@ -237,6 +279,17 @@ pub fn tools(plugin: &'static dyn Plugin, dir: &std::path::Path, expect: &ToolsE
         assert!(
             register("late", &late, false).is_ok_and(|done| done.registered),
             "{id} must register again once the folder is there"
+        );
+        // Both again, as a worker's start does: nothing moves, the order of
+        // entries included.
+        let held = on_disk(&files);
+        for target in [("host", dir), ("late", late.as_path())] {
+            register(target.0, target.1, false).unwrap();
+        }
+        assert_eq!(
+            on_disk(&files),
+            held,
+            "{id} must write nothing registering the same folders again"
         );
         std::fs::remove_dir_all(&late).unwrap();
         assert!(
