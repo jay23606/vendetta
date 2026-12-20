@@ -779,6 +779,17 @@ listen = "{relay_socket}"
             assert b64.urlsafe_b64decode(pad(named)).decode().startswith('vendetta:machine:'), 'not the sandbox agent\'s key'
             before = folder_revision()
             assert before > 0, 'the folder carries no revision'
+
+            def folder_state():
+                return json.loads(run([*inside, 'cat', f'{tools}/shared/state.json'], check=False).stdout or '{}')
+            # A library change that is no pick of this sandbox moves the revision and nothing else:
+            # the skills digest and the gateway stay, so nothing reloads.
+            shown = folder_state()
+            client.call('mcp_add', {'name': 'spare', 'url': url})
+            moved = wait(lambda: (lambda now: now if now.get('revision') != shown['revision'] else None)(folder_state()),
+                         lambda: f'the revision never moved for an unpicked server: {folder_state()}', timeout=60, every=1)
+            assert moved['skills'] == shown['skills'] and moved['gateway'] == shown['gateway'], (shown, moved)
+            before = folder_revision()
             # Unpicked, the skill and the gateway entry go.
             for item in ('skill:sandbox-notes', 'mcp:stand'):
                 client.call('sharing_set', {'to': f'project:{name}', 'what': item, 'on': False})
