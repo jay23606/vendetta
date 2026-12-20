@@ -127,8 +127,9 @@
 }
 .sidebar__screens {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2xs);
+  gap: 2px var(--space-2xs);
 }
 .foot-item {
   appearance: none;
@@ -146,6 +147,14 @@
 .foot-item:last-child {
   margin-left: auto;
 }
+.foot-item__icon {
+  display: inline-flex;
+  color: var(--q-faint);
+}
+.foot-item:hover .foot-item__icon,
+.foot-item.is-current .foot-item__icon {
+  color: currentColor;
+}
 .foot-item:hover,
 .foot-item.is-current {
   color: var(--q-ink);
@@ -154,6 +163,22 @@
 .foot-item__count {
   font: 400 var(--text-2xs) / 1 var(--font-mono);
   color: var(--q-faint);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.foot-item__count.is-ask {
+  color: var(--tone-ask);
+}
+.foot-item__count.is-alarm {
+  color: var(--tone-alarm);
+}
+.foot-item__count.is-ok {
+  color: var(--tone-live);
+}
+.foot-item__count .nav-status__dot {
+  width: 5px;
+  height: 5px;
 }
 .foot-usage {
   appearance: none;
@@ -548,7 +573,7 @@
 /* A muted chat's row is dimmed; its text and host stay readable. */
 .row--chat.is-muted .row__glyph,
 .row--chat.is-muted .row__title {
-  opacity: 0.5;
+  opacity: 0.9;
 }
 
 /* Line 2's right column: changes or pull request, fainter than the line. */
@@ -565,8 +590,4 @@
   flex: none;
   font-size: var(--q-count);
   color: var(--q-faint);
-  opacity: 0.8;
-}
-.row__git.is-quiet {
-  opacity: 0.5;
 }

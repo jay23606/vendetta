@@ -58,6 +58,8 @@ menus; a switch above the list picks one for this device. A project's header sho
 one box for jumping and doing: empty, it lists what needs you, recent chats, and a few
 actions; typing searches chats, projects, and messages; `>` lists only actions, which
 include every screen. Ctrl+1 to 9 open the numbered chats. Row keys show while Alt is held.
+The desktop sidebar's footer lists every screen, the plugins' and the app's own, each with its
+status or count and its key (in the tooltip, and as a chip while Alt is held), then Settings.
 
 On the iPhone and iPad a tab bar holds Inbox (with how many agents need you), Tasks, Voice,
 and More: Schedules, History, Settings, and plugin pages such as the Overview. The Inbox header
