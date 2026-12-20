@@ -7,41 +7,28 @@ use std::{
 
 use anyhow::{Result, bail};
 
-/// Folders a test or scratch worker keeps its state under.
-const SCRATCH: [&str; 3] = ["/tmp", "/dev/shm", "/var/tmp"];
-
 /// Fails unless `tools_register` or a `tools_import` removal may write the
 /// harness configs: `VENDETTA_TEST_HARNESS_HOME` is set (they land there), or
 /// the worker's state folder, which the plugin inherits, is the default of the
-/// home it writes to.
+/// home it writes to: `$HOME/.local/state/vendetta`. Another state folder
+/// (a second instance, a person's worker, a test's) never is, however it was
+/// set: `XDG_STATE_HOME` is no proof, since a person's worker and a second
+/// instance set it to their own and keep the admin's `HOME`.
 pub(crate) fn ensure_writable() -> Result<()> {
     let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
     judge(
         var("VENDETTA_TEST_HARNESS_HOME").is_some(),
         var("HOME"),
-        var("XDG_STATE_HOME"),
         &vendetta_protocol::state_directory(),
-        &std::env::temp_dir(),
     )
 }
 
-fn judge(
-    test_home: bool,
-    home: Option<OsString>,
-    xdg_state: Option<OsString>,
-    state: &Path,
-    temp: &Path,
-) -> Result<()> {
+fn judge(test_home: bool, home: Option<OsString>, state: &Path) -> Result<()> {
     if test_home {
         return Ok(());
     }
     let default = PathBuf::from(home.unwrap_or_default()).join(".local/state/vendetta");
-    // A set XDG_STATE_HOME is the owner's real one unless it sits in scratch space.
-    let chosen = xdg_state.is_some()
-        && state == PathBuf::from(xdg_state.unwrap_or_default()).join("vendetta")
-        && !state.starts_with(temp)
-        && !SCRATCH.iter().any(|root| state.starts_with(root));
-    if state == default || chosen {
+    if state == default {
         return Ok(());
     }
     bail!(
@@ -56,33 +43,37 @@ fn judge(
 mod tests {
     use super::*;
 
-    fn run(test_home: bool, state: &str, xdg: Option<&str>) -> Result<()> {
-        judge(
-            test_home,
-            Some("/home/ana".into()),
-            xdg.map(Into::into),
-            Path::new(state),
-            Path::new("/tmp"),
-        )
+    fn run(test_home: bool, state: &str) -> Result<()> {
+        judge(test_home, Some("/home/ana".into()), Path::new(state))
     }
 
     #[test]
     fn the_homes_default_state_folder_writes() {
-        assert!(run(false, "/home/ana/.local/state/vendetta", None).is_ok());
-        assert!(run(false, "/home/ana/state/vendetta", Some("/home/ana/state")).is_ok());
+        assert!(run(false, "/home/ana/.local/state/vendetta").is_ok());
     }
 
     #[test]
     fn another_state_folder_is_refused() {
-        let error = run(false, "/tmp/t/state/vendetta", Some("/tmp/t/state")).unwrap_err();
+        let error = run(false, "/tmp/t/state/vendetta").unwrap_err();
         assert!(error.to_string().contains("VENDETTA_TEST_HARNESS_HOME"));
-        assert!(run(false, "/srv/two/vendetta", None).is_err());
-        assert!(run(false, "/home/ana/.local/state/vendetta-2", None).is_err());
+        assert!(run(false, "/srv/two/vendetta").is_err());
+        assert!(run(false, "/home/ana/.local/state/vendetta-2").is_err());
+        // A second instance: XDG_STATE_HOME beside the default, the owner's HOME.
+        assert!(run(false, "/home/ana/.local/state/vendetta-dev/vendetta").is_err());
+        // A person's worker: its own state folder under the admin's, the admin's HOME.
+        assert!(
+            run(
+                false,
+                "/home/ana/.local/state/vendetta/people/bo/state/vendetta"
+            )
+            .is_err()
+        );
+        assert!(run(false, "/private/tmp/t/vendetta").is_err());
     }
 
     #[test]
     fn a_test_home_writes_anywhere() {
-        assert!(run(true, "/tmp/t/state/vendetta", Some("/tmp/t/state")).is_ok());
+        assert!(run(true, "/tmp/t/state/vendetta").is_ok());
     }
 
     use crate::{Plugin, harness::Harness, served::Served, wire::*};
@@ -176,5 +167,14 @@ mod tests {
         std::fs::remove_file(fake.path().join(".harness-config")).unwrap();
         let default = fake.path().join(".local/state");
         assert_eq!(child(fake.path(), &default, None), "wrote");
+        std::fs::remove_file(fake.path().join(".harness-config")).unwrap();
+        // A second instance and a person's worker keep the owner's HOME and write nothing.
+        for state in [
+            default.join("vendetta-dev"),
+            default.join("vendetta/people/bo/state"),
+        ] {
+            assert!(child(fake.path(), &state, None).starts_with("refused"));
+            assert!(!fake.path().join(".harness-config").exists());
+        }
     }
 }
