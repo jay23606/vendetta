@@ -619,8 +619,16 @@ mod tools {
         wire::{ImportRequest, Imported, RegisterRequest, Registered},
     };
 
-    /// agy, its links in a temporary plugin folder.
-    struct InTemp(std::path::PathBuf);
+    /// agy, its links and skill folders in a temporary `.gemini` home.
+    struct InTemp {
+        gemini: std::path::PathBuf,
+    }
+
+    impl InTemp {
+        fn plugin(&self) -> std::path::PathBuf {
+            self.gemini.join("config/plugins/vendetta")
+        }
+    }
 
     impl Plugin for InTemp {
         fn id(&self) -> &'static str {
@@ -630,24 +638,103 @@ mod tools {
             Agy.declaration()
         }
         fn tools_register(&self, request: &RegisterRequest) -> anyhow::Result<Registered> {
-            crate::install::register_in(&self.0, &request.dir, request.gone)?;
-            Ok(crate::registered(request, self.0.clone()))
+            let plugin = self.plugin();
+            crate::install::register_in(&plugin, &request.dir, request.gone)?;
+            Ok(crate::registered(request, plugin, &self.gemini))
         }
         fn tools_import(&self, request: &ImportRequest) -> anyhow::Result<Imported> {
-            Ok(crate::imported(request))
+            crate::install::import(&self.gemini, request)
         }
+    }
+
+    fn write_skill(root: &std::path::Path, name: &str, body: &str) {
+        let dir = root.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            format!("---\nname: {name}\ndescription: {name} skill\n---\n{body}\n"),
+        )
+        .unwrap();
     }
 
     #[test]
     fn it_satisfies_the_tools_calls() {
         let directory = tempfile::tempdir().unwrap();
+        let gemini = directory.path().join(".gemini");
+        write_skill(&gemini.join("config/skills"), "alpha", "from config");
+        write_skill(&gemini.join("skills"), "impeccable", "from gemini skills");
         let folder = directory.path().join("state/tools/host/shared");
         std::fs::create_dir_all(&folder).unwrap();
         tools(
-            Box::leak(Box::new(InTemp(directory.path().join("plugin")))),
+            Box::leak(Box::new(InTemp { gemini })),
             &folder,
-            &ToolsExpect::default(),
+            &ToolsExpect {
+                skills: &["alpha", "impeccable"],
+                ..ToolsExpect::default()
+            },
         );
+    }
+
+    #[test]
+    fn register_reports_skill_clashes_from_both_gemini_folders() {
+        let directory = tempfile::tempdir().unwrap();
+        let gemini = directory.path().join(".gemini");
+        write_skill(&gemini.join("config/skills"), "alpha", "own config");
+        write_skill(&gemini.join("skills"), "impeccable", "own gemini");
+        write_skill(&gemini.join("config/skills"), "both", "own config");
+        write_skill(&gemini.join("skills"), "both", "own gemini");
+
+        let shared = directory.path().join("state/tools/host/shared");
+        for name in ["alpha", "impeccable", "both", "clean"] {
+            write_skill(&shared.join("skills"), name, "shared");
+        }
+        let harness = InTemp {
+            gemini: gemini.clone(),
+        };
+        let done = harness
+            .tools_register(&RegisterRequest {
+                target: "host".into(),
+                dir: shared.clone(),
+                gone: false,
+            })
+            .unwrap();
+        let names: Vec<&str> = done.clashes.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["alpha", "both", "impeccable"]);
+
+        let removed = harness
+            .tools_register(&RegisterRequest {
+                target: "host".into(),
+                dir: shared,
+                gone: true,
+            })
+            .unwrap();
+        assert!(removed.clashes.is_empty());
+    }
+
+    #[test]
+    fn remove_only_deletes_listed_paths_across_gemini_folders() {
+        let directory = tempfile::tempdir().unwrap();
+        let gemini = directory.path().join(".gemini");
+        write_skill(&gemini.join("config/skills"), "impeccable", "config copy");
+        write_skill(&gemini.join("skills"), "impeccable", "gemini copy");
+
+        let listed_path = gemini.join("skills/impeccable");
+        let Imported::Done(done) = crate::install::import(
+            &gemini,
+            &ImportRequest::Remove {
+                skills: vec!["impeccable".into()],
+                servers: Vec::new(),
+                paths: vec![listed_path.clone()],
+            },
+        )
+        .unwrap() else {
+            panic!("expected Done");
+        };
+        assert_eq!(done.removed.skills, ["impeccable"]);
+        assert!(!listed_path.exists());
+        assert!(gemini.join("config/skills/impeccable").is_dir());
+        assert_eq!(done.skipped.len(), 1);
+        assert_eq!(done.skipped[0].name, "impeccable");
     }
 }
 

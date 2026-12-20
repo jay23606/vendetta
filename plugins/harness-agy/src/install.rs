@@ -25,13 +25,18 @@ pub const EVENTS: &[&str] = &[
 /// Per-event seconds; the slowest event asks the worker twice, 3 s each.
 const TIMEOUT: u64 = 10;
 
+/// `~/.gemini`, under `VENDETTA_TEST_HARNESS_HOME` when a test names one.
+pub fn tools_gemini_home() -> Result<PathBuf> {
+    match vendetta_harness::tools_import::test_home() {
+        Some(home) => Ok(home.join(".gemini")),
+        None => crate::index::gemini_home(None).context("No home folder"),
+    }
+}
+
 /// The plugin folder `tools_register` links into: under a test's own home when
 /// `VENDETTA_TEST_HARNESS_HOME` names one.
 pub fn tools_plugin_dir() -> Result<PathBuf> {
-    match vendetta_harness::tools_import::test_home() {
-        Some(home) => Ok(home.join(".gemini/config/plugins/vendetta")),
-        None => plugin_dir(),
-    }
+    Ok(tools_gemini_home()?.join("config/plugins/vendetta"))
 }
 
 pub fn plugin_dir() -> Result<PathBuf> {
@@ -163,6 +168,13 @@ pub fn register_in(plugin: &Path, dir: &Path, gone: bool) -> Result<bool> {
     Ok(changed)
 }
 
+/// Every folder agy loads user-global skills from (`~/.gemini/config/skills`
+/// and `~/.gemini/skills`); `~/.agents/skills` is read by Vendetta's `agents`
+/// import source alone.
+pub fn skill_dirs(gemini: &Path) -> [PathBuf; 2] {
+    [gemini.join("config/skills"), gemini.join("skills")]
+}
+
 /// The plugin's entries that are the owner's own (a file, a folder, or a link
 /// to somewhere Vendetta did not register): left as they are, so not linked.
 pub fn clashes(plugin: &Path) -> Vec<vendetta_harness::wire::Skipped> {
@@ -178,6 +190,84 @@ pub fn clashes(plugin: &Path) -> Vec<vendetta_harness::wire::Skipped> {
             })
         })
         .collect()
+}
+
+/// Every clash for `tools_register`: the plugin's own entries plus any skill of
+/// `dir` that already exists in agy's own skill folders.
+pub fn all_clashes(
+    plugin: &Path,
+    dir: &Path,
+    gemini: &Path,
+) -> Vec<vendetta_harness::wire::Skipped> {
+    let mut found = clashes(plugin);
+    for own in skill_dirs(gemini) {
+        found.extend(vendetta_harness::tools_import::skill_clashes(dir, &own));
+    }
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    found.dedup_by(|a, b| a.name == b.name);
+    found
+}
+
+/// Lists or removes skills in agy's own skill folders; agy imports no MCP
+/// servers.
+pub fn import(
+    gemini: &Path,
+    request: &vendetta_harness::wire::ImportRequest,
+) -> Result<vendetta_harness::wire::Imported> {
+    use vendetta_harness::tools_import::{Removal, remove_listed, skills_in};
+    use vendetta_harness::wire::{ImportDone, ImportList, ImportRequest, Imported, Skipped};
+    let dirs = skill_dirs(gemini);
+    match request {
+        ImportRequest::List => {
+            let mut skills = Vec::new();
+            for dir in &dirs {
+                skills.extend(skills_in(dir, |_, _| false));
+            }
+            skills.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.path.cmp(&b.path)));
+            Ok(Imported::List(ImportList {
+                harness: "agy".into(),
+                skills,
+                ..Default::default()
+            }))
+        }
+        ImportRequest::Remove {
+            skills,
+            servers,
+            paths,
+        } => {
+            let mut done = ImportDone::default();
+            for name in skills {
+                let mut removed = false;
+                let mut found_any = false;
+                for dir in &dirs {
+                    match remove_listed(dir, name, paths)? {
+                        Removal::Missing => {}
+                        Removal::Removed => {
+                            found_any = true;
+                            if !removed {
+                                done.removed.skills.push(name.clone());
+                                removed = true;
+                            }
+                        }
+                        other => {
+                            found_any = true;
+                            other.record(name, &mut done);
+                        }
+                    }
+                }
+                if !found_any {
+                    Removal::Missing.record(name, &mut done);
+                }
+            }
+            for name in servers {
+                done.skipped.push(Skipped {
+                    name: name.clone(),
+                    why: "not found".into(),
+                });
+            }
+            Ok(Imported::Done(done))
+        }
+    }
 }
 
 /// Points `path` at `target`; a file or folder there that is not a link is
