@@ -14,6 +14,7 @@ pub mod installs;
 pub mod leases;
 use vendetta_base::link;
 pub mod master;
+pub mod plugin_secrets;
 pub mod plugins;
 pub mod projects;
 pub mod proxies;

@@ -1,0 +1,151 @@
+//! The key every vault is sealed under: 32 random bytes made once, kept
+//! sealed by `systemd-creds` to the machine's TPM (`key.cred`) where there is
+//! one, otherwise in a private file (`key.bin`, 0600). An existing key is
+//! never replaced: one that cannot be opened is `secrets_locked`, never a
+//! reason to make another and lose what the first sealed.
+
+use crate::fault::{self, Fault};
+use std::{
+    fs,
+    io::{Read, Write},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+use zeroize::{Zeroize, Zeroizing};
+
+pub const LEN: usize = 32;
+/// The credential's name, so a credential sealed for another purpose is refused.
+const NAME: &str = "vendetta-local-secrets";
+const SEALED: &str = "key.cred";
+const PLAIN: &str = "key.bin";
+/// How long `systemd-creds` may take: a TPM answers in well under a second.
+const TOOL_LIMIT: Duration = Duration::from_secs(15);
+
+pub type Key = Zeroizing<[u8; LEN]>;
+
+/// The `systemd-creds` program, by path or name on PATH; none uses a key file.
+#[derive(Clone, Debug)]
+pub struct Creds(pub Option<PathBuf>);
+
+impl Creds {
+    /// Runs `args` with `input` on stdin; its stdout when it succeeds.
+    fn run(&self, args: &[&str], input: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+        let program = self.0.as_ref()?;
+        let mut child = Command::new(program)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let mut stdin = child.stdin.take()?;
+        let mut stdout = child.stdout.take()?;
+        let input = Zeroizing::new(input.to_vec());
+        let writer = thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        });
+        let reader = thread::spawn(move || {
+            let mut out = Zeroizing::new(Vec::new());
+            let _ = stdout.by_ref().take(4096).read_to_end(&mut out);
+            out
+        });
+        let until = Instant::now() + TOOL_LIMIT;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) if Instant::now() < until => thread::sleep(Duration::from_millis(10)),
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+            }
+        };
+        let _ = writer.join();
+        let out = reader.join().ok()?;
+        status.filter(|status| status.success()).map(|_| out)
+    }
+
+    fn has_tpm(&self) -> bool {
+        self.run(&["has-tpm2"], b"").is_some()
+    }
+
+    fn seal(&self, key: &[u8], path: &Path) -> bool {
+        let Some(path) = path.to_str() else {
+            return false;
+        };
+        let name = format!("--name={NAME}");
+        self.run(&["encrypt", "--with-key=tpm2", &name, "-", path], key)
+            .is_some()
+    }
+
+    fn open(&self, path: &Path) -> Option<Zeroizing<Vec<u8>>> {
+        let name = format!("--name={NAME}");
+        self.run(&["decrypt", &name, path.to_str()?, "-"], b"")
+    }
+}
+
+fn fixed(bytes: &[u8]) -> Result<Key, Fault> {
+    let mut key = Zeroizing::new([0u8; LEN]);
+    if bytes.len() != LEN {
+        return Err(fault::CORRUPT);
+    }
+    key.copy_from_slice(bytes);
+    Ok(key)
+}
+
+fn random() -> Result<Key, Fault> {
+    let mut key = Zeroizing::new([0u8; LEN]);
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut *key)
+        .map_err(|_| fault::STORE)?;
+    Ok(key)
+}
+
+/// The key in `dir`, made if there is none.
+pub fn open(dir: &Path, creds: &Creds) -> Result<Key, Fault> {
+    let (sealed, plain) = (dir.join(SEALED), dir.join(PLAIN));
+    if sealed.exists() {
+        let bytes = creds.open(&sealed).ok_or(fault::LOCKED)?;
+        return fixed(&bytes);
+    }
+    if plain.exists() {
+        let mut bytes = fs::read(&plain).map_err(|_| fault::LOCKED)?;
+        let key = fixed(&bytes);
+        bytes.zeroize();
+        return key;
+    }
+    let key = random()?;
+    if creds.has_tpm() && creds.seal(&*key, &sealed) {
+        // The credential must open before it is trusted with the only copy.
+        let opened = creds.open(&sealed).ok_or(fault::LOCKED)?;
+        if opened.as_slice() == *key {
+            return Ok(key);
+        }
+        let _ = fs::remove_file(&sealed);
+    }
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&plain)
+        .map_err(|_| fault::STORE)?;
+    file.write_all(&*key).map_err(|_| fault::STORE)?;
+    file.sync_all().map_err(|_| fault::STORE)?;
+    let mut mode = fs::metadata(&plain)
+        .map_err(|_| fault::STORE)?
+        .permissions();
+    mode.set_mode(0o600);
+    Ok(key)
+}
+
+/// Which file holds the key, for the status line: `systemd-creds` or a file.
+pub fn sealed_by(dir: &Path) -> &'static str {
+    if dir.join(SEALED).exists() {
+        "systemd-creds"
+    } else {
+        "key file"
+    }
+}

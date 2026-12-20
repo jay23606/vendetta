@@ -1,0 +1,385 @@
+//! Secrets on the coordinator: the
+//! providers it runs from `coordinator.toml` (`local-secrets`), which it
+//! serves as a worker serves its own (`secrets-SCHEME`, in the plugins'
+//! services registry), and the plugin secrets its plugins call
+//! (`plugin_secret_*`) through the one implementation a worker runs too
+//! (`vendetta_secrets::plugin_api`). A `local://` reference is read here,
+//! with no worker up, once the owner has confirmed it on the Master's
+//! worker; any other scheme is read by that worker.
+
+use super::{plugins, serve::Coordinator};
+use anyhow::{Result, anyhow, bail};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    sync::{Mutex, atomic::AtomicBool},
+    time::Duration,
+};
+use vendetta_people::secrets::providers;
+use vendetta_protocol::secrets::{
+    self as wire, ConfigReference, DESCRIBE, DescribeArgs, Described, ErrorCode, PluginReference,
+    REVEAL, RevealArgs, Revealed, SecretRef, SecretValue,
+};
+use vendetta_secrets::{
+    coded,
+    plugin_api::{self, Declared, Provide, Provider},
+};
+
+/// The plugins this coordinator runs as password managers.
+pub const PROVIDERS: &[&str] = &["local-secrets"];
+
+pub fn is_provider(plugin: &str) -> bool {
+    PROVIDERS.contains(&plugin)
+}
+
+/// What each coordinator plugin declared it reads, and which references the
+/// owner confirmed on the Master's worker. Both are references, never values.
+pub struct State {
+    declared_file: PathBuf,
+    confirmed_file: PathBuf,
+    declared: Mutex<BTreeMap<String, Vec<PluginReference>>>,
+    /// Hashes of `plugin NUL reference`: confirmed on the Master's worker once,
+    /// kept so a restart with no worker linked still reads a `local://` reference.
+    confirmed: Mutex<BTreeSet<String>>,
+}
+
+fn load<T: serde::de::DeserializeOwned + Default>(path: &std::path::Path) -> T {
+    std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn hash(plugin: &str, reference: &SecretRef) -> String {
+    let digest = Sha256::digest(format!("{plugin}\0{reference}").as_bytes());
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+impl State {
+    pub fn open(dir: &std::path::Path) -> Result<Self> {
+        let (declared_file, confirmed_file) = (
+            dir.join("secrets-declared.json"),
+            dir.join("secrets-confirmed.json"),
+        );
+        Ok(Self {
+            declared: Mutex::new(load(&declared_file)),
+            confirmed: Mutex::new(load(&confirmed_file)),
+            declared_file,
+            confirmed_file,
+        })
+    }
+
+    /// What plugins declared, as references of the coordinator's plugins on
+    /// the worker that confirms them (`coordinator-PLUGIN`, path
+    /// `references/OWNER`).
+    pub fn references(&self) -> Vec<ConfigReference> {
+        self.declared
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|(plugin, references)| {
+                references.iter().map(move |found| ConfigReference {
+                    plugin: format!("{}{plugin}", vendetta_secrets::COORDINATOR_PLUGIN),
+                    path: vec![
+                        vendetta_secrets::DECLARED_PATH.to_owned(),
+                        found.owner.clone(),
+                    ],
+                    reference: found.reference.clone(),
+                    command: Vec::new(),
+                    new: false,
+                })
+            })
+            .collect()
+    }
+
+    fn is_declared(&self, plugin: &str, reference: &SecretRef) -> bool {
+        self.declared
+            .lock()
+            .unwrap()
+            .get(plugin)
+            .is_some_and(|list| list.iter().any(|found| found.reference == *reference))
+    }
+}
+
+/// The references `plugin_secret_references` and `coordinator.toml` give the
+/// worker each relayed connection goes to.
+pub fn all_references(coordinator: &Coordinator) -> Vec<ConfigReference> {
+    let mut all = coordinator.references.clone();
+    all.extend(coordinator.plugin_secrets.references());
+    all
+}
+
+fn config_names(coordinator: &Coordinator, plugin: &str, reference: &SecretRef) -> bool {
+    let name = format!("{}{plugin}", vendetta_secrets::COORDINATOR_PLUGIN);
+    coordinator
+        .references
+        .iter()
+        .any(|found| found.plugin == name && found.reference == *reference)
+}
+
+/// The coordinator as the host of its plugins' secrets.
+struct Host<'a> {
+    coordinator: &'a Coordinator,
+}
+
+impl Provide for Host<'_> {
+    fn provider(&self, scheme: &str) -> Provider {
+        providers::plugin_provider(scheme)
+    }
+    fn call(
+        &self,
+        scheme: &str,
+        method: &str,
+        args: Value,
+        on_behalf: Option<&str>,
+        stop: &AtomicBool,
+    ) -> Result<Value> {
+        providers::plugin_call(scheme, method, args, on_behalf, stop)
+    }
+}
+
+impl Declared for Host<'_> {
+    fn declare(&self, plugin: &str, references: Vec<PluginReference>) -> Result<()> {
+        let state = &self.coordinator.plugin_secrets;
+        {
+            let mut declared = state.declared.lock().unwrap();
+            if declared.get(plugin) == Some(&references) {
+                return Ok(());
+            }
+            if references.is_empty() {
+                declared.remove(plugin);
+            } else {
+                declared.insert(plugin.to_owned(), references);
+            }
+            vendetta_protocol::write_private(
+                &state.declared_file,
+                &serde_json::to_vec(&*declared)?,
+            )?;
+        }
+        // A reference no plugin names any more is no longer confirmed: naming
+        // it again asks the owner again.
+        let allowed: BTreeSet<String> = state
+            .declared
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|(plugin, list)| list.iter().map(|found| hash(plugin, &found.reference)))
+            .chain(self.coordinator.references.iter().filter_map(|found| {
+                let plugin = found
+                    .plugin
+                    .strip_prefix(vendetta_secrets::COORDINATOR_PLUGIN)?;
+                Some(hash(plugin, &found.reference))
+            }))
+            .collect();
+        {
+            let mut confirmed = state.confirmed.lock().unwrap();
+            let before = confirmed.len();
+            confirmed.retain(|known| allowed.contains(known));
+            if confirmed.len() != before {
+                vendetta_protocol::write_private(
+                    &state.confirmed_file,
+                    &serde_json::to_vec(&*confirmed)?,
+                )?;
+            }
+        }
+        plugins::announce(self.coordinator, plugin);
+        Ok(())
+    }
+
+    fn read(
+        &self,
+        plugin: &str,
+        reference: &SecretRef,
+        wait: Duration,
+        stop: &AtomicBool,
+    ) -> Result<SecretValue> {
+        let state = &self.coordinator.plugin_secrets;
+        if !state.is_declared(plugin, reference)
+            && !config_names(self.coordinator, plugin, reference)
+        {
+            return Err(coded(
+                ErrorCode::NotFound,
+                "the plugin declared no such reference",
+            ));
+        }
+        read_known(self.coordinator, plugin, reference, wait, stop)
+    }
+}
+
+/// A reference `plugin` declared or its table names: read here when a
+/// coordinator provider serves its scheme and the owner confirmed it,
+/// else by the Master's worker.
+fn read_known(
+    coordinator: &Coordinator,
+    plugin: &str,
+    reference: &SecretRef,
+    wait: Duration,
+    stop: &AtomicBool,
+) -> Result<SecretValue> {
+    let served = providers::served()
+        .iter()
+        .any(|(scheme, _)| scheme == reference.scheme());
+    if !served {
+        let answer = plugins::secret_config(
+            coordinator,
+            plugin,
+            json!({"reference": reference, "wait_ms": wait.as_millis() as u64}),
+        )?;
+        return serde_json::from_value::<wire::ConfigSecretAnswer>(answer)
+            .map(|answer| answer.value)
+            .map_err(|_| coded(ErrorCode::Failed, "the worker answered wrongly"));
+    }
+    confirmed(coordinator, plugin, reference)?;
+    let ask = |method: &str, args: Value| {
+        providers::plugin_call(reference.scheme(), method, args, None, stop)
+    };
+    let described: Described = serde_json::from_value(ask(
+        DESCRIBE,
+        serde_json::to_value(DescribeArgs {
+            reference: reference.clone(),
+        })?,
+    )?)
+    .map_err(|_| coded(ErrorCode::Failed, "the provider answered wrongly"))?;
+    let revealed: Revealed = serde_json::from_value(ask(
+        REVEAL,
+        serde_json::to_value(RevealArgs {
+            vault: described.item.vault.id,
+            item: described.item.id,
+            field: described.field,
+            reason: format!("coordinator plugin {plugin} reads a confirmed reference"),
+        })?,
+    )?)
+    .map_err(|_| coded(ErrorCode::Failed, "the provider answered wrongly"))?;
+    Ok(revealed.value)
+}
+
+/// Whether the owner confirmed `reference` for `plugin`: remembered, else asked
+/// of the Master's worker once and remembered. `secrets_pending` until then.
+fn confirmed(coordinator: &Coordinator, plugin: &str, reference: &SecretRef) -> Result<()> {
+    let state = &coordinator.plugin_secrets;
+    let known = hash(plugin, reference);
+    if state.confirmed.lock().unwrap().contains(&known) {
+        return Ok(());
+    }
+    let answer = plugins::worker_call(
+        coordinator,
+        plugin,
+        wire::SECRET_CONFIRMED,
+        serde_json::to_value(wire::SecretConfirmedArgs {
+            reference: reference.clone(),
+        })?,
+        Duration::from_secs(15),
+    )
+    .map_err(|error| {
+        coded(
+            ErrorCode::Failed,
+            &format!("the owner's confirmation could not be checked: {error:#}"),
+        )
+    })?;
+    let answer: wire::SecretConfirmedAnswer = serde_json::from_value(answer)
+        .map_err(|_| coded(ErrorCode::Failed, "the worker answered wrongly"))?;
+    if !answer.confirmed {
+        return Err(coded(
+            ErrorCode::Pending,
+            "confirm the secret references with `vendetta secret confirm`",
+        ));
+    }
+    let mut confirmed = state.confirmed.lock().unwrap();
+    confirmed.insert(known);
+    vendetta_protocol::write_private(&state.confirmed_file, &serde_json::to_vec(&*confirmed)?)?;
+    Ok(())
+}
+
+/// One `plugin_secret_*` call of coordinator plugin `plugin`.
+pub fn serve(
+    coordinator: &Coordinator,
+    plugin: &str,
+    method: &str,
+    params: Value,
+) -> Result<Value> {
+    let host = Host { coordinator };
+    plugin_api::serve(
+        &host,
+        &host,
+        plugin,
+        method,
+        params,
+        &AtomicBool::new(false),
+    )
+}
+
+/// A `secret_config` for a reference a coordinator provider serves, answered
+/// here: `None` for any other scheme, which the Master's worker reads.
+pub fn config(coordinator: &Coordinator, plugin: &str, params: &Value) -> Option<Result<Value>> {
+    let args: wire::ConfigSecretArgs = serde_json::from_value(params.clone()).ok()?;
+    providers::served()
+        .iter()
+        .any(|(scheme, _)| scheme == args.reference.scheme())
+        .then(|| {
+            if !config_names(coordinator, plugin, &args.reference) {
+                return Err(coded(
+                    ErrorCode::NotFound,
+                    &format!("[plugins.{plugin}] names no such secret"),
+                ));
+            }
+            let wait = args
+                .wait_ms
+                .map_or(Duration::from_secs(30), Duration::from_millis);
+            read_known(
+                coordinator,
+                plugin,
+                &args.reference,
+                wait,
+                &AtomicBool::new(false),
+            )
+            .map(|value| json!({"value": value}))
+        })
+}
+
+// A provider plugin's connection: the part of the control protocol it uses.
+
+/// What the coordinator answers a provider plugin: its services (`set_services`,
+/// `service_take`, `service_reply`), as a worker serves them.
+pub fn provider_answer(
+    connection: u64,
+    plugin: &str,
+    method: &str,
+    params: Value,
+) -> Result<Value> {
+    use vendetta_protocol::rpc::plugins as rpc;
+    match method {
+        "set_services" => {
+            let set: rpc::SetServices = serde_json::from_value(params)?;
+            // Only the plugin's own scheme: a provider serves nothing else.
+            let own = vendetta_protocol::secrets::service_for(
+                plugin.strip_suffix("-secrets").unwrap_or(plugin),
+            );
+            if !set.services.iter().all(|service| service.name == own) {
+                bail!("a provider plugin serves {own} only");
+            }
+            vendetta_plugins::services::set(connection, plugin, &set.services)?;
+            Ok(json!({}))
+        }
+        "service_take" => {
+            let take: rpc::TakeServiceCall = serde_json::from_value(params)?;
+            Ok(serde_json::to_value(vendetta_plugins::services::take(
+                connection, take.call,
+            )?)?)
+        }
+        "service_reply" => {
+            let reply: rpc::ReplyServiceCall = serde_json::from_value(params)?;
+            let result = match reply.error {
+                Some(error) => Err(error.chars().take(400).collect()),
+                None => Ok(reply.result),
+            };
+            vendetta_plugins::services::reply(connection, reply.call, result)?;
+            Ok(json!({}))
+        }
+        "report_health" => Ok(json!({})),
+        _ => Err(anyhow!(
+            "{method} is not served to a coordinator's {plugin}"
+        )),
+    }
+}

@@ -2633,6 +2633,61 @@
           "type": "object",
           "x-shared": "some"
         },
+        "local-secrets": {
+          "additionalProperties": false,
+          "description": "Items sealed in files on this host, as `local://VAULT/ITEM`.",
+          "properties": {
+            "command": {
+              "default": null,
+              "description": "The argv that starts the plugin; Vendetta's own plugins default to their\nprogram beside `vendetta`.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "enabled": {
+              "default": true,
+              "description": "Run the plugin.",
+              "type": "boolean",
+              "x-shared": "yes"
+            },
+            "key": {
+              "default": "auto",
+              "description": "Where the key comes from: `auto` seals it to the TPM through\n`systemd-creds` where this host has one and keeps it in a private file\notherwise; `file` always keeps a private file.",
+              "enum": [
+                "auto",
+                "file",
+                null
+              ],
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "source": {
+              "default": null,
+              "description": "Where it is installed from where it is enabled and missing: `\"shipped\"`\n(built with Vendetta, the default for Vendetta's own), `\"index\"` (the\nplugin index's entry of its name, the default for any other), or a\nrepository as `vendetta plugin install` takes it.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-shared": "yes"
+            },
+            "systemd_creds": {
+              "default": null,
+              "description": "The `systemd-creds` program: an absolute path or a name on `PATH`.\nUnset, `systemd-creds` on `PATH`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object",
+          "x-shared": "some"
+        },
         "ntfy": {
           "additionalProperties": false,
           "description": "Alerts pushed to an ntfy topic, so a phone without the Vendetta app still hears them.",

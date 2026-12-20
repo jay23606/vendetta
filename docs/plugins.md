@@ -41,6 +41,7 @@ plugin can ask but never decide.
 | `forges` | Issues and pull requests from GitHub, GitLab, and Forgejo for your projects' repositories, beside the Overview: filter, copy a link, send one to an agent, or start an agent on it | `[plugins.forges]` and its `hosts` | [Forges](#forges) |
 | `tailscale` | Your app endpoint and each person's on the tailnet: by port, and at its own name (`vendetta.TAILNET`, `vendetta-ana.TAILNET`) | `[plugins.tailscale]` | [Tailscale](#tailscale) |
 | `proton-pass` | Your Proton Pass vaults for [secrets](protocol.md#secrets) (`pass://VAULT/ITEM`), through `pass-cli` with a token of its own | `[plugins.proton-pass]` | [Proton Pass](#proton-pass) |
+| `local-secrets` | Tokens and passwords sealed in files on this host, as [secrets](protocol.md#secrets) (`local://VAULT/ITEM`); on a coordinator it holds what the coordinator's plugins keep | `[plugins.local-secrets]` | [Local secrets](#local-secrets) |
 | `harness-omp` | omp's agents: launched, resumed, and changed to another model live, their transcripts read, their questions, images, and reports answered through the extension `vendetta install omp` puts in `~/.omp/agent/extensions` | On when installed and `omp` is on `PATH` (looked for at start and at each config reload); with a `[plugins.harness-omp]` table, whatever `PATH` holds; `[plugins.harness-omp] enabled = false` turns it off | [Provider integrations](install.md#provider-integrations) |
 | `harness-opencode` | OpenCode's agents: launched and resumed, their questions and images answered through the plugin `vendetta install opencode` puts in its config folder | On when installed and `opencode` is on `PATH` (looked for at start and at each config reload); with a `[plugins.harness-opencode]` table, whatever `PATH` holds; `[plugins.harness-opencode] enabled = false` turns it off | [Provider integrations](install.md#provider-integrations) |
 | `harness-agy` | Antigravity CLI's agents and their state, from the hooks of the plugin `vendetta install agy` puts in `~/.gemini/config/plugins/vendetta/` | On when installed and `agy` is on `PATH` (looked for at start and at each config reload); with a `[plugins.harness-agy]` table, whatever `PATH` holds; `[plugins.harness-agy] enabled = false` turns it off | [Provider integrations](install.md#provider-integrations) |
@@ -297,6 +298,20 @@ sandbox's clone of a github.com repo keeps it as `origin`. Disconnect forgets th
 here; GitHub keeps the grant until you revoke it at github.com/settings/applications.
 With `host` set, the same holds for that server: its web and git at `https://HOST`, its API
 at `https://HOST/api/v3`, and the OAuth App made there.
+
+### Local secrets
+
+```toml
+[plugins.local-secrets]
+# key = "auto"                   # "file" always keeps the key in a private file
+# systemd_creds = "systemd-creds"  # the program, by path or name on PATH
+```
+
+The plugin serves `local://VAULT/ITEM[/FIELD]` from sealed files on this host
+([Secrets](secrets.md#local-secrets)), with nothing to sign in to. Turn it on in the config of the host
+that holds the items: your worker's `config.toml`, or the coordinator's `coordinator.toml`
+([Coordinator](coordinator.md#the-coordinators-config)), where it starts with the
+coordinator, before any worker links.
 
 ### Proton Pass
 

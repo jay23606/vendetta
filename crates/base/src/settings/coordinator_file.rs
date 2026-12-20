@@ -25,6 +25,7 @@ const PLUGINS: &[&str] = &[
     "claude-proxy",
     "git-proxy",
     "tools",
+    "local-secrets",
     "webhooks",
 ];
 

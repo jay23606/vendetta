@@ -1868,12 +1868,13 @@ A plugin serving scheme `S` serves the service `secrets-S`, every method declare
 | `describe {reference}` | `{item, field}`: the item a reference names and the field it reads. A provider may leave checking the field to `reveal`, which answers `secrets_no_field`. |
 | `reveal {vault, item, field, reason}` | `{value}`, by the ids `describe` gave. `reason` is the provider's audit context, such as Proton Pass's `PROTON_PASS_AGENT_REASON`. |
 | `save {vault, title, username?, urls?, fields: {NAME: value}, note?, reason}` | `{item}`: a new item in vault id `vault`; never changes an existing one. `note` is non-secret provenance. |
+| `update {vault, item, fields: {NAME: value}, reason}` | `{item}`: replaces (or adds) the named fields of an item a plugin saved, the others kept. Only a provider that keeps each item's owner serves it (`local-secrets`). The worker or coordinator calls it with `on_behalf` `plugin:NAME`, set from that plugin's connection and never from a request; it answers `secrets_denied` to any other caller, to a plugin that did not save the item, and for an item the owner or an agent saved. A provider that serves `update` records the same `on_behalf` at `save` and answers `reveal` to a call made on behalf of a plugin only for that plugin's items. |
 | `urls {vault, item, reason}` | `{urls}`: the login URLs the item lists, by the ids `describe` gave, for `secret_fill`'s origin check. A provider without them answers `secrets_failed`, and nothing is filled. |
 
 An item: `{id, vault: {id, name}, title, kind, fields: [NAME], username?, urls?}`,
 metadata alone: never a value or a note's text. Errors start with a code:
 `secrets_locked`, `secrets_signed_out`, `secrets_not_found`, `secrets_ambiguous`,
-`secrets_no_field`, `secrets_read_only`, `secrets_too_large` (a value over 16 KiB), or
+`secrets_no_field`, `secrets_read_only`, `secrets_exists` (a save named a title the vault holds), `secrets_too_large` (a value over 16 KiB), or
 `secrets_failed`, worded without the provider's output. A provider never writes a value
 to disk or a log, and may hold one in memory at most 5 minutes.
 
@@ -1974,7 +1975,7 @@ and `secret_revoke` while their approvals are on (`approvals` in the policy, or 
 table's `secret_approvals = false`, off in either wins). Changing or confirming the policy is
 the owner's terminal's or the app plugin's.
 
-Providers: `secrets-pass` is trusted from Vendetta's own `proton-pass` plugin run as
+Providers: `secrets-pass` and `secrets-local` are trusted from Vendetta's own `proton-pass` and `local-secrets` plugins run as
 shipped. Any other provider waits in `config_pending.providers` (`{scheme, plugin,
 command?}`) until the owner confirms it; until then calls for its scheme are
 `secrets_unavailable` and it is never sent a reference or a value.
@@ -1989,6 +1990,30 @@ that agent one line through `send_message`'s guards, naming the request id to ru
 
 Event `secrets {changed}` (topic `secrets`): what to read again, of `requests`, `grants`,
 `audit`, `policy`, and `providers`.
+
+### Plugin secrets
+
+A supervised plugin of a worker, or of a coordinator, keeps items of its own in a provider and reads
+references the owner confirmed. The calls are the same on both hosts: a worker answers them on its
+control socket for its plugins, a coordinator on its own for the plugins `coordinator.toml` runs
+(the tools plugin and the proxies). The host finds the plugin from the kernel's peer; any other
+caller is `owner_only`. The client is `vendetta_secrets::client`.
+
+| Method | Result |
+|---|---|
+| `plugin_secret_save {vault, title, fields: {NAME: value}, reason?}` | `{reference}`: a new item `SCHEME://VAULT/TITLE`, kept for the calling plugin. `vault` is `SCHEME://VAULT`. The scheme's provider must serve `update` (`local` this round): `pass://` is `secrets_unavailable`, saying why. A title the vault holds is `secrets_exists`: call `plugin_secret_update`. 1 to 8 fields. |
+| `plugin_secret_update {reference, fields, reason?}` | `{}`: replaces or adds the named fields of an item the calling plugin saved; `secrets_denied` for any other. |
+| `plugin_secret_read {reference, wait_ms?}` | `{value}`: a field of an item the calling plugin saved, or of a reference it declared that the owner confirmed (`secrets_pending` until then, `secrets_not_found` if it never declared it). |
+| `plugin_secret_references {references: [{reference, owner}]}` | `{}`: every reference the calling plugin reads that it did not save, replacing what it declared before. `owner` says whose it is, such as `mcp:brave`. The owner confirms them with `vendetta secret confirm` as config's: they list as the plugin's, at path `references/OWNER`. |
+
+On a coordinator, a `local://` reference (any scheme one of its providers serves) is read by the
+coordinator itself, with no worker linked, once the owner confirmed it on the Master's worker; any other scheme is read by that worker
+(`secret_config`), through the references the coordinator lists in each relayed connection's hello, which
+include the plugins' declarations as `coordinator-PLUGIN`'s. A coordinator's provider plugin
+connects to its socket and declares `secrets-SCHEME` with `set_services`, `service_take` and
+`service_reply`, as on a worker. The coordinator asks the Master's worker `secret_confirmed {reference}`
+(from a relayed `coordinator-NAME` plugin only), `{confirmed}`, and keeps the hashes of what was
+confirmed in `secrets-confirmed.json`. A coordinator's `local://` is never served to agents.
 
 ### Sandboxes and people
 

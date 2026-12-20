@@ -9,10 +9,12 @@ mod ask_cli;
 mod asks;
 mod caller;
 pub mod cli;
+pub mod client;
 pub mod exec;
 mod github_app;
 pub mod methods;
 mod origin;
+pub mod plugin_api;
 pub mod policy;
 pub mod requests;
 pub mod sealed;
@@ -33,8 +35,8 @@ use vendetta_protocol::{
         Access, Actor, AgentRef, AllowEntry, AuditAction, AuditEntry, AuditItem, Changed,
         ConfigReference, ConfirmSubject, DEFAULT_FIELD, DEFAULT_PROJECT_MINUTES, DEFAULT_WAIT_MS,
         DecideArgs, Described, ErrorCode, Found, Grant, GrantItem, GrantedBy, Item,
-        MAX_PROJECT_MINUTES, MAX_REASON, MAX_REFERENCES, MAX_SEARCH, MAX_WAIT_MS, Policy,
-        PolicyView, ProviderClaim, ProviderState, ProviderStatus, ProviderSummary,
+        MAX_PROJECT_MINUTES, MAX_REASON, MAX_REFERENCES, MAX_SEARCH, MAX_WAIT_MS, PluginReference,
+        Policy, PolicyView, ProviderClaim, ProviderState, ProviderStatus, ProviderSummary,
         REQUEST_LIFETIME_MS, RequestState, RequestedItem, RevealArgs, RevealedValue, SaveArgs,
         SaveTarget, Scope, SearchArgs, SearchResult, SecretRef, SecretRequest, SecretValue,
         StatusAnswer, Subject, UrlsArgs, VaultName,
@@ -124,6 +126,26 @@ pub trait Providers: Send + Sync {
             "this password manager lists no URLs",
         ))
     }
+    /// What `scheme`'s provider is for the items a plugin keeps
+    /// ([`plugin_api`]): none, plain, or one that serves `update` and owners.
+    fn plugin_provider(&self, _scheme: &str) -> plugin_api::Provider {
+        plugin_api::Provider::None
+    }
+    /// A call of `scheme`'s provider on behalf of plugin `on_behalf`
+    /// (`secrets::on_behalf_of`), or of the worker itself.
+    fn plugin_call(
+        &self,
+        scheme: &str,
+        _method: &str,
+        _args: serde_json::Value,
+        _on_behalf: Option<&str>,
+        _stop: &AtomicBool,
+    ) -> Result<serde_json::Value> {
+        Err(error(
+            ErrorCode::Unavailable,
+            &format!("no provider serves {scheme}://"),
+        ))
+    }
     /// What the sharing store gives an agent of this worker's beside the
     /// policy: the entries of the sandbox project it runs in.
     fn given(&self, _agent: &AgentRef) -> Given {
@@ -143,6 +165,49 @@ pub trait Providers: Send + Sync {
 pub use asks::Command;
 pub(crate) use sight::Sight;
 pub use sight::{Asker, Context, Given, target_of};
+
+/// The first part of the path of a reference a plugin declared.
+pub const DECLARED_PATH: &str = "references";
+
+/// A worker's secrets as the host of its plugins' own items: its providers,
+/// and the references its plugins declared, read once confirmed.
+pub(crate) struct Hosted<'a>(&'a Secrets);
+
+impl plugin_api::Provide for Hosted<'_> {
+    fn provider(&self, scheme: &str) -> plugin_api::Provider {
+        self.0.providers.plugin_provider(scheme)
+    }
+    fn call(
+        &self,
+        scheme: &str,
+        method: &str,
+        args: serde_json::Value,
+        on_behalf: Option<&str>,
+        stop: &AtomicBool,
+    ) -> Result<serde_json::Value> {
+        // A provider is trusted before it is asked anything.
+        self.0.trusted(scheme, &Asker::default())?;
+        self.0
+            .providers
+            .plugin_call(scheme, method, args, on_behalf, stop)
+    }
+}
+
+impl plugin_api::Declared for Hosted<'_> {
+    fn declare(&self, plugin: &str, references: Vec<PluginReference>) -> Result<()> {
+        self.0.declare_plugin_references(plugin, references);
+        Ok(())
+    }
+    fn read(
+        &self,
+        plugin: &str,
+        reference: &SecretRef,
+        wait: Duration,
+        stop: &AtomicBool,
+    ) -> Result<SecretValue> {
+        self.0.config_value(plugin, reference, wait, stop)
+    }
+}
 
 /// How a coordinator's plugin is named on a worker it is relayed to.
 pub const COORDINATOR_PLUGIN: &str = "coordinator-";
@@ -173,6 +238,9 @@ pub struct Secrets {
     /// Held while a decision is made.
     deciding: Mutex<()>,
     owner_agents: Mutex<Option<Arc<dyn OwnerAgents>>>,
+    /// The references each plugin of this worker reads that it did not save
+    /// (`plugin_secret_references`), as config references the owner confirms.
+    declared: Mutex<std::collections::BTreeMap<String, Vec<ConfigReference>>>,
 }
 
 /// What waits for a confirmation: its hash, and the card's lines as
@@ -288,6 +356,7 @@ impl Secrets {
             notify: Mutex::new(None),
             deciding: Mutex::new(()),
             owner_agents: Mutex::new(None),
+            declared: Mutex::default(),
         }
     }
 
@@ -2191,6 +2260,22 @@ impl Secrets {
                         .cloned(),
                 );
             }
+            // What a plugin declared before this worker started stays confirmed
+            // until that plugin declares again.
+            let declared = self.declared.lock().unwrap();
+            references.extend(
+                store
+                    .confirmed
+                    .references
+                    .iter()
+                    .filter(|found| {
+                        found.path.first().map(String::as_str) == Some(DECLARED_PATH)
+                            && !found.plugin.starts_with(COORDINATOR_PLUGIN)
+                            && !declared.contains_key(&found.plugin)
+                    })
+                    .cloned(),
+            );
+            drop(declared);
             store.confirmed = store::Confirmed {
                 policy: current.policy.clone(),
                 references,
@@ -2215,7 +2300,51 @@ impl Secrets {
         if let Some(coordinator) = &*self.coordinator.lock().unwrap() {
             current.references.extend(coordinator.iter().cloned());
         }
+        for references in self.declared.lock().unwrap().values() {
+            current.references.extend(references.iter().cloned());
+        }
         Ok(current)
+    }
+
+    /// What plugin `plugin` declared it reads (`plugin_secret_references`),
+    /// replacing what it declared before: the owner confirms each as config's
+    /// (`path` `references/OWNER`).
+    pub fn declare_plugin_references(&self, plugin: &str, references: Vec<PluginReference>) {
+        let references: Vec<ConfigReference> = references
+            .into_iter()
+            .map(|found| ConfigReference {
+                plugin: plugin.to_owned(),
+                path: vec![DECLARED_PATH.to_owned(), found.owner],
+                reference: found.reference,
+                command: Vec::new(),
+                new: false,
+            })
+            .collect();
+        let mut declared = self.declared.lock().unwrap();
+        if declared.get(plugin) == Some(&references) {
+            return;
+        }
+        declared.insert(plugin.to_owned(), references);
+        drop(declared);
+        self.changed(&[Changed::Policy]);
+    }
+
+    /// `secret_confirmed`: whether the owner confirmed `reference` as a
+    /// reference of plugin `name`'s (a coordinator's plugin as this worker names it).
+    pub(crate) fn reference_confirmed(&self, name: &str, reference: &SecretRef) -> Result<bool> {
+        let current = self.current()?;
+        self.with_store(|store| {
+            Ok(current
+                .references
+                .iter()
+                .filter(|found| found.plugin == name && found.reference == *reference)
+                .any(|found| policy::confirmed_at(&store.confirmed, found)))
+        })
+    }
+
+    /// This worker as the host of a plugin's own secrets ([`plugin_api`]).
+    pub(crate) fn hosted(&self) -> Hosted<'_> {
+        Hosted(self)
     }
 
     /// The references the coordinator's `coordinator.toml` names, as a plugin it
@@ -2457,5 +2586,7 @@ fn audit_items(items: &[Resolved]) -> Vec<AuditItem> {
         .collect()
 }
 
+#[cfg(test)]
+mod plugin_tests;
 #[cfg(test)]
 mod tests;

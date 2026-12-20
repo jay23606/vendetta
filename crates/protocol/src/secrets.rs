@@ -18,6 +18,11 @@ pub const SEARCH: &str = "search";
 pub const DESCRIBE: &str = "describe";
 pub const REVEAL: &str = "reveal";
 pub const SAVE: &str = "save";
+/// `update {vault, item, fields, reason}`: rewrites fields of an item the
+/// caller's plugin saved. Only a provider that keeps items per owner
+/// serves it, and only for a call the worker or coordinator makes on behalf
+/// of that plugin (`Caller::on_behalf` is [`on_behalf_of`]).
+pub const UPDATE: &str = "update";
 /// `urls {vault, item}`: the login URLs an item lists, for a fill's origin
 /// check. A provider that lists none answers `secrets_failed`.
 pub const URLS: &str = "urls";
@@ -37,6 +42,16 @@ pub const SECRET_POLICY: &str = "secret_policy";
 pub const SECRET_POLICY_SET: &str = "secret_policy_set";
 pub const SECRET_POLICY_CONFIRM: &str = "secret_policy_confirm";
 pub const SECRET_CONFIG: &str = "secret_config";
+/// What a supervised plugin of the worker, or of the coordinator, calls to
+/// save, update and read items of its own, and to declare the references
+/// it reads (docs/protocol.md, "Plugin secrets").
+pub const PLUGIN_SECRET_SAVE: &str = "plugin_secret_save";
+pub const PLUGIN_SECRET_UPDATE: &str = "plugin_secret_update";
+pub const PLUGIN_SECRET_READ: &str = "plugin_secret_read";
+pub const PLUGIN_SECRET_REFERENCES: &str = "plugin_secret_references";
+/// `secret_confirmed {reference}`: a coordinator's plugin's reference, as its
+/// Master's worker confirmed it.
+pub const SECRET_CONFIRMED: &str = "secret_confirmed";
 pub const SECRET_CALLER: &str = "secret_caller";
 pub const SECRET_FILL: &str = "secret_fill";
 /// `secret_ask {label, ...}`: a value only the owner has now, such as a 2FA
@@ -141,6 +156,9 @@ pub enum ErrorCode {
     /// A fill's page is not on a site the item lists.
     #[serde(rename = "secrets_origin")]
     Origin,
+    /// A save named a title the vault already holds.
+    #[serde(rename = "secrets_exists")]
+    Exists,
     /// Any other provider failure, worded without the provider's own output.
     #[serde(rename = "secrets_failed")]
     Failed,
@@ -158,6 +176,7 @@ impl ErrorCode {
             Self::ReadOnly => "secrets_read_only",
             Self::TooLarge => "secrets_too_large",
             Self::Denied => "secrets_denied",
+            Self::Exists => "secrets_exists",
             Self::Pending => "secrets_pending",
             Self::Expired => "secrets_expired",
             Self::Origin => "secrets_origin",
@@ -328,6 +347,99 @@ pub struct SaveArgs {
 #[serde(deny_unknown_fields)]
 pub struct Saved {
     pub item: Item,
+}
+
+/// What a call "on behalf of" a plugin names as `Caller::on_behalf`: the
+/// worker or coordinator sets it from the plugin's connection, never from
+/// a request. A provider that keeps owners records it at `save`, answers
+/// `reveal` of that plugin's items only to it, and `update` to it alone.
+pub fn on_behalf_of(plugin: &str) -> String {
+    format!("plugin:{plugin}")
+}
+
+/// `update {vault, item, fields, reason}`, by ids as `describe` gave them:
+/// each named field is replaced (or added), the others are kept. Answered
+/// with [`Saved`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateArgs {
+    pub vault: String,
+    pub item: String,
+    pub fields: BTreeMap<String, SecretValue>,
+    pub reason: String,
+}
+
+/// `plugin_secret_save {vault, title, fields, reason?}`: a new item in
+/// `vault` (`SCHEME://VAULT`, a provider that serves `update` here), kept for
+/// the calling plugin. `secrets_exists` when the vault holds the title.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginSecretSaveArgs {
+    pub vault: String,
+    pub title: String,
+    pub fields: BTreeMap<String, SecretValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginSecretSaveAnswer {
+    pub reference: SecretRef,
+}
+
+/// `plugin_secret_update {reference, fields, reason?}`: an item the calling
+/// plugin saved; each named field is replaced or added.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginSecretUpdateArgs {
+    pub reference: SecretRef,
+    pub fields: BTreeMap<String, SecretValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// `plugin_secret_read {reference, wait_ms?}`: a field of an item the calling
+/// plugin saved, or of one it declared with `plugin_secret_references` that
+/// the owner confirmed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginSecretReadArgs {
+    pub reference: SecretRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<u64>,
+}
+
+/// A reference a plugin reads that it did not save, and what it is for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginReference {
+    pub reference: SecretRef,
+    /// Whose it is, as the confirmation shows it, such as `mcp:brave`.
+    pub owner: String,
+}
+
+/// `plugin_secret_references {references}`: every reference the calling
+/// plugin reads now, replacing what it declared before. The owner confirms
+/// them with `vendetta secret confirm`, as config's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginSecretReferencesArgs {
+    pub references: Vec<PluginReference>,
+}
+
+/// `secret_confirmed {reference}`: from a coordinator's plugin relayed to the
+/// worker, whether the owner confirmed the reference it declared.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecretConfirmedArgs {
+    pub reference: SecretRef,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecretConfirmedAnswer {
+    pub confirmed: bool,
 }
 
 /// `urls {vault, item}`, by the ids `describe` gave.

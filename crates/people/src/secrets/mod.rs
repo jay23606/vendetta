@@ -213,6 +213,22 @@ impl Providers for Served {
         }
         providers::urls(scheme, args, stop)
     }
+    fn plugin_provider(&self, scheme: &str) -> vendetta_secrets::plugin_api::Provider {
+        if scheme == synced::SCHEME || self.admin_serves(scheme, None) {
+            return vendetta_secrets::plugin_api::Provider::None;
+        }
+        providers::plugin_provider(scheme)
+    }
+    fn plugin_call(
+        &self,
+        scheme: &str,
+        method: &str,
+        args: serde_json::Value,
+        on_behalf: Option<&str>,
+        stop: &AtomicBool,
+    ) -> Result<serde_json::Value> {
+        providers::plugin_call(scheme, method, args, on_behalf, stop)
+    }
     fn given(&self, agent: &AgentRef) -> Given {
         crate::people::secrets::given_for_agent(agent)
     }

@@ -150,7 +150,11 @@ pub struct Coordinator {
     /// The `{ secret }` references `coordinator.toml`'s plugin tables name,
     /// told the worker each relayed connection goes to (`plugins.rs`).
     pub references: Vec<vendetta_protocol::secrets::ConfigReference>,
-    pub plugins_supervisor: Mutex<Option<vendetta_plugins::Supervisor>>,
+    /// What its plugins declared they read and the owner confirmed
+    /// (`plugin_secrets.rs`).
+    pub plugin_secrets: super::plugin_secrets::State,
+    /// The plugins it runs: those that need no worker at once, the relayed ones once a worker links.
+    pub plugins_supervisor: Mutex<Vec<vendetta_plugins::Supervisor>>,
     pub suspended_pipes: Mutex<HashMap<(String, String), SuspendedPipeEntry>>,
     pub pipe_ready: Condvar,
     pub active_sessions: Mutex<(usize, HashMap<String, usize>)>,
@@ -204,6 +208,11 @@ pub fn serve() -> Result<()> {
         .with_context(|| format!("Listen on {}", config.coordinator.listen))?;
     let address = listener.local_addr()?;
     let subscribers = Arc::new(Subscribers::default());
+    // A provider plugin of the coordinator's hears its calls as a worker's does.
+    vendetta_plugins::services::install({
+        let subscribers = subscribers.clone();
+        Box::new(move |event| subscribers.publish(event))
+    });
     let pools = Pools::new(CALLS);
     let calls = Calls::start("coord-poll-fleet", pools.links.clone(), pools.calls.clone())?;
     let coordinator = Arc::new(Coordinator {
@@ -240,7 +249,8 @@ pub fn serve() -> Result<()> {
             config.shared.clone(),
             config.placement.clone(),
         ),
-        plugins_supervisor: Mutex::new(None),
+        plugin_secrets: super::plugin_secrets::State::open(&state)?,
+        plugins_supervisor: Mutex::new(Vec::new()),
         suspended_pipes: Mutex::new(HashMap::new()),
         pipe_ready: Condvar::new(),
         active_sessions: Mutex::new((0, HashMap::new())),
@@ -299,8 +309,25 @@ pub fn serve() -> Result<()> {
             })?;
     }
     super::plugins::copy_devices(coordinator.clone())?;
-    // Its plugins relay to a worker: they start once the first one links.
+    // Its plugins that need no worker (password managers, proxies) start now;
+    // those relayed to one start once the first links.
     super::plugins::plugins(&config)?;
+    match super::plugins::start(
+        &config,
+        &socket_path,
+        &coordinator.supervision,
+        super::plugins::Group::Standalone,
+    ) {
+        Ok(supervisor) => coordinator
+            .plugins_supervisor
+            .lock()
+            .unwrap()
+            .push(supervisor),
+        Err(error) => {
+            eprintln!("Coordinator: its plugins did not start: {error:#}");
+            std::process::exit(1);
+        }
+    }
     {
         let (coordinator, config, socket_path) =
             (coordinator.clone(), config.clone(), socket_path.clone());
@@ -323,9 +350,18 @@ pub fn serve() -> Result<()> {
                 if stopping().is_some() {
                     return;
                 }
-                match super::plugins::start(&config, &socket_path, &coordinator.supervision) {
+                match super::plugins::start(
+                    &config,
+                    &socket_path,
+                    &coordinator.supervision,
+                    super::plugins::Group::Linked,
+                ) {
                     Ok(supervisor) => {
-                        *coordinator.plugins_supervisor.lock().unwrap() = Some(supervisor);
+                        coordinator
+                            .plugins_supervisor
+                            .lock()
+                            .unwrap()
+                            .push(supervisor);
                     }
                     Err(error) => {
                         eprintln!("Coordinator: its plugins did not start: {error:#}");
@@ -345,7 +381,7 @@ pub fn serve() -> Result<()> {
         if let Some(signal) = stopping() {
             // Said, so a coordinator that ended is never a mystery in its log.
             eprintln!("Coordinator: stopping on {signal}");
-            drop(coordinator.plugins_supervisor.lock().unwrap().take());
+            coordinator.plugins_supervisor.lock().unwrap().clear();
             handover_on_stop(&coordinator);
             return Ok(());
         }
@@ -475,8 +511,11 @@ fn accept_control(listener: UnixListener, coordinator: Arc<Coordinator>, clients
             continue;
         }
         // The coordinator's Claude and git proxies: answered here.
+        let provider = plugin
+            .clone()
+            .filter(|plugin| super::plugin_secrets::is_provider(plugin));
         let proxy = plugin.filter(|plugin| super::proxies::is_proxy(plugin));
-        if let Err(error) = clients.add(stream, pid, proxy, &coordinator) {
+        if let Err(error) = clients.add(stream, pid, proxy, provider, &coordinator) {
             eprintln!("Coordinator: a client: {error:#}");
         }
     }

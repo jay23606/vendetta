@@ -616,16 +616,21 @@ Workers then join with the `https://` URL.
 | --- | --- | --- |
 | `[coordinator]` | The coordinator itself: where it listens and how workers reach it. | [The coordinator's config](/running/coordinator/#the-coordinators-config) |
 | `[[placement]]` | The placement rules every joined worker takes instead of its own. | [Placement rules](/running/coordinator/#placement-rules) |
-| `[plugins.NAME]` | The plugins the coordinator runs, each `enabled` and its own keys. NAME is one of `app`, `ntfy`, `claude-proxy`, `git-proxy`, `tools`, `webhooks`. | [Plugins](/running/plugins/) |
+| `[plugins.NAME]` | The plugins the coordinator runs, each `enabled` and its own keys. NAME is one of `app`, `ntfy`, `claude-proxy`, `git-proxy`, `tools`, `local-secrets`, `webhooks`. | [Plugins](/running/plugins/) |
 | `[[shared]]` | Settings joined workers take under their own config: each entry's `settings` where its `on` selects, a later entry winning per key. | [Shared settings](/running/coordinator/#shared-settings) |
 <!-- /generated -->
 
 A token in these tables can be a password manager reference,
-`token = { secret = "pass://Vendetta/ntfy" }`. The coordinator holds no vault: the
-worker its app relays to (the Master's) reads it, once you confirm it there. That
-worker's Settings → Secrets lists it as `coordinator-NAME · PATH` under "Waiting for
-you", `vendetta secret confirm` on it confirms it, and an agent there that runs
-`vendetta secret confirm` shows it on a card in its chat.
+`token = { secret = "pass://Vendetta/ntfy" }`. The coordinator runs the providers
+`coordinator.toml` turns on (`[plugins.local-secrets]`, `local://VAULT/ITEM`, which start with it
+and need no worker) and reads their references itself, so a restart with no worker linked
+still reads them. Any other scheme (`pass://`) is read by the worker its app relays to, the
+Master's. You confirm every reference on that worker, whoever reads it: `vendetta secret confirm` there lists
+it as `coordinator-NAME · PATH` and confirms it, and an agent there that runs
+`vendetta secret confirm` shows it on a card in its chat. The
+coordinator remembers that a reference was confirmed (hashes only, in
+`secrets-confirmed.json`) until its plugin stops naming it. Agents never reach a
+coordinator's `local://`.
 
 <!-- generated: config-keys coordinator.toml [coordinator] -->
 | Key | Type | Default | What it sets |

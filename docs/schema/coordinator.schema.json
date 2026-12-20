@@ -170,6 +170,7 @@
           "claude-proxy",
           "git-proxy",
           "tools",
+          "local-secrets",
           "webhooks"
         ]
       },

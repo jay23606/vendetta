@@ -234,7 +234,7 @@ const KEYS: Manifest = Manifest {
     ..HOST_ONLY
 };
 
-const SHIPPED: [(&str, Manifest); 37] = [
+const SHIPPED: [(&str, Manifest); 38] = [
     (
         APP,
         Manifest {
@@ -336,6 +336,8 @@ const SHIPPED: [(&str, Manifest); 37] = [
             ..NONE
         },
     ),
+    // The `local` secrets provider: sealed files on this host.
+    ("local-secrets", NONE),
     ("dashboard", NONE),
     (
         "pictures",
