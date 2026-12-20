@@ -29,7 +29,10 @@ use std::{
 use vendetta_link::{
     Backoff, Channels, EVENTS, Pipe, Pipes, SILENCE, Side, WRITE_DEADLINE, Writer, read_line,
 };
-use vendetta_protocol::{Event, Frame, SandboxState, Topic, Uncertain};
+use vendetta_protocol::{
+    Event, Frame, SandboxState, Topic, Uncertain,
+    rpc::ui::{Note, NoteList},
+};
 /// The proxy sockets a sandbox has are read again this often.
 const SOCKETS: Duration = Duration::from_millis(500);
 /// Each listing refresh's calls take at most this long.
@@ -380,6 +383,8 @@ pub struct Link {
     platform: Mutex<(Option<vendetta_provision::Description>, Option<Instant>)>,
     /// The newest entry of its activity feed read, once a first read took it.
     activity_seq: Mutex<Option<u64>>,
+    /// The newest note number of its worker taken (`read_notes`).
+    notes_seen: Mutex<Option<u64>>,
 }
 
 /// A sandbox's listings, as its own worker returned them (keys unwrapped).
@@ -407,6 +412,8 @@ struct Dirty {
     projects: bool,
     /// Its activity feed grew: its agents' turns, questions, and exits.
     activity: bool,
+    /// Its worker wrote a note for one of its chats.
+    notes: bool,
     transcripts: BTreeSet<String>,
 }
 
@@ -419,6 +426,7 @@ impl Dirty {
             prompts: true,
             projects: true,
             activity: true,
+            notes: true,
             transcripts: BTreeSet::new(),
         }
     }
@@ -440,6 +448,7 @@ impl Link {
             dirty: (Mutex::new(Dirty::all()), Condvar::new()),
             team_updates_sync: Mutex::new((0, None)),
             activity_seq: Mutex::new(None),
+            notes_seen: Mutex::new(None),
             copied: Mutex::new(None),
             platform: Mutex::new((None, None)),
             own: std::sync::OnceLock::new(),
@@ -487,6 +496,7 @@ impl Link {
             Event::Prompts => dirty.prompts = true,
             Event::Projects => dirty.projects = true,
             Event::Activity { .. } => dirty.activity = true,
+            Event::Notes => dirty.notes = true,
             Event::Resync => {
                 let transcripts = std::mem::take(&mut dirty.transcripts);
                 *dirty = Dirty::all();
@@ -566,6 +576,7 @@ impl Link {
             prompts: false,
             projects: false,
             activity: false,
+            notes: false,
             transcripts: BTreeSet::new(),
         };
         let _ = self.refresh(links, dirty);
@@ -667,6 +678,9 @@ impl Link {
         if dirty.activity {
             self.read_activity();
         }
+        if dirty.notes && self.read_notes() {
+            events.push(Event::Notes);
+        }
         for key in dirty.transcripts {
             if let Some(process_key) = vendetta_protocol::sandbox_key(&self.sandbox.name, &key) {
                 events.push(Event::Transcript { process_key });
@@ -705,6 +719,52 @@ impl Link {
                 queued.push(entry);
             }
         }
+    }
+
+    /// Files its worker's new notes for its chats under the host's keys
+    /// (`accepted_notes`), and says whether any were. The first read only
+    /// takes the newest number: what was written before the link is not
+    /// news, and a restarted sandbox's numbers begin again.
+    fn read_notes(&self) -> bool {
+        let Ok(read) = self
+            .call("agent_notes", json!({}), REFRESH_CALL)
+            .and_then(|read| Ok(serde_json::from_value::<NoteList>(read)?))
+        else {
+            return false;
+        };
+        let newest = read.notes.iter().map(|note| note.id).max().unwrap_or(0);
+        let after = {
+            let mut seen = self.notes_seen.lock().unwrap();
+            let after = match *seen {
+                Some(seen) if seen <= newest => seen,
+                Some(_) => 0,
+                None => {
+                    *seen = Some(newest);
+                    return false;
+                }
+            };
+            *seen = Some(newest);
+            after
+        };
+        let known: BTreeSet<String> = {
+            let snapshot = self.snapshot.lock().unwrap();
+            snapshot
+                .agents
+                .iter()
+                .chain(snapshot.history.iter().flatten())
+                .filter_map(|entry| entry["conversation_key"].as_str().map(str::to_owned))
+                .collect()
+        };
+        let fresh: Vec<Note> = read
+            .notes
+            .into_iter()
+            .filter(|note| note.id > after)
+            .collect();
+        let accepted = accepted_notes(&self.sandbox.name, &known, &fresh);
+        for (key, text) in &accepted {
+            vendetta_agents::agents::annotations::note(None, key, text);
+        }
+        !accepted.is_empty()
     }
 
     pub fn known(&self) -> Known {
@@ -1091,7 +1151,7 @@ fn read(link: Arc<Link>, links: Arc<Links>, conn: Arc<Conn>, stdout: Reading) {
                     "subscribe",
                     json!({"topics": [Topic::Agents, Topic::Transcripts, Topic::History,
                         Topic::Prompts, Topic::Alerts, Topic::Teams, Topic::Canvas, Topic::HostCalls,
-                        Topic::Activity]}),
+                        Topic::Activity, Topic::Notes]}),
                     Duration::from_secs(10),
                 )?;
                 Ok(())
@@ -1410,6 +1470,29 @@ fn serve_host_call(link: &Link, links: &Links, call: u64) {
 }
 
 type ActivityRead = vendetta_protocol::rpc::activity::Activity;
+
+/// The notes a sandbox's worker wrote that the host shows, as `(host key,
+/// text)`: only for a chat of an agent the sandbox itself lists, under that
+/// sandbox's key (`sandbox_key`, which refuses a key already wrapped), and
+/// only as the host's own notes are, one short line. A key naming any other
+/// agent, the host's included, is dropped.
+fn accepted_notes(
+    sandbox: &str,
+    known: &BTreeSet<String>,
+    notes: &[Note],
+) -> Vec<(String, String)> {
+    notes
+        .iter()
+        .filter(|note| known.contains(&note.conversation_key))
+        .filter(|note| vendetta_agents::agents::annotations::one_line(&note.text))
+        .filter_map(|note| {
+            Some((
+                vendetta_protocol::sandbox_key(sandbox, &note.conversation_key)?,
+                note.text.clone(),
+            ))
+        })
+        .collect()
+}
 
 /// The most sandbox activity entries waiting for the host's notifications.
 const MAX_ACTIVITY: usize = 256;

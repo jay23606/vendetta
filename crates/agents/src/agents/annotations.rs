@@ -260,13 +260,16 @@ pub fn plugin_note(plugin: &str, params: &AgentNote) -> Result<()> {
     );
     let text = params.text.as_str();
     ensure!(
-        !text.trim().is_empty()
-            && text.chars().count() <= NOTE
-            && !text.chars().any(char::is_control),
+        one_line(text),
         "a note is one line of 1 to {NOTE} characters"
     );
     note(Some(plugin), conversation, text);
     Ok(())
+}
+
+/// Whether `text` is a note: one line of 1 to [`NOTE`] characters.
+pub fn one_line(text: &str) -> bool {
+    !text.trim().is_empty() && text.chars().count() <= NOTE && !text.chars().any(char::is_control)
 }
 
 /// `agent_notes`: the newest notes, oldest first.
