@@ -305,20 +305,24 @@ fn pass_naming_within(
     // The gateway's read timeout is for its own calls; a session idles.
     upstream.set_read_timeout(None)?;
     upstream.set_write_timeout(Some(WRITE_WITHIN))?;
-    // The rules as they are now, after the confirmation took its time: a
-    // revoke made meanwhile is the one the gateway hears.
-    let (now, generation) = rules.get();
-    write_frame(&mut upstream, &now.frame(generation), &[])?;
-    // The gateway is told the agent only now that its worker confirmed it,
-    // and before the session can be written to by anything else.
-    if let Some(line) = &pending {
-        upstream.write_all(line)?;
-        upstream.flush()?;
-    }
     let mut back = upstream.try_clone()?;
     let upstream_end = upstream.try_clone()?;
     let writer = Arc::new(Mutex::new(upstream));
+    // Registered first, and the writer held until the first lines are written: nothing goes to a
+    // target that closed, and a rule change made meanwhile is sent after them, never before.
+    let mut first_writes = writer.lock().unwrap();
     sessions.add(&writer, upstream_end.try_clone()?)?;
+    // The rules as they are now, after the confirmation took its time: a
+    // revoke made meanwhile is the one the gateway hears.
+    let (now, generation) = rules.get();
+    write_frame(&mut *first_writes, &now.frame(generation), &[])?;
+    // The gateway is told the agent only now that its worker confirmed it,
+    // and before the session can be written to by anything else.
+    if let Some(line) = &pending {
+        first_writes.write_all(line)?;
+        first_writes.flush()?;
+    }
+    drop(first_writes);
     let send = |bytes: &[u8]| -> Result<()> {
         let mut stream = writer.lock().unwrap();
         stream.write_all(bytes)?;
