@@ -7,11 +7,12 @@ use anyhow::{Result, bail};
 /// Fails unless `tools_register` or a `tools_import` removal may write the
 /// harness configs. Allowed: `VENDETTA_TEST_HARNESS_HOME` is set (they land
 /// there), or the worker is the owner's own: not enrolled as a person's
-/// (`vendetta person` sets `VENDETTA_PERSON`), and its state folder is the
-/// home's default (`$HOME/.local/state/vendetta`) or another
-/// `$XDG_STATE_HOME/vendetta` that is not in a temp folder nor inside a
-/// Vendetta state folder (a person's `…/people/NAME/state`). Compared after
-/// resolving links, so macOS's `/private/tmp` is `/tmp`.
+/// (`vendetta person` sets `VENDETTA_PERSON`), and its state folder is exactly
+/// the home's default, `$HOME/.local/state/vendetta`: `XDG_STATE_HOME` unset
+/// or the same folder as `$HOME/.local/state`. Any other (a second instance, a
+/// custom `XDG_STATE_HOME`, a temp or nested folder) is refused, links
+/// resolved, so macOS's `/private/tmp` is `/tmp`. The refusal shows in
+/// `vendetta tools status`.
 pub(crate) fn ensure_writable() -> Result<()> {
     let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
     let scratch: Vec<PathBuf> = [
@@ -27,7 +28,6 @@ pub(crate) fn ensure_writable() -> Result<()> {
     judge(&Facts {
         test_home: var("VENDETTA_TEST_HARNESS_HOME").is_some(),
         person: var(vendetta_protocol::PERSON_ENV).is_some(),
-        xdg_state: var("XDG_STATE_HOME").is_some(),
         default: resolved(&home.join(".local/state/vendetta")),
         state: resolved(&vendetta_protocol::state_directory()),
         scratch,
@@ -37,8 +37,6 @@ pub(crate) fn ensure_writable() -> Result<()> {
 struct Facts {
     test_home: bool,
     person: bool,
-    /// `XDG_STATE_HOME` is set.
-    xdg_state: bool,
     /// The home's default state folder and the worker's, resolved.
     default: PathBuf,
     state: PathBuf,
@@ -94,16 +92,15 @@ fn judge(facts: &Facts) -> Result<()> {
         Some("it is in a temp folder")
     } else if facts.state.starts_with(&facts.default) || in_a_person(&facts.state) {
         Some("it is inside a Vendetta state folder")
-    } else if facts.xdg_state {
-        None
     } else {
         Some("it is not the home's default")
     };
     let Some(why) = why else { return Ok(()) };
     bail!(
-        "refused: this worker's state folder is {}, and {why}, so it may not change the home's harness configs; \
-         set VENDETTA_TEST_HARNESS_HOME to a scratch folder to write there instead",
-        facts.state.display()
+        "refused: this worker's state folder is {}, and {why}; only the one whose state folder is {} may change the home's harness configs \
+         (VENDETTA_TEST_HARNESS_HOME names a scratch folder to write there instead)",
+        facts.state.display(),
+        facts.default.display()
     )
 }
 
@@ -111,11 +108,10 @@ fn judge(facts: &Facts) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn facts(state: &str, xdg: bool) -> Facts {
+    fn facts(state: &str) -> Facts {
         Facts {
             test_home: false,
             person: false,
-            xdg_state: xdg,
             default: "/home/ana/.local/state/vendetta".into(),
             state: state.into(),
             scratch: vec!["/tmp".into(), "/private/tmp".into(), "/var/tmp".into()],
@@ -129,25 +125,36 @@ mod tests {
     }
 
     #[test]
-    fn the_homes_default_and_any_other_xdg_state_folder_write() {
-        assert!(judge(&facts("/home/ana/.local/state/vendetta", false)).is_ok());
-        assert!(judge(&facts("/home/ana/.local/state/vendetta", true)).is_ok());
-        assert!(judge(&facts("/data/state/vendetta", true)).is_ok());
-        // Another instance of the owner's, beside the default.
-        assert!(judge(&facts("/home/ana/.local/state/vendetta-dev/vendetta", true)).is_ok());
+    fn only_the_homes_default_state_folder_writes() {
+        // XDG_STATE_HOME unset, or equal to ~/.local/state: the same folder.
+        assert!(judge(&facts("/home/ana/.local/state/vendetta")).is_ok());
+        // A container: its own home, the image's XDG_STATE_HOME=/home/agent/.local/state.
+        let mut container = facts("/home/agent/.local/state/vendetta");
+        container.default = "/home/agent/.local/state/vendetta".into();
+        assert!(judge(&container).is_ok());
     }
 
     #[test]
-    fn a_state_folder_that_is_not_the_homes_default_is_refused_without_xdg() {
-        refused(
-            &facts("/data/state/vendetta", false),
-            "not the home's default",
+    fn any_other_state_folder_is_refused_naming_both() {
+        for state in [
+            "/data/state/vendetta",
+            "/home/ana/.local/state/vendetta-dev/vendetta",
+            "/home/ana/.local/state/vendetta-2",
+        ] {
+            refused(&facts(state), "not the home's default");
+        }
+        let error = judge(&facts("/data/state/vendetta"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("/data/state/vendetta")
+                && error.contains("/home/ana/.local/state/vendetta")
         );
     }
 
     #[test]
     fn a_persons_worker_never_writes_whatever_its_folders() {
-        let mut person = facts("/data/state/vendetta", true);
+        let mut person = facts("/data/state/vendetta");
         person.person = true;
         refused(&person, "a person's worker");
         person.state = "/home/ana/.local/state/vendetta".into();
@@ -157,27 +164,24 @@ mod tests {
     #[test]
     fn a_state_folder_inside_another_is_refused() {
         refused(
-            &facts(
-                "/home/ana/.local/state/vendetta/people/bo/state/vendetta",
-                true,
-            ),
+            &facts("/home/ana/.local/state/vendetta/people/bo/state/vendetta"),
             "inside a Vendetta state folder",
         );
         refused(
-            &facts("/mnt/state/vendetta/people/bo/state/vendetta", true),
+            &facts("/mnt/state/vendetta/people/bo/state/vendetta"),
             "inside a Vendetta state folder",
         );
     }
 
     #[test]
     fn a_temp_folder_is_refused_and_links_are_resolved() {
-        refused(&facts("/tmp/t/state/vendetta", true), "temp folder");
-        refused(&facts("/private/tmp/t/vendetta", true), "temp folder");
+        refused(&facts("/tmp/t/state/vendetta"), "temp folder");
+        refused(&facts("/private/tmp/t/vendetta"), "temp folder");
         // A link into a temp folder is judged by where it leads, as macOS's /tmp is.
         let real = tempfile::tempdir().unwrap();
         let link = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink(real.path(), link.path().join("state")).unwrap();
-        let mut linked = facts("", true);
+        let mut linked = facts("");
         linked.state = resolved(&link.path().join("state/x/vendetta"));
         linked.scratch = vec![resolved(real.path())];
         refused(&linked, "temp folder");
@@ -185,7 +189,7 @@ mod tests {
 
     #[test]
     fn a_test_home_writes_anywhere() {
-        let mut test = facts("/tmp/t/state/vendetta", true);
+        let mut test = facts("/tmp/t/state/vendetta");
         test.test_home = true;
         test.person = true;
         assert!(judge(&test).is_ok());
