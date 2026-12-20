@@ -1544,7 +1544,15 @@ impl Secrets {
                     .filter(|vault| vault.id == ask.vault || vault.name == ask.vault)
                     .filter(|vault| sees(vault))
                     .collect();
+                // A save into a new `local://` vault creates it: the provider
+                // lists only vaults that exist, and names the bad ones itself.
+                let created = vendetta_protocol::secrets::Vault {
+                    id: ask.vault.clone(),
+                    name: ask.vault.clone(),
+                    writable: true,
+                };
                 let chosen = match matching.as_slice() {
+                    [] if ask.scheme == "local" && sees(&created) => &created,
                     [] => return Err(error(ErrorCode::NotFound, "")),
                     [vault] => *vault,
                     _ => return Err(error(ErrorCode::Ambiguous, "")),

@@ -76,6 +76,15 @@ def main():
         wait_for(lambda: world.owner('coordinator_status')['state'] == 'linked', 'the worker linked again', 60)
         agent = world.agent('a1', 'alpha')
 
+        # A store no plugin has touched has no vault yet: the owner's first save into a new
+        # `local://` vault creates it.
+        assert not list((root / 'c/state').rglob('*.vault')), list((root / 'c/state').rglob('*.vault'))
+        first = subprocess.run([str(BINARY), '--config', str(world.config), 'secret', 'save', '--vault', 'local://Fresh', '--title', 'first'],
+                               env=env, input='fresh-' + secrets.token_hex(8), capture_output=True, text=True, timeout=120)
+        assert first.returncode == 0 and 'local://Fresh/first' in first.stdout, (first.stdout, first.stderr)
+        assert list((root / 'c/state').rglob('Fresh.vault')), list((root / 'c/state').rglob('*'))
+        print('PASS  the owner saved into a new local:// vault of an untouched store')
+
         def listed(kind):
             return {row['name']: row for row in json.loads(vendetta(kind, 'list', '--json').stdout)[f'{kind}s' if kind == 'skill' else 'servers']}
 
