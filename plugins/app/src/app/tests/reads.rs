@@ -466,6 +466,7 @@ fn everything_a_quiet_turn_sends_but_an_alert_is_quiet_and_its_final_reply_routi
     let destination = topic(&mut app);
     let topic = destination.thread.clone();
     app.set_quiet(true);
+    app.set_routine(true);
     let stored = |id: &str| hub.lock().message(&topic, id).unwrap().clone();
     let reply = app
         .send_tracked(
@@ -482,6 +483,15 @@ fn everything_a_quiet_turn_sends_but_an_alert_is_quiet_and_its_final_reply_routi
     assert!(stored(&reply).quiet && stored(&reply).routine);
     assert!(stored(&footer).quiet && !stored(&footer).routine);
     assert_eq!(hub.lock().unread(), 0);
+    // A quiet schedule's reply is as quiet and no routine one.
+    app.set_routine(false);
+    let scheduled = app
+        .send_tracked(
+            &destination,
+            &rendered(json!({"text":"Scheduled.","format":"markdown"})),
+        )
+        .unwrap();
+    assert!(stored(&scheduled).quiet && !stored(&scheduled).routine);
     // A muted chat's server notice counts nothing either.
     let key = topic.clone().unwrap();
     hub.lock().muted.insert(key.clone());

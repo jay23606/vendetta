@@ -33,6 +33,7 @@ impl App {
             pages: pages_directory(),
             public_url: None,
             quiet: false,
+            routine: false,
             alerting: false,
             note: false,
             backfilled: Backfilled::default(),
@@ -219,13 +220,13 @@ impl App {
             if let Some(line) = quiet_turn_skip(&state, &body) {
                 eprintln!("{line}");
             }
-            // Whatever a quiet turn sends but an alert stays out of unread; its
-            // final reply is routine, which clients fold with the update that
-            // started it.
+            // Whatever a quiet turn sends but an alert stays out of unread; a
+            // team update's final reply is routine, which clients fold with
+            // the update that started it. A quiet schedule's is not.
             if !self.alerting {
                 body.quiet = true;
             }
-            if is_final_reply(&body, self.note, self.alerting) {
+            if self.routine && is_final_reply(&body, self.note, self.alerting) {
                 body.routine = true;
             }
         }
@@ -776,6 +777,10 @@ impl Transport for App {
 
     fn set_quiet(&mut self, quiet: bool) {
         self.quiet = quiet;
+    }
+
+    fn set_routine(&mut self, routine: bool) {
+        self.routine = routine;
     }
 
     fn set_alerting(&mut self, alerting: bool) {

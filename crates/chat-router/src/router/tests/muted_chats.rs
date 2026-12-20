@@ -292,6 +292,62 @@ fn a_quiet_turns_reply_and_progress_go_quietly_and_its_question_does_not() {
     );
 }
 
+/// The texts sent, each with whether the transport's routine switch was on.
+fn sent_with_routine(harness: &Arc<Mutex<Harness>>) -> Vec<(String, bool)> {
+    let harness = harness.lock();
+    harness
+        .sent
+        .iter()
+        .zip(&harness.sent_routine)
+        .map(|(message, routine)| {
+            (
+                message["text"].as_str().unwrap_or_default().to_owned(),
+                *routine,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn only_a_team_updates_quiet_reply_is_routine_and_a_quiet_schedules_is_not() {
+    let (_directory, harness, mut router) = fixture("idle");
+    router.tick().unwrap();
+    // A team update's turn.
+    {
+        let mut h = harness.lock();
+        h.agents[0]["state"] = json!("running");
+        h.agents[0]["quiet"] = json!(true);
+    }
+    router.tick().unwrap();
+    harness.lock().agents[0]["state"] = json!("idle");
+    harness.lock().batches.insert(
+        Some("baseline".into()),
+        batch("first", &[("reply-1", "Relayed.")], false),
+    );
+    router.tick().unwrap();
+    let sent = sent_with_routine(&harness);
+    assert!(sent.contains(&("Relayed.".to_owned(), true)), "{sent:?}");
+    assert!(!harness.lock().routine, "the switch is off again");
+    // A quiet schedule's turn, right after it.
+    {
+        let mut h = harness.lock();
+        h.agents[0]["state"] = json!("running");
+        h.agents[0]["quiet_schedule"] = json!(true);
+    }
+    router.tick().unwrap();
+    harness.lock().agents[0]["state"] = json!("idle");
+    harness.lock().batches.insert(
+        Some("first".into()),
+        batch("second", &[("reply-2", "Scheduled.")], false),
+    );
+    router.tick().unwrap();
+    let sent = sent_with_routine(&harness);
+    assert!(sent.contains(&("Scheduled.".to_owned(), false)), "{sent:?}");
+    assert!(!harness.lock().routine);
+    // A quiet turn is quiet either way.
+    assert!(sent_with_quiet(&harness).contains(&("Scheduled.".to_owned(), true)));
+}
+
 #[test]
 fn any_turns_progress_goes_quietly_and_its_reply_does_not() {
     let (_directory, harness, mut router) = fixture("idle");

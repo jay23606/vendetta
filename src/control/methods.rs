@@ -1874,6 +1874,7 @@ impl Control {
                             &keyed,
                             chrono::Utc::now().timestamp_millis(),
                         );
+                        vendetta_agents::agents::scheduled_quiet::clear(&keyed);
                     }
                 }
                 let sent = self.call(

@@ -722,6 +722,9 @@ impl Router {
                     self.active()?;
                     // A quiet turn's reply shows as any does, without a sound.
                     self.transport.unrecorded().set_quiet(agent.quiet);
+                    self.transport
+                        .unrecorded()
+                        .set_routine(agent.quiet && !agent.quiet_schedule);
                     let delivery = if let Some(part) = parts.get(chunk) {
                         if self.transport.status_root().is_some() {
                             self.delivery()?
@@ -747,6 +750,7 @@ impl Router {
                         )
                     };
                     self.transport.unrecorded().set_quiet(false);
+                    self.transport.unrecorded().set_routine(false);
                     if let Err(error) = delivery {
                         eprintln!(
                             "{} reply delivery failed ({})",

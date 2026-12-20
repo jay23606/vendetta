@@ -1131,6 +1131,10 @@ pub trait Transport: Send {
     /// the router sets it around every turn's progress and a quiet turn's
     /// final reply.
     fn set_quiet(&mut self, _quiet: bool) {}
+    /// While set, with `set_quiet`, the quiet turn's final reply answers a
+    /// team update: routine, which clients fold with it. A quiet schedule's
+    /// is not.
+    fn set_routine(&mut self, _routine: bool) {}
     /// While set, what is sent sounds even in a muted chat: the router sets it
     /// around an approval's notice and card, which only the owner answers.
     fn set_alerting(&mut self, _alerting: bool) {}

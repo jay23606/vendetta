@@ -594,6 +594,7 @@ fn dispatch_declared(
     if found.is_none() && declared.idle_stopped && !declared.paused && declared.failed.is_none() {
         if quiet && let Some(key) = declared.conversation_key() {
             vendetta_agents::agents::relay::begin_quiet(key, chrono::Utc::now().timestamp_millis());
+            vendetta_agents::agents::scheduled_quiet::mark(key);
         }
         return wake_declared(&mut *control, schedule, &declared, session, &listed);
     }
@@ -605,6 +606,7 @@ fn dispatch_declared(
         && let Some(key) = agent["conversation_key"].as_str()
     {
         vendetta_agents::agents::relay::begin_quiet(key, chrono::Utc::now().timestamp_millis());
+        vendetta_agents::agents::scheduled_quiet::mark(key);
     }
     submit(&mut *control, schedule, agent, "live")
 }

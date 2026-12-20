@@ -265,6 +265,7 @@ mod tests {
             picture: None,
             deletes_ms: None,
             quiet: false,
+            quiet_schedule: false,
             declared: None,
             stopping_ms: None,
             created_ms: None,

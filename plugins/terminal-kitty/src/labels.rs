@@ -165,6 +165,7 @@ mod tests {
             picture: None,
             deletes_ms: None,
             quiet: false,
+            quiet_schedule: false,
             declared: None,
             limit_resets_ms: None,
             auth_failed: None,

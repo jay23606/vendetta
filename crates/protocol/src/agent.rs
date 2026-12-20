@@ -296,6 +296,10 @@ pub struct AgentInfo {
     /// reply and progress notify no one.
     #[serde(default)]
     pub quiet: bool,
+    /// Its quiet turn is a quiet schedule's run, not a team update's: its
+    /// reply is no routine one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quiet_schedule: bool,
     /// A team member idle with nothing to do past `[teams] idle_after`: when
     /// that idle stretch began, in Unix milliseconds. Its managers are told
     /// once; the Overview marks it.
