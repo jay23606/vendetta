@@ -106,7 +106,7 @@ fn checked(what: &str, url: &str) -> Result<String> {
 
 fn origin(url: &str) -> Result<(String, String)> {
     let (scheme, rest) = url.split_once("://").context("The server's URL")?;
-    let (authority, path) = match rest.find('/') {
+    let (authority, path) = match rest.find(['/', '?', '#']) {
         Some(at) => (&rest[..at], &rest[at..]),
         None => (rest, ""),
     };
@@ -133,7 +133,7 @@ pub fn discover(url: &str) -> Result<Discovered> {
 fn discover_within(url: &str, ceiling: Class) -> Result<Discovered> {
     let (origin, path) = origin(url)?;
     let path = path
-        .split('?')
+        .split(['?', '#'])
         .next()
         .unwrap_or_default()
         .trim_end_matches('/');
@@ -635,6 +635,22 @@ mod tests {
         issuer["authorization_servers"] = json!(["http://auth.example.com"]);
         let base = naming(issuer);
         assert!(discover(&format!("{base}/mcp")).is_err());
+    }
+
+    #[test]
+    fn an_origin_ends_where_the_authority_does() {
+        for (url, origin_is, path_is) in [
+            ("https://a.example/mcp?x=1", "https://a.example", "/mcp?x=1"),
+            ("https://a.example?x=/y", "https://a.example", "?x=/y"),
+            ("https://a.example#/y", "https://a.example", "#/y"),
+            ("https://a.example", "https://a.example", ""),
+        ] {
+            assert_eq!(
+                origin(url).unwrap(),
+                (origin_is.to_owned(), path_is.to_owned()),
+                "{url}"
+            );
+        }
     }
 
     /// A server reached on the internet may name no endpoint on this machine
