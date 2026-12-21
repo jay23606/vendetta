@@ -12,7 +12,7 @@
 set -euo pipefail
 # Absolute, so the detached poller finds this script from any working directory.
 self="$(readlink -f "$0")"
-. "$(dirname "$self")/remote.sh"
+. "${self%/*}/remote.sh"
 
 repo="${1:?}"
 commit="${2:?}"
@@ -25,17 +25,17 @@ build_num="${8:-}"
 key="${9:-}"
 
 log_dir="$state_dir/logs"
-mkdir -p "$log_dir"
+open_log tf "Deploy $tag: TestFlight for ${commit:0:12}" "$log_dir/tf-$tag.log" "$mode"
 
 # build_cwd is a path on the build host: never expanded here.
 vars=$(fields "$tf_json" build_place build_cwd build_provider=omp build_ssh build_login=claude \
     upload_host:upload_ssh app_id signing_dir asc_key_json asc_key_file asc_key_id_secret \
-    asc_issuer_id_secret asc_key_secret)
+    asc_issuer_id_secret asc_key_secret) || fail "the [deploy.testflight] settings cannot be read"
 eval "$vars"
 signing_dir="${signing_dir/#\~/$HOME}"
 asc_key_json="${asc_key_json/#\~/$HOME}"
 asc_key_file="${asc_key_file/#\~/$HOME}"
-build_worktree="$(dirname "$build_cwd")/$(basename "$build_cwd")-wt/testflight"
+build_worktree="${build_cwd%/}-wt/testflight"
 # Per round: a build number is reused until one is uploaded, so another round's IPA can bear it.
 stage_dir="$state_dir/testflight/$tag"
 # The commit of the last build App Store Connect accepted: a build that failed is made up for by the
@@ -44,14 +44,18 @@ shipped="$state_dir/testflight.commit"
 # How the build host reaches this one to copy the IPA back (ssh destination).
 upload_host="${upload_host:-$(id -un)@$(uname -n)}"
 
-# Runs CMD with ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_FILE or ASC_KEY_P8 set.
+# Runs CMD with ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_FILE or ASC_KEY_P8 set, for at most LIMIT seconds,
+# the reading of the secrets included.
+# Usage: with_asc LIMIT CMD...
 with_asc() {
+    local limit="$1"
+    shift
     if [ -z "$asc_key_secret" ] && [ -n "$asc_key_file" ]; then
         ASC_KEY_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["key_id"])' "$asc_key_json") \
         ASC_ISSUER_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["issuer_id"])' "$asc_key_json") \
-        ASC_KEY_FILE="$asc_key_file" "$@"
+        ASC_KEY_FILE="$asc_key_file" timeout -k 10 "$limit" "$@"
     else
-        vendetta secret exec \
+        timeout -k 10 "$limit" vendetta secret exec \
             --env ASC_KEY_ID="$asc_key_id_secret" \
             --env ASC_ISSUER_ID="$asc_issuer_id_secret" \
             --env ASC_KEY_P8="$asc_key_secret" -- "$@"
@@ -60,7 +64,7 @@ with_asc() {
 
 asc_get() {
     local path="$1"
-    with_asc python3 -c '
+    with_asc 120 python3 -c '
 import base64, json, os, subprocess, tempfile, time, urllib.request, sys
 
 def jwt():
@@ -109,17 +113,19 @@ echo "built and copied vendetta-\$N.ipa (\$(cat "\$O.sha256"))"
 EOF
 }
 
-# However this ends, the log says so; only an accepted build sets result to 0.
-trap 'ended tf "Deploy $tag: TestFlight for ${commit:0:12}" "$log_dir/tf-$tag.log"' EXIT
-
 record() { echo "$1" > "$shipped.new" && mv -f "$shipped.new" "$shipped"; }
 
 # Takes this host's TestFlight lock, held to the end of the step: the base, the build number and the
 # upload are one round's at a time. Then sets base and build_num, or ends when nothing is to build.
 plan() {
-    local last_build
+    local last_build waiting
     exec 8>"$state_dir/testflight.lock"
-    flock -n 8 || { echo "$(date +%T) waiting for another round's TestFlight step"; flock 8; }
+    if ! flock -n 8; then
+        waiting="$(date +%T) waiting for another round's TestFlight step, for up to 2 h"
+        echo "$waiting"
+        echo "$waiting" >&3
+        flock -w 7200 8 || fail "another round's TestFlight step still ran after 2 h; the next round makes up for this one"
+    fi
     base=$(cat "$shipped")
     echo "$(date +%T) diff from $base"
     # Rounds may get the lock out of order: a later one's build has this commit's changes.
@@ -141,8 +147,8 @@ print(max(int(b["attributes"]["version"]) for b in json.load(sys.stdin)["data"])
     build_script > "$log_dir/tf-$tag.script"
 }
 
+# Only an accepted build sets result to 0.
 if [ "$mode" = "start" ]; then
-    exec > "$log_dir/tf-$tag.log" 2>&1
     echo "start $(date +%T) $commit"
     for c in "$last" "$commit"; do
         git -C "$repo" rev-parse -q --verify "$c^{commit}" >/dev/null || fail "$c is not a commit in $repo"
@@ -187,12 +193,12 @@ print(next((a["conversation_key"] for a in agents if (a.get("title") or "") == t
         fail "no build agent started"
     fi
     echo "agent $key"
-    setsid nice -n 19 bash "$self" "$repo" "$commit" "$last" "$tag" "$state_dir" "$tf_json" poll "$build_num" "$key" &
+    detach_open "deploy-tf-$tag" nice -n 19 bash "$self" "$repo" "$commit" "$last" "$tag" "$state_dir" "$tf_json" \
+        poll "$build_num" "$key" || fail "not started; the build tagged $tag may still be running"
     trap - EXIT
     exit 0
 fi
 
-exec >> "$log_dir/tf-$tag.log" 2>&1
 [ "$mode" != ssh ] || plan
 ipa="$stage_dir/vendetta-$build_num.ipa"
 if [ "$mode" = ssh ]; then
@@ -208,12 +214,12 @@ scripts_dir="$stage_dir/scripts-$build_num"
 mkdir -p "$scripts_dir"
 git -C "$repo" archive "$commit" ios/scripts | tar -x -C "$scripts_dir" || fail "cannot take ios/scripts out of $commit"
 
-SIGNING_DIR="$signing_dir" bash "$scripts_dir/ios/scripts/sign-ipa.sh" "$ipa" "$stage_dir/appstore-$build_num.ipa" \
+SIGNING_DIR="$signing_dir" timeout -k 10 600 bash "$scripts_dir/ios/scripts/sign-ipa.sh" "$ipa" "$stage_dir/appstore-$build_num.ipa" \
     > "$stage_dir/sign-$build_num.log" 2>&1 || { tail -5 "$stage_dir/sign-$build_num.log"; fail "signing failed"; }
 echo "$(date +%T) signed"
 
 up=0
-with_asc timeout 4200 python3 -I "$scripts_dir/ios/scripts/testflight-upload.py" "$stage_dir/appstore-$build_num.ipa" \
+with_asc 4200 python3 -I "$scripts_dir/ios/scripts/testflight-upload.py" "$stage_dir/appstore-$build_num.ipa" \
     > "$stage_dir/upload-$build_num.log" 2>&1 || up=$?
 if [ "$up" = 3 ]; then
     tail -2 "$stage_dir/upload-$build_num.log"
@@ -225,7 +231,7 @@ else
 fi
 
 s="PROCESSING"
-for _ in $(seq 1 120); do
+for _ in $(seq 1 30); do
     s=$(asc_get "/v1/builds?filter[app]=$app_id&filter[version]=$build_num&limit=1" | python3 -c '
 import json, sys
 d = json.load(sys.stdin).get("data", [])
@@ -233,7 +239,7 @@ print(d[0]["attributes"]["processingState"] if d else "absent")
 ' || echo "error")
     [ "$s" = "VALID" ] && break
     [ "$s" = "INVALID" ] || [ "$s" = "FAILED" ] && break
-    sleep 15
+    sleep 60
 done
 echo "$(date +%T) build $build_num: $s"
 case "$s" in

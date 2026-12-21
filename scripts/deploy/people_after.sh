@@ -12,14 +12,11 @@ build_jobs="${5:-4}"
 ci_url_tpl="${6:-}"
 ci_wait_secs="${7:-1800}"
 
-log_dir="$state_dir/logs"
-mkdir -p "$log_dir"
-exec > "$log_dir/people-$tag.log" 2>&1
-
-export PATH="$bin_dir:$HOME/.cargo/bin:/usr/local/bin:/usr/bin:$PATH"
 script_dir="$(dirname "$(readlink -f "$0")")"
 . "$script_dir/remote.sh"
-trap 'ended people "Deploy $tag: the people update" "$log_dir/people-$tag.log"' EXIT
+open_log people "Deploy $tag: the people update" "$state_dir/logs/people-$tag.log"
+
+export PATH="$bin_dir:$HOME/.cargo/bin:/usr/local/bin:/usr/bin:$PATH"
 
 if [ -n "$ci_url_tpl" ]; then
     api="${ci_url_tpl//\{commit\}/$commit}"

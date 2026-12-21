@@ -7,7 +7,7 @@
 set -euo pipefail
 # Absolute, so the detached poller finds this script from any working directory.
 self="$(readlink -f "$0")"
-. "$(dirname "$self")/remote.sh"
+. "${self%/*}/remote.sh"
 
 commit="${1:?}"
 tag="${2:?}"
@@ -16,19 +16,20 @@ host_json="${4:?}"
 mode="${5:-start}"
 key="${6:-}"
 
-log_dir="$state_dir/logs"
-mkdir -p "$log_dir"
 short="${commit:0:12}"
 
-# Paths among them are the remote host's own: never expanded here.
+# Paths among them are the remote host's own: never expanded here. The log is named for the place, so
+# settings that cannot be read are said once it is open.
 vars=$(fields "$host_json" place provider=omp login=claude cwd worker_id coord_ssh:coordinator_ssh \
-    host_ssh:ssh launchd_csv:launchd_labels)
+    host_ssh:ssh launchd_csv:launchd_labels) || vars="place= cwd="
 eval "$vars"
-worktree="$(dirname "$cwd")/$(basename "$cwd")-wt/deploy-agent"
-run="$log_dir/agent-$place-$tag"
+run="$state_dir/logs/agent-${place//\//_}-$tag"
+open_log agent "Deploy $tag: the update of ${place:-a host} to $short" "$run.log" "$mode"
+[ -n "$place" ] || fail "the host's settings cannot be read, or name no place"
+worktree="${cwd%/}-wt/deploy-agent"
 # A file per run that began here and is not known to have ended well: a worker on the commit is not a
 # whole install.
-unfinished="$state_dir/unfinished-$place"
+unfinished="$state_dir/unfinished-${place//\//_}"
 
 installed() {
     local out
@@ -61,33 +62,40 @@ C=$commit
 W=$worktree
 REPO=$cwd
 LOG="\${XDG_STATE_HOME:-\$HOME/.local/state}/vendetta/host-deploy.log"
-mkdir -p "\$(dirname "\$LOG")"
+mkdir -p "\${LOG%/*}"
 git -C "\$REPO" fetch -q origin main 9>&- || exit 10
 [ -d "\$W" ] || git -C "\$REPO" worktree add -q --detach "\$W" \$C || exit 11
 git -C "\$W" checkout -q --detach \$C || exit 12
 U=/run/user/\$(id -u)
 [ ! -d "\$U" ] || export XDG_RUNTIME_DIR="\${XDG_RUNTIME_DIR:-\$U}"
-# "Stopped" is also what is said of a worker with a state folder this session does not know, so its
-# process must be gone too; for a minute, since a worker that crashed is started again.
-worker_stopped() {
-  vendetta notify status 2>/dev/null | grep "Notification worker is stopped" >/dev/null \\
-    && ! pgrep -u "\$(id -u)" -f "^(\$HOME/.local/bin/)?vendetta .*notify run" >/dev/null
+# The process of this host's own worker, as its service manager has it: 0 when it runs none, and nothing
+# when the manager does not answer.
+worker_pid() {
+  local out rc
+  if [ "\$(uname)" = Darwin ]; then
+    out=\$(launchctl print "gui/\$(id -u)/dev.vendetta.notify" 2>/dev/null); rc=\$?
+    [ "\$rc" != 113 ] || echo 0  # not loaded
+    [ "\$rc" != 0 ] || printf '%s\n' "\$out" | awk '\$1 == "pid" { p = \$3; exit } END { print p + 0 }'
+  else
+    systemctl --user show vendetta-notify.service -p MainPID --value 2>/dev/null
+  fi
 }
-stopped=0
 for i in \$(seq 1 720); do
   busy=\$(vendetta agent list 2>/dev/null | python3 -c 'import json,sys
 d=json.load(sys.stdin); d=d["agents"] if isinstance(d,dict) else d
 print(sum(1 for a in d if not a.get("worker") and a.get("state")=="running" and "Host update" not in (a.get("title") or "") and "TestFlight" not in (a.get("title") or "")))' 2>/dev/null)
+  # Agents that cannot be listed are left alone, unless there is no worker to interrupt.
+  [ -n "\$busy" ] || { pid=\$(worker_pid); [ "\$pid" != 0 ] || { echo "the worker does not run: installing"; busy=0; }; }
   [ "\$busy" = 0 ] && break
-  if [ -z "\$busy" ] && worker_stopped; then stopped=\$((stopped + 1)); else stopped=0; fi
-  [ "\$stopped" = 12 ] && { echo "the worker is stopped: installing"; break; }
   sleep 5
 done
-[ "\$busy" = 0 ] || [ "\$stopped" = 12 ] || {
-  [ -n "\$busy" ] && echo "agents still mid-turn after 60 min: not installed" \\
-    || echo "the worker neither lists its agents nor is stopped: not installed"
+if [ "\$busy" != 0 ]; then
+  if [ -n "\$busy" ]; then why="\$busy agents are still mid-turn"
+  elif [ -n "\$pid" ]; then why="the worker runs, but does not list its agents (\$(vendetta agent list 2>&1 >/dev/null | head -1))"
+  else why="its agents cannot be listed, and the service manager does not say whether the worker runs"; fi
+  echo "not installed after 60 min: \$why"
   exit 14
-}
+fi
 ( cd "\$W" && ./install.sh 9>&- ) </dev/null > "\$LOG" 2>&1 || { tail -20 "\$LOG"; exit 13; }
 grep -A5 "web client was not built" "\$LOG" && exit 16
 $launchd_check
@@ -96,11 +104,8 @@ vendetta notify status | head -1
 EOF
 }
 
-# However this ends, the log says so; only a verified update sets result to 0.
-trap 'ended agent "Deploy $tag: the update of $place to $short" "$run.log"' EXIT
-
+# Only a verified update sets result to 0.
 if [ "$mode" = "start" ]; then
-    exec > "$run.log" 2>&1
     [ "${cwd#/}" != "$cwd" ] || fail "host $place needs an absolute cwd (its own path)"
     now_state=$(installed) || fail "cannot read the coordinator's workers"
     echo "start $(date +%T) $commit; host $place now: $now_state"
@@ -153,7 +158,6 @@ print(next((a["conversation_key"] for a in agents if (a.get("title") or "") == t
     exit 0
 fi
 
-exec >> "$run.log" 2>&1
 mkdir -p "$unfinished"
 earlier=0
 [ ! -e "$unfinished/$tag" ] || earlier=1
@@ -167,18 +171,18 @@ else
 fi
 if [ "$status" = 0 ]; then
     for _ in $(seq 1 12); do
-        [[ "$(installed)" == "linked $short"* ]] && { result=0; break; }
+        now=$(installed) || now="not known"
+        [[ "$now" == "linked $short"* ]] && { result=0; break; }
         sleep 5
     done
     if [ "$result" = 0 ]; then
         # It finished what the runs before it left; one that began since speaks for itself.
         find "$unfinished" -type f ! -newer "$unfinished/$tag" -delete
     else
-        reason="installed, but $place is not linked at $short"
+        reason="installed, but $place is not linked at $short (it is $now)"
         echo "FAIL: $reason"
     fi
 elif [ "$status" = 9 ] && [ "$earlier" = 0 ]; then
     rm -f "$unfinished/$tag"
 fi
-echo "host $place now: $(installed)"
 exit "$result"

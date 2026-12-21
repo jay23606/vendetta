@@ -11,12 +11,8 @@ last="${4:?}"
 tag="${5:?}"
 state_dir="${6:?}"
 
-log_dir="$state_dir/logs"
-mkdir -p "$log_dir"
-exec > "$log_dir/ios-$tag.log" 2>&1
-
 . "$(dirname "$(readlink -f "$0")")/remote.sh"
-trap 'ended ios "Deploy $tag: the iOS checks on ${commit:0:9}" "$log_dir/ios-$tag.log"' EXIT
+open_log ios "Deploy $tag: the iOS checks on ${commit:0:9}" "$state_dir/logs/ios-$tag.log"
 
 exec 9>"$state_dir/ios.lock"
 flock 9
@@ -32,6 +28,6 @@ git -C "$worktree" checkout -q --detach "$commit" || fail "cannot check out $com
 cd "$worktree"
 result=0
 nice -n 19 python3 tests/run.py --tier deploy --changed "$last" --after --jobs 1 --run || result=$?
-reason=$(grep -E '^failed: ' "$log_dir/ios-$tag.log" | sed 's/^failed: //' | paste -sd ',' || true)
+reason=$(grep -E '^failed: ' "$log" | sed 's/^failed: //' | paste -sd ',' || true)
 reason="${reason:-exit $result}"
 exit "$result"
