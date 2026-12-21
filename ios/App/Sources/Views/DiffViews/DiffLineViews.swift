@@ -1,0 +1,368 @@
+import SwiftUI
+import VendettaKit
+
+// MARK: Lines
+
+/// What a line shows of the marks: inside the place picked, inside a draft, and the draft that starts there.
+private struct LineMarks {
+    var selected = false
+    var marked = false
+    var pin: Int?
+    var pinID: String?
+
+    @MainActor
+    init(doc: DiffDocument, model: AppModel, hunk: String, index: Int?) {
+        guard let index else { return }
+        if let editing = doc.editing, editing.node == hunk { selected = editing.covers(index) }
+        for (number, draft) in doc.drafts(model).enumerated() where draft.node == hunk {
+            if draft.covers(index) { marked = true }
+            if draft.line == index, pin == nil {
+                pin = number + 1
+                pinID = draft.id
+            }
+        }
+    }
+}
+
+private let codeFont = Font.system(size: 12, design: .monospaced)
+private let numberFont = Font.system(size: 11, design: .monospaced)
+
+/// A comment's number in a diff: small, faint text, not a disc.
+struct MarkNumber: View {
+    let number: Int
+
+    var body: some View {
+        Text("\(number)").font(.caption.monospacedDigit()).foregroundStyle(Quiet.muted)
+    }
+}
+
+func lineTint(_ op: HunkLine.Op?) -> Color {
+    switch op {
+    case .added: return Quiet.diffAdd
+    case .removed: return Quiet.diffRemove
+    case .context: return .clear
+    case nil: return Quiet.paper2.opacity(0.6)
+    }
+}
+
+func gutterTint(_ op: HunkLine.Op?) -> Color {
+    switch op {
+    case .added: return Quiet.live.opacity(0.05)
+    case .removed: return Quiet.alarm.opacity(0.05)
+    default: return .clear
+    }
+}
+
+private func sign(_ op: HunkLine.Op) -> String {
+    switch op {
+    case .added: return "+"
+    case .removed: return "−"
+    case .context: return " "
+    }
+}
+
+/// A line's code: its sign and text, wrapped.
+struct Code: View {
+    var line: HunkLine?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(line.map { sign($0.op) } ?? " ").foregroundStyle(line?.op == .added ? Quiet.live : line?.op == .removed ? Quiet.alarm : Quiet.faint)
+            Text(line?.text ?? "").foregroundStyle(Quiet.ink).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(codeFont)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 1.5)
+        .padding(.trailing, 8)
+    }
+}
+
+/// A line's numbers, a button that marks it when its hunk takes marks.
+private struct Gutter: View {
+    @Environment(AppModel.self) private var model
+    var doc: DiffDocument
+    var hunk: String
+    var line: HunkLine
+    /// The numbers shown: both sides, or one.
+    var numbers: [Int?]
+    var marks: Bool
+
+    var body: some View {
+        let state = LineMarks(doc: doc, model: model, hunk: hunk, index: line.index)
+        let digits = HStack(spacing: 0) {
+            ForEach(Array(numbers.enumerated()), id: \.offset) { _, number in
+                Text(number.map(String.init) ?? "").frame(width: 34, alignment: .trailing)
+            }
+        }
+        .font(numberFont)
+        .foregroundStyle(state.selected ? Quiet.ink : Quiet.faint)
+        .padding(.top, 2)
+        .padding(.trailing, 6)
+        // The gutter a step stronger than the line's 8% fill.
+        .background(gutterTint(line.op))
+        .overlay(alignment: .leading) {
+            if let pin = state.pin { MarkNumber(number: pin).offset(x: -2) }
+        }
+        // The kit labels a line only when its hunk takes marks.
+        if marks, let label = line.label {
+            Button {
+                doc.pick(hunk, line.index, model: model)
+            } label: {
+                digits.frame(maxHeight: .infinity, alignment: .top).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Mark \(label)\(state.pin.map { ", mark \($0)" } ?? "")")
+            .accessibilityAddTraits(state.selected ? .isSelected : [])
+            .accessibilityIdentifier("diff-line-\(hunk)-\(line.index)")
+        } else {
+            digits
+        }
+    }
+}
+
+/// What goes under a line: its threads, then the note being written when the place picked ends there.
+private struct UnderLine: View {
+    var doc: DiffDocument
+    var hunk: String
+    var indices: [Int]
+    var marks: Bool
+
+    var body: some View {
+        let threads = doc.threads(hunk)
+        let keys = indices.flatMap { threads[$0] ?? [] }
+        let composing = marks && doc.editing.map { $0.node == hunk && $0.lastLine.map(indices.contains) == true } == true
+        if !keys.isEmpty || composing {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(keys, id: \.self) { UiThread(key: $0, node: doc.node($0)) }
+                if composing, let mark = UiMark(doc.page.nodes[hunk]) { NoteComposer(doc: doc, mark: mark) }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Quiet.paper)
+        }
+    }
+}
+
+struct UnifiedLine: View {
+    @Environment(AppModel.self) private var model
+    var doc: DiffDocument
+    var hunk: String
+    var index: Int
+    var marks: Bool
+
+    var body: some View {
+        let lines = doc.lines(hunk)
+        if lines.indices.contains(index) {
+            let line = lines[index]
+            let state = LineMarks(doc: doc, model: model, hunk: hunk, index: line.index)
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 0) {
+                    Gutter(doc: doc, hunk: hunk, line: line, numbers: [line.old, line.new], marks: marks)
+                    Code(line: line)
+                }
+                .background(state.selected ? Quiet.ink.opacity(0.12) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line.op))
+                UnderLine(doc: doc, hunk: hunk, indices: [line.index], marks: marks)
+            }
+        }
+    }
+}
+
+/// A row of a hunk side by side: the old line, then the new.
+struct SplitLine: View {
+    @Environment(AppModel.self) private var model
+    var doc: DiffDocument
+    var hunk: String
+    var index: Int
+    var marks: Bool
+
+    var body: some View {
+        let rows = doc.read(hunk).split
+        if rows.indices.contains(index) {
+            let row = rows[index]
+            let shown = Array(Set([row.left?.index, row.right?.index].compactMap { $0 })).sorted()
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 0) {
+                    side(row.left, number: row.left?.old, gutter: true)
+                    Rectangle().fill(Quiet.rule).frame(width: 1)
+                    // A context line is marked from its left side alone.
+                    side(row.right, number: row.right?.new, gutter: row.right != nil && row.right != row.left)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                UnderLine(doc: doc, hunk: hunk, indices: shown, marks: marks)
+            }
+        }
+    }
+
+    private func side(_ line: HunkLine?, number: Int?, gutter: Bool) -> some View {
+        let state = LineMarks(doc: doc, model: model, hunk: hunk, index: line?.index)
+        return HStack(alignment: .top, spacing: 0) {
+            if let line, gutter {
+                Gutter(doc: doc, hunk: hunk, line: line, numbers: [number], marks: marks)
+            } else {
+                Text(number.map(String.init) ?? "").font(numberFont).foregroundStyle(Quiet.faint)
+                    .frame(width: 34, alignment: .trailing).padding(.trailing, 6)
+            }
+            Code(line: line)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(state.selected ? Quiet.ink.opacity(0.12) : state.marked ? Quiet.ask.opacity(0.16) : lineTint(line?.op))
+    }
+}
+
+// MARK: Marks
+
+/// Where a note is written: under the lines or the file it marks.
+struct NoteComposer: View {
+    @Environment(AppModel.self) private var model
+    @Bindable var doc: DiffDocument
+    var mark: UiMark
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        if let place = doc.editing {
+            let drafts = doc.drafts(model)
+            let number = place.id.flatMap { id in drafts.firstIndex { $0.id == id } }.map { $0 + 1 } ?? drafts.count + 1
+            let ok = !doc.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            HStack(alignment: .top, spacing: 10) {
+                MarkNumber(number: number)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(doc.editingWhere ?? "The whole file")
+                        .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
+                    TextField("Note for the agent", text: $doc.note, axis: .vertical)
+                        .lineLimit(1...6)
+                        .font(Quiet.Fonts.rowSecondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(Quiet.paper3, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
+                        .focused($focused)
+                        // Return adds the mark, as the button does; a note is one paragraph.
+                        .submitLabel(.done)
+                        .onChange(of: doc.note) { _, note in
+                            guard note.contains("\n") else { return }
+                            doc.note = note.replacingOccurrences(of: "\n", with: " ")
+                            if !doc.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { doc.save(model: model) }
+                        }
+                        .accessibilityIdentifier("page-note-field")
+                    HStack(spacing: 12) {
+                        if let id = place.id {
+                            Button("Delete", role: .destructive) { doc.remove(id, model: model) }
+                                .accessibilityIdentifier("page-note-delete")
+                        }
+                        Spacer(minLength: 0)
+                        Button("Cancel") { doc.cancel() }
+                            .accessibilityIdentifier("page-note-cancel")
+                        Button(place.id == nil ? "Add mark" : "Save") { doc.save(model: model) }
+                            .buttonStyle(.bordered)
+                            .tint(Quiet.ink2)
+                            .disabled(!ok)
+                            .accessibilityIdentifier("page-note-save")
+                    }
+                    .font(Quiet.Fonts.rowSecondary)
+                }
+            }
+            .padding(10)
+            .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
+            .onAppear { focused = true }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("page-note")
+            .id(UiDocumentView.noteBox)
+        }
+    }
+}
+
+/// The marks drafted on the page, numbered, with the words to send them with, over the page's foot.
+struct MarksTray: View {
+    @Environment(AppModel.self) private var model
+    var doc: DiffDocument
+    var scope: UiScope
+    @State private var open = false
+
+    var body: some View {
+        let drafts = model.pageMarks(scope.plugin, scope.pageID)
+        let problem = doc.problem(drafts.marks)
+        let count = drafts.marks.count
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Button {
+                    Haptics.select()
+                    withAnimation(.snappy) { open.toggle() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: open ? "chevron.down" : "chevron.up").font(.caption.weight(.semibold))
+                        Text("Marks").font(Quiet.Fonts.section)
+                        MarkNumber(number: count)
+                    }
+                    .foregroundStyle(Quiet.ink)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("page-marks-toggle")
+                Spacer(minLength: 0)
+                Button {
+                    model.sendPageMarks(scope.plugin, scope.pageID, scope.page)
+                } label: {
+                    Label(count == 1 ? "Send 1 mark" : "Send \(count) marks", systemImage: "arrow.up")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(problem != nil)
+                .accessibilityIdentifier("page-marks-send")
+            }
+            if open {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(drafts.marks.enumerated()), id: \.element.id) { number, draft in
+                        HStack(alignment: .top, spacing: 10) {
+                            Button {
+                                doc.edit(draft.id, model: model)
+                            } label: {
+                                HStack(alignment: .top, spacing: 10) {
+                                    MarkNumber(number: number + 1)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(doc.place(draft)).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted).lineLimit(1)
+                                            .truncationMode(.head)
+                                        Text(draft.note.isEmpty ? "No note" : draft.note).font(Quiet.Fonts.rowSecondary)
+                                            .foregroundStyle(draft.note.isEmpty ? Quiet.faint : Quiet.ink).lineLimit(2)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Button(role: .destructive) {
+                                doc.remove(draft.id, model: model)
+                            } label: {
+                                Image(systemName: "trash").font(.footnote)
+                            }
+                            .accessibilityLabel("Delete mark \(number + 1)")
+                        }
+                        .padding(.vertical, 6)
+                        .accessibilityIdentifier("page-mark-row-\(number + 1)")
+                    }
+                }
+                TextField(
+                    "Message (optional)",
+                    text: Binding(
+                        get: { model.pageMarks(scope.plugin, scope.pageID).text },
+                        set: { text in
+                            var held = model.pageMarks(scope.plugin, scope.pageID)
+                            held.text = text
+                            model.setPageMarks(scope.plugin, scope.pageID, held)
+                        }),
+                    axis: .vertical
+                )
+                .lineLimit(1...4)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("page-marks-text")
+            }
+            if let problem, count > 0 {
+                Text(problem).font(Quiet.Fonts.meta).foregroundStyle(Quiet.alarm)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+        .overlay(alignment: .top) { Hairline() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("page-marks-tray")
+    }
+}
