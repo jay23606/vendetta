@@ -51,6 +51,39 @@ final class StatePersistenceTests: XCTestCase {
         XCTAssertEqual(StatePersistence(url: url).load(), state)
     }
 
+    /// A chat saved by a build whose kit did not know the tool lines' key marks draws none of them.
+    func testAChatSavedWithToolKeyMarksDrawsWithoutThem() throws {
+        let url = directory.appendingPathComponent("state.json")
+        var state = ChatState()
+        var turn = Message(id: "1", topic: "t1", from: .agent, ts: 1, text: "", format: .progress)
+        turn.responses = ["Looking.\n\n⏺ Bash(ls)", "⏺ Read(a.rs)"]
+        state.upsert(turn)
+        let persistence = StatePersistence(url: url)
+        persistence.saveNow(state)
+        let file = persistence.directory.appendingPathComponent(try XCTUnwrap(chats(persistence).first))
+        let mark = MockLiveDiffs.mark
+        let saved = String(decoding: try Data(contentsOf: file), as: UTF8.self)
+            .replacingOccurrences(of: "Bash(ls)", with: "Bash(ls)\(mark)kone\(mark)")
+            .replacingOccurrences(of: "Read(a.rs)", with: "Read(a.rs)\(mark)ktwo\(mark)")
+        XCTAssertTrue(saved.contains("kone") && saved.contains("ktwo"))
+        try Data(saved.utf8).write(to: file)
+
+        let restored = try XCTUnwrap(StatePersistence(url: url).load())
+        for running in [true, false] {
+            for mode in [ViewMode.all, .normal] {
+                let shown = restored.rows(
+                    "t1", RowsOptions(rows: 60, showThinking: true, showToolCalls: true, showLiveDiffs: true, running: running, mode: mode)
+                ).shown
+                let parts = shown.flatMap { $0.parts ?? [] }.flatMap { $0.run?.parts ?? [$0] }
+                let texts = shown.map(\.text) + parts.map(\.text)
+                XCTAssertTrue(texts.contains("⏺ Bash(ls)"), "\(texts)")
+                XCTAssertFalse(texts.contains { $0.contains(mark) || $0.contains("kone") || $0.contains("ktwo") }, "\(texts)")
+                // The lines still open.
+                XCTAssertEqual(parts.compactMap(\.key), ["kone", "ktwo"])
+            }
+        }
+    }
+
     func testChatsOfAnUnreadableStateAreDropped() throws {
         let url = directory.appendingPathComponent("state.json")
         let persistence = StatePersistence(url: url)
