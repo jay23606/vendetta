@@ -66,7 +66,7 @@ function NeedCard({ card }: { card: PriorityCard }) {
   return (
     <article className="home-card" aria-label={`${card.title} ${approval ? "needs approval" : "asks"}`}>
       <header className="home-card__head">
-        <StateGlyph state={approval ? "approval" : "question"} size={9} />
+        <StateGlyph state={approval ? "approval" : "question"} />
         <a className="home-card__title" href={`#/topic/${encodeURIComponent(card.topic)}`}>
           {card.title}
         </a>
@@ -106,7 +106,7 @@ function ReviewRow({ topic }: { topic: string }) {
   const project = useProjectOf(topic);
   return (
     <a className={cx("home-row", unread && "is-unread")} href={`#/topic/${encodeURIComponent(topic)}`}>
-      <StateGlyph state="idle" size={9} />
+      <StateGlyph state="idle" />
       <span className="home-row__body">
         <span className="home-row__title">
           {title}

@@ -48,7 +48,7 @@
     margin: 0;
     inset: auto 0 var(--keyboard, 0px);
     max-height: calc(var(--visible-height, 100dvh) - max(env(safe-area-inset-top), 12px) - 8px);
-    border-width: var(--rule-hair) 0 0;
+    border-width: 1px 0 0;
     border-radius: 12px 12px 0 0;
   }
   .dialog--full {
@@ -57,11 +57,11 @@
     margin: 0;
     inset: auto 0 var(--keyboard, 0px);
     height: calc(var(--visible-height, 100dvh) - max(env(safe-area-inset-top), 12px) - 8px);
-    border-width: var(--rule-hair) 0 0;
+    border-width: 1px 0 0;
     border-radius: 12px 12px 0 0;
   }
   .dialog[open] {
-    animation: sheet-rise var(--dur-long, 240ms) var(--q-ease, ease-out);
+    animation: sheet-rise var(--dur-long, 240ms) var(--ease-out, ease-out);
   }
   .dialog__head {
     min-height: 52px;
@@ -118,18 +118,6 @@
   .sidebar {
     position: relative;
   }
-  /* As short as the 44 px buttons allow, the counts level with them. */
-  .sidebar__head {
-    min-height: 44px;
-    padding: 0 var(--space-xs) 0 var(--space-md);
-  }
-  .sidebar__head .btn {
-    min-width: 44px;
-    min-height: 44px;
-  }
-  .sidebar__nav {
-    display: none;
-  }
   .sidebar__search .key-hint {
     display: none;
   }
@@ -150,77 +138,6 @@
   html.has-keyboard .dock {
     display: none;
   }
-  .dock__bar,
-  .dock__action {
-    pointer-events: auto;
-    border: var(--rule-hair) solid var(--q-rule-2, var(--color-rule-2));
-    background: color-mix(in oklab, var(--q-paper-2, var(--color-paper-2)) 88%, transparent);
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
-    box-shadow: 0 6px 24px oklch(0% 0 0 / 0.28);
-  }
-  .dock__bar {
-    display: flex;
-    gap: 2px;
-    padding: 4px;
-    border-radius: 28px;
-  }
-  .dock__item,
-  .dock__action {
-    position: relative;
-    display: inline-grid;
-    place-items: center;
-    width: 48px;
-    height: 48px;
-    border-radius: 24px;
-    color: var(--q-ink-2, var(--color-ink-2));
-    background: transparent;
-    border: 0;
-  }
-  .dock__bar.is-crowded .dock__item {
-    width: 44px;
-  }
-  .dock__item[aria-current="page"] {
-    background: var(--q-paper-3, var(--color-paper-3, var(--color-rule)));
-    color: var(--q-ink, var(--color-ink));
-  }
-  .dock__count {
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    min-width: 16px;
-    padding: 0 3px;
-    border-radius: 8px;
-    background: var(--color-paper);
-    font: 600 10px / 16px var(--font-mono);
-    color: var(--q-muted, var(--color-muted));
-  }
-  /* A plugin's figure where the count goes: a small mono figure in its tone, a dot first when it asks. */
-  .dock__status {
-    position: absolute;
-    top: 3px;
-    left: 50%;
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    padding: 0 3px;
-    border-radius: 8px;
-    background: var(--color-paper);
-    font: 600 10px / 14px var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    color: var(--q-muted, var(--color-muted));
-    white-space: nowrap;
-  }
-  .dock__status .nav-status__dot {
-    width: 5px;
-    height: 5px;
-  }
-  .dock__action {
-    width: 56px;
-    height: 56px;
-    border-radius: 28px;
-    color: var(--q-ink, var(--color-ink));
-  }
 
   /* Pushed screens: a round back button where iOS puts it, beside the screen's own title. */
   .shell.is-narrow .back-link {
@@ -234,10 +151,10 @@
     width: 44px;
     height: 44px;
     padding: 0;
-    border: var(--rule-hair) solid var(--q-rule-2, var(--color-rule-2));
+    border: 1px solid var(--line);
     border-radius: 22px;
-    background: var(--q-paper-2, var(--color-paper-2));
-    color: var(--color-ink);
+    background: var(--rise);
+    color: var(--ink);
     gap: 0;
   }
   .shell.is-narrow .back-link svg {
@@ -345,9 +262,7 @@
   /* Every icon in a control is a block centred by the control's box, never by a line of text. */
   .btn,
   .icon-button,
-  .send-button,
-  .dock__item,
-  .dock__action {
+  .send-button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -355,8 +270,6 @@
   .btn > svg,
   .icon-button > svg,
   .send-button > svg,
-  .dock__item > svg,
-  .dock__action > svg,
   .back-link > svg {
     display: block;
     flex: none;

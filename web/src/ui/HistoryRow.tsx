@@ -6,7 +6,7 @@ import { type HistoryEntry, historyMatches, historySections, shownEntry } from "
 import { memberTags } from "../kit/teams";
 import { busyWords } from "../kit/rowLook";
 import { store, useApp } from "../model/store";
-import { type Confirmation, Empty, Menu, type MenuItem, DeletesIn, EphemeralMark, KeptMark, RowHost, SandboxMark, TeamTags, SkeletonRows, Spinner, StateDot, cx, separator, useMenu, ChatMark, ProjectBar } from "./common";
+import { type Confirmation, Empty, Menu, type MenuItem, DeletesIn, EphemeralMark, KeptMark, RowHost, SandboxMark, TeamTags, SkeletonRows, Spinner, StateGlyph, cx, separator, useMenu, ChatMark, ProjectBar } from "./common";
 import { ago } from "../kit/words";
 import { useSwipeActions } from "./touch";
 import { SharedMark } from "./Sharing";
@@ -108,7 +108,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
               <TeamTags topic={live ? entry.topic : undefined} opens className="row__lead" />
             </span>
             {entry.exited && <DeletesIn deletesMs={entry.deletesMs} className="row__deletes" />}
-            {entry.exited ? <Play size={14} className="row__resume" aria-label="Resume" /> : <StateDot state={entry.state} size={8} />}
+            {entry.exited ? <Play size={14} className="row__resume" aria-label="Resume" /> : <StateGlyph state={entry.state} />}
             {entry.state !== "starting" && entry.updatedMs > 0 && <span className="row__time num">{ago(entry.updatedMs)}</span>}
           </span>
         </span>

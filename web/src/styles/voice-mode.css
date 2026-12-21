@@ -10,20 +10,20 @@
   transition: opacity var(--dur-short) var(--ease-out);
 }
 .voice-panel--floating {
-  color: var(--color-ink);
+  color: var(--ink);
   width: min(440px, calc(100% - 32px));
   border-radius: var(--radius-card);
-  background: var(--color-paper-2);
-  border: var(--rule-hair) solid var(--color-rule-2);
+  background: var(--rise);
+  border: 1px solid var(--line);
   box-shadow: var(--shadow-card);
   animation: rise var(--dur-short) var(--ease-out);
 }
 .voice-panel__grabber {
-  color: var(--color-ink);
+  color: var(--ink);
   width: 36px;
   height: 4px;
   border-radius: 2px;
-  background: var(--color-rule-2);
+  background: var(--line);
   cursor: grab;
 }
 .voice-panel__close {
@@ -34,19 +34,21 @@
 .voice-panel__who {
   border: 0;
   background: transparent;
-  color: var(--color-muted);
-  font: 500 var(--text-xs) / 1.4 var(--font-mono);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.4;
   cursor: pointer;
 }
 .voice-panel__who:hover {
-  color: var(--color-ink);
+  color: var(--ink);
 }
 .voice-panel__status {
   font-weight: 600;
 }
 .voice-panel__hint {
   font-size: var(--text-sm);
-  color: var(--color-muted);
+  color: var(--ink-2);
   text-align: center;
   margin-bottom: var(--space-xs);
 }
@@ -63,7 +65,7 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: color-mix(in oklab, var(--tone, var(--color-muted)) 18%, transparent);
+  background: color-mix(in oklab, var(--tone, var(--ink-2)) 18%, transparent);
   transition: transform 120ms ease-out;
 }
 .orb__core {
@@ -73,8 +75,8 @@
   width: 60px;
   height: 60px;
   border-radius: 50%;
-  background: var(--tone, var(--color-muted));
-  color: var(--color-paper);
+  background: var(--tone, var(--ink-2));
+  color: var(--ground);
 }
 .voice-dock {
   position: absolute;
@@ -96,8 +98,8 @@
   margin: var(--space-xs) auto;
   padding: 5px 5px 5px var(--space-xs);
   border-radius: var(--radius-card);
-  background: var(--color-paper-2);
-  border: var(--rule-hair) solid var(--color-rule-2);
+  background: var(--rise);
+  border: 1px solid var(--line);
   width: auto !important;
   max-width: 420px !important;
 }
@@ -118,17 +120,17 @@
   background: transparent;
   text-align: left;
   font-size: var(--text-xs);
-  color: var(--color-muted);
+  color: var(--ink-2);
   cursor: pointer;
 }
 .voice-pill__text strong {
-  color: var(--color-ink);
+  color: var(--ink);
   font-size: var(--text-sm);
 }
 .voice-panel__caption {
   max-width: 34ch;
   font-size: var(--text-sm);
-  color: var(--color-ink);
+  color: var(--ink);
   text-align: center;
   display: -webkit-box;
   -webkit-line-clamp: 3;

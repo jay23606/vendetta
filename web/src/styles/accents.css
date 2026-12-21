@@ -11,40 +11,40 @@
 :root[data-accent="green"], .swatch--green { --accent-base: var(--accent-green); }
 :root[data-accent="graphite"], .swatch--graphite { --accent-base: var(--accent-graphite); }
 :root[data-accent] {
-  --color-accent: oklch(from var(--accent-base) var(--accent-l) c h);
-  --color-focus: var(--color-accent);
-  --color-owner: oklch(from var(--accent-base) var(--owner-l) calc(c * var(--owner-c)) h);
-  --color-owner-edge: oklch(from var(--accent-base) var(--owner-edge-l) calc(c * var(--owner-c) * 1.4) h);
+  --accent: oklch(from var(--accent-base) var(--accent-l) c h);
+  --focus: var(--accent);
+  --mine: var(--accent);
 }
 
 /* Match project colors: the chat's team or project, or the project page's, set by ContextAccent.tsx
    with both themes' values; the dark theme is the default. Status tones stay as they are. */
-@property --color-accent {
+@property --accent {
   syntax: "<color>";
   inherits: true;
   initial-value: transparent;
 }
-@property --color-accent-ink {
+@property --accent-ink {
   syntax: "<color>";
   inherits: true;
   initial-value: transparent;
 }
 :root {
-  transition: --color-accent 0.35s ease-in-out, --color-accent-ink 0.35s ease-in-out;
+  transition: --accent 0.35s ease-in-out, --accent-ink 0.35s ease-in-out;
 }
 :root[data-context] {
-  --color-accent: var(--ctx-dark);
-  --color-accent-ink: var(--ctx-on-dark);
-  --color-focus: var(--color-accent);
+  --accent: var(--ctx-dark);
+  --accent-ink: var(--ctx-on-dark);
+  --focus: var(--accent);
+  --mine: var(--accent);
 }
 :root[data-context][data-mode="light"] {
-  --color-accent: var(--ctx-light);
-  --color-accent-ink: var(--ctx-on-light);
+  --accent: var(--ctx-light);
+  --accent-ink: var(--ctx-on-light);
 }
 @media (prefers-color-scheme: light) {
   :root[data-context]:not([data-mode]) {
-    --color-accent: var(--ctx-light);
-    --color-accent-ink: var(--ctx-on-light);
+    --accent: var(--ctx-light);
+    --accent-ink: var(--ctx-on-light);
   }
 }
 html,
@@ -57,7 +57,7 @@ body,
   font-size: 0.85em;
 }
 .muted {
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
 .small {
   font-size: var(--text-sm);
@@ -68,16 +68,16 @@ body,
   padding: var(--space-xl);
 }
 .tone-live-text {
-  color: var(--tone-live);
+  color: var(--tone-live-ink);
 }
 .tone-alarm-text {
-  color: var(--tone-alarm);
+  color: var(--tone-alarm-ink);
 }
 .tone-limit-text {
-  color: var(--tone-limit);
+  color: var(--tone-limit-ink);
 }
 .tone-ask-text {
-  color: var(--tone-ask);
+  color: var(--tone-ask-ink);
 }
 mark {
   background: color-mix(in oklab, var(--tone-ask) 32%, transparent);
@@ -95,5 +95,5 @@ mark {
 }
 .boot {
   height: 100%;
-  background: var(--color-paper);
+  background: var(--ground);
 }

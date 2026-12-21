@@ -10,7 +10,7 @@
   flex: none;
   font-size: var(--text-sm);
   font-weight: 600;
-  color: var(--color-ink);
+  color: var(--ink);
 }
 .project-picker__more {
   display: flex;
@@ -21,14 +21,16 @@
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--color-muted);
-  font: 500 var(--text-sm) / 1.4 var(--font-body);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.4;
   text-align: left;
   cursor: pointer;
 }
 .project-picker__more:hover:not(:disabled) {
-  background: var(--color-hover);
-  color: var(--color-ink);
+  background: var(--hover);
+  color: var(--ink);
 }
 .project-picker__more:disabled {
   cursor: default;
@@ -55,24 +57,24 @@
   z-index: 60;
   display: flex;
   align-items: center;
-  gap: var(--q-mark-gap);
+  gap: var(--mark-gap);
   width: min(560px, calc(100vw - 24px));
   margin: 0 auto;
   padding: 10px 12px;
-  border: var(--rule-hair) solid var(--q-rule-2);
+  border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  background: var(--q-paper-2);
-  color: var(--q-ink);
+  background: var(--rise);
+  color: var(--ink);
   font: inherit;
   text-align: left;
   cursor: pointer;
   touch-action: none;
   user-select: none;
-  transition: background-color var(--q-dur) var(--q-ease);
-  animation: alert-banner-in var(--q-dur) var(--q-ease);
+  transition: background-color var(--dur-short) var(--ease-out);
+  animation: alert-banner-in var(--dur-short) var(--ease-out);
 }
 .alert-banner:hover {
-  background: var(--q-paper-3);
+  background: var(--fill);
 }
 .alert-banner--ping {
   --alert-tint: var(--tone-ready);
@@ -87,37 +89,37 @@
   --alert-tint: var(--tone-alarm);
 }
 .alert-banner--message {
-  --alert-tint: var(--q-ink-2);
+  --alert-tint: var(--ink-2);
 }
 .alert-banner__icon {
   flex: none;
   display: grid;
   place-items: center;
-  width: var(--q-mark);
-  height: var(--q-mark);
+  width: var(--mark);
+  height: var(--mark);
   border-radius: 50%;
-  background: var(--q-paper);
+  background: var(--ground);
   color: var(--alert-tint);
 }
 .alert-banner__text {
   display: grid;
-  gap: var(--q-line-gap);
+  gap: var(--line-gap);
   min-width: 0;
 }
 .alert-banner__chat {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--q-meta);
+  font-size: var(--text-xs);
   font-weight: 500;
-  color: var(--q-muted);
+  color: var(--ink-2);
 }
 .alert-banner__body {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  font-size: var(--q-row-title);
+  font-size: var(--text-row);
   font-weight: 600;
   overflow-wrap: anywhere;
 }

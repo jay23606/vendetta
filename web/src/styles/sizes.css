@@ -17,7 +17,7 @@
   .shell {
     max-width: 4000px;
     margin-inline: auto;
-    border-inline: var(--rule-hair) solid var(--color-rule);
+    border-inline: 1px solid var(--line);
   }
 }
 @media (max-width: 1200px) {
@@ -96,10 +96,10 @@
 /* An agent its project's vendetta.toml declares: a quiet label, no outline, as it is no button, with its paused or failed state; failure alone takes colour. */
 .declared-mark {
   gap: 4px;
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
 .declared-mark.is-failed .declared-mark__state {
-  color: var(--tone-alarm);
+  color: var(--tone-alarm-ink);
 }
 .row__top .declared-mark,
 .chat__title .declared-mark {
@@ -109,8 +109,8 @@
 /* A project's vendetta.toml on its page: the folder and its state, then its declared agents in their teams. */
 .project-file {
   padding: var(--space-sm) 0;
-  border-top: var(--rule-hair) solid var(--color-rule);
-  border-bottom: var(--rule-hair) solid var(--color-rule);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 /* One row: the fold, the title (its parts wrapping under each other on a narrow screen), then Trust or Untrust. */
 .project-file__head {
@@ -129,8 +129,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font: 500 var(--text-xs) / 1 var(--font-mono);
-  color: var(--color-ink-2);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1;
+  color: var(--ink-2);
 }
 .project-file.is-folded {
   padding: var(--space-2xs) 0;
@@ -140,7 +142,7 @@
   width: 22px;
   height: 26px;
   margin-right: -4px;
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
 .project-file__head h2 {
   min-width: 0;
@@ -168,10 +170,10 @@
   cursor: pointer;
 }
 .project-file__about:hover {
-  background: var(--color-hover);
+  background: var(--hover);
 }
 .project-file__about:focus-visible {
-  outline: 2px solid var(--color-focus, currentColor);
+  outline: 2px solid var(--focus, currentColor);
   outline-offset: 1px;
 }
 .project-file__name {
@@ -179,8 +181,10 @@
 }
 .project-file__count {
   flex: none;
-  font: 500 var(--q-meta) / 1 var(--font-body);
-  color: var(--tone-ask);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1;
+  color: var(--tone-ask-ink);
   white-space: nowrap;
 }
 /* A project file's details: facts as ruled rows, then what it declares under quiet section labels, then what trust means. */
@@ -189,7 +193,7 @@
 }
 .file-info__facts .is-alarm,
 .file-info__state.is-alarm {
-  color: var(--tone-alarm);
+  color: var(--tone-alarm-ink);
 }
 .file-info__note {
   margin: var(--space-2xs) 0 0;
@@ -202,9 +206,8 @@
 }
 .file-info__section .q-section .num {
   margin-left: 2px;
-  font-family: var(--font-mono);
   font-weight: 500;
-  color: var(--q-faint);
+  color: var(--ink-3);
 }
 .file-info__section pre {
   margin: var(--space-xs) 0 0;
@@ -219,8 +222,8 @@
   flex-direction: column;
   gap: 2px;
   padding: var(--space-xs) 0;
-  border-bottom: var(--rule-hair) solid var(--q-rule);
-  font-size: var(--q-label);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-sm);
 }
 .file-info__list li:last-child {
   border-bottom: 0;
@@ -233,28 +236,28 @@
 }
 .file-info__line strong {
   font-weight: 500;
-  color: var(--q-ink);
+  color: var(--ink);
 }
 .file-info__line .mono {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
 }
 .file-info__line span.mono {
-  color: var(--q-faint);
+  color: var(--ink-3);
 }
 .file-info__state {
-  font-size: var(--q-meta);
-  color: var(--q-ink-2);
+  font-size: var(--text-xs);
+  color: var(--ink-2);
 }
 .file-info__detail {
-  font-size: var(--q-meta);
-  color: var(--q-ink-2);
+  font-size: var(--text-xs);
+  color: var(--ink-2);
   overflow-wrap: anywhere;
 }
 .file-info__detail.muted {
-  color: var(--q-muted);
+  color: var(--ink-2);
 }
 .file-info__detail.mono {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
 }
 li.file-info__pending {
   flex-direction: row;
@@ -273,19 +276,16 @@ li.file-info__pending .file-info__detail {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-2xs);
-  color: var(--color-muted);
-}
-.project-file__head .project-file__state {
-  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  color: var(--ink-2);
 }
 .project-file.is-untrusted .project-file__state {
-  color: var(--tone-ask);
+  color: var(--tone-ask-ink);
 }
 .project-file__state.is-alarm,
 .project-file__error,
 .declared-row .is-alarm {
-  color: var(--tone-alarm);
+  color: var(--tone-alarm-ink);
 }
 .project-file__error {
   margin: 0;
@@ -307,45 +307,44 @@ li.file-info__pending .file-info__detail {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--color-muted);
+  color: var(--ink-2);
   text-decoration: none;
   padding: var(--space-2xs) var(--space-xs);
 }
 .project-file__schedules:hover {
-  color: var(--color-ink-2);
+  color: var(--ink);
 }
 .declared-row {
   padding-right: var(--space-xs);
   gap: var(--space-xs);
 }
 .declared-row .row__id {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
 }
 /* A project row's vendetta.toml waiting on the owner: asked, like a question; broken, in the alarm tone. */
 .file-need {
-  color: var(--tone-ask);
+  color: var(--tone-ask-ink);
 }
 .file-need.is-alarm {
-  color: var(--tone-alarm);
+  color: var(--tone-alarm-ink);
 }
 
 /* Team tags in the chat list, a chat's header, and its details: sans chips, as Linear's properties. */
 :is(.row, .chat__head, .inspector) .team-tag {
-  font-family: var(--font-body);
-  font-size: var(--q-chip);
+  font-size: var(--text-xs);
 }
 :is(.row, .chat__head, .inspector) .team-tag--manager {
-  color: var(--q-ink-2);
+  color: var(--ink-2);
 }
 
 /* A chat's own picture inside its mark. */
 .chat-mark .avatar__emoji {
-  font-size: calc(var(--q-mark) * 0.52);
+  font-size: calc(var(--mark) * 0.52);
 }
 .chat__head .q-mark {
-  --q-mark: 36px;
-  --q-badge: 15px;
-  --mark-ground: var(--q-paper);
+  --mark: 36px;
+  --badge: 15px;
+  --mark-ground: var(--ground);
 }
 .project-group > p {
   padding: 0 var(--space-xs);
@@ -359,10 +358,10 @@ li.file-info__pending .file-info__detail {
   width: var(--control);
   height: var(--control);
   flex: none;
-  border: var(--rule-hair) solid var(--q-rule-2, var(--color-rule-2));
+  border: 1px solid var(--line);
   border-radius: var(--radius-control);
-  background: var(--q-paper-2, var(--color-paper-2));
-  color: var(--color-ink);
+  background: var(--rise);
+  color: var(--ink);
   cursor: pointer;
 }
 .stop-button:disabled {
@@ -380,7 +379,7 @@ li.file-info__pending .file-info__detail {
   gap: 6px;
   margin: var(--space-2xs) 0 0;
   font-size: var(--text-xs);
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
 
 .screen--empty {
@@ -396,7 +395,7 @@ li.file-info__pending .file-info__detail {
   background: none;
   font: inherit;
   font-size: var(--text-sm);
-  color: var(--color-ink-2);
+  color: var(--ink-2);
   text-decoration: underline;
   text-underline-offset: 0.18em;
   cursor: pointer;
@@ -408,14 +407,8 @@ li.file-info__pending .file-info__detail {
   overflow-wrap: anywhere;
   flex: 1 1 auto;
 }
-.chosen-project {
-  cursor: default;
-}
-.chosen-project .link-button {
-  margin-left: auto;
-}
 .working__elapsed {
-  color: var(--q-muted);
+  color: var(--ink-2);
   font-size: 0.92em;
   flex: none;
 }

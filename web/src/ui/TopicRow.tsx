@@ -191,7 +191,7 @@ export const TopicRow = memo(function TopicRow({
         <ChatMark state={look.ring ? look.state : undefined} tone={look.tone} name={title} master avatar={topic.avatar} provider={provider} muted={topic.muted} dim={look.dimmed} />
       ) : (
         <span className="row__glyph">
-          <StateGlyph state={look.state} size={9} />
+          <StateGlyph state={look.state} />
         </span>
       )}
       <span className="row__body">

@@ -37,13 +37,13 @@
   gap: 3px;
   padding: 0 var(--space-2xs);
   border: 0;
-  border-inline-start: var(--rule-hair) solid var(--color-rule);
+  border-inline-start: 1px solid var(--line);
   font: inherit;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 500;
   white-space: nowrap;
-  color: var(--color-ink);
-  background: var(--color-paper-3);
+  color: var(--ink);
+  background: var(--fill);
   transition: flex-grow var(--dur-short) var(--ease-out);
 }
 .swipe__action {
@@ -61,11 +61,11 @@
   }
 }
 .swipe__action--danger {
-  color: var(--color-paper);
+  color: var(--ground);
   background: var(--tone-alarm);
 }
 .swipe__action--live {
-  color: var(--color-paper);
+  color: var(--ground);
   background: var(--tone-live);
 }
 /* Swiped most of the way, the first action takes the whole row: letting go runs it. */
@@ -84,7 +84,7 @@
   display: grid;
   place-items: center;
   overflow: hidden;
-  color: var(--color-muted);
+  color: var(--ink-2);
   transition: height var(--dur-short) var(--ease-out);
 }
 /* At rest it takes no room, nor a gap in a grid. */
@@ -99,14 +99,14 @@
 }
 .pull__arrow.is-armed {
   rotate: 180deg;
-  color: var(--color-ink);
+  color: var(--ink);
 }
 
 /* Drag to reorder: a grip each pinned item drags by, shown where fingers are. */
 .reorder-grip {
   display: none;
   touch-action: none;
-  color: var(--color-muted);
+  color: var(--ink-2);
   padding: var(--space-2xs);
   cursor: grab;
 }
@@ -121,7 +121,7 @@
 }
 .is-reordering > .is-lifted {
   transition: none;
-  background: var(--color-paper-2);
+  background: var(--rise);
   box-shadow: 0 2px 12px oklch(0% 0 0 / 0.25);
 }
 
@@ -138,7 +138,7 @@
   height: 30px;
   display: grid;
   place-items: center;
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
 .pull-up--ring > * {
   grid-area: 1 / 1;
@@ -152,14 +152,14 @@
   stroke-width: 3;
 }
 .pull-up__track {
-  stroke: var(--q-rule);
+  stroke: var(--line);
 }
 .pull-up__fill {
   stroke: currentColor;
   stroke-linecap: round;
 }
 .pull-up--ring.is-full {
-  color: var(--color-accent);
+  color: var(--accent);
 }
 .pull-up--pill {
   display: inline-flex;
@@ -167,18 +167,18 @@
   gap: 6px;
   padding: 8px 14px;
   border-radius: 999px;
-  background: var(--color-paper-2);
+  background: var(--rise);
   box-shadow: var(--shadow-card);
   font-size: var(--text-sm);
   font-weight: 500;
-  color: var(--color-ink);
+  color: var(--ink);
   white-space: nowrap;
 }
 .pull-up--pill.is-ok svg {
-  color: var(--color-live);
+  color: var(--tone-live-ink);
 }
 .pull-up--pill.is-failed svg {
-  color: var(--tone-ask);
+  color: var(--tone-ask-ink);
 }
 .pull-up__spin {
   animation: spin 1s linear infinite;

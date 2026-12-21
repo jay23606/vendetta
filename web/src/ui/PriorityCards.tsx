@@ -50,7 +50,7 @@ function Card({ card, keys }: { card: PriorityCard; keys: boolean }) {
   return (
     <article className={cx("priority-card", approval ? "is-approval" : "is-question", pending && "is-pending")} data-testid="priority-card" aria-label={`${title} ${approval ? "needs approval" : "asks"}`}>
       <header className="priority-card__head">
-        <StateGlyph state={approval ? "approval" : "question"} size={9} />
+        <StateGlyph state={approval ? "approval" : "question"} />
         <span className="priority-card__title">{title}</span>
         <span className="priority-card__kind">{approval ? "wants to run" : "asks"}</span>
         <button type="button" className={cx("priority-card__open", open && "is-open")} aria-pressed={open} onClick={look}>

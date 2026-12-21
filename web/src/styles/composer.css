@@ -12,9 +12,9 @@
   padding: var(--space-3xs);
   max-height: 260px;
   overflow-y: auto;
-  border: var(--rule-hair) solid var(--color-rule);
+  border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  background: var(--color-paper-2);
+  background: var(--rise);
 }
 .mentions--empty {
   display: flex;
@@ -33,12 +33,12 @@
   font-size: var(--text-sm);
 }
 .mention.is-active {
-  background: var(--color-selected);
+  background: var(--fill);
 }
 .mention__icon {
   flex: none;
   align-self: center;
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
 .mention__name {
   font-weight: 500;
@@ -50,7 +50,7 @@
 .mention__detail {
   flex: none;
   font-size: var(--text-xs);
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
 /* While the message names a person of a shared chat: it goes to the chat's people as a note. */
 .composer__note {
@@ -59,8 +59,8 @@
   gap: 6px;
   margin: 0;
   padding: 0 2px;
-  color: var(--q-muted);
-  font-size: var(--q-meta);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
   line-height: 1.45;
 }
 .composer__note svg {
@@ -76,9 +76,9 @@
   max-height: calc(5.5 * var(--command-row) + 2 * var(--space-3xs));
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: var(--rule-hair) solid var(--color-rule);
+  border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  background: var(--color-paper-2);
+  background: var(--rise);
 }
 .commands--loading {
   display: flex;
@@ -96,10 +96,10 @@
   cursor: pointer;
 }
 .command:hover {
-  background: var(--color-hover);
+  background: var(--hover);
 }
 .command.is-active {
-  background: var(--color-selected);
+  background: var(--fill);
 }
 .command__line {
   display: flex;
@@ -113,12 +113,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 400 var(--text-xs) / 1.4 var(--font-mono);
-  color: var(--color-ink-2);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--ink-2);
 }
 .command__name b {
   font-weight: 600;
-  color: var(--color-ink);
+  color: var(--ink);
 }
 .command__hint {
   flex: 1;
@@ -126,8 +128,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 400 var(--text-2xs) / 1.4 var(--font-mono);
-  color: var(--color-muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--ink-2);
 }
 .command__source {
   flex: none;
@@ -136,9 +140,11 @@
   padding: 0 5px;
   border-radius: var(--radius-tag);
   background: transparent;
-  box-shadow: inset 0 0 0 var(--rule-hair) var(--color-rule-2);
-  color: var(--color-ink-2);
-  font: 400 var(--text-2xs) / 16px var(--font-mono);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 16px;
 }
 .command__description {
   overflow: hidden;
@@ -146,7 +152,7 @@
   white-space: nowrap;
   font-size: var(--text-xs);
   line-height: 1.35;
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
 .composer__reply {
   display: flex;
@@ -163,7 +169,7 @@
   gap: var(--space-2xs);
   padding: 4px;
   border-radius: var(--radius-card);
-  background: var(--q-paper-2);
+  background: var(--rise);
 }
 .composer__attach {
   flex: none;
@@ -199,12 +205,12 @@
   width: 26px;
   height: 26px;
   border-radius: var(--radius-control);
-  background: var(--q-paper);
-  color: var(--q-muted);
+  background: var(--ground);
+  color: var(--ink-2);
   cursor: pointer;
 }
 .composer__expand:hover {
-  color: var(--q-ink);
+  color: var(--ink);
 }
 .composer__format {
   justify-self: start;
@@ -223,7 +229,7 @@
   grid-template-rows: auto minmax(0, 1fr);
   align-content: stretch;
   padding-top: var(--space-sm);
-  background: var(--q-paper);
+  background: var(--ground);
 }
 .composer--expanded > :not(.composer__top):not(.composer__row) {
   display: none;
@@ -252,26 +258,26 @@
 .rich-field.is-empty::before {
   content: attr(data-placeholder);
   position: absolute;
-  color: var(--color-muted);
+  color: var(--ink-2);
   pointer-events: none;
 }
 .rich-field code {
   padding: 1px 4px;
   border-radius: 3px;
-  background: color-mix(in oklab, var(--color-ink) 9%, transparent);
+  background: color-mix(in oklab, var(--ink) 9%, transparent);
   font-family: var(--font-mono);
   font-size: 0.88em;
 }
 .rich-field a {
-  color: var(--color-ink);
+  color: var(--ink);
   text-decoration: underline;
-  text-decoration-color: var(--color-muted);
+  text-decoration-color: var(--ink-2);
 }
 .rich-field blockquote {
   margin: 2px 0;
   padding-left: 10px;
-  border-left: 3px solid var(--q-rule-2);
-  color: var(--q-ink-2);
+  border-left: 3px solid var(--line);
+  color: var(--ink-2);
 }
 .rich-field ul {
   margin: 0;
@@ -281,7 +287,7 @@
   margin: 2px 0;
   padding: 6px 8px;
   border-radius: var(--radius-control);
-  background: color-mix(in oklab, var(--color-ink) 7%, transparent);
+  background: color-mix(in oklab, var(--ink) 7%, transparent);
   font-family: var(--font-mono);
   font-size: 0.88em;
   white-space: pre-wrap;
@@ -292,9 +298,9 @@
   flex-wrap: wrap;
   gap: 2px;
   padding: 2px;
-  border: var(--rule-hair) solid var(--q-rule-2);
+  border: 1px solid var(--line);
   border-radius: var(--radius-control);
-  background: var(--q-paper);
+  background: var(--ground);
 }
 .format-bar__button {
   border: 0;
@@ -304,15 +310,15 @@
   width: 32px;
   height: 30px;
   border-radius: calc(var(--radius-control) - 2px);
-  color: var(--q-ink-2);
+  color: var(--ink-2);
   cursor: pointer;
 }
 .format-bar__button:hover {
-  background: var(--q-paper-3);
+  background: var(--fill);
 }
 .format-bar__button.is-on {
-  background: var(--q-paper-3);
-  color: var(--color-accent);
+  background: var(--fill);
+  color: var(--accent);
 }
 .composer .modes {
   align-self: center;
@@ -323,8 +329,8 @@
   cursor: pointer;
 }
 .composer__voice:hover {
-  background: var(--q-paper-3);
-  color: var(--q-ink);
+  background: var(--fill);
+  color: var(--ink);
 }
 .send-button {
   display: grid;
@@ -334,14 +340,14 @@
   flex: none;
   border: 0;
   border-radius: var(--radius-control);
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
+  background: var(--accent);
+  color: var(--accent-ink);
   cursor: pointer;
 }
 /* Nothing to send yet, where no voice note stands in: quiet until something is typed. */
 .send-button:disabled {
-  background: var(--color-paper-3);
-  color: var(--color-muted);
+  background: var(--fill);
+  color: var(--ink-2);
   cursor: default;
 }
 .tray {
@@ -357,7 +363,7 @@
   height: 64px;
   border-radius: var(--radius-control);
   overflow: hidden;
-  background: var(--color-paper-3);
+  background: var(--fill);
 }
 .tray__item img {
   width: 100%;
@@ -381,7 +387,7 @@
   padding: 6px;
   font-size: 0.65rem;
   text-align: center;
-  color: var(--color-muted);
+  color: var(--ink-2);
   overflow: hidden;
 }
 .tray__file span {
@@ -400,8 +406,8 @@
   height: 20px;
   border: 0;
   border-radius: var(--radius-tag);
-  background: var(--color-photo-scrim);
-  color: var(--color-photo-ink);
+  background: var(--photo-scrim);
+  color: var(--photo-ink);
   cursor: pointer;
 }
 
@@ -422,29 +428,29 @@
   height: var(--control);
   border: 0;
   border-radius: var(--radius-control);
-  background: var(--color-paper-3);
-  color: var(--color-ink);
+  background: var(--fill);
+  color: var(--ink);
   cursor: pointer;
   touch-action: none;
   transition: transform var(--dur-short) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
 }
 .voice-button.is-holding .voice-button__core {
   transform: scale(1.35);
-  background: var(--color-ink);
-  color: var(--color-paper);
+  background: var(--ink);
+  color: var(--ground);
 }
 .voice-button.is-cancelling .voice-button__core {
-  background: var(--color-accent-2);
+  background: var(--tone-alarm);
 }
 .voice-button__halo {
   position: absolute;
   inset: -14px;
   border-radius: 12px;
-  background: color-mix(in oklab, var(--color-ink) 12%, transparent);
+  background: color-mix(in oklab, var(--ink) 12%, transparent);
   transition: transform 100ms linear;
 }
 .voice-button.is-cancelling .voice-button__halo {
-  background: color-mix(in oklab, var(--color-accent-2) 20%, transparent);
+  background: color-mix(in oklab, var(--tone-alarm) 20%, transparent);
 }
 .lock-hint {
   position: absolute;
@@ -457,9 +463,9 @@
   width: 34px;
   padding: 9px 0;
   border-radius: var(--radius-card);
-  background: var(--color-paper-3);
-  border: var(--rule-hair) solid var(--color-rule-2);
-  color: var(--color-muted);
+  background: var(--fill);
+  border: 1px solid var(--line);
+  color: var(--ink-2);
   box-shadow: var(--shadow-card);
   animation: lift-in var(--dur-short) var(--ease-out);
   transition: transform 60ms linear;
@@ -491,19 +497,20 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--color-accent-2);
+  background: var(--tone-alarm);
   animation: pulse 1s steps(2) infinite;
 }
 .recording__time {
   font-size: var(--text-xs);
   min-width: 36px;
-  font-family: var(--font-mono);
 }
 /* The last minute: what is left before the note is sent. Meaning, so in the ask tone. */
 .recording__left {
   flex: none;
-  font: 500 var(--text-xs) / 1 var(--font-mono);
-  color: var(--tone-ask);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1;
+  color: var(--tone-ask-ink);
 }
 .recording__wave {
   flex: 1;
@@ -518,21 +525,21 @@
   flex: 1;
   min-width: 2px;
   border-radius: 1px;
-  background: var(--color-ink);
+  background: var(--ink);
 }
 .recording.is-cancelling .recording__wave span {
-  background: var(--color-accent-2);
+  background: var(--tone-alarm);
 }
 .recording__cancel {
   display: inline-flex;
   align-items: center;
   gap: var(--space-3xs);
   font-size: var(--text-xs);
-  color: var(--color-muted);
+  color: var(--ink-2);
   white-space: nowrap;
 }
 .recording.is-cancelling .recording__cancel {
-  color: var(--color-accent-2);
+  color: var(--tone-alarm-ink);
 }
 
 /* The message's own photo, named `@Photo N`: a chip in the field and in the sent message, in the accent as iOS draws it. */
@@ -542,8 +549,8 @@
   margin: 0;
   border: 0;
   border-radius: var(--radius-tag);
-  background: color-mix(in oklch, var(--color-accent) 14%, transparent);
-  color: var(--color-accent);
+  background: color-mix(in oklch, var(--accent) 14%, transparent);
+  color: var(--accent);
   font: inherit;
   font-weight: 500;
   white-space: nowrap;
@@ -554,7 +561,7 @@ button.photo-ref {
   cursor: pointer;
 }
 button.photo-ref:hover {
-  background: color-mix(in oklch, var(--color-accent) 24%, transparent);
+  background: color-mix(in oklch, var(--accent) 24%, transparent);
 }
 .mention__thumb {
   flex: none;
@@ -563,7 +570,7 @@ button.photo-ref:hover {
   height: 24px;
   border-radius: var(--radius-tag);
   object-fit: cover;
-  background: var(--color-paper-3);
+  background: var(--fill);
 }
 
 /* Key hints in an empty message box: how to reach it from outside, and Esc to leave it once inside. */
@@ -589,9 +596,11 @@ button.photo-ref:hover {
   align-items: center;
   gap: var(--space-xs);
   padding: 0 var(--space-2xs);
-  min-height: calc(var(--q-meta) * 1.4);
-  color: var(--q-muted);
-  font: 400 var(--q-meta) / 1.4 var(--font-body);
+  min-height: calc(var(--text-xs) * 1.4);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.4;
 }
 .composer__setting {
   padding: 0;
@@ -602,9 +611,8 @@ button.photo-ref:hover {
   cursor: pointer;
 }
 .composer__setting:hover {
-  color: var(--q-ink);
+  color: var(--ink);
 }
 .composer__context {
   margin-left: auto;
-  font-family: var(--font-mono);
 }

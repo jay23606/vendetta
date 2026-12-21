@@ -8,26 +8,29 @@ body {
   overflow-x: clip;
 }
 html {
-  scrollbar-color: var(--color-rule-2) transparent;
+  scrollbar-color: var(--line) transparent;
   scrollbar-width: thin;
 }
 body {
   margin: 0;
-  background: var(--color-paper);
-  color: var(--color-ink);
+  background: var(--bg);
+  color: var(--ink);
   font-family: var(--font-body);
   font-size: var(--text-body);
-  line-height: var(--line);
+  /* Figures keep their width, so times and counts line up and never shift as they tick. */
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "ss03", "cv11";
+  letter-spacing: -0.006em;
+  line-height: var(--leading);
   -webkit-font-smoothing: antialiased;
-  caret-color: var(--color-ink);
+  caret-color: var(--ink);
 }
 ::selection {
-  background: color-mix(in oklab, var(--color-ink) 22%, transparent);
-  color: var(--color-ink);
+  background: color-mix(in oklab, var(--ink) 22%, transparent);
+  color: var(--ink);
 }
 :focus-visible {
-  outline: 2px solid var(--color-focus);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 a {
@@ -40,8 +43,7 @@ h2,
 h3 {
   margin: 0;
   min-width: 0;
-  color: var(--color-ink);
-  font-family: var(--font-body);
+  color: var(--ink);
   font-weight: 600;
   font-synthesis: none;
   letter-spacing: -0.005em;
@@ -59,7 +61,7 @@ h3 {
   font-size: var(--text-sm);
 }
 .lead {
-  color: var(--color-ink-2);
+  color: var(--ink-2);
   max-width: 52ch;
 }
 p {
@@ -93,10 +95,9 @@ pre,
 kbd,
 .mono {
   font-family: var(--font-mono);
+  font-feature-settings: normal;
   font-variant-ligatures: none;
-}
-.num {
-  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
 }
 .visually-hidden {
   position: absolute;

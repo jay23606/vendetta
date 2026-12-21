@@ -367,7 +367,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
               return (
                 <div key={o.key} {...common} className={cx("switcher__option", "is-exited", "is-resume", entry.muted && "is-muted", i === active && "is-active")}>
                   <span className="switcher__glyph">
-                    <StateGlyph state="exited" size={10} />
+                    <StateGlyph state="exited" />
                   </span>
                   <span className="switcher__text">
                     <span className="switcher__title">{entry.title}</span>
@@ -399,7 +399,7 @@ export function Palette({ onClose, onConfirm }: { onClose: () => void; onConfirm
             return (
               <div key={o.key} {...common} className={cx("switcher__option", i === active && "is-active", c.topic.muted && "is-muted", topicState === "exited" && "is-exited")}>
                 <span className="switcher__glyph" title={stateLabel[topicState]}>
-                  <StateGlyph state={topicState} size={10} />
+                  <StateGlyph state={topicState} />
                 </span>
                 <span className="switcher__text">
                   <span className="switcher__title">{c.title}</span>

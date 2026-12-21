@@ -4,7 +4,7 @@
   gap: var(--space-sm);
 }
 .switcher__list {
-  --mark-ground: var(--color-paper);
+  --mark-ground: var(--ground);
   max-height: min(56vh, 460px);
   overflow-y: auto;
   display: grid;
@@ -22,15 +22,15 @@
   min-width: 0;
 }
 .switcher__option .q-mark {
-  --q-mark: 36px;
-  --q-badge: 15px;
+  --mark: 36px;
+  --badge: 15px;
 }
 .switcher__option.is-active {
-  --mark-ground: color-mix(in oklab, var(--color-ink) 10%, var(--color-paper));
-  background: var(--color-selected);
+  --mark-ground: color-mix(in oklab, var(--ink) 10%, var(--ground));
+  background: var(--fill);
 }
 .switcher__option.is-exited .switcher__title {
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
 .switcher__text {
   flex: 1;
@@ -54,7 +54,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
 /* Where the found messages and the ended conversations start. */
 .switcher__label {
@@ -63,16 +63,13 @@
 .switcher__glyph {
   flex: none;
   width: 22px;
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
 .switcher__option.is-resume .switcher__state {
-  color: var(--color-text);
+  color: var(--ink);
 }
 .switcher__none {
   padding: var(--space-sm) var(--space-xs);
-}
-.switcher__help {
-  margin: 0;
 }
 
 .cheat-sheet__groups {
@@ -84,7 +81,7 @@
   margin: 0 0 4px;
   font-size: var(--text-xs);
   font-weight: 600;
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
 .cheat-sheet__group dl {
   margin: 0;
@@ -95,7 +92,7 @@
   align-items: baseline;
   gap: var(--space-sm);
   padding: 4px 0;
-  border-bottom: var(--rule-hair) solid var(--color-rule);
+  border-bottom: 1px solid var(--line);
   font-size: var(--text-sm);
 }
 .cheat-sheet__row dd {
@@ -113,19 +110,19 @@
   align-items: center;
   gap: 4px var(--space-sm);
   padding: 6px 0;
-  border-bottom: var(--rule-hair) solid var(--q-rule, var(--color-rule));
+  border-bottom: 1px solid var(--line);
   font-size: var(--text-sm);
-  color: var(--color-ink-2);
+  color: var(--ink-2);
 }
 .shortcut.is-recording {
-  background: var(--color-hover);
+  background: var(--hover);
 }
 .shortcut__keys {
   justify-self: end;
   white-space: nowrap;
 }
 .shortcut__prompt {
-  color: var(--color-ink);
+  color: var(--ink);
 }
 .shortcut__actions {
   display: flex;
@@ -152,7 +149,6 @@
    line, after the time, so the title keeps its line's width. All share one column of one width, so
    "1" and "A1" line up; counts and times sit left of it. A list page typed lights its rows' keys
    and dims the rest. */
-.shows-keys .sidebar__nav:not(.is-collapsed) .nav-item[data-key-badge]::after,
 :is(.shows-keys, [data-list-page]) .sidebar__list [data-key-line]::after {
   content: attr(data-key-badge);
   flex: none;
@@ -163,9 +159,11 @@
   margin-left: 8px;
   padding: 0 3px;
   border-radius: var(--radius-tag);
-  box-shadow: inset 0 0 0 var(--rule-hair) var(--q-rule-2);
-  font: 400 var(--text-2xs) / 16px var(--font-mono);
-  color: var(--q-faint);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 16px;
+  color: var(--ink-3);
   text-align: center;
   white-space: nowrap;
   pointer-events: none;
@@ -208,9 +206,9 @@
 }
 [data-list-page] .sidebar__list .is-paged [data-key-line]::after,
 [data-list-page] .sidebar__list .is-paged[data-key-line]::after {
-  color: var(--q-ink);
-  background: var(--q-paper);
-  box-shadow: inset 0 0 0 1px var(--q-ink-2);
+  color: var(--ink);
+  background: var(--ground);
+  box-shadow: inset 0 0 0 1px var(--ink-2);
 }
 .list-pages {
   display: inline-flex;

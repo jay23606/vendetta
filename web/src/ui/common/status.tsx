@@ -10,7 +10,7 @@ import { store, useApp } from "../../model/store";
 import { cx } from "./controls";
 import { Menu, type MenuItem, separator, useMenu } from "./dialogs";
 import { useBlobUrl } from "./media";
-import { StateDot, StateGlyph, stateTone } from "./quiet";
+import { StateGlyph, stateTone } from "./quiet";
 import { ProviderIcon, colorStyle, colored, useManagerColor, useProjectColor } from "./theme";
 
 /**
@@ -32,7 +32,7 @@ export function Avatar({ name, state, master, size = 40, dim, avatar, team, topi
       ) : (
         fallback
       )}
-      {state && !badge && <StateDot state={state} size={Math.max(11, size * 0.38)} />}
+      {state && !badge && <StateGlyph state={state} size={Math.max(11, size * 0.38)} />}
       {badge && <TeamBadge state={state} topic={topic} />}
     </span>
   );
@@ -424,7 +424,7 @@ export function RowMark({ state, icon, dim, children, className, plain = false, 
       </span>
       {inner && state && (
         <span className="q-mark__state">
-          <StateDot state={state} size={11} />
+          <StateGlyph state={state} size={11} />
         </span>
       )}
     </span>

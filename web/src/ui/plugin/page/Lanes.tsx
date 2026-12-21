@@ -83,7 +83,7 @@ export function LaneColumn({ k, node }: { k: string; node: UiNode }) {
   return (
     <section className={cx("dash-lane", `is-${id}`)} aria-label={text(node.title)}>
       <header className="dash-lane__head">
-        <StateGlyph state={laneState(node)} size={10} mono={!node.tone} />
+        <StateGlyph state={laneState(node)} mono={!node.tone} />
         <h2>{text(node.title)}</h2>
         {node.count !== "none" && <Count value={laneCount(c, node)} />}
       </header>

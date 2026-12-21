@@ -54,10 +54,10 @@ function StateCounts({ summary, className, collapsed = false }: { summary?: Proj
           {total}
         </span>
       )}
-      {urgent && <StateGlyph state={urgent} size={9} />}
+      {urgent && <StateGlyph state={urgent} />}
       {collapsed && running > 0 && (
         <span className="project__running num" title={`${running} running`} aria-hidden>
-          <StateGlyph state="running" size={7} />
+          <StateGlyph state="running" />
           {running}
         </span>
       )}

@@ -64,7 +64,7 @@ export function AgentRow({ topic, hash }: { topic: string; hash: string }) {
   if (!info) return null;
   return (
     <button type="button" className={cx("agent-row", open && "is-open")} aria-pressed={open} onClick={() => store.lookAt(open ? undefined : { topic, hash })}>
-      <StateGlyph state={info.state} size={9} />
+      <StateGlyph state={info.state} />
       <span className="agent-row__title">{title}</span>
       {project && (
         <span className="agent-row__project">

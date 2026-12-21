@@ -13,16 +13,16 @@
 }
 /* A panel's own heading reads as a section label too. */
 .settings > .panel > h2 {
-  margin-top: var(--q-section-above);
-  padding-bottom: var(--q-section-below);
-  border-bottom: var(--rule-hair) solid var(--q-rule);
-  font-size: var(--q-section);
+  margin-top: var(--section-above);
+  padding-bottom: var(--section-below);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-sm);
   font-weight: 600;
-  color: var(--q-muted);
+  color: var(--ink-2);
 }
 .settings > .panel > .setting {
   padding: 10px 0;
-  border-bottom: var(--rule-hair) solid var(--q-rule);
+  border-bottom: 1px solid var(--line);
 }
 .settings > .panel > .setting:last-child {
   border-bottom: 0;
@@ -31,13 +31,13 @@
   padding: 10px 0;
 }
 .settings > .panel > .setting > svg {
-  color: var(--q-muted);
+  color: var(--ink-2);
 }
 .settings .setting__text strong {
   font-weight: 500;
 }
 .settings .setting__text .muted {
-  color: var(--q-muted);
+  color: var(--ink-2);
 }
 .settings .q-ruled {
   padding-top: 2px;
@@ -46,15 +46,12 @@
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  color: var(--color-ink-2);
+  color: var(--ink-2);
   font-size: var(--text-sm);
 }
 .setting__select {
   width: auto;
   min-width: 5.5rem;
-}
-.setting--toggle {
-  cursor: pointer;
 }
 .setting--stacked {
   flex-direction: column;
@@ -74,26 +71,26 @@
   border: 0;
   border-radius: var(--radius-tag);
   background: oklch(from var(--accent-base) var(--accent-l) c h);
-  color: var(--color-accent-ink);
-  box-shadow: 0 0 0 2px var(--color-paper), 0 0 0 3px transparent;
+  color: var(--accent-ink);
+  box-shadow: 0 0 0 2px var(--ground), 0 0 0 3px transparent;
   cursor: pointer;
   transition: box-shadow var(--dur-micro) var(--ease-out);
 }
 .swatch--default {
-  background: var(--color-ink);
+  background: var(--ink);
 }
 .swatch:hover {
-  box-shadow: 0 0 0 2px var(--color-paper), 0 0 0 3px var(--color-rule-2);
+  box-shadow: 0 0 0 2px var(--ground), 0 0 0 3px var(--line);
 }
 .swatch.is-selected {
-  box-shadow: 0 0 0 2px var(--color-paper), 0 0 0 4px var(--color-ink-2);
+  box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--ink-2);
 }
 .swatch--custom {
-  background: var(--color-paper-3);
-  color: var(--color-ink-2);
+  background: var(--fill);
+  color: var(--ink-2);
 }
 .swatch--custom.is-selected {
-  color: var(--color-accent-ink);
+  color: var(--accent-ink);
   background: oklch(from var(--accent-base) var(--accent-l) c h);
 }
 .swatch--custom input {
@@ -105,7 +102,7 @@
   cursor: pointer;
 }
 .swatch--custom:focus-within {
-  outline: 2px solid var(--color-focus);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .setting__text {
@@ -113,7 +110,7 @@
   gap: 1px;
   flex: 1;
   min-width: 0;
-  color: var(--color-ink);
+  color: var(--ink);
   font-size: var(--text-sm);
 }
 .shortcuts dd {
@@ -139,8 +136,8 @@
   gap: var(--space-xs);
   padding: var(--space-2xs) var(--space-2xs) var(--space-2xs) var(--space-sm);
   border-radius: var(--radius-control);
-  background: var(--color-paper);
-  border: var(--rule-hair) solid var(--color-rule);
+  background: var(--ground);
+  border: 1px solid var(--line);
 }
 .pins__name {
   flex: 1;
@@ -171,15 +168,15 @@
   font-size: var(--text-sm);
 }
 .project-option:hover:not(:disabled) {
-  background: var(--color-hover);
+  background: var(--hover);
 }
 .project-option:disabled {
   opacity: 0.6;
   cursor: not-allowed;
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
 .project-option svg {
-  color: var(--color-muted);
+  color: var(--ink-2);
   flex: none;
 }
 .project-option__text {
@@ -193,10 +190,10 @@
   white-space: nowrap;
 }
 .project-option.is-active {
-  background: var(--color-hover);
+  background: var(--hover);
 }
 .project-option.is-chosen {
-  background: var(--color-selected);
+  background: var(--fill);
 }
 .project-option__live {
   flex: none;
@@ -222,7 +219,7 @@
 .launch-choices__label {
   padding-top: 7px;
   font-size: var(--text-xs);
-  color: var(--color-ink-2);
+  color: var(--ink-2);
   font-weight: 500;
 }
 .launch-choices .segmented {
@@ -272,10 +269,12 @@
   align-items: center;
   gap: var(--space-xs);
   margin: var(--space-xs) 0 var(--space-3xs);
-  padding-bottom: var(--q-section-below);
-  border-bottom: var(--rule-hair) solid var(--q-rule);
-  font: 600 var(--q-section) / 1.2 var(--font-body);
-  color: var(--q-muted);
+  padding-bottom: var(--section-below);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink-2);
 }
 .team-choices__provider .field__help {
   margin: 0;
@@ -290,7 +289,7 @@
   max-height: 420px;
   margin: calc(-1 * var(--space-xs)) calc(-1 * var(--space-xs)) 0;
   padding: var(--space-2xs) 0;
-  border-bottom: var(--rule-hair) solid var(--color-rule);
+  border-bottom: 1px solid var(--line);
   scroll-padding-block: var(--space-2xs);
 }
 .dialog--create .project-option {
@@ -306,7 +305,7 @@
   padding: var(--space-xs);
 }
 .project-option svg.project-option__check {
-  color: var(--color-ink);
+  color: var(--ink);
 }
 .team-list {
   list-style: none;
@@ -321,7 +320,7 @@
   gap: var(--space-xs);
   padding: 2px var(--space-2xs) 2px var(--space-xs);
   border-radius: var(--radius-control);
-  border: var(--rule-hair) solid var(--color-rule);
+  border: 1px solid var(--line);
 }
 .team-list__name {
   flex: 1;
@@ -332,7 +331,7 @@
   font-size: var(--text-sm);
 }
 .team-list__project {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
 }
 .dialog__note {
   margin-right: auto;
@@ -354,32 +353,28 @@
   gap: var(--space-md);
 }
 .pairing__card h1 {
-  font-size: var(--text-3xl);
+  font-size: var(--text-xl);
   display: flex;
   align-items: center;
   gap: var(--space-xs);
-  font: 600 var(--text-xl) / 1 var(--font-mono);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1;
   letter-spacing: -0.02em;
 }
 .pairing__title {
-  font: 600 var(--text-lg) / 1.2 var(--font-body);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.2;
 }
 .pairing__lead {
   font-size: var(--text-sm);
-}
-.person__policy pre {
-  margin: var(--space-2xs) 0;
-  padding: var(--space-xs);
-  overflow-x: auto;
-  background: var(--color-paper-3);
-  border-radius: 3px;
-  white-space: pre;
 }
 .pairing__other {
   justify-self: start;
 }
 .pairing__error {
-  color: var(--color-error);
+  color: var(--tone-alarm-ink);
   font-size: var(--text-sm);
 }
 .pairing code,
@@ -387,79 +382,5 @@
   font-size: 0.84em;
   padding: 1px 4px;
   border-radius: 3px;
-  background: var(--color-paper-3);
-}
-/* The plugins' settings rows (the `settings` slot): apart from the app's entries above, as a section is. */
-.settings > .panel--slot {
-  margin-top: var(--q-section-above);
-  border-top: var(--rule-hair) solid var(--q-rule);
-}
-/* A settings page's count, such as a change waiting for the owner: the asking tone, as on iOS. */
-.setting__count {
-  padding: 1px 6px;
-  border-radius: var(--radius-tag);
-  background: var(--q-paper-2);
-  color: var(--tone-ask);
-  font: 500 var(--q-count) / 1.4 var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
-/* A row that opens its own screen, as iOS's navigation rows. */
-.settings .setting--link {
-  color: inherit;
-  text-decoration: none;
-}
-.settings .setting--link:hover strong {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-/* Settings → Workers: each worker's icon, and the admin's icon picker. */
-.worker-row__icon {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-tag);
-  background: var(--color-paper-2);
-  color: var(--color-ink-2);
-}
-.worker-note {
-  margin: var(--space-xs) 0 0;
-}
-.worker-icons {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-  gap: var(--space-xs);
-  margin-bottom: var(--space-md);
-}
-.worker-icons__choice {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: 8px 10px;
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-tag);
-  background: none;
-  color: var(--color-ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.worker-icons__choice:hover:not(:disabled) {
-  background: var(--color-hover);
-}
-.worker-icons__choice.is-selected {
-  border-color: var(--color-ink-2);
-}
-.worker-icons__choice > svg:last-child {
-  margin-left: auto;
-}
-.worker-emoji {
-  display: flex;
-  gap: var(--space-xs);
-}
-.worker-emoji input {
-  flex: 1;
-  min-width: 0;
+  background: var(--fill);
 }

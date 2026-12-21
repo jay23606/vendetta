@@ -1,7 +1,8 @@
 /*
- * Vendetta's design tokens. The interface is monochrome: ink on paper, hairlines,
- * square-ish corners. The only chroma on screen means something: an agent's state,
- * a project's color on the board, or the app color the owner chose.
+ * Vendetta's design tokens: one set, with the same colours as iOS's Quiet.swift.
+ * Grounds step up from the app's own (rail and list) to the panel a screen sits on, what is
+ * raised on it, and fills; hairlines part them. Colour means something: an agent's state, a
+ * project, a change's lines, what a tool call does, or the app colour the owner chose.
  */
 :root {
   color-scheme: dark;
@@ -15,23 +16,27 @@
   --space-xl: 40px;
   --space-2xl: 64px;
 
-  --font-body: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  /* One family for every word and figure; the code font only for code, diffs, and terminals. */
+  --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-  --text-2xs: 0.6875rem;
-  --text-xs: 0.75rem;
-  --text-sm: 0.8125rem;
+  /* Six sizes: figures and captions, controls and rows, reading, headings, a page's title, a phone's title. */
+  --text-xs: 0.78125rem;
+  --text-sm: 0.84375rem;
+  --text-row: var(--text-sm);
   --text-body: 0.9375rem;
   --text-lg: 1rem;
-  --text-xl: 1.125rem;
-  --text-2xl: 1.25rem;
-  --text-3xl: 1.5rem;
-  --line: 1.55;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.875rem;
+  /* A countdown's own figures. */
+  --text-3xl: 3rem;
+  --text-code: 0.8125rem;
+  --leading: 1.55;
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-micro: 100ms;
-  --dur-short: 180ms;
+  --dur-short: 150ms;
   --dur-long: 360ms;
 
   --z-raised: 10;
@@ -42,113 +47,123 @@
   --z-modal: 400;
   --z-toast: 500;
 
-  --radius-tag: 4px;
-  --radius-control: 6px;
-  --radius-card: 8px;
+  /* Corners: a tag, a control or row, a card, and what floats (the message box, dialogs). */
+  --radius-tag: 5px;
+  --radius-control: 7px;
+  --radius-card: 10px;
+  --radius-float: 14px;
   --radius-round: 999px;
-  --rule-hair: 1px;
 
   --control: 32px;
   --control-sm: 28px;
-  --sidebar: clamp(280px, 19vw, 340px);
-  --inspector: clamp(300px, 19vw, 380px);
-  --measure: 780px;
+  /* Every bar across the top of a column: the list's, a screen's, the side panel's tabs. */
+  --bar: 48px;
+  --rail: 52px;
+  --sidebar: clamp(296px, 21.5vw, 340px);
+  --inspector: clamp(320px, 27vw, 420px);
+  --measure: 760px;
 
-  /* The quiet look (REDESIGN-SPEC.md): type, row metrics, and motion, the same names as iOS's Quiet. */
-  --q-big: 2.125rem;
-  --q-numeral: 3rem;
-  --q-heading: var(--text-lg);
-  --q-section: var(--text-sm);
-  --q-row-title: var(--text-body);
-  --q-row-secondary: var(--text-sm);
-  --q-meta: var(--text-xs);
-  --q-label: var(--text-sm);
-  --q-chip: var(--text-xs);
-  --q-count: var(--text-xs);
-  --q-gutter: 16px;
-  --q-row-pad: 8px;
-  --q-line-gap: 2px;
-  --q-mark: 36px;
+  /* Rows and marks. */
+  --row-pad: 7px;
+  --line-gap: 2px;
+  --glyph: 14px;
+  --mark: 36px;
   /* A member's mark, beneath its manager: smaller, as iOS draws it. */
-  --q-mark-nested: 32px;
-  --q-mark-gap: 10px;
-  --q-row-2: 52px;
-  --q-task-row: 36px;
-  --q-section-above: 20px;
-  --q-section-below: 6px;
-  --q-ruled-row: 32px;
-  --q-step-pitch: 30px;
-  --q-step-marker: 14px;
-  --q-inset-pad: 10px;
-  --q-inset-radius: 6px;
-  --q-chip-radius: 6px;
-  --q-dur: 150ms;
-  --q-ease: ease-out;
-  /* Quiet surfaces and ink, dark measured from Linear's inbox. Screens adopt them as they are restyled. */
-  --q-paper: #171719;
-  --q-paper-2: #1e1e20;
-  --q-paper-3: #2a2a2d;
-  --q-ink: #d9d9dc;
-  --q-ink-2: #b0b0b4;
-  --q-muted: #9c9ca1;
-  --q-faint: #85858a;
-  --q-rule: transparent;
-  --q-rule-2: #2a2a2d;
+  --mark-nested: 32px;
+  --mark-gap: 10px;
+  --row-1: 33px;
+  --row-2: 50px;
+  --task-row: 36px;
+  --section-above: 20px;
+  --section-below: 6px;
+  --ruled-row: 34px;
+  --step-pitch: 30px;
+  --step-marker: 14px;
+  --inset-pad: 10px;
 
-  /* Night: neutral carbon. */
-  --color-paper: oklch(16.5% 0.004 264);
-  --color-paper-2: oklch(19.5% 0.005 264);
-  --color-paper-3: oklch(24% 0.006 264);
-  --color-ink: oklch(88% 0.003 264);
-  --color-ink-2: oklch(76% 0.005 264);
-  --color-muted: oklch(68% 0.008 264);
-  --color-rule: transparent;
-  --color-rule-2: oklch(25% 0.006 264);
+  --bg: light-dark(#f2f3f5, #08090a);
+  --panel: light-dark(#ffffff, #111214);
+  --rise: light-dark(#f5f6f8, #191b1e);
+  --fill: light-dark(#eaecef, #202327);
+  --line: light-dark(rgb(16 20 28 / 0.1), rgb(255 255 255 / 0.085));
+  /* What a part sits on: the panel, but for the rail and the list, menus, and dialogs. */
+  --ground: var(--panel);
+  /* What floats: menus, dialogs, the message box. */
+  --float: light-dark(#ffffff, #191b1e);
 
-  --color-accent: var(--color-ink);
-  --color-accent-ink: var(--color-paper);
-  --color-focus: var(--color-ink);
+  --ink: light-dark(#15171b, #f3f4f6);
+  --ink-2: light-dark(#555b66, #a4a9b1);
+  --ink-3: light-dark(#686f79, #868c95);
 
-  /* What the terminal chooser's status icons mean, in the same colors. */
-  --tone-live: #6fae86;
-  --tone-ready: #86a6c6;
-  --tone-ask: #c4ab6a;
-  --tone-alarm: #c58676;
+  --hover: light-dark(rgb(16 20 28 / 0.045), rgb(255 255 255 / 0.055));
+  --press: light-dark(rgb(16 20 28 / 0.08), rgb(255 255 255 / 0.09));
+
+  /* The app colour the owner chose stands in for the ink. */
+  --accent: var(--ink);
+  --accent-ink: var(--panel);
+  --focus: var(--accent);
+
+  /* What a state means, as the terminal chooser colours it. A fill or a glyph takes the tone, words its ink. */
+  --tone-live: light-dark(#16955c, #3ecf8e);
+  --tone-ready: light-dark(#2f74e6, #5b9eff);
+  --tone-ask: light-dark(#d18a00, #f2b63c);
+  --tone-alarm: light-dark(#dc3f35, #ff6a61);
   /* At its usage limit: orange, apart from the question's yellow and the alarm's red. */
-  --tone-limit: oklch(74% 0.09 58);
-  /* Thinking, apart from what the agent says: the board's violet, project colour 8 (COLOR-DECISIONS.md 5c). */
-  --tone-think: #c05ae2;
-  --tone-quiet: var(--color-muted);
-  --color-accent-2: var(--tone-alarm);
-  --color-live: var(--tone-live);
-  --color-error: var(--tone-alarm);
+  --tone-limit: light-dark(#cc5f12, #ff9950);
+  --tone-quiet: var(--ink-3);
+  --tone-live-ink: light-dark(#0f7a49, #3ecf8e);
+  --tone-ready-ink: light-dark(#1f62d0, #5b9eff);
+  --tone-ask-ink: light-dark(#8f5e00, #f2b63c);
+  --tone-alarm-ink: light-dark(#c9352b, #ff6a61);
+  --tone-limit-ink: light-dark(#b04e0a, #ff9950);
+  /* A sign cut into a filled tone. */
+  --on-tone: light-dark(#ffffff, #0b0c0e);
 
-  --fill-low: var(--tone-live);
-  --fill-mid: var(--tone-ask);
-  --fill-high: var(--tone-alarm);
+  --bar-low: var(--tone-live);
+  --bar-mid: var(--tone-ask);
+  --bar-high: var(--tone-alarm);
 
-  --color-owner: var(--color-paper-3);
-  --color-owner-edge: var(--color-rule-2);
-  --color-hover: color-mix(in oklab, var(--color-ink) 6%, transparent);
-  --color-press: color-mix(in oklab, var(--color-ink) 10%, transparent);
-  --color-selected: color-mix(in oklab, var(--color-ink) 10%, transparent);
-  --color-scrim: oklch(8% 0.004 264 / 0.66);
-  --color-code: oklch(13.5% 0.004 264);
-  --color-terminal: oklch(11% 0.004 264);
-  --color-terminal-ink: oklch(90% 0.004 264);
+  /* The chat's own colour, its project's or the app's, and blue without one: the owner's prompts and links. */
+  --mine: light-dark(#2f74e6, #5b9eff);
+  --owner: color-mix(in oklab, var(--mine) var(--owner-tint), var(--panel));
+  --owner-edge: color-mix(in oklab, var(--mine) var(--owner-line), transparent);
+  /* Inline code, set apart from the words around it. */
+  --code-ink: light-dark(#0c6b79, #7fd6e2);
+  /* What a tool call does, by its icon: reads and searches, edits, commands, the web, other agents, and thinking. */
+  --kind-read: light-dark(#2f74e6, #6aa8ff);
+  --kind-edit: light-dark(#16955c, #4fd39a);
+  --kind-run: light-dark(#b8680a, #f0ae5e);
+  --kind-web: light-dark(#0d8594, #5cc9d9);
+  --kind-agent: light-dark(#c2417c, #ff8fbe);
+  --kind-think: light-dark(#7a52dd, #b69cff);
+  --scrim: light-dark(rgb(24 28 36 / 0.32), rgb(0 0 0 / 0.6));
 
-  --tok-keyword: oklch(78% 0.1 310);
-  --tok-string: oklch(80% 0.1 150);
-  --tok-number: oklch(82% 0.1 75);
-  --tok-type: oklch(80% 0.08 225);
-  --tok-comment: var(--color-muted);
+  /* A change's lines. */
+  --add: light-dark(#14804f, #4fd39a);
+  --del: light-dark(#c9352b, #ff7d75);
+  --add-ground: light-dark(rgb(22 149 92 / 0.11), rgb(62 207 142 / 0.13));
+  --del-ground: light-dark(rgb(220 63 53 / 0.1), rgb(255 106 97 / 0.13));
+  --add-strong: light-dark(rgb(22 149 92 / 0.28), rgb(62 207 142 / 0.32));
+  --del-strong: light-dark(rgb(220 63 53 / 0.24), rgb(255 106 97 / 0.32));
 
-  --color-photo-scrim: oklch(10% 0.004 264 / 0.6);
-  --color-photo-ink: oklch(97% 0.002 264);
-  --color-gallery-ink: oklch(94% 0.003 264);
-  --color-gallery-hover: oklch(100% 0 0 / 0.08);
+  --code: light-dark(#f5f6f8, #08090a);
+  --terminal: #0a0b0d;
+  --terminal-ink: #e4e6ea;
+  --tok-keyword: light-dark(#7440d6, #c4a7ff);
+  --tok-string: light-dark(#14804f, #6fd3a5);
+  --tok-number: light-dark(#9a5b00, #f0c07a);
+  --tok-type: light-dark(#1f61c9, #8ab8ff);
+  --tok-comment: var(--ink-3);
 
-  --shadow-card: 0 12px 32px -12px oklch(4% 0.004 264 / 0.7);
+  --photo-scrim: rgb(8 9 10 / 0.6);
+  --photo-ink: #f7f8f9;
+  --gallery-ink: #eceef1;
+  --gallery-hover: rgb(255 255 255 / 0.08);
+
+  /* The panel lies on the app's ground; what floats lifts off it. */
+  --shadow-panel: 0 1px 2px light-dark(rgb(16 20 28 / 0.05), rgb(0 0 0 / 0.2));
+  --shadow-float: 0 8px 28px light-dark(rgb(16 20 28 / 0.12), rgb(0 0 0 / 0.36));
+  --shadow-card: 0 16px 48px light-dark(rgb(16 20 28 / 0.18), rgb(0 0 0 / 0.5));
 
   /* App colors (Settings > Color), as base hues; the theme sets the lightness. */
   --accent-teal: oklch(70% 0.12 190);
@@ -161,85 +176,37 @@
   --accent-green: oklch(70% 0.15 150);
   --accent-graphite: oklch(70% 0.012 264);
   --accent-l: 78%;
-  --owner-l: 25%;
-  --owner-edge-l: 34%;
-  --owner-c: 0.22;
+  --owner-tint: 15%;
+  --owner-line: 34%;
 }
 
-/* Day: white paper, the same structure. */
+/* Day: the same steps on white. `light-dark()` above follows the scheme; only what is no colour is said here. */
 :root[data-mode="light"] {
   color-scheme: light;
-  --color-paper: oklch(99% 0.001 264);
-  --color-paper-2: oklch(97% 0.002 264);
-  --color-paper-3: oklch(93.5% 0.003 264);
-  --color-ink: oklch(26% 0.005 264);
-  --color-ink-2: oklch(40% 0.006 264);
-  --color-muted: oklch(52% 0.008 264);
-  --color-rule: transparent;
-  --color-rule-2: oklch(93% 0.003 264);
-  --tone-live: #5a9271;
-  --tone-ready: #6286ab;
-  --tone-ask: #a8904c;
-  --tone-alarm: #ad6b5b;
-  --tone-limit: oklch(58% 0.1 52);
-  --tone-think: #8e25b1;
-  --color-scrim: oklch(25% 0.006 264 / 0.32);
-  --color-code: oklch(97% 0.002 264);
-  --tok-keyword: oklch(46% 0.16 310);
-  --tok-string: oklch(44% 0.12 150);
-  --tok-number: oklch(50% 0.13 60);
-  --tok-type: oklch(45% 0.12 245);
-  --shadow-card: 0 12px 32px -14px oklch(30% 0.006 264 / 0.28);
   --accent-l: 48%;
-  --owner-l: 93%;
-  --owner-edge-l: 85%;
-  --owner-c: 0.14;
-  --q-paper: #fbfbfc;
-  --q-paper-2: #f6f6f7;
-  --q-paper-3: #ececee;
-  --q-ink: #2a2a2d;
-  --q-ink-2: #47474c;
-  --q-muted: #64646a;
-  --q-faint: #6f6f74;
-  --q-rule: transparent;
-  --q-rule-2: #ececee;
+  --owner-tint: 9%;
+  --owner-line: 24%;
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-mode]) {
     color-scheme: light;
-    --color-paper: oklch(99% 0.001 264);
-    --color-paper-2: oklch(97% 0.002 264);
-    --color-paper-3: oklch(93.5% 0.003 264);
-    --color-ink: oklch(26% 0.005 264);
-    --color-ink-2: oklch(40% 0.006 264);
-    --color-muted: oklch(52% 0.008 264);
-    --color-rule: transparent;
-    --color-rule-2: oklch(93% 0.003 264);
-    --tone-live: #5a9271;
-    --tone-ready: #6286ab;
-    --tone-ask: #a8904c;
-    --tone-alarm: #ad6b5b;
-    --tone-limit: oklch(58% 0.1 52);
-    --tone-think: #8e25b1;
-    --color-scrim: oklch(25% 0.006 264 / 0.32);
-    --color-code: oklch(97% 0.002 264);
-    --tok-keyword: oklch(46% 0.16 310);
-    --tok-string: oklch(44% 0.12 150);
-    --tok-number: oklch(50% 0.13 60);
-    --tok-type: oklch(45% 0.12 245);
-    --shadow-card: 0 12px 32px -14px oklch(30% 0.006 264 / 0.28);
     --accent-l: 48%;
-    --owner-l: 93%;
-    --owner-edge-l: 85%;
-    --owner-c: 0.14;
-    --q-paper: #fbfbfc;
-    --q-paper-2: #f6f6f7;
-    --q-paper-3: #ececee;
-    --q-ink: #2a2a2d;
-    --q-ink-2: #47474c;
-    --q-muted: #64646a;
-    --q-faint: #6f6f74;
-    --q-rule: transparent;
-    --q-rule-2: #ececee;
+    --owner-tint: 9%;
+    --owner-line: 24%;
+  }
+}
+
+/* A finger's sizes: a step up, rows as tall as iOS's. */
+@media (max-width: 640px) {
+  :root {
+    --text-xs: 0.8125rem;
+    --text-sm: 0.875rem;
+    --text-row: 1rem;
+    --text-body: 1rem;
+    --text-lg: 1.0625rem;
+    --glyph: 18px;
+    --row-1: 48px;
+    --row-2: 58px;
+    --bar: 52px;
   }
 }

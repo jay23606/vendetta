@@ -82,7 +82,7 @@ function badge(ctx: CanvasRenderingContext2D, number: number, x: number, y: numb
   ctx.fillStyle = color;
   ctx.fill();
   ctx.fillStyle = "#000";
-  ctx.font = `700 ${size * 0.62}px "IBM Plex Sans", system-ui, sans-serif`;
+  ctx.font = `700 ${size * 0.62}px "Inter Variable", system-ui, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(String(number), x, y + size * 0.03);

@@ -6,35 +6,39 @@
   gap: var(--space-xs);
   padding: 6px var(--space-md);
   border: 0;
-  border-bottom: var(--rule-hair) solid var(--color-rule);
-  background: var(--color-paper-2);
-  color: var(--color-muted);
-  font: 400 var(--text-xs) / 1.4 var(--font-body);
+  border-bottom: 1px solid var(--line);
+  background: var(--rise);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.4;
   width: 100%;
 }
 .banner--button {
   cursor: pointer;
 }
 .banner--button:hover {
-  color: var(--color-ink);
+  color: var(--ink);
 }
 .banner--error {
-  color: var(--color-error);
+  color: var(--tone-alarm-ink);
 }
 /* An approval: a kicker in the alarm tone, the call it holds in mono, and where to answer it. */
 .approval {
   display: grid;
   gap: 4px;
   padding: 10px var(--space-md);
-  border-bottom: var(--rule-hair) solid var(--q-rule);
-  background: var(--q-paper);
+  border-bottom: 1px solid var(--line);
+  background: var(--ground);
 }
 .approval__kicker {
   display: flex;
   align-items: center;
   gap: 6px;
-  font: 600 var(--q-meta) / 1.4 var(--font-body);
-  color: var(--tone-alarm);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--tone-alarm-ink);
 }
 .approval__kicker strong {
   font-weight: 600;
@@ -48,24 +52,24 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font: 400 var(--text-sm) / 1.5 var(--font-mono);
-  color: var(--tone-alarm);
+  color: var(--tone-alarm-ink);
 }
 .approval p {
   display: flex;
   align-items: center;
   max-width: none;
   gap: 6px;
-  font-size: var(--q-meta);
-  color: var(--q-muted);
+  font-size: var(--text-xs);
+  color: var(--ink-2);
 }
 .find {
   display: flex;
   align-items: center;
   gap: var(--space-xs);
   padding: 6px var(--space-xs) 6px var(--space-md);
-  border-bottom: var(--rule-hair) solid var(--color-rule);
-  background: var(--color-paper-2);
-  color: var(--color-muted);
+  border-bottom: 1px solid var(--line);
+  background: var(--rise);
+  color: var(--ink-2);
 }
 .find input {
   flex: 1;
@@ -73,9 +77,8 @@
   max-width: 420px;
 }
 .find__count {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   min-width: 70px;
-  font-family: var(--font-mono);
 }
 
 .working {
@@ -99,40 +102,39 @@
   border: 0;
   border-radius: var(--radius-tag);
   background: transparent;
-  color: var(--q-muted);
-  font: 400 var(--q-meta) / 1 var(--font-mono);
-  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1;
   text-align: left;
   cursor: pointer;
   margin-left: -6px;
-  transition: background-color var(--q-dur) var(--q-ease);
+  transition: background-color var(--dur-short) var(--ease-out);
 }
 .working__toggle:hover:not(:disabled) {
-  background: var(--q-paper-2);
+  background: var(--rise);
 }
 /* One line, its parts joined by middots: ● Working · 2m 10s · 1/5 · 1 blocked · the item. */
 .working__toggle > :is(.working__count, .working__blocked, .working__focus)::before {
   content: "·";
   margin-right: 6px;
-  color: var(--q-faint);
+  color: var(--ink-3);
   font-weight: 400;
 }
 .working__toggle:disabled {
   cursor: default;
 }
 .working__label {
-  font-family: var(--font-body);
   font-weight: 500;
-  color: var(--q-ink-2);
+  color: var(--ink-2);
 }
 .working__count {
   flex: none;
-  color: var(--q-muted);
+  color: var(--ink-2);
 }
 .working__blocked {
   flex: none;
-  font-family: var(--font-body);
-  color: var(--tone-alarm);
+  color: var(--tone-alarm-ink);
 }
 .working__focus {
   flex: 1;
@@ -144,8 +146,7 @@
 .working__step {
   flex: 1;
   min-width: 0;
-  font-family: var(--font-body);
-  color: var(--q-muted);
+  color: var(--ink-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -153,8 +154,8 @@
 .working__chevron {
   flex: none;
   margin-left: auto;
-  color: var(--q-faint);
-  transition: transform var(--q-dur) var(--q-ease);
+  color: var(--ink-3);
+  transition: transform var(--dur-short) var(--ease-out);
 }
 .working__chevron.is-open {
   transform: rotate(180deg);
@@ -163,7 +164,7 @@
   max-height: 280px;
   overflow: auto;
   padding: var(--space-2xs) 0 var(--space-xs);
-  animation: q-open var(--q-dur) var(--q-ease);
+  animation: q-open var(--dur-short) var(--ease-out);
 }
 @keyframes q-open {
   from {
@@ -177,7 +178,7 @@
 .working .dots span {
   width: 7px;
   height: 7px;
-  animation: q-pulse 1.8s ease-in-out infinite;
+  animation: pulse 1.8s ease-in-out infinite;
 }
 .working .dots span + span {
   display: none;
@@ -185,7 +186,7 @@
 .dots {
   display: inline-flex;
   gap: 3px;
-  color: var(--tone-live);
+  color: var(--tone-live-ink);
 }
 .dots span {
   width: 4px;
@@ -222,25 +223,28 @@
   min-height: 30px;
   padding: 0 var(--space-md);
   border: 0;
-  border-bottom: var(--rule-hair) solid var(--q-rule);
+  border-bottom: 1px solid var(--line);
   background: transparent;
-  color: var(--q-muted);
-  font: 400 var(--q-meta) / 1 var(--font-body);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1;
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--q-dur) var(--q-ease);
+  transition: background-color var(--dur-short) var(--ease-out);
 }
 .queue-bar:hover {
-  background: var(--q-paper-2);
+  background: var(--rise);
 }
 .queue-bar.is-warning {
-  color: var(--tone-alarm);
+  color: var(--tone-alarm-ink);
 }
 .queue-bar__summary {
-  color: var(--q-ink-2);
+  color: var(--ink-2);
   white-space: nowrap;
-  font: 500 var(--q-meta) / 1 var(--font-mono);
-  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1;
 }
 .queue-bar.is-warning .queue-bar__summary {
   color: inherit;
@@ -248,7 +252,7 @@
 .queue-bar__next {
   flex: 1;
   min-width: 0;
-  color: var(--q-faint);
+  color: var(--ink-3);
   font-weight: 400;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -267,15 +271,15 @@
   gap: var(--space-xs);
   padding: 6px 4px 6px var(--space-xs);
   border-radius: var(--radius-control);
-  border: var(--rule-hair) solid var(--color-rule);
-  background: var(--color-paper);
+  border: 1px solid var(--line);
+  background: var(--ground);
 }
 .queue-item.is-dragging {
   opacity: 0.5;
 }
 .queue-item__grip {
   margin-top: 3px;
-  color: var(--color-muted);
+  color: var(--ink-2);
   cursor: grab;
   flex: none;
 }
@@ -293,7 +297,7 @@
 .dropped {
   margin: 0;
   padding-left: var(--space-md);
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
 
 .listen {
@@ -302,28 +306,28 @@
   margin: var(--space-xs) auto;
   padding: 10px var(--space-sm);
   border-radius: var(--radius-card);
-  background: var(--color-paper-2);
-  border: var(--rule-hair) solid var(--color-rule-2);
+  background: var(--rise);
+  border: 1px solid var(--line);
   width: calc(100% - 2 * var(--space-md)) !important;
 }
 .listen__head {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  color: var(--color-ink);
+  color: var(--ink);
 }
 .listen__titles {
   display: grid;
   flex: 1;
   min-width: 0;
-  color: var(--color-ink);
+  color: var(--ink);
 }
 .listen__titles strong {
   font-size: var(--text-sm);
 }
 .listen__titles span {
   font-size: var(--text-xs);
-  color: var(--color-muted);
+  color: var(--ink-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -333,20 +337,19 @@
   grid-template-columns: 1fr auto auto;
   gap: var(--space-sm);
   align-items: center;
-  font-size: var(--text-2xs);
-  color: var(--color-muted);
-  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--ink-2);
 }
 .listen__progress {
   height: 2px;
   border-radius: 0;
-  background: var(--color-paper-3);
+  background: var(--fill);
   overflow: hidden;
 }
 .listen__progress span {
   display: block;
   height: 100%;
-  background: var(--color-accent);
+  background: var(--accent);
   transform-origin: left;
 }
 .listen__progress span.is-loading {
@@ -370,12 +373,14 @@
   padding: 3px 10px;
   border: 0;
   border-radius: var(--radius-tag);
-  background: var(--color-paper-3);
-  font: 500 var(--text-2xs) / 1.4 var(--font-mono);
+  background: var(--fill);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.4;
   cursor: pointer;
 }
 .rate:hover {
-  background: var(--color-press);
+  background: var(--press);
 }
 
 /* The working line's queue count: tappable, short when the line is narrow. */
@@ -389,18 +394,17 @@
   border: 0;
   border-radius: var(--radius-tag);
   background: transparent;
-  color: var(--color-muted);
+  color: var(--ink-2);
   font: inherit;
   font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
 }
 .working__queue:hover {
-  background: var(--color-paper-2);
+  background: var(--rise);
 }
 .working__queue.is-warning {
-  color: var(--tone-ask);
+  color: var(--tone-ask-ink);
 }
 .working__queue-short {
   display: none;
@@ -418,15 +422,15 @@
 
 /* A new agent's start: a bar above the composer, as iOS's StartBar, its title in its tone and Retry once failed. */
 .start {
-  --start-ink: var(--q-ink-2);
-  --start-mark: var(--q-muted);
+  --start-ink: var(--ink-2);
+  --start-mark: var(--ink-2);
   display: flex;
   align-items: center;
   gap: 12px;
   min-height: 52px;
-  padding: 10px var(--q-gutter);
-  border-top: 1px solid var(--q-rule);
-  background: var(--q-paper);
+  padding: 10px var(--space-md);
+  border-top: 1px solid var(--line);
+  background: var(--ground);
 }
 .start.tone-ask,
 .start-line.tone-ask,
@@ -450,15 +454,19 @@
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: var(--q-line-gap);
+  gap: var(--line-gap);
 }
 .start__title {
-  font: 500 var(--q-label) / 1.3 var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.3;
   color: var(--start-ink);
 }
 .start__detail {
-  font: 400 var(--q-meta) / 1.35 var(--font-body);
-  color: var(--q-muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--ink-2);
 }
 .start > .btn {
   flex: none;
@@ -466,7 +474,7 @@
 }
 /* A row's line: quiet while starting, in its tone when it needs the owner or failed. */
 .start-line {
-  --start-ink: var(--q-faint);
+  --start-ink: var(--ink-3);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -475,7 +483,7 @@
 }
 /* A one-line row's: the mark alone. */
 .start-icon {
-  --start-mark: var(--q-faint);
+  --start-mark: var(--ink-3);
   display: inline-flex;
   flex: none;
 }
@@ -500,9 +508,11 @@
   min-width: 0;
   padding: 4px 10px;
   border-radius: var(--radius-control);
-  background: var(--q-paper-2);
-  color: var(--q-muted);
-  font: 400 var(--q-meta) / 1.4 var(--font-body);
+  background: var(--rise);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.4;
 }
 .queued__text {
   flex: 1;
@@ -510,7 +520,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--q-ink-2);
+  color: var(--ink-2);
 }
 .queued__actions {
   display: inline-flex;
@@ -526,10 +536,12 @@
   cursor: pointer;
 }
 .queued button:hover {
-  color: var(--q-ink);
+  color: var(--ink);
 }
 .queued__more {
   padding: 0 10px;
-  font: 400 var(--q-meta) / 1.4 var(--font-body);
-  color: var(--q-muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--ink-2);
 }

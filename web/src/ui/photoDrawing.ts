@@ -91,7 +91,7 @@ export function drawShapes(ctx: CanvasRenderingContext2D, shapes: Shape[], w: nu
       case "text": {
         if (!points.length || !shape.text) break;
         const size = Math.max(8, shape.width * shorter);
-        ctx.font = `700 ${size}px "IBM Plex Sans", system-ui, sans-serif`;
+        ctx.font = `700 ${size}px "Inter Variable", system-ui, sans-serif`;
         ctx.textBaseline = "top";
         ctx.shadowColor = "rgba(0, 0, 0, 0.6)";
         ctx.shadowBlur = size * 0.12;

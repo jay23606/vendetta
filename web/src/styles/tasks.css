@@ -9,8 +9,7 @@
 .tasks > .pending {
   margin-top: var(--space-lg);
 }
-.see-all,
-.exited-toggle {
+.see-all {
   display: flex;
   align-items: center;
   gap: var(--space-xs);
@@ -21,25 +20,20 @@
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  font: 400 var(--text-xs) / 1.2 var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.2;
   text-decoration: none;
   cursor: pointer;
 }
 .see-all {
-  color: var(--color-muted);
+  color: var(--ink-2);
 }
-.exited-toggle {
-  justify-content: flex-start;
-  margin-top: var(--space-sm);
-  color: var(--color-muted);
+.see-all:hover {
+  background: var(--hover);
 }
-.see-all:hover,
-.exited-toggle:hover {
-  background: var(--color-hover);
-}
-.see-all:active,
-.exited-toggle:active {
-  background: var(--color-press);
+.see-all:active {
+  background: var(--press);
 }
 .project-page {
   max-width: 780px;
@@ -67,24 +61,27 @@
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--q-ink);
-  font: 500 var(--text-sm) / 1.2 var(--font-body);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.2;
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color var(--q-dur) var(--q-ease);
+  transition: background-color var(--dur-short) var(--ease-out);
 }
 .project-shortcut svg {
   flex: none;
-  color: var(--q-ink-2);
+  color: var(--ink-2);
 }
 .project-shortcut__count {
   padding: 1px 6px;
   border-radius: 999px;
-  background: var(--q-paper-3);
-  color: var(--q-ink-2);
-  font: 600 var(--q-count) / 1.3 var(--font-body);
-  font-variant-numeric: tabular-nums;
+  background: var(--fill);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.3;
 }
 .project-shortcut--new {
   margin-left: auto;
@@ -94,10 +91,10 @@
   color: currentColor;
 }
 .project-shortcut:hover {
-  background: var(--q-paper-2);
+  background: var(--rise);
 }
 .project-shortcut:active {
-  background: var(--q-paper-3);
+  background: var(--fill);
 }
 /* A project page's groups under quiet section labels: a small semibold label, its count in mono, a hairline. */
 .project-group {
@@ -110,72 +107,77 @@
   align-items: baseline;
   gap: var(--space-xs);
   margin-bottom: var(--space-2xs);
-  padding: 0 var(--space-xs) var(--q-section-below);
-  border-bottom: var(--rule-hair) solid var(--q-rule);
-  font: 600 var(--q-section) / 1.3 var(--font-body);
-  color: var(--q-muted);
+  padding: 0 var(--space-xs) var(--section-below);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink-2);
 }
 .project-group h2 .num {
-  font: 600 var(--q-count) / 1 var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--q-faint);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--ink-3);
 }
 .screen--project {
-  background: var(--q-paper);
+  background: var(--ground);
 }
 .screen--project .screen__head {
-  border-bottom-color: var(--q-rule);
+  border-bottom-color: var(--line);
 }
 .screen--project .screen__head h1 {
-  font: 600 var(--q-heading) / 1.2 var(--font-body);
-  color: var(--q-ink);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink);
 }
 /* Tasks, as Things rows: a checkbox and the title, due and priority as tinted words after it. */
 .task-section {
   display: grid;
 }
 .task-section h2 {
-  margin-top: var(--q-section-above);
-  padding-bottom: var(--q-section-below);
-  font-size: var(--q-section);
+  margin-top: var(--section-above);
+  padding-bottom: var(--section-below);
+  font-size: var(--text-sm);
   font-weight: 600;
-  color: var(--q-muted);
+  color: var(--ink-2);
 }
 .task-section:first-child h2 {
   margin-top: 0;
 }
 .task-section h2.is-late {
-  color: var(--tone-alarm);
+  color: var(--tone-alarm-ink);
 }
 .task-section__project > a,
 .task-section__project > span {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
-  color: var(--q-muted);
+  color: var(--ink-2);
   text-decoration: none;
 }
 .task-section__project svg {
-  color: var(--q-faint);
+  color: var(--ink-3);
 }
 .task-section__project > a:hover,
 .task-section__project > a:hover svg {
-  color: var(--q-ink);
+  color: var(--ink);
 }
 .task-section ul {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  border-top: var(--rule-hair) solid var(--q-rule);
+  border-top: 1px solid var(--line);
 }
 .task {
   display: flex;
   align-items: center;
   gap: var(--space-2xs);
-  min-height: var(--q-task-row);
-  border-bottom: var(--rule-hair) solid var(--q-rule);
-  transition: opacity var(--q-dur) var(--q-ease);
+  min-height: var(--task-row);
+  border-bottom: 1px solid var(--line);
+  transition: opacity var(--dur-short) var(--ease-out);
 }
 .task.is-snoozed > .task__check,
 .task.is-snoozed > .task__body {
@@ -189,12 +191,12 @@
   height: 16px;
   flex: none;
   margin-left: var(--space-2xs);
-  border: 1.5px solid var(--q-rule-2);
+  border: 1.5px solid var(--line);
   border-radius: 4px;
   background: transparent;
-  color: var(--q-paper);
+  color: var(--ground);
   cursor: pointer;
-  transition: background-color var(--q-dur) var(--q-ease), border-color var(--q-dur) var(--q-ease);
+  transition: background-color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out);
 }
 .task__check::after {
   content: "";
@@ -206,16 +208,16 @@
 }
 .task__tick {
   opacity: 0;
-  color: var(--q-muted);
-  transition: opacity var(--q-dur) var(--q-ease);
+  color: var(--ink-2);
+  transition: opacity var(--dur-short) var(--ease-out);
 }
 .task__check:hover .task__tick {
   opacity: 1;
 }
 .task__check.is-done {
-  background: var(--q-ink-2);
-  border-color: var(--q-ink-2);
-  color: var(--q-paper);
+  background: var(--ink-2);
+  border-color: var(--ink-2);
+  color: var(--ground);
 }
 .task__body {
   flex: 1;
@@ -230,7 +232,7 @@
   cursor: pointer;
 }
 button.task__body:hover {
-  background: var(--color-hover);
+  background: var(--hover);
 }
 .task__line {
   display: flex;
@@ -241,8 +243,8 @@ button.task__body:hover {
 }
 .task__title {
   min-width: 0;
-  font-size: var(--q-row-title);
-  color: var(--q-ink);
+  font-size: var(--text-row);
+  color: var(--ink);
 }
 .task__notes {
   display: -webkit-box;
@@ -251,15 +253,15 @@ button.task__body:hover {
   overflow: hidden;
   white-space: pre-line;
   overflow-wrap: anywhere;
-  font-size: var(--q-meta);
-  color: var(--q-faint);
+  font-size: var(--text-xs);
+  color: var(--ink-3);
 }
 .field__notes {
   min-height: 6.5em;
   resize: vertical;
 }
 .task.is-done .task__title {
-  color: var(--q-muted);
+  color: var(--ink-2);
   text-decoration: line-through;
 }
 .task__details {
@@ -272,25 +274,25 @@ button.task__body:hover {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
-  font-size: var(--q-meta);
-  color: var(--q-muted);
+  font-size: var(--text-xs);
+  color: var(--ink-2);
 }
 .detail svg {
-  color: var(--q-faint);
+  color: var(--ink-3);
 }
 .detail.is-late {
-  color: var(--tone-alarm);
+  color: var(--tone-alarm-ink);
 }
 .detail.is-blocked,
 .detail.is-high {
-  color: var(--tone-ask);
+  color: var(--tone-ask-ink);
 }
 .detail.is-active {
-  color: var(--tone-live);
+  color: var(--tone-live-ink);
 }
 .task__more {
   opacity: 0;
-  transition: opacity var(--q-dur) var(--q-ease);
+  transition: opacity var(--dur-short) var(--ease-out);
 }
 .task:hover .task__more,
 .task__more:focus-visible,
@@ -312,7 +314,7 @@ button.task__body:hover {
   gap: var(--space-xs);
   margin: 0;
   padding: var(--space-sm);
-  border: var(--rule-hair) solid var(--color-rule);
+  border: 1px solid var(--line);
   border-radius: var(--radius-control);
 }
 .date-field__row {
@@ -353,13 +355,13 @@ button.task__body:hover {
 .calendar__month {
   min-width: 12ch;
   text-align: center;
-  font-size: var(--q-section);
+  font-size: var(--text-sm);
   font-weight: 600;
-  color: var(--q-ink);
+  color: var(--ink);
 }
 .calendar__zone {
   margin-left: auto;
-  color: var(--q-faint);
+  color: var(--ink-3);
 }
 .week-strip {
   display: grid;
@@ -378,11 +380,11 @@ button.task__body:hover {
   cursor: pointer;
 }
 .week-strip__day:hover {
-  background: var(--color-hover);
+  background: var(--hover);
 }
 .week-strip__name {
-  font-size: var(--q-meta);
-  color: var(--q-muted);
+  font-size: var(--text-xs);
+  color: var(--ink-2);
 }
 .week-strip__num {
   display: grid;
@@ -390,17 +392,16 @@ button.task__body:hover {
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  font-size: var(--q-label);
-  font-variant-numeric: tabular-nums;
-  color: var(--q-ink-2);
+  font-size: var(--text-sm);
+  color: var(--ink-2);
 }
 .week-strip__day.is-today .week-strip__num {
-  color: var(--q-ink);
+  color: var(--ink);
   font-weight: 600;
 }
 .week-strip__day.is-on .week-strip__num {
-  background: var(--q-ink);
-  color: var(--q-paper);
+  background: var(--ink);
+  color: var(--ground);
 }
 .week-strip__load {
   display: flex;
@@ -412,7 +413,7 @@ button.task__body:hover {
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: var(--q-muted);
+  background: var(--ink-2);
 }
 .calendar__grid {
   --gutter-col: 56px;
@@ -420,13 +421,13 @@ button.task__body:hover {
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  border-top: var(--rule-hair) solid var(--q-rule);
+  border-top: 1px solid var(--line);
 }
 .calendar__heads,
 .calendar__allday {
   display: grid;
   grid-template-columns: var(--gutter-col) repeat(var(--days), minmax(0, 1fr));
-  border-bottom: var(--rule-hair) solid var(--q-rule);
+  border-bottom: 1px solid var(--line);
 }
 .calendar__head {
   display: grid;
@@ -437,26 +438,25 @@ button.task__body:hover {
   row-gap: 3px;
   padding: var(--space-xs) 0 6px;
   border: 0;
-  border-left: var(--rule-hair) solid var(--q-rule);
+  border-left: 1px solid var(--line);
   background: transparent;
-  font-size: var(--q-meta);
-  color: var(--q-muted);
+  font-size: var(--text-xs);
+  color: var(--ink-2);
   cursor: pointer;
 }
 .calendar__head:hover {
-  background: var(--color-hover);
+  background: var(--hover);
 }
 .calendar__head.is-today {
-  color: var(--q-ink);
+  color: var(--ink);
 }
 .calendar__date {
-  font-size: var(--q-label);
+  font-size: var(--text-sm);
   font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  color: var(--q-ink-2);
+  color: var(--ink-2);
 }
 .calendar__head.is-today .calendar__date {
-  color: var(--q-ink);
+  color: var(--ink);
   font-weight: 700;
 }
 .calendar__load {
@@ -467,7 +467,7 @@ button.task__body:hover {
   align-items: start;
   justify-items: end;
   padding: var(--space-xs) var(--space-xs) 0 0;
-  color: var(--q-faint);
+  color: var(--ink-3);
 }
 .calendar__allday {
   max-height: 200px;
@@ -479,13 +479,13 @@ button.task__body:hover {
   gap: 2px;
   padding: 6px var(--space-2xs);
   min-height: 40px;
-  border-left: var(--rule-hair) solid var(--q-rule);
+  border-left: 1px solid var(--line);
   min-width: 0;
 }
 .late-label {
-  font-size: var(--q-meta);
+  font-size: var(--text-xs);
   font-weight: 600;
-  color: var(--tone-alarm);
+  color: var(--tone-alarm-ink);
 }
 .calendar__timeline {
   flex: 1;
@@ -501,7 +501,7 @@ button.task__body:hover {
   left: 0;
   right: 0;
   height: 0;
-  border-top: var(--rule-hair) solid var(--q-rule);
+  border-top: 1px solid var(--line);
 }
 .calendar__hour span {
   position: absolute;
@@ -509,10 +509,11 @@ button.task__body:hover {
   width: calc(var(--gutter-col) - 8px);
   text-align: right;
   top: -0.6em;
-  color: var(--q-faint);
-  background: var(--color-paper);
-  font: 400 var(--text-2xs) / 1 var(--font-mono);
-  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+  background: var(--ground);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1;
 }
 .calendar__days {
   position: absolute;
@@ -522,10 +523,10 @@ button.task__body:hover {
 }
 .calendar__day {
   position: relative;
-  border-left: var(--rule-hair) solid var(--q-rule);
+  border-left: 1px solid var(--line);
 }
 .calendar__day.is-today {
-  background: color-mix(in oklab, var(--q-ink) 2%, transparent);
+  background: color-mix(in oklab, var(--ink) 2%, transparent);
 }
 .now-line {
   position: absolute;
@@ -557,19 +558,19 @@ button.task__body:hover {
   min-width: 0;
   padding: 3px 6px;
   border: 0;
-  border-radius: var(--q-inset-radius);
+  border-radius: var(--radius-control);
   background: transparent;
-  color: var(--q-ink);
+  color: var(--ink);
   text-align: left;
   cursor: pointer;
   overflow: hidden;
-  transition: background-color var(--q-dur) var(--q-ease);
+  transition: background-color var(--dur-short) var(--ease-out);
 }
 .entry:hover {
-  background: var(--color-hover);
+  background: var(--hover);
 }
 .entry--start {
-  --entry: var(--q-muted);
+  --entry: var(--ink-2);
 }
 .entry--deadline {
   --entry: var(--tone-alarm);
@@ -578,13 +579,13 @@ button.task__body:hover {
   position: absolute;
   z-index: 1;
   padding: 4px 6px;
-  background: var(--q-paper-2);
+  background: var(--rise);
 }
 .entry.is-compact:hover {
-  background: var(--q-paper-3);
+  background: var(--fill);
 }
 .entry__title {
-  font-size: var(--q-meta);
+  font-size: var(--text-xs);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -597,11 +598,9 @@ button.task__body:hover {
   color: var(--entry);
   white-space: nowrap;
   overflow: hidden;
-  font: 400 0.65rem / 1.3 var(--font-body);
-}
-.entry__meta .num {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+  font-size: 0.65rem;
+  font-weight: 400;
+  line-height: 1.3;
 }
 /* The narrowest phones keep the project's name over its tile: the title still wears the project's colour. */
 @media (max-width: 359px) {

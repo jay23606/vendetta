@@ -34,8 +34,8 @@
   width: 48px;
   height: 48px;
   border-radius: var(--radius-round);
-  background: var(--color-photo-scrim);
-  color: var(--color-photo-ink);
+  background: var(--photo-scrim);
+  color: var(--photo-ink);
   pointer-events: none;
 }
 .video-tile__glyph svg {
@@ -52,9 +52,9 @@ span.video-tile__glyph:has(> .spin) {
   bottom: var(--space-xs);
   padding: 1px 6px;
   border-radius: var(--radius-round);
-  background: var(--color-photo-scrim);
-  color: var(--color-photo-ink);
-  font-size: var(--text-2xs);
+  background: var(--photo-scrim);
+  color: var(--photo-ink);
+  font-size: var(--text-xs);
   font-weight: 600;
   pointer-events: none;
 }
@@ -69,7 +69,7 @@ span.video-tile__glyph:has(> .spin) {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--color-photo-ink);
+  color: var(--photo-ink);
   cursor: pointer;
 }
 .video-tile__button::before {
@@ -78,10 +78,10 @@ span.video-tile__glyph:has(> .spin) {
   inset: 6px;
   z-index: -1;
   border-radius: var(--radius-round);
-  background: var(--color-photo-scrim);
+  background: var(--photo-scrim);
 }
 .video-tile__button:focus-visible {
-  outline: 2px solid var(--color-focus);
+  outline: 2px solid var(--focus);
   outline-offset: -4px;
 }
 .video-tile__button--expand {
@@ -99,7 +99,7 @@ span.video-tile__glyph:has(> .spin) {
   right: 0;
   bottom: 0;
   height: 2px;
-  background: var(--color-photo-ink);
+  background: var(--photo-ink);
   transform-origin: left;
   pointer-events: none;
 }
@@ -112,7 +112,7 @@ span.video-tile__glyph:has(> .spin) {
   gap: var(--space-2xs);
   max-width: 90%;
   padding: var(--space-xs);
-  color: var(--color-muted);
+  color: var(--ink-2);
   font-size: var(--text-xs);
   text-align: center;
 }
@@ -132,16 +132,16 @@ span.video-tile__glyph:has(> .spin) {
   z-index: var(--z-modal);
   display: flex;
   flex-direction: column;
-  color: var(--color-gallery-ink);
+  color: var(--gallery-ink);
   /* Solid black at rest, as on iOS; lighter only as a swipe down takes it away. */
   background: oklch(0% 0 0 / var(--viewer-shade, 1));
   animation: fade var(--dur-short) var(--ease-out);
 }
 .viewer .btn--ghost {
-  color: var(--color-gallery-ink);
+  color: var(--gallery-ink);
 }
 .viewer .btn--ghost:hover:not(:disabled) {
-  background: var(--color-gallery-hover);
+  background: var(--gallery-hover);
 }
 .viewer__bar {
   position: relative;
@@ -236,8 +236,8 @@ span.video-tile__glyph:has(> .spin) {
   max-width: min(420px, 90%);
   padding: var(--space-md);
   border-radius: var(--radius-card);
-  background: var(--color-photo-scrim);
-  color: var(--color-gallery-ink);
+  background: var(--photo-scrim);
+  color: var(--gallery-ink);
   text-align: center;
 }
 .viewer__spinner {
@@ -286,7 +286,7 @@ span.video-tile__glyph:has(> .spin) {
   .viewer__controls {
     margin-bottom: var(--space-md);
     border-radius: var(--radius-card);
-    background: var(--color-photo-scrim);
+    background: var(--photo-scrim);
     padding-top: var(--space-sm);
   }
 }
@@ -325,12 +325,12 @@ span.video-tile__glyph:has(> .spin) {
 }
 .viewer__icon:hover,
 .viewer__play:hover {
-  background: var(--color-gallery-hover);
+  background: var(--gallery-hover);
 }
 .viewer__icon:focus-visible,
 .viewer__play:focus-visible,
 .scrubber:focus-visible {
-  outline: 2px solid var(--color-focus);
+  outline: 2px solid var(--focus);
 }
 .viewer__speed select {
   appearance: none;
@@ -344,12 +344,11 @@ span.video-tile__glyph:has(> .spin) {
   color: inherit;
   font: inherit;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 .viewer__speed select option {
-  color: var(--color-ink);
-  background: var(--color-paper-2);
+  color: var(--ink);
+  background: var(--rise);
 }
 
 /* The scrubber: a filmstrip with marks' ticks and ranges, and the play head. */
@@ -398,16 +397,16 @@ span.video-tile__glyph:has(> .spin) {
   width: 3px;
   margin-left: -1.5px;
   border-radius: 1.5px;
-  background: var(--color-mark, var(--color-accent));
+  background: var(--mark-tint, var(--accent));
   pointer-events: none;
 }
 .scrubber__range {
   position: absolute;
   top: 0;
   bottom: 0;
-  border: 2px solid var(--color-mark, var(--color-accent));
+  border: 2px solid var(--mark-tint, var(--accent));
   border-radius: 3px;
-  background: color-mix(in oklch, var(--color-mark, var(--color-accent)) 35%, transparent);
+  background: color-mix(in oklch, var(--mark-tint, var(--accent)) 35%, transparent);
   pointer-events: none;
 }
 .scrubber__badges {
@@ -424,7 +423,7 @@ span.video-tile__glyph:has(> .spin) {
   height: 14px;
   margin-left: -7px;
   border-radius: var(--radius-round);
-  background: var(--color-mark, var(--color-accent));
+  background: var(--mark-tint, var(--accent));
   color: oklch(0% 0 0);
   font-size: 10px;
   font-weight: 700;
@@ -453,8 +452,8 @@ span.video-tile__glyph:has(> .spin) {
   width: 16px;
   height: 16px;
   border-radius: var(--radius-round);
-  background: var(--color-photo-scrim);
-  color: var(--color-photo-ink);
+  background: var(--photo-scrim);
+  color: var(--photo-ink);
 }
 .video-thumb__glyph svg {
   fill: currentColor;
@@ -487,17 +486,17 @@ span.video-tile__glyph:has(> .spin) {
   height: 4px;
   overflow: hidden;
   border-radius: 2px;
-  background: var(--color-rule);
+  background: var(--line);
 }
 .upload-progress__bar > span {
   position: absolute;
   inset: 0;
-  background: var(--color-ink);
+  background: var(--ink);
   transform-origin: left;
   transition: transform 0.2s linear;
 }
 .upload-progress__label {
   font-size: var(--text-xs, 12px);
-  color: var(--color-ink-2);
+  color: var(--ink-2);
   white-space: nowrap;
 }

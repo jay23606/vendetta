@@ -191,7 +191,7 @@ export function Inspector({ topic }: { topic?: string }) {
               <StartStatus start={info.start} />
             ) : (
               <>
-                <StateGlyph state={info.state} size={8} /> {info.state === "limited" ? <LimitedWords resetsMs={info.limitResetsMs} /> : stateLabel[info.state]}
+                <StateGlyph state={info.state} /> {info.state === "limited" ? <LimitedWords resetsMs={info.limitResetsMs} /> : stateLabel[info.state]}
               </>
             )}
             {!info.start && <DeletesIn deletesMs={info.deletesMs} />}

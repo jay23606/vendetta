@@ -360,7 +360,7 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
       onPointerDown={hasItems ? menu.fromHold : undefined}
     >
       <div className="dash-card__head">
-        <StateGlyph state={state} size={10} />
+        <StateGlyph state={state} />
         <span className="dash-card__title">{agent.title}</span>
         {pinned && (
           <span className="dash-card__mark" title="Pinned" aria-label="Pinned">

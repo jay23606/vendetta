@@ -11,7 +11,6 @@ export {
   RuledTable,
   SectionLabel,
   type StateCount,
-  StateDot,
   StateGlyph,
   type StepStatus,
   StepTimeline,

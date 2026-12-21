@@ -44,7 +44,7 @@ function Member({ id, current = false }: { id: string; current?: boolean }) {
   if (!topic) return null;
   const body = (
     <>
-      <StateGlyph state={topic.state} size={8} />
+      <StateGlyph state={topic.state} />
       <span className="team-view__name">{name}</span>
       {/* A manager by the team glyph, as its avatar's badge: never the word. */}
       {isManager(topic) && (

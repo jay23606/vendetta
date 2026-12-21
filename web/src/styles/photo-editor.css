@@ -7,14 +7,14 @@
   display: flex;
   flex-direction: column;
   background: oklch(7% 0.004 264);
-  color: var(--color-gallery-ink);
+  color: var(--gallery-ink);
   outline: none;
   animation: fade var(--dur-short) var(--ease-out);
   padding-bottom: env(safe-area-inset-bottom);
 }
 .photo-editor .btn--ghost,
 .photo-editor .icon-button {
-  color: var(--color-gallery-ink);
+  color: var(--gallery-ink);
 }
 .photo-editor .icon-button {
   width: 36px;
@@ -22,7 +22,7 @@
 }
 .photo-editor .icon-button:hover:not(:disabled) {
   background: oklch(100% 0 0 / 0.1);
-  color: var(--color-gallery-ink);
+  color: var(--gallery-ink);
 }
 .photo-editor .icon-button:disabled {
   opacity: 0.35;
@@ -61,7 +61,7 @@
 }
 .photo-editor__problem {
   margin: 0;
-  color: var(--color-gallery-ink);
+  color: var(--gallery-ink);
   font-size: var(--text-sm);
 }
 .photo-editor__row {
@@ -106,11 +106,11 @@
 .photo-editor__swatch.is-on span {
   box-shadow:
     0 0 0 2px oklch(7% 0.004 264),
-    0 0 0 4px var(--color-gallery-ink);
+    0 0 0 4px var(--gallery-ink);
 }
 .photo-editor__width span {
   border-radius: var(--radius-round);
-  background: var(--color-gallery-ink);
+  background: var(--gallery-ink);
 }
 .photo-editor__width.is-on {
   background: oklch(100% 0 0 / 0.18);
@@ -120,10 +120,10 @@
   min-width: 0;
   height: 36px;
   padding: 0 var(--space-sm);
-  border: var(--rule-hair) solid oklch(100% 0 0 / 0.25);
+  border: 1px solid oklch(100% 0 0 / 0.25);
   border-radius: var(--radius-control);
   background: oklch(100% 0 0 / 0.08);
-  color: var(--color-gallery-ink);
+  color: var(--gallery-ink);
   font: inherit;
   font-size: var(--text-sm);
 }
@@ -143,14 +143,14 @@
   background: transparent;
   color: oklch(94% 0.003 264 / 0.55);
   font: inherit;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   cursor: pointer;
 }
 .photo-editor__tool:hover {
-  color: var(--color-gallery-ink);
+  color: var(--gallery-ink);
 }
 .photo-editor__tool.is-on {
-  color: var(--color-gallery-ink);
+  color: var(--gallery-ink);
   background: oklch(100% 0 0 / 0.08);
 }
 /* On a wide screen the controls stay together under the photo. */

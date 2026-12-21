@@ -1,5 +1,4 @@
-// Quiet design primitives and state glyphs (REDESIGN-SPEC.md, Quiet.swift).
-import { Users } from "lucide-react";
+// Design primitives and state glyphs, as iOS's Quiet.swift has them.
 import { type ReactNode } from "react";
 import { type AgentState, stateLabel } from "../../kit/models";
 import { cx } from "./controls";
@@ -16,37 +15,51 @@ export const stateTone: Record<AgentState, string> = {
   exited: "quiet",
 };
 
-/** A glyph in the state's tone: its shape says the state too. A starting agent's spins; a manager whose team works shows the team glyph. */
-export function StateDot({ state, size = 10 }: { state: AgentState; size?: number }) {
+/** Each state's sign on its disc, on a 16-unit square: ? asks, ! needs approval, a clock waits for its limit, a check is ready. */
+const SIGN: Partial<Record<AgentState, ReactNode>> = {
+  question: (
+    <>
+      <path className="state-dot__sign" d="M6.1 6.2a1.95 1.95 0 1 1 2.9 1.7c-.6.35-1 .7-1 1.35" />
+      <circle className="state-dot__stop" cx={8} cy={11.6} r={0.95} />
+    </>
+  ),
+  approval: (
+    <>
+      <path className="state-dot__sign" d="M8 4.2v4.4" />
+      <circle className="state-dot__stop" cx={8} cy={11.4} r={1} />
+    </>
+  ),
+  limited: <path className="state-dot__sign" d="M8 4.6V8l2.2 1.5" />,
+  idle: <path className="state-dot__sign" d="m4.9 8.2 2.1 2.1 4.1-4.4" />,
+};
+
+/** An agent's state: one circle, its tone and its sign. At work an arc turns, about a dot when it is the manager's team
+ * that works; a starting agent's turns in grey, and one that is gone leaves the circle. `mono` greys every state but the
+ * ones that need the owner. */
+export function StateGlyph({ state, size = 14, mono = false }: { state: AgentState; size?: number; mono?: boolean }) {
+  const turning = state === "running" || state === "team_working" || state === "starting";
   return (
     <span
-      className={cx("state-dot", `tone-${stateTone[state]}`, state === "starting" && "is-starting", state === "team_working" && "is-team")}
+      className={cx("state-dot", `tone-${stateTone[state]}`, turning && "is-turning", state === "starting" && "is-starting", state === "team_working" && "is-team", mono && "is-mono")}
       style={{ width: size, height: size }}
       role="img"
       aria-label={stateLabel[state]}
       title={stateLabel[state]}
     >
-      {state === "team_working" && <TeamGlyph size={size} />}
-    </span>
-  );
-}
-
-/** The team glyph a manager whose team works shows for its state. */
-function TeamGlyph({ size }: { size: number }) {
-  return <Users className="state-dot__team" size={Math.max(size, 9)} fill="currentColor" strokeWidth={1.5} aria-hidden />;
-}
-
-/** The state as its shape in its tone. `mono` greys it, but for the states that need the owner. */
-export function StateGlyph({ state, size = 10, mono = false }: { state: AgentState; size?: number; mono?: boolean }) {
-  return (
-    <span
-      className={cx("state-dot", `tone-${stateTone[state]}`, state === "starting" && "is-starting", state === "team_working" && "is-team", mono && "is-mono")}
-      style={{ width: size, height: size, "--glyph": `${size}px` } as React.CSSProperties}
-      role="img"
-      aria-label={stateLabel[state]}
-      title={stateLabel[state]}
-    >
-      {state === "team_working" && <TeamGlyph size={size} />}
+      <svg viewBox="0 0 16 16" aria-hidden>
+        {SIGN[state] ? (
+          <>
+            <circle className="state-dot__disc" cx={8} cy={8} r={8} />
+            {SIGN[state]}
+          </>
+        ) : (
+          <>
+            {state !== "starting" && <circle className="state-dot__track" cx={8} cy={8} r={6.6} />}
+            {turning && <path className="state-dot__arc" d="M8 1.4a6.6 6.6 0 0 1 6.6 6.6" />}
+            {state === "team_working" && <circle className="state-dot__core" cx={8} cy={8} r={2.6} />}
+          </>
+        )}
+      </svg>
     </span>
   );
 }
@@ -56,7 +69,7 @@ export interface StateCount {
   count: number;
 }
 
-/** Mono numbers beside their glyphs, both in the state's tone; exited stays grey. */
+/** How many are in each state: the number beside its glyph, both in the state's tone. */
 export function GlyphCounts({ counts, label }: { counts: StateCount[]; /** As the kit reads them aloud. */ label: string }) {
   const shown = counts.filter((c) => c.count > 0);
   if (!shown.length) return null;
@@ -65,7 +78,7 @@ export function GlyphCounts({ counts, label }: { counts: StateCount[]; /** As th
       {shown.map((c) => (
         <span key={c.state} className={cx("q-counts__item", `tone-${stateTone[c.state]}`)} aria-hidden>
           {c.count}
-          <StateGlyph state={c.state} size={9} />
+          <StateGlyph state={c.state} size={12} />
         </span>
       ))}
     </span>
@@ -82,7 +95,7 @@ export function SectionLabel({ title, children, className, as: Tag = "h2" }: { t
   );
 }
 
-/** A small property chip, like Linear's: provider, model, mode. Outlined; filled only when active (muted, kept). */
+/** A small property: provider, model, mode. Its icon and words, with no fill or outline. */
 export function Chip({ children, icon, active = false, title, className }: { children: ReactNode; icon?: ReactNode; active?: boolean; title?: string; className?: string }) {
   return (
     <span className={cx("q-label", active && "is-active", className)} title={title}>
@@ -101,7 +114,7 @@ export function RuledTable({ children, className, label }: { children: ReactNode
   );
 }
 
-/** `mono` sets a figure, code, or path in mono. */
+/** `mono` sets code or a path in the code font. */
 export function RuledRow({ label, children, mono = false, className }: { label: ReactNode; children: ReactNode; mono?: boolean; className?: string }) {
   return (
     <div className={cx("q-ruled__row", className)}>
@@ -115,7 +128,7 @@ export function RuledRow({ label, children, mono = false, className }: { label: 
 export function TintedStatus({ state, children, glyph = true, className }: { state: AgentState; children: ReactNode; glyph?: boolean; className?: string }) {
   return (
     <span className={cx("q-status", `tone-${stateTone[state]}`, className)}>
-      {glyph && <StateGlyph state={state} size={9} />}
+      {glyph && <StateGlyph state={state} size={13} />}
       <span className="q-status__text">{children}</span>
     </span>
   );
