@@ -15,6 +15,9 @@ apps, and the Master all use the same launcher, unless you ask for a
   agent.
 - **Enter** on an agent selects and zooms its pane; scrollback and copy-mode work as
   usual. **Alt+z** shows the tab's agents side by side, and again zooms the one in focus.
+- Every agent shows its conversation's title: in tmux its pane's, elsewhere, such as a
+  plain terminal tab, the one its harness saved. Until it has one, it shows its folder's
+  name; a name you give it always wins.
 - Background launches never take your focus. A missing project session is created.
 - Closing the Agents tab or its session ends its agents. The tab closes itself when its
   last agent exits.
