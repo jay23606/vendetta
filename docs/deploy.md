@@ -92,12 +92,14 @@ Secrets are referenced through `vendetta secret` (`pass://...`) or as paths to f
 
 ## Remote hosts and TestFlight
 
-These steps go on after the round ends. Each log under `deploy/logs` ends with its result: `agent-<place>-<tag>.log` with `agent-done 0` or `agent-done 1`, `tf-<tag>.log` with `tf-done 0` or `tf-done 1`. A failed one sounds an alert in the chat of the agent that ran the round, and the round prints one that could not start.
+These steps go on after the round ends. Each log under `deploy/logs` ends with its result: `agent-<place>-<tag>.log` with `agent-done 0` or `agent-done 1`, `tf-<tag>.log` with `tf-done 0` or `tf-done 1`. The people update (`people-<tag>.log`) and the iOS checks (`ios-<tag>.log`) do the same. A failed step sounds an alert in the chat of the agent that ran the round, or in the root chat when none did, and the round prints one that could not start.
 
 - An update succeeds when `install.sh` ended with status 0 and built the web client if the host installs it (which needs Bun and `wasm-bindgen` there), the `launchd_labels` are loaded, and the worker is linked at the commit.
+- An update waits up to an hour for the host's agents to end their turns, and goes ahead without asking them only when `vendetta notify status` there says the worker is stopped and no worker runs. Anything else ends with nothing installed.
 - After a failed update, running a round again at the same commit installs again: over SSH also when it left the worker down, through an agent only while the worker is linked.
 - A TestFlight build covers every `ios/` change since the last one App Store Connect accepted, so the round after a failed build makes up for it.
-- One update and one TestFlight build run on a host at a time. Another round's fails with `another deploy is using ...: nothing done`.
+- One round's TestFlight step runs at a time, from choosing the build number to the upload; the next waits. With `build_place` the round itself waits, as only its session can start the agent.
+- One update runs on a host at a time. Another round's fails with `another deploy is using ...: nothing done`.
 - `the script may still be running` means the connection dropped, or no exit status came within 90 minutes. Until the script ends there, a new run is refused.
 - The remote host needs `git` and `python3`, and key access to `origin`; a build host also needs `scp` access to `upload_ssh`. With `ssh` or `build_ssh`, this host needs key access to the remote one, from a key file or this session's SSH agent.
 - On a Mac, the workers keep the PATH in `dev.vendetta.notify.plist`; folders only the installing session has are added after it.

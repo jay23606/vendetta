@@ -6,8 +6,8 @@
 # 3. Upload with ios/scripts/testflight-upload.py and the App Store Connect key, wait for VALID.
 # The key comes from the asc_*_secret references through `vendetta secret exec` when set, or else from
 # asc_key_json (key_id, issuer_id) and asc_key_file on this host. Keys never leave this host.
-# `start` mode detaches the rest: `ssh` mode runs the build, `poll` mode waits for the agent's reply. The log
-# ends with `tf-done STATUS`.
+# `start` mode detaches the rest: `ssh` mode runs the build, `poll` mode waits for the agent's reply. One
+# round's step runs at a time on this host. The log ends with `tf-done STATUS`.
 # Usage: tf_after.sh REPO COMMIT LAST TAG STATE_DIR TF_JSON start|ssh|poll [N] [AGENT_KEY]
 set -euo pipefail
 # Absolute, so the detached poller finds this script from any working directory.
@@ -118,64 +118,70 @@ echo "built and copied vendetta-\$N.ipa (\$(cat "\$O.sha256"))"
 EOF
 }
 
-# An IPA a rerun of this round finds staged is an earlier build's.
-clear_staged() { rm -f "$stage_dir/vendetta-$build_num.ipa" "$stage_dir/vendetta-$build_num.ipa.sha256"; }
-
 # However this ends, the log says so; only an accepted build sets result to 0.
-result=1
 trap 'ended tf "Deploy $tag: TestFlight for ${commit:0:12}" "$log_dir/tf-$tag.log"' EXIT
 
-detach_self() {
-    detach "deploy-tf-$tag" --slice=vendetta_tests.slice -p Nice=19 -- \
-        bash "$self" "$repo" "$commit" "$last" "$tag" "$state_dir" "$tf_json" "$@" \
-        || { echo "FAIL [testflight]: not started; the build tagged $tag may still be running"; exit 1; }
-    trap - EXIT
-    exit 0
-}
+record() { echo "$1" > "$shipped.new" && mv -f "$shipped.new" "$shipped"; }
 
-if [ "$mode" = "start" ]; then
-    exec > "$log_dir/tf-$tag.log" 2>&1
-    [ -n "$build_cwd" ] && [ "${build_cwd#/}" != "$build_cwd" ] || { echo "FAIL [testflight]: build_cwd must be an absolute path on ${build_ssh:-$build_place}"; exit 1; }
-    [ -d "$signing_dir" ] || { echo "FAIL [testflight]: signing_dir $signing_dir is not a folder"; exit 1; }
-    if [ -z "$asc_key_secret" ] && [ -n "$asc_key_file" ]; then
-        [ -f "$asc_key_file" ] && [ -f "$asc_key_json" ] || { echo "FAIL [testflight]: asc_key_file or asc_key_json missing"; exit 1; }
-    fi
-    if base=$(cat "$shipped" 2>/dev/null) && git -C "$repo" rev-parse -q --verify "$base^{commit}" >/dev/null; then
-        last="$base"
-    fi
-    echo "start $(date +%T) $commit (diff from $last)"
-    for c in "$last" "$commit"; do
-        git -C "$repo" rev-parse -q --verify "$c^{commit}" >/dev/null \
-            || { echo "FAIL [testflight]: $c is not a commit in $repo"; exit 1; }
-    done
-    # The first round starts the record, so that its own failure is made up for too.
-    git -C "$repo" rev-parse "$last^{commit}" > "$shipped"
-    if git -C "$repo" diff --quiet "$last" "$commit" -- ios/; then
-        echo "no ios/ change: skipped"
+# Takes this host's TestFlight lock, held to the end of the step: the base, the build number and the
+# upload are one round's at a time. Then sets base and build_num, or ends when nothing is to build.
+plan() {
+    local last_build
+    exec 8>"$state_dir/testflight.lock"
+    flock -n 8 || { echo "$(date +%T) waiting for another round's TestFlight step"; flock 8; }
+    base=$(cat "$shipped")
+    echo "$(date +%T) diff from $base"
+    # Rounds may get the lock out of order: a later one's build has this commit's changes.
+    if git -C "$repo" merge-base --is-ancestor "$commit" "$base" \
+        || git -C "$repo" diff --quiet "$base" "$commit" -- ios/; then
+        echo "no ios/ change since the last accepted build: skipped"
         result=0
         exit 0
     fi
     last_build=$(asc_get "/v1/builds?filter[app]=$app_id&sort=-uploadedDate&limit=20" | python3 -c '
 import json, sys
 print(max(int(b["attributes"]["version"]) for b in json.load(sys.stdin)["data"]))
-') || { echo "FAIL [testflight]: App Store Connect unreadable"; exit 1; }
+') || fail "App Store Connect unreadable"
     build_num=$((last_build + 1))
     echo "build $build_num (App Store Connect highest is $last_build)"
     mkdir -p "$stage_dir"
+    # An IPA a rerun of this round finds staged is an earlier build's.
+    rm -f "$stage_dir/vendetta-$build_num.ipa" "$stage_dir/vendetta-$build_num.ipa.sha256"
+    build_script > "$log_dir/tf-$tag.script"
+}
+
+if [ "$mode" = "start" ]; then
+    exec > "$log_dir/tf-$tag.log" 2>&1
+    echo "start $(date +%T) $commit"
+    for c in "$last" "$commit"; do
+        git -C "$repo" rev-parse -q --verify "$c^{commit}" >/dev/null || fail "$c is not a commit in $repo"
+    done
+    # The first round starts the record, before all that can fail: its own failure is made up for too.
+    git -C "$repo" rev-parse -q --verify "$(cat "$shipped" 2>/dev/null)^{commit}" >/dev/null \
+        || record "$(git -C "$repo" rev-parse "$last^{commit}")"
+    [ -n "$build_cwd" ] && [ "${build_cwd#/}" != "$build_cwd" ] || fail "build_cwd must be an absolute path on ${build_ssh:-$build_place}"
+    [ -d "$signing_dir" ] || fail "signing_dir $signing_dir is not a folder"
+    if [ -z "$asc_key_secret" ] && [ -n "$asc_key_file" ]; then
+        [ -f "$asc_key_file" ] && [ -f "$asc_key_json" ] || fail "asc_key_file or asc_key_json missing"
+    fi
 
     if [ -n "$build_ssh" ]; then
         echo "over ssh $build_ssh"
-        detach_self ssh "$build_num"
+        detach "deploy-tf-$tag" --slice=vendetta_tests.slice -p Nice=19 -- \
+            bash "$self" "$repo" "$commit" "$last" "$tag" "$state_dir" "$tf_json" ssh \
+            || fail "not started; the build tagged $tag may still be running"
+        trap - EXIT
+        exit 0
     fi
-    clear_staged
-    script=$(build_script)
+    # Only the round's own session may start an agent on another host: the round waits for the lock here,
+    # and hands it on, open, to the part that goes on after it.
+    plan
     # Its own name, so that a rerun never reads an earlier agent's reply.
     name="Host update TestFlight $build_num $(date +%H%M%S)"
-    printf '%s\n' "$script" > "$log_dir/tf-$tag.script"
     prompt="You are the TestFlight build for a deploy. Save the script below to a temporary file via mktemp, run it in the background, and poll its output every 60 s until it exits. Change nothing else, and do not edit the script. Reply with its last 20 lines exactly as printed; the last one is \`script-exit\` and a number.
 
 \`\`\`bash
-$script
+$(cat "$log_dir/tf-$tag.script")
 \`\`\`"
     out=$(vendetta agent create --place "$build_place" --provider "$build_provider" --login "$build_login" --cwd "$build_cwd" --ephemeral --name "$name" --prompt "$prompt" 2>&1 || true)
     key=$(python3 -c '
@@ -187,32 +193,32 @@ print(next((a["conversation_key"] for a in agents if (a.get("title") or "") == t
 '  "$(vendetta agent list 2>/dev/null)" "$name")
     if [ -z "$key" ]; then
         echo "$out" | tail -5
-        echo "FAIL [testflight]: no build agent started"
-        exit 1
+        fail "no build agent started"
     fi
     echo "agent $key"
-    detach_self poll "$build_num" "$key"
+    setsid nice -n 19 bash "$self" "$repo" "$commit" "$last" "$tag" "$state_dir" "$tf_json" poll "$build_num" "$key" &
+    trap - EXIT
+    exit 0
 fi
 
 exec >> "$log_dir/tf-$tag.log" 2>&1
+[ "$mode" != ssh ] || plan
 ipa="$stage_dir/vendetta-$build_num.ipa"
-if [ "$mode" = "ssh" ]; then
-    clear_staged
-    build_script > "$log_dir/tf-$tag.script"
+if [ "$mode" = ssh ]; then
     over_ssh "$build_ssh" "$log_dir/tf-$tag.script" "$log_dir/tf-$tag.ssh.log" || exit 1
 else
     over_agent "$build_place" "$key" "$ipa.sha256" || exit 1
 fi
-[ -s "$ipa.sha256" ] || { echo "FAIL [testflight]: the build ended without copying its IPA here"; exit 1; }
-[ "$(sha256sum "$ipa" | cut -d' ' -f1)" = "$(cat "$ipa.sha256")" ] || { echo "FAIL [testflight]: checksum mismatch"; exit 1; }
+[ -s "$ipa.sha256" ] || fail "the build ended without copying its IPA here"
+[ "$(sha256sum "$ipa" | cut -d' ' -f1)" = "$(cat "$ipa.sha256")" ] || fail "checksum mismatch"
 echo "$(date +%T) IPA $build_num arrived, checksum matches"
 
 scripts_dir="$stage_dir/scripts-$build_num"
 mkdir -p "$scripts_dir"
-git -C "$repo" archive "$commit" ios/scripts | tar -x -C "$scripts_dir" || exit 1
+git -C "$repo" archive "$commit" ios/scripts | tar -x -C "$scripts_dir" || fail "cannot take ios/scripts out of $commit"
 
 SIGNING_DIR="$signing_dir" bash "$scripts_dir/ios/scripts/sign-ipa.sh" "$ipa" "$stage_dir/appstore-$build_num.ipa" \
-    > "$stage_dir/sign-$build_num.log" 2>&1 || { tail -5 "$stage_dir/sign-$build_num.log"; echo "FAIL [testflight]: signing failed"; exit 1; }
+    > "$stage_dir/sign-$build_num.log" 2>&1 || { tail -5 "$stage_dir/sign-$build_num.log"; fail "signing failed"; }
 echo "$(date +%T) signed"
 
 up=0
@@ -222,7 +228,7 @@ if [ "$up" = 3 ]; then
     tail -2 "$stage_dir/upload-$build_num.log"
     echo "$(date +%T) uploaded; Apple is still processing build $build_num"
 elif [ "$up" != 0 ]; then
-    tail -5 "$stage_dir/upload-$build_num.log"; echo "FAIL [testflight]: upload failed"; exit 1
+    tail -5 "$stage_dir/upload-$build_num.log"; fail "upload failed"
 else
     echo "$(date +%T) uploaded"
 fi
@@ -239,10 +245,10 @@ print(d[0]["attributes"]["processingState"] if d else "absent")
     sleep 15
 done
 echo "$(date +%T) build $build_num: $s"
-if [ "$s" = "VALID" ]; then
-    echo "$commit" > "$shipped"
-    result=0
-    exit 0
-fi
-[ "$s" = "PROCESSING" ] && echo "FAIL [testflight]: build $build_num still processing" || echo "FAIL [testflight]: App Store Connect did not accept build $build_num ($s)"
-exit 1
+case "$s" in
+    VALID) record "$commit"; result=0 ;;
+    PROCESSING) fail "build $build_num was uploaded and is still processing" ;;
+    error) fail "build $build_num was uploaded, but App Store Connect cannot be read" ;;
+    absent) fail "build $build_num was uploaded, but App Store Connect does not list it" ;;
+    *) fail "App Store Connect did not accept build $build_num ($s)" ;;
+esac

@@ -19,22 +19,25 @@ detach() {
     fi
 }
 
-# Sounds an alert in the chat of the agent that ran the round, if one did.
-# Usage: alert_agent TEXT
-alert_agent() {
-    [ -n "${DEPLOY_AGENT:-}" ] || return 0
-    VENDETTA_AGENT="$DEPLOY_AGENT" timeout 30 vendetta alert --sound alarm "${1:0:300}" >/dev/null 2>&1 || true
+# Ends a step that failed, and says why.
+# Usage: fail REASON
+fail() {
+    reason="$1"
+    echo "FAIL: $reason"
+    exit 1
 }
 
-# A step's EXIT trap: its log ends with `NAME-done $result`, and a failure alerts the round's agent.
+# A step's EXIT trap. The step sets `result` (its exit status) and, for a failure, `reason`. A failure
+# alerts the agent that ran the round, or the owner's root chat when none did; the log ends with
+# `NAME-done $result`.
 # Usage: trap 'ended NAME WHAT LOG' EXIT
+result=1 reason=""
 ended() {
-    local why
     echo "end $(date +%T)"
+    local text="$2 failed: ${reason:0:140}"
+    [ "$result" = 0 ] || VENDETTA_AGENT="${DEPLOY_AGENT:-}" timeout 30 vendetta alert --sound alarm \
+        "${text}${reason:+. }Log: $3" </dev/null >/dev/null 2>&1 || echo "the alert was not sent"
     echo "$1-done $result"
-    [ "$result" != 0 ] || return 0
-    why=$(grep '^FAIL' "$3" 2>/dev/null | tail -1 | cut -c1-140 || true)
-    alert_agent "$2 failed: ${why:-no reason given}. Log: $3"
 }
 
 # Prints the script on stdin as one that holds WORKTREE's lock while it runs, so two rounds never
@@ -59,14 +62,16 @@ exit \$status
 EOF
 }
 
-# Says what a script's failure on HOST means, and returns its status.
+# Says what a script's failure on HOST means, sets `reason` to it, and returns its status.
 script_ended() {
     case "$2" in
         0) ;;
-        124) echo "FAIL [remote]: no exit status after 90 min: the script may still be running on $1" ;;
-        255) echo "FAIL [remote]: no connection to $1, or it was lost: the script may still be running there" ;;
-        *) echo "FAIL [remote]: the script on $1 ended with exit $2" ;;
+        124) reason="no exit status after 90 min: the script may still be running on $1" ;;
+        255) reason="no connection to $1, or it was lost: the script may still be running there" ;;
+        9) reason="another deploy is using the worktree on $1: nothing done" ;;
+        *) reason="the script on $1 ended with exit $2" ;;
     esac
+    [ "$2" = 0 ] || echo "FAIL: $reason"
     return "$2"
 }
 

@@ -19,6 +19,7 @@ exec > "$log_dir/people-$tag.log" 2>&1
 export PATH="$bin_dir:$HOME/.cargo/bin:/usr/local/bin:/usr/bin:$PATH"
 script_dir="$(dirname "$(readlink -f "$0")")"
 . "$script_dir/remote.sh"
+trap 'ended people "Deploy $tag: the people update" "$log_dir/people-$tag.log"' EXIT
 
 if [ -n "$ci_url_tpl" ]; then
     api="${ci_url_tpl//\{commit\}/$commit}"
@@ -37,11 +38,8 @@ if [ -n "$ci_url_tpl" ]; then
     echo "sandbox-image CI: $ci after $(( ($(date +%s) - start) / 60 )) min"
 fi
 
-set +e
-flock "$state_dir/people.lock" env CARGO_BUILD_JOBS="$build_jobs" vendetta people update
-e=$?
-set -e
+result=0
+flock "$state_dir/people.lock" env CARGO_BUILD_JOBS="$build_jobs" vendetta people update || result=$?
+reason="exit $result"
 python3 "$script_dir/exe_check.py" --bin-dir "$bin_dir" | tail -5 || true
-echo "people-done $e"
-[ "$e" = 0 ] || alert_agent "Deploy $tag: the people update failed with exit $e. Log: $log_dir/people-$tag.log"
-exit "$e"
+exit "$result"

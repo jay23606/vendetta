@@ -42,7 +42,7 @@ launchd_csv=$(python3 -c 'import json,sys; print(",".join(json.loads(sys.argv[1]
 installed() {
     local out
     if [ -n "$coord_ssh" ]; then
-        out=$(ssh "${ssh_options[@]}" "$coord_ssh" 'XDG_RUNTIME_DIR=/run/user/$(id -u) ~/.local/bin/vendetta coordinator workers --json')
+        out=$(ssh -n "${ssh_options[@]}" "$coord_ssh" 'XDG_RUNTIME_DIR=/run/user/$(id -u) ~/.local/bin/vendetta coordinator workers --json')
     else
         out=$(vendetta coordinator workers --json)
     fi
@@ -74,18 +74,29 @@ mkdir -p "\$(dirname "\$LOG")"
 git -C "\$REPO" fetch -q origin main 9>&- || exit 10
 [ -d "\$W" ] || git -C "\$REPO" worktree add -q --detach "\$W" \$C || exit 11
 git -C "\$W" checkout -q --detach \$C || exit 12
-down=0
+U=/run/user/\$(id -u)
+[ ! -d "\$U" ] || export XDG_RUNTIME_DIR="\${XDG_RUNTIME_DIR:-\$U}"
+# "Stopped" is also what is said of a worker with a state folder this session does not know, so its
+# process must be gone too; for a minute, since a worker that crashed is started again.
+worker_stopped() {
+  vendetta notify status 2>/dev/null | grep "Notification worker is stopped" >/dev/null \\
+    && ! pgrep -u "\$(id -u)" -f "^(\$HOME/.local/bin/)?vendetta .*notify run" >/dev/null
+}
+stopped=0
 for i in \$(seq 1 720); do
   busy=\$(vendetta agent list 2>/dev/null | python3 -c 'import json,sys
 d=json.load(sys.stdin); d=d["agents"] if isinstance(d,dict) else d
 print(sum(1 for a in d if not a.get("worker") and a.get("state")=="running" and "Host update" not in (a.get("title") or "") and "TestFlight" not in (a.get("title") or "")))' 2>/dev/null)
   [ "\$busy" = 0 ] && break
-  # A worker that has not answered for a minute is down: a restart interrupts nothing.
-  [ -n "\$busy" ] && down=0 || down=\$((down + 1))
-  [ "\$down" = 12 ] && { echo "the worker does not answer: installing"; busy=0; break; }
+  if [ -z "\$busy" ] && worker_stopped; then stopped=\$((stopped + 1)); else stopped=0; fi
+  [ "\$stopped" = 12 ] && { echo "the worker is stopped: installing"; break; }
   sleep 5
 done
-[ "\$busy" = 0 ] || { echo "agents still mid-turn after 60 min: not installed"; exit 14; }
+[ "\$busy" = 0 ] || [ "\$stopped" = 12 ] || {
+  [ -n "\$busy" ] && echo "agents still mid-turn after 60 min: not installed" \\
+    || echo "the worker neither lists its agents nor is stopped: not installed"
+  exit 14
+}
 ( cd "\$W" && ./install.sh 9>&- ) </dev/null > "\$LOG" 2>&1 || { tail -20 "\$LOG"; exit 13; }
 grep -A5 "web client was not built" "\$LOG" && exit 16
 $launchd_check
@@ -95,13 +106,12 @@ EOF
 }
 
 # However this ends, the log says so; only a verified update sets result to 0.
-result=1
 trap 'ended agent "Deploy $tag: the update of $place to $short" "$run.log"' EXIT
 
 if [ "$mode" = "start" ]; then
     exec > "$run.log" 2>&1
-    [ "${cwd#/}" != "$cwd" ] || { echo "FAIL [agent_after]: host $place needs an absolute cwd (its own path)"; exit 1; }
-    now_state=$(installed) || { echo "FAIL [agent_after]: cannot read the coordinator's workers"; exit 1; }
+    [ "${cwd#/}" != "$cwd" ] || fail "host $place needs an absolute cwd (its own path)"
+    now_state=$(installed) || fail "cannot read the coordinator's workers"
     echo "start $(date +%T) $commit; host $place now: $now_state"
     if [[ "$now_state" == "linked $short"* ]]; then
         if [ -z "$(ls -A "$unfinished" 2>/dev/null)" ]; then
@@ -113,26 +123,13 @@ if [ "$mode" = "start" ]; then
     fi
     # Over SSH an install that left the worker down can be repaired.
     if [ -z "$host_ssh" ] && [[ "$now_state" != linked* ]]; then
-        echo "FAIL [agent_after]: $place ($worker_id) is not linked ($now_state)"
-        exit 1
-    fi
-
-    # Skip if another update agent for this worker is already running.
-    if [ -z "$host_ssh" ] && python3 -c '
-import json, sys
-d = json.loads(sys.argv[1])
-agents = d["agents"] if isinstance(d, dict) else d
-wid = sys.argv[2]
-sys.exit(0 if any(wid in json.dumps(a) and (a.get("title") or "").startswith("Host update") and a.get("state") == "running" for a in agents) else 1)
-' "$(vendetta agent list 2>/dev/null)" "$worker_id"; then
-        echo "FAIL [agent_after]: another update of $place is under way: nothing done"
-        exit 1
+        fail "$place ($worker_id) is not linked ($now_state)"
     fi
 
     if [ -n "$host_ssh" ]; then
         echo "over ssh $host_ssh"
         detach "deploy-agent-$place-$tag" -- bash "$self" "$commit" "$tag" "$state_dir" "$host_json" ssh \
-            || { echo "FAIL [agent_after]: not started; the update tagged $tag may still be running"; exit 1; }
+            || fail "not started; the update tagged $tag may still be running"
         trap - EXIT
         exit 0
     fi
@@ -156,12 +153,11 @@ print(next((a["conversation_key"] for a in agents if (a.get("title") or "") == t
 
     if [ -z "$key" ]; then
         echo "$out" | tail -5
-        echo "FAIL [agent_after]: no agent started on $place"
-        exit 1
+        fail "no agent started on $place"
     fi
     echo "agent $key"
     detach "deploy-agent-$place-$tag" -- bash "$self" "$commit" "$tag" "$state_dir" "$host_json" poll "$key" \
-        || { echo "FAIL [agent_after]: not started; the update tagged $tag may still be running"; exit 1; }
+        || fail "not started; the update tagged $tag may still be running"
     trap - EXIT
     exit 0
 fi
@@ -187,7 +183,8 @@ if [ "$status" = 0 ]; then
         # It finished what the runs before it left; one that began since speaks for itself.
         find "$unfinished" -type f ! -newer "$unfinished/$tag" -delete
     else
-        echo "FAIL [agent_after]: installed, but $place is not linked at $short"
+        reason="installed, but $place is not linked at $short"
+        echo "FAIL: $reason"
     fi
 elif [ "$status" = 9 ] && [ "$earlier" = 0 ]; then
     rm -f "$unfinished/$tag"

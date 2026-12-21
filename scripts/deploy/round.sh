@@ -6,6 +6,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
+. "$SCRIPT_DIR/remote.sh"
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
 export VENDETTA_DEPLOY_ROUND=1
 # Detached steps alert the agent that runs the round (if any) when they fail.
@@ -141,6 +142,7 @@ for name, h in hosts.items():
 ' "$cfg_json"
 }
 
+# Loops over these go through an array, never `while read`: what a loop runs (ssh) can swallow its stdin.
 # One line per SSH host: "DEST BIN_DIR STAGE_DIR UNIT BIN1,BIN2,...".
 ssh_hosts_lines() {
     python3 -c '
@@ -151,6 +153,10 @@ for h in json.loads(sys.argv[1])["hosts"].values():
         print(h["ssh"], h.get("bin_dir", "~/.local/bin"), h.get("remote_stage_dir", "~/src/vendetta-remote"),
               h.get("unit", "vendetta-coordinator.service"), bins)
 ' "$cfg_json"
+}
+
+binary_names() {
+    (grep -E '^bin ' "$WORKTREE/integrations/binaries.txt" | awk '{print $2}'; echo vendetta-hud; echo vendetta-dictation-hyprland) | awk '!s[$0]++'
 }
 
 combined_active_check() {
@@ -179,13 +185,20 @@ step_rollback() {
     local chk
     chk=$(combined_active_check)
     # Each SSH host's binaries and unit file staged by that round go back too, in the same window.
-    local remote=""
-    while read -r dest rbin rstage unit bins; do
-        [ -n "$dest" ] || continue
-        remote+="ssh $(printf '%q' "$dest") 'export XDG_RUNTIME_DIR=/run/user/\$(id -u); r=~/.cache/vendetta-deploy/rollback-$rtag; [ -d \$r ] || exit 0; for b in \$r/*; do n=\${b##*/}; case \$n in *.service) cp -f \$b ~/.config/systemd/user/\$n; systemctl --user daemon-reload;; *) cp -f \$b $rbin/.\$n.rb && mv -f $rbin/.\$n.rb $rbin/\$n;; esac; done; systemctl --user restart $unit; echo restored $dest' & "
-    done < <(ssh_hosts_lines)
-    run_cmd bash "$SCRIPT_DIR/gate_then.sh" "$QUIET_WAIT" "$chk" -- \
-        bash -c "$remote cp -f '$rdir/bin/'* '$BIN_DIR/' && systemctl --user restart '$WORKER_UNIT'; wait"
+    local remote=()
+    mapfile -t hosts < <(ssh_hosts_lines)
+    for host in "${hosts[@]}"; do
+        read -r dest rbin rstage unit bins <<<"$host"
+        remote+=("ssh $(printf '%q' "$dest") 'export XDG_RUNTIME_DIR=/run/user/\$(id -u); r=~/.cache/vendetta-deploy/rollback-$rtag; [ -d \$r ] || { echo nothing staged on $dest; exit 0; }; for b in \$r/*; do n=\${b##*/}; case \$n in *.service) cp -f \$b ~/.config/systemd/user/\$n && systemctl --user daemon-reload || exit 1;; *) cp -f \$b $rbin/.\$n.rb && mv -f $rbin/.\$n.rb $rbin/\$n || exit 1;; esac; done; systemctl --user restart $unit && echo restored $dest'")
+    done
+    run_cmd bash "$SCRIPT_DIR/gate_then.sh" "$QUIET_WAIT" "$chk" -- bash -c "
+        pids=()
+        for cmd in ${remote[*]@Q}; do eval \"\$cmd\" & pids+=(\$!); done
+        cp -f '$rdir/bin/'* '$BIN_DIR/' && systemctl --user restart '$WORKER_UNIT'
+        e=\$?
+        for p in \"\${pids[@]}\"; do wait \"\$p\" || e=1; done
+        exit \$e
+    " || { echo "FAIL [rollback]: not every host is restored" >&2; exit 1; }
     if [ -f "$rdir/commit" ]; then
         run_cmd cp -f "$rdir/commit" "$COMMIT_FILE"
     fi
@@ -247,8 +260,8 @@ step_builds() {
             echo "build local: done $(date +%T)"
         fi
     fi
-    while IFS= read -r hjson; do
-        [ -z "$hjson" ] && continue
+    mapfile -t hosts < <(ssh_hosts_json)
+    for hjson in "${hosts[@]}"; do
         local hname ssh_dest target glibc rstage rbin pkgs
         hname=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["name"])' "$hjson")
         ssh_dest=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["ssh"])' "$hjson")
@@ -266,7 +279,7 @@ step_builds() {
                 || { tail -5 "$LOG_DIR/sshbuild-$hname-$tag.log" >&2; echo "FAIL [build]: $hname (see $LOG_DIR)" >&2; exit 1; }
             echo "build $hname: done $(date +%T)"
         fi
-    done < <(ssh_hosts_json)
+    done
 }
 
 step_tier() {
@@ -306,15 +319,17 @@ step_stage_rollback() {
     fi
     local rel="$WORKTREE/target/release"
     local b
-    while IFS= read -r b; do
+    mapfile -t names < <(binary_names)
+    for b in "${names[@]}"; do
         [ -f "$BIN_DIR/$b" ] && cp -f "$BIN_DIR/$b" "$ROLLBACK_DIR/bin/$b"
-    done < <( (grep -E '^bin ' "$WORKTREE/integrations/binaries.txt" | awk '{print $2}'; echo vendetta-hud; echo vendetta-dictation-hyprland) | awk '!s[$0]++' )
+    done
     echo "rollback staged at $ROLLBACK_DIR"
-    while read -r dest rbin rstage unit bins; do
-        [ -n "$dest" ] || continue
-        ssh "$dest" "r=~/.cache/vendetta-deploy/rollback-$tag; rm -rf \$r && mkdir -p \$r && for b in ${bins//,/ }; do [ -f $rbin/\$b ] && cp -p $rbin/\$b \$r/; done; [ -f ~/.config/systemd/user/$unit ] && cp -p ~/.config/systemd/user/$unit \$r/; ls \$r | wc -l" \
+    mapfile -t hosts < <(ssh_hosts_lines)
+    for host in "${hosts[@]}"; do
+        read -r dest rbin rstage unit bins <<<"$host"
+        ssh "$dest" "r=~/.cache/vendetta-deploy/rollback-$tag; rm -rf \$r && mkdir -p \$r && for b in ${bins//,/ }; do [ ! -f $rbin/\$b ] || cp -p $rbin/\$b \$r/ || exit 1; done; [ ! -f ~/.config/systemd/user/$unit ] || cp -p ~/.config/systemd/user/$unit \$r/ || exit 1; ls \$r | wc -l" \
             | sed "s|^|rollback staged on $dest: |" || { echo "FAIL [rollback]: cannot stage on $dest" >&2; exit 1; }
-    done < <(ssh_hosts_lines)
+    done
 }
 
 step_stage() {
@@ -327,13 +342,14 @@ step_stage() {
     local stage="$BIN_DIR/.rename-stage"
     mkdir -p "$stage"
     rm -f "$stage"/*
-    while IFS= read -r b; do
+    mapfile -t names < <(binary_names)
+    for b in "${names[@]}"; do
         [ -f "$rel/$b" ] || continue
         cmp -s "$rel/$b" "$BIN_DIR/$b" || { cp -f "$rel/$b" "$stage/$b"; echo "staged $b"; }
-    done < <( (grep -E '^bin ' "$WORKTREE/integrations/binaries.txt" | awk '{print $2}'; echo vendetta-hud; echo vendetta-dictation-hyprland) | awk '!s[$0]++' )
+    done
 
-    while IFS= read -r hjson; do
-        [ -z "$hjson" ] && continue
+    mapfile -t hosts < <(ssh_hosts_json)
+    for hjson in "${hosts[@]}"; do
         local ssh_dest unit unit_file
         ssh_dest=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["ssh"])' "$hjson")
         unit=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("unit",""))' "$hjson")
@@ -345,7 +361,7 @@ step_stage() {
                 echo "updated remote unit $unit on $ssh_dest"
             fi
         fi
-    done < <(ssh_hosts_json)
+    done
 }
 
 step_switch() {
@@ -360,14 +376,14 @@ step_switch() {
     WATCH_PID=$!
 
     local swap_cmds=()
-    while IFS= read -r hjson; do
-        [ -z "$hjson" ] && continue
+    mapfile -t hosts < <(ssh_hosts_json)
+    for hjson in "${hosts[@]}"; do
         local ssh_dest rbin unit
         ssh_dest=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["ssh"])' "$hjson")
         rbin=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("bin_dir","~/.local/bin"))' "$hjson")
         unit=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("unit","vendetta-coordinator.service"))' "$hjson")
         swap_cmds+=("ssh $(printf '%q' "$ssh_dest") bash -s -- $(printf '%q' "$unit") $(printf '%q' "$rbin") < $(printf '%q' "$SCRIPT_DIR/remote_swap.sh")")
-    done < <(ssh_hosts_json)
+    done
 
     # Claude requests through [deploy.probes] sockets, from the quiet window until after the
     # post-install restart: their failures are the requests a restart cut.
@@ -385,17 +401,18 @@ step_switch() {
     bash "$SCRIPT_DIR/gate_then.sh" "$QUIET_WAIT" "$chk" -- bash -c "
         set -uo pipefail
         $req_cmd
+        e=0
         pids=()
         for cmd in ${swap_cmds[*]@Q}; do eval \"\$cmd\" & pids+=(\$!); done
         if [ -d '$BIN_DIR/.rename-stage' ] && [ -n \"\$(ls -A '$BIN_DIR/.rename-stage')\" ]; then
             for f in '$BIN_DIR/.rename-stage'/*; do mv -f \"\$f\" '$BIN_DIR/'\"\$(basename \"\$f\")\"; done
             main=\$(systemctl --user show '$WORKER_UNIT' -p MainPID --value 2>/dev/null || echo 0)
             [ \"\$main\" -gt 0 ] 2>/dev/null && python3 '$SCRIPT_DIR/stop_observer.py' \"\$main\" '$LOG_DIR/stop-$tag' &
-            systemctl --user restart '$WORKER_UNIT'; echo \"\$(date -u +%T) worker restart exit \$?\"
+            systemctl --user restart '$WORKER_UNIT'; e=\$?
+            echo \"\$(date -u +%T) worker restart exit \$e\"
         else
             echo 'nothing staged here: worker not restarted'
         fi
-        e=0
         for p in \"\${pids[@]}\"; do wait \"\$p\" || e=1; done
         exit \$e
     " > "$LOG_DIR/switch-$tag.log" 2>&1 || {
@@ -434,12 +451,12 @@ step_install() {
 
 step_web() {
     local remotes=()
-    while IFS= read -r hjson; do
-        [ -z "$hjson" ] && continue
+    mapfile -t hosts < <(ssh_hosts_json)
+    for hjson in "${hosts[@]}"; do
         if python3 -c 'import json,sys; sys.exit(0 if json.loads(sys.argv[1]).get("web") else 1)' "$hjson"; then
             remotes+=(--remote "$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["ssh"])' "$hjson")")
         fi
-    done < <(ssh_hosts_json)
+    done
     local url_args=()
     [ -n "$WEB_URL" ] && url_args=(--url "$WEB_URL")
     if [ "$dry_run" = 1 ]; then
@@ -463,6 +480,7 @@ step_after_install() {
     fi
     local out main chk
     out=$(python3 "$SCRIPT_DIR/exe_check.py" --bin-dir "$BIN_DIR" || true)
+    grep -q ' current$' <<<"$out" || { echo "FAIL [after_install]: exe_check.py could not run: $out" >&2; exit 1; }
     main=$(systemctl --user show "$WORKER_UNIT" -p MainPID --value 2>/dev/null || echo 0)
     if grep -qE "^STALE [0-9]+ vendetta $WORKER_UNIT " <<<"$out" || grep -qE "^STALE $main " <<<"$out"; then
         echo "worker runs a replaced binary: restarting in quiet window"
@@ -498,16 +516,17 @@ step_verify() {
     fi
     local rel="$WORKTREE/target/release"
     local ok=0 bad=""
-    while IFS= read -r b; do
+    mapfile -t names < <(binary_names)
+    for b in "${names[@]}"; do
         [ -f "$rel/$b" ] || continue
         if cmp -s "$rel/$b" "$BIN_DIR/$b"; then ok=$((ok + 1)); else bad="$bad $b"; fi
-    done < <( (grep -E '^bin ' "$WORKTREE/integrations/binaries.txt" | awk '{print $2}'; echo vendetta-hud; echo vendetta-dictation-hyprland) | awk '!s[$0]++' )
+    done
     [ -z "$bad" ] || { echo "FAIL [verify]: local binaries differ:$bad" >&2; exit 1; }
     echo "verify local: $ok binaries match"
     echo "$COMMIT" > "$COMMIT_FILE"
 
-    while IFS= read -r hjson; do
-        [ -z "$hjson" ] && continue
+    mapfile -t hosts < <(ssh_hosts_json)
+    for hjson in "${hosts[@]}"; do
         local ssh_dest rstage rbin pkgs cfile
         ssh_dest=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["ssh"])' "$hjson")
         rstage=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("remote_stage_dir","~/src/vendetta-remote"))' "$hjson")
@@ -521,10 +540,11 @@ step_verify() {
         # A process still on a replaced binary (a plugin the swap missed) fails the round.
         local stale
         local rpat="${rbin/#\~/\$HOME}"
-        stale=$(ssh "$ssh_dest" "for p in \$(pgrep -u \$(id -u) -f \"$rpat/vendetta\"); do case \"\$(readlink /proc/\$p/exe)\" in *deleted*) echo \"\$p \$(tr '\\0' ' ' < /proc/\$p/cmdline | cut -c1-80)\";; esac; done" || true)
+        stale=$(ssh "$ssh_dest" "for p in \$(pgrep -u \$(id -u) -f \"$rpat/vendetta\"); do case \"\$(readlink /proc/\$p/exe)\" in *deleted*) echo \"\$p \$(tr '\\0' ' ' < /proc/\$p/cmdline | cut -c1-80)\";; esac; done; true") || {
+            echo "FAIL [verify]: cannot read what runs on $ssh_dest" >&2; exit 1; }
         [ -z "$stale" ] || { echo "FAIL [verify]: $ssh_dest runs replaced binaries: $stale" >&2; exit 1; }
         echo "verify $ssh_dest: binaries match, none stale"
-    done < <(ssh_hosts_json)
+    done
 }
 
 step_probes() {
@@ -546,11 +566,13 @@ step_probes() {
     provider=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("probes",{}).get("provider","claude"))' "$cfg_json")
     timeout_secs=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("probes",{}).get("timeout_secs",120))' "$cfg_json")
 
-    python3 -c '
+    mapfile -t targets < <(python3 -c '
 import json, os, sys
 for t in json.loads(sys.argv[1]):
     print(t.get("name","probe"), t.get("project",""), os.path.expanduser(t["cwd"]), sep="\x1f")
-' "$targets_json" | while IFS=$'\x1f' read -r pname pproj pcwd; do
+' "$targets_json")
+    for target in "${targets[@]}"; do
+        IFS=$'\x1f' read -r pname pproj pcwd <<<"$target"
         local args=(--provider "$provider" --ephemeral --cwd "$pcwd" --name "deploy probe $pname" --prompt "Reply with exactly: probe-ok")
         [ -n "$pproj" ] && args+=(--project "$pproj")
         vendetta agent create "${args[@]}" > "$LOG_DIR/probe-create-$pname-$tag.log" 2>&1 \
@@ -558,7 +580,7 @@ for t in json.loads(sys.argv[1]):
     done
 
     # Every configured target must reply: an agent another place starts can list a few seconds late.
-    local expected=$count ok=0 deadline=$(( $(date +%s) + timeout_secs ))
+    local probes=() expected=$count ok=0 deadline=$(( $(date +%s) + timeout_secs ))
     : > "$LOG_DIR/probes-$tag.txt"
     while [ "$(date +%s)" -lt "$deadline" ]; do
         vendetta agent list 2>/dev/null | python3 -c '
@@ -572,18 +594,19 @@ for x in a:
         # Keep every key seen: a probe that replied stays counted.
         sort -u "$LOG_DIR/probes-$tag.list" "$LOG_DIR/probes-$tag.txt" 2>/dev/null > "$LOG_DIR/probes-$tag.new"
         mv -f "$LOG_DIR/probes-$tag.new" "$LOG_DIR/probes-$tag.txt"
-        ok=$(while read -r k; do
+        mapfile -t probes < "$LOG_DIR/probes-$tag.txt"
+        ok=$(for k in "${probes[@]}"; do
             vendetta agent transcript "$k" --limit 2 2>&1 | grep -o "probe-ok" | head -1 || true
-        done < "$LOG_DIR/probes-$tag.txt" | grep -c "probe-ok" || true)
+        done | grep -c "probe-ok" || true)
         [ "$ok" -ge "$expected" ] && break
         sleep 2
     done
     rm -f "$LOG_DIR/probes-$tag.list"
-    while read -r k; do
+    for k in "${probes[@]}"; do
         for _ in 1 2 3; do
             vendetta agent delete "$k" >/dev/null 2>&1 && break || sleep 5
         done
-    done < "$LOG_DIR/probes-$tag.txt"
+    done
     local left=0
     for _ in $(seq 1 20); do
         left=$(vendetta agent list 2>/dev/null | grep -c '"deploy probe ' || true)
@@ -613,7 +636,7 @@ step_push() {
 start_after() {
     local log="$1"
     shift
-    run_cmd "$@" || echo "warning: not started: $(grep '^FAIL' "$log" 2>/dev/null | tail -1 | cut -c1-200) (see $log)" >&2
+    run_cmd "$@" </dev/null || echo "warning: not started: $(grep '^FAIL' "$log" 2>/dev/null | tail -1 | cut -c1-200) (see $log)" >&2
 }
 
 step_optional_after() {
@@ -623,36 +646,30 @@ step_optional_after() {
         ci_url=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("people",{}).get("ci_workflow_url",""))' "$cfg_json")
         ci_wait=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("people",{}).get("ci_wait_secs",1800))' "$cfg_json")
         people_jobs=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("people",{}).get("build_jobs",4))' "$cfg_json")
-        run_cmd bash -c "
-            if command -v systemd-run >/dev/null 2>&1; then
-                systemd-run --user --quiet --collect --unit='deploy-people-$tag' --slice='$SLICE' -p Nice=19 \
-                    ${SSH_AUTH_SOCK:+--setenv=SSH_AUTH_SOCK} ${DEPLOY_AGENT:+--setenv=DEPLOY_AGENT} \
-                    bash '$SCRIPT_DIR/people_after.sh' '$COMMIT' '$tag' '$STATE_DIR' '$BIN_DIR' '$people_jobs' '$ci_url' '$ci_wait'
-            else
-                bash '$SCRIPT_DIR/people_after.sh' '$COMMIT' '$tag' '$STATE_DIR' '$BIN_DIR' '$people_jobs' '$ci_url' '$ci_wait' &
-            fi
-        "
+        start_after "$LOG_DIR/people-$tag.log" detach "deploy-people-$tag" --slice="$SLICE" -p Nice=19 -- \
+            bash "$SCRIPT_DIR/people_after.sh" "$COMMIT" "$tag" "$STATE_DIR" "$BIN_DIR" "$people_jobs" "$ci_url" "$ci_wait"
     fi
 
-    local tf_json ios_after ios_wt tf_enabled
+    local tf_json ios_after ios_wt tf_enabled checks
     tf_json=$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1]).get("testflight",{})))' "$cfg_json")
     ios_after=$(python3 -c 'import json,sys; print(1 if json.loads(sys.argv[1]).get("ios_after_checks") else 0)' "$tf_json")
     ios_wt="${VENDETTA_WORKTREES:-$(dirname "$REPO")/$(basename "$REPO")-wt}/deploy-ios"
     if [ "$ios_after" = 1 ]; then
         if [ "$dry_run" = 1 ]; then
             echo "[dry-run] ios_after.sh $REPO $ios_wt $COMMIT $LAST $tag $STATE_DIR"
-        elif grep -q "'--after'" "$WORKTREE/tests/run.py" && python3 "$WORKTREE/tests/run.py" --tier deploy --changed "$LAST" --after 2>/dev/null | grep -q '^Checks:'; then
-            systemd-run --user --quiet --collect --unit="deploy-ios-$tag" --slice="$SLICE" -p Nice=19 \
-                ${DEPLOY_AGENT:+--setenv=DEPLOY_AGENT="$DEPLOY_AGENT"} \
+        elif ! checks=$(python3 "$WORKTREE/tests/run.py" --tier deploy --changed "$LAST" --after 2>&1); then
+            echo "warning: the iOS checks were not started: $(tail -1 <<<"$checks")" >&2
+        elif grep -q '^Checks:' <<<"$checks"; then
+            start_after "$LOG_DIR/ios-$tag.log" detach "deploy-ios-$tag" --slice="$SLICE" -p Nice=19 -- \
                 bash "$SCRIPT_DIR/ios_after.sh" "$REPO" "$ios_wt" "$COMMIT" "$LAST" "$tag" "$STATE_DIR"
         fi
     fi
 
-    while IFS= read -r hjson; do
-        [ -z "$hjson" ] && continue
+    mapfile -t hosts < <(agent_hosts_json)
+    for hjson in "${hosts[@]}"; do
         start_after "$LOG_DIR/agent-$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["place"])' "$hjson")-$tag.log" \
             bash "$SCRIPT_DIR/agent_after.sh" "$COMMIT" "$tag" "$STATE_DIR" "$hjson" start
-    done < <(agent_hosts_json)
+    done
 
     tf_enabled=$(python3 -c 'import json,sys; print(1 if json.loads(sys.argv[1]).get("enabled") else 0)' "$tf_json")
     if [ "$tf_enabled" = 1 ]; then
