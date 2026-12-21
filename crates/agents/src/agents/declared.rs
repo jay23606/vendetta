@@ -129,10 +129,12 @@ mod tests {
         let listed = list();
         let ids: Vec<_> = listed.iter().map(|harness| harness.id.as_str()).collect();
         use vendetta_base::harnesses::PROGRAM;
-        use vendetta_layers_testing::{BRIDGED, RECORDED, STRICT, WATCHED};
+        use vendetta_layers_testing::{BRIDGED, RECORDED, STORED, STRICT, WATCHED};
         assert_eq!(
             ids,
-            ["fixture", BRIDGED, STRICT, RECORDED, WATCHED, PROGRAM]
+            [
+                "fixture", BRIDGED, STRICT, RECORDED, WATCHED, STORED, PROGRAM
+            ]
         );
         for harness in &listed {
             // Launchable only while its program, here its id, is on PATH.
@@ -142,7 +144,8 @@ mod tests {
                     && crate::agents::harnesses::resolves(harness.id.as_str())
             );
             assert!(harness.running);
-            if [BRIDGED, STRICT, RECORDED, WATCHED, PROGRAM].contains(&harness.id.as_str()) {
+            if [BRIDGED, STRICT, RECORDED, WATCHED, STORED, PROGRAM].contains(&harness.id.as_str())
+            {
                 assert!(harness.icon.logo.is_none(), "the fixtures declare none");
                 continue;
             }

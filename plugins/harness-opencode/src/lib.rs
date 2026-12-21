@@ -1,12 +1,13 @@
 //! OpenCode as a Vendetta harness: launched and resumed by session ID, its
 //! questions and images answered through the plugin `install` puts in its
-//! config folder; its transcripts are not read.
+//! config folder; it keeps no transcripts, and titles are read from its database.
 
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 use vendetta_harness::{Extension, ExtensionFile, Plugin, ResumeTarget, Unattended};
 use vendetta_protocol::{Capability, Declaration, Detect, HarnessIcon, Logo, ProviderId};
 
+mod titles;
 mod tools;
 
 pub struct OpenCode;
@@ -39,6 +40,7 @@ impl Plugin for OpenCode {
                 Capability::NativeImages,
                 Capability::NativeInteraction,
                 Capability::SystemInstructions,
+                Capability::ConversationTitles,
             ],
             detect: Detect {
                 names: vendetta_harness::owned(&["opencode"]),
@@ -52,6 +54,14 @@ impl Plugin for OpenCode {
             open_transcript_prefix: None,
             pane_title: Default::default(),
         }
+    }
+    fn stored_title(&self, id: &str) -> Option<String> {
+        titles::title(&titles::database()?, id)
+    }
+    fn title_files(&self) -> Vec<PathBuf> {
+        titles::database()
+            .map(|database| titles::files(&database))
+            .unwrap_or_default()
     }
     fn unattended(&self) -> Unattended {
         // OPENCODE_PERMISSION is JSON, including the string's quotes.

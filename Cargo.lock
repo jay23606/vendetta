@@ -5084,6 +5084,7 @@ name = "vendetta-harness-opencode"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "rusqlite",
  "schemars",
  "serde_json",
  "tempfile",

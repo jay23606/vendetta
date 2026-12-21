@@ -4,6 +4,7 @@
 mod calls;
 mod sessions;
 mod support;
+mod titles;
 mod tools;
 mod transcripts;
 mod usage;

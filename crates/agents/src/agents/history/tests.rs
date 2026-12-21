@@ -322,6 +322,10 @@ fn reused_live_pane_does_not_supply_a_conversation_title() {
             .title
             .is_empty()
     );
+    // One with no transcript to read it from later keeps the title it shows.
+    let mut stored = pane.clone();
+    stored.agents[0].provider = vendetta_layers_testing::STORED.parse().unwrap();
+    assert_eq!(live_entries(&[stored], &[])[0].title, "New conversation");
     // A harness that titles its pane is named by it.
     let mut titled = pane.clone();
     titled.agents[0].provider = vendetta_layers_testing::BRIDGED.parse().unwrap();

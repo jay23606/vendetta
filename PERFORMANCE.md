@@ -108,6 +108,11 @@ changes is kept for a bounded time, never forever.
 - An unchanged history folder's listing is reused for at most 2 s: the Overview statted every
   transcript (~2,200) on each call; live it now stats ~24.
 - `list_projects` read the config ~274 times per call; it now reads it once.
+- A conversation's title is asked for when a file its harness named changed, at most every 5 s,
+  off the scan. One not recorded yet, which its harness looks through its folders for, is asked
+  about after 5, 10, 20, 40, then 60 s until its agent does something
+  (`crates/agents/src/agents/discovery/live.rs`, `Known`). Claude's title is read from its
+  transcript's last 256 KiB, 2 MiB at most.
 
 ## Redraw only what changed
 

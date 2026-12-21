@@ -621,36 +621,29 @@ fn a_status_record_counts_only_for_its_own_harness_process_and_start() {
     }
 }
 
-/// An omp started by hand in a terminal, outside tmux, has no pane title:
-/// its title is the one omp writes into the transcript it holds open, named
-/// `<time>_<id>.jsonl` with no prefix the harness declares, never its
-/// folder's name. The fixture harness keeps omp's transcripts and titles.
-#[test]
-fn an_agent_outside_tmux_is_titled_from_the_transcript_it_holds_open() {
-    vendetta_layers_testing::serve();
-    vendetta_base::serving();
-    let dir = vendetta_layers_testing::tempdir().unwrap();
-    let id = "01a269e4-f29c-757b-8963-aced61ccb3d1";
-    let transcript = dir
-        .path()
-        .join(format!("2026-12-12T10-55-41-724Z_{id}.jsonl"));
-    let title = serde_json::json!({"type": "title", "v": 1, "title": "Install Helix"});
-    let header = serde_json::json!({"type": "session", "id": id, "cwd": dir.path()});
-    fs::write(&transcript, format!("{title}\n{header}\n")).unwrap();
-    // Started by a shell that exits at once: its ancestry holds no tmux this
-    // test may itself run under.
-    let idle = idler(dir.path(), Some("fixture"));
+/// Starts a stand-in of `provider`, running as `name`, by a shell that exits
+/// at once: its ancestry holds no tmux this test may itself run under. It
+/// reports conversation `id` and holds `open` open, then this answers what
+/// it is discovered as by the pass after it is titled `title`, its harness
+/// having answered by then, else as after the deadline.
+fn orphan_titled(
+    dir: &std::path::Path,
+    (provider, name): (&str, &str),
+    id: &str,
+    open: &std::path::Path,
+    title: &str,
+) -> Discovered {
+    // A copy of its own: the one before, just killed, may still run its copy.
+    let program = dir.join(format!("program-{id}"));
+    fs::create_dir_all(&program).unwrap();
+    let idle = idler(&program, Some(name));
     let mut shell = vendetta_instance::command("/bin/sh");
     shell
-        .args([
-            "-c",
-            "\"$@\" < \"$TRANSCRIPT\" > /dev/null 2>&1 & echo $!",
-            "sh",
-        ])
+        .args(["-c", "\"$@\" < \"$OPEN\" > /dev/null 2>&1 & echo $!", "sh"])
         .arg(idle.get_program())
         .args(idle.get_args())
-        .env("TRANSCRIPT", &transcript)
-        .current_dir(dir.path());
+        .env("OPEN", open)
+        .current_dir(dir);
     for (name, value) in idle.get_envs() {
         match value {
             Some(value) => shell.env(name, value),
@@ -667,38 +660,121 @@ fn an_agent_outside_tmux_is_titled_from_the_transcript_it_holds_open() {
     let state = crate::agents::hooks::directory();
     fs::create_dir_all(&state).unwrap();
     let record = serde_json::json!({
-        "provider": "fixture", "pid": pid, "process_start": process_start(pid),
+        "provider": provider, "pid": pid, "process_start": process_start(pid),
         "session_id": id, "state": "idle", "detail": "Ready",
         "updated_ms": chrono::Utc::now().timestamp_millis(),
     });
     fs::write(
-        state.join(format!("fixture-{pid}.json")),
+        state.join(format!("{provider}-{pid}.json")),
         serde_json::to_vec(&record).unwrap(),
     )
     .unwrap();
     let mut monitor = Monitor::default();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    let titled = loop {
-        // The first pass asks; a later one reads the answer.
-        let found = monitor
+    let mut scan = || {
+        monitor
             .all_agents()
             .into_iter()
-            .find(|found| found.agent.pid == pid && found.agent.session_id == id);
-        if let Some(found) = &found
-            && found.agent.title == "Install Helix"
+            .find(|found| found.agent.pid == pid && found.agent.session_id == id)
+    };
+    let wait = std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        // The first pass asks; a later one reads the answer.
+        let found = scan();
+        if found
+            .as_ref()
+            .is_some_and(|found| found.agent.title == title)
+            || std::time::Instant::now() > deadline
         {
-            break Some(found.clone());
-        }
-        if std::time::Instant::now() > deadline {
-            break found;
+            break;
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
-    };
+    }
+    // Harness calls run in turn: this one after every ask so far.
+    crate::agents::harness_link::within(wait, || ()).expect("the harness answered");
+    let discovered = scan();
     // SAFETY: kill takes no pointers; the pid is the orphan this test started.
     unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-    let titled = titled.expect("discovered with its conversation");
-    assert!(!titled.multiplexed);
+    let discovered = discovered.expect("discovered with its conversation");
+    assert!(!discovered.multiplexed);
+    discovered
+}
+
+/// Writes conversation `id`'s transcript, as the fixture harness keeps omp's:
+/// `<time>_<id>.jsonl`, its title before its header.
+fn titled_transcript(folder: &std::path::Path, id: &str, title: &str) -> std::path::PathBuf {
+    fs::create_dir_all(folder).unwrap();
+    let transcript = folder.join(format!("2026-12-12T10-55-41-724Z_{id}.jsonl"));
+    let title = serde_json::json!({"type": "title", "v": 1, "title": title});
+    let header = serde_json::json!({"type": "session", "id": id, "cwd": folder});
+    fs::write(&transcript, format!("{title}\n{header}\n")).unwrap();
+    transcript
+}
+
+/// An omp started by hand in a terminal, outside tmux, has no pane title:
+/// its title is the one omp writes into the transcript it holds open, named
+/// `<time>_<id>.jsonl` with no prefix the harness declares, never its
+/// folder's name. The fixture harness keeps omp's transcripts and titles.
+#[test]
+fn an_agent_outside_tmux_is_titled_from_the_transcript_it_holds_open() {
+    vendetta_layers_testing::serve();
+    vendetta_base::serving();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let id = "01a269e4-f29c-757b-8963-aced61ccb3d1";
+    let transcript = titled_transcript(dir.path(), id, "Install Helix");
+    let fixture = ("fixture", "fixture");
+    let titled = orphan_titled(dir.path(), fixture, id, &transcript, "Install Helix");
     assert_eq!(titled.agent.title, "Install Helix");
+}
+
+/// Claude holds no transcript open, and omp a lock named for the conversation
+/// that is none: the harness finds the transcript by the conversation's id.
+#[test]
+fn an_agent_outside_tmux_that_holds_no_transcript_open_is_titled_by_its_id() {
+    vendetta_layers_testing::serve();
+    vendetta_base::serving();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    // SAFETY: each test runs in its own process, before any thread of it reads this.
+    unsafe { std::env::set_var("FIXTURE_AGENT_DIR", dir.path()) };
+    let fixture = ("fixture", "fixture");
+    let (none, locked) = (
+        "01a269e4-f29c-757b-8963-aced61ccb3d2",
+        "01a269e4-f29c-757b-8963-aced61ccb3d3",
+    );
+    let lock = dir.path().join(format!("{locked}.lock"));
+    fs::write(&lock, "").unwrap();
+    for (id, open) in [(none, std::path::Path::new("/dev/null")), (locked, &lock)] {
+        titled_transcript(&dir.path().join("sessions/project"), id, "Pair the Mac");
+        let titled = orphan_titled(dir.path(), fixture, id, open, "Pair the Mac");
+        assert_eq!(titled.agent.title, "Pair the Mac", "holding {open:?}");
+    }
+}
+
+/// OpenCode keeps no transcript: its title comes from its harness's store.
+/// Without one yet, an agent keeps its folder's name.
+#[test]
+fn an_agent_outside_tmux_of_a_harness_without_transcripts_is_titled_from_its_store() {
+    vendetta_layers_testing::serve();
+    vendetta_base::serving();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    // SAFETY: each test runs in its own process, before any thread of it reads this.
+    unsafe { std::env::set_var("FIXTURE_AGENT_DIR", dir.path()) };
+    let titles = dir.path().join("titles");
+    fs::create_dir_all(&titles).unwrap();
+    fs::write(titles.join("ses_1"), "Fix the invoice totals").unwrap();
+    let nothing = std::path::Path::new("/dev/null");
+    let stored = (vendetta_layers_testing::STORED, "stored-agent");
+    let titled = orphan_titled(
+        dir.path(),
+        stored,
+        "ses_1",
+        nothing,
+        "Fix the invoice totals",
+    );
+    assert_eq!(titled.agent.title, "Fix the invoice totals");
+    let folder = project(&dir.path().to_string_lossy());
+    let untitled = orphan_titled(dir.path(), stored, "ses_2", nothing, &folder);
+    assert_eq!(untitled.agent.title, folder);
 }
 
 /// An agent reporting to another state directory, as an owned test's

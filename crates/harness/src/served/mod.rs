@@ -99,6 +99,8 @@ pub struct Served {
     kit: Kit,
     /// The title indexes read so far, read on from where each ended.
     indexes: Mutex<HashMap<PathBuf, TitleIndex>>,
+    /// Where the conversations asked about by id alone were found.
+    located: Mutex<HashMap<String, PathBuf>>,
     /// The live agents whose transcripts say their status.
     watching: Arc<Mutex<watch::Watching>>,
 }
@@ -122,6 +124,7 @@ impl Served {
                 guarded: true,
             },
             indexes: Mutex::default(),
+            located: Mutex::default(),
             watching: Arc::default(),
         }
     }
@@ -278,7 +281,12 @@ impl Harness for Served {
     }
 
     fn titles(&self, sessions: &[TitleQuery]) -> Result<Titles> {
-        titles::titles(self.transcripts()?, &self.indexes, sessions)
+        ensure!(
+            self.kit.capabilities.conversation_titles || self.kit.capabilities.transcripts,
+            "unsupported: {} keeps no titles",
+            self.kit.id
+        );
+        titles::titles(&self.kit, &self.indexes, &self.located, sessions)
     }
 
     fn account(&self, transcript: &Path) -> Result<Option<std::path::PathBuf>> {

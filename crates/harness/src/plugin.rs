@@ -49,7 +49,8 @@ pub struct Capabilities {
     pub rewrites_transcripts: bool,
     /// Moves a running agent to another model or effort with its own commands.
     pub changes_model_live: bool,
-    /// Its conversations' titles come from their own metadata, never the pane's.
+    /// Its conversations' titles come from their own metadata; a pane's comes
+    /// first with `titles_pane`.
     pub conversation_titles: bool,
     /// Those titles are kept in a title index, apart from the transcript.
     pub index_titles: bool,
@@ -161,8 +162,14 @@ pub trait Plugin: Send + Sync {
         None
     }
 
-    /// The files apart from its transcripts that `conversation_title` reads:
-    /// a change to any asks for the title again.
+    /// The title of conversation `id`, for a harness that keeps no transcripts:
+    /// from a store of its own, one of `title_files`.
+    fn stored_title(&self, _id: &str) -> Option<String> {
+        None
+    }
+
+    /// The files apart from its transcripts that `conversation_title` or
+    /// `stored_title` reads: a change to any asks for the title again.
     fn title_files(&self) -> Vec<PathBuf> {
         Vec::new()
     }

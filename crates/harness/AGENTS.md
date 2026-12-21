@@ -5,6 +5,9 @@ Rules for `crates/harness` and the `plugins/harness-*` serving it; calls: `docs/
 - A harness plugin never reads or writes another plugin's files; a target's folder comes from
   `tools_register`.
 - Registration lives in the harness's user config or an extension, never launch arguments.
+- A title query names a conversation; its path is only a hint, what the agent holds open. The
+  harness finds the conversation by id when the hint is not its transcript, and answers which
+  files' changes ask again.
 - Codex loads no folder in place: its skills are links in `~/.codex/skills`, and a link into
   a target's folder is the registration's marker.
 - Where `tools_register` and `tools_import` write is one home per harness plugin: the user's, or
