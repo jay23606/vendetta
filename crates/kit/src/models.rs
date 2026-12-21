@@ -587,14 +587,7 @@ impl Message {
             note: message.note,
             rev: message.rev,
         };
-        if let Some(responses) = &mut shown.responses {
-            shown.tool_keys = crate::live_edits::strip(responses, 0);
-        } else if shown.text.contains(vendetta_app_wire::EDIT_MARK) {
-            // A mark outside a response is never shown.
-            let mut text = vec![std::mem::take(&mut shown.text)];
-            crate::live_edits::strip(&mut text, 0);
-            shown.text = text.remove(0);
-        }
+        shown.take_marks();
         // The agent got the references block; the owner sees the names as links.
         if shown.from == Sender::Owner
             && let Some((text, links)) = crate::mentions::shown(&shown.text)
@@ -640,6 +633,17 @@ impl Message {
             });
         }
         shown
+    }
+
+    /// Takes the tool lines' key marks out of its text, into `tool_keys`: no
+    /// message the kit holds has any, whether from a frame or a saved chat.
+    pub(crate) fn take_marks(&mut self) {
+        if let Some(responses) = &mut self.responses {
+            self.tool_keys = crate::live_edits::strip(responses, 0);
+        }
+        if self.text.contains(vendetta_app_wire::EDIT_MARK) {
+            self.text = crate::live_edits::split(&self.text).0.into_owned();
+        }
     }
 
     /// A message frame's payload, when it is one. An origin of a kind this

@@ -119,6 +119,29 @@ fn a_mark_outside_any_response_is_never_shown_or_saved() {
 }
 
 #[test]
+fn a_chat_saved_with_marks_loads_without_them_and_keeps_its_keys() {
+    let running = edit_only(json!({"responses": ["Looking.\n\n⏺ Bash(ls)", "Weighing it"]}));
+    let reply = json!({
+        "id": "2", "from": "agent", "ts": 2, "kind": "text", "format": "markdown", "text": "⏺ Read(a.rs)",
+    });
+    // As a build saved them whose kit did not know the marks.
+    let saved = engine(&json!([running, reply]))
+        .save_chat(&chat::key(None))
+        .replace("Bash(ls)", "Bash(ls)\u{FDD1}kone\u{FDD1}")
+        .replace("Read(a.rs)", "Read(a.rs)\u{FDD1}ktwo\u{FDD1}");
+    assert_eq!(saved.matches('\u{FDD1}').count(), 4);
+    let mut chat = Chat::new();
+    assert!(chat.load_chat(&chat::key(None), &saved));
+    let list = chat.list(&chat::key(None));
+    assert_eq!(
+        json!(list[0].responses),
+        json!(["Looking.\n\n⏺ Bash(ls)", "Weighing it"])
+    );
+    assert_eq!(json!(list[0].tool_keys), json!([[0, 2, "kone"]]));
+    assert_eq!(list[1].text, "⏺ Read(a.rs)");
+}
+
+#[test]
 fn a_status_for_a_change_never_held_adds_no_card() {
     let case = &fixture("live_edits")["delta"];
     let mut before = case["before"].clone();
