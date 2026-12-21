@@ -70,7 +70,7 @@ fn served() -> BTreeSet<&'static str> {
             "../../../crates/people/src/people/peers/route.rs"
         )),
         route(include_str!(
-            "../../../crates/people/src/people/sandboxes/route.rs"
+            "../../../crates/people/src/people/sandboxes/route/mod.rs"
         )),
         route(include_str!("../../worker/fleet.rs")),
     ] {
