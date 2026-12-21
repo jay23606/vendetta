@@ -17,7 +17,11 @@ on:
       - plugins/harness-omp/**
       - plugins/harness-codex/**
       - plugins/harness-agy/**
+      - plugins/tools/**
+      - plugins/provision-podman/**
+      - plugins/provision-docker/**
       - integrations/**
+      - workflows/default/**
       - fixtures/**
       - config.example.toml
       - Cargo.toml

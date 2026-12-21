@@ -159,6 +159,12 @@ paths = ["tests/fixtures/real_harness.py", "tests/real_harness_guard.py"]
 note = "The real-harness guard ignores the owner's worker registering the host's tools and names any other change; a temporary home, builds nothing."
 
 [[test]]
+run = "python3 tests/sandbox_image_sources.py"
+tier = "gate"
+paths = ["integrations/sandbox/Dockerfile", "integrations/sandbox/sources.sh", ".github/workflows/sandbox-image.yml", "**/Cargo.toml", "Cargo.lock", "tests/sandbox_image_sources.py"]
+note = "Every local path dependency of an image binary in integrations/sandbox/Dockerfile is covered by integrations/sandbox/sources.sh and .github/workflows/sandbox-image.yml, and the two lists match; builds nothing."
+
+[[test]]
 run = "cargo nextest run -p vendetta-instance"
 paths = ["crates/instance/**"]
 note = "Instance locals, threads that carry their instance, and its environment."
