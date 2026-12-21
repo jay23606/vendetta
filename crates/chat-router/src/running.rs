@@ -661,9 +661,11 @@ impl Router {
                     &destination,
                     agent,
                     &message.text,
-                    &anchor,
-                    &message.id,
-                    before_cursor.as_deref(),
+                    crate::router::reply_media::ReplyContext {
+                        anchor: &anchor,
+                        message_id: &message.id,
+                        cursor: before_cursor.as_deref(),
+                    },
                     &mut parts,
                 )?;
                 let total_chunks = parts.len() + images.len() + videos.len();

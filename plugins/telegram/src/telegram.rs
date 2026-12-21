@@ -653,26 +653,32 @@ impl Transport for Telegram {
         let silent = self.silent(destination);
         let filename = format!("image.{}", image.extension());
         let result = if image.photo_compatible() {
-            self.client.send_photo_bytes(
-                self.owner_id,
-                thread_id,
-                silent,
-                caption,
-                &filename,
-                image.mime(),
-                image.bytes(),
-            )
+            self.client
+                .send_photo_bytes(vendetta_telegram_bot::api::UploadMedia {
+                    chat_id: self.owner_id,
+                    thread_id,
+                    reply_to_message_id: None,
+                    disable_notification: silent,
+                    disable_content_type_detection: false,
+                    caption,
+                    filename: &filename,
+                    mime: image.mime(),
+                    bytes: image.bytes(),
+                })
         } else {
             // Keep non-photo WebP files as documents, not automatically detected stickers.
             self.client.send_document_bytes(
-                self.owner_id,
-                thread_id,
-                silent,
-                true,
-                caption,
-                &filename,
-                image.mime(),
-                image.bytes(),
+                vendetta_telegram_bot::api::UploadMedia {
+                    chat_id: self.owner_id,
+                    thread_id,
+                    reply_to_message_id: None,
+                    disable_notification: silent,
+                    disable_content_type_detection: true,
+                    caption,
+                    filename: &filename,
+                    mime: image.mime(),
+                    bytes: image.bytes(),
+                },
                 self.client.deadline(),
             )
         }
@@ -743,14 +749,17 @@ impl Transport for Telegram {
         let result = self
             .client
             .send_document_bytes(
-                self.owner_id,
-                payload["message_thread_id"].as_i64(),
-                self.silent(destination),
-                false,
-                caption,
-                &file.name,
-                &file.mime,
-                &file.bytes,
+                vendetta_telegram_bot::api::UploadMedia {
+                    chat_id: self.owner_id,
+                    thread_id: payload["message_thread_id"].as_i64(),
+                    reply_to_message_id: None,
+                    disable_notification: self.silent(destination),
+                    disable_content_type_detection: false,
+                    caption,
+                    filename: &file.name,
+                    mime: &file.mime,
+                    bytes: &file.bytes,
+                },
                 Instant::now() + FILE_TIMEOUT,
             )
             .map_err(map_api_error)?;

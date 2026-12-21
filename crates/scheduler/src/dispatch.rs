@@ -181,49 +181,46 @@ pub fn trigger(
         agents,
         &|schedule| agents.dispatch(&socket, schedule),
         &paths,
-        Some(id),
-        Utc::now().timestamp(),
-        None,
-        true,
-        Some(trigger),
+        DispatchOptions {
+            explicit: Some(id),
+            trigger: Some(trigger),
+            now: Utc::now().timestamp(),
+            expected: None,
+            evaluate_cron: true,
+        },
     )?)?)
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct DispatchOptions<'a> {
+    pub(crate) explicit: Option<&'a str>,
+    pub(crate) trigger: Option<&'a Trigger>,
+    pub(crate) now: i64,
+    pub(crate) expected: Option<&'a Schedule>,
+    pub(crate) evaluate_cron: bool,
+}
+
 pub(crate) fn execute(
     agents: &dyn Agents,
     dispatch: &dyn Fn(&Schedule) -> Result<serde_json::Value>,
     paths: &Paths,
-    explicit: Option<&str>,
-    now: i64,
-    expected: Option<&Schedule>,
-    evaluate_cron: bool,
-    trigger: Option<&Trigger>,
+    options: DispatchOptions<'_>,
 ) -> Result<Vec<serde_json::Value>> {
-    let outcomes = execute_with(
-        agents,
-        paths,
+    execute_with(agents, paths, options, dispatch)
+}
+
+pub(crate) fn execute_with(
+    agents: &dyn Agents,
+    paths: &Paths,
+    options: DispatchOptions<'_>,
+    mut dispatch: impl FnMut(&Schedule) -> Result<serde_json::Value>,
+) -> Result<Vec<serde_json::Value>> {
+    let DispatchOptions {
         explicit,
         trigger,
         now,
         expected,
         evaluate_cron,
-        dispatch,
-    )?;
-    Ok(outcomes)
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn execute_with(
-    agents: &dyn Agents,
-    paths: &Paths,
-    explicit: Option<&str>,
-    trigger: Option<&Trigger>,
-    now: i64,
-    expected: Option<&Schedule>,
-    evaluate_cron: bool,
-    mut dispatch: impl FnMut(&Schedule) -> Result<serde_json::Value>,
-) -> Result<Vec<serde_json::Value>> {
+    } = options;
     ensure!(
         trigger.is_none() || explicit.is_some(),
         "A trigger runs one named schedule"

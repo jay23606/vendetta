@@ -118,15 +118,15 @@ fn throwaway_runs_have_no_network_unless_asked() {
         path: "/run/vendetta-claude".into(),
         read_only: true,
     }];
-    let check = runtime(Kind::Docker).run_once_arguments(
-        "t:1",
-        "/usr/local/bin/claude",
-        &strings(&["-p", "ok"]),
-        &binds,
-        &[],
-        false,
-        None,
-    );
+    let check = runtime(Kind::Docker).run_once_arguments(RunOnceArgs {
+        image: "t:1",
+        entrypoint: "/usr/local/bin/claude",
+        args: &strings(&["-p", "ok"]),
+        binds: &binds,
+        volumes: &[],
+        network: false,
+        user: None,
+    });
     assert_eq!(
         check,
         [
@@ -141,15 +141,15 @@ fn throwaway_runs_have_no_network_unless_asked() {
             "ok"
         ]
     );
-    let version = runtime(Kind::Podman).run_once_arguments(
-        "t:1",
-        "/usr/local/bin/vendetta",
-        &strings(&["--version"]),
-        &[],
-        &[],
-        true,
-        None,
-    );
+    let version = runtime(Kind::Podman).run_once_arguments(RunOnceArgs {
+        image: "t:1",
+        entrypoint: "/usr/local/bin/vendetta",
+        args: &strings(&["--version"]),
+        binds: &[],
+        volumes: &[],
+        network: true,
+        user: None,
+    });
     assert_eq!(
         version,
         [
@@ -398,15 +398,15 @@ fn a_throwaway_run_as_root_names_its_user() {
         volume: "v-claude".into(),
         path: "/home/agent/.claude".into(),
     }];
-    let arguments = runtime(Kind::Docker).run_once_arguments(
-        "t:1",
-        "/bin/sh",
-        &strings(&["-c", "true"]),
-        &[],
-        &volumes,
-        false,
-        Some("root"),
-    );
+    let arguments = runtime(Kind::Docker).run_once_arguments(RunOnceArgs {
+        image: "t:1",
+        entrypoint: "/bin/sh",
+        args: &strings(&["-c", "true"]),
+        binds: &[],
+        volumes: &volumes,
+        network: false,
+        user: Some("root"),
+    });
     assert_eq!(
         arguments,
         [

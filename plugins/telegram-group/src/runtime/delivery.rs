@@ -85,16 +85,32 @@ pub(super) fn sync_baselines(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct DeliveryState<'a> {
+    pub(super) outbound_queue: &'a mut VecDeque<PendingSend>,
+    pub(super) cursors: &'a mut HashMap<String, String>,
+    pub(super) active_turns: &'a mut HashMap<String, GroupTurn>,
+}
+
+pub(super) struct ReplyFilter<'a> {
+    pub(super) resync: bool,
+    pub(super) transcript_processes: &'a HashSet<String>,
+}
+
+pub(super) struct ConversationTarget<'a> {
+    pub(super) key: &'a str,
+    pub(super) agent_id: &'a str,
+    pub(super) agent_cwd: &'a Path,
+    pub(super) is_sandboxed: bool,
+    pub(super) is_busy_or_waiting: bool,
+    pub(super) is_conflicted: bool,
+}
+
 pub(super) fn deliver_new_replies(
     feed: &dyn WorkerClient,
-    outbound_queue: &mut VecDeque<PendingSend>,
+    state: &mut DeliveryState<'_>,
     agents: &[AgentInfo],
     resolved: &ResolvedBindings,
-    resync: bool,
-    transcript_processes: &HashSet<String>,
-    cursors: &mut HashMap<String, String>,
-    active_turns: &mut HashMap<String, GroupTurn>,
+    filter: ReplyFilter<'_>,
     heartbeat: &Heartbeat,
     read_retry: Duration,
 ) {
@@ -104,7 +120,7 @@ pub(super) fn deliver_new_replies(
         heartbeat.beat();
         match status {
             BindingStatus::Exact(TargetAgent::Live(agent)) => {
-                if !resync && !transcript_processes.contains(&agent.process_key) {
+                if !filter.resync && !filter.transcript_processes.contains(&agent.process_key) {
                     continue;
                 }
                 let key = &agent.conversation_key;
@@ -119,7 +135,8 @@ pub(super) fn deliver_new_replies(
                     continue;
                 }
                 // A turn waiting to read again does so on its own schedule.
-                if active_turns
+                if state
+                    .active_turns
                     .get(key)
                     .and_then(|turn| turn.read_deferred_at)
                     .is_some_and(|at| at.elapsed() < read_retry)
@@ -128,37 +145,37 @@ pub(super) fn deliver_new_replies(
                 }
                 deliver_for_conversation(
                     feed,
-                    outbound_queue,
-                    key,
-                    &agent.id,
-                    Path::new(&agent.cwd),
-                    agent.sandbox.is_some(),
-                    agent_is_busy_or_waiting(agent),
-                    resolved.conflicted_keys.contains(key),
-                    cursors,
-                    active_turns,
+                    state,
+                    ConversationTarget {
+                        key,
+                        agent_id: &agent.id,
+                        agent_cwd: Path::new(&agent.cwd),
+                        is_sandboxed: agent.sandbox.is_some(),
+                        is_busy_or_waiting: agent_is_busy_or_waiting(agent),
+                        is_conflicted: resolved.conflicted_keys.contains(key),
+                    },
                     heartbeat,
                 );
             }
-            BindingStatus::Exact(TargetAgent::History(entry)) if resync => {
+            BindingStatus::Exact(TargetAgent::History(entry)) if filter.resync => {
                 let key = &entry.conversation_key;
                 if key.is_empty()
-                    || !active_turns.contains_key(key)
+                    || !state.active_turns.contains_key(key)
                     || !processed_keys.insert(key.clone())
                 {
                     continue;
                 }
                 deliver_for_conversation(
                     feed,
-                    outbound_queue,
-                    key,
-                    &entry.id,
-                    Path::new(&entry.entry.cwd),
-                    entry.sandbox.is_some(),
-                    false,
-                    resolved.conflicted_keys.contains(key),
-                    cursors,
-                    active_turns,
+                    state,
+                    ConversationTarget {
+                        key,
+                        agent_id: &entry.id,
+                        agent_cwd: Path::new(&entry.entry.cwd),
+                        is_sandboxed: entry.sandbox.is_some(),
+                        is_busy_or_waiting: false,
+                        is_conflicted: resolved.conflicted_keys.contains(key),
+                    },
                     heartbeat,
                 );
             }
@@ -172,7 +189,7 @@ pub(super) fn deliver_new_replies(
         if key.is_empty() || !resolved.conflicted_keys.contains(key) {
             continue;
         }
-        if !resync && !transcript_processes.contains(&agent.process_key) {
+        if !filter.resync && !filter.transcript_processes.contains(&agent.process_key) {
             continue;
         }
         if !processed_keys.insert(key.clone()) {
@@ -180,34 +197,39 @@ pub(super) fn deliver_new_replies(
         }
         deliver_for_conversation(
             feed,
-            outbound_queue,
-            key,
-            &agent.id,
-            Path::new(&agent.cwd),
-            agent.sandbox.is_some(),
-            agent_is_busy_or_waiting(agent),
-            true,
-            cursors,
-            active_turns,
+            state,
+            ConversationTarget {
+                key,
+                agent_id: &agent.id,
+                agent_cwd: Path::new(&agent.cwd),
+                is_sandboxed: agent.sandbox.is_some(),
+                is_busy_or_waiting: agent_is_busy_or_waiting(agent),
+                is_conflicted: true,
+            },
             heartbeat,
         );
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn deliver_for_conversation(
     feed: &dyn WorkerClient,
-    outbound_queue: &mut VecDeque<PendingSend>,
-    key: &str,
-    agent_id: &str,
-    agent_cwd: &Path,
-    is_sandboxed: bool,
-    is_busy_or_waiting: bool,
-    is_conflicted: bool,
-    cursors: &mut HashMap<String, String>,
-    active_turns: &mut HashMap<String, GroupTurn>,
+    state: &mut DeliveryState<'_>,
+    target: ConversationTarget<'_>,
     heartbeat: &Heartbeat,
 ) {
+    let DeliveryState {
+        outbound_queue,
+        cursors,
+        active_turns,
+    } = state;
+    let ConversationTarget {
+        key,
+        agent_id,
+        agent_cwd,
+        is_sandboxed,
+        is_busy_or_waiting,
+        is_conflicted,
+    } = target;
     let Some(mut cursor) = cursors.get(key).cloned() else {
         eprintln!("vendetta-telegram-group: skipping reply delivery for {key}: no baseline cursor");
         return;

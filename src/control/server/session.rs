@@ -28,6 +28,22 @@ use vendetta_protocol::{Event, Frame, Subscribe, Topic, rpc::plugins as rpc_plug
 /// reuses one in, a terminal's kept panes' 30 s.
 pub(super) const IDLE_RELEASE: Duration = Duration::from_secs(60);
 
+/// Per-connection plugin and capability registration flags.
+#[derive(Default)]
+pub(super) struct Registrations {
+    pub(super) proxy_reported: bool,
+    pub(super) git_reported: bool,
+    pub(super) shares_reported: bool,
+    pub(super) tools_reported: bool,
+    pub(super) declared_providers: bool,
+    pub(super) published_ui: bool,
+    pub(super) declared_services: bool,
+    pub(super) declared_harness: bool,
+    pub(super) tailnet_reported: bool,
+    pub(super) exposed_public: bool,
+    pub(super) annotated: bool,
+}
+
 /// One connection's state between its requests, once it said hello.
 pub(super) struct Session {
     pub(super) control: Control,
@@ -44,17 +60,7 @@ pub(super) struct Session {
     pub(super) forget: Option<String>,
     /// The sandbox's reporter: the host's link, acting for the owner.
     pub(super) reporter: bool,
-    pub(super) proxy_reported: bool,
-    pub(super) git_reported: bool,
-    pub(super) shares_reported: bool,
-    pub(super) tools_reported: bool,
-    pub(super) declared_providers: bool,
-    pub(super) published_ui: bool,
-    pub(super) declared_services: bool,
-    pub(super) declared_harness: bool,
-    pub(super) tailnet_reported: bool,
-    pub(super) exposed_public: bool,
-    pub(super) annotated: bool,
+    pub(super) registrations: Registrations,
 }
 
 impl Session {
@@ -124,17 +130,7 @@ impl Session {
             subscription: None,
             forget,
             reporter,
-            proxy_reported: false,
-            git_reported: false,
-            shares_reported: false,
-            tools_reported: false,
-            declared_providers: false,
-            published_ui: false,
-            declared_services: false,
-            declared_harness: false,
-            tailnet_reported: false,
-            exposed_public: false,
-            annotated: false,
+            registrations: Registrations::default(),
         })
     }
 
@@ -150,17 +146,7 @@ impl Session {
             subscription,
             forget: _,
             reporter,
-            proxy_reported,
-            git_reported,
-            shares_reported,
-            tools_reported,
-            declared_providers,
-            published_ui,
-            declared_services,
-            declared_harness,
-            tailnet_reported,
-            exposed_public,
-            annotated,
+            registrations,
         } = self;
         let (coordinator, connection, reporter) = (*coordinator, *connection, *reporter);
         let (tmux_socket, hub, supervision, stop) = (
@@ -265,26 +251,18 @@ impl Session {
             method => match dispatch::try_handle(
                 method,
                 params,
-                control,
-                peer,
-                connection,
-                reporter,
-                as_proxy,
-                hub,
-                supervision,
-                stop,
-                writer,
-                declared_harness,
-                declared_providers,
-                published_ui,
-                declared_services,
-                proxy_reported,
-                tools_reported,
-                shares_reported,
-                git_reported,
-                annotated,
-                tailnet_reported,
-                exposed_public,
+                dispatch::DispatchContext {
+                    control,
+                    peer,
+                    connection,
+                    reporter,
+                    as_proxy,
+                    hub,
+                    supervision,
+                    stop,
+                    writer,
+                },
+                registrations,
             ) {
                 ControlFlow::Break(handled) => handled,
                 ControlFlow::Continue(params) => match method {
@@ -463,27 +441,32 @@ impl Session {
         let mut hub = hub.lock().unwrap();
         let connection = self.connection;
         // This worker's own Claude proxy ended: its report goes; the coordinator's stays.
-        if self.proxy_reported {
+        if self.registrations.proxy_reported {
             vendetta_people::claude_proxy::forget();
         }
-        if self.git_reported
+        if self.registrations.git_reported
             && !crate::worker::proxies::elsewhere(vendetta_base::proxies::GIT_PLUGIN)
         {
             vendetta_people::git_proxy::forget();
         }
-        if self.shares_reported && vendetta_people::people::sharing::reported::forget() {
+        if self.registrations.shares_reported
+            && vendetta_people::people::sharing::reported::forget()
+        {
             hub.publish(&Event::People);
         }
-        if self.tools_reported {
+        if self.registrations.tools_reported {
             crate::tools::forget();
         }
-        if self.tailnet_reported {
+        if self.registrations.tailnet_reported {
             vendetta_people::people::tailnet::forget();
         }
-        if self.exposed_public && vendetta_people::people::tailnet::forget_public(connection) {
+        if self.registrations.exposed_public
+            && vendetta_people::people::tailnet::forget_public(connection)
+        {
             hub.publish(&Event::ExposeTargets);
         }
-        if self.annotated && vendetta_agents::agents::annotations::forget(connection) {
+        if self.registrations.annotated && vendetta_agents::agents::annotations::forget(connection)
+        {
             hub.publish(&Event::Agents);
             hub.publish(&Event::History);
         }
@@ -492,21 +475,23 @@ impl Session {
         if crate::chooser::choosers::hide(connection) {
             hub.publish(&Event::Choosers);
         }
-        if self.published_ui
+        if self.registrations.published_ui
             && let Some(plugin) = vendetta_plugins::ui::forget(connection)
         {
             hub.publish(&Event::Ui { plugin });
         }
-        if self.declared_services && vendetta_plugins::services::forget(connection) {
+        if self.registrations.declared_services && vendetta_plugins::services::forget(connection) {
             hub.publish(&Event::Services);
         }
-        if self.declared_harness
+        if self.registrations.declared_harness
             && vendetta_agents::agents::harness_plugins::disconnected(connection)
         {
             hub.publish(&Event::Harnesses);
         }
         hub.deliverers.remove(&connection);
-        if self.declared_providers && vendetta_people::people::connections::forget(connection) {
+        if self.registrations.declared_providers
+            && vendetta_people::people::connections::forget(connection)
+        {
             vendetta_people::people::connections::plumb(
                 &vendetta_protocol_rt::state_directory(),
                 &vendetta_people::people::connections::sandboxes(),

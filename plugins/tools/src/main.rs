@@ -422,10 +422,12 @@ fn run() -> Result<()> {
                 &live.target.spot(),
                 &relay,
                 has_servers,
-                &given,
-                &consumer.store,
-                &live.target.bridge,
-                manifest.revision,
+                share::DesiredShare {
+                    given: &given,
+                    store: &consumer.store,
+                    bridge_path: &live.target.bridge,
+                    revision: manifest.revision,
+                },
             );
             live.share.revision = live.share.error.is_none().then_some(manifest.revision);
             if (live.share.error.clone(), live.share.revision) != before {

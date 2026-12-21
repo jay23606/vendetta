@@ -33,6 +33,17 @@ use vendetta_provision::{
 /// `vendetta-provision-fake`.
 const ROOT_ENV: &str = "VENDETTA_PROVISION_FAKE_ROOT";
 const BWRAP: &str = "bwrap";
+
+struct FakeRunOnce<'a> {
+    image: &'a str,
+    entrypoint: &'a str,
+    args: &'a [String],
+    binds: &'a [Bind],
+    volumes: &'a [vendetta_provision::Volume],
+    network: bool,
+    root: bool,
+    deadline: Duration,
+}
 const HOME: &str = "/home/agent";
 /// Where `root_shims` are inside, first on the `PATH` of a command run as root.
 const ROOT_SHIMS: &str = "/run/vendetta-fake-root";
@@ -459,18 +470,17 @@ impl Fake {
         argv
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn run_once(
-        &self,
-        image: &str,
-        entrypoint: &str,
-        args: &[String],
-        bind_list: &[Bind],
-        volumes: &[vendetta_provision::Volume],
-        network: bool,
-        root: bool,
-        deadline: Duration,
-    ) -> Result<vendetta_provision::Ran> {
+    fn run_once(&self, run: FakeRunOnce<'_>) -> Result<vendetta_provision::Ran> {
+        let FakeRunOnce {
+            image,
+            entrypoint,
+            args,
+            binds: bind_list,
+            volumes,
+            network,
+            root,
+            deadline,
+        } = run;
         let found =
             image::find(self, image)?.with_context(|| format!("{image}: image not known"))?;
         let scratch = self.root.join("runs").join(std::process::id().to_string());
@@ -659,16 +669,16 @@ impl Provisioner for Fake {
                 volumes,
                 network,
                 user,
-            } => json!(self.run_once(
-                &image,
-                &entrypoint,
-                &args,
-                &binds,
-                &volumes,
+            } => json!(self.run_once(FakeRunOnce {
+                image: &image,
+                entrypoint: &entrypoint,
+                args: &args,
+                binds: &binds,
+                volumes: &volumes,
                 network,
-                user.as_deref() == Some("root"),
-                deadline
-            )?),
+                root: user.as_deref() == Some("root"),
+                deadline,
+            })?),
             Request::Exec {
                 name,
                 user,

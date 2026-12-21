@@ -43,6 +43,25 @@ impl std::fmt::Display for Refused {
     }
 }
 
+/// Media payload and metadata for Telegram multipart upload endpoints.
+pub struct UploadMedia<'a> {
+    pub chat_id: i64,
+    pub thread_id: Option<i64>,
+    pub reply_to_message_id: Option<i64>,
+    pub disable_notification: bool,
+    pub disable_content_type_detection: bool,
+    pub caption: Option<&'a str>,
+    pub filename: &'a str,
+    pub mime: &'a str,
+    pub bytes: &'a [u8],
+}
+
+struct MultipartTarget<'a> {
+    method: &'static str,
+    field: &'a str,
+    boundary_prefix: &'a str,
+}
+
 impl std::error::Error for Refused {}
 
 /// Telegram reported that an edited message had identical content or markup.
@@ -605,7 +624,6 @@ impl BotClient {
     }
 
     /// Uploads 2..=10 [`Image`]s as a single album via `sendMediaGroup`.
-    #[allow(clippy::too_many_arguments)]
     pub fn send_media_group_images(
         &self,
         chat_id: i64,
@@ -680,29 +698,19 @@ impl BotClient {
     }
 
     /// Uploads raw photo bytes via `sendPhoto` multipart form data.
-    #[allow(clippy::too_many_arguments)]
-    pub fn send_photo_bytes(
-        &self,
-        chat_id: i64,
-        thread_id: Option<i64>,
-        disable_notification: bool,
-        caption: Option<&str>,
-        filename: &str,
-        mime: &str,
-        bytes: &[u8],
-    ) -> Result<Value> {
-        self.send_photo_bytes_reply(
-            chat_id,
-            thread_id,
-            None,
-            disable_notification,
-            caption,
-            filename,
-            mime,
-            bytes,
+    pub fn send_photo_bytes(&self, media: UploadMedia<'_>) -> Result<Value> {
+        self.send_multipart(
+            MultipartTarget {
+                method: "sendPhoto",
+                field: "photo",
+                boundary_prefix: "vendetta-image",
+            },
+            media,
+            self.deadline(),
         )
     }
 
+    // Kept: called with positional args by `plugins/telegram-group/src/telegram_io.rs` (being split in parallel).
     /// Uploads raw photo bytes via `sendPhoto` multipart form data, optionally replying to a message.
     #[allow(clippy::too_many_arguments)]
     pub fn send_photo_bytes_reply(
@@ -717,24 +725,27 @@ impl BotClient {
         bytes: &[u8],
     ) -> Result<Value> {
         self.send_multipart(
-            "sendPhoto",
-            "photo",
-            "vendetta-image",
-            chat_id,
-            thread_id,
-            reply_to_message_id,
-            disable_notification,
-            false,
-            caption,
-            filename,
-            mime,
-            bytes,
+            MultipartTarget {
+                method: "sendPhoto",
+                field: "photo",
+                boundary_prefix: "vendetta-image",
+            },
+            UploadMedia {
+                chat_id,
+                thread_id,
+                reply_to_message_id,
+                disable_notification,
+                disable_content_type_detection: false,
+                caption,
+                filename,
+                mime,
+                bytes,
+            },
             self.deadline(),
         )
     }
 
     /// Uploads 2..=10 photos as a single album via `sendMediaGroup` multipart form data.
-    #[allow(clippy::too_many_arguments)]
     pub fn send_media_group_photos(
         &self,
         chat_id: i64,
@@ -813,33 +824,19 @@ impl BotClient {
     }
 
     /// Uploads raw document bytes via `sendDocument` multipart form data.
-    #[allow(clippy::too_many_arguments)]
-    pub fn send_document_bytes(
-        &self,
-        chat_id: i64,
-        thread_id: Option<i64>,
-        disable_notification: bool,
-        disable_content_type_detection: bool,
-        caption: Option<&str>,
-        filename: &str,
-        mime: &str,
-        bytes: &[u8],
-        deadline: Instant,
-    ) -> Result<Value> {
-        self.send_document_bytes_reply(
-            chat_id,
-            thread_id,
-            None,
-            disable_notification,
-            disable_content_type_detection,
-            caption,
-            filename,
-            mime,
-            bytes,
+    pub fn send_document_bytes(&self, media: UploadMedia<'_>, deadline: Instant) -> Result<Value> {
+        self.send_multipart(
+            MultipartTarget {
+                method: "sendDocument",
+                field: "document",
+                boundary_prefix: "vendetta-file",
+            },
+            media,
             deadline,
         )
     }
 
+    // Kept: called with positional args by `plugins/telegram-group/src/telegram_io.rs` (being split in parallel).
     /// Uploads raw document bytes via `sendDocument` multipart form data, optionally replying to a message.
     #[allow(clippy::too_many_arguments)]
     pub fn send_document_bytes_reply(
@@ -856,22 +853,27 @@ impl BotClient {
         deadline: Instant,
     ) -> Result<Value> {
         self.send_multipart(
-            "sendDocument",
-            "document",
-            "vendetta-file",
-            chat_id,
-            thread_id,
-            reply_to_message_id,
-            disable_notification,
-            disable_content_type_detection,
-            caption,
-            filename,
-            mime,
-            bytes,
+            MultipartTarget {
+                method: "sendDocument",
+                field: "document",
+                boundary_prefix: "vendetta-file",
+            },
+            UploadMedia {
+                chat_id,
+                thread_id,
+                reply_to_message_id,
+                disable_notification,
+                disable_content_type_detection,
+                caption,
+                filename,
+                mime,
+                bytes,
+            },
             deadline,
         )
     }
 
+    // Kept: called with positional args by `plugins/telegram-group/src/telegram_io.rs` (being split in parallel).
     /// Uploads raw video bytes via `sendVideo` multipart form data, optionally replying to a message.
     #[allow(clippy::too_many_arguments)]
     pub fn send_video_bytes_reply(
@@ -887,22 +889,27 @@ impl BotClient {
         deadline: Instant,
     ) -> Result<Value> {
         self.send_multipart(
-            "sendVideo",
-            "video",
-            "vendetta-video",
-            chat_id,
-            thread_id,
-            reply_to_message_id,
-            disable_notification,
-            false,
-            caption,
-            filename,
-            mime,
-            bytes,
+            MultipartTarget {
+                method: "sendVideo",
+                field: "video",
+                boundary_prefix: "vendetta-video",
+            },
+            UploadMedia {
+                chat_id,
+                thread_id,
+                reply_to_message_id,
+                disable_notification,
+                disable_content_type_detection: false,
+                caption,
+                filename,
+                mime,
+                bytes,
+            },
             deadline,
         )
     }
 
+    // Kept: called with positional args by `plugins/telegram-group/src/telegram_io.rs` (being split in parallel).
     /// Uploads raw audio bytes via `sendAudio` multipart form data, optionally replying to a message.
     #[allow(clippy::too_many_arguments)]
     pub fn send_audio_bytes_reply(
@@ -918,39 +925,48 @@ impl BotClient {
         deadline: Instant,
     ) -> Result<Value> {
         self.send_multipart(
-            "sendAudio",
-            "audio",
-            "vendetta-audio",
-            chat_id,
-            thread_id,
-            reply_to_message_id,
-            disable_notification,
-            false,
-            caption,
-            filename,
-            mime,
-            bytes,
+            MultipartTarget {
+                method: "sendAudio",
+                field: "audio",
+                boundary_prefix: "vendetta-audio",
+            },
+            UploadMedia {
+                chat_id,
+                thread_id,
+                reply_to_message_id,
+                disable_notification,
+                disable_content_type_detection: false,
+                caption,
+                filename,
+                mime,
+                bytes,
+            },
             deadline,
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn send_multipart(
         &self,
-        method: &'static str,
-        field: &str,
-        boundary_prefix: &str,
-        chat_id: i64,
-        thread_id: Option<i64>,
-        reply_to_message_id: Option<i64>,
-        disable_notification: bool,
-        disable_content_type_detection: bool,
-        caption: Option<&str>,
-        filename: &str,
-        mime: &str,
-        bytes: &[u8],
+        target: MultipartTarget<'_>,
+        media: UploadMedia<'_>,
         deadline: Instant,
     ) -> Result<Value> {
+        let MultipartTarget {
+            method,
+            field,
+            boundary_prefix,
+        } = target;
+        let UploadMedia {
+            chat_id,
+            thread_id,
+            reply_to_message_id,
+            disable_notification,
+            disable_content_type_detection,
+            caption,
+            filename,
+            mime,
+            bytes,
+        } = media;
         ensure!(
             caption.is_none_or(
                 |caption| caption.encode_utf16().count() <= 1024 && !caption.contains('\0')

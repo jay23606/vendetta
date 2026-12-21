@@ -471,11 +471,13 @@ pub fn compare(turn: &Turn, scratch_root: &Path) -> Result<Changes> {
         // A blob past the size bound is listed, not diffed.
         let new = new.filter(|bytes| bytes.len() as u64 <= work::MAX_FILE);
         if let Some(file) = work::render(
-            path,
-            Kind::Unstaged,
-            letter,
-            old,
-            new,
+            work::RenderFile {
+                path,
+                kind: Kind::Unstaged,
+                letter,
+                old,
+                new,
+            },
             &mut total,
             &scratch.0,
             clock.step()?,

@@ -469,15 +469,16 @@ fn make_mount_points(context: &Sandboxes, sandbox: &Sandbox) -> Result<()> {
     arguments.extend(points.iter().map(String::as_str));
     context
         .on(sandbox)?
-        .run_once(
-            &image,
-            "/bin/sh",
-            &arguments,
-            Vec::new(),
-            spec.volumes,
-            false,
-            Duration::from_secs(300),
-        )?
+        .run_once(super::super::provisioner::RunOnce {
+            user: None,
+            image: &image,
+            entrypoint: "/bin/sh",
+            args: &arguments,
+            binds: Vec::new(),
+            volumes: spec.volumes,
+            network: false,
+            deadline: Duration::from_secs(300),
+        })?
         .checked("Making the sandbox's mount points in its volumes")
         .map(|_| ())
 }

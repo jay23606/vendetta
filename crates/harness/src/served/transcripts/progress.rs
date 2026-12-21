@@ -183,20 +183,15 @@ pub(crate) fn read_progress(
             cursor
         }
     };
-    let mut text = String::new();
-    let mut edits = Vec::new();
+    let mut accum = ProgressAccum {
+        text: String::new(),
+        edits: Vec::new(),
+        reset,
+    };
     // A baseline is already at the last committed record. An incomplete last
     // record remains unconsumed until its newline arrives.
-    scan_progress(
-        &mut file,
-        len,
-        provider,
-        &mut cursor,
-        &mut text,
-        &mut edits,
-        &mut reset,
-        content,
-    )?;
+    scan_progress(&mut file, len, provider, &mut cursor, &mut accum, content)?;
+    let ProgressAccum { text, edits, reset } = accum;
     ensure!(
         provider
             .session_metadata_file(&mut file, session_id)
@@ -301,17 +296,23 @@ fn baseline_progress(
     Ok(turn_start)
 }
 
-#[allow(clippy::too_many_arguments)]
+struct ProgressAccum {
+    text: String,
+    edits: Vec<LiveEdit>,
+    reset: bool,
+}
+
 fn scan_progress(
     file: &mut File,
     len: u64,
     provider: &Kit,
     cursor: &mut ProgressCursor,
-    text: &mut String,
-    edits: &mut Vec<LiveEdit>,
-    reset: &mut bool,
+    accum: &mut ProgressAccum,
     content: ProgressContent,
 ) -> Result<()> {
+    let text = &mut accum.text;
+    let edits = &mut accum.edits;
+    let reset = &mut accum.reset;
     file.seek(SeekFrom::Start(cursor.offset))?;
     let mut reader = BufReader::new(file.take(len.saturating_sub(cursor.offset)));
     let mut line = Vec::new();

@@ -289,21 +289,26 @@ fn flush_pending_albums_gathers_addressed_and_drops_unaddressed() {
     let mut outbound_queue = VecDeque::new();
     let (action_tx, action_rx) = mpsc::channel();
 
+    let mut waiting = Waiting::default();
     flush_pending_albums(
-        &NullWorker,
-        &bot,
+        &mut crate::runtime::prompts::PromptDispatch {
+            feed: &NullWorker,
+            bot: &bot,
+            resolved: &resolved,
+            in_flight_keys: &mut in_flight,
+            active_turns: &mut active_turns,
+            waiting: &mut waiting,
+            action_tx: &action_tx,
+        },
         &settings,
-        &resolved,
         &cursors,
         &mut pending_albums,
-        &mut in_flight,
-        &mut active_turns,
-        &mut Waiting::default(),
         &mut outbound_queue,
-        &action_tx,
-        ALBUM_QUIET,
-        ALBUM_DEADLINE,
-        now,
+        crate::runtime::prompts::AlbumWindow {
+            quiet: ALBUM_QUIET,
+            deadline: ALBUM_DEADLINE,
+            now,
+        },
     );
 
     assert!(pending_albums.is_empty());

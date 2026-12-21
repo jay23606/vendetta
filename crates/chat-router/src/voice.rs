@@ -2,6 +2,14 @@
 
 use super::*;
 
+pub(super) struct SpokenTarget<'a> {
+    pub(super) key: &'a str,
+    pub(super) root: bool,
+    pub(super) agent: (String, String, String),
+    pub(super) initial: Option<Agent>,
+    pub(super) kinds: &'a [ClipKind],
+}
+
 impl Router {
     /// Polling and draining are bounded. Failed discovery never authorizes closing topics.
     /// The worker's transcription as it answers now: a person's comes and goes
@@ -227,8 +235,17 @@ impl Router {
                 self.state.spoken.retain(|receipt| {
                     receipt.destination != update.destination || receipt.sequence != update.sequence
                 });
-                result = result
-                    .and(self.settle_spoken(update, &key, root, agent, initial, &kinds, outcome));
+                result = result.and(self.settle_spoken(
+                    update,
+                    SpokenTarget {
+                        key: &key,
+                        root,
+                        agent,
+                        initial,
+                        kinds: &kinds,
+                    },
+                    outcome,
+                ));
             }
             // The input that waited behind a settled send goes in order, whatever
             // became of it: at least one a tick, more while the tick has time.
@@ -306,17 +323,19 @@ impl Router {
         self.rejected_input(update, reason, why)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn settle_spoken(
         &mut self,
         mut update: Incoming,
-        key: &str,
-        root: bool,
-        agent: (String, String, String),
-        initial: Option<Agent>,
-        kinds: &[ClipKind],
+        target: SpokenTarget<'_>,
         outcome: crate::spoken::Outcome,
     ) -> Result<()> {
+        let SpokenTarget {
+            key,
+            root,
+            agent,
+            initial,
+            kinds,
+        } = target;
         let marked = kinds.iter().any(|kind| matches!(kind, ClipKind::Mark(_)));
         let texts = match outcome {
             crate::spoken::Outcome::Failed(why) => {

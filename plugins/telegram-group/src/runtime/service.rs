@@ -219,7 +219,6 @@ fn build_post_payloads(args: &PostArgs) -> Result<Vec<OutboundPayload>> {
     Ok(payloads)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn execute_post_service(
     bot: &BotClient,
     tracker: &mut BotMessageTracker,
@@ -267,7 +266,6 @@ fn execute_post_service(
     }))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn handle_service_call(
     feed: &dyn WorkerClient,
     bot: &BotClient,

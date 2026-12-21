@@ -266,7 +266,16 @@ pub fn call<V: Backend>(vms: &V, request: Request) -> Result<Value> {
             network,
             user,
         } if !volumes.is_empty() => json!(run_once(
-            vms, &image, entrypoint, args, &binds, &volumes, network, user
+            vms,
+            RunOnceSpec {
+                image: &image,
+                entrypoint,
+                args,
+                binds: &binds,
+                volumes: &volumes,
+                network,
+                user,
+            },
         )?),
         request @ (Request::Image { .. }
         | Request::ImageLabel { .. }
@@ -300,20 +309,29 @@ pub fn call<V: Backend>(vms: &V, request: Request) -> Result<Value> {
     })
 }
 
+struct RunOnceSpec<'a> {
+    image: &'a str,
+    entrypoint: String,
+    args: Vec<String>,
+    binds: &'a [Bind],
+    volumes: &'a [Volume],
+    network: bool,
+    user: Option<String>,
+}
+
 /// `run_once` with volumes: in the running VM that has them at the same
 /// paths, else in a throwaway VM, synced and removed after. An ext4 volume is
 /// never attached to two running VMs.
-#[allow(clippy::too_many_arguments)]
-pub fn run_once<V: Backend>(
-    vms: &V,
-    image: &str,
-    entrypoint: String,
-    args: Vec<String>,
-    binds: &[Bind],
-    volumes: &[Volume],
-    network: bool,
-    user: Option<String>,
-) -> Result<Ran> {
+fn run_once<V: Backend>(vms: &V, spec: RunOnceSpec<'_>) -> Result<Ran> {
+    let RunOnceSpec {
+        image,
+        entrypoint,
+        args,
+        binds,
+        volumes,
+        network,
+        user,
+    } = spec;
     ensure!(
         binds.is_empty(),
         "{NOT_SUPPORTED}: {} mounts nothing of this host's (binds)",

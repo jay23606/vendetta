@@ -10,9 +10,17 @@
 use crate::{
     PLUGIN,
     config::{Settings, validate},
-    runtime::{PollConfig, WorkerClient, run_loop},
+    runtime::{PollConfig, RuntimeClients, WorkerClient, run_loop},
     state::StateStore,
 };
+
+struct SpawnTarget {
+    worker: FakeWorker,
+    bot_init: MockBotState,
+    settings_val: Value,
+    config: PollConfig,
+    bot_timeout: Duration,
+}
 use anyhow::{Context, Result, anyhow, bail};
 use parking_lot::{Condvar, Mutex};
 use serde_json::{Value, json};
@@ -1085,25 +1093,29 @@ impl TestHarness {
             guard,
             tmp,
             state_dir,
+            SpawnTarget {
+                worker,
+                bot_init,
+                settings_val,
+                config,
+                bot_timeout,
+            },
+        )
+    }
+
+    fn spawn_in(
+        guard: parking_lot::MutexGuard<'static, ()>,
+        tmp: tempfile::TempDir,
+        state_dir: PathBuf,
+        target: SpawnTarget,
+    ) -> Self {
+        let SpawnTarget {
             worker,
             bot_init,
             settings_val,
             config,
             bot_timeout,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn spawn_in(
-        guard: parking_lot::MutexGuard<'static, ()>,
-        tmp: tempfile::TempDir,
-        state_dir: PathBuf,
-        worker: FakeWorker,
-        bot_init: MockBotState,
-        settings_val: Value,
-        config: PollConfig,
-        bot_timeout: Duration,
-    ) -> Self {
+        } = target;
         let settings: Settings = serde_json::from_value(settings_val).unwrap();
         let bot_stop = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
@@ -1152,7 +1164,16 @@ impl TestHarness {
         let config = *config;
         thread::spawn(move || {
             run_loop(
-                settings, store, client, identity, feed, actions, stop, config,
+                settings,
+                store,
+                RuntimeClients {
+                    bot: client,
+                    identity,
+                    feed,
+                    actions,
+                },
+                stop,
+                config,
             )
         })
     }

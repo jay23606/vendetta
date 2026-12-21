@@ -35,18 +35,52 @@ use vendetta_telegram_bot::api::{BotClient, MAX_VOICE_DOWNLOAD};
 const MAX_COMBINED_IMAGE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_COMBINED_DOCUMENT_BYTES: usize = 40 * 1024 * 1024;
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Clone, Copy)]
+pub(super) struct ActionTimings {
+    pub(super) typing_interval: Duration,
+    pub(super) resume_wait: Duration,
+    pub(super) resume_poll: Duration,
+}
+
+struct ActionContext<'a> {
+    actions: &'a dyn WorkerClient,
+    bot: &'a BotClient,
+    timings: ActionTimings,
+    stop: &'a AtomicBool,
+}
+
+#[derive(Clone, Copy)]
+struct ChatTarget {
+    chat_id: i64,
+    thread_id: Option<i64>,
+}
+
+struct DeliverPromptInput<'a> {
+    target: ChatTarget,
+    message_id: i64,
+    binding: &'a GroupBinding,
+    prompt_text: &'a str,
+    media: &'a InboundMedia,
+    target_key: &'a str,
+    needs_resume: bool,
+    already_baselined: bool,
+}
+
 pub(super) fn actions_worker<A: WorkerClient>(
     actions: A,
     bot: BotClient,
     mut media_cache: PhotoCache,
     rx: mpsc::Receiver<ActionJob>,
     tx: mpsc::Sender<ActionOutcome>,
-    typing_interval: Duration,
-    resume_wait: Duration,
-    resume_poll: Duration,
+    timings: ActionTimings,
     stop: Arc<AtomicBool>,
 ) {
+    let ctx = ActionContext {
+        actions: &actions,
+        bot: &bot,
+        timings,
+        stop: &stop,
+    };
     while let Ok(job) = rx.recv() {
         if stop.load(Ordering::Relaxed) || terminating() {
             break;
@@ -64,22 +98,18 @@ pub(super) fn actions_worker<A: WorkerClient>(
                 already_baselined,
             } => {
                 let outcome = execute_deliver_prompt(
-                    &actions,
-                    &bot,
+                    &ctx,
                     &mut media_cache,
-                    chat_id,
-                    thread_id,
-                    message_id,
-                    &binding,
-                    &prompt_text,
-                    &media,
-                    &target_key,
-                    needs_resume,
-                    already_baselined,
-                    typing_interval,
-                    resume_wait,
-                    resume_poll,
-                    &stop,
+                    DeliverPromptInput {
+                        target: ChatTarget { chat_id, thread_id },
+                        message_id,
+                        binding: &binding,
+                        prompt_text: &prompt_text,
+                        media: &media,
+                        target_key: &target_key,
+                        needs_resume,
+                        already_baselined,
+                    },
                 );
                 if tx.send(outcome).is_err() {
                     break;
@@ -94,19 +124,25 @@ enum WaitError {
     Failed(String),
 }
 
-#[allow(clippy::too_many_arguments)]
 fn wait_for_resumed_ready(
-    actions: &dyn WorkerClient,
-    bot: &BotClient,
-    chat_id: i64,
-    thread_id: Option<i64>,
+    ctx: &ActionContext<'_>,
+    target: ChatTarget,
     target_key: &str,
     deadline: Instant,
-    typing_interval: Duration,
-    resume_poll: Duration,
     last_typing_at: &mut Instant,
-    stop: &AtomicBool,
 ) -> std::result::Result<AgentInfo, WaitError> {
+    let ActionContext {
+        actions,
+        bot,
+        timings,
+        stop,
+    } = *ctx;
+    let ChatTarget { chat_id, thread_id } = target;
+    let ActionTimings {
+        typing_interval,
+        resume_poll,
+        ..
+    } = timings;
     loop {
         if stop.load(Ordering::Relaxed) || terminating() {
             return Err(WaitError::Failed("Plugin is stopping".into()));
@@ -160,25 +196,33 @@ fn wait_for_resumed_ready(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn execute_deliver_prompt(
-    actions: &dyn WorkerClient,
-    bot: &BotClient,
+    ctx: &ActionContext<'_>,
     media_cache: &mut PhotoCache,
-    chat_id: i64,
-    thread_id: Option<i64>,
-    message_id: i64,
-    binding: &GroupBinding,
-    prompt_text: &str,
-    media: &InboundMedia,
-    target_key: &str,
-    needs_resume: bool,
-    already_baselined: bool,
-    typing_interval: Duration,
-    resume_wait: Duration,
-    resume_poll: Duration,
-    stop: &AtomicBool,
+    input: DeliverPromptInput<'_>,
 ) -> ActionOutcome {
+    let ActionContext {
+        actions,
+        bot,
+        timings,
+        stop: _,
+    } = *ctx;
+    let ActionTimings {
+        resume_wait,
+        resume_poll,
+        ..
+    } = timings;
+    let DeliverPromptInput {
+        target,
+        message_id,
+        binding,
+        prompt_text,
+        media,
+        target_key,
+        needs_resume,
+        already_baselined,
+    } = input;
+    let ChatTarget { chat_id, thread_id } = target;
     let fail = |error: String| ActionOutcome::Failed {
         chat_id,
         message_id,
@@ -219,18 +263,7 @@ fn execute_deliver_prompt(
             return fail(format!("Could not resume agent: {err:#}"));
         }
         let deadline = Instant::now() + resume_wait;
-        match wait_for_resumed_ready(
-            actions,
-            bot,
-            chat_id,
-            thread_id,
-            target_key,
-            deadline,
-            typing_interval,
-            resume_poll,
-            &mut last_typing_at,
-            stop,
-        ) {
+        match wait_for_resumed_ready(ctx, target, target_key, deadline, &mut last_typing_at) {
             Ok(found) => (found, Some(deadline)),
             Err(WaitError::Rejected(reason)) => return reject(reason),
             Err(WaitError::Failed(error)) => return fail(error),
@@ -326,16 +359,11 @@ fn execute_deliver_prompt(
                         thread::sleep(resume_poll.min(remaining));
                     }
                     match wait_for_resumed_ready(
-                        actions,
-                        bot,
-                        chat_id,
-                        thread_id,
+                        ctx,
+                        target,
                         target_key,
                         deadline,
-                        typing_interval,
-                        resume_poll,
                         &mut last_typing_at,
-                        stop,
                     ) {
                         Ok(refreshed) => {
                             live_agent = refreshed;

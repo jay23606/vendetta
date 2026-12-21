@@ -89,47 +89,50 @@ pub(super) fn binding_busy(
             .is_some_and(|t| !(t.submitted && t.seen_busy))
 }
 
+pub(super) struct PromptDispatch<'a> {
+    pub(super) feed: &'a dyn WorkerClient,
+    pub(super) bot: &'a BotClient,
+    pub(super) resolved: &'a ResolvedBindings,
+    pub(super) in_flight_keys: &'a mut HashSet<String>,
+    pub(super) active_turns: &'a mut HashMap<String, GroupTurn>,
+    pub(super) waiting: &'a mut Waiting,
+    pub(super) action_tx: &'a mpsc::Sender<ActionJob>,
+}
+
+pub(super) struct AlbumWindow {
+    pub(super) quiet: Duration,
+    pub(super) deadline: Duration,
+    pub(super) now: Instant,
+}
+
 /// Sends a member's message to the group's agent, or puts it in line behind the ones waiting
 /// while the agent is busy: the group sees only a reaction, never why.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn submit_group_prompt(
-    feed: &dyn WorkerClient,
-    bot: &BotClient,
+    dispatch: &mut PromptDispatch<'_>,
     binding: &GroupBinding,
     status: &BindingStatus,
-    resolved: &ResolvedBindings,
     cursors: &HashMap<String, String>,
-    in_flight_keys: &mut HashSet<String>,
-    active_turns: &mut HashMap<String, GroupTurn>,
-    waiting: &mut Waiting,
-    action_tx: &mpsc::Sender<ActionJob>,
     prompt: GroupPrompt,
 ) {
-    let queued = waiting.queues.get(&prompt.chat_id).map_or(0, VecDeque::len);
-    if queued == 0 && !binding_busy(status, resolved, active_turns) {
-        start_group_prompt(
-            feed,
-            bot,
-            binding,
-            status,
-            resolved,
-            cursors,
-            in_flight_keys,
-            active_turns,
-            waiting,
-            action_tx,
-            prompt,
-        );
+    let queued = dispatch
+        .waiting
+        .queues
+        .get(&prompt.chat_id)
+        .map_or(0, VecDeque::len);
+    if queued == 0 && !binding_busy(status, dispatch.resolved, dispatch.active_turns) {
+        start_group_prompt(dispatch, binding, status, cursors, prompt);
         return;
     }
     if queued >= MAX_WAITING_PER_GROUP {
-        let _ = bot.set_message_reaction(prompt.chat_id, prompt.message_id, "👎", false);
+        let _ = dispatch
+            .bot
+            .set_message_reaction(prompt.chat_id, prompt.message_id, "👎", false);
         let agent = match status {
             BindingStatus::Exact(target) => Some(target.conversation_key()),
             _ => None,
         };
         tell_owner(
-            feed,
+            dispatch.feed,
             agent,
             &format!(
                 "Telegram group {}: {MAX_WAITING_PER_GROUP} messages already wait for the busy agent; a member's message was dropped.",
@@ -138,8 +141,11 @@ pub(super) fn submit_group_prompt(
         );
         return;
     }
-    let _ = bot.set_message_reaction(prompt.chat_id, prompt.message_id, "👀", false);
-    waiting
+    let _ = dispatch
+        .bot
+        .set_message_reaction(prompt.chat_id, prompt.message_id, "👀", false);
+    dispatch
+        .waiting
         .queues
         .entry(prompt.chat_id)
         .or_default()
@@ -149,22 +155,17 @@ pub(super) fn submit_group_prompt(
 /// Hands each group's oldest waiting message to its agent once the agent is free: not listed
 /// busy, and no group turn of its own still open. Its transcript is read afresh just before the
 /// message goes, so what the agent wrote for the owner meanwhile never counts as the group's reply.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn release_waiting(
-    feed: &dyn WorkerClient,
-    bot: &BotClient,
+    dispatch: &mut PromptDispatch<'_>,
     settings: &Settings,
-    resolved: &ResolvedBindings,
     cursors: &mut HashMap<String, String>,
-    in_flight_keys: &mut HashSet<String>,
-    active_turns: &mut HashMap<String, GroupTurn>,
-    waiting: &mut Waiting,
-    action_tx: &mpsc::Sender<ActionJob>,
 ) {
-    let chats: Vec<i64> = waiting.queues.keys().copied().collect();
+    let chats: Vec<i64> = dispatch.waiting.queues.keys().copied().collect();
     for chat_id in chats {
-        let Some((binding, status)) = find_binding_with_status(settings, resolved, chat_id) else {
-            waiting.queues.remove(&chat_id);
+        let Some((binding, status)) =
+            find_binding_with_status(settings, dispatch.resolved, chat_id)
+        else {
+            dispatch.waiting.queues.remove(&chat_id);
             continue;
         };
         // A binding matching no agent, several, or a conflicting one: wait until it is one again.
@@ -172,57 +173,52 @@ pub(super) fn release_waiting(
             continue;
         };
         let key = target.conversation_key();
-        if waiting.held.contains(&chat_id)
-            || resolved.conflicted_keys.contains(key)
-            || binding_busy(status, resolved, active_turns)
-            || active_turns.contains_key(key)
-            || in_flight_keys.contains(key)
+        if dispatch.waiting.held.contains(&chat_id)
+            || dispatch.resolved.conflicted_keys.contains(key)
+            || binding_busy(status, dispatch.resolved, dispatch.active_turns)
+            || dispatch.active_turns.contains_key(key)
+            || dispatch.in_flight_keys.contains(key)
         {
             continue;
         }
-        if waiting.queues.get(&chat_id).is_some_and(|q| !q.is_empty()) {
+        if dispatch
+            .waiting
+            .queues
+            .get(&chat_id)
+            .is_some_and(|q| !q.is_empty())
+        {
             cursors.remove(key);
         }
-        let Some(queue) = waiting.queues.get_mut(&chat_id) else {
+        let Some(queue) = dispatch.waiting.queues.get_mut(&chat_id) else {
             continue;
         };
         let Some(prompt) = queue.pop_front() else {
-            waiting.queues.remove(&chat_id);
+            dispatch.waiting.queues.remove(&chat_id);
             continue;
         };
         if queue.is_empty() {
-            waiting.queues.remove(&chat_id);
+            dispatch.waiting.queues.remove(&chat_id);
         }
-        start_group_prompt(
-            feed,
-            bot,
-            binding,
-            status,
-            resolved,
-            cursors,
-            in_flight_keys,
-            active_turns,
-            waiting,
-            action_tx,
-            prompt,
-        );
+        start_group_prompt(dispatch, binding, status, cursors, prompt);
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn start_group_prompt(
-    feed: &dyn WorkerClient,
-    bot: &BotClient,
+    dispatch: &mut PromptDispatch<'_>,
     binding: &GroupBinding,
     status: &BindingStatus,
-    resolved: &ResolvedBindings,
     cursors: &HashMap<String, String>,
-    in_flight_keys: &mut HashSet<String>,
-    active_turns: &mut HashMap<String, GroupTurn>,
-    waiting: &mut Waiting,
-    action_tx: &mpsc::Sender<ActionJob>,
     prompt: GroupPrompt,
 ) {
+    let PromptDispatch {
+        feed,
+        bot,
+        resolved,
+        in_flight_keys,
+        active_turns,
+        waiting,
+        action_tx,
+    } = dispatch;
     let chat_id = prompt.chat_id;
     let problem = match status {
         BindingStatus::Exact(target)
@@ -276,29 +272,25 @@ fn start_group_prompt(
     };
     let _ = bot.set_message_reaction(chat_id, prompt.message_id, "👎", false);
     tell_owner(
-        feed,
+        *feed,
         None,
         &format!("Telegram group {chat_id}: a member's message reached no agent, as {problem}."),
     );
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn flush_pending_albums(
-    feed: &dyn WorkerClient,
-    bot: &BotClient,
+    dispatch: &mut PromptDispatch<'_>,
     settings: &Settings,
-    resolved: &ResolvedBindings,
     cursors: &HashMap<String, String>,
     pending_albums: &mut HashMap<AlbumKey, PendingAlbum>,
-    in_flight_keys: &mut HashSet<String>,
-    active_turns: &mut HashMap<String, GroupTurn>,
-    waiting: &mut Waiting,
     outbound_queue: &mut VecDeque<PendingSend>,
-    action_tx: &mpsc::Sender<ActionJob>,
-    album_quiet: Duration,
-    album_deadline: Duration,
-    now: Instant,
+    window: AlbumWindow,
 ) {
+    let AlbumWindow {
+        quiet: album_quiet,
+        deadline: album_deadline,
+        now,
+    } = window;
     let ready_keys: Vec<AlbumKey> = pending_albums
         .iter()
         .filter(|(_, album)| {
@@ -317,11 +309,15 @@ pub(super) fn flush_pending_albums(
             continue;
         };
         let (chat_id, thread_id, _, _) = key;
-        let Some((binding, status)) = find_binding_with_status(settings, resolved, chat_id) else {
+        let Some((binding, status)) =
+            find_binding_with_status(settings, dispatch.resolved, chat_id)
+        else {
             continue;
         };
         if album.members.len() > 10 {
-            let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
+            let _ = dispatch
+                .bot
+                .set_message_reaction(chat_id, message_id, "👎", false);
             enqueue_plain(
                 outbound_queue,
                 chat_id,
@@ -370,7 +366,9 @@ pub(super) fn flush_pending_albums(
             }
         }
         if media.photos.len() > 10 || media.documents.len() > 10 {
-            let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
+            let _ = dispatch
+                .bot
+                .set_message_reaction(chat_id, message_id, "👎", false);
             enqueue_plain(
                 outbound_queue,
                 chat_id,
@@ -387,16 +385,10 @@ pub(super) fn flush_pending_albums(
             album.first_message_id
         };
         submit_group_prompt(
-            feed,
-            bot,
+            dispatch,
             binding,
             status,
-            resolved,
             cursors,
-            in_flight_keys,
-            active_turns,
-            waiting,
-            action_tx,
             GroupPrompt {
                 chat_id,
                 thread_id,

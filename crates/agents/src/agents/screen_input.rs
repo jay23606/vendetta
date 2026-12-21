@@ -574,23 +574,33 @@ pub fn confirm(
         || host.capture(pane, 0),
         |screen| link.get().typed(screen, text),
         || input.key(press("enter")),
-        typing_lock,
-        TYPED_WAIT,
-        POLL,
+        ConfirmTiming {
+            typing_lock,
+            wait: TYPED_WAIT,
+            poll: POLL,
+        },
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+struct ConfirmTiming<'a> {
+    typing_lock: Option<&'a TypingLock>,
+    wait: Duration,
+    poll: Duration,
+}
+
 fn confirm_with(
     text: &str,
     (earlier, was): (String, Typed),
     capture: impl Fn() -> Result<String>,
     typed_of: impl Fn(&str) -> Result<Option<Typed>>,
     reenter: impl Fn() -> Result<()>,
-    typing_lock: Option<&TypingLock>,
-    wait: Duration,
-    poll: Duration,
+    timing: ConfirmTiming<'_>,
 ) -> Result<()> {
+    let ConfirmTiming {
+        typing_lock,
+        wait,
+        poll,
+    } = timing;
     let command = text.trim_start().starts_with('/');
     let started = Instant::now();
     let mut unsent_since: Option<Instant> = None;
@@ -1025,9 +1035,11 @@ mod tests {
                         },
                         |_| Ok(Some(Typed::Absent)),
                         || Ok(()),
-                        Some(&_lock),
-                        Duration::from_secs(30),
-                        Duration::from_millis(2),
+                        ConfirmTiming {
+                            typing_lock: Some(&_lock),
+                            wait: Duration::from_secs(30),
+                            poll: Duration::from_millis(2),
+                        },
                     );
                     done.store(true, Ordering::SeqCst);
                     assert!(result.is_err());

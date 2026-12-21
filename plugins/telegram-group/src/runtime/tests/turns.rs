@@ -104,15 +104,19 @@ fn active_turn_survives_turn_reply_ttl_while_busy_and_expires_once_idle() {
     let mut outbound_queue = VecDeque::new();
     deliver_for_conversation(
         &feed,
-        &mut outbound_queue,
-        "conv-1",
-        "ag-1",
-        Path::new("/tmp"),
-        false,
-        false,
-        false,
-        &mut cursors,
-        &mut active_turns,
+        &mut crate::runtime::delivery::DeliveryState {
+            outbound_queue: &mut outbound_queue,
+            cursors: &mut cursors,
+            active_turns: &mut active_turns,
+        },
+        crate::runtime::delivery::ConversationTarget {
+            key: "conv-1",
+            agent_id: "ag-1",
+            agent_cwd: Path::new("/tmp"),
+            is_sandboxed: false,
+            is_busy_or_waiting: false,
+            is_conflicted: false,
+        },
         &heartbeat,
     );
     assert_eq!(outbound_queue.len(), 1);

@@ -5,6 +5,13 @@ use super::*;
 /// Columns for the calendar's hour labels.
 const TIME_GUTTER: u16 = 8;
 
+struct TimelineSpan<'a> {
+    days: &'a [NaiveDate],
+    chosen: NaiveDate,
+    selected: usize,
+    now: DateTime<Utc>,
+}
+
 impl Screen {
     fn due_text(task: &Task, zone: Tz, now: DateTime<Utc>) -> (String, Color) {
         let today = now.with_timezone(&zone).date_naive();
@@ -294,7 +301,17 @@ impl Screen {
         );
         // Wide terminals show the week; narrow ones a day strip and the chosen day.
         if areas[1].width >= TIME_GUTTER + 7 * 16 {
-            self.draw_timeline(frame, areas[1], list, &week, day, selected, now);
+            self.draw_timeline(
+                frame,
+                areas[1],
+                list,
+                TimelineSpan {
+                    days: &week,
+                    chosen: day,
+                    selected,
+                    now,
+                },
+            );
         } else {
             let mut strip = Vec::new();
             for date in &week {
@@ -323,7 +340,17 @@ impl Screen {
             let rows =
                 Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).split(areas[1]);
             frame.render_widget(Paragraph::new(Line::from(strip)), rows[0]);
-            self.draw_timeline(frame, rows[1], list, &[day], day, selected, now);
+            self.draw_timeline(
+                frame,
+                rows[1],
+                list,
+                TimelineSpan {
+                    days: &[day],
+                    chosen: day,
+                    selected,
+                    now,
+                },
+            );
         }
         if let Some((task, _)) = self.current(list) {
             let (due, color) = Self::due_text(task, zone, now);
@@ -348,17 +375,19 @@ impl Screen {
     }
 
     /// Day columns: a heading, the all-day entries, then one row per hour.
-    #[allow(clippy::too_many_arguments)]
     fn draw_timeline(
         &self,
         frame: &mut Frame,
         area: Rect,
         list: &TaskList,
-        days: &[NaiveDate],
-        chosen: NaiveDate,
-        selected: usize,
-        now: DateTime<Utc>,
+        span: TimelineSpan<'_>,
     ) {
+        let TimelineSpan {
+            days,
+            chosen,
+            selected,
+            now,
+        } = span;
         use chrono::Timelike;
         let zone = list.zone;
         let local_now = now.with_timezone(&zone);

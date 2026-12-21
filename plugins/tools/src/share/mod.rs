@@ -31,6 +31,14 @@ const LIMITS: Limits = Limits {
 /// How often the targets' share is looked at again.
 pub const REREAD: Duration = Duration::from_secs(3);
 
+/// Desired library skills, gateway bridge path, and manifest revision for [`Sharing::sync`].
+pub struct DesiredShare<'a> {
+    pub given: &'a [(String, String)],
+    pub store: &'a vendetta_library::store::Store,
+    pub bridge_path: &'a std::path::Path,
+    pub revision: u64,
+}
+
 /// What the worker picked for one target: skills, servers whole (every tool
 /// they list, new ones too), and tools one by one (`SERVER/TOOL`).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -173,18 +181,20 @@ impl Sharing {
     /// Returns whether the servers it offers changed from what it offered
     /// before, this plugin's first delivery judged by what is on disk. A
     /// change in its tools alone is told to its sessions, which list them again.
-    #[allow(clippy::too_many_arguments)]
     pub fn sync(
         &self,
         served: &mut Served,
         spot: &Spot,
         target: &Target,
         has_servers: bool,
-        given: &[(String, String)],
-        store: &vendetta_library::store::Store,
-        bridge_path: &std::path::Path,
-        revision: u64,
+        desired: DesiredShare<'_>,
     ) -> bool {
+        let DesiredShare {
+            given,
+            store,
+            bridge_path,
+            revision,
+        } = desired;
         let mut changed = false;
         // What it may use reaches the sessions it has open at once, and
         // the ones that start later.

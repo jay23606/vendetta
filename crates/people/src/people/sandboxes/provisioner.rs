@@ -18,6 +18,18 @@ use vendetta_provision::{
 };
 pub use vendetta_provision::{Ran as Output, Status, bounded, strings};
 
+/// Arguments for a throwaway container run via [`Runtime::run_once`].
+pub struct RunOnce<'a> {
+    pub user: Option<&'a str>,
+    pub image: &'a str,
+    pub entrypoint: &'a str,
+    pub args: &'a [&'a str],
+    pub binds: Vec<Bind>,
+    pub volumes: Vec<Volume>,
+    pub network: bool,
+    pub deadline: Duration,
+}
+
 /// The image's programs, by absolute path: root's, so nothing an agent
 /// wrote stands in for them in an exec from the host.
 pub const VENDETTA: &str = "/usr/local/bin/vendetta";
@@ -470,47 +482,19 @@ impl Runtime {
         self.call(Request::Images)
     }
 
-    /// A throwaway container from `image`, removed after.
-    #[allow(clippy::too_many_arguments)]
-    pub fn run_once(
-        &self,
-        image: &str,
-        entrypoint: &str,
-        args: &[&str],
-        binds: Vec<Bind>,
-        volumes: Vec<Volume>,
-        network: bool,
-        deadline: Duration,
-    ) -> Result<Output> {
-        self.run_once_as(
-            None, image, entrypoint, args, binds, volumes, network, deadline,
-        )
-    }
-
-    /// [`Self::run_once`] as `user`, or the image's own when `None`.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn run_once_as(
-        &self,
-        user: Option<&str>,
-        image: &str,
-        entrypoint: &str,
-        args: &[&str],
-        binds: Vec<Bind>,
-        volumes: Vec<Volume>,
-        network: bool,
-        deadline: Duration,
-    ) -> Result<Output> {
+    /// A throwaway container from `run.image`, removed after.
+    pub fn run_once(&self, run: RunOnce<'_>) -> Result<Output> {
         self.driver.call(
             Request::RunOnce {
-                image: image.into(),
-                entrypoint: entrypoint.into(),
-                args: strings(args),
-                binds,
-                volumes,
-                network,
-                user: user.map(Into::into),
+                image: run.image.into(),
+                entrypoint: run.entrypoint.into(),
+                args: strings(run.args),
+                binds: run.binds,
+                volumes: run.volumes,
+                network: run.network,
+                user: run.user.map(Into::into),
             },
-            deadline,
+            run.deadline,
         )
     }
 

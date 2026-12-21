@@ -501,20 +501,32 @@ impl ResumeGuard {
     }
 }
 
-#[allow(clippy::too_many_arguments)] // a resume's guard and kept logins beside the launch
-fn remember_launch<H: Terminal + ?Sized>(
-    host: &H,
-    provider: &str,
-    cwd: &str,
-    destination: LaunchDestination<'_>,
-    command: &[&str],
+struct RememberLaunch<'a> {
+    provider: &'a str,
+    cwd: &'a str,
+    destination: LaunchDestination<'a>,
+    command: &'a [&'a str],
     base_len: usize,
-    resume: Option<&ResumeGuard>,
+    resume: Option<&'a ResumeGuard>,
     saved: Option<(
-        &[vendetta_protocol::rpc::ui::AgentLogin],
+        &'a [vendetta_protocol::rpc::ui::AgentLogin],
         Option<vendetta_protocol::rpc::ui::AgentLogin>,
     )>,
+}
+
+fn remember_launch<H: Terminal + ?Sized>(
+    host: &H,
+    launch: RememberLaunch<'_>,
 ) -> Result<LaunchReceipt> {
+    let RememberLaunch {
+        provider,
+        cwd,
+        destination,
+        command,
+        base_len,
+        resume,
+        saved,
+    } = launch;
     crate::agents::above::above().launch_ready(provider)?;
     // The logins a resume took before, else this launch's.
     let taken = match saved {
@@ -644,15 +656,17 @@ pub fn restore<H: Terminal + ?Sized>(
         validate_launch(&saved.cwd, &command)?;
         let receipt = remember_launch(
             host,
-            &entry.provider,
-            &saved.cwd,
-            LaunchDestination::New {
-                name: &entry.project,
+            RememberLaunch {
+                provider: &entry.provider,
+                cwd: &saved.cwd,
+                destination: LaunchDestination::New {
+                    name: &entry.project,
+                },
+                command: &command,
+                base_len,
+                resume: Some(&guard),
+                saved: Some((&saved.logins, saved.login)),
             },
-            &command,
-            base_len,
-            Some(&guard),
-            Some((&saved.logins, saved.login)),
         )?;
         guard.record(host, &receipt)?;
         if let Some((_, digest)) = &carried {
@@ -690,15 +704,17 @@ pub fn restore<H: Terminal + ?Sized>(
     command.extend(resume.iter().map(String::as_str));
     let receipt = remember_launch(
         host,
-        &entry.provider,
-        &entry.cwd,
-        LaunchDestination::New {
-            name: &entry.project,
+        RememberLaunch {
+            provider: &entry.provider,
+            cwd: &entry.cwd,
+            destination: LaunchDestination::New {
+                name: &entry.project,
+            },
+            command: &command,
+            base_len,
+            resume: Some(&guard),
+            saved: None,
         },
-        &command,
-        base_len,
-        Some(&guard),
-        None,
     )?;
     guard.record(host, &receipt)?;
     if let Some((_, digest)) = &carried {
@@ -737,13 +753,15 @@ pub fn scheduled<H: Terminal + ?Sized>(
         let guard = guard.as_ref().context("Missing resume guard")?;
         let receipt = remember_launch(
             host,
-            provider,
-            cwd,
-            destination,
-            &command,
-            base_len,
-            Some(guard),
-            Some((&saved.logins, saved.login)),
+            RememberLaunch {
+                provider,
+                cwd,
+                destination,
+                command: &command,
+                base_len,
+                resume: Some(guard),
+                saved: Some((&saved.logins, saved.login)),
+            },
         )?;
         guard.record(host, &receipt)?;
         return Ok(receipt);
@@ -775,13 +793,15 @@ pub fn scheduled<H: Terminal + ?Sized>(
     validate_launch(cwd, &command)?;
     let receipt = remember_launch(
         host,
-        provider,
-        cwd,
-        destination,
-        &command,
-        base_len,
-        guard.as_ref(),
-        None,
+        RememberLaunch {
+            provider,
+            cwd,
+            destination,
+            command: &command,
+            base_len,
+            resume: guard.as_ref(),
+            saved: None,
+        },
     )?;
     if let Some(guard) = &guard {
         guard.record(host, &receipt)?;
@@ -819,13 +839,15 @@ pub fn declared<H: Terminal + ?Sized>(
     let uncertain = |error| vendetta_scheduler::uncertain(error, serde_json::Value::Null);
     let receipt = remember_launch(
         host,
-        provider,
-        cwd,
-        LaunchDestination::New { name: project },
-        &command,
-        base_len,
-        Some(&guard),
-        None,
+        RememberLaunch {
+            provider,
+            cwd,
+            destination: LaunchDestination::New { name: project },
+            command: &command,
+            base_len,
+            resume: Some(&guard),
+            saved: None,
+        },
     )
     .map_err(uncertain)?;
     guard.record(host, &receipt).map_err(uncertain)?;
@@ -856,13 +878,15 @@ pub fn agent<H: Terminal + ?Sized>(
     command.extend_from_slice(arguments);
     remember_launch(
         host,
-        provider,
-        cwd,
-        destination,
-        &command,
-        base_len,
-        None,
-        None,
+        RememberLaunch {
+            provider,
+            cwd,
+            destination,
+            command: &command,
+            base_len,
+            resume: None,
+            saved: None,
+        },
     )
 }
 
@@ -906,13 +930,15 @@ pub fn profile<H: Terminal + ?Sized>(
     command.extend_from_slice(extra);
     let mut receipt = remember_launch(
         host,
-        provider,
-        cwd,
-        destination,
-        &command,
-        base_len,
-        None,
-        None,
+        RememberLaunch {
+            provider,
+            cwd,
+            destination,
+            command: &command,
+            base_len,
+            resume: None,
+            saved: None,
+        },
     )?;
     receipt.launch_token = Some(token);
     Ok(receipt)

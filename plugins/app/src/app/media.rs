@@ -27,6 +27,17 @@ pub(super) const HISTORY_FILES_PER_TICK: usize = 4;
 
 pub(super) const HISTORY_BYTES_PER_TICK: u64 = 64 * 1024 * 1024;
 
+struct TrackInput<'a> {
+    topic: Option<&'a str>,
+    anchor: &'a str,
+    video: &'a Path,
+    duration_ms: u32,
+    path: &'a Path,
+    source: Option<&'a Path>,
+    name: &'a str,
+    label: &'a str,
+}
+
 impl App {
     pub(super) fn send_image(
         &mut self,
@@ -633,16 +644,16 @@ impl App {
                 )),
                 Ok(index) => {
                     let (video, duration) = kept[index];
-                    self.keep_track(
+                    self.keep_track(TrackInput {
                         topic,
                         anchor,
                         video,
-                        duration,
+                        duration_ms: duration,
                         path,
-                        source.as_deref().map(Path::new),
-                        &name,
+                        source: source.as_deref().map(Path::new),
+                        name: &name,
                         label,
-                    )
+                    })
                     .err()
                     .and_then(refuse)
                 }
@@ -657,18 +668,17 @@ impl App {
     }
 
     /// Reads, checks, and keeps one subtitle file as a track of `video`.
-    #[allow(clippy::too_many_arguments)]
-    fn keep_track(
-        &self,
-        topic: Option<&str>,
-        anchor: &str,
-        video: &Path,
-        duration_ms: u32,
-        path: &Path,
-        source: Option<&Path>,
-        name: &str,
-        label: &str,
-    ) -> std::result::Result<(), String> {
+    fn keep_track(&self, input: TrackInput<'_>) -> std::result::Result<(), String> {
+        let TrackInput {
+            topic,
+            anchor,
+            video,
+            duration_ms,
+            path,
+            source,
+            name,
+            label,
+        } = input;
         use vendetta_media::subtitles as subs;
         let known = self.hub.media().tracks(topic, anchor, video);
         if known.iter().any(|track| track.file_name == name) {

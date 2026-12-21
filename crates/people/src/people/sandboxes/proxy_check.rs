@@ -272,16 +272,16 @@ impl Stand {
             ProxyMode::Socket => (CLAUDE, vec!["-p", "ok"]),
             ProxyMode::Token => ("/bin/sh", vec!["-c", &forward]),
         };
-        let output = runtime.run_once_as(
-            AGENT,
-            tag,
+        let output = runtime.run_once(super::provisioner::RunOnce {
+            user: AGENT,
+            image: tag,
             entrypoint,
-            &args,
-            check_binds(scratch),
-            Vec::new(),
-            false,
-            Duration::from_secs(120),
-        )?;
+            args: &args,
+            binds: check_binds(scratch),
+            volumes: Vec::new(),
+            network: false,
+            deadline: Duration::from_secs(120),
+        })?;
         let text = format!("{}{}", output.stdout, output.stderr);
         let seen = self.seen.lock().unwrap().clone();
         let judged = judge(mode, &seen, &output.stdout);
@@ -308,16 +308,16 @@ impl Stand {
             environment.join(" ")
         );
         self.seen.lock().unwrap().clear();
-        let output = runtime.run_once_as(
-            AGENT,
-            tag,
-            "/bin/sh",
-            &["-c", &script],
-            check_binds(scratch),
-            Vec::new(),
-            false,
-            Duration::from_secs(120),
-        )?;
+        let output = runtime.run_once(super::provisioner::RunOnce {
+            user: AGENT,
+            image: tag,
+            entrypoint: "/bin/sh",
+            args: &["-c", &script],
+            binds: check_binds(scratch),
+            volumes: Vec::new(),
+            network: false,
+            deadline: Duration::from_secs(120),
+        })?;
         let seen = self.seen.lock().unwrap().clone();
         let judged = judge_omp(&seen, &output.stdout);
         ensure!(
@@ -376,16 +376,16 @@ impl Stand {
             quote(&crate::login_bridge::codex_login_arguments(&bridge)),
         );
         self.seen.lock().unwrap().clear();
-        let output = runtime.run_once_as(
-            AGENT,
-            tag,
-            "/bin/sh",
-            &["-c", &script],
-            check_binds(scratch),
-            Vec::new(),
-            false,
-            Duration::from_secs(120),
-        )?;
+        let output = runtime.run_once(super::provisioner::RunOnce {
+            user: AGENT,
+            image: tag,
+            entrypoint: "/bin/sh",
+            args: &["-c", &script],
+            binds: check_binds(scratch),
+            volumes: Vec::new(),
+            network: false,
+            deadline: Duration::from_secs(120),
+        })?;
         let seen = self.seen.lock().unwrap().clone();
         let judged = judge_codex(&seen, &output.stdout);
         ensure!(

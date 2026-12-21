@@ -459,24 +459,25 @@ pub fn sync(runtime: &Runtime, sandbox: &Sandbox) -> Result<()> {
 /// of `image` on the clone's volume, so a stopped sandbox answers too.
 pub fn heads(runtime: &Runtime, sandbox: &Sandbox, image: &str) -> Result<String> {
     let clone = sandbox.clone.display().to_string();
-    let output = runtime.run_once(
+    let output = runtime.run_once(super::provisioner::RunOnce {
+        user: None,
         image,
-        super::provisioner::GIT,
-        &[
+        entrypoint: super::provisioner::GIT,
+        args: &[
             "-C",
             &clone,
             "for-each-ref",
             "--format=%(objectname)%09%(refname)",
             "refs/heads/",
         ],
-        Vec::new(),
-        vec![vendetta_provision::Volume {
+        binds: Vec::new(),
+        volumes: vec![vendetta_provision::Volume {
             volume: sandbox.clone_volume.clone(),
             path: clone.clone(),
         }],
-        false,
-        Duration::from_secs(60),
-    )?;
+        network: false,
+        deadline: Duration::from_secs(60),
+    })?;
     output.checked("Listing the sandbox's branches")
 }
 

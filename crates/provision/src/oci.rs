@@ -41,6 +41,17 @@ fn image_host() -> bool {
     std::fs::read_to_string("/etc/vendetta-guest/kind").is_ok_and(|kind| kind.trim() == "host")
 }
 
+/// Arguments for a throwaway container run via [`Oci::run_once_arguments`].
+pub struct RunOnceArgs<'a> {
+    pub image: &'a str,
+    pub entrypoint: &'a str,
+    pub args: &'a [String],
+    pub binds: &'a [Bind],
+    pub volumes: &'a [crate::Volume],
+    pub network: bool,
+    pub user: Option<&'a str>,
+}
+
 pub struct Oci {
     pub kind: Kind,
 }
@@ -402,15 +413,15 @@ impl Runtime {
                 network,
                 user,
             } => json!(self.output(
-                &self.run_once_arguments(
-                    &image,
-                    &entrypoint,
-                    &args,
-                    &binds,
-                    &volumes,
+                &self.run_once_arguments(RunOnceArgs {
+                    image: &image,
+                    entrypoint: &entrypoint,
+                    args: &args,
+                    binds: &binds,
+                    volumes: &volumes,
                     network,
-                    user.as_deref(),
-                ),
+                    user: user.as_deref(),
+                }),
                 deadline
             )?),
             Request::Exec {
@@ -715,17 +726,16 @@ impl Runtime {
     }
 
     /// A throwaway container from `image`, removed after.
-    #[allow(clippy::too_many_arguments)]
-    pub fn run_once_arguments(
-        &self,
-        image: &str,
-        entrypoint: &str,
-        args: &[String],
-        binds: &[Bind],
-        volumes: &[crate::Volume],
-        network: bool,
-        user: Option<&str>,
-    ) -> Vec<String> {
+    pub fn run_once_arguments(&self, run: RunOnceArgs<'_>) -> Vec<String> {
+        let RunOnceArgs {
+            image,
+            entrypoint,
+            args,
+            binds,
+            volumes,
+            network,
+            user,
+        } = run;
         let mut arguments = strings(&["run", "--rm"]);
         if !network {
             arguments.push("--network=none".into());

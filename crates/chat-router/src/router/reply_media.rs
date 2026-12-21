@@ -9,6 +9,19 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use vendetta_media::Image;
 
+pub(super) struct ReplyContext<'a> {
+    pub(super) anchor: &'a str,
+    pub(super) message_id: &'a str,
+    pub(super) cursor: Option<&'a str>,
+}
+
+struct RemoteFile<'a> {
+    kind: vendetta_media::video::Linked,
+    path: &'a Path,
+    max_bytes: u64,
+    remote_remaining: u64,
+}
+
 impl Router {
     /// Maximum remote file bytes fetched for one reply across workers (50 MiB).
     const MAX_REMOTE_REPLY_BYTES: u64 = 50 * 1024 * 1024;
@@ -16,17 +29,19 @@ impl Router {
     /// The videos, audio files, and documents a final reply links, kept by
     /// the transport, in link order; each one that stays a link adds a line
     /// saying why to the reply's parts. Only the reply's first audio sounds.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn reply_media(
         &mut self,
         destination: &Destination,
         agent: &Agent,
         text: &str,
-        anchor: &str,
-        message_id: &str,
-        cursor: Option<&str>,
+        context: ReplyContext<'_>,
         parts: &mut Vec<Rendered>,
     ) -> Result<Vec<Attached>> {
+        let ReplyContext {
+            anchor,
+            message_id,
+            cursor,
+        } = context;
         use vendetta_media::video::{Linked, MAX_AUDIO, MAX_VIDEOS, Refusal};
         let capabilities = self.transport.capabilities();
         if !capabilities.takes_media && !capabilities.takes_files {
@@ -150,13 +165,17 @@ impl Router {
                 };
                 match self.fetch_agent_file(
                     agent,
-                    kind,
-                    &path,
-                    anchor,
-                    message_id,
-                    cursor,
-                    max_bytes,
-                    remote_remaining,
+                    ReplyContext {
+                        anchor,
+                        message_id,
+                        cursor,
+                    },
+                    RemoteFile {
+                        kind,
+                        path: &path,
+                        max_bytes,
+                        remote_remaining,
+                    },
                 ) {
                     Ok(Ok((staged, bytes))) => {
                         remote_remaining = remote_remaining.saturating_sub(bytes);
@@ -230,13 +249,17 @@ impl Router {
                     }
                     match self.fetch_agent_file(
                         agent,
-                        Linked::Subtitles,
-                        &path,
-                        anchor,
-                        message_id,
-                        cursor,
-                        vendetta_media::subtitles::MAX_BYTES as u64,
-                        remote_remaining,
+                        ReplyContext {
+                            anchor,
+                            message_id,
+                            cursor,
+                        },
+                        RemoteFile {
+                            kind: Linked::Subtitles,
+                            path: &path,
+                            max_bytes: vendetta_media::subtitles::MAX_BYTES as u64,
+                            remote_remaining,
+                        },
                     ) {
                         Ok(Ok((staged, bytes))) => {
                             remote_remaining = remote_remaining.saturating_sub(bytes);
@@ -277,19 +300,24 @@ impl Router {
     /// Reads a linked file from `agent`'s worker in pieces into a private
     /// temporary file; returns `Ok(Ok((file, size)))` on success, `Ok(Err(refusal))`
     /// when refused by media/size bounds, and `Err` on transport/control failures.
-    #[allow(clippy::too_many_arguments)]
     fn fetch_agent_file(
         &mut self,
         agent: &Agent,
-        kind: vendetta_media::video::Linked,
-        path: &Path,
-        anchor: &str,
-        message_id: &str,
-        cursor: Option<&str>,
-        max_bytes: u64,
-        remote_remaining: u64,
+        context: ReplyContext<'_>,
+        file: RemoteFile<'_>,
     ) -> Result<std::result::Result<(tempfile::TempPath, u64), vendetta_media::video::Refusal>>
     {
+        let ReplyContext {
+            anchor,
+            message_id,
+            cursor,
+        } = context;
+        let RemoteFile {
+            kind,
+            path,
+            max_bytes,
+            remote_remaining,
+        } = file;
         use serde_json::json;
         use std::io::{Seek, SeekFrom, Write};
         use vendetta_media::video::{Linked, Refusal};

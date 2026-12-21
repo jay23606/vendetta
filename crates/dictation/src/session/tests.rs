@@ -221,39 +221,36 @@ fn run_to(
         recipient,
         respond,
         Arc::new(transcriber),
-        Duration::from_secs(3_600),
-        fail_stop,
-        controls,
-        Some(store),
-        None,
+        RecordRun {
+            segment_limit: Duration::from_secs(3_600),
+            fail_stop,
+            controls,
+            store: Some(store),
+            toggle_on: None,
+            toggle_at: None,
+        },
     );
     (ended, lines)
 }
 
+struct RecordRun<'a> {
+    segment_limit: Duration,
+    fail_stop: Option<&'static str>,
+    controls: Vec<(Duration, Control)>,
+    store: Option<&'a Store>,
+    toggle_on: Option<(&'static str, Duration, Control)>,
+    toggle_at: Option<usize>,
+}
+
 /// A recording whose recorder cuts a segment every `segment_limit`; also
 /// how many segments it cut.
-#[allow(clippy::too_many_arguments)]
 fn run_with(
     recipient: &mut dyn Recipient,
     respond: fn(&Request) -> Option<Message>,
     transcriber: Arc<dyn Transcriber>,
-    segment_limit: Duration,
-    fail_stop: Option<&'static str>,
-    controls: Vec<(Duration, Control)>,
-    store: Option<&Store>,
-    toggle_on: Option<(&'static str, Duration, Control)>,
+    run: RecordRun<'_>,
 ) -> (Result<Ended>, Vec<serde_json::Value>, usize) {
-    record(
-        recipient,
-        respond,
-        transcriber,
-        segment_limit,
-        fail_stop,
-        controls,
-        store,
-        toggle_on,
-        None,
-    )
+    record(recipient, respond, transcriber, run)
 }
 
 /// A recording kept in `store`, toggled off once the recorder has cut
@@ -269,27 +266,31 @@ fn run_for_segments(
         recipient,
         answer,
         transcriber,
-        segment_limit,
-        None,
-        Vec::new(),
-        Some(store),
-        None,
-        Some(segments),
+        RecordRun {
+            segment_limit,
+            fail_stop: None,
+            controls: Vec::new(),
+            store: Some(store),
+            toggle_on: None,
+            toggle_at: Some(segments),
+        },
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn record(
     recipient: &mut dyn Recipient,
     respond: fn(&Request) -> Option<Message>,
     transcriber: Arc<dyn Transcriber>,
-    segment_limit: Duration,
-    fail_stop: Option<&'static str>,
-    controls: Vec<(Duration, Control)>,
-    store: Option<&Store>,
-    toggle_on: Option<(&'static str, Duration, Control)>,
-    toggle_at: Option<usize>,
+    run: RecordRun<'_>,
 ) -> (Result<Ended>, Vec<serde_json::Value>, usize) {
+    let RecordRun {
+        segment_limit,
+        fail_stop,
+        controls,
+        store,
+        toggle_on,
+        toggle_at,
+    } = run;
     let recording = Recording::default();
     let cut = Arc::new(AtomicUsize::new(0));
     let mut recorder = FakeRecorder {
@@ -403,11 +404,14 @@ fn a_failed_segment_ends_an_unkept_recording_at_once() {
         &mut Paste,
         answer,
         Numbered::new("part", 0),
-        Duration::from_millis(50),
-        None,
-        vec![(Duration::from_secs(10), Control::Toggle)],
-        None,
-        None,
+        RecordRun {
+            segment_limit: Duration::from_millis(50),
+            fail_stop: None,
+            controls: vec![(Duration::from_secs(10), Control::Toggle)],
+            store: None,
+            toggle_on: None,
+            toggle_at: None,
+        },
     );
     assert_eq!(
         ended.unwrap(),
@@ -424,16 +428,19 @@ fn a_failed_segment_keeps_listening_and_keeps_the_whole_recording() {
         &mut Paste,
         answer,
         transcriber.clone(),
-        Duration::from_millis(80),
-        None,
-        Vec::new(),
-        Some(&store),
-        // Recording goes on after the failure until the shortcut.
-        Some((
-            FAILED_LISTENING,
-            Duration::from_millis(400),
-            Control::Toggle,
-        )),
+        RecordRun {
+            segment_limit: Duration::from_millis(80),
+            fail_stop: None,
+            controls: Vec::new(),
+            store: Some(&store),
+            // Recording goes on after the failure until the shortcut.
+            toggle_on: Some((
+                FAILED_LISTENING,
+                Duration::from_millis(400),
+                Control::Toggle,
+            )),
+            toggle_at: None,
+        },
     );
     assert_eq!(
         ended.unwrap(),

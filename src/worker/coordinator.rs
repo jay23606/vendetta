@@ -464,13 +464,15 @@ fn supervise(path: &Path, publish: &Publish, hooks: crate::worker::fleet::Hooks)
         let mut was_linked = false;
         let mut downgrade_to_6 = false;
         let result = linked(
-            path,
-            &url,
-            &enrolled,
-            hello_protocol,
-            &heartbeat,
-            publish,
-            &hooks,
+            LinkContext {
+                path,
+                url: &url,
+                enrolled: &enrolled,
+                hello_protocol,
+                heartbeat: &heartbeat,
+                publish,
+                hooks: &hooks,
+            },
             &mut downgrade_to_6,
             || {
                 was_linked = true;
@@ -523,21 +525,29 @@ fn supervise(path: &Path, publish: &Publish, hooks: crate::worker::fleet::Hooks)
 /// calls, events, and devices are taken there.
 pub(crate) const IDLE: Duration = Duration::from_millis(50);
 
+struct LinkContext<'a> {
+    path: &'a Path,
+    url: &'a str,
+    enrolled: &'a Enrollment,
+    hello_protocol: u32,
+    heartbeat: &'a vendetta_protocol_rt::Heartbeat,
+    publish: &'a Publish,
+    hooks: &'a Arc<crate::worker::fleet::Hooks>,
+}
+
 /// One link: hello, then the link both ways until it ends, goes silent, or
 /// this worker leaves or changes coordinator. `up` runs once it is welcome.
 /// While it is up, this worker's listings hold the fleet's (`fleet.rs`).
-#[allow(clippy::too_many_arguments)]
-fn linked(
-    path: &Path,
-    url: &str,
-    enrolled: &Enrollment,
-    hello_protocol: u32,
-    heartbeat: &vendetta_protocol_rt::Heartbeat,
-    publish: &Publish,
-    hooks: &Arc<crate::worker::fleet::Hooks>,
-    downgrade_to_6: &mut bool,
-    up: impl FnOnce(),
-) -> Result<()> {
+fn linked(ctx: LinkContext<'_>, downgrade_to_6: &mut bool, up: impl FnOnce()) -> Result<()> {
+    let LinkContext {
+        path,
+        url,
+        enrolled,
+        hello_protocol,
+        heartbeat,
+        publish,
+        hooks,
+    } = ctx;
     let mut socket = dial(url, Duration::from_secs(10))?;
     let build = vendetta_people::people::sharing::build_info();
     let (mut plugins_told, plugins_state) = crate::plugins::install::auto::state();

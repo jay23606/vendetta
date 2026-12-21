@@ -226,7 +226,18 @@ fn execute_with(
     expected: Option<&Schedule>,
     dispatch: impl FnMut(&Schedule) -> Result<serde_json::Value>,
 ) -> Result<Vec<serde_json::Value>> {
-    super::execute_with(&Fake, paths, explicit, None, now, expected, true, dispatch)
+    super::execute_with(
+        &Fake,
+        paths,
+        crate::dispatch::DispatchOptions {
+            explicit,
+            trigger: None,
+            now,
+            expected,
+            evaluate_cron: true,
+        },
+        dispatch,
+    )
 }
 
 fn minute(date: &str) -> i64 {
@@ -1069,11 +1080,13 @@ fn webhook_runs_need_an_enabled_schedule_and_pass_the_body_as_data() {
     let outcome = super::execute_with(
         &Fake,
         &paths,
-        Some("test"),
-        Some(&hook(Some("{\"ref\":\"main\"}"))),
-        101 * 60,
-        None,
-        true,
+        crate::dispatch::DispatchOptions {
+            explicit: Some("test"),
+            trigger: Some(&hook(Some("{\"ref\":\"main\"}"))),
+            now: 101 * 60,
+            expected: None,
+            evaluate_cron: true,
+        },
         |schedule| {
             prompts.push(schedule.prompt.clone());
             Ok(serde_json::json!({}))
@@ -1099,11 +1112,13 @@ fn webhook_runs_need_an_enabled_schedule_and_pass_the_body_as_data() {
     super::execute_with(
         &Fake,
         &paths,
-        Some("test"),
-        Some(&hook(None)),
-        102 * 60,
-        None,
-        true,
+        crate::dispatch::DispatchOptions {
+            explicit: Some("test"),
+            trigger: Some(&hook(None)),
+            now: 102 * 60,
+            expected: None,
+            evaluate_cron: true,
+        },
         |schedule| {
             prompts.push(schedule.prompt.clone());
             Ok(serde_json::json!({}))
@@ -1119,11 +1134,13 @@ fn webhook_runs_need_an_enabled_schedule_and_pass_the_body_as_data() {
     let outcome = super::execute_with(
         &Fake,
         &paths,
-        Some("test"),
-        Some(&hook(None)),
-        103 * 60,
-        None,
-        true,
+        crate::dispatch::DispatchOptions {
+            explicit: Some("test"),
+            trigger: Some(&hook(None)),
+            now: 103 * 60,
+            expected: None,
+            evaluate_cron: true,
+        },
         |_| panic!("a paused schedule ran"),
     )
     .unwrap();
@@ -1133,11 +1150,13 @@ fn webhook_runs_need_an_enabled_schedule_and_pass_the_body_as_data() {
         super::execute_with(
             &Fake,
             &paths,
-            None,
-            Some(&hook(None)),
-            0,
-            None,
-            true,
+            crate::dispatch::DispatchOptions {
+                explicit: None,
+                trigger: Some(&hook(None)),
+                now: 0,
+                expected: None,
+                evaluate_cron: true,
+            },
             |_| { panic!("a webhook ran every schedule") }
         )
         .is_err()
@@ -1393,9 +1412,18 @@ fn worker_second_pass_observes_new_one_off_without_evaluating_cron() {
     let due = 101 * 60 + 30;
     let before = fs::metadata(paths.dir.join("state.json")).unwrap().ino();
     assert!(
-        super::execute_with(&Fake, &paths, None, None, due - 1, None, false, |_| {
-            panic!("cron must wait for minute evaluation")
-        })
+        super::execute_with(
+            &Fake,
+            &paths,
+            crate::dispatch::DispatchOptions {
+                explicit: None,
+                trigger: None,
+                now: due - 1,
+                expected: None,
+                evaluate_cron: false,
+            },
+            |_| { panic!("cron must wait for minute evaluation") }
+        )
         .unwrap()
         .is_empty()
     );
@@ -1415,21 +1443,34 @@ fn worker_second_pass_observes_new_one_off_without_evaluating_cron() {
     one_off.created_minute = due.div_euclid(60);
     state.records.push(one_off);
     paths.save("state.json", &state).unwrap();
-    let output = super::execute_with(&Fake, &paths, None, None, due, None, false, |schedule| {
-        assert_eq!(schedule.id, "added-mid-minute");
-        Ok(serde_json::json!({}))
-    })
+    let output = super::execute_with(
+        &Fake,
+        &paths,
+        crate::dispatch::DispatchOptions {
+            explicit: None,
+            trigger: None,
+            now: due,
+            expected: None,
+            evaluate_cron: false,
+        },
+        |schedule| {
+            assert_eq!(schedule.id, "added-mid-minute");
+            Ok(serde_json::json!({}))
+        },
+    )
     .unwrap();
     assert_eq!(output[0]["id"], "added-mid-minute");
     assert_eq!(output[0]["status"], "succeeded");
     let output = super::execute_with(
         &Fake,
         &paths,
-        None,
-        None,
-        102 * 60,
-        None,
-        true,
+        crate::dispatch::DispatchOptions {
+            explicit: None,
+            trigger: None,
+            now: 102 * 60,
+            expected: None,
+            evaluate_cron: true,
+        },
         |schedule| {
             assert_eq!(schedule.id, "test");
             Ok(serde_json::json!({}))

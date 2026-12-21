@@ -248,29 +248,42 @@ pub fn run(socket: &Path) -> Result<()> {
         BufReader::new(std::io::stdin()),
         Box::new(std::io::stdout()),
         caller::ask_worker,
-        first_wait,
-        gone_after,
-        initial_caller_delay,
-        base,
-        max,
-        io_wait,
+        BridgeTimeouts {
+            first_wait,
+            gone_after,
+            initial_caller_delay,
+            caller_retry: base,
+            caller_retry_max: max,
+            io_wait,
+        },
     )
 }
 
-/// [`run`] on `input` and `out`, the caller token from `ask`.
-#[allow(clippy::too_many_arguments)]
-fn serve(
-    socket: &Path,
-    mut input: impl BufRead,
-    out: Box<dyn Write + Send>,
-    ask: impl FnMut() -> Result<String> + Send + 'static,
+struct BridgeTimeouts {
     first_wait: Duration,
     gone_after: Duration,
     initial_caller_delay: Duration,
     caller_retry: Duration,
     caller_retry_max: Duration,
     io_wait: Duration,
+}
+
+/// [`run`] on `input` and `out`, the caller token from `ask`.
+fn serve(
+    socket: &Path,
+    mut input: impl BufRead,
+    out: Box<dyn Write + Send>,
+    ask: impl FnMut() -> Result<String> + Send + 'static,
+    timeouts: BridgeTimeouts,
 ) -> Result<()> {
+    let BridgeTimeouts {
+        first_wait,
+        gone_after,
+        initial_caller_delay,
+        caller_retry,
+        caller_retry_max,
+        io_wait,
+    } = timeouts;
     let shared = Arc::new(Shared {
         state: Mutex::new(State::default()),
         changed: Condvar::new(),

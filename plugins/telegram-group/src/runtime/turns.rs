@@ -157,18 +157,23 @@ pub(super) fn flush_finishing_turns(
         })
         .collect();
 
+    let mut state = super::delivery::DeliveryState {
+        outbound_queue,
+        cursors,
+        active_turns,
+    };
     for (key, agent_id, cwd, is_sandboxed, is_conflicted) in candidates {
         deliver_for_conversation(
             feed,
-            outbound_queue,
-            &key,
-            &agent_id,
-            &cwd,
-            is_sandboxed,
-            false,
-            is_conflicted,
-            cursors,
-            active_turns,
+            &mut state,
+            super::delivery::ConversationTarget {
+                key: &key,
+                agent_id: &agent_id,
+                agent_cwd: &cwd,
+                is_sandboxed,
+                is_busy_or_waiting: false,
+                is_conflicted,
+            },
             heartbeat,
         );
     }

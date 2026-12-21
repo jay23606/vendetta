@@ -10,6 +10,7 @@ use super::hub::{Hub, actions, deliver_notifications, notification_delivered, te
 use super::session::{answer, arguments, done};
 use crate::control::methods::Control;
 
+use super::session::Registrations;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -21,31 +22,48 @@ use vendetta_base::peer::while_connected;
 use vendetta_plugins::Supervision;
 use vendetta_protocol::{Event, rpc::plugins as rpc_plugins};
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct DispatchContext<'a> {
+    pub(super) control: &'a mut Control,
+    pub(super) peer: &'a Peer,
+    pub(super) connection: u64,
+    pub(super) reporter: bool,
+    pub(super) as_proxy: Option<&'a str>,
+    pub(super) hub: &'a Arc<Mutex<Hub>>,
+    pub(super) supervision: &'a Supervision,
+    pub(super) stop: &'a AtomicBool,
+    pub(super) writer: &'a Writer,
+}
+
 pub(super) fn try_handle(
     method: &str,
     params: Value,
-    control: &mut Control,
-    peer: &Peer,
-    connection: u64,
-    reporter: bool,
-    as_proxy: Option<&str>,
-    hub: &Arc<Mutex<Hub>>,
-    supervision: &Supervision,
-    stop: &AtomicBool,
-    writer: &Writer,
-    declared_harness: &mut bool,
-    declared_providers: &mut bool,
-    published_ui: &mut bool,
-    declared_services: &mut bool,
-    proxy_reported: &mut bool,
-    tools_reported: &mut bool,
-    shares_reported: &mut bool,
-    git_reported: &mut bool,
-    annotated: &mut bool,
-    tailnet_reported: &mut bool,
-    exposed_public: &mut bool,
+    ctx: DispatchContext<'_>,
+    reg: &mut Registrations,
 ) -> ControlFlow<Result<Value>, Value> {
+    let DispatchContext {
+        control,
+        peer,
+        connection,
+        reporter,
+        as_proxy,
+        hub,
+        supervision,
+        stop,
+        writer,
+    } = ctx;
+    let Registrations {
+        proxy_reported,
+        git_reported,
+        shares_reported,
+        tools_reported,
+        declared_providers,
+        published_ui,
+        declared_services,
+        declared_harness,
+        tailnet_reported,
+        exposed_public,
+        annotated,
+    } = reg;
     let supervised = |method: &str| {
         peer.plugin()
             .with_context(|| format!("{method} is only available to supervised plugins"))

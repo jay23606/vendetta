@@ -348,11 +348,13 @@ pub fn read(top: &Path, scratch_root: &Path, now_ms: i64) -> Result<Snapshot> {
         };
         let Some(new) = new else { continue };
         if let Some(file) = render(
-            &path,
-            kind,
-            letter,
-            old,
-            new,
+            RenderFile {
+                path: &path,
+                kind,
+                letter,
+                old,
+                new,
+            },
             &mut total,
             &scratch.0,
             git::LIMIT,
@@ -368,20 +370,30 @@ pub fn read(top: &Path, scratch_root: &Path, now_ms: i64) -> Result<Snapshot> {
     })
 }
 
+pub(crate) struct RenderFile<'a> {
+    pub(crate) path: &'a str,
+    pub(crate) kind: Kind,
+    pub(crate) letter: char,
+    pub(crate) old: Vec<u8>,
+    pub(crate) new: Option<Vec<u8>>,
+}
+
 /// One changed file as the views list it: its old bytes against its new
 /// (`None` too large to read), read against `total` of the bounds across
 /// the view. `None` for a file whose content did not change.
-#[allow(clippy::too_many_arguments)] // one file's old and new bytes, the shared bounds and the clock
 pub(crate) fn render(
-    path: &str,
-    kind: Kind,
-    letter: char,
-    old: Vec<u8>,
-    new: Option<Vec<u8>>,
+    file_input: RenderFile<'_>,
     total: &mut u64,
     scratch: &Path,
     limit: std::time::Duration,
 ) -> Result<Option<WorkFile>> {
+    let RenderFile {
+        path,
+        kind,
+        letter,
+        old,
+        new,
+    } = file_input;
     let mut file = WorkFile {
         path: path.to_owned(),
         kind,

@@ -112,9 +112,18 @@ fn targeted(paths: &Paths, target: Option<Target>) {
 }
 
 fn run(agents: &Coordinated, paths: &Paths, minute: i64) -> Vec<serde_json::Value> {
-    super::super::execute_with(agents, paths, None, None, minute * 60, None, true, |_| {
-        Ok(serde_json::json!({}))
-    })
+    super::super::execute_with(
+        agents,
+        paths,
+        crate::dispatch::DispatchOptions {
+            explicit: None,
+            trigger: None,
+            now: minute * 60,
+            expected: None,
+            evaluate_cron: true,
+        },
+        |_| Ok(serde_json::json!({})),
+    )
     .unwrap()
 }
 
@@ -130,11 +139,13 @@ fn only_the_target_fires_and_the_coordinator_hears_each_claim() {
     let elsewhere = super::super::execute_with(
         &agents,
         &paths,
-        Some("test"),
-        None,
-        102 * 60,
-        None,
-        true,
+        crate::dispatch::DispatchOptions {
+            explicit: Some("test"),
+            trigger: None,
+            now: 102 * 60,
+            expected: None,
+            evaluate_cron: true,
+        },
         |_| panic!("ran on a worker that is not the target"),
     )
     .unwrap();
@@ -194,11 +205,19 @@ fn a_stale_claim_never_runs_and_an_offline_one_runs_and_is_told_on_relink() {
     let agents = Coordinated::new();
     targeted(&paths, on("a", 1));
     agents.stale.set(true);
-    let outcome =
-        super::super::execute_with(&agents, &paths, None, None, 101 * 60, None, true, |_| {
-            panic!("a stale claim ran")
-        })
-        .unwrap();
+    let outcome = super::super::execute_with(
+        &agents,
+        &paths,
+        crate::dispatch::DispatchOptions {
+            explicit: None,
+            trigger: None,
+            now: 101 * 60,
+            expected: None,
+            evaluate_cron: true,
+        },
+        |_| panic!("a stale claim ran"),
+    )
+    .unwrap();
     assert_eq!(outcome[0]["status"], "stale");
     let state = paths.state().unwrap();
     assert_eq!(state.records[0].last_claimed_minute, None);

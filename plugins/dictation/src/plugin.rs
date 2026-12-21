@@ -435,9 +435,11 @@ fn start(
                     start,
                     recipient,
                     handover,
-                    messages,
-                    inputs,
-                    &status,
+                    SessionIo {
+                        messages,
+                        inputs,
+                        status: &status,
+                    },
                     release,
                 );
                 match ended {
@@ -460,18 +462,26 @@ fn start(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+struct SessionIo<'a> {
+    messages: Sender<Message>,
+    inputs: mpsc::Receiver<Message>,
+    status: &'a Mutex<Status>,
+}
+
 fn session(
     shared: &Shared,
     environment: &BTreeMap<String, String>,
     start: Start,
     mut recipient: Box<dyn Recipient>,
     handover: Option<Arc<Mutex<Option<Handover>>>>,
-    messages: Sender<Message>,
-    inputs: mpsc::Receiver<Message>,
-    status: &Mutex<Status>,
+    io: SessionIo<'_>,
     release: impl FnOnce(),
 ) -> Result<Ended> {
+    let SessionIo {
+        messages,
+        inputs,
+        status,
+    } = io;
     let process = Process::spawn(
         &shared.frontend.command,
         &shared.frontend.settings,

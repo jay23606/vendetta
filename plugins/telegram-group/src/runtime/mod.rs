@@ -258,26 +258,37 @@ pub fn run() -> Result<()> {
     run_loop(
         settings,
         state,
-        bot,
-        identity,
-        feed,
-        actions,
+        RuntimeClients {
+            bot,
+            identity,
+            feed,
+            actions,
+        },
         stop,
         PollConfig::default(),
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct RuntimeClients<F, A> {
+    pub(crate) bot: BotClient,
+    pub(crate) identity: BotIdentity,
+    pub(crate) feed: F,
+    pub(crate) actions: A,
+}
+
 pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
     settings: Settings,
     mut state: StateStore,
-    bot: BotClient,
-    identity: BotIdentity,
-    feed: F,
-    actions: A,
+    clients: RuntimeClients<F, A>,
     stop: Arc<AtomicBool>,
     config: PollConfig,
 ) -> Result<()> {
+    let RuntimeClients {
+        bot,
+        identity,
+        feed,
+        actions,
+    } = clients;
     feed.subscribe(&[
         Topic::Agents,
         Topic::Transcripts,
@@ -315,13 +326,17 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
     if !active_turns.is_empty() {
         deliver_new_replies(
             &feed,
-            &mut outbound_queue,
+            &mut delivery::DeliveryState {
+                outbound_queue: &mut outbound_queue,
+                cursors: &mut cursors,
+                active_turns: &mut active_turns,
+            },
             &agents,
             &resolved,
-            true,
-            &HashSet::new(),
-            &mut cursors,
-            &mut active_turns,
+            delivery::ReplyFilter {
+                resync: true,
+                transcript_processes: &HashSet::new(),
+            },
             &heartbeat,
             config.read_retry,
         );
@@ -373,9 +388,11 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                 media_cache,
                 action_rx,
                 outcome_tx,
-                action_typing_interval,
-                action_resume_wait,
-                action_resume_poll,
+                actions::ActionTimings {
+                    typing_interval: action_typing_interval,
+                    resume_wait: action_resume_wait,
+                    resume_poll: action_resume_poll,
+                },
                 action_stop,
             );
         })
@@ -439,16 +456,18 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                         }
                         InboundAction::Prompt { text, media } => {
                             submit_group_prompt(
-                                &feed,
-                                &bot,
+                                &mut prompts::PromptDispatch {
+                                    feed: &feed,
+                                    bot: &bot,
+                                    resolved: &resolved,
+                                    in_flight_keys: &mut in_flight_keys,
+                                    active_turns: &mut active_turns,
+                                    waiting: &mut waiting,
+                                    action_tx: &action_tx,
+                                },
                                 binding,
                                 status,
-                                &resolved,
                                 &cursors,
-                                &mut in_flight_keys,
-                                &mut active_turns,
-                                &mut waiting,
-                                &action_tx,
                                 GroupPrompt {
                                     chat_id: inbound.chat_id,
                                     thread_id: inbound.thread_id,
@@ -495,20 +514,24 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
 
             // 1b. Flush completed albums whose quiet window or max deadline has elapsed.
             flush_pending_albums(
-                &feed,
-                &bot,
+                &mut prompts::PromptDispatch {
+                    feed: &feed,
+                    bot: &bot,
+                    resolved: &resolved,
+                    in_flight_keys: &mut in_flight_keys,
+                    active_turns: &mut active_turns,
+                    waiting: &mut waiting,
+                    action_tx: &action_tx,
+                },
                 &settings,
-                &resolved,
                 &cursors,
                 &mut pending_albums,
-                &mut in_flight_keys,
-                &mut active_turns,
-                &mut waiting,
                 &mut outbound_queue,
-                &action_tx,
-                config.album_quiet,
-                config.album_deadline,
-                Instant::now(),
+                prompts::AlbumWindow {
+                    quiet: config.album_quiet,
+                    deadline: config.album_deadline,
+                    now: Instant::now(),
+                },
             );
 
             // 2. Process completed prompt/resume actions.
@@ -563,15 +586,19 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                             // an idle agent here may already be running and still replying.
                             deliver_for_conversation(
                                 &feed,
-                                &mut outbound_queue,
-                                &conversation_key,
-                                &read_agent_id,
-                                &agent_cwd,
-                                is_sandboxed,
-                                true,
-                                is_conflicted,
-                                &mut cursors,
-                                &mut active_turns,
+                                &mut delivery::DeliveryState {
+                                    outbound_queue: &mut outbound_queue,
+                                    cursors: &mut cursors,
+                                    active_turns: &mut active_turns,
+                                },
+                                delivery::ConversationTarget {
+                                    key: &conversation_key,
+                                    agent_id: &read_agent_id,
+                                    agent_cwd: &agent_cwd,
+                                    is_sandboxed,
+                                    is_busy_or_waiting: true,
+                                    is_conflicted,
+                                },
                                 &heartbeat,
                             );
                             if !is_busy
@@ -597,15 +624,19 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                                     // Done: read once more for what it wrote between the two.
                                     deliver_for_conversation(
                                         &feed,
-                                        &mut outbound_queue,
-                                        &conversation_key,
-                                        &read_agent_id,
-                                        &agent_cwd,
-                                        is_sandboxed,
-                                        false,
-                                        is_conflicted,
-                                        &mut cursors,
-                                        &mut active_turns,
+                                        &mut delivery::DeliveryState {
+                                            outbound_queue: &mut outbound_queue,
+                                            cursors: &mut cursors,
+                                            active_turns: &mut active_turns,
+                                        },
+                                        delivery::ConversationTarget {
+                                            key: &conversation_key,
+                                            agent_id: &read_agent_id,
+                                            agent_cwd: &agent_cwd,
+                                            is_sandboxed,
+                                            is_busy_or_waiting: false,
+                                            is_conflicted,
+                                        },
                                         &heartbeat,
                                     );
                                     if active_turns
@@ -779,13 +810,17 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
             if resync || !transcript_processes.is_empty() {
                 deliver_new_replies(
                     &feed,
-                    &mut outbound_queue,
+                    &mut delivery::DeliveryState {
+                        outbound_queue: &mut outbound_queue,
+                        cursors: &mut cursors,
+                        active_turns: &mut active_turns,
+                    },
                     &agents,
                     &resolved,
-                    resync,
-                    &transcript_processes,
-                    &mut cursors,
-                    &mut active_turns,
+                    delivery::ReplyFilter {
+                        resync,
+                        transcript_processes: &transcript_processes,
+                    },
                     &heartbeat,
                     config.read_retry,
                 );
@@ -815,15 +850,17 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
 
             // Hand each group's oldest waiting message to its agent once the agent is free.
             release_waiting(
-                &feed,
-                &bot,
+                &mut prompts::PromptDispatch {
+                    feed: &feed,
+                    bot: &bot,
+                    resolved: &resolved,
+                    in_flight_keys: &mut in_flight_keys,
+                    active_turns: &mut active_turns,
+                    waiting: &mut waiting,
+                    action_tx: &action_tx,
+                },
                 &settings,
-                &resolved,
                 &mut cursors,
-                &mut in_flight_keys,
-                &mut active_turns,
-                &mut waiting,
-                &action_tx,
             );
 
             // Drain outbound queue each loop tick (handling 429 retry_after backoff).

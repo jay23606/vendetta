@@ -153,7 +153,6 @@ pub struct ProgressResult {
     pub path: Option<PathBuf>,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn read_progress(
     harness: &dyn Harness,
     session_id: &str,
@@ -316,7 +315,7 @@ macro_rules! support {
             $crate::testing::read_since(harness(), session_id, conversation, hint, since_ms)
         }
 
-        #[allow(dead_code, clippy::too_many_arguments)]
+        #[allow(dead_code)]
         pub(super) fn read_progress(
             provider: &str,
             session_id: &str,

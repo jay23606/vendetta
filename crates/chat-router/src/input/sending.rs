@@ -3,6 +3,18 @@
 use super::super::*;
 use super::InFlightSend;
 
+pub(super) struct SendTarget<'a> {
+    pub(super) update: &'a Incoming,
+    pub(super) key: &'a str,
+    pub(super) current: &'a Agent,
+}
+
+pub(super) struct SentMessage {
+    pub(super) images_empty: bool,
+    pub(super) voice_transcript: Option<String>,
+    pub(super) cut: Vec<(&'static str, Option<u32>, u32)>,
+}
+
 impl Router {
     pub(in super::super) fn sending_pending(&self, destination: &Destination) -> bool {
         self.sending
@@ -91,12 +103,16 @@ impl Router {
                     std::mem::take(&mut send.cut),
                 );
                 result = result.and(self.finish_send_message(
-                    &update,
-                    &key,
-                    &agent,
-                    images_empty,
-                    voice_transcript,
-                    cut,
+                    SendTarget {
+                        update: &update,
+                        key: &key,
+                        current: &agent,
+                    },
+                    SentMessage {
+                        images_empty,
+                        voice_transcript,
+                        cut,
+                    },
                     receipt,
                 ));
             }
@@ -162,12 +178,16 @@ impl Router {
         if !self.has(current.provider.as_str(), Capability::ScreenPrompts) {
             let receipt = self.call("send_message", json!({"id": current.id, "text": prompt}));
             return self.finish_send_message(
-                update,
-                key,
-                current,
-                true,
-                voice_transcript,
-                cut,
+                SendTarget {
+                    update,
+                    key,
+                    current,
+                },
+                SentMessage {
+                    images_empty: true,
+                    voice_transcript,
+                    cut,
+                },
                 receipt,
             );
         }
@@ -199,12 +219,16 @@ impl Router {
         let wait = self.send_wait(current);
         match rx.recv_timeout(wait) {
             Ok(result) => self.finish_send_message(
-                update,
-                key,
-                current,
-                true,
-                voice_transcript,
-                cut,
+                SendTarget {
+                    update,
+                    key,
+                    current,
+                },
+                SentMessage {
+                    images_empty: true,
+                    voice_transcript,
+                    cut,
+                },
                 Self::map_control_result(result),
             ),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
@@ -221,12 +245,16 @@ impl Router {
                 Ok(())
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => self.finish_send_message(
-                update,
-                key,
-                current,
-                true,
-                voice_transcript,
-                cut,
+                SendTarget {
+                    update,
+                    key,
+                    current,
+                },
+                SentMessage {
+                    images_empty: true,
+                    voice_transcript,
+                    cut,
+                },
                 Self::map_control_result(Err(anyhow::anyhow!(
                     "Background send_message thread ended without a reply"
                 ))),
@@ -246,17 +274,22 @@ impl Router {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn finish_send_message(
         &mut self,
-        update: &Incoming,
-        key: &str,
-        current: &Agent,
-        images_empty: bool,
-        voice_transcript: Option<String>,
-        cut: Vec<(&'static str, Option<u32>, u32)>,
+        target: SendTarget<'_>,
+        message: SentMessage,
         receipt: Result<Value>,
     ) -> Result<()> {
+        let SendTarget {
+            update,
+            key,
+            current,
+        } = target;
+        let SentMessage {
+            images_empty,
+            voice_transcript,
+            cut,
+        } = message;
         let index = self
             .state
             .topics

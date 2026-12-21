@@ -276,15 +276,18 @@ fn checks(context: &Sandboxes, tag: &str, claude: Option<&str>) -> Result<()> {
     let mode = context.settings.claude_proxy;
     // A host glibc newer than the image's shows here, not in a sandbox. The
     // image's first container: a rootless runtime maps all its files first.
-    let check = context.runtime.run_once(
-        tag,
-        super::super::provisioner::VENDETTA,
-        &["--version"],
-        Vec::new(),
-        Vec::new(),
-        true,
-        super::super::provisioner::CREATE_DEADLINE,
-    )?;
+    let check = context
+        .runtime
+        .run_once(super::super::provisioner::RunOnce {
+            user: None,
+            image: tag,
+            entrypoint: super::super::provisioner::VENDETTA,
+            args: &["--version"],
+            binds: Vec::new(),
+            volumes: Vec::new(),
+            network: true,
+            deadline: super::super::provisioner::CREATE_DEADLINE,
+        })?;
     if !check.success() {
         bail!(
             "vendetta does not run in the image: {}",

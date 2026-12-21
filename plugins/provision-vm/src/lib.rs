@@ -501,7 +501,6 @@ impl Vms {
     /// runtime's container; with them, a VM that has them attached, since
     /// an ext4 volume is never mounted by two at once: the running VM that
     /// has them, or a transient one removed after.
-    #[allow(clippy::too_many_arguments)]
     pub fn call(&self, request: Request) -> Result<Value> {
         backend::call(self, request)
     }

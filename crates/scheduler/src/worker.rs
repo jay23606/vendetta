@@ -111,11 +111,13 @@ pub(crate) fn run(
                 agents,
                 &|schedule| agents.dispatch(socket, schedule),
                 paths,
-                None,
-                now,
-                None,
-                last_minute != Some(minute),
-                None,
+                crate::dispatch::DispatchOptions {
+                    explicit: None,
+                    trigger: None,
+                    now,
+                    expected: None,
+                    evaluate_cron: last_minute != Some(minute),
+                },
             )?;
             if last_minute != Some(minute) {
                 // Plugins' harnesses as they last declared themselves.

@@ -536,10 +536,12 @@ fn loopback_end_to_end_baselines_history_prompts_agent_and_delivers_reply() {
         run_loop(
             settings,
             store,
-            bot,
-            identity,
-            feed,
-            actions,
+            RuntimeClients {
+                bot,
+                identity,
+                feed,
+                actions,
+            },
             stop_loop,
             PollConfig {
                 poll_timeout_secs: 0,
@@ -714,10 +716,12 @@ fn uncertain_plugin_prompt_is_never_retried() {
         run_loop(
             settings,
             store,
-            bot,
-            identity,
-            feed,
-            actions,
+            RuntimeClients {
+                bot,
+                identity,
+                feed,
+                actions,
+            },
             stop_loop,
             PollConfig {
                 poll_timeout_secs: 0,
@@ -807,7 +811,16 @@ impl TestHarness {
         let stop_loop = stop.clone();
         let handle = thread::spawn(move || {
             run_loop(
-                settings, store, bot, identity, feed, actions, stop_loop, config,
+                settings,
+                store,
+                RuntimeClients {
+                    bot,
+                    identity,
+                    feed,
+                    actions,
+                },
+                stop_loop,
+                config,
             )
         });
 

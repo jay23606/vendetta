@@ -17,6 +17,16 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use vendetta_protocol::ProviderId;
 
+/// Scope invariants checked against persisted messaging state.
+pub(super) struct StateScope<'a> {
+    pub(super) platform: &'a str,
+    pub(super) account: &'a str,
+    pub(super) owner: &'a str,
+    pub(super) groups_projects: bool,
+    pub(super) opens_chats: bool,
+    pub(super) status_root: Option<&'a Destination>,
+}
+
 /// Versioned metadata, including immutable launch profiles; never prompts or opaque Control handles.
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -431,13 +441,17 @@ impl State {
         transport: &dyn Transport,
         failing: &Cell<Option<usize>>,
     ) -> Result<()> {
+        let caps = transport.capabilities();
+        let status_root = transport.status_root();
         self.validate_scope_at(
-            transport.platform(),
-            transport.account(),
-            transport.owner(),
-            transport.capabilities().groups_projects,
-            transport.capabilities().opens_chats,
-            transport.status_root().as_ref(),
+            StateScope {
+                platform: transport.platform(),
+                account: transport.account(),
+                owner: transport.owner(),
+                groups_projects: caps.groups_projects,
+                opens_chats: caps.opens_chats,
+                status_root: status_root.as_ref(),
+            },
             failing,
         )
     }
@@ -452,28 +466,32 @@ impl State {
         status_root: Option<&Destination>,
     ) -> Result<()> {
         self.validate_scope_at(
+            StateScope {
+                platform,
+                account,
+                owner,
+                groups_projects,
+                opens_chats,
+                status_root,
+            },
+            &Cell::new(None),
+        )
+    }
+
+    /// The state's checks; `failing` is the topic being checked when one fails.
+    pub(super) fn validate_scope_at(
+        &self,
+        scope: StateScope<'_>,
+        failing: &Cell<Option<usize>>,
+    ) -> Result<()> {
+        let StateScope {
             platform,
             account,
             owner,
             groups_projects,
             opens_chats,
             status_root,
-            &Cell::new(None),
-        )
-    }
-
-    /// The state's checks; `failing` is the topic being checked when one fails.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn validate_scope_at(
-        &self,
-        platform: &str,
-        account: &str,
-        owner: &str,
-        groups_projects: bool,
-        opens_chats: bool,
-        status_root: Option<&Destination>,
-        failing: &Cell<Option<usize>>,
-    ) -> Result<()> {
+        } = scope;
         self.validate_sessions()?;
         Router::validate_albums(self)?;
         self.validate_idle_stops()?;

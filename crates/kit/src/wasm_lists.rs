@@ -15,7 +15,6 @@ pub fn overview_when(ms: f64, now: f64, offset: f64, now_offset: f64) -> String 
 
 /// When a task of today is due, from its wire `OverviewTask` fields.
 #[wasm_bindgen(js_name = overviewTaskDue)]
-#[allow(clippy::too_many_arguments)]
 pub fn overview_task_due(
     overdue: bool,
     deadline: bool,

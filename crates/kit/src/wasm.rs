@@ -609,6 +609,7 @@ pub fn photo_edit_arrow_head(
 /// entry i's project, empty for none; `flags[i]` bit 0 marks it exited, bit 1
 /// a project, bit 2 the one shown now, bit 3 muted; `visited[i]` when this device last
 /// showed it, negative for never; `places[i]` where it runs, empty for unnamed.
+// Kept: `#[wasm_bindgen]` JS ABI export (`web/src/kit/switcher.ts`) takes flat positional arrays.
 #[wasm_bindgen(js_name = switcherRank)]
 #[allow(clippy::too_many_arguments)]
 pub fn switcher_rank(

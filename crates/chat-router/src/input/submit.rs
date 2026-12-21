@@ -437,12 +437,16 @@ impl Router {
                     },
                 );
             self.finish_send_message(
-                update,
-                &key,
-                &current,
-                false,
-                voice_transcript,
-                cut,
+                super::sending::SendTarget {
+                    update,
+                    key: &key,
+                    current: &current,
+                },
+                super::sending::SentMessage {
+                    images_empty: false,
+                    voice_transcript,
+                    cut,
+                },
                 receipt,
             )
         } else {

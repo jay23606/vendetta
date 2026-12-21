@@ -294,12 +294,14 @@ fn a_bridge_no_agent_runs_answers_at_once_and_refuses_calls() {
         std::io::Cursor::new(probe.into_bytes()),
         Box::new(written.clone()),
         || anyhow::bail!("secrets_denied: inside a sandbox, only its agents ask for secrets"),
-        FIRST_WAIT,
-        GONE,
-        Duration::ZERO,
-        Duration::from_secs(1),
-        Duration::from_secs(30),
-        IO_WAIT,
+        BridgeTimeouts {
+            first_wait: FIRST_WAIT,
+            gone_after: GONE,
+            initial_caller_delay: Duration::ZERO,
+            caller_retry: Duration::from_secs(1),
+            caller_retry_max: Duration::from_secs(30),
+            io_wait: IO_WAIT,
+        },
     )
     .unwrap();
     let elapsed = started.elapsed();
@@ -348,12 +350,14 @@ fn first_token_failure_lists_empty_then_notifies_and_lists_tools_once_confirmed(
                         anyhow::bail!("secrets_denied: not one of the sandbox's running agents")
                     }
                 },
-                FIRST_WAIT,
-                GONE,
-                Duration::ZERO,
-                Duration::from_millis(20),
-                Duration::from_millis(160),
-                IO_WAIT,
+                BridgeTimeouts {
+                    first_wait: FIRST_WAIT,
+                    gone_after: GONE,
+                    initial_caller_delay: Duration::ZERO,
+                    caller_retry: Duration::from_millis(20),
+                    caller_retry_max: Duration::from_millis(160),
+                    io_wait: IO_WAIT,
+                },
             )
         })
     };
@@ -455,12 +459,14 @@ fn slow_first_token_request_answers_without_waiting_per_request() {
                     }
                     Ok("vc1.delayed".into())
                 },
-                first,
-                GONE,
-                Duration::ZERO,
-                Duration::from_millis(20),
-                Duration::from_millis(160),
-                IO_WAIT,
+                BridgeTimeouts {
+                    first_wait: first,
+                    gone_after: GONE,
+                    initial_caller_delay: Duration::ZERO,
+                    caller_retry: Duration::from_millis(20),
+                    caller_retry_max: Duration::from_millis(160),
+                    io_wait: IO_WAIT,
+                },
             )
         })
     };
@@ -607,12 +613,14 @@ fn gateway_refusing_first_token_answers_initialize_and_recovers_with_fresh_token
                         Ok("vc1.fresh".into())
                     }
                 },
-                FIRST_WAIT,
-                GONE,
-                Duration::ZERO,
-                Duration::from_millis(20),
-                Duration::from_millis(160),
-                IO_WAIT,
+                BridgeTimeouts {
+                    first_wait: FIRST_WAIT,
+                    gone_after: GONE,
+                    initial_caller_delay: Duration::ZERO,
+                    caller_retry: Duration::from_millis(20),
+                    caller_retry_max: Duration::from_millis(160),
+                    io_wait: IO_WAIT,
+                },
             )
         })
     };
@@ -746,12 +754,14 @@ fn refused_token_after_working_session_triggers_gone_then_recovers_with_new_toke
                         Ok("vc1.old".into())
                     }
                 },
-                FIRST_WAIT,
-                Duration::from_millis(120),
-                Duration::ZERO,
-                Duration::from_millis(30),
-                Duration::from_millis(120),
-                IO_WAIT,
+                BridgeTimeouts {
+                    first_wait: FIRST_WAIT,
+                    gone_after: Duration::from_millis(120),
+                    initial_caller_delay: Duration::ZERO,
+                    caller_retry: Duration::from_millis(30),
+                    caller_retry_max: Duration::from_millis(120),
+                    io_wait: IO_WAIT,
+                },
             )
         })
     };
@@ -880,12 +890,14 @@ fn stalled_gateway_during_replay_times_out_and_recovers() {
                         anyhow::bail!("not yet")
                     }
                 },
-                FIRST_WAIT,
-                GONE,
-                Duration::ZERO,
-                Duration::from_millis(20),
-                Duration::from_millis(80),
-                Duration::from_millis(120),
+                BridgeTimeouts {
+                    first_wait: FIRST_WAIT,
+                    gone_after: GONE,
+                    initial_caller_delay: Duration::ZERO,
+                    caller_retry: Duration::from_millis(20),
+                    caller_retry_max: Duration::from_millis(80),
+                    io_wait: Duration::from_millis(120),
+                },
             )
         })
     };
@@ -1008,12 +1020,14 @@ fn notifications_initialized_sent_once_and_list_changed_never_overtakes_empty_li
                         anyhow::bail!("not yet")
                     }
                 },
-                FIRST_WAIT,
-                GONE,
-                Duration::ZERO,
-                Duration::from_millis(20),
-                Duration::from_millis(80),
-                IO_WAIT,
+                BridgeTimeouts {
+                    first_wait: FIRST_WAIT,
+                    gone_after: GONE,
+                    initial_caller_delay: Duration::ZERO,
+                    caller_retry: Duration::from_millis(20),
+                    caller_retry_max: Duration::from_millis(80),
+                    io_wait: IO_WAIT,
+                },
             )
         })
     };
@@ -1146,12 +1160,14 @@ fn no_list_changed_emitted_before_initialize_is_answered() {
                 BufReader::new(stdin_read),
                 Box::new(written),
                 || Ok("vc1.ok".into()),
-                FIRST_WAIT,
-                GONE,
-                Duration::ZERO,
-                Duration::from_millis(20),
-                Duration::from_millis(80),
-                IO_WAIT,
+                BridgeTimeouts {
+                    first_wait: FIRST_WAIT,
+                    gone_after: GONE,
+                    initial_caller_delay: Duration::ZERO,
+                    caller_retry: Duration::from_millis(20),
+                    caller_retry_max: Duration::from_millis(80),
+                    io_wait: IO_WAIT,
+                },
             )
         })
     };
@@ -1251,12 +1267,14 @@ fn replay_initialize_rejects_jsonrpc_error_reply() {
                         anyhow::bail!("not yet")
                     }
                 },
-                FIRST_WAIT,
-                GONE,
-                Duration::ZERO,
-                Duration::from_millis(20),
-                Duration::from_millis(80),
-                IO_WAIT,
+                BridgeTimeouts {
+                    first_wait: FIRST_WAIT,
+                    gone_after: GONE,
+                    initial_caller_delay: Duration::ZERO,
+                    caller_retry: Duration::from_millis(20),
+                    caller_retry_max: Duration::from_millis(80),
+                    io_wait: IO_WAIT,
+                },
             )
         })
     };
@@ -1389,12 +1407,14 @@ fn start_burst_against_late_discovering_worker_confirms_all_bridges() {
                 BufReader::new(stdin_read),
                 Box::new(out),
                 move || ask_at(&worker),
-                FIRST_WAIT,
-                GONE,
-                Duration::ZERO,
-                Duration::from_millis(20),
-                Duration::from_millis(160),
-                IO_WAIT,
+                BridgeTimeouts {
+                    first_wait: FIRST_WAIT,
+                    gone_after: GONE,
+                    initial_caller_delay: Duration::ZERO,
+                    caller_retry: Duration::from_millis(20),
+                    caller_retry_max: Duration::from_millis(160),
+                    io_wait: IO_WAIT,
+                },
             )
         });
         send_json(
@@ -1528,12 +1548,14 @@ fn no_wait_on_late_confirmed_token_or_reconnect() {
                             anyhow::bail!("not yet")
                         }
                     },
-                    Duration::from_secs(2),
-                    Duration::from_secs(10),
-                    Duration::ZERO,
-                    Duration::from_millis(20),
-                    Duration::from_millis(80),
-                    IO_WAIT,
+                    BridgeTimeouts {
+                        first_wait: Duration::from_secs(2),
+                        gone_after: Duration::from_secs(10),
+                        initial_caller_delay: Duration::ZERO,
+                        caller_retry: Duration::from_millis(20),
+                        caller_retry_max: Duration::from_millis(80),
+                        io_wait: IO_WAIT,
+                    },
                 )
             })
         };
@@ -1670,12 +1692,14 @@ fn no_wait_on_late_confirmed_token_or_reconnect() {
                     BufReader::new(stdin_read),
                     Box::new(written),
                     || Ok("vc1.ok".into()),
-                    Duration::from_secs(2),
-                    Duration::from_secs(10),
-                    Duration::ZERO,
-                    Duration::from_millis(20),
-                    Duration::from_millis(80),
-                    IO_WAIT,
+                    BridgeTimeouts {
+                        first_wait: Duration::from_secs(2),
+                        gone_after: Duration::from_secs(10),
+                        initial_caller_delay: Duration::ZERO,
+                        caller_retry: Duration::from_millis(20),
+                        caller_retry_max: Duration::from_millis(80),
+                        io_wait: IO_WAIT,
+                    },
                 )
             })
         };
@@ -1787,12 +1811,14 @@ fn refused_token_first_connect_answers_call_with_unconfirmed() {
                 BufReader::new(stdin_read),
                 Box::new(written),
                 || Ok("vc1.refused".into()),
-                Duration::from_secs(2),
-                Duration::from_secs(10),
-                Duration::ZERO,
-                Duration::from_secs(10),
-                Duration::from_secs(10),
-                IO_WAIT,
+                BridgeTimeouts {
+                    first_wait: Duration::from_secs(2),
+                    gone_after: Duration::from_secs(10),
+                    initial_caller_delay: Duration::ZERO,
+                    caller_retry: Duration::from_secs(10),
+                    caller_retry_max: Duration::from_secs(10),
+                    io_wait: IO_WAIT,
+                },
             )
         })
     };
@@ -1838,12 +1864,14 @@ fn initial_caller_delay_answers_empty_then_recovers_via_list_changed() {
                 BufReader::new(stdin_read),
                 Box::new(written),
                 || Ok("vc1.delayed".into()),
-                Duration::from_millis(30),
-                GONE,
-                Duration::from_millis(120),
-                Duration::from_millis(20),
-                Duration::from_millis(80),
-                IO_WAIT,
+                BridgeTimeouts {
+                    first_wait: Duration::from_millis(30),
+                    gone_after: GONE,
+                    initial_caller_delay: Duration::from_millis(120),
+                    caller_retry: Duration::from_millis(20),
+                    caller_retry_max: Duration::from_millis(80),
+                    io_wait: IO_WAIT,
+                },
             )
         })
     };
