@@ -149,5 +149,19 @@
       "attention": null,
       "spoken": "No agents"
     }
+  ],
+  "words": [
+    {"name": "a finished chat asks nothing", "facts": {"state": "idle", "preview": "All 48 photos are in products.csv"}, "words": {"ask": null, "team": null, "subagents": null}},
+    {"name": "a question is its own text", "facts": {"state": "question", "preview": "Where should the HUD anchor?"}, "words": {"ask": "Where should the HUD anchor?", "team": null, "subagents": null}},
+    {"name": "a question whose text is not here yet", "facts": {"state": "question"}, "words": {"ask": "Question waiting", "team": null, "subagents": null}},
+    {"name": "an approval names the command it holds", "facts": {"state": "approval", "preview": "Approval needed", "call": {"name": "Bash", "detail": "git push origin main"}}, "words": {"ask": "Wants to run git push origin main", "team": null, "subagents": null}},
+    {"name": "an approval of an edit", "facts": {"state": "approval", "call": {"name": "Edit", "detail": "src/app.ts"}}, "words": {"ask": "Wants to edit src/app.ts", "team": null, "subagents": null}},
+    {"name": "an approval of another tool", "facts": {"state": "approval", "call": {"name": "mcp__brave__click", "detail": "Save"}}, "words": {"ask": "Wants to use mcp__brave__click", "team": null, "subagents": null}},
+    {"name": "an approval with no call known", "facts": {"state": "approval", "preview": "Approval needed"}, "words": {"ask": "Approval needed", "team": null, "subagents": null}},
+    {"name": "a usage limit says when it resets", "facts": {"state": "limited", "preview": "Wiring the export", "resetsMs": 7800000, "nowMs": 0}, "words": {"ask": "Usage limit · resets in 2h 10m", "team": null, "subagents": null}},
+    {"name": "a usage limit with no reset known", "facts": {"state": "limited"}, "words": {"ask": "Usage limit", "team": null, "subagents": null}},
+    {"name": "a team counts who works", "facts": {"state": "team_working", "team": ["running", "idle", "team_working", "exited"]}, "words": {"ask": null, "team": {"text": "2 of 4 working", "tone": "live"}, "subagents": null}},
+    {"name": "a member that waits on the owner comes first", "facts": {"state": "running", "team": ["running", "question", "approval"], "subagents": 3}, "words": {"ask": null, "team": {"text": "2 need you", "tone": "ask"}, "subagents": "3 subagents"}},
+    {"name": "a team at rest is its size", "facts": {"state": "idle", "team": ["idle"], "subagents": 1}, "words": {"ask": null, "team": {"text": "1 agent", "tone": "quiet"}, "subagents": "1 subagent"}}
   ]
 }

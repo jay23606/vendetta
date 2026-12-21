@@ -207,6 +207,115 @@ pub fn right(
     }
 }
 
+/// What a row says in words beneath its title.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Words {
+    /// On a line of its own, for a row that waits on the owner or on a limit:
+    /// the question, the call an approval holds, when the limit resets.
+    pub ask: Option<String>,
+    /// A manager's team: "1 needs you", "2 of 4 working", "4 agents".
+    pub team: Option<TeamWords>,
+    /// "3 subagents", its own helpers at work.
+    pub subagents: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TeamWords {
+    pub text: String,
+    pub tone: Tone,
+}
+
+/// What a row's words are read from.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WordFacts {
+    pub state: Option<AgentState>,
+    /// Its newest message in one line (`Message::row_preview`).
+    pub preview: Option<String>,
+    /// The tool call it holds until the owner approves it.
+    pub call: Option<Call>,
+    /// When its usage limit resets.
+    pub resets_ms: Option<i64>,
+    pub now_ms: i64,
+    /// The states of everyone in its team, at any depth.
+    pub team: Vec<AgentState>,
+    pub subagents: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Call {
+    pub name: String,
+    #[serde(default)]
+    pub detail: Option<String>,
+}
+
+/// "Wants to run git push origin main": a held call as a request.
+fn wants(call: &Call) -> String {
+    use crate::markdown::ToolKind;
+    let detail = call.detail.as_deref().map(str::trim).unwrap_or("");
+    let verb = match crate::markdown::tool_kind(&call.name) {
+        ToolKind::Terminal => "run",
+        ToolKind::Read => "read",
+        ToolKind::Edit => "edit",
+        ToolKind::Web => "open",
+        _ => return format!("Wants to use {}", call.name),
+    };
+    match detail {
+        "" => format!("Wants to use {}", call.name),
+        detail => format!("Wants to {verb} {detail}"),
+    }
+}
+
+pub fn words(facts: &WordFacts) -> Words {
+    let state = facts.state.unwrap_or(AgentState::Unknown);
+    let said = || facts.preview.clone().filter(|line| !line.trim().is_empty());
+    let ask = match state {
+        AgentState::Question => Some(said().unwrap_or_else(|| state.label().into())),
+        AgentState::Approval => Some(match &facts.call {
+            Some(call) => wants(call),
+            None => said().unwrap_or_else(|| state.label().into()),
+        }),
+        AgentState::Limited => Some(
+            match crate::words::limit_resets(facts.resets_ms, facts.now_ms) {
+                resets if resets.is_empty() => state.label().to_owned(),
+                resets => format!("{} \u{b7} {}", state.label(), resets.to_lowercase()),
+            },
+        ),
+        _ => None,
+    };
+    let size = facts.team.len();
+    let waiting = facts.team.iter().filter(|s| s.needs_attention()).count();
+    let working = facts.team.iter().filter(|s| s.working()).count();
+    let team = (size > 0).then(|| match (waiting, working) {
+        (0, 0) => TeamWords {
+            text: if size == 1 {
+                "1 agent".into()
+            } else {
+                format!("{size} agents")
+            },
+            tone: Tone::Quiet,
+        },
+        (0, n) => TeamWords {
+            text: format!("{n} of {size} working"),
+            tone: Tone::Live,
+        },
+        (n, _) => TeamWords {
+            text: format!("{n} need{} you", if n == 1 { "s" } else { "" }),
+            tone: Tone::Ask,
+        },
+    });
+    let subagents = match facts.subagents {
+        0 => None,
+        1 => Some("1 subagent".into()),
+        n => Some(format!("{n} subagents")),
+    };
+    Words {
+        ask,
+        team,
+        subagents,
+    }
+}
+
 /// An unread count as rows and badges show it: "99+" past 99.
 pub fn unread_count(count: u32) -> String {
     if count > 99 {
@@ -388,6 +497,15 @@ mod tests {
             let facts: RowFacts = serde_json::from_value(case["facts"].clone()).unwrap();
             let got = serde_json::to_value(look(&facts)).unwrap();
             assert_eq!(got, case["look"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn words_say_what_waits_the_team_and_the_subagents() {
+        for case in fixture()["words"].as_array().unwrap() {
+            let facts: WordFacts = serde_json::from_value(case["facts"].clone()).unwrap();
+            let got = serde_json::to_value(words(&facts)).unwrap();
+            assert_eq!(got, case["words"], "{}", case["name"]);
         }
     }
 

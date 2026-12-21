@@ -130,3 +130,13 @@ pub fn row_right(json: String) -> String {
     );
     serde_json::to_string(&right).unwrap_or_default()
 }
+
+/// What a chat's row says in words beneath its title (`chat_row::words`):
+/// `{state, preview?, call?, resetsMs?, nowMs, team, subagents}` in,
+/// `{ask?, team?: {text, tone}, subagents?}` out.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = rowWords))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn row_words(json: String) -> String {
+    let facts: crate::chat_row::WordFacts = serde_json::from_str(&json).unwrap_or_default();
+    serde_json::to_string(&crate::chat_row::words(&facts)).unwrap_or_default()
+}
