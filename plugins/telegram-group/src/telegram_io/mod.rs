@@ -17,7 +17,7 @@ use vendetta_media::{Image, RemoteDocument, RemotePhoto, RemoteVoice};
 #[cfg(test)]
 use vendetta_telegram_bot::render::render_markdown_default;
 use vendetta_telegram_bot::{
-    api::{self, BotClient, FILE_TIMEOUT},
+    api::{self, BotClient, FILE_TIMEOUT, UploadMedia},
     render::Chunk,
 };
 
@@ -203,16 +203,17 @@ pub fn send_photo(
     image: &Image,
 ) -> Result<Option<i64>> {
     let filename = format!("image.{}", image.extension());
-    let response = bot.send_photo_bytes_reply(
+    let response = bot.send_photo_bytes(UploadMedia {
         chat_id,
         thread_id,
         reply_to_message_id,
-        false,
-        None,
-        &filename,
-        image.mime(),
-        image.bytes(),
-    )?;
+        disable_notification: false,
+        disable_content_type_detection: false,
+        caption: None,
+        filename: &filename,
+        mime: image.mime(),
+        bytes: image.bytes(),
+    })?;
     Ok(record_message_id(tracker, chat_id, &response))
 }
 
@@ -244,6 +245,24 @@ pub fn send_media_group(
     Ok(ids)
 }
 
+fn outbound_upload<'a>(
+    target: ReplyTarget,
+    disable_content_type_detection: bool,
+    file: OutboundFile<'a>,
+) -> UploadMedia<'a> {
+    UploadMedia {
+        chat_id: target.chat_id,
+        thread_id: target.thread_id,
+        reply_to_message_id: target.reply_to_message_id,
+        disable_notification: false,
+        disable_content_type_detection,
+        caption: file.caption,
+        filename: file.filename,
+        mime: file.mime,
+        bytes: file.bytes,
+    }
+}
+
 /// Sends a document via `sendDocument` and tracks its `message_id`.
 pub fn send_document(
     bot: &BotClient,
@@ -252,16 +271,8 @@ pub fn send_document(
     disable_content_type_detection: bool,
     file: OutboundFile<'_>,
 ) -> Result<Option<i64>> {
-    let response = bot.send_document_bytes_reply(
-        target.chat_id,
-        target.thread_id,
-        target.reply_to_message_id,
-        false,
-        disable_content_type_detection,
-        file.caption,
-        file.filename,
-        file.mime,
-        file.bytes,
+    let response = bot.send_document_bytes(
+        outbound_upload(target, disable_content_type_detection, file),
         Instant::now() + FILE_TIMEOUT,
     )?;
     Ok(record_message_id(tracker, target.chat_id, &response))
@@ -274,15 +285,8 @@ pub fn send_video(
     target: ReplyTarget,
     file: OutboundFile<'_>,
 ) -> Result<Option<i64>> {
-    let response = bot.send_video_bytes_reply(
-        target.chat_id,
-        target.thread_id,
-        target.reply_to_message_id,
-        false,
-        file.caption,
-        file.filename,
-        file.mime,
-        file.bytes,
+    let response = bot.send_video_bytes(
+        outbound_upload(target, false, file),
         Instant::now() + FILE_TIMEOUT,
     )?;
     Ok(record_message_id(tracker, target.chat_id, &response))
@@ -295,15 +299,8 @@ pub fn send_audio(
     target: ReplyTarget,
     file: OutboundFile<'_>,
 ) -> Result<Option<i64>> {
-    let response = bot.send_audio_bytes_reply(
-        target.chat_id,
-        target.thread_id,
-        target.reply_to_message_id,
-        false,
-        file.caption,
-        file.filename,
-        file.mime,
-        file.bytes,
+    let response = bot.send_audio_bytes(
+        outbound_upload(target, false, file),
         Instant::now() + FILE_TIMEOUT,
     )?;
     Ok(record_message_id(tracker, target.chat_id, &response))
