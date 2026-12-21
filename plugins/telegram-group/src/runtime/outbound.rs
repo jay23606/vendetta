@@ -1,8 +1,8 @@
 //! Outbound Telegram message queue, media attachment extraction, and rate-limited delivery.
 
 use crate::telegram_io::{
-    BotMessageTracker, send_audio, send_chunk, send_document, send_media_group, send_photo,
-    send_video,
+    BotMessageTracker, OutboundFile, ReplyTarget, send_audio, send_chunk, send_document,
+    send_media_group, send_photo, send_video,
 };
 use anyhow::Result;
 use std::{
@@ -452,13 +452,17 @@ pub(super) fn send_outbound_payload(
         } => send_video(
             bot,
             tracker,
-            chat_id,
-            thread_id,
-            reply_to_message_id,
-            caption.as_deref(),
-            name,
-            mime,
-            bytes,
+            ReplyTarget {
+                chat_id,
+                thread_id,
+                reply_to_message_id,
+            },
+            OutboundFile {
+                caption: caption.as_deref(),
+                filename: name,
+                mime,
+                bytes,
+            },
         )
         .map(|_| ()),
         OutboundPayload::Audio {
@@ -469,13 +473,17 @@ pub(super) fn send_outbound_payload(
         } => send_audio(
             bot,
             tracker,
-            chat_id,
-            thread_id,
-            reply_to_message_id,
-            caption.as_deref(),
-            name,
-            mime,
-            bytes,
+            ReplyTarget {
+                chat_id,
+                thread_id,
+                reply_to_message_id,
+            },
+            OutboundFile {
+                caption: caption.as_deref(),
+                filename: name,
+                mime,
+                bytes,
+            },
         )
         .map(|_| ()),
         OutboundPayload::Document {
@@ -487,14 +495,18 @@ pub(super) fn send_outbound_payload(
         } => send_document(
             bot,
             tracker,
-            chat_id,
-            thread_id,
-            reply_to_message_id,
+            ReplyTarget {
+                chat_id,
+                thread_id,
+                reply_to_message_id,
+            },
             *disable_content_type_detection,
-            caption.as_deref(),
-            name,
-            mime,
-            bytes,
+            OutboundFile {
+                caption: caption.as_deref(),
+                filename: name,
+                mime,
+                bytes,
+            },
         )
         .map(|_| ()),
     }
