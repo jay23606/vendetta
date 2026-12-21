@@ -1,0 +1,291 @@
+//! Live edits, tool details, subagents, avatars, and message queues.
+
+use crate::*;
+use serde::{Deserialize, Serialize};
+use typeshare::typeshare;
+
+/// Brackets the key of a tool call after its tool line in a running turn's
+/// text: `⏺ Bash(ls)` U+FDD1 `k3a9f0c1d` U+FDD1. The key names the call for a
+/// [`LiveEdit`] and a [`ToolDetailRequest`]. A Unicode noncharacter, removed
+/// from agent text, so it never collides; the kit strips it from what clients show.
+pub const EDIT_MARK: char = '\u{FDD1}';
+
+/// Whether a tool call's edit went through.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EditStatus {
+    /// The call was made; its result has not arrived (agy, which never says, shows `Applied`).
+    Pending,
+    Applied,
+    /// The tool refused or failed: nothing changed.
+    Failed,
+}
+
+/// One file's part of an edit, as a bounded unified diff.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EditFile {
+    pub path: String,
+    /// Lines added and removed in all, also those `lines` leaves out.
+    pub added: u32,
+    pub removed: u32,
+    /// The file did not exist: `lines` shows only its start.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_file: bool,
+    /// `lines` stops short of the whole change.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
+    /// At most 40 lines, each starting with its kind: `+` added, `-` removed,
+    /// a space for context, `@` for where a hunk begins (then its heading, possibly empty).
+    pub lines: Vec<String>,
+}
+
+/// The code change one tool call makes, live while the agent works.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LiveEdit {
+    /// Ties it to its tool line ([`EDIT_MARK`]): letters and digits.
+    pub key: String,
+    pub status: EditStatus,
+    /// The files it changes, up to 6; empty in an update that only moves `status`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<EditFile>,
+}
+
+/// The most lines of a call's output [`ToolDetail`] keeps: its last ones.
+pub const DETAIL_OUTPUT_LINES: usize = 40;
+/// The most bytes of a call's output [`ToolDetail`] keeps, from its end.
+pub const DETAIL_OUTPUT_BYTES: usize = 4096;
+/// The most bytes of a call's input [`ToolDetail`] keeps, from its start.
+pub const DETAIL_INPUT_BYTES: usize = 16 * 1024;
+
+/// Where a tool call stands.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolStatus {
+    /// Made, its result not yet written.
+    Running,
+    Ok,
+    /// Its result says it failed.
+    Failed,
+}
+
+/// What a client asks for when the owner expands a tool line: the call whose
+/// [`EDIT_MARK`] key it carries, read from the agent's transcript at that
+/// moment. Answered by `tool_detail_result`; the worker keeps nothing of it.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ToolDetailRequest {
+    pub request: String,
+    /// The chat the line is in; absent for the root chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
+    /// The line's key: letters and digits, at most 32.
+    pub key: String,
+}
+
+/// One tool call in full, bounded.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolDetail {
+    pub key: String,
+    /// The tool's own name, as its line shows it.
+    pub name: String,
+    pub status: ToolStatus,
+    /// What it was given, pretty-printed: a command as it was typed, arguments
+    /// as indented JSON. At most [`DETAIL_INPUT_BYTES`], from its start.
+    pub input: String,
+    /// `input` stops short of the whole.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub input_truncated: bool,
+    /// What it returned, as text: the last [`DETAIL_OUTPUT_LINES`] lines and
+    /// [`DETAIL_OUTPUT_BYTES`] bytes. Absent while it runs, and when its
+    /// harness does not record results.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    /// `output` starts after the output's start.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub output_truncated: bool,
+}
+
+/// The reply to `tool_detail`, to that connection alone and without `seq`.
+/// `detail` is absent when the call can no longer be read: its transcript is
+/// gone, its harness has none, or it is older than the worker reads.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ToolDetailResult {
+    pub request: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<ToolDetail>,
+}
+
+/// What a [`Part`] is.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PartKind {
+    /// Markdown text.
+    Text,
+    /// A tool call: its line and, when its harness keys its calls, its key.
+    Tool,
+    /// A code change drawn as a card.
+    Edit,
+    /// Consecutive tool calls folded into one line: `run`.
+    Run,
+}
+
+/// One piece of a shown response, in the order the agent made them. The kit
+/// builds them (`Message::parts`); a client draws them one after another.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    pub kind: PartKind,
+    /// `Text`: the markdown. `Tool`: its line, `⏺ Bash(cargo test)`. Empty for `Edit`.
+    pub text: String,
+    /// `Tool` and `Edit`: the call's key; a `Tool` with none cannot be expanded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// `Edit`: the change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit: Option<LiveEdit>,
+    /// `Run`: the calls it folds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<ToolRun>,
+}
+
+/// Tool calls between two pieces of agent text, folded into one line.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolRun {
+    /// The line: `Worked 9m · 17 tools · +14 −2`; `Working · 3 tools` while its calls go on.
+    pub label: String,
+    /// Calls in the run, edits included.
+    pub tools: u32,
+    /// How long it took, in seconds, when the chat's times tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<u32>,
+    /// Lines the run's live edits added and removed; zero without any.
+    pub added: u32,
+    pub removed: u32,
+    /// The run is the running turn's newest and its calls go on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub working: bool,
+    /// The `Tool` parts it folds, in order; its edit cards follow it as parts of their own.
+    pub parts: Vec<Part>,
+}
+
+/// A subagent working for a chat's agent, as its harness lists it.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Subagent {
+    /// Its harness's id, stable while it runs.
+    pub id: String,
+    /// Its task, as the call that started it described it.
+    pub description: String,
+    pub status: SubagentStatus,
+    /// Its agent type, such as `Explore`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// When it started, for its running time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_ms: Option<Millis>,
+    /// What its harness says it is doing, when that differs from its task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<String>,
+    /// Its calls in flight, oldest first, or with none open its newest, done.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<ToolCall>,
+}
+
+impl Subagent {
+    /// Within the bounds a harness may send.
+    pub fn valid(&self) -> bool {
+        let short = |text: &Option<String>| {
+            text.as_ref()
+                .is_none_or(|text| !text.is_empty() && text.len() <= 256)
+        };
+        !self.id.is_empty()
+            && self.id.len() <= 128
+            && !self.description.is_empty()
+            && self.description.len() <= 1024
+            && short(&self.kind)
+            && short(&self.name)
+            && short(&self.model)
+            && self
+                .activity
+                .as_ref()
+                .is_none_or(|text| !text.is_empty() && text.len() <= 1024)
+            && self.started_ms.is_none_or(|at| at > 0)
+            && self.tools.len() <= 4
+            && self.tools.iter().all(|tool| {
+                !tool.name.is_empty()
+                    && tool.name.len() <= 256
+                    && tool
+                        .detail
+                        .as_ref()
+                        .is_none_or(|detail| detail.len() <= 1024)
+            })
+    }
+}
+
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SubagentStatus {
+    Pending,
+    Running,
+    /// Waiting on a permission dialog or its parent.
+    Waiting,
+}
+
+/// A chat's picture: exactly one of an emoji or an image.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Avatar {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emoji: Option<String>,
+    /// A blob ID `fetch` returns: a square JPEG, PNG, or WebP.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    /// The image is one Vendetta drew for the conversation (a `gen-` ID,
+    /// whose bytes never change), not one the owner set: the chat offers no
+    /// Remove for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generated: Option<bool>,
+}
+
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct QueueItem {
+    pub id: String,
+    pub text: String,
+}
+
+/// An agent chat's messages waiting for the end of the agent's turn.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Queue {
+    pub topic: String,
+    pub items: Vec<QueueItem>,
+    /// The item handed to the agent whose turn is still going.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sending: Option<String>,
+    /// A refused message stopped the queue until the owner resumes it.
+    pub paused: bool,
+}

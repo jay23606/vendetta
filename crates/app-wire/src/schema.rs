@@ -279,8 +279,9 @@ mod tests {
     /// Every wire type is in `$defs`.
     #[test]
     fn every_wire_type_is_defined() {
-        let declared: Vec<&str> = include_str!("lib.rs")
-            .lines()
+        let declared: Vec<&str> = crate::WIRE_SOURCES
+            .iter()
+            .flat_map(|(_, source)| source.lines())
             .filter_map(|line| {
                 line.strip_prefix("pub struct ")
                     .or_else(|| line.strip_prefix("pub enum "))

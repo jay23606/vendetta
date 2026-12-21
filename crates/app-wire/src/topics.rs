@@ -1,0 +1,255 @@
+//! Chat topic state, git status, pins, and tool call summaries.
+
+use crate::*;
+use serde::{Deserialize, Serialize};
+use typeshare::typeshare;
+
+/// How long after the owner's Stop a chat whose agent has not exited offers
+/// Force stop (`Topic::stopping_ms`); the worker's `FORCE_STOP_AFTER_MS`.
+pub const FORCE_STOP_AFTER_MS: i64 = 10_000;
+
+/// An agent chat.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Topic {
+    pub id: String,
+    /// The agent's name, without status symbols, icons, or the project.
+    pub title: String,
+    pub state: TopicState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    pub master: bool,
+    /// The agent manages a team: the chats whose `managers` name it.
+    pub manager: bool,
+    /// On a manager's chat: its replies to team updates alert the owner as
+    /// any reply does (its own Manager updates setting, else the global one);
+    /// absent on any other chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_updates: Option<bool>,
+    /// The chats of the managers whose teams this agent is in, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub managers: Vec<String>,
+    /// The newest message read on any device.
+    pub read: String,
+    pub created_ms: Millis,
+    /// The picture the owner chose, shown in place of the chat's initials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<Avatar>,
+    /// The tool calls the running agent has started and not yet finished,
+    /// oldest first, or with none open the turn's newest, done: live state,
+    /// never history.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<ToolCall>,
+    /// The agent's subagents its harness lists as working, oldest started
+    /// first, whatever the chat's state (background ones outlive a turn):
+    /// live state, never history.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subagents: Vec<Subagent>,
+    /// The pages pinned to this chat, in the order they were pinned.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<Pin>,
+    /// The agent is muted: its chat notifies no one, but for its alerts.
+    pub muted: bool,
+    /// The owner keeps the conversation: auto-delete never removes it.
+    pub kept: bool,
+    /// It goes once idle for the server's `ephemeral_after_ms`; its
+    /// `deletes_ms`, live or stopped, is when, while it stays idle.
+    pub ephemeral: bool,
+    /// Its session reloads for new tools the admin shared once it is idle;
+    /// live state, never history.
+    pub reload_pending: bool,
+    /// When its agent's status was last reported, while it reports no more
+    /// (its harness's native bridge stopped): its state is stale since then; live
+    /// state, never history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale_ms: Option<Millis>,
+    /// While `limited`: when its provider's usage limit resets, where its
+    /// harness knows; live state, never history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_resets_ms: Option<Millis>,
+    /// While `running` only for background work its ended turn left (sub-agents,
+    /// shells, tasks; not servers): clients show it as background work since the
+    /// turn ended, never as a running turn; live state, never history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<TopicBackground>,
+    /// While `running` a turn (not `background`): when the turn began, by the
+    /// worker, so its elapsed time reads the same on every client and open;
+    /// live state, never history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_started_ms: Option<Millis>,
+    /// Its harness's permission mode (`default`, `plan`, …) as it reports it,
+    /// for the composer; absent where the harness reports none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<String>,
+    /// When the owner's Stop reached its agent, while it has not exited: clients
+    /// show it stopping, and Force stop (`agents force_stop`) once
+    /// `FORCE_STOP_AFTER_MS` passed; live state, never history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopping_ms: Option<Millis>,
+    /// Its agent runs an older build of its harness than a launch starts now:
+    /// clients show "update available" with Restart (`agents restart`); live
+    /// state, never history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale_build: Option<StaleBuild>,
+    /// Its conversation's history could not be read from its transcript
+    /// (`failed`), or is being read again at the owner's `retry_history`
+    /// (`retrying`); absent once read. Clients show "Couldn't load this chat's
+    /// history" with Retry while `failed`, never an empty chat; live state,
+    /// never history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<TopicHistory>,
+    /// Its agent exited and its conversation can't continue (its saved
+    /// conversation or project is gone): why, as a sentence. Clients show it
+    /// with Delete in place of the composer; live state, never history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<String>,
+    /// When auto-delete will remove this stopped conversation; absent while
+    /// it is live, kept, otherwise exempt, or auto-delete is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deletes_ms: Option<Millis>,
+    /// The project sandbox the agent runs in; absent for the host's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<AgentSandbox>,
+    /// Another worker of the coordinator runs the agent; absent for the
+    /// server's own (docs/app-protocol.md, "Workers").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker: Option<TopicWorker>,
+    /// The checkout or worktree its agent works in, by which a project's
+    /// chats are grouped; absent in Chats and for another person's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkout: Option<TopicCheckout>,
+    /// The project file that declares the agent; absent for any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declared: Option<Declared>,
+    /// Another person shares this chat; absent for one's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared: Option<SharedFrom>,
+    /// Who this chat is shared with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shares: Vec<ShareTo>,
+    /// A new agent's start, until it is ready: clients show it in place of
+    /// the agent's state, and queue what the owner writes meanwhile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<Start>,
+    /// The hash of the chat's conversation, as `vendetta://conversation/HASH`
+    /// and command mode's `looking_at` name it; absent while none is bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<String>,
+    /// The chat's conversation as every endpoint of a coordinator's fleet
+    /// names it alike, its worker's id with it: the coordinator's app and
+    /// each worker's give the same chat their own `id`, so a client that
+    /// switches endpoints finds its chats again by this. Absent while none is
+    /// bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fleet_key: Option<String>,
+    /// The harness provider ID (`claude`, `codex`, `omp`, `opencode`, …); absent while unbound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// While the owner has snoozed the chat: when it comes back, unless a
+    /// question, an approval, an error or a new reply wakes it first. The
+    /// owner's, the same on every device; absent once it wakes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_until_ms: Option<Millis>,
+    /// While the chat is settled (done with, never stopped or deleted): when
+    /// and why. The owner's, the same on every device; absent once any new
+    /// event brings it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled: Option<Settled>,
+    /// What its agent's changes add up to and its pull request, where the
+    /// worker knows them (the `diff` plugin's changes); live state, never history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git: Option<TopicGit>,
+}
+
+/// Where a pull request stands.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PullState {
+    Open,
+    Merged,
+    /// Closed without merging.
+    Closed,
+}
+
+/// A chat's pull request.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TopicPull {
+    pub number: u32,
+    pub state: PullState,
+}
+
+/// What a row shows of its agent's work in git: the lines its open change
+/// adds and removes (else its newest change's), and its pull request.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TopicGit {
+    pub added: u32,
+    pub removed: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<TopicPull>,
+}
+
+/// Why a chat settled.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SettledWhy {
+    /// The owner settled it.
+    Manual,
+    /// Its pull request merged.
+    PrMerged,
+    /// Its pull request closed unmerged.
+    PrClosed,
+    /// The owner read the final reply of an agent that exited with nothing uncommitted.
+    Read,
+    /// It sat idle for `[app] settle_after`.
+    Idle,
+}
+
+/// A settled chat: when it settled and why.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Settled {
+    pub at_ms: Millis,
+    pub why: SettledWhy,
+}
+
+/// Background work that keeps a chat's ended turn running.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TopicBackground {
+    /// The jobs left running, servers not counted.
+    pub jobs: u32,
+    /// When the turn ended.
+    pub since_ms: Millis,
+}
+
+/// A page pinned to a chat, as its file now is.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Pin {
+    /// The page's file name without `.html`; it stays the same as the agent
+    /// rewrites the page.
+    pub page: String,
+    /// The page's `<title>`, or its file name made readable.
+    pub title: String,
+    /// The blob ID `fetch` returns the page's current content for.
+    pub blob: String,
+}
+
+/// One tool call, as a terminal agent shows it: `⏺ Bash(cargo test)`.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolCall {
+    pub name: String,
+    /// Its most telling input, shortened to one line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// Its result arrived: no call is open, and this was the turn's newest.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub done: bool,
+}
