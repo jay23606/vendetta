@@ -1784,7 +1784,7 @@ note = "The build downloads the site's videos from R2 (website/README.md, \"Medi
 [[test]]
 run = "cd website/docs && VENDETTA_BIN=../../target/itest/vendetta bun scripts/commands.ts --check"
 tier = "nightly"
-paths = ["src/**/*.rs", "crates/{base,agents,people,projects,coordinator,library}/src/**/*.rs", "crates/plugins/src/lib.rs", "apps/tui/src/**/*.rs", "plugins/{app,apps,diff,telegram,discord,claude-proxy,git-proxy}/src/**/*.rs", "website/docs/scripts/commands.ts", "website/docs/src/content/docs/running/commands.md"]
+paths = ["src/**/*.rs", "crates/{base,agents,people,projects,coordinator,library}/src/**/*.rs", "crates/plugins/src/**/*.rs", "apps/tui/src/**/*.rs", "plugins/{app,apps,diff,telegram,discord,claude-proxy,git-proxy}/src/**/*.rs", "website/docs/scripts/commands.ts", "website/docs/src/content/docs/running/commands.md"]
 before = ["itest"]
 note = "Fails when running/commands.md differs from the binary's --help, in a world of its own with no worker: rerun the command without --check and commit the page."
 

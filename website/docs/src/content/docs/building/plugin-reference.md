@@ -453,7 +453,7 @@ add an entry to
 
 - Put the crate in `plugins/<name>`, with a binary named `vendetta-<name>`. Add it to
   `default-members` in `Cargo.toml` unless it needs system libraries.
-- Add the name and its manifest to `SHIPPED` in `crates/plugins/src/lib.rs`, so that it needs no
+- Add the name and its manifest to `SHIPPED` in `crates/plugins/src/manifest.rs`, so that it needs no
   `command`.
 - Install the binary from `install.sh`.
 - Have its config reject unknown keys while accepting `enabled`, as
@@ -521,7 +521,7 @@ the echo harness (`crates/harness/examples/harness-echo.rs`) is the smallest.
 4. Its integration files (hook settings, an extension, a launcher) live in the plugin;
    `install` writes them with `install_extension_file` or merges its hooks, and
    `vendetta install NAME` runs it.
-5. To ship it, add `("harness-NAME", HARNESS)` to `SHIPPED` in `crates/plugins/src/lib.rs` and its
+5. To ship it, add `("harness-NAME", HARNESS)` to `SHIPPED` in `crates/plugins/src/manifest.rs` and its
    binary to `install.sh`. Otherwise run it as your own `[plugins.harness-NAME]` table
    with `command` and `harness = true`.
 6. Tests: `vendetta_harness::conformance::run` over its fixtures (the `conformance`
@@ -651,9 +651,10 @@ with each `terminal.env` pair, `NAME=VALUE`, by which the core finds the panes t
 show a sandbox. A provisioner keeps nothing of its own between calls.
 
 Rust provisioners implement `Provisioner` in crates/provision (`crates/provision/src/lib.rs`)
-and make `main` call `vendetta_provision::run`. [plugins/provision-docker](../plugins/provision-docker/src/lib.rs)
-is Docker and Podman both, here or over SSH (`ssh.rs`); `provision-podman` is its rootless
-mode and `provision-ssh` an SSH host's runtime. A sandbox on an SSH host gets no `binds`: the core copies
+and make `main` call `vendetta_provision::run`. `crates/provision/src/oci.rs`
+is Docker and Podman both, here or over SSH (`crates/provision/src/ssh.rs`);
+plugins/provision-docker (`plugins/provision-docker/src/main.rs`), `provision-podman` (its rootless
+mode) and `provision-ssh` (an SSH host's runtime) wrap it. A sandbox on an SSH host gets no `binds`: the core copies
 in what a local one mounts (`exec_command` as root, a tar on stdin) and moves the image
 with `save_command` into the host's `load_command`, each layer the host's `images` already
 list sent as an empty file of its name, which both runtimes' `load` take from their own.
