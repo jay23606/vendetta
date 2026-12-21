@@ -1,0 +1,565 @@
+//! Per-connection session state, startup, cleanup (`finish`), core
+//! dispatch, and shared RPC serialization helpers.
+
+use super::auth::Peer;
+use super::connection::{Shared, Writer};
+use super::dispatch;
+use super::hub::{
+    EVENTS_BEFORE_ANSWER, Hub, agent_key, alert, cancel_alert, dictation_state, hold_alerts,
+    live_end, live_set, report_dictation, report_health, report_shown, set_actions,
+    subscribe_events,
+};
+use super::{CONNECTIONS, UnderWay};
+use crate::control::methods::Control;
+
+use anyhow::{Context, Result, bail, ensure};
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::{
+    ops::ControlFlow,
+    sync::{Arc, Mutex, atomic::Ordering},
+    time::Duration,
+};
+use vendetta_base::conduit::{Reply, respond, respond_raw};
+use vendetta_protocol::{Event, Frame, Subscribe, Topic, rpc::plugins as rpc_plugins};
+
+/// How long a connection waits with no request before it lets go of its
+/// last scan ([`Control::release_idle`]): past the longest window a read
+/// reuses one in, a terminal's kept panes' 30 s.
+pub(super) const IDLE_RELEASE: Duration = Duration::from_secs(60);
+
+/// One connection's state between its requests, once it said hello.
+pub(super) struct Session {
+    pub(super) control: Control,
+    pub(super) peer: Peer,
+    pub(super) coordinator: bool,
+    /// Numbers the connection, so what it reported goes with it.
+    pub(super) connection: u64,
+    /// Who asks, for the load log: its plugin's name, else its program's.
+    pub(super) caller: &'static str,
+    pub(super) reply_buf: Reply,
+    /// Its key among the hub's subscribers, once it subscribed.
+    pub(super) subscription: Option<u64>,
+    /// A relayed plugin's name, whose health goes with the connection.
+    pub(super) forget: Option<String>,
+    /// The sandbox's reporter: the host's link, acting for the owner.
+    pub(super) reporter: bool,
+    pub(super) proxy_reported: bool,
+    pub(super) git_reported: bool,
+    pub(super) shares_reported: bool,
+    pub(super) tools_reported: bool,
+    pub(super) declared_providers: bool,
+    pub(super) published_ui: bool,
+    pub(super) declared_services: bool,
+    pub(super) declared_harness: bool,
+    pub(super) tailnet_reported: bool,
+    pub(super) exposed_public: bool,
+    pub(super) annotated: bool,
+}
+
+impl Session {
+    pub(super) fn new(
+        peer: Peer,
+        coordinator: bool,
+        linked_owner: bool,
+        forget: Option<String>,
+        context: &Shared,
+    ) -> Result<Self> {
+        // The kernel-recorded peer is checked on every privileged call, against the
+        // worker's own registrations.
+        // Inside a sandbox, the host's link acts for the owner, whose own rights
+        // the host checked before forwarding.
+        #[cfg(test)]
+        let in_process = peer.reporter;
+        #[cfg(not(test))]
+        let in_process = false;
+        let reporter = in_process
+            || (peer.relayed.is_none()
+                && vendetta_people::people::sandboxes::report::is_reporter(peer.pid));
+        let (prompts, scans) = {
+            let hub = context.hub.lock().unwrap();
+            (hub.prompts.clone(), hub.scans.clone())
+        };
+        let control = Control::new(vendetta_agents::terminals::terminal::open(Some(
+            context.tmux_socket.clone(),
+        ))?)
+        .supervised({
+            let peer = peer.clone();
+            move || reporter || peer.plugin().is_some()
+        })
+        .relays_owner({
+            let peer = peer.clone();
+            move || {
+                reporter
+                    || peer
+                        .supervised()
+                        .is_some_and(|(_, manifest)| manifest.approves_secrets)
+            }
+        })
+        .owner(if reporter || coordinator {
+            vendetta_agents::agents::owner::Owner::Always
+        } else {
+            vendetta_agents::agents::owner::Owner::Gate(Arc::new(
+                vendetta_agents::agents::owner::Gate::new(peer.pid),
+            ))
+        })
+        .peer(peer.pid)
+        .sandbox_link(reporter)
+        .coordinator_link(coordinator)
+        .linked_owner(linked_owner)
+        .prompts(prompts)
+        .sharing_scans(scans);
+        let caller = crate::control::load::name(&peer.plugin().unwrap_or_else(|| {
+            std::fs::read_to_string(format!("/proc/{}/comm", peer.pid))
+                .map(|comm| comm.trim().to_owned())
+                .unwrap_or_default()
+        }));
+        Ok(Self {
+            control,
+            peer,
+            coordinator,
+            connection: CONNECTIONS.fetch_add(1, Ordering::Relaxed),
+            caller,
+            reply_buf: Reply::default(),
+            subscription: None,
+            forget,
+            reporter,
+            proxy_reported: false,
+            git_reported: false,
+            shares_reported: false,
+            tools_reported: false,
+            declared_providers: false,
+            published_ui: false,
+            declared_services: false,
+            declared_harness: false,
+            tailnet_reported: false,
+            exposed_public: false,
+            annotated: false,
+        })
+    }
+
+    /// Answers one frame.
+    pub(super) fn handle(&mut self, frame: Frame, writer: &Writer, context: &Shared) -> Result<()> {
+        let Self {
+            control,
+            peer,
+            coordinator,
+            connection,
+            caller,
+            reply_buf,
+            subscription,
+            forget: _,
+            reporter,
+            proxy_reported,
+            git_reported,
+            shares_reported,
+            tools_reported,
+            declared_providers,
+            published_ui,
+            declared_services,
+            declared_harness,
+            tailnet_reported,
+            exposed_public,
+            annotated,
+        } = self;
+        let (coordinator, connection, reporter) = (*coordinator, *connection, *reporter);
+        let (tmux_socket, hub, supervision, stop) = (
+            context.tmux_socket.as_path(),
+            &context.hub,
+            &context.supervision,
+            &*context.stop,
+        );
+        let _ = tmux_socket;
+        // The supervised plugin calling `method`, refused to any other caller.
+        let supervised = |method: &str| {
+            peer.plugin()
+                .with_context(|| format!("{method} is only available to supervised plugins"))
+        };
+        let Frame::Request { id, method, params } = frame else {
+            bail!("Control clients may only send requests");
+        };
+        let _under_way = UnderWay::begin(connection, &method, peer.pid);
+        // The coordinator's proxies ask what this worker's own would,
+        // answered as theirs (docs/dev/coordinator-proxies.md).
+        let (method, params, as_proxy) = if method == "proxy_call" {
+            match crate::worker::proxies::proxy_call(coordinator, params) {
+                Ok((method, params, plugin)) => (method, params, Some(plugin)),
+                Err(error) => {
+                    respond(writer, &mut *reply_buf, id, Err(error))?;
+                    return Ok(());
+                }
+            }
+        } else {
+            (method, params, None)
+        };
+        crate::control::load::count(crate::control::load::Count::Served(
+            crate::control::load::served(&method),
+            caller,
+        ));
+        // A state-changing command under a request ID asked before is
+        // answered with its first result, and runs nothing.
+        let mut params = params;
+        let ticket = match crate::control::requests::begin(&method, &mut params) {
+            Ok(None) => None,
+            Ok(Some(crate::control::requests::Begin::Run(ticket))) => Some(ticket),
+            Ok(Some(crate::control::requests::Begin::Answer(answer))) => {
+                respond(writer, &mut *reply_buf, id, answer)?;
+                return Ok(());
+            }
+            Err(error) => {
+                respond(writer, &mut *reply_buf, id, Err(error))?;
+                return Ok(());
+            }
+        };
+        let result = match method.as_str() {
+            "hello" => Err(anyhow::anyhow!("hello was already sent")),
+            "subscribe" if subscription.is_none() => {
+                let subscribe: Subscribe = serde_json::from_value(params)?;
+                if subscribe.topics.contains(&Topic::AgentLifecycle) && peer.plugin().is_none() {
+                    Err(anyhow::anyhow!(
+                        "agent_lifecycle is only for supervised plugins"
+                    ))
+                } else {
+                    *subscription = Some(subscribe_events(hub, writer, peer.pid, subscribe));
+                    done()
+                }
+            }
+            "subscribe" => Err(anyhow::anyhow!("Already subscribed")),
+            // Inside a sandbox, an agent's secret call: its host decides.
+            method if vendetta_people::people::sandboxes::secrets::forwards(method) => {
+                (|| -> Result<Value> {
+                    let caller = control.call("caller_identity", json!({}))?;
+                    vendetta_people::people::sandboxes::secrets::forward(
+                        method,
+                        params,
+                        &caller,
+                        |call| hub.lock().unwrap().publish(&Event::HostCall { call }),
+                    )
+                })()
+            }
+            // A subscriber (or a supervised plugin / process holding an
+            // `agents` subscription) reads the worker's newest scan while it
+            // is current: a listing right after an `agents` event is of the
+            // scan that published it, and a launch or stop through the
+            // worker, or a changed status record as the watcher publishes
+            // its event, makes it stale. A connection that hears no events,
+            // such as a CLI command right after an agent reported, reads
+            // afresh. The coordinator's link relays other workers' owner
+            // reads on a scan up to `RELAYED_READ` old unless a launch came.
+            method
+                if crate::control::methods::reads_recent_scan(method)
+                    && (subscription.is_some()
+                        || coordinator
+                        || peer.plugin().is_some()
+                        || hub.lock().unwrap().subscribed_agents(peer.pid)) =>
+            {
+                control.read_wire(method, params)
+            }
+            "send_image" => send_image(&mut *control, params),
+            "report_health" => report_health(peer.plugin(), supervision, params),
+            "report_dictation" => report_dictation(hub, peer.plugin(), connection, params),
+            "dictation_state" => dictation_state(hub, params),
+            "set_actions" => set_actions(hub, peer.plugin(), connection, params),
+            "hold_alerts" => hold_alerts(hub, peer.plugin(), connection, params),
+            "report_shown" => report_shown(hub, peer.plugin(), params),
+            method => match dispatch::try_handle(
+                method,
+                params,
+                control,
+                peer,
+                connection,
+                reporter,
+                as_proxy,
+                hub,
+                supervision,
+                stop,
+                writer,
+                declared_harness,
+                declared_providers,
+                published_ui,
+                declared_services,
+                proxy_reported,
+                tools_reported,
+                shares_reported,
+                git_reported,
+                annotated,
+                tailnet_reported,
+                exposed_public,
+            ) {
+                ControlFlow::Break(handled) => handled,
+                ControlFlow::Continue(params) => match method {
+                    "notifications" => (|| -> Result<Value> {
+                        let _: rpc_plugins::ListNotifications = arguments(params)?;
+                        let local = serde_json::to_value(rpc_plugins::Notifications {
+                            notifications: hub
+                                .lock()
+                                .unwrap()
+                                .notifications
+                                .iter()
+                                .cloned()
+                                .collect(),
+                        })?;
+                        // The coordinator's ntfy delivers the fleet's; this worker's plugins its own.
+                        let relayed = peer
+                            .plugin()
+                            .is_some_and(|plugin| plugin.starts_with("coordinator-"));
+                        Ok(if relayed {
+                            crate::worker::fleet::notifications(local)
+                        } else {
+                            local
+                        })
+                    })(),
+                    "alert" => alert(hub, &mut *control, peer, params),
+                    "agent_key" => agent_key(&mut *control, peer.pid, params),
+                    "cancel_alert" => cancel_alert(hub, params),
+                    "alerts" => (|| -> Result<Value> {
+                        let _: vendetta_protocol::rpc::alerts::ListAlerts = arguments(params)?;
+                        let local = serde_json::to_value(vendetta_protocol::rpc::alerts::Alerts {
+                            alerts: hub
+                                .lock()
+                                .unwrap()
+                                .alerts
+                                .list()
+                                .into_iter()
+                                .cloned()
+                                .collect(),
+                        })?;
+                        // The coordinator's link asks for this worker's own alone.
+                        Ok(if coordinator {
+                            local
+                        } else {
+                            crate::worker::fleet::alerts(local)
+                        })
+                    })(),
+                    "activity" => (|| -> Result<Value> {
+                        // Inside a sandbox, its host's link reads it too, to route
+                        // its agents' turns, questions, and exits there.
+                        if !reporter {
+                            supervised("activity")?;
+                        }
+                        let read: vendetta_protocol::rpc::activity::ActivityRead =
+                            serde_json::from_value(params)?;
+                        Ok(serde_json::to_value(
+                            hub.lock().unwrap().activity.after(read.after),
+                        )?)
+                    })(),
+                    "live_set" => live_set(hub, &mut *control, peer, params),
+                    "live_end" => live_end(hub, &mut *control, peer, params),
+                    "live" => (|| -> Result<Value> {
+                        let _: vendetta_protocol::rpc::alerts::ListLive = arguments(params)?;
+                        let local =
+                            serde_json::to_value(vendetta_protocol::rpc::alerts::LiveActivities {
+                                activities: hub
+                                    .lock()
+                                    .unwrap()
+                                    .live
+                                    .list()
+                                    .into_iter()
+                                    .cloned()
+                                    .collect(),
+                            })?;
+                        Ok(if coordinator {
+                            local
+                        } else {
+                            crate::worker::fleet::live(local)
+                        })
+                    })(),
+                    "prompts" => (|| -> Result<Value> {
+                        let args: rpc_plugins::ListPrompts = arguments(params)?;
+                        let prompts = hub.lock().unwrap().prompts.clone();
+                        let conversation = args.conversation_key.as_deref();
+                        let mut listed = match conversation {
+                            Some(key) => prompts.lock().unwrap().list_for(key),
+                            None => prompts.lock().unwrap().list(),
+                        };
+                        listed.extend(
+                            vendetta_people::people::sandboxes::route::sandbox_prompts()
+                                .into_iter()
+                                .filter(|prompt| {
+                                    conversation.is_none_or(|key| prompt.conversation_key == key)
+                                }),
+                        );
+                        answer(rpc_plugins::Prompts { prompts: listed })
+                    })(),
+                    // Any caller: it says only where the caller itself shows.
+                    "chooser_shown" => (|| {
+                        let args: vendetta_protocol::rpc::desktop::ChooserShown =
+                            serde_json::from_value(params)?;
+                        crate::chooser::choosers::show(connection, peer.pid, args.client)?;
+                        hub.lock().unwrap().publish(&Event::Choosers);
+                        done()
+                    })(),
+                    // Any caller, as anyone may press the Master key: a chooser
+                    // only selects its Master.
+                    "chooser_focus_master" => (|| {
+                        let args: vendetta_protocol::rpc::desktop::ChooserFocusMaster =
+                            serde_json::from_value(params)?;
+                        let chooser = crate::chooser::choosers::in_viewport(
+                            control.terminals(),
+                            &args.viewport,
+                        )?;
+                        if let Some(pid) = chooser {
+                            hub.lock().unwrap().publish(&Event::FocusMaster { pid });
+                        }
+                        Ok(json!({"forwarded": chooser.is_some()}))
+                    })(),
+                    // The list order event it caused goes before the answer.
+                    "set_pin" | "set_agent_order" => {
+                        let result = control.call(method, params);
+                        if result.is_ok() {
+                            match control
+                                .call("list_order", json!({}))
+                                .and_then(|list| Ok(serde_json::from_value(list)?))
+                            {
+                                Ok(list) => hub.lock().unwrap().list_order(list),
+                                Err(error) => eprintln!("List order after {method}: {error:#}"),
+                            }
+                            if subscription.is_some() {
+                                writer.written.wait(EVENTS_BEFORE_ANSWER);
+                            }
+                        }
+                        result
+                    }
+                    "canvas_color" => {
+                        let result = control.call(method, params);
+                        if result.is_ok() {
+                            hub.lock().unwrap().publish(&Event::Canvas);
+                        }
+                        result
+                    }
+                    _ => control.call_wire(method, params),
+                },
+            },
+        };
+        let raw_reply = control.take_raw_reply();
+        if let Some(ticket) = ticket {
+            ticket.finish(&result);
+        }
+        // An outcome the worker cannot know, such as a sandbox's link
+        // ending after the call was written, is not answered: the client
+        // sees the connection end, which it treats as uncertain.
+        if let Err(error) = &result
+            && vendetta_protocol::uncertain(error)
+        {
+            bail!("{method} is uncertain: {error:#}");
+        }
+        if let Some(raw) = raw_reply
+            && result.is_ok()
+        {
+            respond_raw(writer, &mut *reply_buf, id, &raw)?;
+        } else {
+            respond(writer, &mut *reply_buf, id, result)?;
+        }
+        Ok(())
+    }
+
+    /// The connection ended: what it reported goes with it.
+    pub(super) fn finish(self, hub: &Mutex<Hub>) {
+        if let Some(key) = self.subscription {
+            hub.lock().unwrap().subscribers.remove(&key);
+        }
+        // A dictation outlives no plugin that reported it, nor do its keys, nor
+        // does its hold on alerts, nor the proxy's status.
+        let mut hub = hub.lock().unwrap();
+        let connection = self.connection;
+        // This worker's own Claude proxy ended: its report goes; the coordinator's stays.
+        if self.proxy_reported {
+            vendetta_people::claude_proxy::forget();
+        }
+        if self.git_reported
+            && !crate::worker::proxies::elsewhere(vendetta_base::proxies::GIT_PLUGIN)
+        {
+            vendetta_people::git_proxy::forget();
+        }
+        if self.shares_reported && vendetta_people::people::sharing::reported::forget() {
+            hub.publish(&Event::People);
+        }
+        if self.tools_reported {
+            crate::tools::forget();
+        }
+        if self.tailnet_reported {
+            vendetta_people::people::tailnet::forget();
+        }
+        if self.exposed_public && vendetta_people::people::tailnet::forget_public(connection) {
+            hub.publish(&Event::ExposeTargets);
+        }
+        if self.annotated && vendetta_agents::agents::annotations::forget(connection) {
+            hub.publish(&Event::Agents);
+            hub.publish(&Event::History);
+        }
+        hub.shown.holders.remove(&connection);
+        vendetta_agents::agents::command_feed::forget(connection);
+        if crate::chooser::choosers::hide(connection) {
+            hub.publish(&Event::Choosers);
+        }
+        if self.published_ui
+            && let Some(plugin) = vendetta_plugins::ui::forget(connection)
+        {
+            hub.publish(&Event::Ui { plugin });
+        }
+        if self.declared_services && vendetta_plugins::services::forget(connection) {
+            hub.publish(&Event::Services);
+        }
+        if self.declared_harness
+            && vendetta_agents::agents::harness_plugins::disconnected(connection)
+        {
+            hub.publish(&Event::Harnesses);
+        }
+        hub.deliverers.remove(&connection);
+        if self.declared_providers && vendetta_people::people::connections::forget(connection) {
+            vendetta_people::people::connections::plumb(
+                &vendetta_protocol::state_directory(),
+                &vendetta_people::people::connections::sandboxes(),
+            );
+        }
+        if hub.actions.remove(&connection).is_some() {
+            hub.publish(&Event::Actions);
+        }
+        if hub
+            .dictation
+            .as_ref()
+            .is_some_and(|(owner, _, _)| *owner == connection)
+        {
+            hub.dictation = None;
+            hub.publish(&Event::Dictation);
+        }
+    }
+}
+
+/// A method's arguments as its wire type; none given reads as `{}`.
+pub(super) fn arguments<T: serde::de::DeserializeOwned>(params: Value) -> Result<T> {
+    let params = if params.is_null() { json!({}) } else { params };
+    Ok(serde_json::from_value(params)?)
+}
+
+/// A method's answer as the control socket carries it.
+pub(super) fn answer(answer: impl Serialize) -> Result<Value> {
+    Ok(serde_json::to_value(answer)?)
+}
+
+/// The answer of a method that only says it was done.
+pub(super) fn done() -> Result<Value> {
+    answer(rpc_plugins::Done {})
+}
+
+fn send_image(control: &mut Control, params: Value) -> Result<Value> {
+    let request: rpc_plugins::SendImage = arguments(params)?;
+    ensure!(
+        (1..=10).contains(&request.images.len()),
+        "Image batches hold one to ten images"
+    );
+    let images = request
+        .images
+        .iter()
+        .map(|image| crate::control::methods::decode_image(&image.mime_type, &image.data))
+        .collect::<Result<Vec<_>>>()?;
+    // A sandbox's or another worker's agent takes the same validated batch
+    // through its sandbox or the coordinator.
+    if control.sandbox_handles().get(&request.id).is_some()
+        || control.peer_handles().get(&request.id).is_some()
+        || control.fleet_target(&request.id).is_some()
+    {
+        return control.call("send_image", serde_json::to_value(&request)?);
+    }
+    control.send_image(&request.id, &images, &request.text)
+}

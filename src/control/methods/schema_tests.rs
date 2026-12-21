@@ -55,9 +55,15 @@ fn served() -> BTreeSet<&'static str> {
         .flat_map(|methods| methods.iter())
         .map(|(name, _)| *name)
         .collect();
+    let session_source = include_str!("../server/session.rs");
+    served.extend(arms(session_source, "let result = match method.as_str() {"));
     served.extend(arms(
-        include_str!("../server.rs"),
-        "let result = match method.as_str() {",
+        session_source,
+        "ControlFlow::Continue(params) => match method {",
+    ));
+    served.extend(arms(
+        include_str!("../server/dispatch.rs"),
+        "let result = match method {",
     ));
     for source in [
         route(include_str!(

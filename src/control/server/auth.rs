@@ -1,0 +1,310 @@
+//! Caller identity, supervised plugin role checks, and secrets caller
+//! and filler authorization.
+
+use crate::control::methods::Control;
+
+use anyhow::{Result, ensure};
+use serde_json::{Value, json};
+use vendetta_plugins::Supervision;
+use vendetta_protocol::{Caller, CallerKind};
+/// Who calls on a connection: the kernel's peer, checked against the
+/// worker's registrations on every privileged call, or on a coordinator's
+/// relayed channel its plugin, served here with that plugin's rights.
+#[derive(Clone)]
+pub(super) struct Peer {
+    pub(super) pid: u32,
+    /// The peer process's start, read once as it connected: whether it is a
+    /// supervised plugin is looked up by both on every privileged call, so a
+    /// recycled pid is never trusted, with no `/proc` read per call.
+    pub(super) start: String,
+    pub(super) relayed: Option<vendetta_plugins::Supervised>,
+    pub(super) supervision: Supervision,
+    /// The sandbox's reporter, in this worker's process: only a test runs one here.
+    #[cfg(test)]
+    pub(super) reporter: bool,
+}
+
+impl Peer {
+    pub(super) fn supervised(&self) -> Option<vendetta_plugins::Supervised> {
+        match &self.relayed {
+            Some(relayed) => Some(relayed.clone()),
+            None => self.supervision.supervised_as(self.pid, &self.start),
+        }
+    }
+
+    pub(super) fn plugin(&self) -> Option<String> {
+        self.supervised().map(|(name, _)| name)
+    }
+
+    /// A relayed plugin never serves a harness.
+    pub(super) fn harness_plugin(&self) -> Option<(String, String)> {
+        match self.relayed {
+            Some(_) => None,
+            None => self.supervision.harness_plugin_as(self.pid, &self.start),
+        }
+    }
+
+    /// Refuses `method` unless the peer is a supervised plugin whose
+    /// manifest grants it the role `has` reads (docs/plugins.md, "Roles").
+    pub(super) fn role(
+        &self,
+        method: &str,
+        role: &str,
+        has: fn(&vendetta_plugins::Manifest) -> bool,
+    ) -> Result<()> {
+        ensure!(
+            self.supervised()
+                .is_some_and(|(_, manifest)| has(&manifest)),
+            "{method} is only available to the supervised plugin that {role}"
+        );
+        Ok(())
+    }
+}
+
+/// A live supervised peer as secrets' caller: its name, whether it
+/// holds `approves_secrets`, and whether it is also the app plugin
+/// (`serves_apps`), which alone changes the policy.
+pub(super) fn secrets_plugin(peer: &Peer) -> Option<vendetta_secrets::Who> {
+    peer.supervised()
+        .map(|(name, manifest)| vendetta_secrets::Who::Plugin {
+            name,
+            approves: manifest.approves_secrets,
+            apps: manifest.approves_secrets && manifest.serves_apps,
+        })
+}
+
+/// A listed agent as secrets' caller.
+pub(crate) fn agent_ref(agent: &Value) -> vendetta_protocol::secrets::AgentRef {
+    let text = |name: &str| {
+        agent[name]
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    vendetta_protocol::secrets::AgentRef {
+        conversation_key: text("conversation_key")
+            .or_else(|| text("process_key"))
+            .unwrap_or_default(),
+        title: text("title"),
+        provider: text("provider"),
+        project: text("project"),
+        sandbox: None,
+        person: None,
+    }
+}
+
+/// The running agent of this worker's with `process_key`, which a caller
+/// token names: its process's pid and start time are in the key, so a
+/// token ends with its process.
+pub(super) fn live_agent(
+    control: &mut Control,
+    process_key: &str,
+) -> Option<vendetta_protocol::secrets::AgentRef> {
+    let listing = control.call("list_agents", json!({})).ok()?;
+    listing["agents"]
+        .as_array()?
+        .iter()
+        .find(|agent| agent["process_key"].as_str() == Some(process_key))
+        .map(agent_ref)
+}
+
+/// The running agent a caller token's key names, and the tools target it
+/// runs in: this worker's own (`agents`), or a sandbox's of the admin's
+/// (`sandbox:NAME`), while its link lists it.
+pub(crate) fn caller_agent(
+    control: &mut Control,
+    key: &str,
+) -> Option<(String, vendetta_protocol::secrets::AgentRef)> {
+    if vendetta_protocol::sandbox_identity(key).is_some() {
+        return vendetta_people::people::sandboxes::secrets::caller(key)
+            .map(|(sandbox, agent)| (vendetta_protocol::sandbox_target(&sandbox), agent));
+    }
+    live_agent(control, key)
+        .map(|agent| (vendetta_people::claude_proxy::HOST_TOOLS.to_owned(), agent))
+}
+
+/// Whether process `pid` runs in a filler `[secrets] fillers` names: on
+/// Linux the systemd user unit its cgroup names (`brave-mcp.service`); on
+/// macOS a launchd job of this user's by its label: the job's own process or
+/// one it started, as a unit holds every process it starts.
+pub(super) fn filler_process(secrets: &vendetta_secrets::Secrets, pid: u32) -> bool {
+    if cfg!(target_os = "macos") {
+        return secrets.fillers().iter().any(|label| {
+            launchd_job_pid(label)
+                .is_some_and(|job| vendetta_protocol::process::descendant(pid, job))
+        });
+    }
+    systemd_unit(pid).is_some_and(|unit| secrets.filler(&unit))
+}
+
+/// The systemd unit a process runs in, from its cgroup (`brave-mcp.service`).
+pub(super) fn systemd_unit(pid: u32) -> Option<String> {
+    let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+    let path = cgroup.lines().find_map(|line| line.strip_prefix("0::"))?;
+    path.rsplit('/')
+        .find(|part| part.ends_with(".service"))
+        .map(str::to_owned)
+}
+
+/// The running process of this user's launchd job `label`, from `launchctl
+/// print gui/UID/LABEL`, bounded.
+pub(super) fn launchd_job_pid(label: &str) -> Option<u32> {
+    use std::io::Read;
+    use std::time::{Duration, Instant};
+    let valid = !label.is_empty()
+        && label.len() <= 128
+        && label
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+    if !valid {
+        return None;
+    }
+    let uid = vendetta_protocol::process::uid();
+    for domain in ["gui", "user"] {
+        let mut child = vendetta_instance::command("launchctl")
+            .arg("print")
+            .arg(format!("{domain}/{uid}/{label}"))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .ok()?;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+            }
+        };
+        if !status.is_some_and(|status| status.success()) {
+            continue;
+        }
+        let mut text = String::new();
+        let _ = child
+            .stdout
+            .take()?
+            .take(256 * 1024)
+            .read_to_string(&mut text);
+        if let Some(pid) = launchd_pid(&text) {
+            return Some(pid);
+        }
+    }
+    None
+}
+
+/// The job's own `pid = N` in `launchctl print`'s output: at its top level,
+/// one tab in, never a nested section's.
+pub(super) fn launchd_pid(text: &str) -> Option<u32> {
+    text.lines()
+        .filter_map(|line| line.strip_prefix('\t'))
+        .filter(|line| !line.starts_with(['\t', ' ']))
+        .find_map(|line| line.strip_prefix("pid = "))
+        .and_then(|pid| pid.trim().parse().ok())
+        .filter(|pid| *pid > 1)
+}
+
+/// Who calls a `secret_*` method: a supervised plugin by its live manifest,
+/// else the nearest agent, else the owner's terminal (never a plugin let
+/// through as the owner), or why none.
+pub(super) fn secrets_caller(
+    control: &mut Control,
+    peer: &Peer,
+    sandbox_link: bool,
+) -> Result<vendetta_secrets::Who, String> {
+    if sandbox_link {
+        return Err("a sandbox's link does not serve secrets yet".into());
+    }
+    if let Some(plugin) = secrets_plugin(peer) {
+        return Ok(plugin);
+    }
+    if let Some(agent) = control.calling_agent() {
+        return Ok(vendetta_secrets::Who::Agent(agent_ref(&agent)));
+    }
+    control
+        .terminal_owner_check()
+        .map(|()| vendetta_secrets::Who::Owner)
+        .map_err(|why| why.to_string())
+}
+
+/// Only the plugin that exposes (its manifest's `exposes`) reads its targets
+/// and reports.
+pub(super) fn expose_role(peer: &Peer, method: &str) -> Result<()> {
+    peer.role(method, "exposes", |manifest| manifest.exposes)
+}
+
+/// Only the plugin that proxies (its manifest's `proxies`) reads its targets
+/// and reports.
+pub(super) fn proxy_role(peer: &Peer, as_proxy: Option<&str>, method: &str) -> Result<()> {
+    if as_proxy == Some(vendetta_base::proxies::CLAUDE_PLUGIN) {
+        return Ok(());
+    }
+    peer.role(method, "proxies", |manifest| manifest.proxies)
+}
+
+/// Only the plugin that shares tools (`shares_tools`) reads its targets and
+/// reports.
+pub(super) fn tools_role(peer: &Peer, method: &str) -> Result<()> {
+    peer.role(method, "shares_tools", |manifest| manifest.shares_tools)
+}
+
+/// Only the plugin that draws pictures (`draws_pictures`) reads its targets
+/// and reports.
+pub(super) fn pictures_role(peer: &Peer, method: &str) -> Result<()> {
+    peer.role(method, "draws_pictures", |manifest| manifest.draws_pictures)
+}
+
+/// Only the plugin that proxies git (`proxies_git`) reads its targets and
+/// reports.
+pub(super) fn git_proxy_role(peer: &Peer, as_proxy: Option<&str>, method: &str) -> Result<()> {
+    if as_proxy == Some(vendetta_base::proxies::GIT_PLUGIN) {
+        return Ok(());
+    }
+    peer.role(method, "proxies_git", |manifest| manifest.proxies_git)
+}
+
+/// The first kind of caller a method allows that this peer is: a supervised
+/// plugin, the owner, the configured Master or one under it, then
+/// anyone. The Master is looked up only when nothing before it matched; why
+/// it could not be, when nothing matched, follows the refusal.
+pub(super) fn service_caller(
+    control: &mut Control,
+    plugin: Option<String>,
+    allowed: &[CallerKind],
+) -> Result<Caller, String> {
+    let caller = |kind, plugin| Caller {
+        kind,
+        plugin,
+        on_behalf: None,
+    };
+    if allowed.contains(&CallerKind::Plugin) && plugin.is_some() {
+        return Ok(caller(CallerKind::Plugin, plugin));
+    }
+    let mut why = String::new();
+    if allowed.contains(&CallerKind::Owner) {
+        match control.owner_check() {
+            Ok(()) => return Ok(caller(CallerKind::Owner, None)),
+            Err(refusal) => why = format!(": owner_only: {refusal}"),
+        }
+    }
+    if allowed.contains(&CallerKind::Master) {
+        let project = control.master_project().unwrap_or_default();
+        match control.caller_is_master(project) {
+            Ok(true) => return Ok(caller(CallerKind::Master, None)),
+            Ok(false) => {
+                why = ": only the configured Master or a process it runs; same-user processes are not a security boundary".into();
+            }
+            Err(error) => why = format!(": {error:#}"),
+        }
+    }
+    if allowed.contains(&CallerKind::Any) {
+        return Ok(caller(CallerKind::Any, None));
+    }
+    Err(why)
+}
