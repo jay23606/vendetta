@@ -56,11 +56,15 @@ impl<'a> Within<'a> {
     }
 }
 
-/// Not blocking, and no `SIGPIPE` where the platform can say so per call.
+/// For `send`: not blocking, and no `SIGPIPE` where the platform can say so
+/// per call (elsewhere Rust ignores it).
 #[cfg(target_os = "linux")]
-const SEND: SendFlags = SendFlags::DONTWAIT.union(SendFlags::NOSIGNAL);
+pub const SEND: SendFlags = SendFlags::DONTWAIT.union(SendFlags::NOSIGNAL);
+/// macOS ignores `MSG_DONTWAIT` when sending and blocks. `MSG_NBIO`, which
+/// neither `libc` nor `rustix` names, it does heed, and unlike `O_NONBLOCK`
+/// it leaves the socket's clones alone.
 #[cfg(not(target_os = "linux"))]
-const SEND: SendFlags = SendFlags::DONTWAIT;
+pub const SEND: SendFlags = SendFlags::DONTWAIT.union(SendFlags::from_bits_retain(0x20000));
 
 impl Read for Within<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {

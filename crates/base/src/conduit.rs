@@ -4,7 +4,7 @@
 //! socket and the coordinator's write their connections here.
 
 use anyhow::Result;
-use rustix::net::{SendFlags, send};
+use rustix::net::send;
 use serde_json::Value;
 use std::{
     collections::{HashMap, VecDeque},
@@ -21,7 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_protocol::{Event, Frame};
-use vendetta_protocol_rt::bounded::Within;
+use vendetta_protocol_rt::bounded::{SEND, Within};
 use vendetta_protocol_rt::poller::{Event as Interest, Events, PollMode, Poller};
 
 /// Events queued for one connection at most; past it, its reader gets one
@@ -261,13 +261,6 @@ enum Flushed {
     Deferred,
     Ended,
 }
-
-/// Sends that never wait; on Linux nor raise SIGPIPE (elsewhere Rust
-/// ignores it).
-#[cfg(target_os = "linux")]
-const SEND: SendFlags = SendFlags::DONTWAIT.union(SendFlags::NOSIGNAL);
-#[cfg(not(target_os = "linux"))]
-const SEND: SendFlags = SendFlags::DONTWAIT;
 
 /// The events writer's list: connections with events to write.
 pub struct Outgoing {
