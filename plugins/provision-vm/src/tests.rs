@@ -1,3 +1,5 @@
+//! Tests for the libvirt/QEMU VM sandbox provisioner.
+
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 use vendetta_provision::Description;

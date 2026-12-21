@@ -1,3 +1,5 @@
+//! Tests for control socket method helpers and agent resolution.
+
 use super::*;
 
 #[test]

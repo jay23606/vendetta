@@ -1,3 +1,5 @@
+//! Retirement of expired uncertain operation fences.
+
 use super::*;
 
 /// How long an uncertain operation or notice may block its conversation before

@@ -1,3 +1,5 @@
+//! Tests for chooser key bindings, defaults, and conflict checks.
+
 use super::*;
 #[test]
 fn keep_defaults_to_capital_p_in_the_tree_and_yields_to_a_custom_p() {

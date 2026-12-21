@@ -1,3 +1,5 @@
+//! Entrypoint for the `vendetta-app` plugin binary and pairing CLI.
+
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;

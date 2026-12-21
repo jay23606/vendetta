@@ -1,3 +1,5 @@
+//! Session capability profile definitions and validation.
+
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;

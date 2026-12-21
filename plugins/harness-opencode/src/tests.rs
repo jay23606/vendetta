@@ -1,3 +1,5 @@
+//! Conformance and transcript tests for the OpenCode harness plugin.
+
 use super::*;
 use std::fs;
 

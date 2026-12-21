@@ -1,3 +1,5 @@
+//! Non-secret refusal codes and delivery log diagnostics.
+
 use super::Incoming;
 use anyhow::Result;
 use serde::Serialize;

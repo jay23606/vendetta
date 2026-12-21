@@ -1,3 +1,5 @@
+//! Tests for Web Push VAPID signing, subscriptions, and encryption.
+
 use super::*;
 use crate::apns::Notice;
 use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};

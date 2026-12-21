@@ -1,3 +1,5 @@
+//! Tests for harness plugin declarations, matching, and registration.
+
 use super::*;
 
 fn declaration(id: &str, names: &[&str]) -> Declaration {

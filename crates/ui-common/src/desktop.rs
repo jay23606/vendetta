@@ -1,3 +1,5 @@
+//! Shared desktop terminal connection recording and inspection helpers.
+
 use crate::runtime::runtime_file;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};

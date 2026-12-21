@@ -1,3 +1,5 @@
+//! Interactive session-creation wizard state machine and paging.
+
 use super::*;
 
 const PAGE: usize = 6;

@@ -1,3 +1,5 @@
+//! Discord status dashboard, agent cards, and pagination builders.
+
 use super::{
     DashboardAction, DashboardHealth, Rendered, StatusDrawing, StatusEntry, StatusKind,
     discord_components as components,

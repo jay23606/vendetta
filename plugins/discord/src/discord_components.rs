@@ -1,3 +1,5 @@
+//! Discord Components v2 builders, markers, and payload validation.
+
 use super::Rendered;
 use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};

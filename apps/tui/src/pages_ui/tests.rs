@@ -1,3 +1,5 @@
+//! Tests for the chooser pages view, secrets requests, and actions.
+
 use super::*;
 use crate::keys::Keys;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

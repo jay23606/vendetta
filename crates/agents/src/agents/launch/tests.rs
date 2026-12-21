@@ -1,3 +1,5 @@
+//! Tests for launching, resuming, and restoring agent processes.
+
 use super::*;
 use crate::agents::discovery::Agent;
 use crate::agents::harness::sessions::tests::exited_entry;

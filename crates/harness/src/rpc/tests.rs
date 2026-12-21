@@ -1,3 +1,5 @@
+//! Tests for harness plugin RPC round trips and contract checks.
+
 use super::*;
 use std::sync::atomic::{AtomicU32, Ordering};
 

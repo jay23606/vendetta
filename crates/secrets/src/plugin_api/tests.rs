@@ -1,3 +1,5 @@
+//! Tests for secrets plugin declaration and policy evaluation APIs.
+
 use super::{fake::Fake, *};
 use std::sync::Mutex;
 use vendetta_protocol::secrets::PluginReference;

@@ -1,3 +1,5 @@
+//! Tests for credential helper command execution and token loading.
+
 use super::*;
 use std::{
     fs,

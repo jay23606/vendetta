@@ -1,3 +1,5 @@
+//! Tests for Discord markdown rendering and chunk splitting.
+
 use super::*;
 use vendetta_chat_router::testing::*;
 

@@ -1,3 +1,5 @@
+//! Discord WebSocket gateway connection, heartbeats, and resume loop.
+
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::net::TcpStream;

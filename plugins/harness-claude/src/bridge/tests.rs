@@ -1,3 +1,5 @@
+//! Tests for the Claude harness bridge binary and session tracking.
+
 use super::*;
 
 fn executable_fixture(path: &Path) -> Executable {

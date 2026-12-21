@@ -1,3 +1,5 @@
+//! Wire types and bounds for transcript messages, images, and progress.
+
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;

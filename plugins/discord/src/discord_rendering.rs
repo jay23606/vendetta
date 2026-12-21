@@ -1,3 +1,5 @@
+//! Markdown-to-Discord rendering, chunking, and select components.
+
 use super::super::discord_components as native;
 use super::super::{Format, Rendered};
 use anyhow::{Result, ensure};

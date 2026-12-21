@@ -1,3 +1,5 @@
+//! Integration tests for the app WebSocket server and page RPCs.
+
 use super::*;
 use crate::Transport;
 use std::os::unix::fs::PermissionsExt;

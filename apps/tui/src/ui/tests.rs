@@ -1,3 +1,5 @@
+//! Tests for chooser UI tree building, filtering, and row ordering.
+
 /// The tree layout: every project's agents in one list.
 pub(super) fn tree() -> Config {
     Config {

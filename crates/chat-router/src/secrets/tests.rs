@@ -1,3 +1,5 @@
+//! Tests for secret request routing, prompts, and grant handling.
+
 use super::*;
 
 pub(crate) fn request(id: &str, title: &str, reason: &str, command: &str) -> SecretRequest {

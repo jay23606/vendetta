@@ -1,3 +1,5 @@
+//! Tests for the GitHub forge API client and PR operations.
+
 use super::*;
 use serde_json::{Value, json};
 use std::{

@@ -1,3 +1,5 @@
+//! Tests for remote VM host validation and management helpers.
+
 use super::*;
 
 #[test]

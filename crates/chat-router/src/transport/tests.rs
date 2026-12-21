@@ -1,3 +1,5 @@
+//! Tests for chat transport progress tailing and formatting helpers.
+
 use super::*;
 use crate::app_wire;
 

@@ -1,3 +1,5 @@
+//! Length-prefixed identity keys shared across core and plugins.
+
 use std::fmt::Write as _;
 
 /// Length-prefixed, self-describing identity keys shared by the core and plugins.

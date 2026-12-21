@@ -1,3 +1,5 @@
+//! Tests for the chooser launch dialog and session profile selection.
+
 use super::*;
 use crossterm::event::KeyModifiers;
 

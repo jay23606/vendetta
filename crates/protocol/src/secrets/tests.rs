@@ -1,3 +1,5 @@
+//! Tests for secrets protocol wire serialization and validation.
+
 use super::*;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};

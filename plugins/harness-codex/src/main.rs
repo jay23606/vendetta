@@ -1,3 +1,5 @@
+//! Entrypoint for the `vendetta-harness-codex` plugin binary.
+
 use std::process::ExitCode;
 
 fn main() -> ExitCode {

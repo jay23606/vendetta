@@ -1,3 +1,5 @@
+//! Wire types and validation for interactive agent questions and answers.
+
 use anyhow::{Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use std::{

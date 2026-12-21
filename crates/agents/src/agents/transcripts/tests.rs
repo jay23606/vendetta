@@ -1,3 +1,5 @@
+//! Tests for agent transcript reading, progress, and team origin tags.
+
 use super::*;
 use crate::agents::prompts::{Origin, OriginKind};
 use serde_json::Value;

@@ -1,3 +1,5 @@
+//! Tests for iPhone Live Activity report parsing and APNs payloads.
+
 use super::*;
 use vendetta_kit::live::Summary;
 

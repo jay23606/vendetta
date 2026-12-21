@@ -1,3 +1,5 @@
+//! Tests for app server page state updates and subscription deltas.
+
 use super::*;
 
 fn blob(page: &str) -> String {

@@ -1,3 +1,5 @@
+//! Tests for chooser chat attachments, image checks, and clipboard loading.
+
 use super::*;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";

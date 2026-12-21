@@ -1,3 +1,5 @@
+//! Tests for rendering and navigating plugin pages in the chooser.
+
 use super::*;
 use ratatui::{Terminal, backend::TestBackend};
 use serde_json::json;

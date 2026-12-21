@@ -1,3 +1,5 @@
+//! Credential token sources, command helpers, and HTTP header formatting.
+
 use anyhow::{Result, anyhow, ensure};
 use child::{Failures, OwnedChild, Pace};
 use serde::Deserialize;

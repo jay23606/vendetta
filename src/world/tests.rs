@@ -1,3 +1,5 @@
+//! Integration tests using the in-process worker and fixture agent world.
+
 use super::*;
 
 /// What this binary runs as a fixture agent's process; nothing in a test run.

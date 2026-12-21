@@ -1,3 +1,5 @@
+//! Tests for ElevenLabs voice call session signing and worker posts.
+
 use super::*;
 use std::sync::mpsc::{Receiver, channel};
 

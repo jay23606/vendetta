@@ -1,3 +1,5 @@
+//! Idle-timeout activity observation and stop scheduling.
+
 use super::*;
 
 /// Durable so that worker restarts keep elapsed inactivity. The activity key is

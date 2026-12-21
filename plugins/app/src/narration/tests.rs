@@ -1,3 +1,5 @@
+//! Tests for stripping markdown/tools into speakable narration text.
+
 use super::*;
 
 /// The speech plugin's ElevenLabs piece, as its `narrate_piece` declares it.

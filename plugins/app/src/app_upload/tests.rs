@@ -1,3 +1,5 @@
+//! Tests for chunked media upload validation and assembly.
+
 use super::*;
 use std::path::Path;
 

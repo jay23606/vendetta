@@ -1,3 +1,5 @@
+//! Tests for inline photo/media mark parsing and rendering.
+
 use super::*;
 
 const VIDEO: &str = "m-3f2a9c0d4b1e8f7a6c5d4e3f2a1b0c9d";

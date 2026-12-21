@@ -1,3 +1,5 @@
+//! Tests for the shared tools library store and skill delivery.
+
 use super::*;
 
 fn skill(text: &str) -> Vec<File> {

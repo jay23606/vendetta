@@ -1,3 +1,5 @@
+//! Tests for the ElevenLabs upstream WebSocket listener and auth.
+
 use super::*;
 use crate::call::{
     HUB,

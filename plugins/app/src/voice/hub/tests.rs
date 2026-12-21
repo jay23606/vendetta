@@ -1,3 +1,5 @@
+//! Tests for voice call hub state, provider routing, and events.
+
 use super::*;
 use std::collections::{HashMap, HashSet};
 

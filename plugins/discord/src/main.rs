@@ -1,3 +1,5 @@
+//! Entrypoint for the `vendetta-discord` messaging plugin binary.
+
 fn main() {
     vendetta_chat_router::plugin::main(
         vendetta_discord::PLUGIN,

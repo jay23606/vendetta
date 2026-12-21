@@ -1,3 +1,5 @@
+//! Extraction and bounded loading of reply file attachments.
+
 use anyhow::{Result, ensure};
 use std::{
     collections::HashSet,

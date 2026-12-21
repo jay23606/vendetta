@@ -1,3 +1,5 @@
+//! Tests for Discord dashboard pagination and agent card layout.
+
 use super::*;
 
 const HEALTH: DashboardHealth = DashboardHealth {

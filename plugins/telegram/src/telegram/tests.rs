@@ -1,3 +1,5 @@
+//! Tests for the Telegram `Transport` send, edit, and reaction paths.
+
 use super::*;
 use base64::Engine;
 use std::{

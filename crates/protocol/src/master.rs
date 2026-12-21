@@ -1,3 +1,5 @@
+//! Wire types for Master configuration, destinations, and topic deletions.
+
 use crate::SessionSettings;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};

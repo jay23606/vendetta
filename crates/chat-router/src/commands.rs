@@ -1,3 +1,5 @@
+//! Slash command parsing and per-transport command listing.
+
 use serde_json::{Value, json};
 use std::borrow::Cow;
 

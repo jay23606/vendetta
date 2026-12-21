@@ -1,3 +1,5 @@
+//! Unit tests for cron/one-off schedule evaluation, locking, and recovery.
+
 use super::*;
 use chrono::TimeZone;
 use std::sync::{

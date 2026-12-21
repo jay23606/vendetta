@@ -1,3 +1,5 @@
+//! Shared colour parsing and harness/state icon helpers for UIs.
+
 use vendetta_protocol::{HarnessInfo, IconRef, State};
 
 pub use vendetta_protocol::Icons;

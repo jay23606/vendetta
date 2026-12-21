@@ -1,3 +1,5 @@
+//! Telegram `Transport` implementation over `BotClient` and `Inbox`.
+
 use super::{
     Callback, Capabilities, Destination, Format, Incoming, InputOutcome, RenameOutcome, Rendered,
     ReplyDocument, ReplyPhoto, ReplyText, TelegramSettings, Transport, inbox::Inbox,

@@ -1,3 +1,5 @@
+//! Tests for native harness bridge path and installation checks.
+
 use super::*;
 use vendetta_harness::native::Known;
 

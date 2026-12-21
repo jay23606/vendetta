@@ -1,3 +1,5 @@
+//! Tests for harness observer hook parsing and state transitions.
+
 use super::*;
 use crate::agents::discovery::process_start;
 use crate::agents::history::Activity;

@@ -1,3 +1,5 @@
+//! In-memory question and answer routing between agents and transports.
+
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use vendetta_protocol::{Capability, HarnessInfo};

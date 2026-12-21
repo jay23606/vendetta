@@ -1,3 +1,5 @@
+//! Tests for interactive agent socket communication and approvals.
+
 use super::*;
 use crate::agents::discovery::State;
 use serde_json::{Value, json};

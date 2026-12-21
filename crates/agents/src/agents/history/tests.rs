@@ -1,3 +1,5 @@
+//! Tests for agent history tracking, matching, and persistence.
+
 use super::*;
 use std::time::{Duration, SystemTime};
 use vendetta_protocol::{State, pane::same_server};

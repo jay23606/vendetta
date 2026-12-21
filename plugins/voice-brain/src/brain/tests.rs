@@ -1,3 +1,5 @@
+//! Tests for the voice brain conversation state and action handling.
+
 use super::*;
 use crate::context::{Asked, Item as QuestionItem};
 use std::sync::Mutex;

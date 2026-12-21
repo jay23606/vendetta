@@ -1,3 +1,5 @@
+//! Entrypoint and CLI for the `vendetta-hud-kitty` desktop panel plugin.
+
 mod config;
 mod desktop;
 mod toggle;

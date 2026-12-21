@@ -1,3 +1,5 @@
+//! Tests for Master launch receipt validation and directory setup.
+
 use super::*;
 
 fn directory() -> PathBuf {

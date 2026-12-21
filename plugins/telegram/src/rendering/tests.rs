@@ -1,3 +1,5 @@
+//! Tests for Telegram markdown rendering, entities, and progress views.
+
 use super::*;
 use vendetta_chat_router::testing::*;
 

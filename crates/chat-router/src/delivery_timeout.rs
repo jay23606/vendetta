@@ -1,3 +1,5 @@
+//! Expiration of stalled pending reply deliveries.
+
 use super::*;
 
 const PENDING_REPLY_TIMEOUT_MS: i64 = 15 * 60 * 1000;

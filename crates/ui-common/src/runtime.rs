@@ -1,3 +1,5 @@
+//! Private runtime socket and state file path helpers for UI plugins.
+
 use anyhow::Result;
 use std::{
     fs,

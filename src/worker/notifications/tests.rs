@@ -1,3 +1,5 @@
+//! Tests for worker notification formatting and activity tracking.
+
 use super::*;
 use vendetta_agents::agents::discovery::State;
 

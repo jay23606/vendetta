@@ -1,3 +1,5 @@
+//! Tests for the ChatGPT transcription backend HTTP client.
+
 use super::*;
 use crate::audio::tests::fixture_wav;
 use crate::http::tests::{accept, fields, read_request, serve};

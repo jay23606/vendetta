@@ -1,3 +1,5 @@
+//! Telegram markdown chunking and progress message rendering.
+
 use super::super::{Format, Rendered, StyledText};
 use serde_json::json;
 use vendetta_telegram_bot::render::{self, Chunk};

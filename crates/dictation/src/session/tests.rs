@@ -1,3 +1,5 @@
+//! Tests for dictation recording sessions, segmenting, and replays.
+
 use super::*;
 use crate::{frontend::Input, kept::Kept};
 use std::sync::{atomic::AtomicUsize, mpsc::Sender};

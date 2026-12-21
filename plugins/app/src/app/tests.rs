@@ -1,3 +1,5 @@
+//! Tests for the app chat transport state, pins, pages, and media.
+
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 

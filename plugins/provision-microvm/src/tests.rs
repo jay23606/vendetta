@@ -1,3 +1,5 @@
+//! Tests for the Cloud Hypervisor microVM sandbox provisioner.
+
 use crate::{
     CloudHypervisor, Tools,
     cli::Exec,

@@ -1,3 +1,5 @@
+//! Tests for agent process discovery across `/proc` and tmux panes.
+
 use super::*;
 use std::fs;
 

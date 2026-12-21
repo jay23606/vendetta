@@ -1,3 +1,5 @@
+//! Tests for Claude proxy HTTP header filtering and request forwarding.
+
 use super::*;
 use std::io::Read;
 

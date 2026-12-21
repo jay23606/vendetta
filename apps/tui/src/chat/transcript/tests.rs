@@ -1,3 +1,5 @@
+//! Tests for chooser chat transcript layout, wrapping, and tool rows.
+
 use super::*;
 use crate::chat::markdown::tests::text;
 use ratatui::widgets::Paragraph;

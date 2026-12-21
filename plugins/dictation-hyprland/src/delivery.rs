@@ -1,3 +1,5 @@
+//! Hyprland window capture, clipboard copy, and paste keystroke delivery.
+
 use std::env;
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;

@@ -1,3 +1,5 @@
+//! Tests for the ElevenLabs WebSocket/HTTP call engine.
+
 use super::*;
 use std::{
     io::{BufRead, BufReader, Read, Write},

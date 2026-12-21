@@ -1,3 +1,5 @@
+//! Media album batching, quiet windows, and attachment validation.
+
 use super::*;
 
 const MAX_RECEIPTS: usize = 4096;

@@ -1,3 +1,5 @@
+//! Entrypoint for the `vendetta-harness-agy` plugin and hook subcommand.
+
 use std::process::ExitCode;
 
 fn main() -> ExitCode {

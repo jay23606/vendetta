@@ -1,3 +1,5 @@
+//! Conformance and transcript tests for the Antigravity harness plugin.
+
 use super::*;
 use serde_json::json;
 use std::collections::HashMap;

@@ -1,3 +1,5 @@
+//! Tests for the chooser schedule dialog and state updates.
+
 use super::*;
 use crossterm::event::KeyModifiers;
 use serde_json::json;

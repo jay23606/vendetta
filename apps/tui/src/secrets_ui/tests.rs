@@ -1,3 +1,5 @@
+//! Tests for the chooser secrets dialog, prompts, and vault selection.
+
 use super::*;
 use std::sync::Mutex;
 

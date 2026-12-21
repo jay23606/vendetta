@@ -1,3 +1,5 @@
+//! Tests for the Discord gateway WebSocket handshake and reconnects.
+
 use super::*;
 use std::net::TcpListener;
 use std::sync::mpsc;

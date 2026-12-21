@@ -1,3 +1,5 @@
+//! Tests for app HTTP media range parsing and serving.
+
 use super::*;
 use std::net::TcpListener;
 use std::sync::mpsc;
