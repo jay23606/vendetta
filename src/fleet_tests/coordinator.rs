@@ -312,8 +312,10 @@ fn a_coordinator_links_its_workers_and_reaches_one_from_another() {
     std::fs::write(&shot, &png).unwrap();
     let path = shot.display().to_string();
     // A caller that is not the owner reads nothing of B's disk.
-    let refused = a
-        .try_call(
+    let caller = a.0.start_agent(&a.0.dir, "a-caller");
+    let refused =
+        a.0.as_agent(
+            &caller,
             "read_agent_file_image",
             json!({"id": seen["id"], "path": path}),
         )
@@ -360,8 +362,9 @@ fn a_coordinator_links_its_workers_and_reaches_one_from_another() {
     );
     b.0.reply(&agent, &reply_text);
     let anchor = vendetta_protocol::reference::reply_anchor(&reply_text);
-    let refused = a
-        .try_call(
+    let refused =
+        a.0.as_agent(
+            &caller,
             "read_agent_file",
             json!({"id": seen["id"], "anchor": &anchor, "path": doc_path}),
         )
@@ -470,13 +473,15 @@ fn a_coordinator_links_its_workers_and_reaches_one_from_another() {
     );
     assert_eq!(std::fs::read(&staged).unwrap(), b"abcdef");
     // Not for a caller that is not the owner.
-    let refused = a
-        .try_call(
+    let refused =
+        a.0.as_agent(
+            &caller,
             "stage_agent_file",
             json!({"id": seen["id"], "offset": 0, "size": 1, "data": "YQ==", "extension": "pdf"}),
         )
         .unwrap_err();
     assert!(format!("{refused:#}").contains("owner_only"), "{refused:#}");
+    drop(caller);
     let renamed = a.call(
         "rename_agent",
         json!({"id": seen["id"], "name": "Named from A"}),

@@ -1390,14 +1390,35 @@ fn nobody_but_the_scheduler_and_the_owner_keeps_a_turn_quiet() {
         .unwrap_err();
     assert!(refused.to_string().contains("owner_only"), "{refused}");
     // A process with no terminal that no scheduler record names is no owner.
-    let mut child = std::process::Command::new("sleep")
+    // Detach it into a session of its own so the test's own pty never leaks in.
+    struct ChildGuard(std::process::Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut command = std::process::Command::new("sleep");
+    command
         .arg("30")
-        .spawn()
-        .unwrap();
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    // SAFETY: setsid only leaves the terminal's session; nothing else runs before exec.
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        command.pre_exec(|| {
+            if libc::setsid() < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let child = ChildGuard(command.spawn().unwrap());
     let mut background = Control::new(host.clone())
-        .peer(child.id())
+        .peer(child.0.id())
         .supervised(|| false)
-        .owner(Owner::Gate(std::sync::Arc::new(Gate::new(child.id()))));
+        .owner(Owner::Gate(std::sync::Arc::new(Gate::new(child.0.id()))));
     let refused = background.call("quiet_schedule", marks).unwrap_err();
     assert!(refused.to_string().contains("owner_only"), "{refused}");
     // Only a trusted caller's claimed schedule origin leaves a turn quiet.
@@ -1430,8 +1451,7 @@ fn nobody_but_the_scheduler_and_the_owner_keeps_a_turn_quiet() {
         ..sent
     };
     assert_eq!(worker.schedule_sent(&dictated), None);
-    let _ = child.kill();
-    let _ = child.wait();
+    drop(child);
 }
 
 #[test]
