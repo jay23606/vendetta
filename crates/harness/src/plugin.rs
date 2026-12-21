@@ -49,7 +49,8 @@ pub struct Capabilities {
     pub rewrites_transcripts: bool,
     /// Moves a running agent to another model or effort with its own commands.
     pub changes_model_live: bool,
-    /// Its conversations' titles come from their own metadata, never the pane's.
+    /// Its conversations' titles come from their own metadata; a pane's comes
+    /// first with `titles_pane`.
     pub conversation_titles: bool,
     /// Those titles are kept in a title index, apart from the transcript.
     pub index_titles: bool,

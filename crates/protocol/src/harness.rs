@@ -190,7 +190,8 @@ pub enum Capability {
     ReadsSinceStart,
     /// Atomically rewrites earlier transcript records during a live turn.
     RewritesTranscripts,
-    /// Its conversations' titles come from their own metadata, never the pane's.
+    /// Its conversations' titles come from their own metadata; a pane's comes
+    /// first where the harness declares `titles_pane`.
     ConversationTitles,
     /// Those titles are kept in a title index, apart from the transcript.
     IndexTitles,
