@@ -1,3 +1,5 @@
+//! Private on-disk media cache for images, documents, and videos sent to agents.
+
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     fs::{self, File, Metadata, OpenOptions},
@@ -7,7 +9,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use vendetta_media::Image;
+use crate::Image;
 
 const RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
 /// Photos and documents, and an owner's videos beside them (1 GiB).
@@ -42,7 +44,7 @@ struct Entry {
 
 impl Cache {
     pub fn new(path: PathBuf) -> Result<Self> {
-        Self::with_limits(path, MAX_BYTES, MAX_FILES, super::MAX_DOCUMENT_BYTES)
+        Self::with_limits(path, MAX_BYTES, MAX_FILES, crate::MAX_DOCUMENT_BYTES)
     }
 
     fn with_limits(
@@ -100,7 +102,7 @@ impl Cache {
             .context("The file is no longer kept")?
             .len();
         ensure!(
-            size <= vendetta_media::video::MAX_VIDEO_BYTES,
+            size <= crate::video::MAX_VIDEO_BYTES,
             "File exceeds size limit"
         );
         let (prefix, extension) = if video {
@@ -370,7 +372,7 @@ fn recognized_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-pub(crate) fn document_extension(file_name: Option<&str>) -> &str {
+pub fn document_extension(file_name: Option<&str>) -> &str {
     file_name
         .and_then(|name| name.rsplit_once('.').map(|(_, extension)| extension))
         .filter(|extension| safe_extension(extension))

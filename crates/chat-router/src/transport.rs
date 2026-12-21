@@ -7,6 +7,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{sync::Arc, time::Duration};
+use vendetta_media::{RemoteDocument, RemotePhoto, RemoteVoice};
 
 pub use tempfile::TempPath as StagedTemp;
 
@@ -247,8 +248,6 @@ pub(crate) fn owner_chat(platform: &str) -> bool {
     matches!(platform, "telegram" | "app")
 }
 
-pub const MAX_DOCUMENT_BYTES: usize = 20 * 1024 * 1024;
-
 /// A chat plugin's `idle_timeout` table: when the worker stops managed agents
 /// bound to its chats that have been idle.
 #[derive(Clone, Copy, Debug, Deserialize, schemars::JsonSchema)]
@@ -467,31 +466,10 @@ pub struct HeardVoice {
     pub(crate) replies: Vec<(usize, spoken::Said)>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RemotePhoto {
-    pub id: String,
-    pub unique_id: String,
-    pub size: Option<u64>,
-}
-
 #[derive(Clone)]
 pub struct ReplyPhoto {
     pub photo: RemotePhoto,
     pub caption: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RemoteDocument {
-    pub id: String,
-    pub unique_id: String,
-    pub size: Option<u64>,
-    pub file_name: Option<String>,
-    pub mime_type: Option<String>,
-    /// An owner's upload the transport keeps as a file (`kept_file`), never
-    /// downloaded whole.
-    pub kept: bool,
-    /// That upload is a checked video.
-    pub video: bool,
 }
 
 #[derive(Clone)]
@@ -514,14 +492,6 @@ pub struct ReplyText {
     pub text: String,
     /// The owner wrote it; otherwise this bot did, for the agent.
     pub owner: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RemoteVoice {
-    pub id: String,
-    pub unique_id: String,
-    pub size: Option<u64>,
-    pub duration: u32,
 }
 
 #[derive(Clone)]

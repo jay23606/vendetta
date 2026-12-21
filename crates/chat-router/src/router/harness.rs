@@ -977,7 +977,7 @@ impl Transport for FakeTransport {
         }
         Ok(())
     }
-    fn kept_file(&mut self, document: &super::super::RemoteDocument) -> Result<PathBuf> {
+    fn kept_file(&mut self, document: &vendetta_media::RemoteDocument) -> Result<PathBuf> {
         self.0
             .lock()
             .kept_files
@@ -985,7 +985,7 @@ impl Transport for FakeTransport {
             .cloned()
             .context("The file is no longer kept")
     }
-    fn download_document(&mut self, document: &super::super::RemoteDocument) -> Result<Vec<u8>> {
+    fn download_document(&mut self, document: &vendetta_media::RemoteDocument) -> Result<Vec<u8>> {
         let mut harness = self.0.lock();
         harness.document_downloads += 1;
         if let Some(agents) = harness.after_document.take() {
@@ -1000,7 +1000,7 @@ impl Transport for FakeTransport {
             .cloned()
             .context("Missing document")
     }
-    fn download(&mut self, photo: &super::super::RemotePhoto) -> Result<vendetta_media::Image> {
+    fn download(&mut self, photo: &vendetta_media::RemotePhoto) -> Result<vendetta_media::Image> {
         self.0.lock().photo_downloads += 1;
         let bytes = self
             .0
@@ -1013,7 +1013,7 @@ impl Transport for FakeTransport {
     }
     fn download_voice(
         &mut self,
-        voice: &super::super::RemoteVoice,
+        voice: &vendetta_media::RemoteVoice,
     ) -> Result<vendetta_transcription::Audio> {
         let mut harness = self.0.lock();
         harness.voice_downloads += 1;
@@ -1245,7 +1245,7 @@ pub fn queue_voice(router: &Router, harness: &Arc<Mutex<Harness>>, sequence: i64
         sequence,
         router.state.topics[0].destination.clone().unwrap(),
     );
-    incoming.voice = Some(super::super::RemoteVoice {
+    incoming.voice = Some(vendetta_media::RemoteVoice {
         id: "private-voice-file".into(),
         unique_id: "private-voice-identity".into(),
         size: None,
@@ -2224,8 +2224,8 @@ pub fn rich_update(sequence: i64, destination: Destination) -> Incoming {
     }
 }
 
-pub fn remote_document(id: &str) -> super::super::RemoteDocument {
-    super::super::RemoteDocument {
+pub fn remote_document(id: &str) -> vendetta_media::RemoteDocument {
+    vendetta_media::RemoteDocument {
         id: id.into(),
         unique_id: format!("{id}-unique"),
         size: None,

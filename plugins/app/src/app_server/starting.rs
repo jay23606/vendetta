@@ -232,7 +232,7 @@ fn save_documents(
     if documents.is_empty() {
         return Ok(());
     }
-    let mut cache = crate::photo_cache::Cache::new(shared.directory.join(format!(
+    let mut cache = vendetta_media::photo_cache::Cache::new(shared.directory.join(format!(
         "messaging-app-{}-{}.media",
         crate::app::ACCOUNT,
         crate::app::OWNER
@@ -254,7 +254,7 @@ fn save_documents(
             let caption = std::ptr::eq(*document, &attachments[0])
                 .then_some(text)
                 .flatten();
-            entries.push(crate::router::document_entry(
+            entries.push(vendetta_media::document_entry(
                 if document.kind == AttachmentKind::Video {
                     "Current video"
                 } else {
@@ -272,7 +272,7 @@ fn save_documents(
         forget_files(&prepared.written);
         return Err(error);
     }
-    prepared.prompt = Some(crate::router::with_documents(
+    prepared.prompt = Some(vendetta_media::with_documents(
         &entries,
         text.unwrap_or_default(),
     ));

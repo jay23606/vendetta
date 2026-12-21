@@ -1,6 +1,5 @@
 use super::{
     Destination, Format, HistoryCursor, Incoming, InputOutcome, RenameOutcome, Transport,
-    photo_cache::Cache,
     questions::{Action, Draft},
 };
 use crate::backend::Backend;
@@ -22,6 +21,7 @@ use std::{
     },
 };
 use vendetta_media::Image;
+use vendetta_media::photo_cache::Cache;
 use vendetta_protocol::{Capability, Deletion, DeletionState, ProviderId};
 
 const MAX_STATE_BYTES: u64 = 8 * 1024 * 1024;
@@ -69,7 +69,6 @@ mod live;
 mod writes;
 pub use alerts::{Origin, OriginKind, origin_name, shown_origin};
 pub use live::{Listed as LiveListed, ProjectCount, StatusAgent, StatusSource};
-pub use targets::{ResumedReadiness, resumed_agent_readiness};
 #[path = "commands.rs"]
 pub mod commands;
 #[path = "delivery_diagnostics.rs"]
@@ -105,7 +104,6 @@ mod fence_expiry;
 mod idle_timeout;
 #[path = "input.rs"]
 mod input;
-pub use input::{document_entry, with_documents};
 #[path = "progress.rs"]
 pub mod progress;
 #[path = "recovery.rs"]

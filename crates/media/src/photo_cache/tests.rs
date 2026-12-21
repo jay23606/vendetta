@@ -1,3 +1,5 @@
+//! Unit tests for the private attachment cache.
+
 use super::*;
 use base64::Engine;
 use std::{
@@ -201,7 +203,7 @@ fn cleanup_expires_only_images_at_least_24_hours_old() {
         owner: vendetta_protocol::process::uid(),
         max_bytes: MAX_BYTES,
         max_files: MAX_FILES,
-        max_document_bytes: super::super::MAX_DOCUMENT_BYTES,
+        max_document_bytes: crate::MAX_DOCUMENT_BYTES,
     };
     let directory = cache.directory(false).unwrap().unwrap();
     assert_eq!(cache.clean(&directory, now).unwrap(), (2, 20));

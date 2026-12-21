@@ -322,7 +322,7 @@ fn auto_session_confirms_voice_and_voice_reply_once_without_losing_audio() {
             text: "owned initial voice transcription".into(),
         }));
         let mut starter = rich_update(1, destination(Some("fresh-topic")));
-        let voice = super::super::super::RemoteVoice {
+        let voice = vendetta_media::RemoteVoice {
             id: "private-voice-file".into(),
             unique_id: "private-voice-identity".into(),
             size: None,
@@ -541,13 +541,13 @@ fn auto_session_voice_and_reply_media_wait_for_yes_and_exact_target() {
         for boundary in ["yes", "no", "replaced", "approval"] {
             let (directory, harness, mut router) = session_fixture();
             let mut starter = rich_update(1, destination(Some("fresh-topic")));
-            let voice = super::super::super::RemoteVoice {
+            let voice = vendetta_media::RemoteVoice {
                 id: "private-voice-file".into(),
                 unique_id: "voice-private-id".into(),
                 size: None,
                 duration: 1,
             };
-            let photo = super::super::super::RemotePhoto {
+            let photo = vendetta_media::RemotePhoto {
                 id: "private-photo-file".into(),
                 unique_id: "photo-private-id".into(),
                 size: None,
@@ -1024,7 +1024,7 @@ fn session_wizard_media_and_uncertain_menu_delivery_fail_closed() {
         .handle(&wizard_click(&harness, dest.clone(), "Type project/path"))
         .unwrap();
     let mut media = rich_update(2, dest.clone());
-    media.photo = Some(super::super::super::RemotePhoto {
+    media.photo = Some(vendetta_media::RemotePhoto {
         id: "image".into(),
         unique_id: "image-key".into(),
         size: None,

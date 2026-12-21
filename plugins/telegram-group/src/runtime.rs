@@ -28,14 +28,13 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use vendetta_chat_router::{
-    MAX_DOCUMENT_BYTES, ResumedReadiness, photo_cache::Cache as PhotoCache, resumed_agent_readiness,
+use vendetta_media::{
+    Image, MAX_DOCUMENT_BYTES, MAX_IMAGE_BYTES, photo_cache::Cache as PhotoCache,
 };
-use vendetta_media::{Image, MAX_IMAGE_BYTES};
 use vendetta_plugin_rt::{config_flag, plugin_table};
 use vendetta_protocol::{
-    AgentInfo, CallerKind, Client, Event, Heartbeat, MethodDeclaration, ServiceCall,
-    ServiceDeclaration, State, Topic, now_ms,
+    AgentInfo, CallerKind, Client, Event, Heartbeat, MethodDeclaration, ResumedReadiness,
+    ServiceCall, ServiceDeclaration, State, Topic, now_ms, resumed_agent_readiness,
     rpc::{
         Request as RpcRequest,
         agents::{HistoryListing, ListAgents, ListHistory},
@@ -1299,7 +1298,7 @@ fn prepare_prompt_with_media(
             "Documents exceed the combined 40 MiB limit"
         );
         let path = media_cache.put_document(&bytes, doc.document.file_name.as_deref())?;
-        doc_entries.push(vendetta_chat_router::document_entry(
+        doc_entries.push(vendetta_media::document_entry(
             &doc.label,
             doc.document.file_name.as_deref(),
             doc.document.mime_type.as_deref(),
@@ -1317,7 +1316,7 @@ fn prepare_prompt_with_media(
             false,
         )?;
         let path = media_cache.put_document(&bytes, Some("voice.ogg"))?;
-        doc_entries.push(vendetta_chat_router::document_entry(
+        doc_entries.push(vendetta_media::document_entry(
             "Voice note",
             Some("voice.ogg"),
             Some("audio/ogg"),
@@ -1329,7 +1328,7 @@ fn prepare_prompt_with_media(
     let mut prompt = if doc_entries.is_empty() {
         base_text.to_owned()
     } else {
-        vendetta_chat_router::with_documents(&doc_entries, base_text)
+        vendetta_media::with_documents(&doc_entries, base_text)
     };
 
     let mut img_bytes = 0usize;
@@ -6476,14 +6475,14 @@ mod tests {
         let media_dir = temp.path().join("state.media");
         let mut cache = PhotoCache::new(media_dir.clone()).unwrap();
         let media = InboundMedia {
-            photos: vec![vendetta_chat_router::RemotePhoto {
+            photos: vec![vendetta_media::RemotePhoto {
                 id: "photo-1".into(),
                 unique_id: "u-photo-1".into(),
                 size: Some(TEST_PNG.len() as u64),
             }],
             documents: vec![crate::telegram_io::GroupDocument {
                 label: "Current document".into(),
-                document: vendetta_chat_router::RemoteDocument {
+                document: vendetta_media::RemoteDocument {
                     id: "doc-1".into(),
                     unique_id: "u-doc-1".into(),
                     size: Some(5),
@@ -6606,7 +6605,7 @@ mod tests {
                     sender: "@alice".into(),
                     caption: String::new(),
                     quoted_reply: None,
-                    photo: Some(vendetta_chat_router::RemotePhoto {
+                    photo: Some(vendetta_media::RemotePhoto {
                         id: "p0".into(),
                         unique_id: "u0".into(),
                         size: None,
@@ -6634,7 +6633,7 @@ mod tests {
                         sender: "@alice".into(),
                         caption: "check both".into(),
                         quoted_reply: None,
-                        photo: Some(vendetta_chat_router::RemotePhoto {
+                        photo: Some(vendetta_media::RemotePhoto {
                             id: "p1".into(),
                             unique_id: "u1".into(),
                             size: None,
@@ -6650,7 +6649,7 @@ mod tests {
                         sender: "@alice".into(),
                         caption: String::new(),
                         quoted_reply: None,
-                        photo: Some(vendetta_chat_router::RemotePhoto {
+                        photo: Some(vendetta_media::RemotePhoto {
                             id: "p2".into(),
                             unique_id: "u2".into(),
                             size: None,

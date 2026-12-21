@@ -1,7 +1,6 @@
 use super::{
-    Callback, Capabilities, Destination, Format, Incoming, InputOutcome, MAX_DOCUMENT_BYTES,
-    RemoteDocument, RemotePhoto, RemoteVoice, RenameOutcome, Rendered, ReplyDocument, ReplyPhoto,
-    ReplyText, TelegramSettings, Transport, inbox::Inbox,
+    Callback, Capabilities, Destination, Format, Incoming, InputOutcome, RenameOutcome, Rendered,
+    ReplyDocument, ReplyPhoto, ReplyText, TelegramSettings, Transport, inbox::Inbox,
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
@@ -11,7 +10,9 @@ use std::{
     thread,
     time::Instant,
 };
-use vendetta_media::{Image, MAX_IMAGE_BYTES};
+use vendetta_media::{
+    Image, MAX_DOCUMENT_BYTES, MAX_IMAGE_BYTES, RemoteDocument, RemotePhoto, RemoteVoice,
+};
 use vendetta_telegram_bot::api::{
     self, BotClient, FILE_TIMEOUT, FileTooBig, MAX_CALLBACK_ID, MAX_REPLY_FILE_BYTES,
     MAX_VOICE_DOWNLOAD, MAX_VOICE_REFERENCE, MessageNotModified, RequestBody, STOP_INTERVAL,

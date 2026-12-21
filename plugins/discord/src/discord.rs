@@ -1,13 +1,13 @@
 //! The Discord adapter: one bot, the owner, a private control channel, and a private category of conversation channels per project.
 
 use super::{
-    Callback, Destination, DiscordSettings, Format, HistoryCursor, Incoming, RemotePhoto,
-    RemoteVoice, RenameOutcome, Rendered, ReplyPhoto, ReplyText, StatusCreateOutcome, Transport,
+    Callback, Destination, DiscordSettings, Format, HistoryCursor, Incoming, RenameOutcome,
+    Rendered, ReplyPhoto, ReplyText, StatusCreateOutcome, Transport,
 };
 use super::{discord_components as components, presentation};
 pub(crate) use crate::{RateLimited, RejectedScope};
 use anyhow::{Result, anyhow, bail, ensure};
-use vendetta_media::{Image, MAX_IMAGE_BYTES};
+use vendetta_media::{Image, MAX_IMAGE_BYTES, RemotePhoto, RemoteVoice};
 use vendetta_transcription::{Audio, MAX_AUDIO_BYTES};
 
 /// A voice message's reported size within Discord's own upload ceiling is

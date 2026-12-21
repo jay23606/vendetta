@@ -3,8 +3,8 @@
 //! private state; messages, media, and input stay in memory and reach devices
 //! through a bounded, resumable event log.
 use crate::{
-    Destination, Format, HistoryCursor, InputOutcome, RemoteDocument, RemotePhoto, RemoteVoice,
-    RenameOutcome, Rendered, StyledText, Transport,
+    Destination, Format, HistoryCursor, InputOutcome, RenameOutcome, Rendered, StyledText,
+    Transport,
     app_wire::{self as wire, Kind, Sender, TextFormat},
     inbox::Inbox,
     pages_directory,
@@ -25,6 +25,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use vendetta_media::{RemoteDocument, RemotePhoto, RemoteVoice};
 
 pub(crate) const CHANNEL: &str = "app";
 pub(crate) const ACCOUNT: &str = "native";

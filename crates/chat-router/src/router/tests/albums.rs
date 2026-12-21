@@ -43,7 +43,7 @@ fn album_collection_reports_specific_document_time_and_binding_causes() {
             }
             if boundary == "document-size" {
                 member.document.as_mut().unwrap().size =
-                    Some(super::super::super::MAX_DOCUMENT_BYTES as u64 + 1);
+                    Some(vendetta_media::MAX_DOCUMENT_BYTES as u64 + 1);
             }
             if boundary == "document-total" {
                 member.document.as_mut().unwrap().size = Some(8 * 1024 * 1024);
@@ -113,7 +113,7 @@ fn album_collection_capacity_rejection_stays_closed_to_late_members() {
 fn photo_album_member(sequence: i64, destination: Destination) -> Incoming {
     let mut member = album_member(sequence, destination);
     member.document = None;
-    member.photo = Some(super::super::super::RemotePhoto {
+    member.photo = Some(vendetta_media::RemotePhoto {
         id: format!("image-{sequence}"),
         unique_id: format!("unique-{sequence}"),
         size: None,
@@ -321,7 +321,7 @@ fn native_photo_albums_preserve_order_and_count_references_in_the_ten_image_limi
             let mut member = photo_album_member(sequence, destination.clone());
             if reference && sequence == 1 {
                 member.reply_photo = Some(super::super::super::ReplyPhoto {
-                    photo: super::super::super::RemotePhoto {
+                    photo: vendetta_media::RemotePhoto {
                         id: "reference".into(),
                         unique_id: "reference-id".into(),
                         size: None,
@@ -650,7 +650,7 @@ fn album_failures_never_submit_siblings() {
             }
             if boundary == "image-count" {
                 member.document = None;
-                member.photo = Some(super::super::super::RemotePhoto {
+                member.photo = Some(vendetta_media::RemotePhoto {
                     id: format!("image-{sequence}"),
                     unique_id: format!("unique-{sequence}"),
                     size: None,
@@ -658,11 +658,11 @@ fn album_failures_never_submit_siblings() {
             }
             if boundary == "document-size" && sequence == 2 {
                 member.document.as_mut().unwrap().size =
-                    Some(super::super::super::MAX_DOCUMENT_BYTES as u64 + 1);
+                    Some(vendetta_media::MAX_DOCUMENT_BYTES as u64 + 1);
             }
             if boundary == "total-size" {
                 member.document.as_mut().unwrap().size =
-                    Some(super::super::super::MAX_DOCUMENT_BYTES as u64);
+                    Some(vendetta_media::MAX_DOCUMENT_BYTES as u64);
             }
             harness.lock().rich_updates.push(member);
         }
@@ -862,7 +862,7 @@ fn album_original_bytes_enforce_combined_document_limit() {
             let size = if sequence == 3 {
                 1
             } else {
-                super::super::super::MAX_DOCUMENT_BYTES
+                vendetta_media::MAX_DOCUMENT_BYTES
             };
             harness
                 .lock()
@@ -882,11 +882,11 @@ fn album_original_bytes_enforce_combined_document_limit() {
             let paths = document_paths(calls[0].1["text"].as_str().unwrap());
             assert_eq!(
                 fs::metadata(&paths[0]).unwrap().len(),
-                super::super::super::MAX_DOCUMENT_BYTES as u64
+                vendetta_media::MAX_DOCUMENT_BYTES as u64
             );
             assert_eq!(
                 fs::metadata(&paths[1]).unwrap().len(),
-                super::super::super::MAX_DOCUMENT_BYTES as u64
+                vendetta_media::MAX_DOCUMENT_BYTES as u64
             );
         }
     }
@@ -950,7 +950,7 @@ fn native_image_album_keeps_member_captions_and_quoted_document_in_one_submissio
     for sequence in 1..=2 {
         let mut member = album_member(sequence, destination.clone());
         member.document = None;
-        member.photo = Some(super::super::super::RemotePhoto {
+        member.photo = Some(vendetta_media::RemotePhoto {
             id: format!("image-{sequence}"),
             unique_id: format!("image-unique-{sequence}"),
             size: None,
@@ -1086,7 +1086,7 @@ fn document_and_native_image_reply_context_submit_together() {
         let (_directory, harness, mut router) = fixture("running");
         router.tick().unwrap();
         let mut update = rich_update(1, router.state.topics[0].destination.clone().unwrap());
-        let photo = super::super::super::RemotePhoto {
+        let photo = vendetta_media::RemotePhoto {
             id: "image".into(),
             unique_id: "image-id".into(),
             size: None,
@@ -1173,7 +1173,7 @@ fn document_failure_and_target_changes_never_submit_partial_context() {
         );
         if boundary == "oversized-hint" {
             update.reply_document.as_mut().unwrap().document.size =
-                Some(super::super::super::MAX_DOCUMENT_BYTES as u64 + 1);
+                Some(vendetta_media::MAX_DOCUMENT_BYTES as u64 + 1);
         }
         if matches!(boundary, "question" | "native-question") {
             pending_question(&harness);
@@ -1189,7 +1189,7 @@ fn document_failure_and_target_changes_never_submit_partial_context() {
                 harness.documents.insert(
                     "reference".into(),
                     if boundary == "oversized-body" {
-                        vec![0; super::super::super::MAX_DOCUMENT_BYTES + 1]
+                        vec![0; vendetta_media::MAX_DOCUMENT_BYTES + 1]
                     } else {
                         b"reference".to_vec()
                     },

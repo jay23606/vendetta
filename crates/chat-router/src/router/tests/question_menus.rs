@@ -461,7 +461,7 @@ fn photo_captions_preserve_text_and_file_delivery_is_private() {
             }
             .into(),
         );
-        update.photo = Some(super::super::super::RemotePhoto {
+        update.photo = Some(vendetta_media::RemotePhoto {
             id: "image".into(),
             unique_id: "unique".into(),
             size: Some(image_bytes().len() as u64),
@@ -530,14 +530,14 @@ fn image_reply_keeps_both_images_and_caption_in_one_submission() {
         let mut incoming = rich_update(1, router.state.topics[0].destination.clone().unwrap());
         incoming.text = Some("Compare these images.".into());
         incoming.reply_photo = Some(super::super::super::ReplyPhoto {
-            photo: super::super::super::RemotePhoto {
+            photo: vendetta_media::RemotePhoto {
                 id: "referenced".into(),
                 unique_id: "original-id".into(),
                 size: None,
             },
             caption: Some("private original caption".into()),
         });
-        incoming.photo = Some(super::super::super::RemotePhoto {
+        incoming.photo = Some(vendetta_media::RemotePhoto {
             id: "current".into(),
             unique_id: "current-id".into(),
             size: None,
@@ -615,7 +615,7 @@ fn image_reply_with_voice_uses_the_transcribed_reply_as_native_caption() {
         state.native_images.insert("live-a".into());
         state.photos.insert("referenced".into(), image_bytes());
         state.rich_updates[0].reply_photo = Some(super::super::super::ReplyPhoto {
-            photo: super::super::super::RemotePhoto {
+            photo: vendetta_media::RemotePhoto {
                 id: "referenced".into(),
                 unique_id: "original-id".into(),
                 size: None,
@@ -674,7 +674,7 @@ fn unsupported_questions_block_text_and_photos_but_not_normal_input() {
     router.tick().unwrap();
     update(&mut router, &harness, 1, "not a menu key", false);
     let mut photo = rich_update(2, router.state.topics[0].destination.clone().unwrap());
-    photo.photo = Some(super::super::super::RemotePhoto {
+    photo.photo = Some(vendetta_media::RemotePhoto {
         id: "not-downloaded".into(),
         unique_id: "unique".into(),
         size: None,
@@ -953,7 +953,7 @@ fn a_card_is_never_posted_twice_for_one_question() {
     let (_directory, harness, mut router, destination) = card_chat();
     // Refused input (a voice note) leaves the one card on screen alone.
     let mut voice = rich_update(1, destination.clone());
-    voice.voice = Some(crate::RemoteVoice {
+    voice.voice = Some(vendetta_media::RemoteVoice {
         id: "voice".into(),
         unique_id: "voice-unique".into(),
         size: Some(10),

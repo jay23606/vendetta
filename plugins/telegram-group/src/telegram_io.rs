@@ -7,8 +7,9 @@ use std::{
     collections::{HashMap, VecDeque},
     time::{Duration, Instant},
 };
-use vendetta_chat_router::{MAX_DOCUMENT_BYTES, RemoteDocument, RemotePhoto, RemoteVoice};
-use vendetta_media::{Image, MAX_IMAGE_BYTES};
+use vendetta_media::{
+    Image, MAX_DOCUMENT_BYTES, MAX_IMAGE_BYTES, RemoteDocument, RemotePhoto, RemoteVoice,
+};
 #[cfg(test)]
 use vendetta_telegram_bot::render::render_markdown_default;
 use vendetta_telegram_bot::{

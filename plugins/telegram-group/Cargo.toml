@@ -21,7 +21,6 @@ regex.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-vendetta-chat-router = { path = "../../crates/chat-router" }
 vendetta-credentials = { path = "../../crates/credentials" }
 vendetta-media = { path = "../../crates/media" }
 vendetta-protocol = { path = "../../crates/protocol" }

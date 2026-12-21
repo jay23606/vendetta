@@ -362,7 +362,7 @@ impl Router {
                         continue;
                     }
                     let size = document.size.unwrap_or(0);
-                    if size > super::super::MAX_DOCUMENT_BYTES as u64 {
+                    if size > vendetta_media::MAX_DOCUMENT_BYTES as u64 {
                         album.rejection.get_or_insert(Rejection::DocumentSize);
                     }
                     document_bytes = document_bytes.saturating_add(size);

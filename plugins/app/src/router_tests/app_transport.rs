@@ -2806,7 +2806,7 @@ fn app_spoken_marks_are_transcribed_off_the_router_and_reach_the_agent_whole() {
         let blob = clip["blob"]["id"].as_str().unwrap();
         crate::Transport::download_voice(
             &mut app,
-            &crate::RemoteVoice {
+            &vendetta_media::RemoteVoice {
                 id: blob.into(),
                 unique_id: blob.into(),
                 size: None,

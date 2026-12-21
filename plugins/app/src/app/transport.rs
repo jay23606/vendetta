@@ -973,7 +973,7 @@ impl Transport for App {
     fn download_document(&mut self, document: &RemoteDocument) -> Result<Vec<u8>> {
         let bytes = self.blob(&document.id)?;
         ensure!(
-            bytes.len() <= crate::MAX_DOCUMENT_BYTES,
+            bytes.len() <= vendetta_media::MAX_DOCUMENT_BYTES,
             "Document exceeds 20 MiB"
         );
         Ok(bytes.to_vec())

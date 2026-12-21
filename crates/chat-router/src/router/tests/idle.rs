@@ -614,7 +614,7 @@ fn spoken_marked(
         pictures: Vec::new(),
         clips: vec![crate::marks::Clip {
             mark: Some(1),
-            voice: super::super::super::RemoteVoice {
+            voice: vendetta_media::RemoteVoice {
                 id: "spoken-clip".into(),
                 unique_id: "spoken-clip".into(),
                 size: None,

@@ -16,7 +16,7 @@ use vendetta_protocol::rpc::people::MAX_STAGED_PIECE;
 
 impl Router {
     /// A file the transport keeps, at `source`, written on `agent`'s worker
-    /// as [`crate::photo_cache::Cache::put_file`] writes one here.
+    /// as [`vendetta_media::photo_cache::Cache::put_file`] writes one here.
     pub(super) fn stage_kept(
         &mut self,
         agent: &Agent,
@@ -38,7 +38,7 @@ impl Router {
             "File exceeds size limit"
         );
         let extension = if !video {
-            crate::photo_cache::document_extension(file_name)
+            vendetta_media::photo_cache::document_extension(file_name)
         } else if mime == "video/quicktime" {
             "mov"
         } else {

@@ -1,64 +1,12 @@
 //! Which agent an input goes to: discovery, the Master and starting it, and the exact live or restored agent a conversation's topic names.
 
 use super::*;
+use vendetta_protocol::{ResumedReadiness, resumed_agent_readiness};
 
 /// How often a prompt to a chat history lists as running looks for its
 /// agent again, and how long it waits between looks, before refusing.
 const RUNNING_RETRIES: u32 = 5;
 const RUNNING_RETRY_DELAY: Duration = Duration::from_millis(200);
-
-/// Readiness of a newly resumed agent for accepting a prompt.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ResumedReadiness {
-    /// Ready to accept input.
-    Ready,
-    /// Still starting up (e.g. `unknown` / `unknown_state`); keep polling until deadline.
-    Pending,
-    /// Real refusal that will not clear on its own (approval, question pending, or busy turn).
-    Blocked(String),
-}
-
-/// Evaluates whether a resumed agent is ready for input based on its listed
-/// state and a `read_agent(..., lines: 1, check_input: true)` response.
-pub fn resumed_agent_readiness(
-    state: AgentState,
-    question_pending: bool,
-    allow_running: bool,
-    checked: &Value,
-    expected_id: &str,
-) -> Result<ResumedReadiness> {
-    ensure!(
-        checked["id"] == expected_id && checked["untrusted"] == true,
-        "Invalid resumed readiness inspection"
-    );
-    if state == AgentState::Approval {
-        return Ok(ResumedReadiness::Blocked("approval".into()));
-    }
-    if question_pending {
-        return Ok(ResumedReadiness::Blocked("question_pending".into()));
-    }
-    match checked["input_blocked_reason"].as_str() {
-        Some(reason @ ("approval" | "question_pending")) => {
-            return Ok(ResumedReadiness::Blocked(reason.into()));
-        }
-        Some("working") if !allow_running => {
-            return Ok(ResumedReadiness::Blocked("working".into()));
-        }
-        _ => {}
-    }
-    let state_ok = match state {
-        AgentState::Idle | AgentState::Input => true,
-        AgentState::Running => allow_running,
-        _ => false,
-    };
-    if state_ok && checked["input_ready"] == true && checked["input_blocked_reason"].is_null() {
-        return Ok(ResumedReadiness::Ready);
-    }
-    if state == AgentState::Running && !allow_running {
-        return Ok(ResumedReadiness::Blocked("working".into()));
-    }
-    Ok(ResumedReadiness::Pending)
-}
 
 impl Router {
     pub(crate) fn discover(&mut self) -> Result<Vec<Agent>> {

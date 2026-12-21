@@ -102,7 +102,7 @@ fn slash_captions_and_replies_are_rejected_without_download_or_prose_wrapping() 
             incoming.text = Some(command.into());
             match context {
                 "photo" => {
-                    incoming.photo = Some(super::super::super::RemotePhoto {
+                    incoming.photo = Some(vendetta_media::RemotePhoto {
                         id: "never-downloaded".into(),
                         unique_id: "image".into(),
                         size: None,
@@ -110,7 +110,7 @@ fn slash_captions_and_replies_are_rejected_without_download_or_prose_wrapping() 
                 }
                 "reply-photo" => {
                     incoming.reply_photo = Some(super::super::super::ReplyPhoto {
-                        photo: super::super::super::RemotePhoto {
+                        photo: vendetta_media::RemotePhoto {
                             id: "never-downloaded".into(),
                             unique_id: "image".into(),
                             size: None,
@@ -119,7 +119,7 @@ fn slash_captions_and_replies_are_rejected_without_download_or_prose_wrapping() 
                     })
                 }
                 "reply-voice" => {
-                    incoming.reply_voice = Some(super::super::super::RemoteVoice {
+                    incoming.reply_voice = Some(vendetta_media::RemoteVoice {
                         id: "never-downloaded".into(),
                         unique_id: "voice".into(),
                         size: None,

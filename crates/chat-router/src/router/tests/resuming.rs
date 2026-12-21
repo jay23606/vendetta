@@ -440,11 +440,11 @@ fn document_voice_context_and_captionless_resume_preserve_exact_files() {
                 prepare_dead_resume(&harness);
             } else {
                 update.document.as_mut().unwrap().size =
-                    Some(super::super::super::MAX_DOCUMENT_BYTES as u64);
+                    Some(vendetta_media::MAX_DOCUMENT_BYTES as u64);
             }
         }
         let bytes = if kind == "limit" {
-            vec![0x9a; super::super::super::MAX_DOCUMENT_BYTES]
+            vec![0x9a; vendetta_media::MAX_DOCUMENT_BYTES]
         } else {
             b"exact document".to_vec()
         };
@@ -482,7 +482,7 @@ fn dead_photo_keeps_native_bytes_and_literal_caption() {
     prepare_dead_resume(&harness);
     let mut incoming = rich_update(1, router.state.topics[0].destination.clone().unwrap());
     incoming.text = Some("Explain this photo.".into());
-    incoming.photo = Some(super::super::super::RemotePhoto {
+    incoming.photo = Some(vendetta_media::RemotePhoto {
         id: "photo".into(),
         unique_id: "owned-photo".into(),
         size: None,

@@ -403,7 +403,7 @@ fn voice_reply_photo_keeps_quoted_context_in_the_native_caption() {
         let update = &mut harness.rich_updates[0];
         update.reply_voice = update.voice.take();
         update.text = Some("Compare this image.".into());
-        update.photo = Some(super::super::super::RemotePhoto {
+        update.photo = Some(vendetta_media::RemotePhoto {
             id: "image".into(),
             unique_id: "unique".into(),
             size: None,

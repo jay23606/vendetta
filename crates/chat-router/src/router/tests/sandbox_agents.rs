@@ -92,7 +92,7 @@ fn a_sandbox_agents_photos_go_as_bytes_and_no_file_is_written_here() {
     harness.lock().photos.insert("image".into(), image_bytes());
     let mut incoming = rich_update(1, router.state.topics[0].destination.clone().unwrap());
     incoming.text = Some("Look".into());
-    incoming.photo = Some(super::super::super::RemotePhoto {
+    incoming.photo = Some(vendetta_media::RemotePhoto {
         id: "image".into(),
         unique_id: "unique".into(),
         size: Some(image_bytes().len() as u64),

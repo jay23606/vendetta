@@ -27,7 +27,7 @@ fn review_root_retry_with_no_live_master_starts_nothing() {
     }));
     router.tick().unwrap();
     let mut incoming = rich_update(1, destination(None));
-    incoming.voice = Some(super::super::super::RemoteVoice {
+    incoming.voice = Some(vendetta_media::RemoteVoice {
         id: "private-voice-file".into(),
         unique_id: "private-voice-identity".into(),
         size: None,

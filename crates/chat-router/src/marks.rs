@@ -384,7 +384,7 @@ pub struct Pending {
 #[derive(Clone)]
 pub struct Clip {
     pub mark: Option<u32>,
-    pub voice: crate::RemoteVoice,
+    pub voice: vendetta_media::RemoteVoice,
 }
 
 /// A marked send's recordings, transcribed, and the agent they were for.

@@ -353,7 +353,7 @@ fn history_shows_owner_prompts_as_written() {
     assert_eq!(shown(quoted).as_deref(), Some("Why?"));
     // A file sent without a caption shows as its card alone, with or
     // without the wrapper's final newline.
-    let document = crate::router::document_entry(
+    let document = vendetta_media::document_entry(
         "Current document",
         Some("report.pdf"),
         Some("application/pdf"),
@@ -361,12 +361,12 @@ fn history_shows_owner_prompts_as_written() {
         Path::new("/tmp/report.pdf"),
     )
     .unwrap();
-    let wrapped = crate::router::with_documents(&[document], "");
+    let wrapped = vendetta_media::with_documents(&[document], "");
     assert_eq!(shown(&wrapped), None);
     assert_eq!(shown(wrapped.trim_end()), None);
     let album = format!("{}\n\n{photo}", wrapped.trim_end());
     assert_eq!(shown(&album), None);
-    let captioned = crate::router::with_documents(&["x".to_owned()], "Read this");
+    let captioned = vendetta_media::with_documents(&["x".to_owned()], "Read this");
     assert_eq!(shown(&captioned).as_deref(), Some("Read this"));
     let album = "Album member 1 caption (quoted): \"First\"\nAlbum member 2 caption (quoted): \"\"\n\nAlbum member 2 replied-to message from the user (quoted context): \"Earlier\"\n";
     assert_eq!(shown(album).as_deref(), Some("First"));

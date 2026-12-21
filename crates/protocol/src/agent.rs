@@ -1,6 +1,61 @@
 use crate::ProviderId;
+use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 pub use vendetta_app_wire::{SandboxState, StaleBuild};
+
+/// Readiness of a newly resumed agent for accepting a prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResumedReadiness {
+    /// Ready to accept input.
+    Ready,
+    /// Still starting up (e.g. `unknown` / `unknown_state`); keep polling until deadline.
+    Pending,
+    /// Real refusal that will not clear on its own (approval, question pending, or busy turn).
+    Blocked(String),
+}
+
+/// Evaluates whether a resumed agent is ready for input based on its listed
+/// state and a `read_agent(..., lines: 1, check_input: true)` response.
+pub fn resumed_agent_readiness(
+    state: State,
+    question_pending: bool,
+    allow_running: bool,
+    checked: &Value,
+    expected_id: &str,
+) -> Result<ResumedReadiness> {
+    ensure!(
+        checked["id"] == expected_id && checked["untrusted"] == true,
+        "Invalid resumed readiness inspection"
+    );
+    if state == State::Approval {
+        return Ok(ResumedReadiness::Blocked("approval".into()));
+    }
+    if question_pending {
+        return Ok(ResumedReadiness::Blocked("question_pending".into()));
+    }
+    match checked["input_blocked_reason"].as_str() {
+        Some(reason @ ("approval" | "question_pending")) => {
+            return Ok(ResumedReadiness::Blocked(reason.into()));
+        }
+        Some("working") if !allow_running => {
+            return Ok(ResumedReadiness::Blocked("working".into()));
+        }
+        _ => {}
+    }
+    let state_ok = match state {
+        State::Idle | State::Input => true,
+        State::Running => allow_running,
+        _ => false,
+    };
+    if state_ok && checked["input_ready"] == true && checked["input_blocked_reason"].is_null() {
+        return Ok(ResumedReadiness::Ready);
+    }
+    if state == State::Running && !allow_running {
+        return Ok(ResumedReadiness::Blocked("working".into()));
+    }
+    Ok(ResumedReadiness::Pending)
+}
 
 /// What a live agent is doing, as the status icons and ranking use it.
 #[derive(

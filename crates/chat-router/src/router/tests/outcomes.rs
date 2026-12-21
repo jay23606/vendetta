@@ -183,7 +183,7 @@ fn confirmed_preflight_refusals_react_without_submitting() {
                 harness.lock().after_read = Some(vec![changed]);
             }
             "photo" => {
-                incoming.photo = Some(super::super::super::RemotePhoto {
+                incoming.photo = Some(vendetta_media::RemotePhoto {
                     id: "missing-photo".into(),
                     unique_id: "photo".into(),
                     size: None,
@@ -191,7 +191,7 @@ fn confirmed_preflight_refusals_react_without_submitting() {
             }
             "voice-unconfigured" | "voice-download" | "transcription" | "empty-transcription" => {
                 incoming.text = None;
-                incoming.voice = Some(super::super::super::RemoteVoice {
+                incoming.voice = Some(vendetta_media::RemoteVoice {
                     id: "voice".into(),
                     unique_id: "voice".into(),
                     size: None,
@@ -421,7 +421,7 @@ fn accepted_native_queue_photo_and_voice_react_to_current_owner_message() {
                 let mut h = harness.lock();
                 h.native_images.insert("live-a".into());
                 h.photos.insert("photo".into(), image_bytes());
-                incoming.photo = Some(super::super::super::RemotePhoto {
+                incoming.photo = Some(vendetta_media::RemotePhoto {
                     id: "photo".into(),
                     unique_id: "private-photo".into(),
                     size: None,

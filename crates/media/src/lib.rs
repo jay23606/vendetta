@@ -1,3 +1,6 @@
+//! Validated image bytes, remote media descriptors, and local media caching
+//! shared by Vendetta and its plugins.
+
 use anyhow::{Context, Result, ensure};
 use imagesize::ImageType;
 use percent_encoding::percent_decode_str;
@@ -12,8 +15,14 @@ use std::{
 
 pub mod audio;
 pub mod file;
+pub mod photo_cache;
+pub mod remote;
 pub mod subtitles;
 pub mod video;
+
+pub use remote::{
+    MAX_DOCUMENT_BYTES, RemoteDocument, RemotePhoto, RemoteVoice, document_entry, with_documents,
+};
 
 pub const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_IMAGE_PIXELS: usize = 64_000_000;

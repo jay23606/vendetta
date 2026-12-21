@@ -909,7 +909,7 @@ pub(crate) fn validate_upload(kind: AttachmentKind, mime: &str, bytes: &[u8]) ->
         AttachmentKind::Video => bail!("A video is uploaded first"),
         AttachmentKind::Document => {
             ensure!(
-                !bytes.is_empty() && bytes.len() <= crate::MAX_DOCUMENT_BYTES,
+                !bytes.is_empty() && bytes.len() <= vendetta_media::MAX_DOCUMENT_BYTES,
                 "Documents must be at most 20 MiB"
             );
             ensure!(

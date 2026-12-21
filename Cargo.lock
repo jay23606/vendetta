@@ -5226,6 +5226,7 @@ dependencies = [
  "percent-encoding",
  "png",
  "pulldown-cmark",
+ "serde_json",
  "tempfile",
  "vendetta-protocol",
 ]
@@ -5666,7 +5667,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "vendetta-chat-router",
  "vendetta-credentials",
  "vendetta-media",
  "vendetta-plugin-rt",
