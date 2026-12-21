@@ -37,6 +37,33 @@ pub fn matches(fields: &[&str], term: &str) -> bool {
             .any(|field| field.to_lowercase().contains(&term))
 }
 
+/// The agents @ lists in the chat `open`, whose project's group is `group`,
+/// each once: its project's first, exactly as that project's page lists them,
+/// then the Master, then every other section's, in the list's order. The
+/// Master's chat and a chat in no project put none ahead.
+pub fn agents<'a>(
+    list: &'a vendetta_app_wire::ChatList,
+    open: Option<&str>,
+    group: Option<&str>,
+) -> Vec<&'a str> {
+    let master = list.master.as_deref();
+    let group = group.filter(|_| open.is_none() || open != master);
+    let (own, others): (Vec<_>, Vec<_>) = list
+        .sections
+        .iter()
+        .partition(|section| group == Some(section.id.as_str()));
+    let rows = |section: &'a vendetta_app_wire::ListSection| {
+        section.rows.iter().map(|row| row.topic.as_str())
+    };
+    let mut seen = std::collections::HashSet::new();
+    own.into_iter()
+        .flat_map(rows)
+        .chain(master)
+        .chain(others.into_iter().flat_map(rows))
+        .filter(|topic| seen.insert(*topic))
+        .collect()
+}
+
 /// The indexes of the mentions a sent message names, each kind and ID once,
 /// for the server's references block.
 pub fn references(text: &str, mentions: &[(&str, &str, &str)]) -> Vec<usize> {
