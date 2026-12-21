@@ -30,9 +30,11 @@ web = true
 # unit_file = "integrations/vendetta-coordinator.service"
 # web = true                               # sync built web/dist to this host
 
-# Optional: host without SSH, updated by an ephemeral Vendetta agent on `place`.
+# Optional: a remote worker that installs from its own checkout (`./install.sh`), over SSH
+# when `ssh` is set, else through an ephemeral Vendetta agent on `place`.
 # [deploy.hosts.remote_builder]
 # role = "agent"
+# ssh = "build-mac"                        # optional SSH destination; the script runs in `bash -s`
 # place = "build-mac"                      # Vendetta place name for the remote host
 # worker_id = "<worker-id>"                # worker ID in `vendetta coordinator workers --json`
 # provider = "<provider>"                  # harness provider to launch the update agent with
@@ -58,7 +60,8 @@ enabled = false
 
 [deploy.testflight]
 enabled = false
-# build_place = "build-mac"                # Vendetta place that builds the unsigned IPA
+# build_ssh = "build-mac"                  # SSH destination that builds the unsigned IPA, or:
+# build_place = "build-mac"                # Vendetta place that builds it through an agent
 # build_cwd = "/Users/me/src/vendetta"     # absolute repository path on build_place
 # upload_ssh = "me@deploy-host"            # how build_place reaches this host (default user@hostname)
 # app_id = "<app-store-connect-app-id>"
