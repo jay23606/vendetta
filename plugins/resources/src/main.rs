@@ -17,6 +17,18 @@ use vendetta_protocol_rt::{Client, Heartbeat};
 
 mod format;
 mod host;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(not(target_os = "macos"))]
+mod macos {
+    //! Never called here; `cfg!(target_os = "macos")` guards each use.
+    pub fn figures() -> crate::sample::Figures {
+        unreachable!("macOS only")
+    }
+    pub fn processes() -> Vec<crate::sample::Process> {
+        unreachable!("macOS only")
+    }
+}
 mod page;
 mod sample;
 mod snapshot;
@@ -368,7 +380,7 @@ mod tests {
     #[test]
     fn a_worker_that_leaves_the_fleet_is_unreachable_since_then_and_off_says_so() {
         let mut fleet = BTreeMap::new();
-        let snapshot = json!({"name": "ignored", "supported": true, "cores": 4, "cpu": 0.1});
+        let snapshot = json!({"name": "ignored", "cores": 4, "cpu": 0.1});
         fleet_answer(
             &mut fleet,
             &json!({"workers": [{"id": "w1", "name": "edge", "result": snapshot},
@@ -381,7 +393,6 @@ mod tests {
         };
         let this = Snapshot {
             name: "arch".into(),
-            supported: true,
             ..Snapshot::default()
         };
         let names: Vec<(String, State)> = views(&this, &remote)
@@ -422,7 +433,7 @@ mod tests {
             .map(|v| v.state);
         assert_eq!(state, Some(State::Unreachable { since_ms: 1000 }));
         let mut fleet = remote.fleet;
-        let snapshot = json!({"supported": false});
+        let snapshot = json!({"cores": 8});
         fleet_answer(
             &mut fleet,
             &json!({"workers": [{"id": "w3", "name": "mac", "result": snapshot}]}),
