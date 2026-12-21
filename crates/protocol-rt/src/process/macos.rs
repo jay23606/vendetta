@@ -275,10 +275,18 @@ pub fn read_table(_table: &mut super::Table, _fresh: &[u32]) -> HashMap<u32, (u3
 }
 
 pub fn table() -> HashMap<u32, (u32, String)> {
+    pids()
+        .into_iter()
+        .filter_map(|pid| Some((pid, info(pid)?)))
+        .collect()
+}
+
+/// Every process of every user.
+pub fn pids() -> Vec<u32> {
     // SAFETY: a null buffer asks only for the count.
     let count = unsafe { libc::proc_listallpids(ptr::null_mut(), 0) };
     if count <= 0 {
-        return HashMap::new();
+        return Vec::new();
     }
     // Room for processes that start meanwhile.
     let mut pids = vec![0 as c_int; count as usize + 64];
@@ -288,7 +296,7 @@ pub fn table() -> HashMap<u32, (u32, String)> {
     pids.truncate(count.max(0) as usize);
     pids.into_iter()
         .filter(|pid| *pid > 0)
-        .filter_map(|pid| Some((pid as u32, info(pid as u32)?)))
+        .map(|pid| pid as u32)
         .collect()
 }
 

@@ -1,9 +1,10 @@
 //! This host's sampler: CPU, load, memory, and network every 2 s; disks,
 //! agents, processes, and a history point every 10 s. Every read is one
-//! bounded file or a `statvfs`, in the plugin's watched loop.
+//! bounded file, a `statvfs`, or a macOS kernel call, in the plugin's watched loop.
 
 use crate::{
-    sample::{self, Ticks, Used},
+    macos,
+    sample::{self, Figures, Process, Ticks, Used},
     snapshot::{Disk, HISTORY, History, Snapshot, Usage},
 };
 use std::{
@@ -27,6 +28,9 @@ pub const PROCESSES: usize = 5;
 const SAME_POOL: u64 = 256 * 1024 * 1024;
 /// The most processes of one agent's scope read for its memory.
 const SCOPE_PROCESSES: usize = 512;
+
+/// How far up a process's parents its agent is looked for.
+const TREE_DEPTH: usize = 64;
 
 /// Running sums for the 10 s history point being made.
 #[derive(Default)]
@@ -123,7 +127,6 @@ impl Host {
         Self {
             snapshot: Snapshot {
                 name,
-                supported: cfg!(target_os = "linux"),
                 os: std::env::consts::OS.into(),
                 ..Snapshot::default()
             },
@@ -147,44 +150,57 @@ impl Host {
         sample::read(self.proc.join(name))
     }
 
+    /// The counters from `/proc`.
+    fn figures(&self) -> Figures {
+        let (all, cores) = self
+            .read("stat")
+            .map(|t| sample::cpu_ticks(&t))
+            .unwrap_or_default();
+        Figures {
+            cpu: all.map(|all| (all, cores)),
+            load: self.read("loadavg").and_then(|t| sample::load(&t)),
+            uptime: self.read("uptime").and_then(|t| sample::uptime(&t)),
+            memory: self.read("meminfo").and_then(|t| sample::memory(&t)),
+            network: self
+                .read("net/dev")
+                .map(|t| sample::network(&t, sample::physical_interface)),
+        }
+    }
+
     /// The 2 s sample: CPU, load, uptime, memory, network.
     pub fn sample(&mut self) {
-        if !self.snapshot.supported {
-            return;
-        }
+        let figures = if cfg!(target_os = "macos") {
+            macos::figures()
+        } else {
+            self.figures()
+        };
         let snapshot = &mut self.snapshot;
-        if let Some(stat) = sample::read(self.proc.join("stat")) {
-            let (all, cores) = sample::cpu_ticks(&stat);
-            if let Some(all) = all {
-                if let Some((before, before_cores)) = &self.ticks {
-                    snapshot.cpu = all.busy_since(*before);
-                    if before_cores.len() == cores.len() {
-                        snapshot.per_core = cores
-                            .iter()
-                            .zip(before_cores)
-                            .map(|(now, then)| now.busy_since(*then).unwrap_or(0.0))
-                            .collect();
-                    }
+        if let Some((all, cores)) = figures.cpu {
+            if let Some((before, before_cores)) = &self.ticks {
+                snapshot.cpu = all.busy_since(*before);
+                if before_cores.len() == cores.len() {
+                    snapshot.per_core = cores
+                        .iter()
+                        .zip(before_cores)
+                        .map(|(now, then)| now.busy_since(*then).unwrap_or(0.0))
+                        .collect();
                 }
-                snapshot.cores = cores.len() as u32;
-                self.ticks = Some((all, cores));
             }
+            snapshot.cores = cores.len() as u32;
+            self.ticks = Some((all, cores));
         }
-        if let Some(load) = sample::read(self.proc.join("loadavg")).and_then(|t| sample::load(&t)) {
+        if let Some(load) = figures.load {
             snapshot.load = load;
         }
-        if let Some(up) = sample::read(self.proc.join("uptime")).and_then(|t| sample::uptime(&t)) {
+        if let Some(up) = figures.uptime {
             snapshot.uptime_s = up;
         }
-        if let Some((memory, swap)) =
-            sample::read(self.proc.join("meminfo")).and_then(|t| sample::memory(&t))
-        {
+        if let Some((memory, swap)) = figures.memory {
             snapshot.memory = Some(memory);
             snapshot.swap = Some(swap);
         }
-        if let Some(dev) = sample::read(self.proc.join("net/dev")) {
+        if let Some(bytes) = figures.network {
             let now = Instant::now();
-            let bytes = sample::network(&dev, sample::physical_interface);
             if let Some(((rx, tx), then)) = self.network {
                 let seconds = now.duration_since(then).as_secs_f64().max(0.001);
                 snapshot.rx = Some(bytes.0.saturating_sub(rx) as f64 / seconds);
@@ -207,16 +223,24 @@ impl Host {
 
     /// The 10 s pass: a history point, disks, agents, processes.
     pub fn slow(&mut self, agents: Option<&[Agent]>) {
-        if !self.snapshot.supported {
-            return;
-        }
         self.ring.push(&std::mem::take(&mut self.bucket));
         self.snapshot.history = self.ring.history();
         self.snapshot.disks = self.disks();
+        let first = self.processes_at.is_none();
+        let processes = self.processes();
         if let Some(agents) = agents {
-            self.snapshot.agents = Some(self.agents(agents));
+            self.snapshot.agents = Some(if cfg!(target_os = "macos") {
+                by_tree(agents, &processes)
+            } else {
+                self.agents(agents)
+            });
         }
-        self.snapshot.processes = self.processes();
+        // The first pass has no time between to tell the busiest by.
+        self.snapshot.processes = if first {
+            Vec::new()
+        } else {
+            by_name(processes)
+        };
     }
 
     /// `/`, `/home`, and the runtimes' storage, once per filesystem, each
@@ -313,56 +337,119 @@ impl Host {
             .sum()
     }
 
-    /// The busiest process groups by name, from every `/proc/PID/stat`.
-    fn processes(&mut self) -> Vec<Usage> {
-        let now = Instant::now();
-        let seconds = self
-            .processes_at
-            .map(|then| now.duration_since(then).as_secs_f64().max(0.001));
-        let cores = f64::from(self.snapshot.cores.max(1));
-        let mut seen = HashMap::new();
-        let mut groups: HashMap<String, Usage> = HashMap::new();
-        for entry in std::fs::read_dir(&self.proc)
+    /// Every process in `/proc`.
+    fn listed(&self) -> Vec<Process> {
+        std::fs::read_dir(&self.proc)
             .into_iter()
             .flatten()
             .flatten()
-        {
-            let Some(pid) = entry
-                .file_name()
-                .to_str()
-                .and_then(|n| n.parse::<u32>().ok())
-            else {
-                continue;
-            };
-            let Some(stat) = sample::read(entry.path().join("stat"))
-                .and_then(|text| sample::process_stat(&text))
-            else {
-                continue;
-            };
-            let cpu = match (seconds, self.processes_before.get(&pid)) {
-                (Some(seconds), Some((before, name))) if *name == stat.name => {
-                    stat.ticks.saturating_sub(*before) as f64
-                        / self.clock_ticks as f64
-                        / seconds
-                        / cores
-                }
-                _ => 0.0,
-            };
-            let group = groups.entry(stat.name.clone()).or_insert_with(|| Usage {
-                name: stat.name.clone(),
-                ..Usage::default()
-            });
-            group.cpu += cpu;
-            group.memory += stat.rss_pages * self.page_size;
-            seen.insert(pid, (stat.ticks, stat.name));
-        }
-        self.processes_before = seen;
-        self.processes_at = Some(now);
-        if seconds.is_none() {
-            return Vec::new();
-        }
-        busiest(groups.into_values().collect(), PROCESSES)
+            .filter_map(|entry| {
+                let pid = entry.file_name().to_str()?.parse::<u32>().ok()?;
+                let stat = sample::process_stat(&sample::read(entry.path().join("stat"))?)?;
+                Some(Process {
+                    pid,
+                    parent: stat.parent,
+                    name: stat.name,
+                    cpu_ns: (u128::from(stat.ticks) * 1_000_000_000 / u128::from(self.clock_ticks))
+                        as u64,
+                    memory: stat.rss_pages * self.page_size,
+                })
+            })
+            .collect()
     }
+
+    /// Every process, with its share of all cores since the last pass.
+    fn processes(&mut self) -> Vec<(Process, f64)> {
+        let now = Instant::now();
+        let listed = if cfg!(target_os = "macos") {
+            macos::processes()
+        } else {
+            self.listed()
+        };
+        let seconds = self
+            .processes_at
+            .map(|then| now.duration_since(then).as_secs_f64().max(0.001));
+        self.processes_at = Some(now);
+        let cores = f64::from(self.snapshot.cores.max(1));
+        let before = std::mem::take(&mut self.processes_before);
+        self.processes_before = listed
+            .iter()
+            .map(|p| (p.pid, (p.cpu_ns, p.name.clone())))
+            .collect();
+        shares(listed, &before, seconds, cores)
+    }
+}
+
+/// Each process with its share of all cores over the `seconds` since `before`
+/// was read; none on the first pass.
+fn shares(
+    listed: Vec<Process>,
+    before: &HashMap<u32, (u64, String)>,
+    seconds: Option<f64>,
+    cores: f64,
+) -> Vec<(Process, f64)> {
+    listed
+        .into_iter()
+        .map(|process| {
+            let spent = match before.get(&process.pid) {
+                Some((then, name)) if *name == process.name => process.cpu_ns.saturating_sub(*then),
+                // Another program under the PID: when it began is unknown.
+                Some(_) => 0,
+                // Started since the last pass, so all its time is since then.
+                None => process.cpu_ns,
+            };
+            // A process the last pass could not read has more behind it.
+            let cpu = seconds.map_or(0.0, |s| (spent as f64 / 1e9 / s / cores).min(1.0));
+            (process, cpu)
+        })
+        .collect()
+}
+
+/// The busiest process groups by name.
+fn by_name(processes: Vec<(Process, f64)>) -> Vec<Usage> {
+    let mut groups: HashMap<String, Usage> = HashMap::new();
+    for (process, cpu) in processes {
+        // Kernel threads at rest, and on macOS other users' processes.
+        if process.cpu_ns == 0 && process.memory == 0 {
+            continue;
+        }
+        let group = groups.entry(process.name.clone()).or_insert_with(|| Usage {
+            name: process.name,
+            ..Usage::default()
+        });
+        group.cpu += cpu;
+        group.memory += process.memory;
+    }
+    busiest(groups.into_values().collect(), PROCESSES)
+}
+
+/// Each agent's process and those under it, where there are no scopes to
+/// measure by. A process under two agents is the nearer one's; an agent whose
+/// process is gone is left out.
+fn by_tree(agents: &[Agent], processes: &[(Process, f64)]) -> Vec<Usage> {
+    let parents: HashMap<u32, u32> = processes.iter().map(|(p, _)| (p.pid, p.parent)).collect();
+    let mut rows: HashMap<u32, Usage> = agents
+        .iter()
+        .filter(|agent| parents.contains_key(&agent.pid))
+        .map(|agent| {
+            let usage = Usage {
+                name: agent.title.clone(),
+                project: agent.project.clone(),
+                ..Usage::default()
+            };
+            (agent.pid, usage)
+        })
+        .collect();
+    for (process, cpu) in processes {
+        let agent = std::iter::successors(Some(process.pid), |pid| parents.get(pid).copied())
+            .take(TREE_DEPTH)
+            .find(|pid| rows.contains_key(pid));
+        if let Some(row) = agent.and_then(|pid| rows.get_mut(&pid)) {
+            row.cpu = (row.cpu + cpu).min(1.0);
+            row.memory += process.memory;
+        }
+    }
+    busiest(rows.into_values().collect(), AGENTS)
 }
 
 /// The `limit` busiest by CPU, then memory, then name.
@@ -429,19 +516,84 @@ mod tests {
     }
 
     #[test]
+    fn a_process_counts_its_time_since_the_last_pass() {
+        let process = |pid, name: &str, seconds: f64| Process {
+            pid,
+            name: name.into(),
+            cpu_ns: (seconds * 1e9) as u64,
+            ..Process::default()
+        };
+        let listed = || {
+            vec![
+                process(1, "known", 12.0),
+                process(2, "new", 4.0),
+                process(3, "now-this", 50.0),
+                process(4, "unread-before", 9000.0),
+            ]
+        };
+        let before = HashMap::from([
+            (1, (10_000_000_000, "known".to_owned())),
+            (3, (1_000_000_000, "was-that".to_owned())),
+        ]);
+        let cpu = |seconds| -> Vec<f64> {
+            shares(listed(), &before, seconds, 2.0)
+                .into_iter()
+                .map(|(_, cpu)| cpu)
+                .collect()
+        };
+        assert_eq!(cpu(Some(10.0)), [0.1, 0.2, 0.0, 1.0]);
+        assert_eq!(cpu(None), [0.0; 4]);
+    }
+
+    #[test]
+    fn an_agent_holds_what_runs_under_it_but_another_agent() {
+        let process = |pid, parent, cpu, memory| {
+            let process = Process {
+                pid,
+                parent,
+                memory,
+                ..Process::default()
+            };
+            (process, cpu)
+        };
+        let agent = |pid, title: &str| Agent {
+            pid,
+            title: title.into(),
+            project: "p".into(),
+        };
+        let rows = by_tree(
+            &[agent(10, "outer"), agent(12, "inner"), agent(99, "gone")],
+            &[
+                process(1, 0, 0.5, 1000),
+                process(10, 1, 0.1, 1),
+                process(11, 10, 0.2, 2),
+                process(12, 11, 0.01, 4),
+                process(13, 12, 0.02, 8),
+                // A loop of parents, as a reused PID can make, ends.
+                process(20, 21, 0.1, 16),
+                process(21, 20, 0.1, 16),
+            ],
+        );
+        let rows: Vec<(&str, u32, u64)> = rows
+            .iter()
+            .map(|r| (r.name.as_str(), (r.cpu * 100.0).round() as u32, r.memory))
+            .collect();
+        assert_eq!(rows, [("outer", 30, 3), ("inner", 3, 12)]);
+    }
+
+    #[test]
     fn this_host_reads_its_own_figures() {
-        if !cfg!(target_os = "linux") {
-            return;
-        }
         let mut host = Host::new("here".into());
         host.sample();
         host.slow(Some(&[]));
         // Until the CPU's clock ticks on, so the next sample has time between.
         let total = || {
-            sample::cpu_ticks(&std::fs::read_to_string("/proc/stat").unwrap())
-                .0
-                .unwrap()
-                .total
+            let figures = if cfg!(target_os = "macos") {
+                macos::figures()
+            } else {
+                Host::new("here".into()).figures()
+            };
+            figures.cpu.unwrap().0.total
         };
         let first = total();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);

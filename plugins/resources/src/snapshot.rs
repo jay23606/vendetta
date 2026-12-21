@@ -13,8 +13,6 @@ pub const HISTORY: usize = 90;
 pub struct Snapshot {
     /// The host's name.
     pub name: String,
-    /// The host's figures can be read here (Linux); sandboxes show either way.
-    pub supported: bool,
     /// `linux`, `macos`.
     pub os: String,
     pub cores: u32,
@@ -32,7 +30,7 @@ pub struct Snapshot {
     pub rx: Option<f64>,
     pub tx: Option<f64>,
     pub history: History,
-    /// The busiest agents, by their scopes; none read yet is `None`.
+    /// The busiest agents, by their scopes (macOS: their process trees); none read yet is `None`.
     pub agents: Option<Vec<Usage>>,
     pub processes: Vec<Usage>,
     pub sandboxes: Vec<SandboxUsage>,
@@ -68,7 +66,7 @@ pub struct History {
     pub tx: Vec<Option<f64>>,
 }
 
-/// An agent's or a process group's use: share of all cores, resident bytes.
+/// An agent's or a process group's use: share of all cores, bytes of memory.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Usage {
