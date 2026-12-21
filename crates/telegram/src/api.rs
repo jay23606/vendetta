@@ -12,6 +12,9 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use vendetta_media::{
+    Image, MAX_DOCUMENT_BYTES, MAX_IMAGE_BYTES, RemoteDocument, RemotePhoto, RemoteVoice,
+};
 
 pub const HTTP_TIMEOUT: Duration = Duration::from_secs(8);
 /// The largest linked document a reply sends: one upload stays within
@@ -504,6 +507,24 @@ impl BotClient {
         limit: u8,
         allowed_updates: &[&str],
     ) -> Result<Value> {
+        self.get_updates_with_deadline(
+            offset,
+            timeout_secs,
+            limit,
+            allowed_updates,
+            self.deadline(),
+        )
+    }
+
+    /// Calls `getUpdates` with an explicit deadline, rejecting negative offsets.
+    pub fn get_updates_with_deadline(
+        &self,
+        offset: Option<i64>,
+        timeout_secs: u64,
+        limit: u8,
+        allowed_updates: &[&str],
+        deadline: Instant,
+    ) -> Result<Value> {
         let mut payload =
             json!({"timeout": timeout_secs, "limit": limit, "allowed_updates": allowed_updates});
         if let Some(offset) = offset {
@@ -514,7 +535,108 @@ impl BotClient {
             );
             payload["offset"] = json!(offset);
         }
-        self.request("getUpdates", &payload)
+        self.request_body("getUpdates", RequestBody::Json(&payload), deadline)
+    }
+
+    /// Calls `getUpdates` with a long-poll deadline covering `timeout_secs` and
+    /// validates the returned update array (`<= 100` updates).
+    pub fn get_updates_long_poll(
+        &self,
+        offset: Option<i64>,
+        timeout_secs: u64,
+        limit: u8,
+        allowed_updates: &[&str],
+    ) -> Result<Vec<Value>> {
+        let deadline = if timeout_secs == 0 {
+            self.deadline()
+        } else {
+            Instant::now() + Duration::from_secs(timeout_secs.saturating_add(10))
+        };
+        let result =
+            self.get_updates_with_deadline(offset, timeout_secs, limit, allowed_updates, deadline)?;
+        Ok(parse_updates_batch(&result)?.to_vec())
+    }
+
+    /// Sends one rendered [`crate::render::Chunk`] via `sendMessage`, optionally
+    /// falling back once to plain text if Telegram refuses entity formatting.
+    pub fn send_chunk(
+        &self,
+        chat_id: i64,
+        thread_id: Option<i64>,
+        reply_to_message_id: Option<i64>,
+        disable_notification: bool,
+        chunk: &crate::render::Chunk,
+        fallback_plain: bool,
+    ) -> Result<Value> {
+        let mut payload = json!({
+            "chat_id": chat_id,
+            "text": chunk.text,
+            "link_preview_options": {"is_disabled": true},
+        });
+        if !chunk.entities.is_empty() {
+            payload["entities"] = json!(chunk.entities);
+        }
+        if let Some(tid) = thread_id {
+            payload["message_thread_id"] = json!(tid);
+        }
+        if let Some(rid) = reply_to_message_id {
+            payload["reply_to_message_id"] = json!(rid);
+        }
+        if disable_notification {
+            payload["disable_notification"] = json!(true);
+        }
+        match self.request("sendMessage", &payload) {
+            Ok(result) => Ok(result),
+            Err(error)
+                if fallback_plain
+                    && error
+                        .downcast_ref::<Refused>()
+                        .is_some_and(|refused| refused.retry_after.is_none())
+                    && payload.get("entities").is_some() =>
+            {
+                let mut plain_payload = payload;
+                if let Some(map) = plain_payload.as_object_mut() {
+                    map.remove("entities");
+                }
+                self.request("sendMessage", &plain_payload)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Uploads 2..=10 [`Image`]s as a single album via `sendMediaGroup`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_media_group_images(
+        &self,
+        chat_id: i64,
+        thread_id: Option<i64>,
+        reply_to_message_id: Option<i64>,
+        disable_notification: bool,
+        images: &[Image],
+        deadline: Instant,
+    ) -> Result<Value> {
+        let filenames: Vec<String> = images
+            .iter()
+            .enumerate()
+            .map(|(i, img)| format!("image-{i}.{}", img.extension()))
+            .collect();
+        let items: Vec<MediaGroupPhoto<'_>> = images
+            .iter()
+            .zip(&filenames)
+            .map(|(img, name)| MediaGroupPhoto {
+                filename: name,
+                mime: img.mime(),
+                bytes: img.bytes(),
+            })
+            .collect();
+        self.send_media_group_photos(
+            chat_id,
+            thread_id,
+            reply_to_message_id,
+            disable_notification,
+            &items,
+            deadline,
+        )
     }
 
     /// Calls `sendChatAction` (e.g., `"typing"`) for a chat or forum topic.
@@ -892,6 +1014,72 @@ impl BotClient {
             deadline,
         )
     }
+}
+
+/// Validates a `getUpdates` result array and enforces Telegram's 100-item batch ceiling.
+pub fn parse_updates_batch(result: &Value) -> Result<&[Value]> {
+    let updates = result
+        .as_array()
+        .ok_or_else(|| anyhow!("Telegram returned an invalid update batch"))?;
+    ensure!(
+        updates.len() <= 100,
+        "Telegram returned an oversized update batch"
+    );
+    Ok(updates.as_slice())
+}
+
+/// Extracts a positive `message_id` from a Bot API response object.
+pub fn response_message_id(response: &Value) -> Option<i64> {
+    response["message_id"].as_i64().filter(|id| *id > 0)
+}
+
+/// Decodes a Bot API photo or image-document object into a bounded [`RemotePhoto`].
+pub fn remote_photo(file: &Value) -> Option<RemotePhoto> {
+    let (id, unique_id, size) = file_reference(file, MAX_IMAGE_BYTES)?;
+    Some(RemotePhoto {
+        id: id.to_owned(),
+        unique_id: unique_id.to_owned(),
+        size,
+    })
+}
+
+/// Decodes a Bot API document/video/audio/animation object into a bounded [`RemoteDocument`].
+pub fn remote_document(
+    file: &Value,
+    default_name: Option<&str>,
+    default_mime: Option<&str>,
+) -> Option<RemoteDocument> {
+    let (id, unique_id, size) = file_reference(file, MAX_DOCUMENT_BYTES)?;
+    // Preserve hints verbatim for quoted presentation; never interpret them as paths or commands.
+    let metadata = |key| match file.get(key) {
+        Some(value) => value.as_str().map(|value| Some(value.to_owned())),
+        None => Some(None),
+    };
+    Some(RemoteDocument {
+        id: id.to_owned(),
+        unique_id: unique_id.to_owned(),
+        size,
+        file_name: metadata("file_name")?.or_else(|| default_name.map(str::to_owned)),
+        mime_type: metadata("mime_type")?.or_else(|| default_mime.map(str::to_owned)),
+        kept: false,
+        video: false,
+    })
+}
+
+/// Decodes a Bot API `voice` object into a bounded [`RemoteVoice`].
+pub fn remote_voice(file: &Value) -> Option<RemoteVoice> {
+    // Any length: past the voice limit only its start is transcribed, and an
+    // oversized file is told, both by the router, never dropped here.
+    let duration = file["duration"]
+        .as_u64()
+        .filter(|duration| *duration > 0 && *duration <= u64::from(u32::MAX))?;
+    let (id, unique_id, size) = file_reference(file, MAX_VOICE_REFERENCE)?;
+    Some(RemoteVoice {
+        id: id.to_owned(),
+        unique_id: unique_id.to_owned(),
+        size,
+        duration: duration as u32,
+    })
 }
 
 /// Picks the largest `PhotoSize` object from a Telegram `photo` array by pixel area.

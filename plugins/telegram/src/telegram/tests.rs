@@ -1078,7 +1078,7 @@ fn file_reply(info: Value) -> Reply {
 }
 
 fn photo() -> RemotePhoto {
-    remote_photo(&file_info("photos/image.png")).unwrap()
+    api::remote_photo(&file_info("photos/image.png")).unwrap()
 }
 
 fn callback_query() -> Value {
@@ -1275,14 +1275,14 @@ fn document_downloads_preserve_original_bytes_empty_files_and_exact_limit() {
         info["file_id"] = json!("rotated-file");
         let server = Server::new(vec![identity(), file_reply(info), octets(bytes.clone())]);
         let mut bot = server.connect(Arc::new(AtomicBool::new(false)));
-        let document = remote_document(&document_message()["document"]).unwrap();
+        let document = api::remote_document(&document_message()["document"], None, None).unwrap();
         assert_eq!(bot.download_document(&document).unwrap(), bytes);
     }
 }
 
 #[test]
 fn document_download_rejects_mismatch_declared_and_actual_oversize() {
-    let document = remote_document(&document_message()["document"]).unwrap();
+    let document = api::remote_document(&document_message()["document"], None, None).unwrap();
     let server = Server::new(vec![identity()]);
     let mut bot = server.connect(Arc::new(AtomicBool::new(false)));
     let mut oversized = document.clone();

@@ -1,21 +1,19 @@
 //! Inbound update filtering and outbound Bot API messaging for `telegram-group`.
 
 use crate::config::{GroupBinding, effective_whitelist};
-use anyhow::{Result, ensure};
-use serde_json::{Value, json};
+use anyhow::Result;
+use serde_json::Value;
 use std::{
     collections::{HashMap, VecDeque},
-    time::{Duration, Instant},
+    time::Instant,
 };
-use vendetta_media::{
-    Image, MAX_DOCUMENT_BYTES, MAX_IMAGE_BYTES, RemoteDocument, RemotePhoto, RemoteVoice,
-};
+use vendetta_media::{Image, RemoteDocument, RemotePhoto, RemoteVoice};
 #[cfg(test)]
 use vendetta_telegram_bot::render::render_markdown_default;
 use vendetta_telegram_bot::{
     api::{
-        self, BotClient, BotIdentity, FILE_TIMEOUT, MAX_VOICE_REFERENCE, MediaGroupPhoto,
-        RequestBody, file_reference, pick_largest_photo, valid_username,
+        self, BotClient, BotIdentity, FILE_TIMEOUT, pick_largest_photo, remote_document,
+        remote_photo, remote_voice, valid_username,
     },
     render::Chunk,
 };
@@ -488,49 +486,6 @@ fn decode_message_media(
     (None, None, None)
 }
 
-fn remote_photo(file: &Value) -> Option<RemotePhoto> {
-    let (id, unique_id, size) = file_reference(file, MAX_IMAGE_BYTES)?;
-    Some(RemotePhoto {
-        id: id.to_owned(),
-        unique_id: unique_id.to_owned(),
-        size,
-    })
-}
-
-fn remote_document(
-    file: &Value,
-    default_name: Option<&str>,
-    default_mime: Option<&str>,
-) -> Option<RemoteDocument> {
-    let (id, unique_id, size) = file_reference(file, MAX_DOCUMENT_BYTES)?;
-    let metadata = |key| match file.get(key) {
-        Some(value) => value.as_str().map(|value| Some(value.to_owned())),
-        None => Some(None),
-    };
-    Some(RemoteDocument {
-        id: id.to_owned(),
-        unique_id: unique_id.to_owned(),
-        size,
-        file_name: metadata("file_name")?.or_else(|| default_name.map(str::to_owned)),
-        mime_type: metadata("mime_type")?.or_else(|| default_mime.map(str::to_owned)),
-        kept: false,
-        video: false,
-    })
-}
-
-fn remote_voice(file: &Value) -> Option<RemoteVoice> {
-    let duration = file["duration"]
-        .as_u64()
-        .filter(|duration| *duration > 0 && *duration <= u64::from(u32::MAX))?;
-    let (id, unique_id, size) = file_reference(file, MAX_VOICE_REFERENCE)?;
-    Some(RemoteVoice {
-        id: id.to_owned(),
-        unique_id: unique_id.to_owned(),
-        size,
-        duration: duration as u32,
-    })
-}
-
 fn is_command(text: &str, command: &str) -> bool {
     text == command
         || text
@@ -709,32 +664,19 @@ pub fn get_updates_long_poll(
     offset: Option<i64>,
     timeout_secs: u64,
 ) -> Result<Vec<Value>> {
-    let mut payload = json!({
-        "timeout": timeout_secs,
-        "limit": 100,
-        "allowed_updates": ["message"],
-    });
-    if let Some(offset) = offset {
-        ensure!(
-            offset >= 0,
-            "Telegram polling offset must not discard pending updates"
-        );
-        payload["offset"] = json!(offset);
+    bot.get_updates_long_poll(offset, timeout_secs, 100, &["message"])
+}
+
+fn record_message_id(
+    tracker: &mut BotMessageTracker,
+    chat_id: i64,
+    response: &Value,
+) -> Option<i64> {
+    let msg_id = api::response_message_id(response);
+    if let Some(id) = msg_id {
+        tracker.record(chat_id, id);
     }
-    let deadline = if timeout_secs == 0 {
-        bot.deadline()
-    } else {
-        Instant::now() + Duration::from_secs(timeout_secs.saturating_add(10))
-    };
-    let result = bot.request_body("getUpdates", RequestBody::Json(&payload), deadline)?;
-    let updates = result
-        .as_array()
-        .ok_or_else(|| anyhow::anyhow!("Telegram getUpdates returned a non-array result"))?;
-    ensure!(
-        updates.len() <= 100,
-        "Telegram getUpdates returned an oversized batch"
-    );
-    Ok(updates.clone())
+    msg_id
 }
 
 /// Sends a Markdown message rendered into `<= 4000` UTF-16 unit chunks, falling
@@ -772,42 +714,8 @@ pub fn send_chunk(
     if chunk.text.trim().is_empty() {
         return Ok(None);
     }
-    let mut payload = json!({
-        "chat_id": chat_id,
-        "text": chunk.text,
-        "link_preview_options": {"is_disabled": true},
-    });
-    if !chunk.entities.is_empty() {
-        payload["entities"] = json!(chunk.entities);
-    }
-    if let Some(tid) = thread_id {
-        payload["message_thread_id"] = json!(tid);
-    }
-    if let Some(rid) = reply_to_message_id {
-        payload["reply_to_message_id"] = json!(rid);
-    }
-    let response = match bot.request("sendMessage", &payload) {
-        Ok(result) => result,
-        Err(error)
-            if error
-                .downcast_ref::<api::Refused>()
-                .is_some_and(|refused| refused.retry_after.is_none())
-                && payload.get("entities").is_some() =>
-        {
-            // Entity formatting was refused; retry once as plain text without entities.
-            let mut plain_payload = payload.clone();
-            if let Some(map) = plain_payload.as_object_mut() {
-                map.remove("entities");
-            }
-            bot.request("sendMessage", &plain_payload)?
-        }
-        Err(error) => return Err(error),
-    };
-    let msg_id = response["message_id"].as_i64().filter(|id| *id > 0);
-    if let Some(id) = msg_id {
-        tracker.record(chat_id, id);
-    }
-    Ok(msg_id)
+    let response = bot.send_chunk(chat_id, thread_id, reply_to_message_id, false, chunk, true)?;
+    Ok(record_message_id(tracker, chat_id, &response))
 }
 
 /// Sends a single photo via `sendPhoto` and tracks its `message_id`.
@@ -830,11 +738,7 @@ pub fn send_photo(
         image.mime(),
         image.bytes(),
     )?;
-    let msg_id = response["message_id"].as_i64().filter(|id| *id > 0);
-    if let Some(id) = msg_id {
-        tracker.record(chat_id, id);
-    }
-    Ok(msg_id)
+    Ok(record_message_id(tracker, chat_id, &response))
 }
 
 /// Sends 2..=10 photos as an album via `sendMediaGroup` and tracks all returned `message_id`s.
@@ -846,33 +750,18 @@ pub fn send_media_group(
     reply_to_message_id: Option<i64>,
     images: &[Image],
 ) -> Result<Vec<i64>> {
-    let filenames: Vec<String> = images
-        .iter()
-        .enumerate()
-        .map(|(i, img)| format!("image-{i}.{}", img.extension()))
-        .collect();
-    let items: Vec<MediaGroupPhoto<'_>> = images
-        .iter()
-        .zip(&filenames)
-        .map(|(img, name)| MediaGroupPhoto {
-            filename: name,
-            mime: img.mime(),
-            bytes: img.bytes(),
-        })
-        .collect();
-    let response = bot.send_media_group_photos(
+    let response = bot.send_media_group_images(
         chat_id,
         thread_id,
         reply_to_message_id,
         false,
-        &items,
+        images,
         Instant::now() + FILE_TIMEOUT,
     )?;
     let mut ids = Vec::new();
     if let Some(messages) = response.as_array() {
         for msg in messages {
-            if let Some(id) = msg["message_id"].as_i64().filter(|id| *id > 0) {
-                tracker.record(chat_id, id);
+            if let Some(id) = record_message_id(tracker, chat_id, msg) {
                 ids.push(id);
             }
         }
@@ -906,11 +795,7 @@ pub fn send_document(
         bytes,
         Instant::now() + FILE_TIMEOUT,
     )?;
-    let msg_id = response["message_id"].as_i64().filter(|id| *id > 0);
-    if let Some(id) = msg_id {
-        tracker.record(chat_id, id);
-    }
-    Ok(msg_id)
+    Ok(record_message_id(tracker, chat_id, &response))
 }
 
 /// Sends a video via `sendVideo` and tracks its `message_id`.
@@ -937,11 +822,7 @@ pub fn send_video(
         bytes,
         Instant::now() + FILE_TIMEOUT,
     )?;
-    let msg_id = response["message_id"].as_i64().filter(|id| *id > 0);
-    if let Some(id) = msg_id {
-        tracker.record(chat_id, id);
-    }
-    Ok(msg_id)
+    Ok(record_message_id(tracker, chat_id, &response))
 }
 
 /// Sends an audio file via `sendAudio` and tracks its `message_id`.
@@ -968,11 +849,7 @@ pub fn send_audio(
         bytes,
         Instant::now() + FILE_TIMEOUT,
     )?;
-    let msg_id = response["message_id"].as_i64().filter(|id| *id > 0);
-    if let Some(id) = msg_id {
-        tracker.record(chat_id, id);
-    }
-    Ok(msg_id)
+    Ok(record_message_id(tracker, chat_id, &response))
 }
 
 #[cfg(test)]
@@ -1006,10 +883,12 @@ fn send_chunks(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::{
         io::{Read as _, Write as _},
         net::TcpListener,
         sync::{Arc, atomic::AtomicBool},
+        time::Duration,
     };
 
     fn bot_identity() -> BotIdentity {

@@ -5700,6 +5700,7 @@ dependencies = [
  "serde_json",
  "ureq",
  "vendetta-http",
+ "vendetta-media",
 ]
 
 [[package]]

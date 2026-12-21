@@ -15,11 +15,10 @@ use vendetta_media::{
 };
 use vendetta_telegram_bot::api::{
     self, BotClient, FILE_TIMEOUT, FileTooBig, MAX_CALLBACK_ID, MAX_REPLY_FILE_BYTES,
-    MAX_VOICE_DOWNLOAD, MAX_VOICE_REFERENCE, MessageNotModified, RequestBody, STOP_INTERVAL,
-    check_stop, file_reference, opaque,
+    MAX_VOICE_DOWNLOAD, MessageNotModified, RequestBody, STOP_INTERVAL, check_stop, opaque,
 };
 #[cfg(test)]
-use vendetta_telegram_bot::api::{MAX_FILE_ID, MAX_RESPONSE};
+use vendetta_telegram_bot::api::{MAX_FILE_ID, MAX_RESPONSE, MAX_VOICE_REFERENCE};
 use vendetta_transcription::{Audio, MAX_AUDIO_BYTES};
 
 #[path = "rendering.rs"]
@@ -226,13 +225,7 @@ impl Telegram {
     }
 
     fn decode_updates(&self, result: &Value) -> Result<Vec<Incoming>> {
-        let updates = result
-            .as_array()
-            .ok_or_else(|| anyhow!("Telegram returned an invalid update batch"))?;
-        ensure!(
-            updates.len() <= 100,
-            "Telegram returned an oversized update batch"
-        );
+        let updates = api::parse_updates_batch(result)?;
         let mut incoming = updates
             .iter()
             .map(|update| decode_update(update, self.owner_id, self.client.account()))
@@ -1162,7 +1155,7 @@ fn message_content(message: &Value, bot_message: bool) -> Option<MessageContent<
                 ) {
                     return Some(MessageContent {
                         text: caption,
-                        document: Some(remote_document(document)?),
+                        document: Some(api::remote_document(document, None, None)?),
                         ..Default::default()
                     });
                 }
@@ -1170,39 +1163,12 @@ fn message_content(message: &Value, bot_message: bool) -> Option<MessageContent<
             };
             Some(MessageContent {
                 text: caption,
-                photo: Some(remote_photo(file)?),
+                photo: Some(api::remote_photo(file)?),
                 ..Default::default()
             })
         }
         _ => None,
     }
-}
-
-fn remote_photo(file: &Value) -> Option<RemotePhoto> {
-    let (id, unique_id, size) = file_reference(file, MAX_IMAGE_BYTES)?;
-    Some(RemotePhoto {
-        id: id.to_owned(),
-        unique_id: unique_id.to_owned(),
-        size,
-    })
-}
-
-fn remote_document(file: &Value) -> Option<RemoteDocument> {
-    let (id, unique_id, size) = file_reference(file, MAX_DOCUMENT_BYTES)?;
-    // Preserve hints verbatim for quoted presentation; never interpret them as paths or commands.
-    let metadata = |key| match file.get(key) {
-        Some(value) => value.as_str().map(|value| Some(value.to_owned())),
-        None => Some(None),
-    };
-    Some(RemoteDocument {
-        id: id.to_owned(),
-        unique_id: unique_id.to_owned(),
-        size,
-        file_name: metadata("file_name")?,
-        mime_type: metadata("mime_type")?,
-        kept: false,
-        video: false,
-    })
 }
 
 fn remote_voice(file: &Value) -> Option<RemoteVoice> {
@@ -1230,18 +1196,7 @@ fn remote_voice(file: &Value) -> Option<RemoteVoice> {
     {
         return None;
     }
-    // Any length: past the voice limit only its start is transcribed, and an
-    // oversized file is told, both by the router, never dropped here.
-    let duration = file["duration"]
-        .as_u64()
-        .filter(|duration| *duration > 0 && *duration <= u64::from(u32::MAX))?;
-    let (id, unique_id, size) = file_reference(file, MAX_VOICE_REFERENCE)?;
-    Some(RemoteVoice {
-        id: id.to_owned(),
-        unique_id: unique_id.to_owned(),
-        size,
-        duration: duration as u32,
-    })
+    api::remote_voice(file)
 }
 
 fn callback_data(data: &str) -> bool {
