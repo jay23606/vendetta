@@ -243,9 +243,15 @@ impl Sharing {
                     let now: BTreeSet<String> = key.0.iter().cloned().collect();
                     changed = before.is_some_and(|before| before != now);
                     served.offered = Some(now);
-                    served.skills = synced.missing.is_empty().then(|| key.1.clone());
                     served.gateway = Some(has_servers);
-                    served.revision = synced.missing.is_empty().then_some(synced.revision);
+                    // Only advance the reported revision and skills digest once
+                    // the folder is complete: keeping the last full revision
+                    // while skills are missing ensures a single reload when
+                    // they land.
+                    if synced.missing.is_empty() {
+                        served.skills = Some(key.1.clone());
+                        served.revision = Some(synced.revision);
+                    }
                     // A skill not fetched yet leaves the target unready, so
                     // the next pass delivers it.
                     served.delivered = synced.missing.is_empty().then_some(key);
@@ -255,7 +261,6 @@ impl Sharing {
                 Err(error) => {
                     eprintln!("vendetta-tools: {}: shared: {error:#}", spot.id);
                     served.error = Some(format!("shared: {error:#}"));
-                    served.revision = None;
                     return false;
                 }
             }
@@ -312,5 +317,136 @@ impl Sharing {
         if let Some(listener) = served.relay {
             stop_listener(listener);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vendetta_library::{File, store::Store};
+
+    #[test]
+    fn unfetched_skill_keeps_last_revision_and_moves_once_when_fetched() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().join("store"));
+        let target_dir = dir.path().join("target");
+        let spot = Spot {
+            id: "sandbox:demo".into(),
+            dir: target_dir.clone(),
+            inside: target_dir.clone(),
+            uid: 0,
+            owner: String::new(),
+        };
+        let connect: Connect = Arc::new(|| anyhow::bail!("unused"));
+        let callers: Callers = Arc::new(|_, _| false);
+        let sharing = Sharing::new(connect, callers);
+        let relay = Target {
+            id: "sandbox:demo".into(),
+            allow: Vec::new(),
+            all: false,
+            skip: Vec::new(),
+        };
+        let bridge = std::path::Path::new("/usr/local/bin/vendetta");
+        let mut served = Served::default();
+
+        let one = store
+            .put(
+                &[File {
+                    path: "SKILL.md".into(),
+                    mode: 0o644,
+                    bytes: b"one".to_vec(),
+                }],
+                None,
+            )
+            .unwrap();
+        let given_one = vec![("one".to_owned(), one.clone())];
+        sharing.sync(
+            &mut served,
+            &spot,
+            &relay,
+            false,
+            DesiredShare {
+                given: &given_one,
+                store: &store,
+                bridge_path: bridge,
+                revision: 1,
+            },
+        );
+        let first_rev = served.revision.expect("initial sync sets revision");
+        assert!(served.error.is_none());
+
+        // Pick a second skill whose hash is not yet in the store: revision stays at `first_rev`.
+        let pending_two = vec![File {
+            path: "SKILL.md".into(),
+            mode: 0o644,
+            bytes: b"two".to_vec(),
+        }];
+        let two_store = Store::new(dir.path().join("other-store"));
+        let two_hash = two_store.put(&pending_two, None).unwrap();
+        let given_both = vec![
+            ("one".to_owned(), one.clone()),
+            ("two".to_owned(), two_hash.clone()),
+        ];
+        sharing.sync(
+            &mut served,
+            &spot,
+            &relay,
+            false,
+            DesiredShare {
+                given: &given_both,
+                store: &store,
+                bridge_path: bridge,
+                revision: 2,
+            },
+        );
+        assert_eq!(
+            served.revision,
+            Some(first_rev),
+            "missing skill must not clear or advance the last delivered revision"
+        );
+        assert!(served.error.as_deref().is_some_and(|e| e.contains("two")));
+
+        // Once the skill is fetched into the store, sync completes and moves the revision once.
+        let fetched_hash = store.put(&pending_two, None).unwrap();
+        assert_eq!(fetched_hash, two_hash);
+        sharing.sync(
+            &mut served,
+            &spot,
+            &relay,
+            false,
+            DesiredShare {
+                given: &given_both,
+                store: &store,
+                bridge_path: bridge,
+                revision: 2,
+            },
+        );
+        let second_rev = served.revision.expect("completed sync sets revision");
+        assert_ne!(second_rev, first_rev);
+        assert!(served.error.is_none());
+
+        // A transient sync error also preserves the last delivered revision.
+        let blocked = Spot {
+            id: "sandbox:demo".into(),
+            dir: dir.path().join("blocker"),
+            inside: dir.path().join("blocker"),
+            uid: 0,
+            owner: String::new(),
+        };
+        std::fs::write(&blocked.dir, b"not a dir").unwrap();
+        sharing.sync(
+            &mut served,
+            &blocked,
+            &relay,
+            false,
+            DesiredShare {
+                given: &given_one,
+                store: &store,
+                bridge_path: bridge,
+                revision: 3,
+            },
+        );
+        assert_eq!(served.revision, Some(second_rev));
+        assert!(served.error.is_some());
     }
 }

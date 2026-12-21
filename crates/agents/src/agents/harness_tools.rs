@@ -71,6 +71,27 @@ fn harnesses() -> Vec<String> {
         .collect()
 }
 
+/// Targets already held whose revision moved: their sessions reload.
+fn moved_targets(
+    held: &BTreeMap<String, (PathBuf, Content)>,
+    next: &BTreeMap<String, (PathBuf, Content)>,
+) -> Vec<(String, PathBuf, Content)> {
+    next.iter()
+        .filter_map(|(id, (dir, content))| {
+            let was = held.get(id)?.1.revision?;
+            let now = content.revision.filter(|now| *now != was)?;
+            Some((
+                id.clone(),
+                dir.clone(),
+                Content {
+                    revision: Some(now),
+                    ..content.clone()
+                },
+            ))
+        })
+        .collect()
+}
+
 /// The tools plugin reported these targets and folders: every running
 /// harness registers them, and removes the ones that are gone. Returns at
 /// once; the calls run as jobs, each bounded by its own deadline.
@@ -85,22 +106,7 @@ pub fn desired(targets: Vec<(String, PathBuf, Content)>) {
         if *held == next {
             return;
         }
-        // A target already held whose revision moved: its sessions reload.
-        moved = next
-            .iter()
-            .filter_map(|(id, (dir, content))| {
-                let was = held.get(id)?.1.revision?;
-                let now = content.revision.filter(|now| *now != was)?;
-                Some((
-                    id.clone(),
-                    dir.clone(),
-                    Content {
-                        revision: Some(now),
-                        ..content.clone()
-                    },
-                ))
-            })
-            .collect();
+        moved = moved_targets(&held, &next);
         *held = next;
     }
     for harness in harnesses() {
@@ -318,5 +324,34 @@ mod tests {
         assert_eq!(texts(), 1, "told again for a later revision");
         restart_notes(["ht-restart-another"].into_iter());
         assert_eq!(texts(), 1);
+    }
+
+    #[test]
+    fn keeping_last_revision_while_missing_reloads_once_when_fetched() {
+        let dir = PathBuf::from("/run/vendetta-tools/shared");
+        let entry = |rev: u64, skills: &str| {
+            BTreeMap::from([(
+                "sandbox:demo".to_owned(),
+                (
+                    dir.clone(),
+                    Content {
+                        revision: Some(rev),
+                        skills: skills.to_owned(),
+                        gateway: false,
+                    },
+                ),
+            )])
+        };
+        let initial = entry(10, "sha256:one");
+        // While the new skill is missing, the reported revision stays 10: no reload yet.
+        let while_missing = entry(10, "sha256:one");
+        assert!(moved_targets(&initial, &while_missing).is_empty());
+        // Once fetched, the revision moves 10 -> 20: one reload.
+        let fetched = entry(20, "sha256:both");
+        let moved = moved_targets(&while_missing, &fetched);
+        assert_eq!(moved.len(), 1);
+        assert_eq!(moved[0].0, "sandbox:demo");
+        assert_eq!(moved[0].2.revision, Some(20));
+        assert_eq!(moved[0].2.skills, "sha256:both");
     }
 }
