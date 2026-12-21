@@ -346,6 +346,7 @@ mod tests {
         known.answered(Titles::default(), "first", &[]);
         assert_eq!(known.wait, RECHECK);
     }
+
     /// While a harness's plugin is down, its agents' titles are asked for once
     /// each [`RECHECK`], not on every scan, and the one known stays.
     #[test]
