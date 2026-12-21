@@ -18,7 +18,6 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fixtures import build, waiting  # noqa: E402
@@ -144,7 +143,6 @@ def main():
 
         # A scan the Codex is not in yet: the worker's newest, shared with every reader.
         world.owner('list_agents')
-        time.sleep(.3)
 
         one = first_list(start_codex(world, bridge, 'one'))
         assert one['initialized'] and one['tools'] == ['web_tool'], one
