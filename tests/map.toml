@@ -890,7 +890,7 @@ run = "ios/scripts/isim-apps.sh --build"
 hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
 tier = "deploy"
 deploy = "after"
-paths = ["ios/App/Sources/Views/AppPageView.swift", "ios/App/Sources/Views/PageViews.swift", "ios/App/Sources/Model/PageViewModel.swift", "ios/App/Sources/Model/Pages.swift", "ios/App/Sources/Model/MockApps.swift", "ios/App/Sources/Model/MockAppPages.swift", "ios/scripts/isim-apps.sh"]
+paths = ["ios/App/Sources/Views/AppPageView.swift", "ios/App/Sources/Views/PageViews.swift", "ios/App/Sources/Model/PageViewModel.swift", "ios/App/Sources/Model/Pages.swift", "ios/App/Sources/Model/MockApps.swift", "ios/App/Sources/Model/MockAppPages/**", "ios/scripts/isim-apps.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "One isim process at a time under MemoryMax=6G (ISIM_MEMORY_MAX); ISIM_DARK=1 for dark; SHOTS=DIR keeps the screenshots. Pages draw only where isim has its web engine (WebKitGTK 6.0)."
 
@@ -1797,7 +1797,7 @@ note = "check:sync fails when the docs/ pages the docs site copies changed: run 
 
 [[test]]
 run = "python3 ios/scripts/mock-app-pages.py --check"
-paths = ["marketplace/**", "ios/scripts/mock-app-pages.py", "ios/App/Sources/Model/MockAppPages.swift"]
+paths = ["marketplace/**", "ios/scripts/mock-app-pages.py", "ios/App/Sources/Model/MockAppPages/**"]
 
 [[test]]
 run = "python3 ios/scripts/resources-fixture.py --check"
