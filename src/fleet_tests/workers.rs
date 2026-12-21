@@ -95,11 +95,12 @@ fn a_worker_lists_the_fleets_workers_with_their_icons_while_its_link_is_down_too
 
 #[test]
 fn requests_that_are_no_workers_link_keep_no_worker_from_joining() {
+    timers(&[("COORDINATOR_POLL", "200")]);
     let coordinator = Coordinator::start("");
     let address = coordinator.direct.trim_start_matches("http://");
     // More than the connections it allows at once, so one counted twice as
     // it ends, or never, shows.
-    for _ in 0..150 {
+    for _ in 0..300 {
         // A browser's: closed with no answer.
         let mut stream = TcpStream::connect(address).unwrap();
         stream.set_read_timeout(Some(WAIT)).unwrap();
@@ -112,6 +113,10 @@ fn requests_that_are_no_workers_link_keep_no_worker_from_joining() {
             Err(tungstenite::Error::Http(answer)) => assert_eq!(answer.status(), 404),
             other => panic!("{other:?}"),
         }
+        // One that shakes hands and leaves before its first line.
+        let (mut socket, _) = tungstenite::connect(format!("ws://{address}/v1/worker")).unwrap();
+        socket.close(None).unwrap();
+        while socket.read().is_ok() {}
     }
     let worker = Worker::start("a", "");
     worker.join(&coordinator, "a");
