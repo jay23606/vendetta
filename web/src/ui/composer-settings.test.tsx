@@ -3,6 +3,7 @@
 // e2e/composer-settings.spec.ts.
 import { fireEvent } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { conversationHash } from "../kit/rust";
 import { type Opened, agentsSent, all, go, mock, openApp, openProject, openRow, poll, projectGroup, reloadApp, screen, sentFrames, waitFor, within } from "../test/app";
 
 const composer = () => screen.getByRole("textbox", { name: "Message" });
@@ -459,17 +460,9 @@ test("shows a task's notes and edits them", async () => {
   await waitFor(() => expect(trip().querySelector(".task__notes")).toHaveTextContent(/Flights booked\s+- Hotel near the venue$/));
 });
 
-/** The conversation hash a notification names a chat by. */
-async function conversationHash(key: string) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0"))
-    .join("")
-    .slice(0, 32);
-}
-
 test("opens a conversation link that arrives before the connection", async () => {
   // A fresh load with the link: no history yet and the connection still coming up.
-  await openApp(`#/conversation/${await conversationHash("k-t4")}`);
+  await openApp(`#/conversation/${conversationHash("k-t4")}`);
   await waitFor(() => expect(location.hash).toBe("#/topic/t4"));
 });
 
@@ -577,8 +570,11 @@ test("adds to the queue with Ctrl+Enter", async () => {
 
 test("opens the chat a notification names by conversation hash", async () => {
   await openApp("#/tasks");
-  go(`#/conversation/${await conversationHash("k-t4")}`);
+  go(`#/conversation/${conversationHash("k-t4")}`);
   await waitFor(() => expect(location.hash).toBe("#/topic/t4"));
   go(`#/conversation/${"0".repeat(32)}`);
-  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^That conversation is no longer in Vendetta’s history$/));
+  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Vendetta can't find that conversation$/));
+  // One written before links read the same everywhere: the server finds its chat.
+  go(`#/conversation/${conversationHash("old-k-t1")}`);
+  await waitFor(() => expect(location.hash).toBe("#/topic/t1"));
 });

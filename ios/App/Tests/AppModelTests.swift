@@ -1383,7 +1383,7 @@ final class AppModelTests: XCTestCase {
         let findings = try XCTUnwrap(model.state.messages["t-running"]?.first { $0.anchor == MockSocket.findingsAnchor })
         XCTAssertEqual(model.referenceTarget?.message, findings.id)
         XCTAssertEqual(model.referenceTarget?.topic, "t-running")
-        // A chat only history names, by its conversation's hash.
+        // A chat the message's refs do not name, by its conversation's hash.
         await model.openReference(try XCTUnwrap(Reference(link: refs[1].link)), refs: refs, from: "t-running")
         XCTAssertEqual(model.path.last, .topic("t-docs"))
         XCTAssertNil(model.referenceTarget?.message)
@@ -1403,11 +1403,21 @@ final class AppModelTests: XCTestCase {
         await model.openReference(try XCTUnwrap(Reference(link: refs[0].link)))
         XCTAssertEqual(model.path, [.topic("t-running")])
         XCTAssertEqual(model.referenceTarget?.message, findings.id)
-        // A conversation no one knows opens nothing.
+        // One written before links read the same everywhere: the server finds its chat.
+        model.toast = nil
+        await model.openReference(try XCTUnwrap(Reference.named(hash: MockSocket.oldHash("t-coach"))))
+        XCTAssertEqual(model.path, [.topic("t-coach")])
+        XCTAssertNil(model.toast)
+        model.show(.topic("t-running"))
+        // A deleted conversation says it was; one the server cannot find is never called gone.
+        MockSocket.deletedTopics.insert("t-gone")
+        defer { MockSocket.deletedTopics.remove("t-gone") }
+        await model.openReference(try XCTUnwrap(Reference.named(hash: MockSocket.conversationHash("t-gone"))))
+        XCTAssertEqual(model.toast?.text, "That conversation was deleted")
         model.toast = nil
         await model.openReference(try XCTUnwrap(Reference.named(hash: String(repeating: "ab", count: 16))))
         XCTAssertEqual(model.path, [.topic("t-running")])
-        XCTAssertEqual(model.toast?.text, "That conversation is no longer in Vendetta's history")
+        XCTAssertEqual(model.toast?.text, "Vendetta can't find that conversation")
     }
 
     func voiceNote() -> OutgoingAttachment {

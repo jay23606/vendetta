@@ -15,7 +15,21 @@ extension MockSocket {
     nonisolated(unsafe) static var commandReplied = ProcessInfo.processInfo.environment["MUX_COMMAND_QUIET"] != nil
 
     /// A chat's conversation hash, as the router makes it from the conversation key.
-    static func conversationHash(_ topic: String) -> String { String(SHA256Hex.of(conversationKey(topic)).prefix(32)) }
+    static func conversationHash(_ topic: String) -> String { VendettaKit.conversationHash(key: conversationKey(topic)) }
+
+    /// The hash a link names a chat by when it was written before links read
+    /// the same everywhere: only the server knows the chat by it.
+    static func oldHash(_ topic: String) -> String { VendettaKit.conversationHash(key: "old-\(conversationKey(topic))") }
+
+    /// What `agents` `conversation` answers for a link's hash, as the server finds it.
+    static func linkedChat(_ hash: String, topics: [String], entries: [JSON]) -> JSON {
+        let named = { (topic: String) in [conversationHash(topic), oldHash(topic)].contains(hash) }
+        if let topic = topics.first(where: named) { return ["topic": .string(topic)] }
+        if entries.contains(where: { VendettaKit.conversationHash(key: $0["conversation_key"].string ?? "") == hash }) {
+            return ["reason": "That conversation has no chat in the app"]
+        }
+        return ["reason": deletedTopics.contains(where: named) ? "That conversation was deleted" : "Vendetta can't find that conversation"]
+    }
 
     /// The Master's reply in command mode: a sentence, then one line per agent it names.
     static func commandReply() -> (text: String, refs: [JSON]) {

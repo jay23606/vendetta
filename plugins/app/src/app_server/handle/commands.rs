@@ -22,6 +22,7 @@ pub(super) fn changes(kind: &str, action: &str) -> bool {
             "projects"
                 | "options"
                 | "history"
+                | "conversation"
                 | "project_colors"
                 | "project_files"
                 | "info"
@@ -89,6 +90,21 @@ pub(super) fn command_request(
                     Ok(done)
                 }
             },
+        )?;
+        return Ok(None);
+    }
+    if kind == "agents" && action == "conversation" {
+        let hash = args["hash"].as_str().context("Missing conversation")?;
+        ensure!(crate::app::is_hash(hash), "Invalid conversation");
+        let hash = hash.to_owned();
+        spawn_request_as(
+            shared,
+            connection,
+            recorded,
+            kind,
+            request,
+            action,
+            move |worker| Ok(json!(linked_chat(worker, &hash)?)),
         )?;
         return Ok(None);
     }

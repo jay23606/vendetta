@@ -5,12 +5,14 @@ import * as chat from "./chatState";
 import { served } from "../test/served";
 import { type Message, type ToolCall, currentTool, fromWire, isFinal, latestLine, rowMessages, subagentLine, subagentTool, subagentsLabel, toolText } from "./models";
 import turn from "../../../fixtures/kit/turn.json";
+import conversationLinks from "../../../fixtures/kit/conversation_links.json";
+import { conversationHash } from "./rust";
 import { questionCard } from "./question";
 import { taskDue, when } from "./overview";
 import overviewCases from "../../../fixtures/kit/overview.json";
 import { lastReply, teamBadge, todoShare } from "./ui";
 import { parseRuns, parseStatus, scheduleConfig, target, targetLabel } from "./schedules";
-import { RESUME_WAIT, type Resuming, conversationHash, enteredPairing, pairing, parseHistory, parsePairingLink, shownEntry, stillResuming } from "./support";
+import { RESUME_WAIT, type Resuming, enteredPairing, pairing, parseHistory, parsePairingLink, shownEntry, stillResuming } from "./support";
 import { agentMention, insertMention, mentionMatches, mentionRefs, noteForMe, noteHeading, noteWarning, peopleNamed, personMention, taskMention } from "./mentions";
 import { type PersonalTask, agenda, changeArgs, changeDetails, changeSnooze, countIn, ordered, parseTaskList, taskSections } from "./tasks";
 import type * as Wire from "./wire";
@@ -416,13 +418,15 @@ describe("messages", () => {
   });
 
 
-  it("names a conversation the way notifications do", async () => {
+  it("reads a history entry's conversation and that it exited", () => {
     const [entry] = parseHistory({ entries: [{ id: "h1", title: "Personal coach", provider: "claude", project: "", state: "exited", updated_ms: 0, topic: "t9", conversation_key: "vendetta:conversation:v1/6:claude/3:abc" }] });
     expect(entry.conversationKey).toBe("vendetta:conversation:v1/6:claude/3:abc");
     expect(entry.exited).toBe(true);
-    const hash = await conversationHash(entry.conversationKey);
-    expect(hash).toMatch(/^[0-9a-f]{32}$/);
-    expect(hash).toBe(await conversationHash("vendetta:conversation:v1/6:claude/3:abc"));
+  });
+
+  it("hashes a conversation alike wherever it is seen from", () => {
+    for (const { key } of conversationLinks.seen) expect(conversationHash(key), key).toBe(conversationLinks.hash);
+    for (const key of conversationLinks.others) expect(conversationHash(key), key).not.toBe(conversationLinks.hash);
   });
 });
 

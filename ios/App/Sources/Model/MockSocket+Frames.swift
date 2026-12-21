@@ -464,6 +464,10 @@ extension MockSocket {
             case "history":
                 Self.historyReads += 1
                 value = Self.tagged(frame["args"], ["entries": .array(Self.history(now: now))])
+            case "conversation":
+                value = Self.linkedChat(
+                    frame["args"]["hash"].string ?? "",
+                    topics: (snapshot()["topics"].array ?? []).compactMap { $0["id"].string }, entries: Self.history(now: now))
             case "delete":
                 // As the server: by chat or by conversation key, refused as the worker refuses.
                 let entries = Self.history(now: now)

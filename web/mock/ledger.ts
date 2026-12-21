@@ -14,7 +14,7 @@ type J = Record<string, any>;
 
 /** Reads that run again; every other `agents` and `schedule` action is kept. */
 const READS: Record<string, string[]> = {
-  agents: ["projects", "options", "history", "project_colors", "project_files", "info", "commands", "team_choices"],
+  agents: ["projects", "options", "history", "conversation", "project_colors", "project_files", "info", "commands", "team_choices"],
   schedule: ["list", "history", "preview"],
 };
 

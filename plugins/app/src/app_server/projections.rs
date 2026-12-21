@@ -5,6 +5,8 @@ use super::*;
 pub(super) struct CachedBindings {
     pub(super) topics: std::collections::HashMap<String, Value>,
     pub(super) chats: std::collections::HashMap<String, String>,
+    /// The conversations whose chats were deleted.
+    deleted: Vec<String>,
 }
 
 /// The app router's bound topics and conversation-to-chat map, read again
@@ -20,7 +22,7 @@ pub(super) fn cached_bindings(shared: &Shared) -> Arc<CachedBindings> {
     {
         return Arc::clone(bindings);
     }
-    let topics = read_bindings(shared);
+    let (topics, deleted) = read_bindings(shared);
     let chats = topics
         .iter()
         .filter_map(|(thread, topic)| {
@@ -30,7 +32,11 @@ pub(super) fn cached_bindings(shared: &Shared) -> Arc<CachedBindings> {
             ))
         })
         .collect();
-    let built = Arc::new(CachedBindings { topics, chats });
+    let built = Arc::new(CachedBindings {
+        topics,
+        chats,
+        deleted,
+    });
     *cached = Some((stamp, Arc::clone(&built)));
     built
 }
@@ -41,9 +47,11 @@ pub(super) fn bindings(shared: &Shared) -> std::collections::HashMap<String, Val
     cached_bindings(shared).topics.clone()
 }
 
-fn read_bindings(shared: &Shared) -> std::collections::HashMap<String, Value> {
+/// The app routers' bound topics by chat, and the conversations of deleted ones.
+fn read_bindings(shared: &Shared) -> (std::collections::HashMap<String, Value>, Vec<String>) {
     const MAX_STATE_BYTES: u64 = 16 * 1024 * 1024;
     let mut chats = std::collections::HashMap::new();
+    let mut deleted = Vec::new();
     let entries = std::fs::read_dir(&shared.directory)
         .into_iter()
         .flatten()
@@ -65,7 +73,11 @@ fn read_bindings(shared: &Shared) -> std::collections::HashMap<String, Value> {
             continue;
         };
         for topic in state["topics"].as_array().into_iter().flatten() {
-            if topic["deleted"] == true || topic["superseded"] == true {
+            if topic["superseded"] == true {
+                continue;
+            }
+            if topic["deleted"] == true {
+                deleted.extend(topic["conversation_key"].as_str().map(str::to_owned));
                 continue;
             }
             if let Some(thread) = topic["destination"]["thread"].as_str() {
@@ -73,7 +85,52 @@ fn read_bindings(shared: &Shared) -> std::collections::HashMap<String, Value> {
             }
         }
     }
-    chats
+    (chats, deleted)
+}
+
+/// The chat a conversation link's `hash` opens, else why it opens none. A
+/// conversation is said to be deleted only when its chat here was; one this
+/// Vendetta does not list, another person's private one included, only
+/// cannot be found.
+pub(super) fn linked_chat(shared: &Shared, hash: &str) -> Result<wire::LinkedChat> {
+    use vendetta_protocol::reference;
+    let cached = cached_bindings(shared);
+    let names = |key: &str| {
+        let key = shared.hub.lock().fleet_wide(key).into_owned();
+        reference::names(&key, hash)
+    };
+    let bound = shared.hub.lock().linked_chat(hash, None).cloned();
+    // Until the router first reports its chats, as after a restart, its file names them.
+    let topic = bound.or_else(|| {
+        let (_, chat) = cached.chats.iter().find(|(key, _)| names(key))?;
+        let hub = shared.hub.lock();
+        hub.topic(chat).is_some().then(|| chat.clone())
+    });
+    if topic.is_some() {
+        return Ok(wire::LinkedChat {
+            topic,
+            reason: None,
+        });
+    }
+    let history =
+        client(shared)?.call_timeout("list_history", json!({"limit": 2000}), CALL_TIMEOUT)?;
+    let listed = history["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry["conversation_key"].as_str())
+        .any(names);
+    let reason = if listed {
+        "That conversation has no chat in the app"
+    } else if cached.deleted.iter().any(|key| names(key)) {
+        "That conversation was deleted"
+    } else {
+        "Vendetta can't find that conversation"
+    };
+    Ok(wire::LinkedChat {
+        topic: None,
+        reason: Some(reason.to_owned()),
+    })
 }
 
 /// Adds `topic` to each item whose conversation has a chat in the app, from the

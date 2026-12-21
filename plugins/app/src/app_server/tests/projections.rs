@@ -523,3 +523,63 @@ fn a_history_entry_carries_the_avatar_set_on_it() {
     );
     assert_eq!(entries[1].avatar, None);
 }
+
+/// A link no chat of the app's is known by: the server finds its chat, says
+/// a deleted one was deleted, and never says so of one it only does not list.
+#[test]
+fn a_links_chat_is_found_or_said_why_not() {
+    use vendetta_protocol::reference::{conversation_hash, key_hash};
+    let key =
+        |session: &str| vendetta_protocol::serialized_key("conversation", &["claude", session]);
+    let boxed = |session: &str| vendetta_protocol::sandbox_key("shop", &key(session)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let socket_path = directory.path().join("control.sock");
+    let listed = boxed("listed");
+    let _calls = fake_control(socket_path.clone(), move |method, _| match method {
+        "list_history" => Some(Ok(
+            json!({"entries": [{"id": "h1", "conversation_key": listed}]}),
+        )),
+        _ => None,
+    });
+    let fixture = fixture_with(Some(socket_path.to_str().unwrap()));
+    let mut app = crate::app::App::with_hub(fixture.hub.clone(), fixture.stop.clone());
+    let chat = app.create("✓ shop / CTO", None).unwrap().thread.unwrap();
+    std::fs::write(
+        fixture.directory.join("messaging-app-owner.json"),
+        json!({"topics": [
+            {"conversation_key": boxed("live"), "destination": {"thread": chat}},
+            {"conversation_key": boxed("deleted"), "deleted": true, "destination": {"thread": "t-gone"}},
+            {"conversation_key": boxed("reset"), "deleted": true, "superseded": true},
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    let (mut socket, _, _) = pair(&fixture);
+    let mut ask = |hash: String| {
+        write(
+            &mut socket,
+            json!({"type":"agents","request":hash,"action":"conversation","args":{"hash":hash}}),
+        );
+        let reply = next_of(&mut socket, "agents_result");
+        assert_eq!(reply["ok"], true, "{reply}");
+        serde_json::from_value::<wire::LinkedChat>(reply["value"].clone()).unwrap()
+    };
+    // As its sandbox writes it, and as the host did before.
+    for hash in [conversation_hash(&key("live")), key_hash(&boxed("live"))] {
+        assert_eq!(ask(hash).topic.as_ref(), Some(&chat));
+    }
+    for (session, reason) in [
+        ("listed", "That conversation has no chat in the app"),
+        ("deleted", "That conversation was deleted"),
+        ("reset", "Vendetta can't find that conversation"),
+        // Another person's private one reads as one that never was.
+        ("private", "Vendetta can't find that conversation"),
+    ] {
+        let found = ask(conversation_hash(&key(session)));
+        assert_eq!(
+            (found.topic, found.reason.as_deref()),
+            (None, Some(reason)),
+            "{session}"
+        );
+    }
+}

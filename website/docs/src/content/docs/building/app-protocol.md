@@ -135,7 +135,8 @@ Events (`type`):
   apps group a project's chats by it (`place` and `path`), absent in Chats and for another
   person's chats. `conversation` is
   the 32-hex hash of the chat's conversation, as `vendetta://conversation/HASH` and
-  `command {looking_at}` name it, absent while the chat has no conversation bound;
+  `command {looking_at}` name it ([References](#references)), absent while the chat has no
+  conversation bound;
   `fleet_key`, absent then too, names it alike on every endpoint of a coordinator's fleet
   ([Workers](#workers)). `created_ms` is when the chat's conversation was created, as the
   worker's listings give it ([`created_ms`](/building/protocol/#methods)), else when the chat was made.
@@ -800,7 +801,7 @@ own IDs for them, unique on that device. The server saves each with what it
 does, before it runs, so the same one sent again by that device, as after a
 dropped link, runs nothing: a send is answered with its first `sent`, a request
 with its first result, or with that once it ends, and a press with nothing. Reads
-run again: `agents` `projects`, `options`, `history`, `project_colors`,
+run again: `agents` `projects`, `options`, `history`, `conversation`, `project_colors`,
 `project_files`, `info`, `commands`, `team_choices`, and `team_updates`, and `schedule` `list`,
 `history`, and `preview`. One refused before it ran (`send_failed`, `error`) is
 not kept, so it may go again under the same ID. One still running when the
@@ -1651,7 +1652,8 @@ with an app chat carries it as `topic`; `avatar` is the picture its chat would s
 the owner's for that chat, else the one drawn for the conversation (`generated`), which
 `fetch` returns; `muted` marks an agent the owner or its manager
 muted, which clients list below the rest and rank after them in searches; no event says history changed, so a client
-holding it reads it again when a chat appears, goes, or changes `state`), `create` (an optional
+holding it reads it again when a chat appears, goes, or changes `state`), `conversation {hash}`
+(`{topic?, reason?}`: the chat a [reference link](#references) names, or why none opens), `create` (an optional
 `model` and `effort` from `options` start it on them; `login` (`{provider, source}`, one of
 its provider's `logins`) the login it starts on, its harness's other logins routed as
 configured; absent, `default_login`, or placement's for the place; refused `login_denied` or
@@ -1890,7 +1892,12 @@ With `[plugins.ntfy] app_links = true`, an alert's tap target is
 A reference link names an agent's chat or one final reply in it:
 
 - `vendetta://conversation/HASH`, the chat: `HASH` is the first 32 lowercase
-  hex digits of SHA-256 over the conversation's `conversation_key`.
+  hex digits of SHA-256 over the conversation's own key: its `conversation_key`
+  without the `worker`, `peer` and `machine` keys around it
+  ([Keys](/building/protocol/#keys)). It is the same in a sandbox, on its host, on every
+  worker of a coordinator, and for a person it is shared with. A hash of the
+  key with any of those around it names the conversation too, wherever its key
+  still carries them.
 - `vendetta://conversation/HASH/reply/ANCHOR`, one final reply: `ANCHOR` is
   the first 16 lowercase hex digits of SHA-256 over `agent`, a newline, and
   the reply's trimmed text as `vendetta agent messages` returns it.
@@ -1899,8 +1906,12 @@ A reference link names an agent's chat or one final reply in it:
 
 Agents write them as Markdown links, `[Login fix is done](vendetta://…)`, and
 messages list them in `refs`. Tapping one, a client opens its `topic`, or
-without one the chat of the `history` entry whose `conversation_key` hashes to
-`HASH`. With an `ANCHOR`, it scrolls to the message whose `anchor` matches,
+without one the chat whose `conversation` is `HASH`, or else the one `agents`
+`conversation {hash}` answers: `{topic?, reason?}`, `reason` the words for the
+toast when it has no chat here. It says a conversation was deleted only when
+this app's chat of it was; one it cannot find and one the asker may not see
+read the same. When one session is in two chats, the live one opens, then the
+one in the same place as the chat the link is in. With an `ANCHOR`, it scrolls to the message whose `anchor` matches,
 the newest if several, among all the chat's messages it holds, rendering older
 ones as needed, and highlights it briefly. A reply it cannot find opens the
 chat at its end, and a chat it cannot find opens nothing; either way a toast

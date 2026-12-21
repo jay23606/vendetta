@@ -1694,6 +1694,14 @@ export interface Welcome {
 	list?: ChatList;
 }
 
+/** What a conversation link opens: what `agents` `conversation` answers. */
+export interface LinkedChat {
+	/** The app chat of the conversation the link names. */
+	topic?: string;
+	/** Without one, why, in words to show. */
+	reason?: string;
+}
+
 /** A conversation from Vendetta's activity history. */
 export interface HistoryEntry {
 	/** A handle valid until the server lists history again. */
@@ -1705,7 +1713,7 @@ export interface HistoryEntry {
 	updated_ms: number;
 	/** The app chat of this conversation, when it has one. */
 	topic?: string;
-	/** Vendetta's identity for the conversation, which notification links hash. */
+	/** Vendetta's identity for the conversation as this endpoint sees it. */
 	conversation_key: string;
 	/**
 	 * The agent is muted, by the owner or its manager: History lists it
