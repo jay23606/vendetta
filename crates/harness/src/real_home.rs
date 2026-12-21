@@ -14,6 +14,18 @@ use anyhow::{Result, bail};
 /// resolved, so macOS's `/private/tmp` is `/tmp`. The refusal shows in
 /// `vendetta tools status`.
 pub fn ensure_writable() -> Result<()> {
+    judge(&facts())
+}
+
+/// Whether this is the owner's own worker, whose harnesses use the home's real
+/// folders and logins: only it runs one of them unasked. Never a test's,
+/// whatever `VENDETTA_TEST_HARNESS_HOME` says.
+pub fn owners_own() -> bool {
+    let facts = facts();
+    !facts.test_home && judge(&facts).is_ok()
+}
+
+fn facts() -> Facts {
     let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
     let scratch: Vec<PathBuf> = [
         std::env::temp_dir(),
@@ -25,13 +37,13 @@ pub fn ensure_writable() -> Result<()> {
     .map(|folder| resolved(folder))
     .collect();
     let home = PathBuf::from(var("HOME").unwrap_or_default());
-    judge(&Facts {
+    Facts {
         test_home: vendetta_protocol::test_harness_home().is_some(),
         person: var(vendetta_protocol::PERSON_ENV).is_some(),
         default: resolved(&home.join(".local/state/vendetta")),
         state: resolved(&vendetta_protocol_rt::state_directory()),
         scratch,
-    })
+    }
 }
 
 struct Facts {
