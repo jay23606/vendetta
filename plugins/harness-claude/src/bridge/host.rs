@@ -1,0 +1,852 @@
+//! Session state machine, record persistence, and control/external handlers for the Claude Mod bridge.
+
+use super::transport::{DeadlineReader, read_line, respond_external};
+use super::wire::{
+    Call, CommandList, External, Fate, Identity, MAX_OUTPUT_CHARS, Operation, Pending, Poll,
+    Queued, Settle, Settlement, Snapshot,
+};
+use super::{
+    BEAT, EXTERNAL_LIMIT, FRESH, ID, IO_TIME, MAX_FATES, Observed, POLICY_WAIT_FOR,
+    background_shells, command_time, limit, login_renewed, nonce, parent, peer, store, uid,
+    valid_cwd, valid_session,
+};
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, VecDeque},
+    fs,
+    os::unix::{fs::MetadataExt, net::UnixStream},
+    path::PathBuf,
+    time::Instant,
+};
+use vendetta_harness::Reported;
+use vendetta_harness::native::{self, Delivery, Known, Naming, NativeRecord, Usage};
+use vendetta_harness::status::{Background, BackgroundKind, HookRecord, MAX_BACKGROUND};
+use vendetta_protocol::State;
+
+pub(super) struct Host {
+    pub(super) identity: Identity,
+    pub(super) seq: u64,
+    pub(super) snapshot: Option<Snapshot>,
+    pub(super) healthy: Option<Instant>,
+    pub(super) pending: Option<Pending>,
+    pub(super) settled: Option<(String, String, Settlement)>,
+    pub(super) hook: PathBuf,
+    pub(super) hook_inode: Option<(u64, u64)>,
+    /// The record last written, its heartbeat left out, and when: a poll that
+    /// changes only the heartbeat writes it again after [`BEAT`].
+    pub(super) written: Option<(Vec<u8>, Instant)>,
+    /// The last write of the record failed, its failure noted once.
+    pub(super) unwritten: bool,
+    /// The persisted observation and when it last changed.
+    pub(super) observed: Option<Observed>,
+    /// The session's slash commands, as the Mod last sent them.
+    pub(super) commands: Option<Vec<Reported>>,
+    /// The newest fates the Mod reported of accepted prompts, by command id.
+    pub(super) deliveries: VecDeque<(String, Delivery)>,
+    /// Whether each background shell serves, by task id ([`Host::judge_servers`]).
+    pub(super) serving: HashMap<String, vendetta_harness::serving::Judge>,
+    /// The background shells running under Claude now, by task id, sorted: work
+    /// even when the Mod does not name it, as a reloaded Mod knows nothing of
+    /// the turn that started it.
+    pub(super) shells: Vec<String>,
+    /// Since when the Mod waits on Claude's organization policy, which refuses
+    /// its posts until it loads; ends at the Mod's next state (#255).
+    pub(super) policy_wait: Option<Instant>,
+}
+
+impl Host {
+    pub(super) fn fresh(&self) -> bool {
+        self.healthy.is_some_and(|at| at.elapsed() < FRESH)
+    }
+    pub(super) fn ready(&self) -> bool {
+        self.fresh()
+            && self.pending.is_none()
+            && self.snapshot.as_ref().is_some_and(|s| {
+                s.can_submit
+                    && s.question.is_none()
+                    && matches!(s.state, State::Idle | State::Running)
+            })
+    }
+    pub(super) fn response(&self) -> Value {
+        json!({"v":1,"identity":self.identity,"ok":true,"images_supported":false,"can_submit":self.ready()})
+    }
+    pub(super) fn finish(
+        &mut self,
+        status: Settlement,
+        delivery: Option<Delivery>,
+        output: Option<String>,
+    ) {
+        if let Some(mut pending) = self.pending.take() {
+            let mut response = json!({"v":1,"identity":{"provider":"claude","pid":self.identity.pid,"process_start":self.identity.process_start,"session_id":pending.session_id},"ok":status == Settlement::Accepted,"images_supported":false,"can_submit":false});
+            if status == Settlement::Accepted {
+                response["submitted"] = json!(true);
+                // An accepted submission names its fate by its command id.
+                if pending.submit
+                    && let Some(delivery) = delivery.filter(|d| *d != Delivery::Dropped)
+                {
+                    response["prompt"] = json!(pending.id);
+                    response["delivery"] = json!(delivery);
+                }
+            } else {
+                response["error"] = json!(match status {
+                    Settlement::Rejected => "unavailable",
+                    Settlement::Invalid => "invalid_answer",
+                    Settlement::Terminal => "terminal_prompt",
+                    Settlement::Taken => "taken",
+                    Settlement::AfterTurn => "after_turn",
+                    _ => "uncertain",
+                });
+                response["rejected"] = json!(matches!(
+                    status,
+                    Settlement::Rejected
+                        | Settlement::Invalid
+                        | Settlement::Taken
+                        | Settlement::AfterTurn
+                ));
+            }
+            // Plain text only, bounded; the worker shows it in the chat.
+            if let Some(output) = output.filter(|output| {
+                pending.submit
+                    && matches!(status, Settlement::Accepted | Settlement::Rejected)
+                    && !output.trim().is_empty()
+                    && output.chars().count() <= MAX_OUTPUT_CHARS
+                    && !output
+                        .chars()
+                        .any(|c| c.is_control() && c != '\n' && c != '\t')
+            }) {
+                response["output"] = json!(output);
+            }
+            respond_external(&mut pending.stream, &response);
+            self.settled = Some((pending.id, pending.session_id, status));
+        }
+    }
+    pub(super) fn expire(&mut self) {
+        let status = match &self.pending {
+            Some(p)
+                if p.dispatched && p.queued.as_ref().is_some_and(|q| q.recorded(&p.session_id)) =>
+            {
+                Settlement::Accepted
+            }
+            Some(p) if p.dispatched => Settlement::Uncertain,
+            _ => Settlement::Rejected,
+        };
+        // Accepted by its row in Claude's own queue, it waits there.
+        self.finish(status, Some(Delivery::Waiting), None);
+    }
+    /// A fate the Mod reported, kept for the worker to read; the newest 64.
+    pub(super) fn report(&mut self, id: String, state: Delivery) {
+        self.deliveries.retain(|(known, _)| *known != id);
+        if self.deliveries.len() >= MAX_FATES {
+            self.deliveries.pop_front();
+        }
+        self.deliveries.push_back((id, state));
+    }
+    pub(super) fn invalidate(&mut self) {
+        let status = if self.pending.as_ref().is_some_and(|p| p.dispatched) {
+            Settlement::Uncertain
+        } else {
+            Settlement::Rejected
+        };
+        self.finish(status, None, None);
+        self.snapshot = None;
+        self.healthy = None;
+    }
+    /// Finds the session's background shells running under Claude, and judges
+    /// again which serve: those whose own command holds a listening TCP socket,
+    /// steadily ([`vendetta_harness::serving`]). Whether either changed.
+    pub(super) fn judge_servers(&mut self, now: Instant) -> bool {
+        let before = self.servers();
+        let running: HashMap<String, u32> = background_shells(self.identity.pid)
+            .into_iter()
+            .take(MAX_BACKGROUND)
+            .collect();
+        let mut shells: Vec<String> = running.keys().cloned().collect();
+        shells.sort();
+        // A shell no longer running is forgotten.
+        self.serving.retain(|id, _| running.contains_key(id));
+        for (id, pid) in running {
+            let listeners = vendetta_harness::serving::listeners(pid);
+            self.serving.entry(id).or_default().read(&listeners, now);
+        }
+        let found = shells != self.shells;
+        self.shells = shells;
+        found || self.servers() != before
+    }
+    /// The background shells judged servers, sorted.
+    pub(super) fn servers(&self) -> Vec<String> {
+        let mut servers: Vec<String> = self
+            .serving
+            .iter()
+            .filter(|(_, judge)| judge.serving())
+            .map(|(id, _)| id.clone())
+            .collect();
+        servers.sort();
+        servers
+    }
+    pub(super) fn persist(&mut self) -> Result<()> {
+        self.write(false)
+    }
+    /// Writes the record; `replaced` as this helper exits on an upgrade, so
+    /// the state the Mod last reported stands until the next helper reports.
+    pub(super) fn write(&mut self, replaced: bool) -> Result<()> {
+        let (state, mut background) = match self.snapshot.as_ref().filter(|_| self.fresh()) {
+            Some(s) => (s.state, s.background.clone()),
+            None => (State::Unknown, Vec::new()),
+        };
+        // A server is judged here, never by the Mod.
+        let serves = |id: &str| self.serving.get(id).is_some_and(|judge| judge.serving());
+        for work in &mut background {
+            work.serving = work.kind == BackgroundKind::Shell && serves(&work.id);
+        }
+        // A turn that ended with nothing the Mod names still working: each
+        // background shell running under Claude is its work all the same, as a
+        // Mod a deploy reloaded knows nothing of the turn that started it. While
+        // a subagent works, the Mod's list stands: its own commands run there too.
+        if matches!(state, State::Idle | State::Input) && background.iter().all(|work| work.serving)
+        {
+            for id in &self.shells {
+                if background.len() < MAX_BACKGROUND
+                    && !background.iter().any(|work| work.id == *id)
+                {
+                    background.push(Background {
+                        id: id.clone(),
+                        kind: BackgroundKind::Shell,
+                        serving: serves(id),
+                    });
+                }
+            }
+        }
+        let question = self.fresh() && self.snapshot.as_ref().is_some_and(|s| s.question.is_some());
+        // The main loop's own state, written as it is with the background work: the
+        // worker shows an ended turn with work left running as running
+        // (`HookRecord::background_shown`), from when the turn ended.
+        let shown = vendetta_harness::status::shown_state(state, question, "", &background);
+        // A turn that ended on the usage limit, settled with nothing else open,
+        // waits for its reset.
+        let hit = self
+            .snapshot
+            .as_ref()
+            .filter(|_| self.fresh() && !question && matches!(shown, State::Idle | State::Input))
+            .and_then(|s| s.limit.as_ref().map(|hit| (hit, s.usage.as_ref())));
+        let (state, limit_resets_ms) = match hit {
+            Some((hit, usage)) => (
+                State::Limited,
+                limit::resets_ms(hit, usage, chrono::Utc::now()),
+            ),
+            None => (state, None),
+        };
+        // A turn that ended on its login refused, settled: whether the login
+        // Claude keeps changed since this process read it.
+        let auth_failed = self
+            .snapshot
+            .as_ref()
+            .filter(|s| {
+                s.auth_failed
+                    && self.fresh()
+                    && !question
+                    && matches!(state, State::Idle | State::Input)
+            })
+            .map(|_| vendetta_protocol::AuthFailed {
+                login_renewed: login_renewed(&self.identity.process_start),
+            });
+        let waiting = state == State::Unknown
+            && self
+                .policy_wait
+                .is_some_and(|since| since.elapsed() < POLICY_WAIT_FOR);
+        let detail = native::detail(
+            ID,
+            match state {
+                State::Running => "running",
+                State::Idle => "idle",
+                State::Input => "input",
+                State::Approval => "approval",
+                State::Limited => "limited",
+                State::Unknown => "unknown",
+            },
+        );
+        let now = chrono::Utc::now().timestamp_millis();
+        // Heartbeats prove liveness only; activity time moves on observed changes,
+        // a dialog Claude opens in place of another one too, so the worker reads
+        // it (its listing is otherwise the same). Unknown (a restarting helper or
+        // a stale Mod) is no activity: it keeps the last known state's time, and
+        // so does that state seen again.
+        let dialog = self
+            .snapshot
+            .as_ref()
+            .filter(|_| self.fresh())
+            .and_then(|s| s.dialog.as_ref())
+            .map(|dialog| dialog.id.clone());
+        let fresh = self.snapshot.as_ref().filter(|_| self.fresh());
+        let turn = fresh.and_then(|s| s.turn.clone());
+        let permission_mode = fresh.and_then(|s| s.permission_mode.clone()).or_else(|| {
+            self.observed
+                .as_ref()
+                .and_then(|was| was.permission_mode.clone())
+        });
+        let updated_ms = match &self.observed {
+            Some(was) if state == State::Unknown => was.at,
+            Some(was)
+                if was.state == state
+                    && was.question == question
+                    && was.session == self.identity.session_id
+                    && was.dialog.as_ref().is_none_or(|was| *was == dialog)
+                    && !matches!((&was.turn, &turn), (Some(was), Some(now)) if was != now) =>
+            {
+                was.at
+            }
+            _ => now,
+        };
+        let known = self
+            .observed
+            .as_ref()
+            .filter(|was| was.state != State::Unknown && was.session == self.identity.session_id)
+            .map(|was| Known {
+                state: was.state,
+                question: was.question,
+            });
+        let hook = HookRecord {
+            provider: ID.to_string(),
+            pid: self.identity.pid,
+            process_start: self.identity.process_start.clone(),
+            session_id: self.identity.session_id.clone(),
+            state,
+            activity: None,
+            question_pending: Some(question),
+            detail,
+            updated_ms,
+            heartbeat_ms: now,
+            cwd: String::new(),
+            terminal: Vec::new(),
+            stale: false,
+            background,
+            limit_resets_ms,
+            auth_failed,
+            background_since_ms: None,
+            policy_wait: waiting,
+            permission_mode,
+            turn: turn.clone(),
+        };
+        // As shown: a stale record's last state never lets an idle stop through
+        // while background work runs.
+        let known = if state == State::Unknown {
+            known
+        } else {
+            Some(Known {
+                state: vendetta_harness::status::shown_state(state, question, "", &hook.background),
+                question,
+            })
+        };
+        let record = NativeRecord {
+            hook,
+            known,
+            replaced,
+        };
+        let missing = match (self.hook_inode, fs::symlink_metadata(&self.hook)) {
+            (None, Err(e)) if e.kind() == std::io::ErrorKind::NotFound => false,
+            (Some(_), Err(e)) if e.kind() == std::io::ErrorKind::NotFound => true,
+            (Some((dev, ino)), Ok(meta))
+                if meta.is_file()
+                    && meta.uid() == uid()
+                    && meta.dev() == dev
+                    && meta.ino() == ino =>
+            {
+                false
+            }
+            (_, Ok(_)) => bail!("Native marker ownership changed"),
+            (_, Err(error)) => {
+                if !std::mem::replace(&mut self.unwritten, true) {
+                    native::record_failure(
+                        &vendetta_protocol::state_directory(),
+                        ID,
+                        &format!("Native record not written: {error:#}"),
+                    );
+                }
+                return Ok(());
+            }
+        };
+        if missing {
+            self.hook_inode = None;
+        }
+        let quiet = {
+            let mut value = serde_json::to_value(&record)?;
+            value["heartbeat_ms"] = json!(0);
+            serde_json::to_vec(&value)?
+        };
+        if !replaced
+            && !missing
+            && !self.unwritten
+            && self
+                .written
+                .as_ref()
+                .is_some_and(|(was, at)| *was == quiet && at.elapsed() < BEAT)
+        {
+            return Ok(());
+        }
+        // A record that cannot be written (its folder gone, the disk full)
+        // goes stale, so the worker reads unknown; the helper serves on and
+        // writes it again at the next poll.
+        let meta = match store(&self.hook, &serde_json::to_vec(&record)?) {
+            Ok(meta) => {
+                self.unwritten = false;
+                meta
+            }
+            Err(error) => {
+                if !std::mem::replace(&mut self.unwritten, true) {
+                    native::record_failure(
+                        &vendetta_protocol::state_directory(),
+                        ID,
+                        &format!("Native record not written: {error:#}"),
+                    );
+                }
+                return Ok(());
+            }
+        };
+        self.hook_inode = Some((meta.dev(), meta.ino()));
+        self.written = Some((quiet, Instant::now()));
+        if state != State::Unknown || self.observed.is_none() {
+            self.observed = Some(Observed {
+                state,
+                question,
+                session: self.identity.session_id.clone(),
+                dialog: Some(dialog),
+                turn: turn.clone(),
+                permission_mode: record.hook.permission_mode.clone(),
+                at: updated_ms,
+            });
+        }
+        Ok(())
+    }
+    pub(super) fn control(&mut self, path: &str, bytes: &[u8]) -> Result<Value> {
+        if self.healthy.is_some() && !self.fresh() {
+            self.invalidate();
+        }
+        match path {
+            "/state" => {
+                // The Mod reached this helper: the policy has loaded.
+                self.policy_wait = None;
+                let mut snapshot = Snapshot::read(bytes)?;
+                ensure!(
+                    snapshot.v == 1
+                        && snapshot.seq > self.seq
+                        && valid_session(&snapshot.session_id)
+                        && valid_cwd(&snapshot.cwd),
+                    "Invalid state update"
+                );
+                if let Some(question) = &snapshot.question {
+                    question.validate()?;
+                }
+                if let Some(approval) = &snapshot.approval {
+                    ensure!(snapshot.state == State::Approval, "An approval outside one");
+                    approval.validate()?;
+                }
+                if let Some(todos) = &snapshot.todos {
+                    ensure!(snapshot.todos_supported, "Unsupported todos");
+                    todos.validate()?;
+                }
+                ensure!(
+                    snapshot.tools.len() <= 4 && snapshot.tools.iter().all(Call::valid),
+                    "Invalid subagent calls"
+                );
+                ensure!(
+                    snapshot.usage.as_ref().is_none_or(Usage::valid),
+                    "Invalid usage"
+                );
+                ensure!(
+                    snapshot.background.len() <= MAX_BACKGROUND
+                        && snapshot.background.iter().all(Background::valid),
+                    "Invalid background work"
+                );
+                snapshot.shown = std::mem::take(&mut snapshot.tools)
+                    .into_iter()
+                    .map(Call::shown)
+                    .collect();
+                if snapshot.session_id != self.identity.session_id {
+                    self.invalidate();
+                    self.settled = None;
+                    self.commands = None;
+                    self.identity.session_id = snapshot.session_id.clone();
+                }
+                self.seq = snapshot.seq;
+                self.snapshot = Some(snapshot);
+                self.healthy = Some(Instant::now());
+                self.judge_servers(Instant::now());
+                self.persist()?;
+                Ok(json!({"v":1,"ok":true}))
+            }
+            "/commands" => {
+                let list: CommandList = serde_json::from_slice(bytes)?;
+                ensure!(
+                    list.v == 1 && list.session_id == self.identity.session_id,
+                    "Stale command list"
+                );
+                Reported::validate(&list.commands)?;
+                self.commands = Some(list.commands);
+                Ok(json!({"v":1,"ok":true}))
+            }
+            "/poll" => {
+                let poll: Poll = serde_json::from_slice(bytes)?;
+                ensure!(
+                    poll.v == 1 && poll.session_id == self.identity.session_id,
+                    "Stale poll"
+                );
+                // Poll proves liveness, but cannot revive a snapshot invalidated by staleness.
+                self.healthy = Some(Instant::now());
+                self.persist()?;
+                // Parsing and persistence can cross the deadline checked by the event loop.
+                // An expired command that has never left this process is definitely rejected.
+                if self
+                    .pending
+                    .as_ref()
+                    .is_some_and(|pending| Instant::now() >= pending.deadline)
+                {
+                    self.expire();
+                }
+                let command = self.pending.as_mut().and_then(|pending| {
+                    let command = pending.command.take();
+                    if command.is_some() {
+                        pending.dispatched = true;
+                    }
+                    command
+                });
+                Ok(json!({"v":1,"command":command}))
+            }
+            "/settle" => {
+                let settle: Settle = serde_json::from_slice(bytes)?;
+                ensure!(
+                    settle.v == 1 && settle.session_id == self.identity.session_id,
+                    "Stale settlement"
+                );
+                if let Some((id, session, status)) = &self.settled
+                    && id == &settle.id
+                    && session == &settle.session_id
+                    && *status == Settlement::Accepted
+                    && settle.status == Settlement::Accepted
+                {
+                    return Ok(json!({"v":1,"ok":true}));
+                }
+                ensure!(
+                    self.pending.as_ref().is_some_and(|p| p.dispatched
+                        && p.id == settle.id
+                        && p.session_id == settle.session_id
+                        && Instant::now() < p.deadline),
+                    "Unknown settlement"
+                );
+                self.finish(settle.status, settle.delivery, settle.output);
+                Ok(json!({"v":1,"ok":true}))
+            }
+            "/delivery" => {
+                let fate: Fate = serde_json::from_slice(bytes)?;
+                ensure!(
+                    fate.v == 1
+                        && fate.session_id == self.identity.session_id
+                        && fate.id.len() == 32
+                        && fate
+                            .id
+                            .bytes()
+                            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                        && fate.state != Delivery::Waiting,
+                    "Invalid prompt delivery"
+                );
+                self.report(fate.id, fate.state);
+                Ok(json!({"v":1,"ok":true}))
+            }
+            _ => bail!("Invalid control route"),
+        }
+    }
+    pub(super) fn external(&mut self, mut stream: UnixStream) -> Result<()> {
+        // macOS hands on the listener's nonblocking mode.
+        stream.set_nonblocking(false)?;
+        ensure!(peer(&stream)?.1 == uid(), "External owner mismatch");
+        stream.set_read_timeout(Some(IO_TIME))?;
+        let bytes = read_line(
+            &mut std::io::BufReader::new(DeadlineReader {
+                reader: &mut stream,
+                deadline: Instant::now() + IO_TIME,
+            }),
+            EXTERNAL_LIMIT,
+        )?;
+        let request: External = serde_json::from_slice(&bytes)?;
+        if matches!(request.op, Operation::PolicyWait) {
+            return self.policy_waits(request, stream);
+        }
+        let mut response = self.response();
+        let result = self.operation(request, &mut response);
+        match result {
+            Ok(Some(command)) => {
+                let id = nonce()?;
+                let mut command = command;
+                command["id"] = json!(id);
+                command["session_id"] = json!(self.identity.session_id);
+                let running = self
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|s| s.state == State::Running);
+                let submit = command["op"] == "submit";
+                let queued = (submit && running)
+                    .then(|| Queued::new(&self.identity.session_id))
+                    .flatten();
+                let slash = submit
+                    && !running
+                    && command["text"]
+                        .as_str()
+                        .is_some_and(|text| text.trim_start().starts_with('/'));
+                let time = command_time(&command, slash);
+                self.pending = Some(Pending {
+                    id,
+                    session_id: self.identity.session_id.clone(),
+                    command: Some(command),
+                    stream,
+                    deadline: Instant::now() + time,
+                    dispatched: false,
+                    queued,
+                    submit,
+                });
+            }
+            Ok(None) => respond_external(&mut stream, &response),
+            Err(_) => {
+                response["ok"] = json!(false);
+                response["error"] = json!("unavailable");
+                response["rejected"] = json!(true);
+                respond_external(&mut stream, &response);
+            }
+        }
+        Ok(())
+    }
+    /// The Mod's note that Claude refuses its posts until its policy loads, from
+    /// a process it started: a child of this helper's Claude, never another's.
+    fn policy_waits(&mut self, request: External, mut stream: UnixStream) -> Result<()> {
+        ensure!(
+            request.v == 1 && request.identity == self.identity,
+            "Stale interactive identity"
+        );
+        ensure!(
+            parent(peer(&stream)?.0)? == self.identity.pid,
+            "Policy note from another process"
+        );
+        // Each note holds the wait a while longer; a new one shows at once.
+        if self.policy_wait.replace(Instant::now()).is_none() {
+            self.persist()?;
+        }
+        respond_external(&mut stream, &json!({"v": 1, "ok": true}));
+        Ok(())
+    }
+    pub(super) fn operation(
+        &self,
+        request: External,
+        response: &mut Value,
+    ) -> Result<Option<Value>> {
+        ensure!(
+            request.v == 1 && request.identity == self.identity,
+            "Stale interactive identity"
+        );
+        match request.op {
+            Operation::PolicyWait => bail!("Invalid external route"),
+            Operation::Inspect => {
+                response["deliveries"] = json!(
+                    self.deliveries
+                        .iter()
+                        .map(|(id, state)| json!({"id": id, "state": state}))
+                        .collect::<Vec<_>>()
+                );
+                response["question"] = if self.fresh() {
+                    json!(self.snapshot.as_ref().and_then(|s| s.question.as_ref()))
+                } else {
+                    Value::Null
+                };
+                response["stopped"] =
+                    json!(self.fresh() && self.snapshot.as_ref().is_some_and(|s| s.stopped));
+                response["approval"] = if self.fresh() {
+                    json!(self.snapshot.as_ref().and_then(|s| s.approval.as_ref()))
+                } else {
+                    Value::Null
+                };
+                if let Some(name) = self
+                    .snapshot
+                    .as_ref()
+                    .filter(|_| self.fresh())
+                    .and_then(|s| s.terminal_prompt.as_ref())
+                {
+                    response["terminal_prompt"] = json!(name);
+                }
+                if let Some(dialog) = self
+                    .snapshot
+                    .as_ref()
+                    .filter(|_| self.fresh())
+                    .and_then(|s| s.dialog.as_ref())
+                {
+                    response["dialog"] = json!(dialog);
+                }
+                Ok(None)
+            }
+            Operation::Todos => {
+                response["supported"] = json!(
+                    self.fresh() && self.snapshot.as_ref().is_some_and(|s| s.todos_supported)
+                );
+                response["todos"] = if self.fresh() {
+                    json!(self.snapshot.as_ref().and_then(|s| s.todos.as_ref()))
+                } else {
+                    Value::Null
+                };
+                Ok(None)
+            }
+            Operation::Tools => {
+                response["tools"] = json!(
+                    self.snapshot
+                        .as_ref()
+                        .filter(|_| self.fresh())
+                        .map_or(&[][..], |s| s.shown.as_slice())
+                );
+                response["subagents"] = json!(
+                    self.snapshot
+                        .as_ref()
+                        .filter(|_| self.fresh())
+                        .map_or(&[][..], |s| s.subagents.as_slice())
+                );
+                Ok(None)
+            }
+            Operation::Usage => {
+                // With the Claude configuration it counts for: one account's
+                // sessions share their limits.
+                response["usage"] = json!(
+                    self.snapshot
+                        .as_ref()
+                        .filter(|_| self.fresh())
+                        .and_then(|s| s.usage.as_ref())
+                );
+                response["config"] = json!(
+                    std::env::var_os("CLAUDE_CONFIG_DIR")
+                        .filter(|dir| !dir.is_empty())
+                        .map(PathBuf::from)
+                        .or_else(|| std::env::var_os("HOME")
+                            .map(|home| PathBuf::from(home).join(".claude")))
+                        .and_then(|dir| fs::canonicalize(dir).ok())
+                );
+                Ok(None)
+            }
+            Operation::Commands => {
+                // Only a live Mod's list for this session; reading runs nothing.
+                let commands = self.commands.as_ref().filter(|_| self.fresh());
+                response["supported"] = json!(commands.is_some());
+                response["commands"] = json!(commands);
+                Ok(None)
+            }
+            Operation::Submit {
+                text,
+                require_idle,
+                naming,
+            } => {
+                ensure!(
+                    self.ready() && !text.trim().is_empty() && text.len() <= 64 * 1024,
+                    "Submission unavailable"
+                );
+                ensure!(
+                    !require_idle
+                        || self
+                            .snapshot
+                            .as_ref()
+                            .is_some_and(|s| s.state == State::Idle),
+                    "Submission requires idle"
+                );
+                let mut command = json!({"op":"submit","text":text,"require_idle":require_idle});
+                // A shared conversation's prompts start with their sender's
+                // line; the session is named from what follows it.
+                let naming = match naming {
+                    None if vendetta_protocol::sharing::read_sender(&text).is_some() => Some(
+                        Naming::From(vendetta_protocol::sharing::without_sender(&text).to_owned()),
+                    ),
+                    Some(Naming::From(from)) => Some(Naming::From(
+                        vendetta_protocol::sharing::without_sender(&from).to_owned(),
+                    )),
+                    naming => naming,
+                };
+                match naming {
+                    Some(Naming::None) => command["naming"] = json!("none"),
+                    Some(Naming::From(from)) => {
+                        ensure!(
+                            !from.trim().is_empty() && from.len() <= 64 * 1024,
+                            "Invalid naming text"
+                        );
+                        command["naming"] = json!({ "from": from });
+                    }
+                    None => {}
+                }
+                Ok(Some(command))
+            }
+            Operation::Answer {
+                question_id,
+                answers,
+                cancel,
+            } => {
+                ensure!(self.fresh() && self.pending.is_none(), "Answer unavailable");
+                let question = self
+                    .snapshot
+                    .as_ref()
+                    .and_then(|s| s.question.as_ref())
+                    .context("Missing question")?;
+                ensure!(question.id == question_id, "Stale question");
+                ensure!(!cancel || answers.is_empty(), "Invalid cancellation");
+                if !cancel {
+                    question.validate_answers(&answers)?;
+                }
+                Ok(Some(
+                    json!({"op":"answer","question_id":question_id,"answers":answers,"cancel":cancel}),
+                ))
+            }
+            Operation::Interrupt { held, prompt } => {
+                // The Mod repeats these guards and aborts only the main loop's turn.
+                ensure!(
+                    self.fresh()
+                        && self.pending.is_none()
+                        && self
+                            .snapshot
+                            .as_ref()
+                            .is_some_and(|s| s.state == State::Running && s.question.is_none()),
+                    "Interrupt unavailable"
+                );
+                ensure!(prompt.is_none() || held, "Only Send now names its prompt");
+                let mut command = json!({"op":"interrupt"});
+                if held {
+                    command["held"] = json!(true);
+                }
+                if let Some(prompt) = prompt {
+                    ensure!(
+                        prompt.len() == 32 && prompt.bytes().all(|b| b.is_ascii_hexdigit()),
+                        "Invalid prompt id"
+                    );
+                    command["prompt"] = json!(prompt);
+                }
+                Ok(Some(command))
+            }
+            Operation::Approve { approval_id, allow } => {
+                // The Mod repeats these guards against its own open dialog.
+                ensure!(
+                    self.fresh() && self.pending.is_none(),
+                    "Approval unavailable"
+                );
+                let approval = self
+                    .snapshot
+                    .as_ref()
+                    .and_then(|s| s.approval.as_ref())
+                    .context("No permission dialog to answer")?;
+                ensure!(approval.id == approval_id, "Stale approval");
+                Ok(Some(
+                    json!({"op":"approve","approval_id":approval_id,"allow":allow}),
+                ))
+            }
+            Operation::Withdraw { prompt } => {
+                // The Mod takes it out only while it still holds it.
+                ensure!(
+                    self.fresh()
+                        && self.pending.is_none()
+                        && prompt.len() == 32
+                        && prompt
+                            .bytes()
+                            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+                    "Withdraw unavailable"
+                );
+                Ok(Some(json!({"op":"withdraw","prompt":prompt})))
+            }
+        }
+    }
+}
