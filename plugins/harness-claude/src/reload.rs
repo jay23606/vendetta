@@ -43,7 +43,12 @@ struct State {
 }
 
 struct Shared {
+    /// Background pass: `list_agents`, `send_message`, `annotate_agents`, `agent_note`.
     client: Client,
+    /// `tools_reload`'s own `list_agents`: kept off `client` so a slow
+    /// `send_message` (`/reload-plugins --force`) in `pass` never blocks a
+    /// newer `tools_reload` behind it on the worker's per-connection loop.
+    rpc_client: Client,
     state: Mutex<State>,
     kept_path: PathBuf,
 }
@@ -74,6 +79,7 @@ fn run() -> Result<()> {
     state.reloader.kept = reloader::load(&kept_path);
     let shared = Arc::new(Shared {
         client: Client::from_env("harness-claude-reload")?,
+        rpc_client: Client::from_env("harness-claude-reload-rpc")?,
         state: Mutex::new(state),
         kept_path,
     });
@@ -82,7 +88,10 @@ fn run() -> Result<()> {
     let tick = vendetta_protocol::timer("SHARED_TICK", TICK);
     loop {
         heartbeat.beat();
-        anyhow::ensure!(!shared.client.closed(), "Control connection closed");
+        anyhow::ensure!(
+            !shared.client.closed() && !shared.rpc_client.closed(),
+            "Control connection closed"
+        );
         std::thread::sleep(tick);
         if let Err(error) = pass(&shared) {
             eprintln!("vendetta-harness-claude: reloads: {error:#}");
@@ -100,7 +109,7 @@ pub fn reload(target: &str, now: &Applied) -> Result<Reloaded> {
         return Ok(Reloaded::default());
     };
     // The call's own deadline is 5 s (crates/harness/src/rpc.rs).
-    let live = live(shared, Duration::from_secs(3))?;
+    let live = live(&shared.rpc_client, Duration::from_secs(3))?;
     let mut state = shared.state.lock().unwrap();
     let sessions = state.reloader.ask(target, now, &live, |session| {
         helper(shared, (&session.provider, session.pid, &session.start)).is_some()
@@ -126,8 +135,8 @@ pub fn reload(target: &str, now: &Applied) -> Result<Reloaded> {
     })
 }
 
-fn live(shared: &Shared, wait: Duration) -> Result<Vec<Session>> {
-    let listed = shared.client.call_timeout("list_agents", json!({}), wait)?;
+fn live(client: &Client, wait: Duration) -> Result<Vec<Session>> {
+    let listed = client.call_timeout("list_agents", json!({}), wait)?;
     Ok(reloader::sessions(&listed, PROVIDER))
 }
 
@@ -145,7 +154,7 @@ fn pass(shared: &Shared) -> Result<()> {
     if shared.state.lock().unwrap().reloader.pending.is_empty() {
         return Ok(());
     }
-    let live = live(shared, Duration::from_secs(20))?;
+    let live = live(&shared.client, Duration::from_secs(20))?;
     let mut work = Vec::new();
     {
         let mut state = shared.state.lock().unwrap();
@@ -256,6 +265,10 @@ fn hand_on(shared: &Shared) {
             Err(error) => eprintln!("vendetta-harness-claude: reload_pending: {error:#}"),
         }
     }
+    // Keep the reloads on disk before emitting the note event that signals completion.
+    if let Err(error) = save_if_changed(shared, &kept) {
+        eprintln!("vendetta-harness-claude: keep the reloads: {error:#}");
+    }
     for (key, text) in notes {
         // A note is written once; one the worker refused is not retried.
         if let Err(error) = shared.client.call_timeout(
@@ -265,9 +278,6 @@ fn hand_on(shared: &Shared) {
         ) {
             eprintln!("vendetta-harness-claude: a chat's note: {error:#}");
         }
-    }
-    if let Err(error) = save_if_changed(shared, &kept) {
-        eprintln!("vendetta-harness-claude: keep the reloads: {error:#}");
     }
 }
 
@@ -280,4 +290,143 @@ fn save_if_changed(shared: &Shared, kept: &reloader::Kept) -> Result<()> {
     reloader::save(&shared.kept_path, kept)?;
     *saved = Some(kept.clone());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader, Write},
+        os::unix::net::UnixListener,
+        sync::mpsc,
+    };
+
+    /// Stand-in control server that handles one request at a time per
+    /// connection, as the real worker does (`src/control/server/session.rs`).
+    fn spawn_mock_control(
+        handler: impl Fn(&str, &Value) -> Value + Send + Sync + 'static,
+    ) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("control.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let handler = Arc::new(handler);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let handler = handler.clone();
+                std::thread::spawn(move || {
+                    let mut writer = stream.try_clone().unwrap();
+                    let mut reader = BufReader::new(stream);
+                    let mut line = String::new();
+                    while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                        let frame: Value = serde_json::from_str(&line).unwrap();
+                        line.clear();
+                        let id = frame["id"].as_u64().unwrap();
+                        let method = frame["method"].as_str().unwrap();
+                        let result = if method == "hello" {
+                            json!({"protocol": vendetta_protocol::PROTOCOL, "tmux_socket": "", "build": ""})
+                        } else {
+                            handler(method, &frame["params"])
+                        };
+                        let reply = json!({"type": "response", "id": id, "result": result});
+                        writeln!(writer, "{reply}").unwrap();
+                        writer.flush().unwrap();
+                    }
+                });
+            }
+        });
+        (dir, path)
+    }
+
+    #[test]
+    fn slow_send_message_does_not_block_tools_reload_list_agents() {
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let release_rx = Arc::new(Mutex::new(release_rx));
+        let (started_tx, started_rx) = mpsc::channel::<()>();
+        let started_tx = Arc::new(Mutex::new(Some(started_tx)));
+
+        let (_dir, sock) = spawn_mock_control(move |method, _| match method {
+            "send_message" => {
+                if let Some(tx) = started_tx.lock().unwrap().take() {
+                    let _ = tx.send(());
+                }
+                let _ = release_rx
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(5));
+                json!({"submitted": true})
+            }
+            "list_agents" => json!({"agents": []}),
+            _ => json!({}),
+        });
+
+        let shared = Arc::new(Shared {
+            client: Client::connect(&sock, "harness-claude-reload").unwrap(),
+            rpc_client: Client::connect(&sock, "harness-claude-reload-rpc").unwrap(),
+            state: Mutex::new(State::default()),
+            kept_path: _dir.path().join("shared-reload.json"),
+        });
+
+        let bg = shared.clone();
+        let send_thread = std::thread::spawn(move || {
+            bg.client
+                .call_timeout(
+                    "send_message",
+                    json!({"id": "a", "text": "/reload-plugins --force", "require_idle": true}),
+                    Duration::from_secs(5),
+                )
+                .unwrap()
+        });
+
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        // While `send_message` is blocked on `shared.client`, `rpc_client` answers immediately.
+        let sessions = live(&shared.rpc_client, Duration::from_millis(500)).unwrap();
+        assert!(sessions.is_empty());
+
+        let _ = release_tx.send(());
+        let reply = send_thread.join().unwrap();
+        assert_eq!(reply["submitted"], true);
+    }
+
+    #[test]
+    fn hand_on_saves_kept_file_before_sending_agent_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let kept_path = dir.path().join("shared-reload.json");
+        let kept_path_check = kept_path.clone();
+        let (seen_tx, seen_rx) = mpsc::channel::<bool>();
+        let seen_tx = Arc::new(Mutex::new(Some(seen_tx)));
+
+        let (_sock_dir, sock) = spawn_mock_control(move |method, _| {
+            if method == "agent_note"
+                && let Some(tx) = seen_tx.lock().unwrap().take()
+            {
+                let _ = tx.send(kept_path_check.is_file());
+            }
+            json!({})
+        });
+
+        let mut state = State::default();
+        state.reloader.kept.applied.insert(
+            "sandbox:demo".into(),
+            Applied {
+                skills: "sha256:empty".into(),
+                gateway: false,
+            },
+        );
+        state
+            .reloader
+            .note("conv-1", "Reloaded to pick up new tools");
+
+        let shared = Shared {
+            client: Client::connect(&sock, "harness-claude-reload").unwrap(),
+            rpc_client: Client::connect(&sock, "harness-claude-reload-rpc").unwrap(),
+            state: Mutex::new(state),
+            kept_path,
+        };
+
+        hand_on(&shared);
+        assert!(
+            seen_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            "shared-reload.json must be written before agent_note emits Event::Notes"
+        );
+    }
 }

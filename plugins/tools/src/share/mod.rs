@@ -79,7 +79,8 @@ pub struct Served {
     /// Its sessions through the relay now.
     sessions: Arc<AtomicUsize>,
     pub error: Option<String>,
-    /// The manifest revision its folder reflects.
+    /// The folder's revision (`deliver::sync`), which moves whenever its
+    /// skills, gateway, or the library's revision do.
     pub revision: Option<u64>,
     /// The digest of its folder's skill names and hashes, and whether
     /// `.mcp.json` names the gateway.
@@ -244,6 +245,7 @@ impl Sharing {
                     served.offered = Some(now);
                     served.skills = synced.missing.is_empty().then(|| key.1.clone());
                     served.gateway = Some(has_servers);
+                    served.revision = synced.missing.is_empty().then_some(synced.revision);
                     // A skill not fetched yet leaves the target unready, so
                     // the next pass delivers it.
                     served.delivered = synced.missing.is_empty().then_some(key);
@@ -253,6 +255,7 @@ impl Sharing {
                 Err(error) => {
                     eprintln!("vendetta-tools: {}: shared: {error:#}", spot.id);
                     served.error = Some(format!("shared: {error:#}"));
+                    served.revision = None;
                     return false;
                 }
             }
