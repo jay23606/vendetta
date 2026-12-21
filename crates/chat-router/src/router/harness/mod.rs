@@ -1,0 +1,398 @@
+//! The shared harness: a scripted worker (`Harness`), the fake transport and transcribers, and fixtures every stage uses.
+
+use super::*;
+use parking_lot::Mutex;
+use tempfile::TempDir;
+
+#[cfg(feature = "testing")]
+pub use crate::testing::*;
+
+/// The harnesses the scripted worker lists, as the shipped ones declare
+/// themselves.
+pub fn fixture_harnesses() -> vendetta_protocol::Harnesses {
+    serde_json::from_value(fixture_harnesses_json()).unwrap()
+}
+
+pub(super) fn fixture_harnesses_json() -> Value {
+    let harness = |id: &str, name: &str, capabilities: &[&str], launchable: bool| {
+        json!({"id": id, "name": name,
+               "icon": {"glyph": "\u{f121}", "fallback": name, "color": "#89b4fa"},
+               "capabilities": capabilities, "efforts": [], "launchable": launchable,
+               "running": true})
+    };
+    let mut claude = harness(
+        "claude",
+        "Claude",
+        &[
+            "launch",
+            "transcripts",
+            "defers_baseline",
+            "reads_since_start",
+            "native_interaction",
+            "mod_bridge",
+            "delivers_now",
+            "native_reports",
+            "names_at_launch",
+            "resumes_from_file",
+            "changes_model_live",
+            "session_profiles",
+            "usage_limits",
+            "sandboxes",
+        ],
+        true,
+    );
+    claude["reset_refusal"] = json!(
+        "Claude conversation reset is local-only. Use /clear in the native Claude terminal. Nothing was sent."
+    );
+    json!([
+        harness(
+            "codex",
+            "Codex",
+            &["launch", "transcripts", "usage_limits", "reads_since_start"],
+            true
+        ),
+        harness(
+            "omp",
+            "OMP",
+            &[
+                "launch",
+                "transcripts",
+                "defers_baseline",
+                "reads_since_start",
+                "native_images",
+                "native_interaction",
+                "native_reports",
+                "resumes_from_file",
+                "resets_from_chat",
+                "queues_prompts",
+                "delivers_now",
+                "question_notes",
+                "changes_model_live",
+                "session_profiles"
+            ],
+            true,
+        ),
+        claude,
+        harness(
+            "opencode",
+            "OpenCode",
+            &["launch", "native_images", "native_interaction"],
+            true
+        ),
+        harness("agy", "Antigravity", &[], false),
+    ])
+}
+
+pub fn hub_snapshot(generation: &str, count: usize) -> Value {
+    json!({"generation":generation,"complete":true,"errors":[],"timezone":"Europe/Athens",
+            "as_of":"2026-10-01T12:00:00Z","tasks":
+            (0..count).map(|index| json!({"id":format!("task-{index:04}"),
+                "title":format!("Private task {index}: **literal** {}", "x".repeat(160)),
+                "status":"pending","priority":"normal","project_ids":[]})).collect::<Vec<_>>()})
+}
+
+pub fn enable_hub(directory: &TempDir, harness: &Arc<Mutex<Harness>>, router: &mut Router) {
+    harness.lock().hub_snapshot_path = Some(directory.path().join("snapshot.json"));
+    configure_master(harness, router);
+    harness
+        .lock()
+        .services
+        .push(json!({"name": "tasks", "plugin": "hub", "methods": []}));
+    router.discover().unwrap();
+}
+
+#[derive(Default)]
+pub struct Harness {
+    /// Voice downloads fail as too large for the transport to fetch.
+    pub oversized_voice: bool,
+    /// The worker refuses every mutation with this text, for a sandbox.
+    pub sandbox_refusal: Option<String>,
+    /// Pages a sandbox serves by name, and image files by path inside it.
+    pub sandbox_pages: HashMap<String, Vec<u8>>,
+    pub sandbox_files: HashMap<String, Vec<u8>>,
+    /// Files readable on the agent's worker (`read_agent_file`), by path.
+    pub remote_files: HashMap<String, Vec<u8>>,
+    /// Simulated transport/control error on `read_agent_file`.
+    pub remote_file_error: Option<String>,
+    /// Files the transport keeps, by document id.
+    pub kept_files: HashMap<String, PathBuf>,
+    /// Files written on the agent's worker (`stage_agent_file`), by upload:
+    /// their bytes so far, and their path once whole.
+    pub staged: HashMap<String, (Vec<u8>, Option<String>)>,
+    /// The receipt `resume_agent` gives instead of a host terminal's.
+    pub resume_receipt: Option<Value>,
+    /// Listings `list_agents` gives first, one per call, before `agents`.
+    pub listings: std::collections::VecDeque<Vec<Value>>,
+    /// Listings queued once `resume_agent` runs, as a lagging sandbox's.
+    pub listings_after_resume: Vec<Vec<Value>>,
+    /// The worker refuses reading transcripts with this text.
+    pub refuse_reads: Option<String>,
+    /// The worker's fired alerts, newest first.
+    pub alerts: Vec<Value>,
+    /// The worker's notes for agents' chats, oldest first.
+    pub notes: Vec<Value>,
+    /// Notes between people in the shared chat of `conversation-a`.
+    pub person_notes: Vec<Value>,
+    /// The worker's tracked prompts, as `prompts` lists them.
+    pub prompts: Vec<Value>,
+    /// Open secret requests, as `secret_requests` lists them; a decision
+    /// ends one.
+    pub secret_requests: Vec<Value>,
+    /// Each `secret_decide`'s arguments, in order.
+    pub secret_decisions: Vec<Value>,
+    /// The grants `secret_grants` lists.
+    pub secret_grants: Vec<Value>,
+    /// This platform's approvals are off at the worker.
+    pub secret_approvals_off: bool,
+    pub idle_activity: Option<String>,
+    pub idle_eligible: bool,
+    pub idle_state_path: Option<PathBuf>,
+    pub status_enabled: bool,
+    /// How status cards are drawn: the platform's, else `PlainDrawing`.
+    pub drawing: Option<Arc<dyn crate::StatusDrawing>>,
+    /// The controls a Discord transport routes, checked on every send.
+    pub discord_callbacks: Option<fn(&str) -> bool>,
+    pub silent_renames: bool,
+    /// Its messages kept in memory, as the app's are: commits before its deliveries are queued.
+    pub shows_from_memory: bool,
+    pub started_agents: Option<Vec<Value>>,
+    pub fail_master_start: bool,
+    pub fail_list_sessions: bool,
+    pub master_start_state: Option<PathBuf>,
+    pub readiness_block: Option<String>,
+    pub telegram: bool,
+    /// The transport says it is Discord.
+    pub discord: bool,
+    pub acknowledgments: Vec<(Destination, String, InputOutcome)>,
+    pub acknowledgment_state_path: Option<PathBuf>,
+    pub fail_acknowledgment: bool,
+    pub fail_callback: bool,
+    pub status_creates: Vec<(Destination, Value)>,
+    pub status_reads: Vec<(Destination, String, Value)>,
+    pub fail_status_create: bool,
+    pub fail_status_before_dispatch: bool,
+    pub defer_status_create: Option<Duration>,
+    pub fail_status_read: bool,
+    pub missing_status: bool,
+    pub status_state_path: Option<PathBuf>,
+    pub fail_interrupt: bool,
+    pub refuse_interrupt: bool,
+    /// Why a Send now interrupt stops nothing (`taken`, `after_turn`).
+    pub send_now_refused: Option<&'static str>,
+    pub agents: Vec<Value>,
+    pub history: Vec<Value>,
+    pub transcript_history: Vec<Value>,
+    pub history_reads: usize,
+    /// `read_agent_history` fails with this worker error, as while a sandbox restarts.
+    pub fail_history: Option<&'static str>,
+    pub resumed_agents: Option<Vec<Value>>,
+    pub fail_resume: bool,
+    pub resume_state_path: Option<PathBuf>,
+    pub after_read: Option<Vec<Value>>,
+    pub fail_discovery: bool,
+    pub fail_input: bool,
+    /// `read_agent_messages` fails, as for an agent another worker cannot read.
+    pub fail_messages: bool,
+    pub reject_input: bool,
+    pub input_receipt: Option<Value>,
+    pub reset_state_path: Option<PathBuf>,
+    pub after_reset: Option<Vec<Value>>,
+    pub after_baseline: Option<Vec<Value>>,
+    pub break_store_on_baseline: Option<PathBuf>,
+    pub fail_create: bool,
+    /// What `opened_for` answers, by the agent's process key.
+    pub opened: HashMap<String, crate::Opened>,
+    pub groups_projects: bool,
+    pub group_creates: Vec<String>,
+    /// `arrange_group` calls: group, project, rename, first.
+    pub arranged_groups: Vec<(String, String, bool, bool)>,
+    /// `move_chats` calls: from, into, threads.
+    pub moved_chats: Vec<(String, String, Option<Vec<String>>)>,
+    /// `place_first` calls.
+    pub placed_first: Vec<Destination>,
+    pub fail_group: Option<String>,
+    pub group_receipt: Option<String>,
+    pub destination_group: Option<Option<String>>,
+    pub group_state_path: Option<PathBuf>,
+    pub stop_after_group: Option<Arc<AtomicBool>>,
+    pub fail_send_at: Option<usize>,
+    pub refuse_send_at: Option<(usize, Option<Duration>)>,
+    pub stop_on_read: Option<Arc<AtomicBool>>,
+    pub stop_after_input: Option<Arc<AtomicBool>>,
+    pub break_store_after_input: Option<PathBuf>,
+    pub stop_after_send: Option<Arc<AtomicBool>>,
+    pub batches: HashMap<Option<String>, Value>,
+    pub commentary: std::collections::VecDeque<Value>,
+    pub todos: Option<Value>,
+    /// What `agent_info` answers; unset, it fails.
+    pub info: Option<Value>,
+    pub after_todos: Option<Vec<Value>>,
+    /// Each chat's Progress strip as shown, in order: `null` when cleared.
+    pub strips: Vec<(Destination, Value)>,
+    /// What `read_agent_todos` says of support; else whether `todos` is set.
+    pub supported_todos: Option<bool>,
+    /// Something else was posted in the chat since its newest tracked send.
+    pub posted_since: bool,
+    pub tracked: Vec<(Destination, String)>,
+    pub edits: Vec<(Destination, String, Value)>,
+    pub fail_edit: bool,
+    pub fail_edit_only: bool,
+    pub fail_edit_at: Option<usize>,
+    /// Edits fail as Telegram's do: "gone", "refused" (429), or "uncertain".
+    pub edit_failure: Option<&'static str>,
+    pub paginate_plain: bool,
+    pub cleared_keyboards: Vec<(Destination, String)>,
+    pub calls: Vec<(String, Value)>,
+    /// Each retried command's method and `request_id`, asks again included;
+    /// `calls` has them without it.
+    pub request_ids: Vec<(String, String)>,
+    /// The worker's answers by request ID, as it keeps them.
+    pub answered: HashMap<String, Value>,
+    /// This method's next answer is lost with the link, after it ran.
+    pub lose_answer: Option<&'static str>,
+    /// The worker refuses a history deletion's plan, so /delete deletes the topic alone.
+    pub refuse_history_plan: bool,
+    /// What `process_gone` answers: proven gone, and because its project was removed.
+    pub gone: (bool, bool),
+    /// Linked to a coordinator, as `coordinator_status` answers.
+    pub linked: bool,
+    /// This endpoint's worker id in its fleet, as `coordinator_status` answers.
+    pub fleet_id: Option<String>,
+    /// `list_workers`' answer, where the coordinator answers it; refused if none.
+    pub workers: Option<Value>,
+    pub documents: HashMap<String, Vec<u8>>,
+    pub document_downloads: usize,
+    pub after_document: Option<Vec<Value>>,
+    pub after_document_question: Option<Value>,
+    pub updates: Vec<(i64, String, Destination, bool)>,
+    pub rich_updates: Vec<Incoming>,
+    pub photos: HashMap<String, Vec<u8>>,
+    pub voices: HashMap<String, Vec<u8>>,
+    pub photo_downloads: usize,
+    pub voice_downloads: usize,
+    pub transcriptions: usize,
+    pub fail_transcription: bool,
+    pub after_transcription: Option<Vec<Value>>,
+    pub after_transcription_question: Option<Value>,
+    pub questions: HashMap<String, Value>,
+    pub native_images: HashSet<String>,
+    pub reject_answer: bool,
+    pub answer_receipt: Option<Value>,
+    pub sent_images: Vec<(Destination, Vec<u8>, Option<String>)>,
+    /// Linked documents attach, as on a chat service, up to 1 KiB each.
+    pub takes_files: bool,
+    /// Optional document byte limit for `linked_files` (defaults to 1024).
+    pub linked_file_limit: Option<u64>,
+    /// The router runs away from its worker, as the coordinator's app does.
+    pub away_from_worker: bool,
+    pub linked_files: Option<crate::linked_files::LinkedFiles>,
+    /// Documents sent: their name, bytes, and link's text.
+    pub sent_files: Vec<(String, Vec<u8>, String)>,
+    pub callbacks: Vec<(String, String)>,
+    /// The texts of `callbacks` that said a press did nothing.
+    pub refusals: Vec<String>,
+    pub views: Vec<(String, Value)>,
+    pub private_callbacks: HashSet<String>,
+    pub fail_view: bool,
+    pub stop_after_view: Option<Arc<AtomicBool>>,
+    pub sent: Vec<Value>,
+    pub send_attempts: usize,
+    pub creates: usize,
+    pub renamed: Vec<String>,
+    /// The state file to read at each effect (a rename, send, edit, topic
+    /// creation, or mutating worker call) into `effect_states`: what a
+    /// crash at that effect would leave.
+    pub effect_state: Option<PathBuf>,
+    pub effect_states: Vec<(String, Value)>,
+    pub rename_outcomes: std::collections::VecDeque<RenameOutcome>,
+    pub fail_rename_read: bool,
+    pub rename_reads: usize,
+    pub confirmed_names: Vec<String>,
+    pub remote_name: Option<String>,
+    pub fail_confirm: bool,
+    pub break_store_on_rename: Option<PathBuf>,
+    pub stop_after_rename: Option<Arc<AtomicBool>>,
+    pub deleted_topics: Vec<Destination>,
+    pub fail_delete: bool,
+    pub fail_close: bool,
+    pub reject_close: bool,
+    pub lifecycle: Vec<&'static str>,
+    pub deletions: Vec<Deletion>,
+    pub replaced: Vec<(String, String)>,
+    pub hub_snapshot_path: Option<PathBuf>,
+    /// What `services` lists.
+    pub services: Vec<Value>,
+    /// Schedule runs a plugin tracks: status and eligibility, by schedule.
+    pub runs: HashMap<String, (String, bool)>,
+    /// The tracked messages the transport still shows, when it can tell.
+    pub shown: Option<HashSet<String>>,
+    /// The transport offers Allow/Deny, as the app does.
+    pub approval_buttons: bool,
+    /// The transport draws question cards, as the app does.
+    pub question_cards: bool,
+    /// Input sent during a question waits for it, as the app's does.
+    pub holds_behind_questions: bool,
+    /// Receipts shown on the owner's messages, by message.
+    pub input_deliveries: Vec<(String, Option<crate::app_wire::Receipt>)>,
+    /// The owner's messages Cancel was offered on.
+    pub cancellables: Vec<String>,
+    /// The worker's answer to `cancel_prompt`; it cancels when none.
+    pub cancel_reply: Option<Value>,
+    /// The permission dialog open in the agent, as its bridge reads it.
+    pub approval: Option<Value>,
+    /// The answer's receipt; else accepted for the open dialog.
+    pub approval_receipt: Option<Value>,
+    /// The dialog `read_agent_dialog` answers with.
+    pub dialog: Option<Value>,
+    /// `answer_agent_dialog`'s receipt; else answered for the open dialog.
+    pub dialog_receipt: Option<Value>,
+    /// A dialog the bridge finds holding the terminal as the next message
+    /// is sent: that message is refused `terminal_prompt`, the agent reads
+    /// `input`, and this is open.
+    pub dialog_on_input: Option<Value>,
+    /// How each settled permission dialog ended, by its message.
+    pub settled: Vec<(String, crate::app_wire::ApprovalDecision)>,
+    /// Cards that lost their buttons saying how they can still be answered.
+    pub unanswerable: Vec<(String, crate::app_wire::Answerable)>,
+    /// The chats the transport was last told of.
+    pub chats: Option<Vec<crate::Chat>>,
+    /// A mute reaches listings only when the test says so.
+    pub mute_lags: bool,
+    /// The transport's quiet switch, and its state at each send.
+    pub quiet: bool,
+    pub sent_quiet: Vec<bool>,
+    /// The transport's routine switch, and its state at each send.
+    pub routine: bool,
+    pub sent_routine: Vec<bool>,
+    /// The transport's alerting switch, and its state at each send.
+    pub alerting: bool,
+    pub sent_alerting: Vec<bool>,
+}
+
+pub fn destination(thread: Option<&str>) -> Destination {
+    Destination {
+        channel: "owner".into(),
+        thread: thread.map(str::to_owned),
+        group: None,
+    }
+}
+
+impl Harness {
+    fn record_effect(&mut self, effect: &str) {
+        let Some(path) = self.effect_state.clone() else {
+            return;
+        };
+        let (_, state) = StateFile::open(path).unwrap();
+        let state = state.expect("state written before an effect");
+        self.effect_states
+            .push((effect.into(), serde_json::to_value(&state).unwrap()));
+    }
+}
+
+mod helpers;
+mod transport;
+mod worker;
+
+pub use helpers::*;
+pub use transport::*;
+pub use worker::*;
