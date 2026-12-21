@@ -4,7 +4,7 @@
 //! ended with it, so an upstream that keeps state keeps it per session.
 //!
 //! The bridge names the agent it runs under with a caller token
-//! ([`CALLER`]); the worker's relay passes it on only once it confirmed the
+//! ([`vendetta_library::mcp_bridge::CALLER`]); the worker's relay passes it on only once it confirmed the
 //! token names a live agent of this very target, and then calls to a server
 //! the owner marked `--caller` (on loopback or the tailnet) carry it
 //! (`http::CALLER_HEADER`), so a filler such as brave-mcp types a secret for
@@ -23,6 +23,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use vendetta_library::mcp_bridge::CALLER;
 
 /// How often a first listing looks whether its upstreams were listed.
 const FIRST_LIST_POLL: Duration = Duration::from_millis(50);
@@ -32,9 +33,6 @@ const CALL: Duration = Duration::from_secs(30 * 60);
 const WRITE: Duration = Duration::from_secs(10);
 /// Calls one session runs at once; more are refused until one ends.
 const CALLS: usize = 32;
-/// The notification a target's bridge names its agent with: `{token}`, the
-/// agent's `secret_caller` token.
-pub const CALLER: &str = "notifications/vendetta/caller";
 
 /// The caller notification's token if `line` parses as one, else `None`;
 /// `Some(None)` for a caller line naming no usable token. Decided on parsed

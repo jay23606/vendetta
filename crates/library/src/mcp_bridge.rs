@@ -13,7 +13,7 @@
 //! It names the agent it runs under to the gateway on each connection with
 //! that agent's caller token (`secret_caller` from its own worker; in a
 //! sandbox the host signs it), which the gateway has the worker check before
-//! a call carries it (`gateway::session::CALLER`). While the worker has not
+//! a call carries it ([`CALLER`]). While the worker has not
 //! confirmed an agent yet (or after the gateway refuses a stale token), the
 //! bridge answers lists empty and refuses calls at once, keeps asking in the
 //! background with a bounded backoff, and once a valid token arrives connects,
@@ -133,9 +133,13 @@ impl State {
 /// What a call is told before the worker confirms this bridge's agent.
 const UNCONFIRMED: &str = "Vendetta hasn't confirmed this agent yet; the tools appear when it does";
 
+/// The notification a target's bridge names its agent with: `{token}`, the
+/// agent's `secret_caller` token.
+pub const CALLER: &str = "notifications/vendetta/caller";
+
 /// The line that names the agent to the gateway.
 fn caller_line(token: &str) -> Vec<u8> {
-    let mut line = json!({"jsonrpc": "2.0", "method": crate::gateway::session::CALLER,
+    let mut line = json!({"jsonrpc": "2.0", "method": CALLER,
         "params": {"token": token}})
     .to_string()
     .into_bytes();
@@ -695,11 +699,12 @@ enum PublishAction {
 
 /// Relays Claude's stdio to the shared server at `socket`.
 pub fn run(socket: &Path) -> Result<()> {
-    let first_wait = crate::timer("BRIDGE_FIRST", FIRST_WAIT);
-    let gone_after = crate::timer("BRIDGE_GONE", GONE);
-    let initial_caller_delay = crate::timer("BRIDGE_CALLER_DELAY", Duration::ZERO);
-    let (base, max) = caller_retry_bounds(crate::timer("BRIDGE_CALLER", CALLER_RETRY));
-    let io_wait = crate::timer("BRIDGE_IO", IO_WAIT).max(Duration::from_millis(1));
+    let first_wait = vendetta_protocol::deadline("BRIDGE_FIRST", FIRST_WAIT);
+    let gone_after = vendetta_protocol::deadline("BRIDGE_GONE", GONE);
+    let initial_caller_delay = vendetta_protocol::deadline("BRIDGE_CALLER_DELAY", Duration::ZERO);
+    let (base, max) =
+        caller_retry_bounds(vendetta_protocol::deadline("BRIDGE_CALLER", CALLER_RETRY));
+    let io_wait = vendetta_protocol::deadline("BRIDGE_IO", IO_WAIT).max(Duration::from_millis(1));
     serve(
         socket,
         BufReader::new(std::io::stdin()),
@@ -1063,7 +1068,7 @@ mod tests {
                         return;
                     };
                     let caller: Value = serde_json::from_slice(&line).unwrap();
-                    assert_eq!(caller["method"], crate::gateway::session::CALLER);
+                    assert_eq!(caller["method"], CALLER);
                     let token = caller["params"]["token"].as_str().unwrap().to_owned();
                     assert!(token.starts_with("vc1."), "{caller}");
                     let idx = {

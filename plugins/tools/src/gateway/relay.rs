@@ -9,8 +9,6 @@
 //! The first frame is `{"relay": {"target": ID, "allow": "all" | [NAMES],
 //! "skip": [NAMES]}}`, `NAMES` as `mcp:NAME` and `tool:SERVER/TOOL`.
 
-#[cfg(test)]
-use super::session::CALLER;
 use super::{Allow, Gateway, session};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
@@ -20,6 +18,8 @@ use std::{
     sync::{Arc, Mutex, RwLock},
     thread,
 };
+#[cfg(test)]
+use vendetta_library::mcp_bridge::CALLER;
 use vendetta_library::wire::write_frame;
 
 /// The longest target id a relay names.

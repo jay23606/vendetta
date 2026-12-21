@@ -4552,7 +4552,6 @@ dependencies = [
  "vendetta-scheduler",
  "vendetta-secrets",
  "vendetta-terminal",
- "vendetta-tools",
  "vendetta-ui-common",
  "zeroize",
 ]

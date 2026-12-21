@@ -446,7 +446,7 @@ fn only_a_sessions_first_naming_names_its_agent() {
         reader: BufReader::new(near),
     };
     client.send(
-        json!({"jsonrpc": "2.0", "method": session::CALLER, "params": {"token": "vc1.first"}}),
+        json!({"jsonrpc": "2.0", "method": vendetta_library::mcp_bridge::CALLER, "params": {"token": "vc1.first"}}),
     );
     client
         .writer
@@ -456,7 +456,7 @@ fn only_a_sessions_first_naming_names_its_agent() {
         )
         .unwrap();
     client.send(
-        json!({"jsonrpc": "2.0", "method": session::CALLER, "params": {"token": "vc1.plain"}}),
+        json!({"jsonrpc": "2.0", "method": vendetta_library::mcp_bridge::CALLER, "params": {"token": "vc1.plain"}}),
     );
     let called = client.call(1, "tools/call", json!({"name": "search"}));
     assert!(called["result"].is_object(), "{called}");
@@ -539,7 +539,7 @@ fn a_sandbox_agent_gets_its_shared_servers_and_no_other() {
         writer: bridge.try_clone().unwrap(),
         reader: BufReader::new(bridge),
     };
-    client.send(json!({"jsonrpc": "2.0", "method": session::CALLER, "params": {"token": agent}}));
+    client.send(json!({"jsonrpc": "2.0", "method": vendetta_library::mcp_bridge::CALLER, "params": {"token": agent}}));
     let started = Instant::now();
     let init = client.call(1, "initialize", json!({"protocolVersion": "2025-06-18"}));
     assert_eq!(init["result"]["serverInfo"]["name"], SERVER, "{init}");
