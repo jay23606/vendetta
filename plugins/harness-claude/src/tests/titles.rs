@@ -55,8 +55,17 @@ both! {
         assert_eq!(asked().watch, [path]);
         transcript(dir.path(), &[custom("My name"), ai("Pair the Mac")]);
         assert_eq!(title().as_deref(), Some("My name"));
-        transcript(dir.path(), &[custom(" "), ai("Pair the Mac")]);
-        assert_eq!(title().as_deref(), Some("Pair the Mac"));
+        for records in [
+            [custom("Mine"), custom(" "), ai("Pair the Mac")],
+            [custom("Mine"), ai("Pair the Mac"), custom("")],
+        ] {
+            transcript(dir.path(), &records);
+            assert_eq!(title().as_deref(), Some("Pair the Mac"), "{records:?}");
+        }
+        transcript(dir.path(), &[custom("Mine"), custom("")]);
+        assert_eq!(title(), None);
+        transcript(dir.path(), &[custom(""), custom("Mine"), ai("Pair the Mac")]);
+        assert_eq!(title().as_deref(), Some("Mine"));
     }
 
     fn only_this_conversations_title_records_count() {

@@ -41,6 +41,8 @@ fn title_in(file: &mut File, start: u64, limit: u64, id: &str) -> Option<String>
     let mut bytes = Vec::new();
     file.take(limit).read_to_end(&mut bytes).ok()?;
     let mut written = None;
+    // The last `custom-title` decides: a blank one takes a given name back.
+    let mut unnamed = false;
     for line in bytes.split(|byte| *byte == b'\n').rev() {
         // Every other record is left unparsed.
         if !line.windows(7).any(|part| part == b"-title\"") {
@@ -54,11 +56,10 @@ fn title_in(file: &mut File, start: u64, limit: u64, id: &str) -> Option<String>
         }
         let title = |title: Option<String>| title.filter(|title| !title.trim().is_empty());
         match record.kind.as_str() {
-            "custom-title" => {
-                if let Some(title) = title(record.custom_title) {
-                    return Some(title);
-                }
-            }
+            "custom-title" if !unnamed => match title(record.custom_title) {
+                Some(title) => return Some(title),
+                None => unnamed = true,
+            },
             "ai-title" if written.is_none() => written = title(record.ai_title),
             _ => {}
         }
