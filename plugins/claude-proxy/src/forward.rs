@@ -27,12 +27,15 @@ pub const OAUTH_BETA: &str = "oauth-2025-04-20";
 /// Usage is read from SSE lines and JSON bodies up to this size.
 const MAX_TAP: usize = 1024 * 1024;
 
+/// The models the login lists.
+const MODELS: &str = "/v1/models";
+
 /// What the proxy forwards: method and path, the query aside.
 pub const ALLOWED: [(&str, &str); 5] = [
     ("POST", "/v1/messages"),
     ("POST", "/v1/messages/count_tokens"),
     ("GET", "/api/claude_code/policy_limits"),
-    ("GET", "/v1/models"),
+    ("GET", MODELS),
     // The login's usage meter, read-only: omp's (#310).
     ("GET", "/api/oauth/usage"),
 ];
@@ -383,9 +386,11 @@ pub fn serve(client: std::os::unix::net::UnixStream, context: &Connection) -> Re
                 continue;
             }
         }
-        // A read no one waits for, such as Vendetta's of the model list: on the
-        // login as it is, and no use of it.
-        let as_is = header(&request.headers, LOGIN_AS_IS).is_some();
+        // Vendetta's own read of the model list, which no one waits for: on the
+        // login as it is, and no use of it. An agent's request is always one.
+        let as_is = request.method == "GET"
+            && path == MODELS
+            && header(&request.headers, LOGIN_AS_IS).is_some();
         let used = || {
             if !as_is {
                 context
