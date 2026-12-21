@@ -1,0 +1,348 @@
+// Reading markers, pagination, foreground/idle presence, badges, notifications, alerts, web push, and toasts.
+import { type AlertSound } from "../../kit/alerts";
+import * as chat from "../../kit/chatState";
+import { displayName } from "../../kit/chatState";
+import { MAC, boundLetters } from "../../kit/keymap";
+import { type Message, notifies, sourceLabel } from "../../kit/models";
+import * as webPush from "../push";
+import { writeLocal } from "../storage";
+import { closeMedia } from "../viewer";
+import type { AppStore } from "../store";
+import { ALERT_NOTICE_MS, type AlertNotice, MESSAGE_NOTICE_MS, type Toast, nextToastId, pagesOpen } from "./types";
+
+/** What Mark as Read would mark, by state: menus and buttons ask on every render. */
+const unreadFor = new WeakMap<chat.ChatState, Map<string, boolean>>();
+const unreadChatsOf = new WeakMap<chat.ChatState, number>();
+
+export class PresenceSlice {
+  /** Vendetta holds older messages of the chat than this browser does. */
+  hasOlder(this: AppStore, topic?: string): boolean {
+    return chat.hasOlder(this.state, topic);
+  }
+
+  /** The chat's older messages are on their way. */
+  loadingOlder(this: AppStore, topic?: string): boolean {
+    return chat.loadingOlder(this.state, topic);
+  }
+
+  /** Asks for the chat's messages before the oldest held, as the owner scrolls up to it; nothing while some are on their way. */
+  loadOlder(this: AppStore, topic?: string) {
+    const [next, effects] = chat.loadOlder(this.state, topic);
+    this.state = next;
+    for (const effect of effects) if (effect.type === "older") this.askOlder(effect.topic, effect.before);
+    this.changed();
+  }
+
+  /** The owner's Retry on a chat whose history could not be read: the topic's `history` says how it goes. */
+  retryHistory(this: AppStore, topic: string) {
+    this.sendFrame({ type: "retry_history", topic });
+  }
+
+  /** Its `older_result` answers on this connection; a new one asks again for a gap. */
+  askOlder(this: AppStore, topic: string | undefined, before: string) {
+    this.sendFrame({ type: "older", request: `older-${Math.random().toString(36).slice(2, 10)}`, topic: topic ?? null, before, limit: 50 });
+  }
+
+  markRead(this: AppStore, topic?: string) {
+    const [next, upto] = chat.markAllRead(this.state, topic);
+    if (upto === undefined) return;
+    this.state = next;
+    this.sendFrame({ type: "read", topic: topic ?? null, upto: String(upto) });
+    this.updateBadge();
+    this.scheduleSave();
+    this.changed();
+  }
+
+  /** Whether Mark as Read for these would mark anything. */
+  hasUnread(this: AppStore, targets: { chats?: string[]; projects?: string[] }): boolean {
+    const key = `${targets.chats?.join("\n") ?? ""}\t${targets.projects?.join("\n") ?? ""}`;
+    let known = unreadFor.get(this.state);
+    if (!known) unreadFor.set(this.state, (known = new Map()));
+    let has = known.get(key);
+    if (has === undefined) {
+      has = chat.markable(this.state, chat.readCovers(this.state, targets.chats, targets.projects)).length > 0;
+      known.set(key, has);
+    }
+    return has;
+  }
+
+  /**
+   * Mark as Read for chats, managers, projects, or a selection: every chat
+   * they cover, each once, in one `read`. The toast says how many had
+   * anything unread; returns that.
+   */
+  markReadAll(this: AppStore, targets: { chats?: string[]; projects?: string[] }): number {
+    return this.markReadCovering(chat.readCovers(this.state, targets.chats, targets.projects));
+  }
+
+  /** How many chats have anything unread: what Mark all as read would mark. */
+  unreadChats(this: AppStore): number {
+    let count = unreadChatsOf.get(this.state);
+    if (count === undefined) unreadChatsOf.set(this.state, (count = chat.markable(this.state).length));
+    return count;
+  }
+
+  /** Mark all as read: every chat with anything unread, teams and shared chats included, in one `read`. */
+  markAllRead(this: AppStore): number {
+    return this.markReadCovering(chat.readAll(this.state));
+  }
+
+  markReadCovering(this: AppStore, topics: string[]): number {
+    const reads: { topic: string; upto: string }[] = [];
+    let state = this.state;
+    for (const topic of topics) {
+      const [next, upto] = chat.markAllRead(state, topic);
+      if (upto === undefined) continue;
+      state = next;
+      reads.push({ topic, upto: String(upto) });
+    }
+    if (reads.length > 0) {
+      this.state = state;
+      this.sendFrame({ type: "read", reads });
+      this.updateBadge();
+      this.scheduleSave();
+      this.changed();
+    }
+    this.showToast(reads.length === 0 ? "Nothing unread" : reads.length === 1 ? "Marked 1 chat as read" : `Marked ${reads.length} chats as read`);
+    return reads.length;
+  }
+
+  computeForeground(this: AppStore): boolean {
+    return document.visibilityState === "visible" && document.hasFocus() && !this.idle;
+  }
+
+  noteActivity(this: AppStore) {
+    this.idle = false;
+    if (this.isActiveWindow()) {
+      this.resetIdleTimer();
+      this.setForeground(true);
+    }
+  }
+
+  resetIdleTimer(this: AppStore) {
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      this.idle = true;
+      this.setForeground(false);
+    }, 120_000);
+  }
+
+  isActiveWindow(this: AppStore): boolean {
+    return document.visibilityState === "visible" && document.hasFocus();
+  }
+
+  syncForegroundTimers(this: AppStore, active: boolean) {
+    clearTimeout(this.idleTimer);
+    clearInterval(this.presenceTimer);
+    this.idleTimer = undefined;
+    this.presenceTimer = undefined;
+    if (!active) return;
+    this.resetIdleTimer();
+    this.presenceTimer = setInterval(() => this.sendPresence(), 60_000);
+  }
+
+  setForeground(this: AppStore, value: boolean) {
+    if (value === this.foreground) return;
+    this.foreground = value;
+    this.syncForegroundTimers(value);
+    this.sendPresence();
+    if (value) {
+      this.reconnectNow();
+      if (this.route.kind === "topic") this.markRead(this.route.topic);
+    } else this.flush();
+  }
+
+  /** The letters this device's keys bind, which the worker keeps plugin pages' letters clear of. */
+  sendKeys(this: AppStore) {
+    this.sendFrame({ type: "ui_keys", taken: [...boundLetters(this.shortcuts, MAC)].sort() });
+  }
+
+  sendPresence(this: AppStore) {
+    const frame: Record<string, unknown> = { type: "presence", foreground: this.foreground };
+    const topic = this.presenceTopic();
+    if (topic !== undefined) frame.topic = topic;
+    this.sendFrame(frame);
+  }
+
+  /** The chat presence names; null, the root chat, and none, a screen of chats, hold back every push. */
+  presenceTopic(this: AppStore): string | null | undefined {
+    if (this.route.kind === "topic") return this.route.topic ?? null;
+    if (this.route.kind === "command") return this.command?.lookingAt?.topic ?? this.masterTopic ?? null;
+    return undefined;
+  }
+
+  updateBadge(this: AppStore) {
+    const count = chat.totalUnread(this.state);
+    document.title = count ? `(${count}) Vendetta` : "Vendetta";
+    const nav = navigator as Navigator & { setAppBadge?: (n: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+    if (count) nav.setAppBadge?.(count).catch(() => {});
+    else nav.clearAppBadge?.().catch(() => {});
+  }
+
+  async enableNotifications(this: AppStore): Promise<NotificationPermission | "unsupported"> {
+    if (!("Notification" in window)) return "unsupported";
+    const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+    this.notificationsEnabled = permission === "granted";
+    writeLocal("notifications", this.notificationsEnabled);
+    this.changed();
+    return permission;
+  }
+
+  disableNotifications(this: AppStore) {
+    this.notificationsEnabled = false;
+    writeLocal("notifications", false);
+    this.changed();
+  }
+
+  notify(this: AppStore, message: Message) {
+    if (!this.notificationsEnabled && !this.pushEnabled) return;
+    // A muted chat notifies no one; its alerts still sound, as `alert` does.
+    if (message.topic && (!this.state.topics[message.topic] || this.state.topics[message.topic].muted)) return;
+    // A turn's in-between responses notify no one, as the server's pushes do not: only its end does.
+    if (!notifies(message)) return;
+    const body = chat.preview(this.state, message);
+    const title = message.topic && this.state.topics[message.topic]?.master ? "Master" : displayName(this.state, message.topic);
+    // In front, it shows in the page, as the iPhone app shows a push for another chat; over the
+    // root chat or a screen of chats, where the server pushes nothing, the screen shows it.
+    if (this.foreground) {
+      if (this.presenceTopic()) this.noticeAlert({ id: nextToastId(), message, chat: title, text: body || "New message" });
+      return;
+    }
+    // In the background the server's push shows it.
+    if (this.pushEnabled) return;
+    if (!this.notificationsEnabled || !("Notification" in window) || Notification.permission !== "granted") return;
+    const n = new Notification(title, { body: body || "New message", tag: `vendetta-${message.topic ?? "root"}` });
+    n.onclick = () => {
+      window.focus();
+      this.show({ kind: "topic", topic: message.topic });
+      n.close();
+    };
+  }
+
+  /** An agent's alert as it falls due: its sound, and a notification while this tab is hidden. */
+  alert(this: AppStore, message: Message, sound: AlertSound) {
+    if (this.alertSounds) this.alerts.play(sound);
+    if (message.topic && !this.state.topics[message.topic]) return;
+    // A root-chat alert says what sounded it, "From bambu-watch-p1p"; an agent's names its chat.
+    const source = message.topic ? undefined : sourceLabel(message);
+    const title = source ?? (message.topic && this.state.topics[message.topic]?.master ? "Master" : displayName(this.state, message.topic));
+    // In the background the server's push shows it.
+    if (this.pushEnabled && !this.foreground) return;
+    if (document.visibilityState === "hidden" && "Notification" in window && Notification.permission === "granted") {
+      const n = new Notification(title, { body: message.text || "Alert", tag: `vendetta-alert-${message.id}`, requireInteraction: sound === "alarm" });
+      n.onclick = () => {
+        window.focus();
+        this.show({ kind: "topic", topic: message.topic });
+        n.close();
+      };
+    } else if (!this.isViewing(message.topic) || pagesOpen().length) this.noticeAlert({ id: nextToastId(), message, chat: title, ...(source ? { source: true } : {}), sound });
+  }
+
+  noticeAlert(this: AppStore, notice: AlertNotice) {
+    this.alertNotice = notice;
+    this.changed();
+    setTimeout(() => this.dismissAlertNotice(notice.id), notice.sound ? ALERT_NOTICE_MS : MESSAGE_NOTICE_MS);
+  }
+
+  /** Takes the alert banner away: that one, or whichever shows. */
+  dismissAlertNotice(this: AppStore, id?: number) {
+    if (!this.alertNotice || (id !== undefined && this.alertNotice.id !== id)) return;
+    this.alertNotice = undefined;
+    this.changed();
+  }
+
+  /** Opens the alert's chat, closing a page or the media viewer that shows over it first. */
+  openAlertNotice(this: AppStore) {
+    const notice = this.alertNotice;
+    if (!notice) return;
+    for (const page of pagesOpen()) page.dispatchEvent(new Event("cancel", { cancelable: true }));
+    closeMedia();
+    this.alertNotice = undefined;
+    this.show({ kind: "topic", topic: notice.message.topic });
+  }
+
+  /** Turns Web Push on: the browser's permission, a subscription with the server's key, and the server told. */
+  async enablePush(this: AppStore): Promise<void> {
+    this.pushProblem = webPush.unsupported();
+    if (this.pushProblem) return this.changed();
+    const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+    if (permission !== "granted") {
+      this.pushProblem = permission === "denied" ? "Blocked in the browser’s site settings." : "Notifications were not allowed.";
+      return this.changed();
+    }
+    this.pushEnabled = true;
+    writeLocal("webPush", true);
+    await this.syncPush();
+  }
+
+  async disablePush(this: AppStore): Promise<void> {
+    this.pushEnabled = false;
+    this.pushProblem = undefined;
+    writeLocal("webPush", false);
+    this.sendFrame({ type: "web_push_unsubscribe" });
+    this.changed();
+    await webPush.unsubscribe().catch(() => {});
+  }
+
+  async syncPush(this: AppStore): Promise<void> {
+    if (!this.pushEnabled) return;
+    const key = this.state.webPushKey;
+    if (!key) {
+      // Said only once the server has: an older snapshot may lack it.
+      if (this.link.kind === "online") this.pushProblem = "The server has Web Push turned off.";
+      return this.changed();
+    }
+    if (webPush.unsupported() || Notification.permission !== "granted") {
+      this.pushProblem = Notification.permission === "denied" ? "Blocked in the browser’s site settings." : webPush.unsupported();
+      return this.changed();
+    }
+    try {
+      const subscription = await webPush.subscribe(key);
+      if (!this.pushEnabled || key !== this.state.webPushKey) return;
+      this.sendFrame({ type: "web_push_subscribe", key, subscription });
+      this.pushProblem = undefined;
+    } catch {
+      this.pushProblem = "The browser’s push service could not be reached. It is tried again on the next connection.";
+    }
+    this.changed();
+  }
+
+  setAlertSounds(this: AppStore, value: boolean) {
+    this.alertSounds = value;
+    writeLocal("alertSounds", value);
+    this.changed();
+  }
+
+  /** Asks the browser to allow notifications, which alerts use while this tab is hidden. */
+  async allowNotifications(this: AppStore): Promise<NotificationPermission | "unsupported"> {
+    if (!("Notification" in window)) return "unsupported";
+    const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+    this.changed();
+    return permission;
+  }
+
+  showToast(this: AppStore, text: string, error = false) {
+    this.toastFor({ id: nextToastId(), text, error }, 2800);
+  }
+
+  /** Something that worked, but not wholly, such as a manager that did not get its brief; it stays longer. */
+  showWarning(this: AppStore, text: string) {
+    this.toastFor({ id: nextToastId(), text, error: false, warning: true }, 9000);
+  }
+
+  toastFor(this: AppStore, toast: Toast, ms: number) {
+    this.toast = toast;
+    this.changed();
+    setTimeout(() => {
+      if (this.toast?.id === toast.id) {
+        this.toast = undefined;
+        this.changed();
+      }
+    }, ms);
+  }
+
+  dismissToast(this: AppStore) {
+    this.toast = undefined;
+    this.changed();
+  }
+}
