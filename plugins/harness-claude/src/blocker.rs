@@ -39,7 +39,15 @@ pub(crate) fn blocker(screen: &str) -> Option<Blocker> {
             if prompt.is_some_and(|index| lines[index + 1..].iter().any(|line| rule(line, '─'))) {
                 return None;
             }
-            let shown: Vec<&str> = lines
+            // A dialog Claude draws in the prompt's place, under its rule.
+            let start = match prompt {
+                None => lines
+                    .iter()
+                    .rposition(|line| rule(line, '─'))
+                    .map_or(0, |i| i + 1),
+                Some(_) => 0,
+            };
+            let shown: Vec<&str> = lines[start..]
                 .iter()
                 .copied()
                 .filter(|l| !l.trim().is_empty())
@@ -226,6 +234,23 @@ mod tests {
         };
         assert_eq!(options.len(), 4);
         assert_eq!(options[3].label, "Chat about this");
+    }
+
+    #[test]
+    fn claudes_refusal_dialog_is_its_own_text_and_choices() {
+        let screen = "❯ PROMPT\n● earlier words\n────────────────────────────\n  Session paused\n\n  Fable 5.2's safeguards flagged this message.\n\n  ❯ 1. Switch to Opus 4.8\n    2. Edit prompt and retry with Fable 5.2\n\n  enter to confirm · esc to cancel\n";
+        let Some(Blocker::Choice { question, options }) = blocker(screen) else {
+            panic!("not a choice");
+        };
+        assert_eq!(
+            question.as_deref(),
+            Some("Session paused\nFable 5.2's safeguards flagged this message.")
+        );
+        let labels: Vec<_> = options.iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            ["Switch to Opus 4.8", "Edit prompt and retry with Fable 5.2"]
+        );
     }
 
     #[test]
