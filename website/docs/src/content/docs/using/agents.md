@@ -1,7 +1,7 @@
 ---
 title: "Managed agents"
 description: "Agents Vendetta starts run in native panes inside one pinned Agents tab (window 0) per project, on your tmux server."
-lastUpdated: 2026-12-21
+lastUpdated: 2026-12-22
 lead: false
 ---
 
@@ -22,9 +22,9 @@ apps, and the Master all use the same launcher, unless you ask for a
   agent.
 - **Enter** on an agent selects and zooms its pane; scrollback and copy-mode work as
   usual. **Alt+z** shows the tab's agents side by side, and again zooms the one in focus.
-- Every agent shows its conversation's title: in tmux its pane's, elsewhere, such as a
-  plain terminal tab, the one its harness saved. Until it has one, it shows its folder's
-  name; a name you give it always wins.
+- Every agent shows its conversation's title: in tmux its pane's, or the one its harness
+  saved where the pane has none; elsewhere, such as a plain terminal tab, the saved one.
+  Until it has one, it shows its folder's name; a name you give it always wins.
 - Background launches never take your focus. A missing project session is created.
 - Closing the Agents tab or its session ends its agents. The tab closes itself when its
   last agent exits.

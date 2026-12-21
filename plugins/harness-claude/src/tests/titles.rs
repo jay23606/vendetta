@@ -87,6 +87,29 @@ both! {
         assert_eq!(title(), None, "never the whole transcript");
     }
 
+    // Claude 2.1.354 writes a given name again right before each title of its
+    // own. Wherever the part read begins, in the name or right after it, the
+    // title behind it never stands for it.
+    fn a_given_name_the_part_read_cuts_off_never_loses_to_claudes_title() {
+        let dir = tempdir();
+        let filler = |bytes: usize| claude_record(dir.path(), "reply", "assistant", "end_turn",
+            serde_json::json!([{"type": "text", "text": "x".repeat(bytes)}])).to_string();
+        // The file's end is `tail` bytes past `into` bytes of the name's line.
+        let cut = |tail: usize, into: usize| {
+            let after = tail + into - (custom("Mine").len() + 1) - (ai("Pair the Mac").len() + 1);
+            let last = filler(after - 1 - filler(0).len());
+            assert_eq!(last.len() + 1, after);
+            transcript(dir.path(), &[filler(0), custom("Mine"), ai("Pair the Mac"), last]);
+        };
+        for into in [0, 1, 40, custom("Mine").len(), custom("Mine").len() + 1] {
+            cut(256 * 1024, into);
+            assert_eq!(title().as_deref(), Some("Mine"), "{into} bytes into the name");
+            cut(2 * 1024 * 1024, into);
+            // Nothing further back is read: no title, never the wrong one.
+            assert_ne!(title().as_deref(), Some("Pair the Mac"), "{into} bytes into the name");
+        }
+    }
+
     fn a_conversation_with_no_transcript_yet_names_nothing_to_watch() {
         let dir = tempdir();
         let path = transcript(dir.path(), &[]);

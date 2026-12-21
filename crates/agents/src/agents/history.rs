@@ -41,17 +41,21 @@ pub use vendetta_protocol::history::{Activity, Entry};
 /// What only the worker does with a recorded conversation: read its
 /// transcript, and whether its process is gone.
 pub trait Recorded {
-    fn recover_title(&mut self) -> bool;
+    fn recover(&mut self, with_title: bool) -> bool;
+    fn recover_title(&mut self) -> bool {
+        self.recover(true)
+    }
     fn process_exited(&self) -> bool;
     fn transcript_gone(&self) -> bool;
 }
 
 impl Recorded for Entry {
-    /// Fill the title, cwd, and transcript from the exact transcript. `false`
-    /// for a session with no transcript of a harness whose transcript holds
-    /// its directory (`transcript_cwd`): one opened and closed before its
-    /// first message leaves nothing to restore.
-    fn recover_title(&mut self) -> bool {
+    /// Fill the cwd and transcript from the exact transcript, and its title
+    /// where that is wanted: no harness is asked for one that would not be
+    /// used. `false` for a session with no transcript of a harness whose
+    /// transcript holds its directory (`transcript_cwd`): one opened and
+    /// closed before its first message leaves nothing to restore.
+    fn recover(&mut self, with_title: bool) -> bool {
         let Some(provider) = vendetta_base::harnesses::id_of(&self.provider)
             .filter(|p| crate::agents::harness::capabilities(p).transcripts)
         else {
@@ -71,11 +75,12 @@ impl Recorded for Entry {
             .flatten();
         if let Some((key, stamp)) = &cached
             && let Some(recovered) = Recovered::get(key, stamp)
+            && (recovered.title.is_some() || !with_title)
         {
             if let Some(cwd) = recovered.cwd {
                 self.cwd = cwd;
             }
-            if let Some(title) = recovered.title {
+            if with_title && let Some(Some(title)) = recovered.title {
                 self.title = title;
             }
             self.session_file = key.2.to_string_lossy().into_owned();
@@ -93,16 +98,18 @@ impl Recorded for Entry {
             self.cwd.clone_from(&located.cwd);
             cwd = Some(located.cwd);
         }
-        let title = crate::agents::harness_link::link(provider)
-            .and_then(|link| {
-                link.get().titles(&[vendetta_harness::wire::TitleQuery {
-                    session_id: self.session_id.clone(),
-                    path: Some(path.clone()),
-                }])
-            })
-            .ok()
-            .and_then(|mut titles| titles.titles.remove(&self.session_id));
-        if let Some(title) = &title {
+        let title = with_title.then(|| {
+            crate::agents::harness_link::link(provider)
+                .and_then(|link| {
+                    link.get().titles(&[vendetta_harness::wire::TitleQuery {
+                        session_id: self.session_id.clone(),
+                        path: Some(path.clone()),
+                    }])
+                })
+                .ok()
+                .and_then(|mut titles| titles.titles.remove(&self.session_id))
+        });
+        if let Some(Some(title)) = &title {
             self.title.clone_from(title);
         }
         if let Some((key, stamp)) = cached
@@ -204,12 +211,13 @@ fn stamp(metadata: &fs::Metadata) -> Stamp {
     )
 }
 
-/// What [`Entry::recover_title`] read from a transcript, kept while the
+/// What [`Recorded::recover`] read from a transcript, kept while the
 /// file is unchanged: every listing of the history recovers each entry.
 struct Recovered {
     stamp: Stamp,
     cwd: Option<String>,
-    title: Option<String>,
+    /// The title it holds, if any; `None` until one was asked for.
+    title: Option<Option<String>>,
 }
 
 /// The provider, conversation, and transcript a hint resolves to.
@@ -1243,6 +1251,9 @@ fn refresh_journals(
     // Current monitor state/ranking wins; journal metadata fills missing resume
     // context without reviving an older activity or reordering live agents.
     for entry in &mut live {
+        // A title it has already is its pane's, which comes first; its
+        // harness's own conversation titles start blank (`live_entry`).
+        let titled = !entry.title.trim().is_empty();
         let key = entry.agent_key();
         if let Some(&position) = positions.get(&key) {
             entry.fill_metadata(&saved[position]);
@@ -1258,7 +1269,7 @@ fn refresh_journals(
         {
             entry.fill_metadata(&saved[position]);
         }
-        entry.recover_title();
+        entry.recover(!titled);
         processes.insert(key);
         if !entry.session_id.is_empty() {
             conversations.insert((entry.provider.clone(), entry.session_id.clone()));

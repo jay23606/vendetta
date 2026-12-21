@@ -1,6 +1,7 @@
 //! A Claude conversation's title: the `custom-title` its owner or a launch
 //! gave it, else the `ai-title` Claude wrote. Claude appends both to the
-//! transcript again and again, so its last part holds them.
+//! transcript again and again, a given name right before its own title, so
+//! its last part holds them.
 
 use serde::Deserialize;
 use std::{
@@ -35,15 +36,21 @@ pub(crate) fn conversation_title(file: &mut File, id: &str) -> Option<String> {
 }
 
 /// The title in the complete lines of the `limit` bytes from `start`; a line
-/// cut at either end is no record.
+/// cut at either end is no record. An `ai-title` right after the cut is not
+/// taken: the line cut may be the name given over it.
 fn title_in(file: &mut File, start: u64, limit: u64, id: &str) -> Option<String> {
     file.seek(SeekFrom::Start(start)).ok()?;
     let mut bytes = Vec::new();
     file.take(limit).read_to_end(&mut bytes).ok()?;
+    let whole = match start {
+        0 => &bytes[..],
+        _ => &bytes[bytes.iter().position(|byte| *byte == b'\n')? + 1..],
+    };
     let mut written = None;
     // The last `custom-title` decides: a blank one takes a given name back.
     let mut unnamed = false;
-    for line in bytes.split(|byte| *byte == b'\n').rev() {
+    let mut lines = whole.split(|byte| *byte == b'\n').rev().peekable();
+    while let Some(line) = lines.next() {
         // Every other record is left unparsed.
         if !line.windows(7).any(|part| part == b"-title\"") {
             continue;
@@ -60,7 +67,9 @@ fn title_in(file: &mut File, start: u64, limit: u64, id: &str) -> Option<String>
                 Some(title) => return Some(title),
                 None => unnamed = true,
             },
-            "ai-title" if written.is_none() => written = title(record.ai_title),
+            "ai-title" if written.is_none() && (start == 0 || lines.peek().is_some()) => {
+                written = title(record.ai_title);
+            }
             _ => {}
         }
     }

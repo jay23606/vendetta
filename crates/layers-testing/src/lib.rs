@@ -7,7 +7,7 @@
 pub mod fixture;
 pub mod reaper;
 
-use std::sync::Once;
+use std::sync::{Mutex, Once};
 use vendetta_harness::Plugin;
 use vendetta_protocol::Declaration;
 
@@ -34,6 +34,14 @@ pub const WATCHED: &str = "watched";
 /// each title is `$FIXTURE_AGENT_DIR/titles/<id>`.
 pub const STORED: &str = "stored";
 
+/// The harness the tests of what the worker does for a harness that titles its
+/// pane and keeps its conversations' titles in their transcripts (as Claude)
+/// reach: the fixture's transcripts, each title asked for in [`TITLES_ASKED`].
+pub const TITLED: &str = "titled";
+
+/// The conversations whose titles were read of [`TITLED`], in order.
+pub static TITLES_ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 /// Makes this a test process serving the fixture harnesses
 /// (`vendetta_base::harnesses::serve_in_process`). Every test that reaches a
 /// harness, tmux, or the plugins calls it first; later calls do nothing.
@@ -47,6 +55,7 @@ pub fn serve() {
             &Recorded,
             &Watched,
             &Stored,
+            &Titled,
         ])
     });
 }
@@ -152,6 +161,41 @@ impl Plugin for Watched {
     }
     fn status_records(&self) -> Option<Box<dyn vendetta_harness::StatusRecords>> {
         Some(Box::new(WatchedRecords(None)))
+    }
+}
+
+struct Titled;
+
+impl Plugin for Titled {
+    fn id(&self) -> &'static str {
+        TITLED
+    }
+    fn declaration(&self) -> Declaration {
+        serde_json::from_value(serde_json::json!({
+            "id": TITLED,
+            "name": "Titled",
+            "icon": {"glyph": "N", "fallback": "Titled", "color": "#6789ab"},
+            "capabilities": ["transcripts", "conversation_titles", "titles_pane"],
+            "detect": {"names": ["titled-agent"]},
+        }))
+        .unwrap()
+    }
+    fn session_roots(&self, home: Option<&std::path::Path>) -> Vec<std::path::PathBuf> {
+        fixture::Fixture.session_roots(home)
+    }
+    fn session_layout(&self, id: &str) -> Option<vendetta_harness::SessionLayout> {
+        fixture::Fixture.session_layout(id)
+    }
+    fn session_header(
+        &self,
+        reader: &mut dyn std::io::BufRead,
+        id: &str,
+    ) -> Option<(String, String)> {
+        fixture::Fixture.session_header(reader, id)
+    }
+    fn conversation_title(&self, file: &mut std::fs::File, id: &str) -> Option<String> {
+        TITLES_ASKED.lock().unwrap().push(id.to_owned());
+        fixture::Fixture.conversation_title(file, id)
     }
 }
 
