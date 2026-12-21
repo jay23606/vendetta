@@ -1,0 +1,575 @@
+//! Message queries, upsert/merge, outgoing placeholders, read markers, and persistence for [`super::Chat`].
+
+use super::Chat;
+use super::state::{
+    Changes, FORMAT, MAX_MESSAGES, State, UNCONFIRMED, delivery, key, later, reason, same_content,
+    sort_key,
+};
+use crate::models::{AgentState, Delivery, Message, Sender, Topic};
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+use vendetta_app_wire as wire;
+
+/// Whether a message adds to a chat's unread count; a muted chat's own replies
+/// never do, since the owner muted them.
+fn counts(message: &Message, muted: bool) -> bool {
+    if muted {
+        message.counts_unread_muted()
+    } else {
+        message.counts_unread()
+    }
+}
+
+impl Chat {
+    // MARK: Messages
+
+    pub fn find(&self, topic: Option<&str>, id: &str) -> Option<&Message> {
+        self.state
+            .messages
+            .get(&key(topic))?
+            .iter()
+            .find(|m| m.id == id)
+    }
+
+    pub fn list(&self, k: &str) -> &[Message] {
+        self.state.messages.get(k).map_or(&[], Vec::as_slice)
+    }
+
+    /// The owner's message sent under `client_id`, its local placeholder or the server's copy.
+    pub fn find_local(&self, client_id: &str) -> Option<&Message> {
+        self.state
+            .messages
+            .values()
+            .flatten()
+            .find(|m| m.from == Sender::Owner && m.client_id.as_deref() == Some(client_id))
+    }
+
+    /// Content keys (`same`) of the messages held, each with its chat's
+    /// conversation (`app_wire::known_key`), newest first, at most `limit`: a
+    /// `hello` lists them as `known`, so a snapshot leaves out the transcript
+    /// history held here, never the same text in another chat.
+    pub fn known_keys(&self, limit: usize) -> Vec<String> {
+        let mut all: Vec<&Message> = self.state.messages.values().flatten().collect();
+        all.sort_by_key(|a| std::cmp::Reverse(a.ts));
+        all.into_iter()
+            .flat_map(|m| {
+                let conversation = m.topic.as_deref().map_or("", |topic| {
+                    self.state
+                        .topics
+                        .get(topic)
+                        .and_then(|t| t.fleet_key.as_deref())
+                        .unwrap_or(topic)
+                });
+                m.same
+                    .iter()
+                    .flatten()
+                    .map(move |key| vendetta_app_wire::known_key(conversation, key))
+            })
+            .take(limit)
+            .collect()
+    }
+
+    /// When a chat was last active, as the list orders it: its newest
+    /// message's time outside a folded routine run, else when it was made.
+    pub fn activity(&self, topic: &Topic) -> i64 {
+        self.latest(&topic.id).map_or(topic.created_ms, |m| m.ts)
+    }
+
+    /// What a chat's row says under its title while its agent is in
+    /// `state`, from its newest message outside a folded routine run (its
+    /// newest at all when it holds only those); none while it has none.
+    pub fn row_preview(&self, topic: Option<&str>, state: AgentState) -> Option<String> {
+        let list = self.list(&key(topic));
+        self.latest(&key(topic))
+            .or(list.last())
+            .map(|m| m.row_preview(state))
+    }
+
+    /// A chat's newest message that no folded routine run holds: the card, its
+    /// work and its routine replies leave the row as they were.
+    fn latest(&self, k: &str) -> Option<&Message> {
+        let list = self.list(k);
+        let spans = crate::rows::routine_spans(list);
+        list.iter().enumerate().rev().find_map(|(at, m)| {
+            let held = spans
+                .iter()
+                .any(|&(first, end, _)| (first..end).contains(&at));
+            (!held && !m.routine).then_some(m)
+        })
+    }
+
+    /// The cards above a chat's composer for messages sent while its agent works (`queued`).
+    pub fn queued(
+        &self,
+        topic: Option<&str>,
+        running: bool,
+        delivers_now: bool,
+    ) -> crate::queued::Queued {
+        crate::queued::cards(
+            self.state.queues.get(&key(topic)),
+            self.list(&key(topic)),
+            running,
+            delivers_now,
+        )
+    }
+
+    /// A chat's pinned plan as one bar (`plan_bar`); none while it has no plan or the plan has no steps.
+    pub fn plan_bar(&self, topic: Option<&str>) -> Option<crate::plan_bar::PlanBar> {
+        self.state
+            .progress
+            .get(&key(topic))
+            .and_then(crate::plan_bar::bar)
+    }
+
+    /// When a chat's running turn began, over every message it holds
+    /// (`models::turn_start`).
+    pub fn turn_start(&self, topic: Option<&str>, started: Option<i64>, seen_ms: i64) -> i64 {
+        crate::models::turn_start(self.list(&key(topic)), started, seen_ms)
+    }
+
+    /// A message as the chat shows it: a held one, or by `id~index` one of
+    /// a running turn's responses (`Message::displayed`).
+    pub fn shown(&self, topic: Option<&str>, id: &str) -> Option<Message> {
+        if let Some(message) = self.find(topic, id) {
+            return Some(message.clone());
+        }
+        let (held, index) = id.rsplit_once('~')?;
+        let index: usize = index.parse().ok()?;
+        let message = self.find(topic, held)?;
+        let count = message.responses.as_ref().map_or(0, Vec::len);
+        (index < count).then(|| message.displayed().swap_remove(index))
+    }
+
+    /// The prose a shown message reads aloud; with `tool_calls` hidden, a
+    /// response without its tool lines, as the chat shows it.
+    pub fn spoken_text(&self, topic: Option<&str>, id: &str, tool_calls: bool) -> String {
+        let Some(mut message) = self.shown(topic, id) else {
+            return String::new();
+        };
+        if !tool_calls && message.step {
+            message.text = crate::markdown::without_tool_calls(&message.text);
+        }
+        message.spoken_text()
+    }
+
+    pub(super) fn update(
+        &mut self,
+        topic: Option<&str>,
+        id: &str,
+        change: impl FnOnce(&mut Message),
+    ) {
+        let k = key(topic);
+        let Some(message) = self
+            .state
+            .messages
+            .get_mut(&k)
+            .and_then(|l| l.iter_mut().find(|m| m.id == id))
+        else {
+            return;
+        };
+        change(message);
+        self.changes.chat(&k).updated.insert(id.to_owned());
+    }
+
+    pub(super) fn update_local(&mut self, client_id: &str, change: impl FnOnce(&mut Message)) {
+        for (k, list) in self.state.messages.iter_mut() {
+            if let Some(message) = list
+                .iter_mut()
+                .find(|m| m.client_id.as_deref() == Some(client_id) && m.from == Sender::Owner)
+            {
+                change(message);
+                let id = message.id.clone();
+                self.changes
+                    .messages
+                    .entry(k.clone())
+                    .or_default()
+                    .updated
+                    .insert(id);
+                return;
+            }
+        }
+    }
+
+    /// Inserts or replaces each message in order by ID; owner echoes replace
+    /// their local placeholder. Each chat's list is sorted at most once.
+    pub fn upsert_all(&mut self, incoming: Vec<Message>) {
+        let mut batches: Vec<(String, Vec<Message>)> = Vec::new();
+        for message in incoming {
+            let k = key(message.topic.as_deref());
+            match batches.iter_mut().find(|(b, _)| *b == k) {
+                Some((_, batch)) => batch.push(message),
+                None => batches.push((k, vec![message])),
+            }
+        }
+        for (k, batch) in batches {
+            let mut list = self.state.messages.remove(&k).unwrap_or_default();
+            let change = self.changes.messages.entry(k.clone()).or_default();
+            // A large batch looks up IDs and live content by hash, built once.
+            let hashed = batch.len() >= 16;
+            let mut positions: Option<HashMap<String, usize>> = None;
+            let mut live: Option<HashSet<String>> = None;
+            let mut sorted = true;
+            let mut removed = false;
+            let mut appended: Vec<String> = Vec::new();
+            fn position(
+                list: &[Message],
+                positions: &mut Option<HashMap<String, usize>>,
+                hashed: bool,
+                id: &str,
+            ) -> Option<usize> {
+                if !hashed {
+                    return list.iter().position(|m| m.id == id);
+                }
+                positions
+                    .get_or_insert_with(|| {
+                        list.iter()
+                            .enumerate()
+                            .map(|(i, m)| (m.id.clone(), i))
+                            .collect()
+                    })
+                    .get(id)
+                    .copied()
+            }
+            for mut message in batch {
+                // Nothing to show; an edit that empties a message removes it.
+                if message.is_blank() {
+                    if let Some(index) = position(&list, &mut positions, hashed, &message.id) {
+                        list.remove(index);
+                        positions = None;
+                        removed = true;
+                    }
+                    continue;
+                }
+                // Transcript history and live delivery can carry the same message.
+                if message.history {
+                    let repeats = if hashed {
+                        let live = live.get_or_insert_with(|| {
+                            list.iter()
+                                .filter(|m| !m.history)
+                                .flat_map(|m| m.same.iter().flatten().cloned())
+                                .collect()
+                        });
+                        message.same.iter().flatten().any(|s| live.contains(s))
+                    } else {
+                        list.iter().any(|m| !m.history && same_content(m, &message))
+                    };
+                    if repeats {
+                        // A corrected copy of a history message that matches a live one also retires the earlier copy.
+                        if let Some(index) = position(&list, &mut positions, hashed, &message.id)
+                            && list[index].history
+                        {
+                            list.remove(index);
+                            positions = None;
+                            removed = true;
+                        }
+                        continue;
+                    }
+                } else if message.same.as_ref().is_some_and(|s| !s.is_empty()) {
+                    let before = list.len();
+                    list.retain(|m| !(m.history && same_content(m, &message)));
+                    if list.len() != before {
+                        positions = None;
+                        removed = true;
+                    }
+                    if let Some(live) = live.as_mut() {
+                        live.extend(message.same.iter().flatten().cloned());
+                    }
+                }
+                if let Some(index) = position(&list, &mut positions, hashed, &message.id) {
+                    let previous = &list[index];
+                    if message.from == Sender::Owner {
+                        message.delivery = delivery(previous, &message);
+                        message.reason = reason(previous, &message);
+                    }
+                    if sort_key(previous) != sort_key(&message) {
+                        sorted = false;
+                    }
+                    change.updated.insert(message.id.clone());
+                    list[index] = message;
+                    continue;
+                }
+                if message.from == Sender::Owner
+                    && let Some(client) = message.client_id.clone()
+                    && let Some(index) = list.iter().position(|m| {
+                        m.client_id.as_deref() == Some(&client) && m.from == Sender::Owner
+                    })
+                {
+                    message.delivery = delivery(&list[index], &message);
+                    message.reason = reason(&list[index], &message);
+                    list.remove(index);
+                    positions = None;
+                    removed = true;
+                }
+                if list
+                    .last()
+                    .is_some_and(|last| sort_key(last) > sort_key(&message))
+                {
+                    sorted = false;
+                }
+                if let Some(positions) = positions.as_mut() {
+                    positions.insert(message.id.clone(), list.len());
+                }
+                appended.push(message.id.clone());
+                list.push(message);
+            }
+            if !sorted {
+                list.sort_by_key(sort_key);
+            }
+            let trimmed = list.len() > MAX_MESSAGES;
+            if trimmed {
+                list.drain(..list.len() - MAX_MESSAGES);
+            }
+            if removed || !sorted || trimmed {
+                change.reordered = true;
+                change.updated.extend(appended);
+            } else {
+                change.appended.extend(appended);
+            }
+            if !list.is_empty() {
+                self.state.messages.insert(k, list);
+            } else if change.updated.is_empty() && change.appended.is_empty() && !change.reordered {
+                // Nothing held and nothing changed: no change to report.
+                self.changes.messages.remove(&k);
+            } else {
+                self.changes.chat(&k).reordered = true;
+            }
+        }
+    }
+
+    /// A local placeholder for a message being sent, with the sending fields
+    /// of a wire message (`topic`, `ts`, `kind`, `text`, `blobs`, `reply_to`,
+    /// `page`, `marks`, `marked`, `spoken`).
+    pub fn add_outgoing(&mut self, client_id: &str, outgoing: &Value) -> bool {
+        let mut fields = outgoing.as_object().cloned().unwrap_or_default();
+        fields.insert("id".into(), format!("local-{client_id}").into());
+        fields.insert("from".into(), "owner".into());
+        fields.insert("format".into(), "plain".into());
+        fields.insert("client_id".into(), client_id.into());
+        fields.entry("kind").or_insert("text".into());
+        fields.entry("text").or_insert("".into());
+        let Some(mut message) = Message::from_json(Value::Object(fields)) else {
+            return false;
+        };
+        message.delivery = Some(Delivery::Sending);
+        self.upsert_all(vec![message]);
+        true
+    }
+
+    pub(super) fn confirm_sent(&mut self, client_id: &str, id: &str) {
+        for (k, list) in self.state.messages.iter_mut() {
+            let Some(index) = list
+                .iter()
+                .position(|m| m.client_id.as_deref() == Some(client_id) && m.from == Sender::Owner)
+            else {
+                continue;
+            };
+            if list
+                .iter()
+                .any(|m| m.id == id && m.client_id.as_deref() != Some(client_id))
+            {
+                return;
+            }
+            let message = &mut list[index];
+            if message.id.starts_with("local-") {
+                message.id = id.to_owned();
+            }
+            // Vendetta took it, whatever this device last feared.
+            if message.delivery == Some(Delivery::Failed) {
+                message.delivery = Some(Delivery::Queued);
+                message.error = None;
+            } else {
+                message.delivery = later(message.delivery, Some(Delivery::Queued));
+            }
+            list.sort_by_key(sort_key);
+            let change = self.changes.messages.entry(k.clone()).or_default();
+            change.reordered = true;
+            change.updated.insert(id.to_owned());
+            return;
+        }
+    }
+
+    /// Sends still waiting to hear whether Vendetta took them, but for those
+    /// `keep` names, become failed: the web's uploads go on across a new
+    /// connection and send once they end. Returns their client IDs.
+    pub fn fail_unconfirmed_except(&mut self, keep: &[String]) -> Vec<String> {
+        let mut failed = Vec::new();
+        for (k, list) in self.state.messages.iter_mut() {
+            for m in list.iter_mut().filter(|m| {
+                m.from == Sender::Owner
+                    && m.delivery == Some(Delivery::Sending)
+                    && !m.client_id.as_ref().is_some_and(|id| keep.contains(id))
+            }) {
+                m.delivery = Some(Delivery::Failed);
+                m.error = Some(UNCONFIRMED.to_owned());
+                failed.extend(m.client_id.clone());
+                self.changes
+                    .messages
+                    .entry(k.clone())
+                    .or_default()
+                    .updated
+                    .insert(m.id.clone());
+            }
+        }
+        failed
+    }
+
+    /// Removes these messages, such as a terminal snapshot the app showed in a sheet.
+    pub fn remove(&mut self, topic: Option<&str>, ids: &[String]) {
+        let k = key(topic);
+        let Some(list) = self.state.messages.get_mut(&k) else {
+            return;
+        };
+        let before = list.len();
+        list.retain(|m| !ids.contains(&m.id));
+        if list.len() == before {
+            return;
+        }
+        if list.is_empty() {
+            self.state.messages.remove(&k);
+        }
+        self.changes.chat(&k).reordered = true;
+    }
+
+    /// Removes a failed message, as the owner discarded it or it goes again under its ID.
+    pub fn discard(&mut self, client_id: &str) {
+        let keys: Vec<String> = self.state.messages.keys().cloned().collect();
+        for k in keys {
+            let list = self.state.messages.get_mut(&k).expect("a held chat");
+            let before = list.len();
+            list.retain(|m| {
+                !(m.client_id.as_deref() == Some(client_id) && m.delivery == Some(Delivery::Failed))
+            });
+            if list.len() != before {
+                if list.is_empty() {
+                    self.state.messages.remove(&k);
+                }
+                self.changes.chat(&k).reordered = true;
+            }
+        }
+    }
+
+    /// Forgets the queued messages a server restart dropped from a chat,
+    /// as the owner queued them again or let them go.
+    pub fn forget_dropped(&mut self, topic: &str) -> Vec<wire::QueueItem> {
+        let items = self.state.dropped.remove(topic).unwrap_or_default();
+        if !items.is_empty() {
+            self.changes.dropped = true;
+        }
+        items
+    }
+
+    // MARK: Reading
+
+    pub fn read_marker(&self, topic: Option<&str>) -> u64 {
+        match topic {
+            Some(topic) => self.state.topics.get(topic).map_or(0, |t| t.read),
+            None => self.state.root_read,
+        }
+    }
+
+    pub fn mark_read(&mut self, topic: Option<&str>, upto: u64) {
+        match topic {
+            Some(topic) => {
+                if let Some(current) = self.state.topics.get_mut(topic)
+                    && upto > current.read
+                {
+                    current.read = upto;
+                    self.changes.topics.insert(topic.to_owned());
+                }
+            }
+            None => self.state.root_read = self.state.root_read.max(upto),
+        }
+    }
+
+    /// The marker that would mark everything read, if it is past the current one.
+    pub fn unread_upto(&self, topic: Option<&str>) -> Option<u64> {
+        let muted = self.is_muted(topic);
+        let newest = self
+            .list(&key(topic))
+            .iter()
+            .rev()
+            .find(|m| counts(m, muted))?;
+        (newest.numeric_id() > self.read_marker(topic)).then(|| newest.numeric_id())
+    }
+
+    /// Marks everything read and returns the server marker to send, if it advanced.
+    pub fn mark_all_read(&mut self, topic: Option<&str>) -> Option<u64> {
+        let upto = self.unread_upto(topic)?;
+        self.mark_read(topic, upto);
+        Some(upto)
+    }
+
+    fn is_muted(&self, topic: Option<&str>) -> bool {
+        topic.is_some_and(|t| self.state.topics.get(t).is_some_and(|t| t.muted))
+    }
+
+    pub fn unread(&self, topic: Option<&str>) -> usize {
+        let muted = self.is_muted(topic);
+        let read = self.read_marker(topic);
+        let mut count = 0;
+        // Lists are in ID order: everything before the first read message is read.
+        for message in self.list(&key(topic)).iter().rev() {
+            let id = message.numeric_id();
+            if id > 0 && id <= read {
+                break;
+            }
+            // Progress, a worker's note or a quiet message counts as read.
+            if counts(message, muted) && id > read {
+                count += 1;
+            }
+        }
+        count
+    }
+
+    // MARK: Saving
+
+    /// Everything but the messages, as saved, with the cursor it is current
+    /// to: a resumed connection sends only what changed after it, so every
+    /// topic field the worker sent is kept. Admin is this device's alone.
+    pub fn save_meta(&self) -> String {
+        let mut state = self.state.clone();
+        state.format = FORMAT;
+        state.features.admin = false;
+        serde_json::to_string(&state).unwrap_or_default()
+    }
+
+    /// One chat's messages, as saved.
+    pub fn save_chat(&self, k: &str) -> String {
+        serde_json::to_string(self.list(k)).unwrap_or_default()
+    }
+
+    /// Replaces the state held with a saved one; false when it cannot be read
+    /// or was saved in another format, and the state starts over.
+    pub fn load_meta(&mut self, json: &str) -> bool {
+        match serde_json::from_str::<State>(json) {
+            Ok(state) if state.format == FORMAT => {
+                self.state = state;
+                self.changes = Changes::default();
+                true
+            }
+            _ => {
+                self.state = State::default();
+                false
+            }
+        }
+    }
+
+    /// One saved chat's messages; false when they cannot be read.
+    pub fn load_chat(&mut self, k: &str, json: &str) -> bool {
+        match serde_json::from_str::<Vec<Message>>(json) {
+            Ok(list) if !list.is_empty() => {
+                self.state.messages.insert(k.to_owned(), list);
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Messages moved to the chat `to`.
+pub(super) fn retopic(messages: Vec<Message>, to: &str) -> impl Iterator<Item = Message> + '_ {
+    messages.into_iter().map(move |mut message| {
+        message.topic = Some(to.to_owned());
+        message
+    })
+}
