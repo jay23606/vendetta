@@ -1,0 +1,850 @@
+//! Key routing, list/search/dialog navigation, and preview panel input for `ChatView`.
+use super::{
+    ChatAction, ChatView, Dialog, Focus, Outcome, Start, chat_actions, list, nav, now_ms, planning,
+    queue, snooze, transcript, usage,
+};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use vendetta_app_wire::TopicHistory;
+use vendetta_kit::models::AgentState;
+use vendetta_kit::waiting;
+
+impl ChatView {
+    pub(crate) fn paste(&mut self, text: &str) {
+        match self.focus {
+            Focus::Composer => {
+                if !self.paste_files(text) {
+                    self.composer.paste(text);
+                }
+            }
+            Focus::Search => {
+                self.filter.query.push_str(&crate::dialog::one_line(text));
+                self.rebuild();
+            }
+            Focus::List | Focus::Chat if self.model.open.is_some() => {
+                self.focus = Focus::Composer;
+                if !self.paste_files(text) {
+                    self.composer.paste(text);
+                }
+            }
+            _ => {}
+        }
+        if self.focus == Focus::Composer
+            && let Some(topic) = self.composer_topic.clone()
+        {
+            self.remember_draft(&topic);
+            self.drafts.save(false);
+        }
+    }
+
+    pub(crate) fn key(&mut self, key: KeyEvent) -> Outcome {
+        let outcome = self.handle(key);
+        self.deliver();
+        self.flush();
+        outcome
+    }
+
+    pub(super) fn handle(&mut self, key: KeyEvent) -> Outcome {
+        self.model.toast = None;
+        if self.help {
+            // Arrows and pages scroll the overlay; any other key closes it.
+            let by: isize = match key.code {
+                KeyCode::Down | KeyCode::Char('j') => 1,
+                KeyCode::Up | KeyCode::Char('k') => -1,
+                KeyCode::PageDown | KeyCode::Char(' ') => 10,
+                KeyCode::PageUp => -10,
+                KeyCode::Home => isize::MIN / 2,
+                KeyCode::End => isize::MAX / 2,
+                _ => {
+                    self.help = false;
+                    return Outcome::Stay;
+                }
+            };
+            self.help_scroll = (self.help_scroll as isize).saturating_add(by).max(0) as usize;
+            return Outcome::Stay;
+        }
+        if self.dialog.is_some() {
+            self.dialog_key(key);
+            return Outcome::Stay;
+        }
+        if self.chat_menu.is_some() {
+            return self.chat_menu_key(key);
+        }
+        if self.reading_key(key) {
+            return Outcome::Stay;
+        }
+        if matches!(self.start, Start::Planning(_) | Start::Off(_)) {
+            return match self.keys.action(key, false) {
+                Some(ChatAction::CheatSheet) => {
+                    self.help = true;
+                    self.help_scroll = 0;
+                    Outcome::Stay
+                }
+                Some(ChatAction::RetryHistory) => {
+                    if let Start::Off(off) = &mut self.start
+                        && off.again.is_none()
+                    {
+                        off.again = Some(planning(self.wake.clone()));
+                    }
+                    Outcome::Stay
+                }
+                _ => Outcome::Stay,
+            };
+        }
+        if self.focus == Focus::List {
+            self.list_key_at = Some(std::time::Instant::now());
+        }
+        match self.focus {
+            Focus::Search => return self.search_key(key),
+            Focus::Composer => return self.composer_key(key),
+            Focus::List | Focus::Chat => {}
+        }
+        let page = self.page.take();
+        // After `g`, a plugin page's letter opens it on the Overview.
+        if std::mem::take(&mut self.going) {
+            if let KeyCode::Char(c) = key.code
+                && key.modifiers.is_empty()
+            {
+                match self.nav_letters().into_iter().find(|n| n.letter == c) {
+                    Some(nav) => {
+                        return Outcome::Page {
+                            plugin: nav.plugin,
+                            page: nav.page,
+                        };
+                    }
+                    None => self.model.toast = Some((format!("No plugin page has {c}."), true)),
+                }
+            }
+            return Outcome::Stay;
+        }
+        // Rename and Delete are the terminal's own fixed keys.
+        if key.modifiers.is_empty() {
+            match key.code {
+                KeyCode::F(2) => return self.rename(),
+                KeyCode::Delete => return self.delete(),
+                _ => {}
+            }
+        }
+        match self.keys.action(key, false) {
+            Some(ChatAction::Row(digit)) => {
+                let digit = char::from(b'0' + digit);
+                // In the open chat a digit presses the card's button.
+                if page.is_none() && self.focus == Focus::Chat && self.pick_card(digit) {
+                    return Outcome::Stay;
+                }
+                self.open_row(list::row_index(page, digit));
+                Outcome::Stay
+            }
+            // A page letter waits for its digit.
+            Some(ChatAction::ListPage(letter)) => {
+                self.page = Some(letter);
+                Outcome::Stay
+            }
+            Some(action) => self.act(action),
+            None => {
+                self.navigate(key);
+                Outcome::Stay
+            }
+        }
+    }
+
+    /// What Usage & context's chat's agent can switch to, and its provider:
+    /// none until its provider is read, or where it can't switch live.
+    pub(super) fn usage_choices(&self, topic: &str) -> Option<(usage::Choices, String)> {
+        let provider = self
+            .model
+            .infos
+            .get(topic)?
+            .read
+            .as_ref()?
+            .0
+            .provider
+            .clone();
+        let choices = usage::choices(&provider, self.model.topic(topic)?)?;
+        Some((choices, provider))
+    }
+
+    /// The plugins' pages by letter, as the worker gives them.
+    pub(crate) fn nav_letters(&self) -> Vec<nav::NavLetter> {
+        nav::letters(&self.model.contributions)
+    }
+
+    /// The chat Rename and Delete act on: in the list, its selected row;
+    /// else the open chat.
+    pub(super) fn acted_on(&self) -> Option<String> {
+        match self.focus {
+            Focus::List => self.selected_topic().or_else(|| self.model.open.clone()),
+            _ => self.model.open.clone().or_else(|| self.selected_topic()),
+        }
+    }
+
+    pub(super) fn rename(&mut self) -> Outcome {
+        if let Some(topic) = self.acted_on() {
+            let name = self
+                .model
+                .topic(&topic)
+                .map(|t| t.title.clone())
+                .unwrap_or_default();
+            self.dialog = Some(Dialog::Rename { topic, name });
+        }
+        Outcome::Stay
+    }
+
+    pub(super) fn delete(&mut self) -> Outcome {
+        let mut topics: Vec<String> = self.picked.iter().cloned().collect();
+        topics.sort();
+        if topics.is_empty() {
+            topics.extend(self.acted_on());
+        }
+        if !topics.is_empty() {
+            self.dialog = Some(Dialog::Delete { topics });
+        }
+        Outcome::Stay
+    }
+
+    /// Whether keys go to text being typed: the message box or the search.
+    /// Ctrl+C in the message box: empties it when it holds text, which the
+    /// next Ctrl+C would quit with. False when there was none.
+    pub(crate) fn clear_box(&mut self) -> bool {
+        if self.focus != Focus::Composer || !self.composer.clear() {
+            return false;
+        }
+        if let Some(topic) = self.composer_topic.clone() {
+            self.remember_draft(&topic);
+            self.drafts.save(true);
+        }
+        self.model.toast = Some((
+            "Cleared · Ctrl+Z brings it back; Ctrl+C again quits".into(),
+            false,
+        ));
+        true
+    }
+
+    pub(crate) fn typing(&self) -> bool {
+        matches!(self.focus, Focus::Composer | Focus::Search)
+    }
+
+    /// Enter on a selected `edits_link` (`vendetta://page/diff/work-…`) opens
+    /// that plugin page directly in the chooser.
+    pub(super) fn open_edit_link(&self) -> Option<Outcome> {
+        let topic = self.model.open.as_deref()?;
+        let id = self.model.chats.get(topic)?.view.selected.as_deref()?;
+        let url = id.strip_prefix(transcript::EDIT_LINK_PREFIX)?;
+        let (plugin, page) = vendetta_kit::ui::diff::page_link(url)?;
+        Some(Outcome::Page { plugin, page })
+    }
+
+    /// Enter on the selected folded run, live edit card, expandable tool row,
+    /// settled approval, or answered question opens or closes it; true when it
+    /// was one.
+    pub(super) fn toggle_selected(&mut self) -> bool {
+        let Some(topic) = self.model.open.clone() else {
+            return false;
+        };
+        let Some(id) = self.model.ui(&topic).view.selected.clone() else {
+            return false;
+        };
+        if let Some(key) = transcript::tool_part_key(&id).map(str::to_owned) {
+            let opening = {
+                let unfolded = &mut self.model.ui(&topic).view.unfolded;
+                if unfolded.remove(&id) {
+                    false
+                } else {
+                    unfolded.insert(id);
+                    true
+                }
+            };
+            if opening {
+                self.model.request_tool_detail(&topic, &key);
+            }
+            self.generation += 1;
+            return true;
+        }
+        let foldable = id.starts_with("responses-")
+            || id.starts_with(transcript::EDIT_PREFIX)
+            || self
+                .model
+                .chat
+                .shown(Some(&topic), &id)
+                .is_some_and(|message| {
+                    let pending = self.drawn.as_ref().is_some_and(|d| {
+                        d.transcript
+                            .cards
+                            .iter()
+                            .any(|c| c.message == id && !c.choices.is_empty())
+                    });
+                    vendetta_kit::rows::is_resolved_question(&message)
+                        || transcript::is_team_update(&message)
+                        || message.answered.is_some()
+                        || (message.approval.is_some() && !pending)
+                });
+        if !foldable {
+            return false;
+        }
+        let unfolded = &mut self.model.ui(&topic).view.unfolded;
+        if !unfolded.remove(&id) {
+            unfolded.insert(id);
+        }
+        self.generation += 1;
+        true
+    }
+
+    pub(super) fn act(&mut self, action: ChatAction) -> Outcome {
+        let open = self.model.open.clone();
+        match action {
+            ChatAction::SearchChats => self.focus = Focus::Search,
+            ChatAction::NewAgent => return self.new_agent(),
+            ChatAction::SelectAgents => {
+                if let Some(topic) = self.selected_topic()
+                    && !self.picked.remove(&topic)
+                {
+                    self.picked.insert(topic);
+                }
+            }
+            ChatAction::MarkAllRead => self.model.mark_all_read(),
+            ChatAction::MarkRead => {
+                if let Some(topic) = open.or_else(|| self.selected_topic()) {
+                    self.model.mark_read(&topic);
+                }
+            }
+            ChatAction::Master | ChatAction::TalkToMaster => {
+                let master = self
+                    .model
+                    .chat
+                    .state
+                    .topics
+                    .values()
+                    .filter(|t| t.master)
+                    .max_by_key(|t| self.model.chat.activity(t))
+                    .map(|t| t.id.clone());
+                match master {
+                    Some(master) => {
+                        self.open_chat(&master);
+                        if action == ChatAction::TalkToMaster {
+                            self.focus = Focus::Composer;
+                        }
+                    }
+                    None => self.model.toast = Some(("No Master chat yet.".into(), false)),
+                }
+            }
+            ChatAction::Chats => {
+                self.filter.project = None;
+                self.focus = Focus::List;
+                self.rebuild();
+            }
+            ChatAction::History => return Outcome::History,
+            ChatAction::Tree | ChatAction::Projects => {
+                self.filter.layout = if action == ChatAction::Tree {
+                    list::Layout::Tree
+                } else {
+                    list::Layout::Projects
+                };
+                self.filter.project = None;
+                self.rebuild();
+            }
+            ChatAction::NextChat | ChatAction::PreviousChat => {
+                self.step_chat(action == ChatAction::NextChat);
+            }
+            ChatAction::NextWaiting | ChatAction::PreviousWaiting => {
+                self.step_waiting(action == ChatAction::NextWaiting);
+            }
+            ChatAction::FocusComposer => {
+                if self.focus == Focus::List {
+                    self.open_selected();
+                } else if self.focus == Focus::Chat
+                    && let Some(page) = self.open_edit_link()
+                {
+                    return page;
+                } else if open.is_some()
+                    && !(self.focus == Focus::Chat
+                        && (self.toggle_selected() || self.open_attachments()))
+                {
+                    self.focus = Focus::Composer;
+                }
+            }
+            ChatAction::SendDraft => self.send(false),
+            ChatAction::AttachFile => self.prompt_file(),
+            ChatAction::PasteImage => self.paste_clipboard(),
+            ChatAction::CloseChat => {
+                if open.is_some() {
+                    self.close_chat();
+                } else if !self.filter.query.is_empty() || self.filter.project.is_some() {
+                    self.filter.query.clear();
+                    self.filter.project = None;
+                    self.rebuild();
+                }
+            }
+            ChatAction::Back => {
+                // The chat open before, to flip between two, as the apps' Back.
+                if let Some(previous) = self
+                    .previous_chat
+                    .clone()
+                    .filter(|previous| self.model.topic(previous).is_some())
+                {
+                    self.open_chat(&previous);
+                } else if self.focus == Focus::Chat {
+                    self.focus = Focus::List;
+                } else if self.filter.project.is_some() {
+                    self.filter.project = None;
+                    self.rebuild();
+                }
+            }
+            ChatAction::CheatSheet => {
+                self.help = true;
+                self.help_scroll = 0;
+            }
+            ChatAction::Overview => return Outcome::Overview,
+            ChatAction::Tasks => return Outcome::Tasks,
+            ChatAction::Calendar => return Outcome::Calendar,
+            ChatAction::Schedules => return Outcome::Schedules,
+            ChatAction::Reply => self.reply(),
+            ChatAction::MessageActions => self.open_menu(),
+            ChatAction::CopyMessage => self.copy_message(),
+            ChatAction::FindInChat => self.start_find(),
+            ChatAction::GoToPage => {
+                self.going = true;
+                self.model.toast = Some(("A plugin page's letter…".into(), false));
+            }
+            ChatAction::MoveUp => {
+                if self.focus == Focus::List {
+                    self.reorder_selected(-1);
+                }
+            }
+            ChatAction::MoveDown => {
+                if self.focus == Focus::List {
+                    self.reorder_selected(1);
+                }
+            }
+            ChatAction::Stop => {
+                if let Some(topic) = open {
+                    self.stop(&topic);
+                }
+            }
+            ChatAction::Queue => {
+                let read_only = open
+                    .as_deref()
+                    .and_then(|topic| self.model.topic(topic))
+                    .and_then(|topic| self.model.unreachable(topic));
+                if let Some(note) = read_only {
+                    self.model.toast = Some((note, true));
+                } else if let Some(topic) = open {
+                    self.dialog = Some(Dialog::Queue(queue::QueueDialog::new(&topic)));
+                }
+            }
+            ChatAction::RetryHistory => {
+                if let Some(topic) = self
+                    .open()
+                    .filter(|t| t.history == Some(TopicHistory::Failed))
+                {
+                    let topic = topic.id.clone();
+                    self.model.retry_history(&topic);
+                }
+            }
+            ChatAction::ToggleView => {
+                return Outcome::Hide {
+                    chat: self.open_hashes(),
+                };
+            }
+            ChatAction::OpenPane => return self.terminal(),
+            ChatAction::ChatActions => self.open_chat_menu(),
+            ChatAction::Switcher => return Outcome::Switcher,
+            ChatAction::SelectPrevious | ChatAction::SelectNext => {
+                let by = if action == ChatAction::SelectNext {
+                    1
+                } else {
+                    -1
+                };
+                match self.focus {
+                    Focus::Chat => self.select_message(by),
+                    _ => self.move_selection(by),
+                }
+            }
+            ChatAction::ScrollUp
+            | ChatAction::ScrollDown
+            | ChatAction::HalfPageUp
+            | ChatAction::HalfPageDown
+            | ChatAction::LineUp
+            | ChatAction::LineDown => {
+                let page = self.height.max(1) as isize;
+                let height = match action {
+                    ChatAction::HalfPageUp | ChatAction::HalfPageDown => (page / 2).max(1),
+                    ChatAction::LineUp | ChatAction::LineDown => 1,
+                    _ => page,
+                };
+                let up = matches!(
+                    action,
+                    ChatAction::ScrollUp | ChatAction::HalfPageUp | ChatAction::LineUp
+                );
+                match self.focus {
+                    Focus::Chat => self.scroll(if up { height } else { -height }),
+                    _ => self.move_selection(if up { -height } else { height }),
+                }
+            }
+            ChatAction::Top => match self.focus {
+                Focus::Chat => self.scroll(isize::MAX / 2),
+                _ => self.selected = 0,
+            },
+            ChatAction::Bottom => match self.focus {
+                Focus::Chat => {
+                    if let Some(topic) = self.model.open.clone() {
+                        let view = &mut self.model.ui(&topic).view;
+                        view.scroll = 0;
+                        view.selected = None;
+                        self.generation += 1;
+                        self.mark_read();
+                    }
+                }
+                _ => self.selected = self.rows.len().saturating_sub(1),
+            },
+            // Handled before an action is looked up.
+            ChatAction::Row(_) | ChatAction::ListPage(_) => {}
+        }
+        Outcome::Stay
+    }
+
+    /// Keys no binding names: Right opens the selected row, Left leaves the chat.
+    pub(super) fn navigate(&mut self, key: KeyEvent) {
+        match (self.focus, key.code) {
+            (Focus::List, KeyCode::Right) => self.open_selected(),
+            (Focus::Chat, KeyCode::Left) => self.focus = Focus::List,
+            _ => {}
+        }
+    }
+
+    pub(super) fn move_selection(&mut self, by: isize) {
+        self.selected = crate::select::step(self.selected, by, self.rows.len());
+    }
+
+    pub(super) fn selected_topic(&self) -> Option<String> {
+        self.rows.get(self.selected)?.topic().map(str::to_owned)
+    }
+
+    pub(super) fn open_selected(&mut self) {
+        match self.rows.get(self.selected).cloned() {
+            Some(list::Row::Chat { topic, .. }) => self.open_chat(&topic),
+            Some(list::Row::Section { title, .. })
+                if self.filter.layout == list::Layout::Projects =>
+            {
+                self.filter.project = Some(title);
+                self.selected = 0;
+                self.rebuild();
+            }
+            _ => {}
+        }
+    }
+
+    /// Opens the `index`th chat row, as its key says.
+    pub(super) fn open_row(&mut self, index: Option<usize>) {
+        let Some(index) = index else {
+            return;
+        };
+        let topic = self
+            .rows
+            .iter()
+            .filter_map(list::Row::topic)
+            .nth(index)
+            .map(str::to_owned);
+        if let Some(topic) = topic {
+            self.open_chat(&topic);
+        }
+    }
+
+    pub(super) fn step_chat(&mut self, forward: bool) {
+        let chats: Vec<&str> = self.rows.iter().filter_map(list::Row::topic).collect();
+        if chats.is_empty() {
+            return;
+        }
+        let at = self
+            .model
+            .open
+            .as_deref()
+            .or(self.rows.get(self.selected).and_then(list::Row::topic))
+            .and_then(|topic| chats.iter().position(|t| *t == topic));
+        let next = match (at, forward) {
+            (None, _) => 0,
+            (Some(at), true) => crate::select::down(at, chats.len()),
+            (Some(at), false) => at.saturating_sub(1),
+        };
+        let topic = chats[next].to_owned();
+        self.open_chat(&topic);
+    }
+
+    /// Tab: opens the next chat needing the owner (`waiting::next`), every
+    /// chat of the layout counted whatever the search shows.
+    /// Ctrl+R's label, as the owner bound it.
+    pub(super) fn retry_label(&self) -> String {
+        self.keys
+            .labels(ChatAction::RetryHistory)
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "Ctrl+R".into())
+    }
+
+    pub(super) fn step_waiting(&mut self, forward: bool) {
+        let all = list::Filter {
+            layout: self.filter.layout,
+            ..list::Filter::default()
+        };
+        let chats: Vec<waiting::Waiting> = list::rows(&self.model, &all)
+            .iter()
+            .filter_map(list::Row::topic)
+            .filter_map(|id| self.model.topic(id))
+            .map(|topic| waiting::Waiting {
+                id: topic.id.clone(),
+                state: self.model.state_of(topic).unwrap_or(AgentState::Unknown),
+                unread: self.model.unread(&topic.id),
+                muted: topic.muted,
+            })
+            .collect();
+        // From the open chat, else from the top of the list.
+        let current = self.model.open.clone();
+        match waiting::next(&chats, current.as_deref(), forward) {
+            Some(topic) => {
+                let topic = topic.to_owned();
+                if !self.filter.query.is_empty()
+                    && !self
+                        .rows
+                        .iter()
+                        .any(|row| row.topic() == Some(topic.as_str()))
+                {
+                    self.filter.query.clear();
+                    self.rebuild();
+                }
+                self.open_chat(&topic);
+            }
+            None => self.model.toast = Some(("Nothing else needs you.".into(), false)),
+        }
+    }
+
+    pub(super) fn search_key(&mut self, key: KeyEvent) -> Outcome {
+        match key.code {
+            KeyCode::Esc => {
+                self.filter.query.clear();
+                self.focus = Focus::List;
+            }
+            KeyCode::Enter => self.focus = Focus::List,
+            KeyCode::Down => {
+                self.focus = Focus::List;
+                self.move_selection(1);
+            }
+            KeyCode::Backspace => {
+                self.filter.query.pop();
+            }
+            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.filter.query.clear()
+            }
+            KeyCode::Char(c) if crate::keys::plain(&key) => self.filter.query.push(c),
+            _ => return Outcome::Stay,
+        }
+        self.rebuild();
+        // The first chat that matches is the one Enter opens.
+        if let Some(first) = self.rows.iter().position(|row| row.topic().is_some()) {
+            self.selected = first;
+        }
+        Outcome::Stay
+    }
+
+    /// The mouse wheel: over the transcript it scrolls it, over the list it
+    /// moves the list's selection, three lines a notch as the switcher's.
+    pub(crate) fn mouse(&mut self, mouse: crossterm::event::MouseEvent) {
+        use crossterm::event::MouseEventKind;
+        let by: isize = match mouse.kind {
+            MouseEventKind::ScrollUp => 3,
+            MouseEventKind::ScrollDown => -3,
+            _ => return,
+        };
+        let at = ratatui::layout::Position::new(mouse.column, mouse.row);
+        if self.transcript_area.contains(at) && self.model.open.is_some() {
+            self.scroll(by);
+        } else if self.list_area.contains(at) {
+            self.move_selection(-by);
+        }
+    }
+
+    pub(super) fn new_agent(&mut self) -> Outcome {
+        let topic = self
+            .model
+            .open
+            .clone()
+            .or_else(|| self.selected_topic())
+            .and_then(|t| self.model.topic(&t).cloned());
+        let section = self
+            .rows
+            .get(..=self.selected)
+            .unwrap_or(&self.rows)
+            .iter()
+            .rev()
+            .find_map(|row| match row {
+                list::Row::Section { title, .. } => Some(title.clone()),
+                list::Row::Chat { .. } => None,
+            });
+        let project = topic
+            .as_ref()
+            .and_then(|t| t.group.as_ref())
+            .and_then(|g| self.model.chat.state.groups.get(g))
+            .map(|g| g.name.clone())
+            .or(section)
+            .unwrap_or_default();
+        let cwd = topic
+            .and_then(|t| t.checkout)
+            .map(|c| c.path)
+            .unwrap_or_default();
+        Outcome::NewAgent { project, cwd }
+    }
+
+    pub(super) fn dialog_key(&mut self, key: KeyEvent) {
+        let Some(dialog) = self.dialog.as_mut() else {
+            return;
+        };
+        if let Dialog::Queue(queue) = dialog {
+            if !queue.key(key, &mut self.model) {
+                self.dialog = None;
+            }
+            return;
+        }
+        if let Dialog::Usage(view) = dialog {
+            let topic = view.topic.clone();
+            let mut view = view.clone();
+            let choices = self.usage_choices(&topic);
+            let asked = view.key(key, choices.as_ref().map(|(c, _)| c));
+            self.dialog = Some(Dialog::Usage(view));
+            match asked {
+                usage::Asked::Stay => {}
+                usage::Asked::Close => self.dialog = None,
+                usage::Asked::Refresh => self.model.read_info(&topic),
+                usage::Asked::Choose { model, effort } => {
+                    if let Some((_, provider)) = choices {
+                        self.model.set_choice(&topic, &provider, &model, &effort);
+                    }
+                }
+            }
+            return;
+        }
+        let confirm = key.code == KeyCode::Enter;
+        if key.code == KeyCode::Esc {
+            self.dialog = None;
+            return;
+        }
+        if matches!(dialog, Dialog::Attach { .. }) {
+            self.prompt_key(key);
+            return;
+        }
+        match dialog {
+            Dialog::Rename { topic, name } => match key.code {
+                KeyCode::Enter => {
+                    let (topic, name) = (topic.clone(), name.clone());
+                    self.dialog = None;
+                    self.model.rename(&topic, &name);
+                }
+                KeyCode::Backspace => {
+                    name.pop();
+                }
+                KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => name.clear(),
+                KeyCode::Char(c) if crate::keys::plain(&key) => name.push(c),
+                _ => {}
+            },
+            Dialog::Picture { topic, input } => match key.code {
+                KeyCode::Enter => {
+                    let (topic, input) = (topic.clone(), input.clone());
+                    match chat_actions::picture_args(&topic, &input) {
+                        Ok(args) => {
+                            self.dialog = None;
+                            self.model
+                                .agent_action(&topic, "avatar", args, Default::default());
+                        }
+                        Err(error) => self.model.toast = Some((error, true)),
+                    }
+                }
+                KeyCode::Backspace => {
+                    input.pop();
+                }
+                KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    input.clear()
+                }
+                KeyCode::Char(c) if crate::keys::plain(&key) => input.push(c),
+                _ => {}
+            },
+            Dialog::Snooze(picker) => match picker.key(key, now_ms(), snooze::local_offset_min()) {
+                snooze::Picked::Stay => {}
+                snooze::Picked::Refused(why) => self.model.toast = Some((why, true)),
+                snooze::Picked::Until(until_ms) => {
+                    let topic = picker.topic.clone();
+                    self.dialog = None;
+                    self.model.agent_action(
+                        &topic,
+                        "snooze",
+                        serde_json::json!({"topic": topic, "until_ms": until_ms}),
+                        Default::default(),
+                    );
+                }
+            },
+            Dialog::Managers(managers) => {
+                if let Some(save) = managers.key(key, &self.model) {
+                    self.dialog = None;
+                    let (topic, picked, subject) = save;
+                    self.model.agent_action(
+                        &topic,
+                        "managers",
+                        serde_json::json!({"topic": topic, "managers": picked}),
+                        subject,
+                    );
+                }
+            }
+            Dialog::Delete { topics } if confirm || key.code == KeyCode::Char('y') => {
+                let topics = std::mem::take(topics);
+                self.dialog = None;
+                for topic in &topics {
+                    self.model.delete(topic);
+                    self.picked.remove(topic);
+                }
+            }
+            Dialog::Stop { topic } if confirm || key.code == KeyCode::Char('y') => {
+                let topic = topic.clone();
+                self.dialog = None;
+                self.model.stop(&topic);
+            }
+            Dialog::Confirm { .. } if confirm || key.code == KeyCode::Char('y') => {
+                if let Some(Dialog::Confirm {
+                    topic,
+                    action,
+                    args,
+                    subject,
+                    ..
+                }) = self.dialog.take()
+                {
+                    self.model.agent_action(&topic, action, args, subject);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Keys from the preview: the open chat's, never the list's.
+    pub(crate) fn panel_key(&mut self, key: KeyEvent) -> Outcome {
+        if matches!(self.focus, Focus::List | Focus::Search) {
+            self.focus = Focus::Chat;
+        }
+        match self.keys.action(key, self.focus == Focus::Composer) {
+            // Closing it, or going back, returns to the agents.
+            Some(ChatAction::CloseChat | ChatAction::Back) => Outcome::Hide { chat: Vec::new() },
+            // The list's keys have no list here: the Chats view takes them.
+            Some(
+                ChatAction::Chats
+                | ChatAction::SearchChats
+                | ChatAction::NextChat
+                | ChatAction::PreviousChat
+                | ChatAction::NextWaiting
+                | ChatAction::PreviousWaiting
+                | ChatAction::ListPage(_)
+                | ChatAction::Master
+                | ChatAction::TalkToMaster,
+            ) => Outcome::ToChats(key),
+            // A digit presses the open card's button, never opens a row.
+            Some(ChatAction::Row(digit)) if self.focus == Focus::Chat => {
+                self.pick_card(char::from(b'0' + digit));
+                self.flush();
+                Outcome::Stay
+            }
+            _ => self.key(key),
+        }
+    }
+}

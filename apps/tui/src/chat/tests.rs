@@ -5,6 +5,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 use session::{Credentials, Incoming, Settings};
 use std::path::Path;
+use vendetta_kit::models::AgentState;
+use vendetta_ui_common::icons::{Icon, IconSet};
 
 pub(crate) fn fixture(name: &str) -> Vec<Value> {
     let path = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())

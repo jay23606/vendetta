@@ -1,0 +1,451 @@
+//! Composer input handling, `@` mentions, sending, replies, card choices, and transcript scrolling.
+use super::{ChatView, ComposerAction, Dialog, Focus, Outcome, composer, list, model, transcript};
+use crossterm::event::KeyEvent;
+use std::collections::HashSet;
+use vendetta_kit::mentions;
+use vendetta_kit::models::AgentState;
+
+impl ChatView {
+    pub(super) fn composer_key(&mut self, key: KeyEvent) -> Outcome {
+        // Chords the box does not read itself act as anywhere else.
+        if let Some(action) = self.keys.action(key, true) {
+            return self.act(action);
+        }
+        let action = self.composer.key(key, &self.keys);
+        match action {
+            ComposerAction::Send => self.send(false),
+            ComposerAction::Queue => self.send(true),
+            // Esc drops a reply first, as the apps' does; again, it leaves.
+            ComposerAction::Leave if self.composer.reply_to.is_some() => self.cancel_reply(),
+            ComposerAction::Leave => self.focus = Focus::Chat,
+            ComposerAction::Editor => self.edit_wanted = true,
+            ComposerAction::Stop => {
+                if let Some(topic) = self.model.open.clone() {
+                    self.stop(&topic);
+                }
+            }
+            ComposerAction::RecallOlder | ComposerAction::RecallNewer => {
+                if let Some(topic) = self.model.open.clone() {
+                    let sent = self.sent(&topic);
+                    let older = matches!(action, ComposerAction::RecallOlder);
+                    self.composer.recall(&sent, older);
+                }
+            }
+            ComposerAction::Changed => {
+                if self.composer.text().contains('@') {
+                    self.model.ask_tasks();
+                    if let Some(topic) = self.model.open.clone() {
+                        self.model.ask_people(&topic);
+                    }
+                }
+                if let Some(topic) = self.composer_topic.clone() {
+                    self.remember_draft(&topic);
+                    self.drafts.save(false);
+                }
+            }
+            ComposerAction::None | ComposerAction::Removed => {}
+        }
+        Outcome::Stay
+    }
+
+    /// What a message can name with @, as the apps offer it: a shared
+    /// chat's other people, the message's photos, the Master, each chat by
+    /// its project, then the tasks.
+    pub(super) fn mentionable(&self) -> Vec<composer::Mention> {
+        let mut found: Vec<composer::Mention> = self
+            .model
+            .open
+            .as_ref()
+            .and_then(|topic| self.model.people.get(topic))
+            .into_iter()
+            .flatten()
+            .map(|(name, shown)| composer::Mention {
+                kind: "person",
+                id: name.clone(),
+                name: shown.clone(),
+                details: Vec::new(),
+            })
+            .collect();
+        found.extend(self.composer.photo_mentions());
+        let mut project = String::new();
+        for row in list::rows(&self.model, &list::Filter::default()) {
+            match row {
+                list::Row::Section { title, .. } => project = title,
+                list::Row::Chat { topic, .. } => {
+                    let Some(chat) = self.model.topic(&topic) else {
+                        continue;
+                    };
+                    let (name, details) = if chat.master {
+                        ("Master".to_owned(), Vec::new())
+                    } else {
+                        let project = chat
+                            .group
+                            .as_ref()
+                            .and_then(|g| self.model.chat.state.groups.get(g))
+                            .map_or_else(|| project.clone(), |g| g.name.clone());
+                        (chat.title.clone(), vec![project])
+                    };
+                    if !name.trim().is_empty() {
+                        found.push(composer::Mention {
+                            kind: "agent",
+                            id: chat.id.clone(),
+                            name,
+                            details,
+                        });
+                    }
+                }
+            }
+        }
+        for (id, title, project) in &self.model.tasks {
+            found.push(composer::Mention {
+                kind: "task",
+                id: id.clone(),
+                name: title.clone(),
+                details: vec![project.clone()],
+            });
+        }
+        found
+    }
+
+    /// The people of the open shared chat the message names, by name, making
+    /// it a note; and what keeps it from going as one.
+    pub(super) fn note_people(&self) -> (Vec<String>, Option<&'static str>) {
+        let people = self
+            .model
+            .open
+            .as_ref()
+            .and_then(|topic| self.model.people.get(topic));
+        let Some(people) = people.filter(|p| !p.is_empty()) else {
+            return (Vec::new(), None);
+        };
+        let shown: Vec<&str> = people.iter().map(|(_, shown)| shown.as_str()).collect();
+        let named: Vec<String> = mentions::people_named(self.composer.text(), &shown)
+            .into_iter()
+            .map(|at| people[at].0.clone())
+            .collect();
+        if named.is_empty() {
+            return (named, None);
+        }
+        let attached = !self.composer.attachments().is_empty();
+        let reply = self.composer.reply_to.is_some();
+        let held = match (attached, reply) {
+            (true, true) => Some("Remove the attachments and the reply to send it as a note."),
+            (true, false) => Some("Remove the attachments to send it as a note."),
+            (false, true) => Some("Cancel the reply to send it as a note."),
+            (false, false) => None,
+        };
+        (named, held)
+    }
+
+    /// What the owner sent to a chat, newest first, for Up to recall.
+    pub(super) fn sent(&self, topic: &str) -> Vec<String> {
+        let mut sent: Vec<String> = Vec::new();
+        for message in self.model.chat.list(topic).iter().rev() {
+            let text = message.text.trim();
+            if message.is_own() && !text.is_empty() && sent.last().is_none_or(|last| last != text) {
+                sent.push(text.to_owned());
+            }
+        }
+        sent
+    }
+
+    /// Sends the composer's text to the open chat, or queues it for after
+    /// the agent's turn: while the chat's new agent still starts, a send is
+    /// queued, as the apps put the composer in queue mode then.
+    pub(super) fn send(&mut self, queue: bool) {
+        let Some(topic) = self.model.open.clone() else {
+            return;
+        };
+        let text = self.composer.text().trim().to_owned();
+        let attached = !self.composer.attachments().is_empty();
+        if text.is_empty() && !attached {
+            return;
+        }
+        if let Some(note) = self
+            .model
+            .topic(&topic)
+            .and_then(|t| self.model.unreachable(t))
+        {
+            self.model.toast = Some((note, true));
+            return;
+        }
+        // Naming a person of a shared chat makes it a note for its people,
+        // never the agent: text alone, no reply, never queued.
+        let (people, held) = self.note_people();
+        if !people.is_empty() {
+            if let Some(held) = held {
+                self.model.toast = Some((held.into(), true));
+            } else if !text.is_empty() && !self.model.noting(&topic) {
+                self.model.note(&topic, &text, &people);
+            }
+            return;
+        }
+        let starting = self.model.topic(&topic).is_some_and(|t| t.start.is_some());
+        let named = self.composer.references();
+        if (queue || starting) && attached {
+            self.model.toast = Some((
+                "Attachments go with a send, not the queue: send it once the agent is ready."
+                    .into(),
+                false,
+            ));
+            return;
+        }
+        if queue || starting {
+            self.model.queue_naming(&topic, &text, &named);
+        } else {
+            let reply = self.composer.reply_to.as_ref().map(|(id, _)| id.clone());
+            let attachments = self.composer.attachments().to_vec();
+            if self
+                .model
+                .send(&topic, &text, reply.as_deref(), &attachments, &named)
+                .is_none()
+            {
+                return;
+            }
+            self.composer.take_attachments();
+        }
+        self.composer.set_text("");
+        self.composer.reply_to = None;
+        // A card answered in words: its next step takes the keys.
+        if std::mem::take(&mut self.composer.answering) {
+            self.focus = Focus::Chat;
+        }
+        self.forget_draft(&topic);
+        self.drafts.save(true);
+        let ui = self.model.ui(&topic);
+        ui.draft.clear();
+        ui.reply_to = None;
+        ui.mentioned.clear();
+        ui.view.scroll = 0;
+        ui.view.selected = None;
+        self.generation += 1;
+    }
+
+    /// Drops the reply the message box is set to, keeping its text.
+    pub(super) fn cancel_reply(&mut self) {
+        self.composer.reply_to = None;
+        self.composer.answering = false;
+        if let Some(topic) = self.composer_topic.clone() {
+            self.model.ui(&topic).reply_to = None;
+            self.remember_draft(&topic);
+            self.drafts.save(true);
+        }
+    }
+
+    pub(super) fn reply(&mut self) {
+        let Some(topic) = self.model.open.clone() else {
+            return;
+        };
+        let Some(id) = self.model.ui(&topic).view.selected.clone() else {
+            self.model.toast = Some(("Select a message first (↑/↓).".into(), false));
+            return;
+        };
+        let quote = self
+            .model
+            .chat
+            .shown(Some(&topic), &id)
+            .map(|m| m.text.lines().next().unwrap_or_default().to_owned())
+            .unwrap_or_default();
+        self.composer.reply_to = Some((id, quote));
+        self.composer.answering = false;
+        self.focus = Focus::Composer;
+    }
+
+    /// Ctrl+X: ends a running turn, as the apps' Stop button; else stops the
+    /// agent after asking, or forces a stop that did not end it.
+    pub(super) fn stop(&mut self, topic: &str) {
+        let Some(chat) = self.model.topic(topic) else {
+            return;
+        };
+        if chat.shared.is_some() {
+            self.model.toast = Some(("Stopping it stays with its sharer.".into(), true));
+            return;
+        }
+        if let Some(note) = self.model.unreachable(chat) {
+            self.model.toast = Some((note, true));
+            return;
+        }
+        if chat.state == AgentState::Running && chat.stopping_ms.is_none() {
+            // One interrupt at a time, as the apps' Stop waits for its answer.
+            if !self.model.interrupting(topic) {
+                self.model.interrupt(topic);
+            }
+        } else if chat.state != AgentState::Exited {
+            self.dialog = Some(Dialog::Stop {
+                topic: topic.to_owned(),
+            });
+        }
+    }
+
+    /// Picks a choice of the open chat's card by its number: the selected
+    /// message's card, else the newest.
+    pub(super) fn pick_card(&mut self, digit: char) -> bool {
+        let Some(index) = digit.to_digit(10).filter(|d| *d > 0) else {
+            return false;
+        };
+        let Some(drawn) = &self.drawn else {
+            return false;
+        };
+        let selected = self
+            .model
+            .open
+            .as_deref()
+            .and_then(|t| self.model.chats.get(t))
+            .and_then(|ui| ui.view.selected.clone());
+        let card = selected
+            .and_then(|id| drawn.transcript.cards.iter().find(|c| c.message == id))
+            .or_else(|| {
+                drawn
+                    .transcript
+                    .cards
+                    .iter()
+                    .rev()
+                    .find(|c| !c.choices.is_empty())
+            });
+        let Some(card) = card.cloned() else {
+            return false;
+        };
+        let Some(choice) = card.choices.get(index as usize - 1) else {
+            return false;
+        };
+        if choice.role.as_deref() == Some("reply") {
+            // Other / custom and the note: the reply to the card is the answer.
+            self.model
+                .press(card.topic.as_deref(), &card.message, &choice.data);
+            // Quoting the question, as the apps do.
+            let question = self
+                .model
+                .chat
+                .shown(card.topic.as_deref(), &card.message)
+                .and_then(|m| {
+                    // Its prompt is the step's heading, then the question.
+                    let prompt = m.question.as_ref()?.prompt.clone();
+                    prompt
+                        .lines()
+                        .rfind(|l| !l.trim().is_empty())
+                        .map(str::to_owned)
+                })
+                .unwrap_or_else(|| choice.label.clone());
+            self.composer.reply_to = Some((card.message.clone(), question));
+            self.composer.answering = true;
+            self.focus = Focus::Composer;
+        } else {
+            if choice.toggles
+                && let Some(print) = self
+                    .model
+                    .chat
+                    .shown(card.topic.as_deref(), &card.message)
+                    .map(|message| transcript::card_print(&message))
+                && let Some(topic) = self.model.open.clone()
+            {
+                // The router answers a toggle with a toast: the tick is kept here.
+                let toggled = &mut self.model.ui(&topic).view.toggled;
+                let entry = toggled
+                    .entry(card.message.clone())
+                    .or_insert_with(|| (print, HashSet::new()));
+                if entry.0 != print {
+                    *entry = (print, HashSet::new());
+                }
+                if !entry.1.remove(&choice.data) {
+                    entry.1.insert(choice.data.clone());
+                }
+                self.generation += 1;
+            }
+            self.model
+                .press(card.topic.as_deref(), &card.message, &choice.data);
+        }
+        true
+    }
+
+    pub(super) fn select_message(&mut self, by: isize) {
+        let Some(topic) = self.model.open.clone() else {
+            return;
+        };
+        let Some(drawn) = &self.drawn else {
+            return;
+        };
+        let ids: Vec<(String, std::ops::Range<usize>)> = drawn.transcript.spans.clone();
+        let total = drawn.transcript.lines.len();
+        if ids.is_empty() {
+            return;
+        }
+        let height = self.height.max(1);
+        let view = &mut self.model.ui(&topic).view;
+        let bottom = total.saturating_sub(view.scroll);
+        let top = bottom.saturating_sub(height);
+        // The marker of what is below covers the last line while scrolled.
+        let seen = bottom - usize::from(view.scroll > 0 && bottom > top);
+        let shows = |range: &std::ops::Range<usize>| range.start < seen && range.end > top;
+        let whole = |range: &std::ops::Range<usize>| range.start >= top && range.end <= seen;
+        // A selection scrolled out of sight starts again from what shows.
+        let at = view
+            .selected
+            .as_ref()
+            .and_then(|id| ids.iter().position(|(i, _)| i == id))
+            .filter(|&at| shows(&ids[at].1));
+        let next = match at {
+            // Up from the lowest message showing, Down from the highest.
+            None if by < 0 => ids
+                .iter()
+                .rposition(|(_, range)| whole(range))
+                .or_else(|| ids.iter().rposition(|(_, range)| shows(range)))
+                .unwrap_or(ids.len() - 1),
+            None if view.scroll == 0 => return,
+            None => match ids
+                .iter()
+                .position(|(_, range)| whole(range))
+                .or_else(|| ids.iter().position(|(_, range)| shows(range)))
+            {
+                Some(first) => first,
+                None => return,
+            },
+            Some(at) => {
+                let next = at as isize + by;
+                if next >= ids.len() as isize {
+                    view.selected = None;
+                    view.scroll = 0;
+                    return;
+                }
+                next.max(0) as usize
+            }
+        };
+        view.selected = Some(ids[next].0.clone());
+        // Keep the selected message on screen.
+        let range = &ids[next].1;
+        let bottom = total.saturating_sub(view.scroll);
+        let top = bottom.saturating_sub(height);
+        if range.start < top {
+            view.scroll = total.saturating_sub(range.start + height);
+        } else if range.end > bottom {
+            view.scroll = total.saturating_sub(range.end);
+        }
+        self.generation += 1;
+    }
+
+    /// shows more of the messages held, then asks Vendetta for older ones.
+    pub(super) fn scroll(&mut self, by: isize) {
+        let Some(topic) = self.model.open.clone() else {
+            return;
+        };
+        let (total, earlier) = self
+            .drawn
+            .as_ref()
+            .map_or((0, false), |d| (d.transcript.lines.len(), d.earlier));
+        let height = self.height.max(1);
+        let top = total.saturating_sub(height);
+        let ui = self.model.ui(&topic);
+        let wanted = (ui.view.scroll as isize + by).max(0) as usize;
+        ui.view.scroll = wanted.min(top);
+        if wanted > top || ui.view.scroll == top && by > 0 {
+            if earlier {
+                ui.window += model::WINDOW;
+                self.generation += 1;
+            } else {
+                self.model.load_older(&topic);
+            }
+        }
+        if self.at_bottom() {
+            self.mark_read();
+        }
+    }
+}
