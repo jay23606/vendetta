@@ -187,6 +187,50 @@ fn transcript(dir: &Path, id: &str, title: &str) -> String {
     path.to_string_lossy().into_owned()
 }
 
+/// A pane where `old`'s conversation runs live again, in this process, as
+/// `provider`'s agent under the terminal title `title`.
+fn pane(dir: &Path, old: &Entry, provider: &str, title: &str) -> Pane {
+    Pane {
+        server: old.server.clone(),
+        session: old.tmux_session.clone(),
+        session_name: old.project.clone(),
+        managed_project: None,
+        attached: true,
+        activity: 0,
+        window: "@1".into(),
+        window_index: 1,
+        window_name: "agent".into(),
+        window_active: true,
+        id: old.pane.clone(),
+        index: 0,
+        active: true,
+        pid: std::process::id(),
+        command: "fixture".into(),
+        title: title.into(),
+        cwd: dir.to_string_lossy().into_owned(),
+        dead: false,
+        program: None,
+        agents: vec![crate::agents::discovery::Agent {
+            provider: provider.parse().unwrap(),
+            title: "New conversation".into(),
+            pid: std::process::id(),
+            session_id: old.session_id.clone(),
+            state: State::Input,
+            question_pending: false,
+            detail: "Ready".into(),
+            updated_ms: old.updated_ms + 1,
+            source: "extension".into(),
+            cwd: String::new(),
+            bridge_stale_ms: None,
+            limit_resets_ms: None,
+            auth_failed: None,
+            background: None,
+            turn_started_ms: None,
+            permission_mode: None,
+        }],
+    }
+}
+
 #[test]
 fn archive_titles_recover_exact_conversations_without_mutating_transcripts_or_journals() {
     vendetta_layers_testing::serve();
@@ -278,45 +322,7 @@ fn reused_live_pane_does_not_supply_a_conversation_title() {
     old.session_file = transcript(dir.path(), &old.session_id, "Old conversation");
     old.title.clear();
     append(dir.path(), "hook", &old).unwrap();
-    let pane = Pane {
-        server: old.server.clone(),
-        session: old.tmux_session.clone(),
-        session_name: old.project.clone(),
-        managed_project: None,
-        attached: true,
-        activity: 0,
-        window: "@1".into(),
-        window_index: 1,
-        window_name: "agent".into(),
-        window_active: true,
-        id: old.pane.clone(),
-        index: 0,
-        active: true,
-        pid: std::process::id(),
-        command: "fixture".into(),
-        title: "π > New conversation".into(),
-        cwd: dir.path().to_string_lossy().into_owned(),
-        dead: false,
-        program: None,
-        agents: vec![crate::agents::discovery::Agent {
-            provider: "fixture".parse().unwrap(),
-            title: "New conversation".into(),
-            pid: std::process::id(),
-            session_id: old.session_id.clone(),
-            state: State::Input,
-            question_pending: false,
-            detail: "Ready".into(),
-            updated_ms: old.updated_ms + 1,
-            source: "extension".into(),
-            cwd: String::new(),
-            bridge_stale_ms: None,
-            limit_resets_ms: None,
-            auth_failed: None,
-            background: None,
-            turn_started_ms: None,
-            permission_mode: None,
-        }],
-    };
+    let pane = pane(dir.path(), &old, "fixture", "π > New conversation");
     assert!(
         live_entries(std::slice::from_ref(&pane), &[])[0]
             .title
@@ -358,6 +364,54 @@ fn reused_live_pane_does_not_supply_a_conversation_title() {
     wrong.recover_title();
     assert_eq!(wrong.title, "Previously saved");
 }
+
+/// A live agent whose harness titles its pane is named by the pane in
+/// history as in the live list, and its harness is not asked for a title.
+/// One whose pane has none yet, or that has exited, takes its transcript's.
+#[test]
+fn a_live_panes_title_comes_before_its_transcripts() {
+    vendetta_layers_testing::serve();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let mut old = entry();
+    old.provider = vendetta_layers_testing::TITLED.into();
+    old.session_file = transcript(dir.path(), &old.session_id, "Saved title");
+    old.title.clear();
+    append(dir.path(), "hook", &old).unwrap();
+    let now = old.updated_ms + 1;
+    let listed = |title: &str| {
+        let pane = pane(dir.path(), &old, &old.provider, title);
+        let mut entries = refresh_from(dir.path(), &[pane], &[], 10, now);
+        assert_eq!(entries.len(), 1);
+        assert!(!entries[0].exited);
+        assert_eq!(entries[0].session_file, old.session_file);
+        entries.remove(0).title
+    };
+    let asked = || vendetta_layers_testing::TITLES_ASKED.lock().unwrap().len();
+    // Listed again, the transcript is remembered.
+    for _ in 0..2 {
+        assert_eq!(listed("Pane's title"), "Pane's title");
+    }
+    let observed = load(dir.path(), now);
+    assert!(observed.iter().any(|entry| entry.title == "Pane's title"));
+    assert!(observed.iter().all(|entry| entry.title != "Saved title"));
+    assert_eq!(asked(), 0, "a title that is not used");
+    // What was remembered without its title stands for no title.
+    assert_eq!(
+        listed(crate::agents::titles::host_name()),
+        "Saved title",
+        "a pane its agent has not titled"
+    );
+    assert_eq!(asked(), 1);
+    assert_eq!(listed("Pane's title"), "Pane's title");
+    let ended = vendetta_layers_testing::tempdir().unwrap();
+    old.title = "Pane's title".into();
+    append(ended.path(), "observed", &old).unwrap();
+    let exited = refresh_from(ended.path(), &[], &[], 10, now);
+    assert_eq!(exited.len(), 1);
+    assert!(exited[0].exited);
+    assert_eq!(exited[0].title, "Saved title");
+}
+
 #[test]
 fn expiry_preserves_live_recent_and_locked_journals() {
     let dir = vendetta_layers_testing::tempdir().unwrap();
