@@ -1,0 +1,626 @@
+//! Core router state, topic, progress, approval, and voice-retry data types.
+
+use super::{Destination, Incoming, chats, recovery};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+/// What a live agent is doing.
+pub(super) type AgentState = vendetta_protocol::State;
+
+/// A marked send being transcribed, kept so a restart says it was not sent.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SpokenReceipt {
+    pub(super) destination: Destination,
+    pub(super) sequence: i64,
+    pub(super) message_id: Option<String>,
+}
+
+/// An agent's exact identity: ID, process, conversation.
+pub(super) fn identity(agent: &Agent) -> (String, String, String) {
+    (
+        agent.id.clone(),
+        agent.process_key.clone(),
+        agent.conversation_key.clone(),
+    )
+}
+
+/// A Retry whose agent is no longer the chat's live one.
+pub(super) const RETRY_AGENT_GONE: &str = "The agent this voice note was for has been replaced or has ended, so the Retry sent nothing. Send the voice note again.";
+
+/// How long a voice failure's Retry button works.
+pub(super) const VOICE_RETRY_LIFETIME: Duration = Duration::from_secs(60 * 60);
+/// Retry buttons kept at once; the oldest goes first.
+pub(super) const MAX_VOICE_RETRIES: usize = 32;
+
+/// A Retry button on a voice failure: the owner's press fetches and
+/// transcribes that input's voice again, through every guard. Memory only,
+/// so a restart forgets it, and used at most once.
+pub(super) struct VoiceRetry {
+    pub(super) token: String,
+    pub(super) destination: Destination,
+    /// The notice carrying the button.
+    pub(super) message_id: String,
+    /// The input as it came, its voice not yet heard, bound to its agent.
+    pub(super) update: Incoming,
+    pub(super) expires: Instant,
+}
+
+/// What one recording of a send is to the input it came with.
+#[derive(Clone, Copy)]
+pub(super) enum ClipKind {
+    /// A marked send's spoken note of a mark, or its spoken text.
+    Mark(Option<u32>),
+    /// The input's own voice note.
+    Voice,
+    /// A voice note an album member replies to (0 is the input itself).
+    Reply(usize),
+}
+
+/// A marked send whose recordings are being transcribed, and the chat's input
+/// that waits behind it.
+pub(super) struct SpokenSend {
+    /// None once settled, while the input behind it still goes.
+    pub(super) job: Option<crate::spoken::Job>,
+    /// What each recording is, in the job's order.
+    pub(super) kinds: Vec<ClipKind>,
+    pub(super) update: Incoming,
+    /// The conversation it goes to, and whether through the root chat.
+    pub(super) key: String,
+    pub(super) root: bool,
+    /// The exact agent (ID, process, conversation) when the clips went out.
+    pub(super) agent: (String, String, String),
+    /// The agent of the held prompt it came from: its second pass is the same.
+    pub(super) initial: Option<Agent>,
+    pub(super) held: std::collections::VecDeque<Incoming>,
+}
+
+/// A `list_agents` entry, as every client reads it.
+pub type Agent = vendetta_protocol::AgentInfo;
+
+/// Where a resume receipt says the conversation came back.
+pub(super) enum Resumed {
+    /// A host terminal and its tmux server.
+    Host { target: String, server: String },
+    /// A sandbox, and its process once the sandbox listed it.
+    Sandbox {
+        name: String,
+        process: Option<String>,
+    },
+}
+
+impl Resumed {
+    pub(super) fn matches(&self, agent: &Agent) -> bool {
+        match self {
+            Self::Host { target, server } => {
+                agent.sandbox.is_none()
+                    && agent.server_key.as_deref() == Some(server.as_str())
+                    && format!("{}:{}.{}", agent.tmux_session_id, agent.window, agent.pane)
+                        == *target
+            }
+            Self::Sandbox { name, process } => {
+                agent
+                    .sandbox
+                    .as_ref()
+                    .is_some_and(|sandbox| sandbox.name == *name)
+                    && process.as_ref().is_none_or(|key| *key == agent.process_key)
+            }
+        }
+    }
+}
+
+/// A listing's `sandbox`; one this plugin cannot read is a sandbox all the
+/// same, shown unreachable, so the agent is never taken for a host one.
+#[derive(Deserialize)]
+pub struct Message {
+    pub(super) id: String,
+    pub(super) text: String,
+    #[serde(default)]
+    pub(super) images: Vec<vendetta_protocol::MessageImage>,
+    #[serde(default)]
+    pub(super) image_refs: Vec<String>,
+    /// Why a sandbox could not load the images its agent's reply names.
+    #[serde(default)]
+    pub(super) images_error: Option<String>,
+    #[serde(default)]
+    pub(super) final_reference: Option<vendetta_protocol::FinalReference>,
+    #[serde(default)]
+    pub(super) schedule_run: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct QuestionState {
+    pub(super) id: String,
+    pub(super) question: Option<vendetta_protocol::Question>,
+    pub(super) images_supported: bool,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Batch {
+    pub(super) id: String,
+    pub(super) cursor: String,
+    pub(super) supported: bool,
+    pub(super) has_more: bool,
+    pub(super) reset: bool,
+    pub(super) untrusted: bool,
+    pub(super) messages: Vec<Message>,
+    #[serde(default)]
+    pub(super) local_root: Option<PathBuf>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Pending {
+    Create,
+    Reply {
+        message_id: String,
+        chunk: usize,
+        #[serde(default)]
+        started_ms: Option<i64>,
+    },
+    Input {
+        sequence: i64,
+    },
+    // No prompt is stored. An interrupted launch is never attempted again.
+    Resume {
+        sequence: i64,
+        previous_process: String,
+    },
+    // Only an exact owner /new may authorize changing a known conversation.
+    // Never replay submission, even if the process still shows the old session.
+    ConversationReset {
+        sequence: i64,
+        project: String,
+        /// The Master's reset: its new conversation is the Master's.
+        #[serde(default)]
+        master: bool,
+        session: String,
+        window: String,
+        pane: String,
+        candidate: Option<String>,
+    },
+    Interrupt {
+        sequence: i64,
+    },
+    Terminate {
+        sequence: i64,
+    },
+    DeleteTopic {
+        sequence: i64,
+    },
+    // Historical receipts stay blocked until explicitly inspected; private-chat
+    // archive/resume no longer issues these unsupported remote operations.
+    Close,
+    Reopen,
+    // An imported uncertain notice or incompatible partial delivery remains blocked.
+    Notice,
+    Blocked,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenameIntent {
+    // None means the attempted target is unknown, not permission to try a new name.
+    #[cfg(feature = "testing")]
+    pub name: Option<String>,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) name: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Progress {
+    pub(super) message_id: String,
+    pub(super) chunks: usize,
+    pub(super) total_chunks: usize,
+    pub(super) fingerprint: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RunningMessage {
+    pub(super) process_key: String,
+    pub(super) turn_id: Option<String>,
+    pub(super) message_id: Option<String>,
+    #[serde(default)]
+    pub(super) additional_message_ids: Vec<String>,
+    pub(super) uncertain: bool,
+}
+
+#[derive(Default)]
+pub(super) struct LiveText {
+    pub(super) process_key: String,
+    pub(super) cursor: Option<String>,
+    pub(super) turn_id: Option<String>,
+    pub(super) text: String,
+    pub(super) sent: Option<String>,
+    pub(super) next_edit: Option<Instant>,
+    /// A failed progress send or edit waits until then before trying again.
+    pub(super) retry_at: Option<Instant>,
+    /// Progress deliveries failed in a row, for the backoff and one journal line.
+    pub(super) failures: u32,
+    pub(super) fresh_start: bool,
+    pub(super) schedule_run: Option<String>,
+    /// How much of `text` the running message shows, as last sent.
+    pub(super) shown: usize,
+    /// The turn's code changes by key, in memory only, for the transports that draw them.
+    pub(super) edits: Vec<crate::app_wire::LiveEdit>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Commentary {
+    pub(super) id: String,
+    pub(super) supported: bool,
+    pub(super) cursor: String,
+    pub(super) text: String,
+    pub(super) turn_id: Option<String>,
+    pub(super) reset: bool,
+    #[serde(default)]
+    pub(super) schedule_run: Option<String>,
+    #[serde(default)]
+    pub(super) tools: Vec<crate::app_wire::ToolCall>,
+    #[serde(default)]
+    pub(super) subagents: Vec<crate::app_wire::Subagent>,
+    #[serde(default)]
+    pub(super) edits: Vec<crate::app_wire::LiveEdit>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Todos {
+    pub(super) id: String,
+    pub(super) supported: bool,
+    pub(super) todos: Option<vendetta_protocol::plan::TodoSnapshot>,
+}
+
+/// The Allow/Deny buttons shown for one permission dialog of one process.
+/// Forgotten before the answer is sent, so an answer is never replayed.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ApprovalMenu {
+    /// The dialog, as the agent's bridge names it.
+    pub(super) id: String,
+    pub(super) process_key: String,
+    /// The message holding the buttons.
+    pub(super) message: String,
+    /// Binds the buttons to this menu.
+    pub(super) token: String,
+}
+
+/// A dialog the agent waits on in its terminal that the chat was told of.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DialogNotice {
+    pub(super) id: String,
+    pub(super) process_key: String,
+}
+
+/// A permission dialog as `read_agent_approval` describes it.
+#[derive(Deserialize)]
+pub(super) struct OpenApproval {
+    pub(super) id: String,
+    pub(super) tool: String,
+    #[serde(default)]
+    pub(super) input: BTreeMap<String, String>,
+    #[serde(default)]
+    pub(super) full: BTreeMap<String, String>,
+    #[serde(default)]
+    pub(super) reason: Option<String>,
+}
+
+impl OpenApproval {
+    /// The argument the call's line names: its command, file, or other input.
+    pub(super) fn shown(&self) -> Option<&String> {
+        ["command", "file_path", "url", "path", "pattern", "query"]
+            .iter()
+            .find_map(|key| self.input.get(*key))
+            .or_else(|| self.input.values().next())
+    }
+
+    /// The call, as the owner reads it before deciding.
+    pub(super) fn text(&self) -> String {
+        let shown = self.shown();
+        let mut text = format!("Approval needed\n\n{}", self.tool);
+        if let Some(shown) = shown {
+            text.push_str(&format!(": {shown}"));
+        }
+        if let Some(description) = self
+            .input
+            .get("description")
+            .filter(|description| Some(*description) != shown)
+        {
+            text.push_str(&format!("\n{description}"));
+        }
+        if let Some(reason) = self.reason.as_deref().filter(|reason| !reason.is_empty()) {
+            text.push_str(&format!("\n\n{reason}"));
+        }
+        text
+    }
+
+    /// The call as the app's card shows it: what it is for, the command or
+    /// other argument whole, the file, and an edit's text and replacement.
+    pub(super) fn card(&self) -> crate::app_wire::Approval {
+        let text = |key: &str| {
+            self.full
+                .get(key)
+                .or_else(|| self.input.get(key))
+                .filter(|text| !text.trim().is_empty())
+                .cloned()
+        };
+        let path = ["file_path", "notebook_path", "path"]
+            .iter()
+            .find_map(|key| text(key));
+        let code = text("command").or_else(|| {
+            ["url", "pattern", "query", "prompt"]
+                .iter()
+                .find_map(|key| text(key))
+                .or_else(|| {
+                    // Another tool's one argument, unless the file says it all.
+                    let shown = self.shown()?;
+                    (Some(shown) != path.as_ref() && Some(shown) != self.input.get("description"))
+                        .then(|| shown.clone())
+                })
+        });
+        let title = self
+            .input
+            .get("description")
+            .filter(|description| Some(*description) != code.as_ref())
+            .cloned();
+        crate::app_wire::Approval {
+            tool: self.tool.clone(),
+            title,
+            code,
+            path,
+            old: text("old_string"),
+            new: text("new_string").or_else(|| text("content")),
+            reason: self.reason.clone().filter(|reason| !reason.is_empty()),
+            decision: None,
+            answerable: Some(crate::app_wire::Answerable::NOW),
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Topic {
+    pub(super) provider: String,
+    #[cfg(feature = "testing")]
+    pub conversation_key: String,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) conversation_key: String,
+    #[cfg(feature = "testing")]
+    pub process_key: String,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) process_key: String,
+    pub(super) session_known: bool,
+    #[cfg(feature = "testing")]
+    pub destination: Option<Destination>,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) destination: Option<Destination>,
+    #[cfg(feature = "testing")]
+    pub name: String,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) name: String,
+    #[serde(default)]
+    #[cfg(feature = "testing")]
+    pub rename: Option<RenameIntent>,
+    #[serde(default)]
+    #[cfg(not(feature = "testing"))]
+    pub(crate) rename: Option<RenameIntent>,
+    #[serde(default)]
+    pub(super) rename_after_ms: Option<i64>,
+    #[cfg(feature = "testing")]
+    pub closed: bool,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) closed: bool,
+    #[serde(default)]
+    #[cfg(feature = "testing")]
+    pub deleted: bool,
+    #[serde(default)]
+    #[cfg(not(feature = "testing"))]
+    pub(crate) deleted: bool,
+    #[serde(default)]
+    pub(super) superseded: bool,
+    /// The fleet worker that held the conversation when it was bound here,
+    /// while its key names none: the coordinator's app sees the worker it is
+    /// relayed through unwrapped and every other wrapped, so one
+    /// conversation comes under either form as the relay moves, and is
+    /// still this topic's (`topics.rs`, `fleet_form`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) worker: Option<String>,
+    #[serde(default)]
+    pub(super) closing: bool,
+    pub(super) state: Option<AgentState>,
+    #[serde(default)]
+    pub(super) observed_ms: Option<i64>,
+    #[cfg(feature = "testing")]
+    pub cursor: Option<String>,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) cursor: Option<String>,
+    pub(super) supported: Option<bool>,
+    #[serde(default)]
+    pub(super) progress: Vec<Progress>,
+    #[cfg(feature = "testing")]
+    pub pending: Option<Pending>,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) pending: Option<Pending>,
+    #[serde(default)]
+    pub(super) retired_input: Option<RetiredInput>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) retired_operations: Vec<recovery::RetiredOperation>,
+    #[serde(default)]
+    pub(super) question_id: Option<String>,
+    #[serde(default)]
+    #[cfg(feature = "testing")]
+    pub question_pending: bool,
+    #[serde(default)]
+    #[cfg(not(feature = "testing"))]
+    pub(crate) question_pending: bool,
+    #[serde(default)]
+    pub(super) question_menus: Vec<String>,
+    /// The Allow/Deny message for the agent's open permission dialog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) approval: Option<ApprovalMenu>,
+    /// The terminal dialog the chat was told of, so it is told once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) dialog: Option<DialogNotice>,
+    #[serde(default)]
+    pub(super) running: Option<RunningMessage>,
+    #[serde(default)]
+    #[cfg(feature = "testing")]
+    pub card: Option<StatusReceipt>,
+    #[serde(default)]
+    #[cfg(not(feature = "testing"))]
+    pub(crate) card: Option<StatusReceipt>,
+    #[serde(default)]
+    #[cfg(feature = "testing")]
+    pub control: Option<StatusControl>,
+    #[serde(default)]
+    #[cfg(not(feature = "testing"))]
+    pub(crate) control: Option<StatusControl>,
+    #[serde(default)]
+    #[cfg(feature = "testing")]
+    pub latest_reply: Option<String>,
+    #[serde(default)]
+    #[cfg(not(feature = "testing"))]
+    pub(crate) latest_reply: Option<String>,
+    #[serde(default)]
+    #[cfg(feature = "testing")]
+    pub final_reference: Option<vendetta_protocol::FinalReference>,
+    #[serde(default)]
+    #[cfg(not(feature = "testing"))]
+    pub(crate) final_reference: Option<vendetta_protocol::FinalReference>,
+    /// Read from checkpoints written before read-aloud uploads were removed.
+    /// It goes once every checkpoint, people's included, has been saved again.
+    #[serde(default, rename = "speech_intent", skip_serializing)]
+    pub(super) _speech_intent: serde::de::IgnoredAny,
+    #[serde(default)]
+    #[cfg(feature = "testing")]
+    pub project: String,
+    #[serde(default)]
+    #[cfg(not(feature = "testing"))]
+    pub(crate) project: String,
+    #[serde(default)]
+    #[cfg(feature = "testing")]
+    pub title: String,
+    #[serde(default)]
+    #[cfg(not(feature = "testing"))]
+    pub(crate) title: String,
+    /// Where its newest final replies went, for references to them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) replies: Vec<chats::ReplyReceipt>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RetiredInput {
+    pub(super) process_key: String,
+    pub(super) sequence: i64,
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatusReceipt {
+    #[cfg(feature = "testing")]
+    pub message_id: Option<String>,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) message_id: Option<String>,
+    #[cfg(feature = "testing")]
+    pub creating: bool,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) creating: bool,
+    #[serde(default)]
+    #[cfg(feature = "testing")]
+    pub retry_after_ms: Option<i64>,
+    #[serde(default)]
+    #[cfg(not(feature = "testing"))]
+    pub(crate) retry_after_ms: Option<i64>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatusControl {
+    pub(super) process_key: String,
+    #[cfg(feature = "testing")]
+    pub token: String,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) token: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DashboardPage {
+    #[cfg(feature = "testing")]
+    pub destination: Destination,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) destination: Destination,
+    #[cfg(feature = "testing")]
+    pub receipt: StatusReceipt,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) receipt: StatusReceipt,
+}
+
+pub struct StatusCache {
+    pub(super) fingerprint: String,
+    pub(super) next_read: Instant,
+    pub(super) retry_after: Instant,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct UpdateClaim {
+    pub(super) sequence: i64,
+    pub(super) destination: Destination,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NoticeIntent {
+    #[cfg(feature = "testing")]
+    pub destination: Destination,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) destination: Destination,
+    #[cfg(feature = "testing")]
+    pub chunk: usize,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) chunk: usize,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ProjectGroup {
+    /// Its key: the project's record id, or a project name (a
+    /// [`crate::shared_project`] for another person's).
+    pub(super) project: String,
+    /// The project's name as its agents last reported it; empty while the
+    /// key is the name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(super) name: String,
+    pub(super) id: Option<String>,
+    /// Its group was checked to carry the project's name: created so, or
+    /// renamed once, as after the record's project was renamed.
+    #[serde(default)]
+    pub(super) named: bool,
+}
+
+impl ProjectGroup {
+    /// The project as status cards and the dashboard name it: its record's
+    /// name, or its key when that is a name.
+    pub(super) fn shown(&self) -> &str {
+        if self.name.is_empty() || crate::split_shared_project(&self.project).is_some() {
+            &self.project
+        } else {
+            &self.name
+        }
+    }
+}
+
+pub(super) struct DeleteConfirmation {
+    pub(super) conversation_key: String,
+    pub(super) process_key: String,
+    pub(super) provider: String,
+    pub(super) destination: Destination,
+    pub(super) message_id: String,
+    pub(super) token: String,
+}
