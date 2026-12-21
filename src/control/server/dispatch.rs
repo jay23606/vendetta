@@ -277,6 +277,17 @@ pub(super) fn try_handle(
             vendetta_people::people::sandboxes::host_calls::reply(args.call, result)?;
             Ok(serde_json::to_value(vendetta_protocol::rpc::ui::Done {})?)
         })(),
+        // In a sandbox, its host's link asks after a caller its copy of the
+        // agents does not name yet: looked for again in a fresh scan.
+        "agent_known" => (|| -> Result<Value> {
+            ensure!(reporter, "agent_known is only for this sandbox's host");
+            let args: vendetta_protocol::rpc::ui::AgentKnown = serde_json::from_value(params)?;
+            Ok(serde_json::to_value(
+                vendetta_protocol::rpc::ui::KnownAgent {
+                    agent: control.known_agent(&args.key),
+                },
+            )?)
+        })(),
         "ui_take" => (|| -> Result<Value> {
             supervised("ui_take")?;
             let args: vendetta_protocol::rpc::ui::UiTake = serde_json::from_value(params)?;

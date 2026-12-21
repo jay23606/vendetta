@@ -53,6 +53,7 @@ pub(crate) fn schemas() -> Vec<Typed> {
         typed::<HostCalls>(),
         typed::<HostReply>(),
         typed::<HostTake>(),
+        typed::<AgentKnown>(),
         typed::<RemoteServiceCall>(),
     ]
 }
@@ -1225,6 +1226,26 @@ pub struct HostTake {
 }
 
 request!(HostTake = "host_take" => HostCall);
+
+/// In a sandbox: the agent `key` names (its conversation or process key),
+/// looked for again in a fresh scan when the last one does not list it, so
+/// one that just started is found. Its host's link only: the host asks once
+/// when its own copy of the sandbox's agents does not name a caller.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentKnown {
+    pub key: String,
+}
+
+request!(AgentKnown = "agent_known" => KnownAgent);
+
+/// The `list_agents` entry of the agent asked about; none when no running
+/// agent of this worker has that key.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct KnownAgent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<Value>,
+}
 
 /// A call a sandbox holds for its host: a plugin command (`plugin`,
 /// `action`), an agent's secret call (`secret`), or its worker's ask for

@@ -1317,11 +1317,14 @@ fn replay_initialize_rejects_jsonrpc_error_reply() {
     bridge.join().unwrap().unwrap();
 }
 
-/// N bridges started at once against a worker that discovers its agents late:
-/// all answer empty at once, none touch the gateway until confirmed, and all
-/// emit `list_changed` and list tools once the worker confirms them.
+/// The fallback, when tokens come only after the first wait: N bridges
+/// started at once against a worker that confirms them past it all answer
+/// empty at once, none touch the gateway until confirmed, and all emit
+/// `list_changed` and list tools once confirmed. A worker that finds them
+/// within the wait gives complete first lists (`tests/codex_late_bridge.py`,
+/// the sandbox burst in `tests/sandbox_logic.py`).
 #[test]
-fn start_burst_against_late_discovering_worker_confirms_all_bridges() {
+fn start_burst_with_tokens_after_first_wait_falls_back_to_list_changed() {
     use vendetta_protocol::{Frame, PROTOCOL, Welcome, read_frame, write_frame};
 
     const N: usize = 10;

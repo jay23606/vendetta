@@ -498,4 +498,34 @@ impl Control {
         let listing = self.call("list_agents", json!({})).ok()?;
         find(&listing)
     }
+
+    /// The `list_agents` entry whose conversation or process key is `key`:
+    /// from the recent scan, else once more from a fresh one, as
+    /// [`Self::calling_agent`] looks for an agent that calls as it starts.
+    pub(crate) fn known_agent(&mut self, key: &str) -> Option<Value> {
+        if key.is_empty() {
+            return None;
+        }
+        let find = |listing: &Value| {
+            listing["agents"]
+                .as_array()?
+                .iter()
+                .find(|entry| {
+                    entry["conversation_key"].as_str() == Some(key)
+                        || entry["process_key"].as_str() == Some(key)
+                })
+                .cloned()
+        };
+        if let Some(entry) = self
+            .call("list_agents", json!({}))
+            .ok()
+            .as_ref()
+            .and_then(find)
+        {
+            return Some(entry);
+        }
+        self.forget_scan();
+        let listing = self.call("list_agents", json!({})).ok()?;
+        find(&listing)
+    }
 }

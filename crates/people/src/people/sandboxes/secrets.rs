@@ -139,10 +139,9 @@ pub fn serve(sandbox: &str, payload: &Value, stop: &AtomicBool) -> Result<Value>
         .context("secrets_denied: inside a sandbox, only its agents ask for secrets")?;
     let wrapped = vendetta_protocol::sandbox_key(sandbox, key)
         .context("secrets_denied: not one of the sandbox's agents")?;
-    let listed = listed(sandbox);
     if method == SECRET_CALLER {
         ensure!(
-            listed_agent(&listed, key).is_some(),
+            running_agent(sandbox, key).is_some(),
             "secrets_denied: not one of the sandbox's running agents"
         );
         return vendetta_secrets::methods::serve_caller(
@@ -151,7 +150,7 @@ pub fn serve(sandbox: &str, payload: &Value, stop: &AtomicBool) -> Result<Value>
             &wrapped,
         );
     }
-    let agent = agent_ref(sandbox, key, wrapped, &listed);
+    let agent = agent_ref(sandbox, key, wrapped, &listed(sandbox));
     crate::people::secrets::seam::serve_agent(method, payload["args"].clone(), agent, stop)
 }
 
@@ -163,6 +162,16 @@ fn listed(sandbox: &str) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+/// The sandbox's running agent `key` names: from the host's copy of its
+/// listing, else asked of its worker once, which looks afresh for one that
+/// just started (#684). A key no agent has is refused at once.
+fn running_agent(sandbox: &str, key: &str) -> Option<Value> {
+    if let Some(entry) = listed_agent(&listed(sandbox), key) {
+        return Some(entry.clone());
+    }
+    super::link::links()?.get(sandbox)?.known_agent(key)
+}
+
 fn listed_agent<'a>(listed: &'a [Value], key: &str) -> Option<&'a Value> {
     listed.iter().find(|entry| {
         entry["conversation_key"].as_str() == Some(key)
@@ -171,14 +180,13 @@ fn listed_agent<'a>(listed: &'a [Value], key: &str) -> Option<&'a Value> {
 }
 
 /// On the host: the sandbox agent a caller token's sandbox-wrapped `key`
-/// names, while its sandbox's link lists it, with that sandbox.
+/// names, while it runs there ([`running_agent`]), with that sandbox.
 pub fn caller(key: &str) -> Option<(String, AgentRef)> {
     let (sandbox, inner) = vendetta_protocol::sandbox_identity(key)?;
-    let listed = listed(sandbox);
-    listed_agent(&listed, inner)?;
+    let entry = running_agent(sandbox, inner)?;
     Some((
         sandbox.to_owned(),
-        agent_ref(sandbox, inner, key.to_owned(), &listed),
+        agent_ref(sandbox, inner, key.to_owned(), std::slice::from_ref(&entry)),
     ))
 }
 
