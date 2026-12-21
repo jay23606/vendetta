@@ -1,0 +1,419 @@
+import Foundation
+import LiveActivity
+import VendettaKit
+import SwiftUI
+import UserNotifications
+
+extension AppModel {
+
+    func openSearch(_ query: String = "") {
+        searchQuery = query
+        searchOpen = true
+    }
+
+    /// The visit key of the screen shown now: a chat's or a project's.
+    var currentVisit: String? { Self.visit(current) }
+
+    static func visit(_ route: Route?) -> String? {
+        switch route {
+        case .topic(let id?): Switcher.chatVisit(id)
+        case .project(let name): Switcher.projectVisit(name)
+        default: nil
+        }
+    }
+
+    /// Notes the screen shown now as visited, for the search's order.
+    func noteVisit(_ route: Route?, at: Date = .now) {
+        guard let key = Self.visit(route) else { return }
+        visits = Switcher.withVisit(visits, key, at: Int64(at.timeIntervalSince1970 * 1000))
+        if let data = try? JSONEncoder().encode(visits) {
+            UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: Self.visitsKey)
+        }
+    }
+
+    static func readVisits() -> [String: Int64] {
+        guard let text = UserDefaults.standard.string(forKey: visitsKey) else { return [:] }
+        return (try? JSONDecoder().decode([String: Int64].self, from: Data(text.utf8))) ?? [:]
+    }
+
+    /// A chat is on screen, which shows voice mode within its own layout.
+    var showingChat: Bool {
+        if case .topic = current { return true }
+        return false
+    }
+
+    /// A file another app shared or opened in Vendetta: a new chat opens with
+    /// it attached, or the reason it can't be attached shows.
+    func receiveShared(_ url: URL) {
+        preparing += 1
+        Task {
+            defer {
+                preparing -= 1
+                if url.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: url) }
+            }
+            do {
+                let attachment = try await FilePreparation.attachment(at: url)
+                shared = (shared ?? []).prefix(9) + [attachment]
+            } catch {
+                toast = Toast(text: "\(url.lastPathComponent): \(error.localizedDescription)", isError: true)
+            }
+        }
+    }
+
+    // MARK: Collapsed messages
+
+    static let collapsedKey = "collapsed"
+    static let maxCollapsed = 1_000
+
+    func isCollapsed(_ id: String) -> Bool { collapsed.contains(id) }
+
+    func toggleCollapsed(_ id: String) {
+        if let index = collapsed.firstIndex(of: id) {
+            collapsed.remove(at: index)
+        } else {
+            collapsed.append(id)
+            if collapsed.count > Self.maxCollapsed { collapsed.removeFirst(collapsed.count - Self.maxCollapsed) }
+        }
+        UserDefaults.standard.set(collapsed, forKey: Self.collapsedKey)
+    }
+
+    // MARK: Drafts
+
+    static let markDraftsKey = "markDrafts"
+
+    static let draftsKey = "drafts"
+
+    func draft(_ topic: String?) -> String { drafts[ChatState.key(topic)] ?? "" }
+
+    static let draftAttachedKey = "draftAttached"
+
+    /// The chat's unsent attachments, as the device kept them.
+    func draftAttachments(_ topic: String?) -> [OutgoingAttachment] {
+        let key = ChatState.key(topic)
+        guard draftAttached[key] != nil else { return [] }
+        let attachments = draftStore.load(key)
+        draftKept[key] = DraftAttachments.fingerprint(attachments)
+        if attachments.isEmpty { noteDraftAttached(0, key: key) }
+        return attachments
+    }
+
+    /// Keeps these as the chat's unsent attachments; none lets them go, as a send does.
+    func setDraftAttachments(_ attachments: [OutgoingAttachment], for topic: String?) {
+        let key = ChatState.key(topic)
+        let print = DraftAttachments.fingerprint(attachments)
+        guard draftKept[key] != print || (attachments.isEmpty && draftAttached[key] != nil) else { return }
+        draftKept[key] = print
+        draftStore.save(attachments, key: key)
+        noteDraftAttached(attachments.count, key: key)
+    }
+
+    private func noteDraftAttached(_ count: Int, key: String) {
+        let value = count == 0 ? nil : count
+        guard draftAttached[key] != value else { return }
+        draftAttached[key] = value
+        UserDefaults.standard.set(draftAttached, forKey: Self.draftAttachedKey)
+    }
+
+    func setDraft(_ text: String, for topic: String?) {
+        let key = ChatState.key(topic)
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+        guard drafts[key] != value else { return }
+        drafts[key] = value
+        UserDefaults.standard.set(drafts, forKey: Self.draftsKey)
+    }
+
+    // MARK: Reading and presence
+
+    func isViewing(_ topic: String?) -> Bool {
+        if foreground, let command { return topic == command.master || topic == command.lookingAt?.topic }
+        if foreground, pageViewAsk != nil, let chat = pageViewChat { return topic == chat }
+        guard foreground, case .topic(let open)? = current else { return false }
+        return open == topic
+    }
+
+    func markRead(_ topic: String?) {
+        // Checked first: marking changes the state, which redraws every view.
+        guard let upto = state.unreadUpto(topic) else { return }
+        change { $0.markRead(topic, upto: upto) }
+        send(["type": "read", "topic": topic.map(JSON.string) ?? .null, "upto": .string(String(upto))])
+        updateBadge()
+        scheduleSave()
+    }
+
+    /// Whether Mark as Read for these would mark anything.
+    func hasUnread(chats: [String] = [], projects: [String] = []) -> Bool {
+        // A chat with no team covers itself: no need to ask the kit.
+        // Read from the chats' feeds and the listing, not the state: a row asking this
+        // redraws for its own chat's messages, not for every chat's.
+        if projects.isEmpty && chats.allSatisfy({ listing.topics[$0]?.manager != true }) {
+            return chats.contains { feed($0).homeMarkable }
+        }
+        let key = chats.joined(separator: "\u{1}") + "\u{2}" + projects.joined(separator: "\u{1}")
+        let covered = covers[key] ?? chat.readCovers(chats: chats, projects: projects)
+        covers[key] = covered
+        return covered.contains { feed($0).homeMarkable }
+    }
+
+    /// Mark as Read for chats, managers, projects, or a selection: every chat
+    /// they cover, each once, as `ChatState.readCovers` says, sent in one
+    /// `read`. The toast says how many had anything unread.
+    @discardableResult
+    func markRead(chats: [String] = [], projects: [String] = []) -> Int {
+        markRead(covering: state.readCovers(chats: chats, projects: projects))
+    }
+
+    /// How many chats have anything unread: what Mark all as read would mark.
+    /// Chats with anything to mark read, as the home list shows them: from the chats'
+    /// feeds, not the state, so the home screen redraws only as one of them changes.
+    var unreadChats: Int { listing.topics.keys.reduce(0) { $0 + (feed($1).homeMarkable ? 1 : 0) } }
+    var homeUnreadChats: Int { homeListing.topics.keys.reduce(0) { $0 + (feed($1).homeMarkable ? 1 : 0) } }
+    var hasHomeUnreadChats: Bool { homeListing.topics.keys.contains { feed($0).homeMarkable } }
+
+    /// Mark all as read: every chat with anything unread, teams and shared
+    /// chats included, as `ChatState.readAll` lists them, in one `read`.
+    @discardableResult
+    func markAllRead() -> Int { markRead(covering: state.readAll()) }
+
+    private func markRead(covering topics: [String]) -> Int {
+        var reads: [(topic: String, upto: UInt64)] = []
+        for topic in topics {
+            if let upto = state.unreadUpto(topic) { reads.append((topic, upto)) }
+        }
+        if !reads.isEmpty {
+            change { state in
+                var changes = Changes()
+                for read in reads { changes.formUnion(state.markRead(read.topic, upto: read.upto)) }
+                return changes
+            }
+            send(["type": "read", "reads": .array(reads.map { ["topic": .string($0.topic), "upto": .string(String($0.upto))] })])
+            updateBadge()
+            scheduleSave()
+        }
+        Haptics.select()
+        toast = Toast(text: reads.isEmpty ? "Nothing unread" : reads.count == 1 ? "Marked 1 chat as read" : "Marked \(reads.count) chats as read")
+        return reads.count
+    }
+
+    func setForeground(_ value: Bool) {
+        foreground = value
+        sendPresence()
+        presenceRenewal?.cancel()
+        presenceRenewal = nil
+        if value {
+            startPresenceRenewal()
+            // Away long enough to be suspended, the link is likely dead without
+            // knowing it: replace it at once instead of waiting for it to fail.
+            let away = backgrounded.map { Date().timeIntervalSince($0) } ?? 0
+            backgrounded = nil
+            takeShares()
+            ensureLiveStatus()
+            if away > 5, let session {
+                // The coordinator was not tried while away: that is no silence to fall back on.
+                endpoints?.resumed(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+                forgetReach()
+                Task { await session.reconnect() }
+            } else {
+                reconnectNow()
+            }
+        } else {
+            backgrounded = Date()
+            flush()
+            saveShareTargets()
+            // In the background the Live Activity is the line's remote: without one, the line ends.
+            if command != nil, !liveActivities.commandShowing { leaveCommand() }
+        }
+    }
+
+    func startPresenceRenewal() {
+        guard presenceRenewal == nil else { return }
+        let interval = presenceRenewalInterval
+        presenceRenewal = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled, let self, self.foreground else { return }
+                self.sendPresence()
+            }
+        }
+    }
+
+    /// Whether this device shows live diffs (Settings → Chats); the server sends them only then.
+    nonisolated static var liveDiffsOn: Bool {
+        UserDefaults.standard.object(forKey: ChatView.liveDiffsKey) as? Bool ?? true
+    }
+
+    /// Tells the server whether to send live diffs on this connection.
+    func setLiveDiffs(_ on: Bool) {
+        if let frame = try? JSON.parse(linkLiveDiffsFrame(on: on)) { send(frame) }
+    }
+
+    func sendPresence() {
+        var frame: [String: JSON] = ["type": "presence", "foreground": .bool(foreground)]
+        if let command {
+            frame["topic"] = .string(command.lookingAt?.topic ?? command.master)
+        } else if case .topic(let topic)? = current {
+            frame["topic"] = topic.map(JSON.string) ?? .null
+        }
+        send(.object(frame))
+    }
+
+    /// Unread across the chats that notify, as the engine counts them.
+    var unreadCount: Int { state.totalUnread }
+
+    func updateBadge() {
+        let count = unreadCount
+        guard count != badge else { return }
+        badge = count
+        UNUserNotificationCenter.current().setBadgeCount(count)
+    }
+
+    // MARK: Media and tasks
+
+
+
+
+    /// A live alert sounds and buzzes wherever the owner is, and shows over
+    /// any screen but its own chat.
+    func announce(_ message: Message, _ sound: AlertSound) {
+        alerts.announce(sound)
+        guard foreground, !isViewing(message.topic) || pagesOpen > 0 else { return }
+        // A root-chat alert says what sounded it in place of the chat's name.
+        let source = message.topic == nil ? message.alertSource : nil
+        alertNotice = AlertNotice(message: message, chat: source ?? state.displayName(message.topic))
+    }
+
+
+    /// Whether the system shows a push that came while the app is open: never
+    /// as a banner. A push for another chat shows in the app; an agent's alert
+    /// already sounded and showed through the live connection, or, offline,
+    /// shows in the app and plays its sound.
+    func presentPush(
+        topic: String?, fleetKey: String? = nil, title: String, body: String, alert: Bool
+    ) -> UNNotificationPresentationOptions {
+        let target = PushTarget(topic: topic, fleetKey: fleetKey)
+        // Its chat as listed here, when it is.
+        let topic: String? = if case .open(let id) = target.resolve(in: state) { id } else { topic }
+        if isViewing(topic) { return [] }
+        if alert && isOnline { return [] }
+        if !alert, let topic, state.topics[topic]?.muted == true { return [] }
+        let text = body.isEmpty ? title : body
+        guard !text.isEmpty else { return alert ? [.sound] : [] }
+        let chat = topic.flatMap { state.topics[$0]?.title } ?? (title.isEmpty ? "Vendetta" : title)
+        if !alert { Haptics.send() }
+        withAnimation(.quietMotion) { pushNotice = PushNotice(topic: topic, target: target, chat: chat, text: text) }
+        return alert ? [.sound] : []
+    }
+
+    // MARK: Narration
+
+    /// The server's voice service reading text aloud, each piece's audio handed
+    /// over as it arrives with the whole reading's estimated length; true once
+
+    func registerPush(token: Data, sandbox: Bool) {
+        let hex = token.map { String(format: "%02x", $0) }.joined()
+        pushToken = (hex, sandbox)
+        if isOnline { send(["type": "push_token", "token": .string(hex), "sandbox": .bool(sandbox), "bundle": .string(Bundle.main.bundleIdentifier ?? "")]) }
+    }
+
+    /// The `live` frame, once the server says it takes it (`features.live_activities`).
+    func sendLiveActivities() {
+        if isOnline, liveSupported, !VendettaApp.testing { send(liveActivities.frame) }
+    }
+
+    #if DEBUG
+        /// The mock's stand-in for a server that registered this device.
+        func debugLiveRegistered() {
+            liveSupported = true
+            liveRegistration = (true, liveStatusOn)
+        }
+    #endif
+
+    /// Settings' switch: off ends the status activity here and has the
+    /// server stop starting it for this device.
+    func setLiveStatus(_ on: Bool) {
+        liveStatusOn = on
+        liveActivities.setStatus(on)
+        if on { ensureLiveStatus() }
+    }
+
+    /// In the foreground, the status activity always shows: started here when
+    /// none runs, with what the app holds, until the server updates it.
+    func ensureLiveStatus() {
+        guard foreground, liveSupported, !VendettaApp.testing else { return }
+        liveActivities.ensureStatus(
+            LiveActivities.status(chat.topics.values.map { $0 }))
+    }
+
+    func open(topic: String?) {
+        show(.topic(topic))
+    }
+
+    /// A tapped push: the chat it names, an agent's alert its agent's; a
+    /// root-chat push, without one, opens the root chat.
+    func openPush(_ info: [AnyHashable: Any]) {
+        openPush(PushTarget(info))
+    }
+
+    /// Opens a push's chat, by its `fleet_key` first, since the push may come from
+    /// another endpoint of the fleet. A chat not listed yet, as at launch or for a chat
+    /// just started, opens once it is, unless the owner went elsewhere meanwhile.
+    func openPush(_ target: PushTarget) {
+        pendingPush?.expiry.cancel()
+        pendingPush = nil
+        if case .open(let topic) = target.resolve(in: state) {
+            show(.topic(topic))
+            return
+        }
+        let from = current
+        let expiry = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.pushWaitLimit)
+            guard !Task.isCancelled, let self, self.pendingPush?.target == target else { return }
+            self.pendingPush = nil
+            guard self.current == from else { return }
+            self.toast = Toast(
+                text: self.isOnline ? "That chat is no longer in Vendetta" : "Couldn’t reach Vendetta to open that chat",
+                isError: true)
+        }
+        pendingPush = (target, from, expiry)
+    }
+
+    /// How long a tapped push waits for its chat to be listed.
+    static let pushWaitLimit: UInt64 = 30_000_000_000
+
+
+    /// A waiting push's chat is listed now.
+    func openPendingPush() {
+        guard let pending = pendingPush, case .open(let topic) = pending.target.resolve(in: state) else { return }
+        pending.expiry.cancel()
+        pendingPush = nil
+        if current == pending.from { show(.topic(topic)) }
+    }
+
+    /// Opens a route in whichever layout is active; unknown topics are ignored.
+    func show(_ route: Route) {
+        if case .topic(let id?) = route, state.topics[id] == nil { return }
+        if wide { selection = route } else if opensInMore(route) {
+            morePath = [route]
+        } else {
+            tab = .inbox
+            path = [route]
+        }
+    }
+
+    /// Opens a route over the screen shown, so going back returns to it; wide
+    /// layouts show it beside the list.
+    func push(_ route: Route) {
+        if case .topic(let id?) = route, state.topics[id] == nil { return }
+        if wide { selection = route } else if opensInMore(route) {
+            morePath.append(route)
+        } else {
+            tab = .inbox
+            path.append(route)
+        }
+    }
+
+    /// A screen opened from the More tab stays on its stack; chats open on Inbox's.
+    private func opensInMore(_ route: Route) -> Bool {
+        if case .topic = route { return false }
+        return tab == .more
+    }
+}

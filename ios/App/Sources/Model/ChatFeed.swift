@@ -1,0 +1,324 @@
+import Foundation
+import VendettaKit
+import Observation
+
+/// One chat's part of the state, observed on its own and field by field: a
+/// view redraws when what it reads of this chat changes, not whenever any
+/// chat does. Tool calls, which change all through a turn, are apart from
+/// the chat they belong to, so they never redraw it.
+@MainActor
+@Observable
+final class ChatFeed {
+    let id: String?
+    /// The chat's messages, oldest first.
+    private(set) var messages: [Message]
+    /// The chat, without its tool calls; nil for the root chat or one that is gone.
+    private(set) var topic: Topic?
+    /// The tool calls the chat's running agent has in flight, as `Topic.tools`.
+    private(set) var tools: [ToolCall]
+    /// The agent's working subagents, as `Topic.subagents`, whatever its state.
+    private(set) var subagents: [Subagent]
+    /// The newest message, as the chat's row previews it.
+    private(set) var latest: Message?
+    private(set) var unread: Int
+    /// An agent's message is newer than what was read, as Mark as Read offers.
+    private(set) var markable: Bool
+    /// Its unread count and whether it can be marked read, as the home list shows them:
+    /// while a chat covers the list (`AppModel.homeCovered`), as they were when it last
+    /// showed, so the hidden list never redraws for other chats' messages.
+    private(set) var homeUnread: Int
+    private(set) var homeMarkable: Bool
+    /// What its row shows, as the kit decides it (`AppModel.refreshLooks`): its chat as it is now,
+    /// with the unread count the home list shows (`homeUnread`).
+    private(set) var look: RowLook
+    /// Its row's second line and right column, worked out when its newest message or state changes.
+    private(set) var lines = RowLines()
+    /// How long it has waited and its git totals or pull request, as the kit words the row's right column.
+    private(set) var right = RowRight()
+    @ObservationIgnored private var rightFrom: (Int64?, WireTopicGit?)?
+
+    /// Words the right column again: when its wait or git changes, and every minute (`force`), never while drawing.
+    func refreshRight(force: Bool = false) {
+        let from = (lines.sinceMs, topic?.git)
+        guard force || rightFrom?.0 != from.0 || rightFrom?.1 != from.1 else { return }
+        rightFrom = from
+        let next = ListSections.rowRight(sinceMs: from.0, nowMs: Int64(Date().timeIntervalSince1970 * 1000), git: from.1)
+        if right != next { right = next }
+    }
+    @ObservationIgnored private var linesFrom: (Message?, AgentState, CurrentTool?)?
+    private(set) var queue: MessageQueue?
+    private(set) var dropped: [MessageQueue.Item]?
+    /// The agent's Progress, while it has one, as the strip shows it.
+    private(set) var progress: WireProgress?
+    /// Its plan as the one bar above the composer, as the kit words it.
+    private(set) var plan: PlanBar?
+    /// Its waiting messages as cards above the composer, as the kit words them; read as the chat changes.
+    private(set) var cards: Queued?
+    /// Its new agent's start, as the kit words it at each time, while it starts:
+    /// worked out as the start changes, so a tick picks a view without asking the kit.
+    private(set) var start: StartTimeline?
+    @ObservationIgnored private var started: WireStart?
+
+    private func keepStart(_ start: WireStart?) {
+        guard start != started || (start != nil && self.start == nil) else { return }
+        started = start
+        let timeline = start.flatMap(StartTimeline.init)
+        if self.start != timeline { self.start = timeline }
+    }
+
+    /// What the chat last drew of its messages, by the options asked, kept until
+    /// they change: its view redraws for much else (its state, its bars), its
+    /// peek in the list asks with options of its own, and working the rows out
+    /// again copies every message it shows out of the kit.
+    @ObservationIgnored private var drawn: [RowsOptions: ChatRows] = [:]
+    @ObservationIgnored private var mediaItems: [MediaItem]?
+    /// The shown messages already rendered ahead (`Prerender`), until they change.
+    @ObservationIgnored var prerendered: Set<String> = []
+
+    /// The chat's rows as `make` works them out, again only once its messages or `options` change.
+    func rows(_ options: RowsOptions, make: (RowsOptions) -> ChatRows) -> ChatRows {
+        if let rows = drawn[options] { return rows }
+        let rows = make(options)
+        // A window that grew leaves its smaller self behind: keep a few.
+        if drawn.count >= 4 { drawn.removeAll() }
+        drawn[options] = rows
+        return rows
+    }
+
+    /// The chat's photos and videos, again only once its messages change.
+    var media: [MediaItem] {
+        if let mediaItems { return mediaItems }
+        let items = MediaItem.list(messages)
+        mediaItems = items
+        return items
+    }
+
+    /// Messages wait in the chat's queue, or a server restart dropped some.
+    var queued: Bool { queue != nil || dropped != nil }
+    /// The chat's name, as its header shows it.
+    var title: String { topic?.title ?? "Vendetta" }
+    /// The chat, its tool calls, and its subagents, apart.
+    private static func split(_ topic: Topic?) -> (Topic?, [ToolCall], [Subagent]) {
+        guard var topic else { return (nil, [], []) }
+        let tools = topic.tools
+        let subagents = topic.subagents
+        topic.tools = []
+        topic.subagents = []
+        return (topic, tools, subagents)
+    }
+
+    init(topic id: String?, state: ChatState) {
+        self.id = id
+        messages = state.messages[ChatState.key(id)] ?? []
+        let summary = ChatSummary(state, topic: id)
+        (topic, tools, subagents) = Self.split(summary.topic)
+        latest = summary.latest
+        let marks = state.unreadUpto(id) != nil
+        unread = summary.unread
+        markable = marks
+        homeUnread = summary.unread
+        homeMarkable = marks
+        look = RowLook(state: summary.topic?.state ?? .unknown)
+        linesFrom = (summary.latest, topic?.state ?? .unknown, summary.topic?.currentTool)
+        lines = RowLines(
+            latest: summary.latest, state: topic?.state ?? .unknown, tool: summary.topic?.currentTool,
+            preview: state.rowPreview(id, state: topic?.state ?? .unknown))
+        refreshRight()
+        queue = summary.queue
+        dropped = summary.dropped
+        progress = id.flatMap { state.progress[$0] }
+        plan = state.planBar(id)
+        cards = Self.waiting(state.queued(id, running: topic?.state == .running, deliversNow: false))
+        keepStart(topic?.start)
+    }
+
+    /// Takes this chat's part of `state`, setting only what changed, so views
+    /// of other chats, and readers of other fields, stay as they are.
+    /// `messages` says the engine changed this chat's messages.
+    /// `deliversNow`: the agent's harness takes Send now.
+    func update(_ state: ChatState, messages changed: Bool, home: Bool = true, deliversNow: Bool = false) {
+        // The engine says it changed: no list compare, which costs as much as the chat is long.
+        if changed {
+            messages = state.messages[ChatState.key(id)] ?? []
+            drawn = [:]
+            mediaItems = nil
+            prerendered = []
+            requote(state)
+        }
+        let summary = ChatSummary(state, topic: id)
+        let (chat, calls, working) = Self.split(summary.topic)
+        if topic != chat { topic = chat }
+        keepStart(chat?.start)
+        if tools != calls { tools = calls }
+        if subagents != working { subagents = working }
+        if latest != summary.latest { latest = summary.latest }
+        let from = (summary.latest, chat?.state ?? .unknown, summary.topic?.currentTool)
+        if linesFrom?.0 != from.0 || linesFrom?.1 != from.1 || linesFrom?.2 != from.2 {
+            linesFrom = from
+            let next = RowLines(latest: from.0, state: from.1, tool: from.2, preview: state.rowPreview(id, state: from.1))
+            if lines != next { lines = next }
+        }
+        refreshRight()
+        if unread != summary.unread { unread = summary.unread }
+        let marks = state.unreadUpto(id) != nil
+        if markable != marks { markable = marks }
+        if home { showHome() }
+        if queue != summary.queue { queue = summary.queue }
+        if dropped != summary.dropped { dropped = summary.dropped }
+        let plan = id.flatMap { state.progress[$0] }
+        if progress != plan { progress = plan }
+        let bar = state.planBar(id)
+        if self.plan != bar { self.plan = bar }
+        refreshCards(state, deliversNow: deliversNow)
+    }
+
+    /// The cards again, as the harness's Send now or the chat's agent changes.
+    func refreshCards(_ state: ChatState, deliversNow: Bool) {
+        let waiting = Self.waiting(state.queued(id, running: topic?.state == .running, deliversNow: deliversNow))
+        if cards != waiting { cards = waiting }
+    }
+
+    /// The kit's cards, or nothing when none wait and the queue runs.
+    private static func waiting(_ queued: Queued) -> Queued? { queued.cards.isEmpty && !queued.paused ? nil : queued }
+
+    func show(_ look: RowLook) {
+        if self.look != look { self.look = look }
+    }
+
+    /// The change on its way to the chat, as its header's spinner names it
+    /// (`chat_row::look`'s mark); nil while none is.
+    private(set) var busy: String?
+
+    func showBusy(_ busy: String?) {
+        if self.busy != busy { self.busy = busy }
+    }
+
+    /// The chat's row menu, swipes and Stop, as the kit lists them: plain values
+    /// its row draws, worked out when the chat or what its menu reads changes.
+    private(set) var menu = RowMenu()
+
+    func show(_ menu: RowMenu) {
+        if self.menu != menu { self.menu = menu }
+    }
+
+    /// The quote of the message the owner replies to in this chat, as the kit
+    /// works it out: again only when that message's revision changes, so the
+    /// composer redraws for nothing else and never looks through the chat.
+    private(set) var replyQuote: QuoteLine?
+    @ObservationIgnored private var replying: String?
+    /// The composer that set `replying`, which alone clears it as it goes: another
+    /// for this chat may already have taken it over.
+    @ObservationIgnored private var replier: UUID?
+    /// The revision `replyQuote` was worked out at; `.max` once the message is gone.
+    @ObservationIgnored private var quotedRevision: UInt64?
+
+    /// The owner replies, in the composer `by`, to the message `id` of this chat, or no longer does.
+    func reply(to id: String?, by composer: UUID, _ state: ChatState) {
+        replier = id == nil ? nil : composer
+        guard replying != id else { return }
+        replying = id
+        quotedRevision = nil
+        requote(state)
+    }
+
+    /// The composer `composer` went: the reply it set no longer quotes, unless another took it over.
+    func composerGone(_ composer: UUID, _ state: ChatState) {
+        guard replier == composer else { return }
+        reply(to: nil, by: composer, state)
+    }
+
+    private func requote(_ state: ChatState) {
+        guard let replying else {
+            if replyQuote != nil { replyQuote = nil }
+            return
+        }
+        let revision = messages.last { $0.id == replying }?.revision ?? .max
+        if quotedRevision == revision { return }
+        quotedRevision = revision
+        let quote = state.quote(id, id: replying).map { QuoteLine(text: $0.text, from: $0.from) }
+        if replyQuote != quote { replyQuote = quote }
+    }
+
+    /// The home list shows this chat as it now is.
+    func showHome() {
+        if homeUnread != unread { homeUnread = unread }
+        if homeMarkable != markable { homeMarkable = markable }
+    }
+}
+
+/// A message's quote, as a reply shows it, and who wrote it.
+struct QuoteLine: Equatable {
+    var text: String
+    var from: String?
+}
+
+/// lacks, its name.
+struct ShownWorker: Equatable {
+    var name: String
+    var icon: String?
+}
+
+/// A chat row's menu, swipe actions and Stop as the kit lists them, worked out
+/// with the chat's model when what they read changes: the row draws these
+/// values and asks the kit for nothing.
+struct RowMenu: Equatable {
+    /// What the kit decides them from.
+    struct Facts: Equatable {
+        var topic: Topic
+        /// The home list counts it unread: the Read swipe.
+        var unread: Bool
+        /// Mark as Read has something to mark, its team's chats included.
+        var marked: Bool
+        var away: Bool
+        var pinned: Bool
+        var voice: Bool
+        var voiceMode: Bool
+        /// Its managers' titles, by ID.
+        var names: [String: String]
+        var pending: [ChatAction]
+
+        var ask: KitRowMenuAsk {
+            KitRowMenuAsk(
+                topic: topic.id, unread: unread, marked: marked, away: away, pinned: pinned, voice: voice, voiceMode: voiceMode,
+                names: names, pending: pending.map(\.rawValue))
+        }
+    }
+
+    /// Leading, then trailing.
+    var swipes: [[ChatMenuItem]] = [[], []]
+    /// The row's menu in sections, by the manager it is drawn beneath; nil where none.
+    var sections: [String?: [[ChatMenuItem]]] = [:]
+    /// Stop's label and whether it acts, while the agent is stopping; nil reads as Stop.
+    var stop: StopShown?
+
+    init() {}
+
+    /// The kit's row menu, as the row draws it.
+    init(_ kit: KitRowMenu) {
+        let swipes = ChatMenuItem.sections(kit.swipes)
+        self.swipes = swipes.count == 2 ? swipes : [[], []]
+        for menu in kit.menus { sections[menu.under] = ChatMenuItem.sections(menu.sections) }
+        stop = kit.stop.map(StopShown.init)
+    }
+
+    /// The menu of the row drawn beneath `under`.
+    func sections(under: String?) -> [[ChatMenuItem]] { sections[under] ?? sections[nil] ?? [] }
+}
+
+/// The kit's Stop control, as a row draws it.
+struct StopShown: Equatable {
+    /// `stop`, `stopping`, or `force_stop`.
+    var phase: String
+    var label: String
+    var acts: Bool
+    var destructive: Bool
+    var symbol: String
+
+    init(_ control: KitStopControl) {
+        phase = control.phase
+        label = control.label
+        acts = control.action != nil
+        destructive = control.destructive
+        symbol = StopControlSymbol.of(control)
+    }
+}

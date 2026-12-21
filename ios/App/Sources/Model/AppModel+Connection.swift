@@ -1,0 +1,823 @@
+import Foundation
+import LiveActivity
+import VendettaKit
+import UIKit
+import UserNotifications
+
+extension AppModel {
+    func forgetReach() {
+        directWorker = nil
+        reach = [:]
+    }
+
+    /// The worker serving directly, as the endpoints say.
+    var directId: String? {
+        if let known = directWorker { return known }
+        let id = endpoints?.direct()?.id
+        directWorker = .some(id)
+        return id
+    }
+
+    /// one: installed at launch, before any window, and connecting on demand.
+    func installLiveAnswers() {
+        LiveAnswer.handler = { [weak self] topic, message, data in
+            await self?.answerFromLiveActivity(topic: topic, message: message, data: data) ?? "Not sent: Vendetta is not running"
+        }
+    }
+
+    /// iOS started the app with no window: it is away, not on screen, until a scene says otherwise.
+    func launchedInBackground() {
+        foreground = false
+        presenceRenewal?.cancel()
+        presenceRenewal = nil
+        backgrounded = backgrounded ?? Date()
+    }
+
+    func start() {
+        paths?.start { [weak self] path in self?.pathChanged(path) }
+        // Rows fill spans of time and colours from the kit's tables as they draw: asked once, here.
+        Spans.warm()
+        ProjectColor.warm()
+        _ = AgentState.counted
+        // Sends the agent accepted while the app was away settle from the saved state.
+        if !markSends.isEmpty { settleAcceptedMarks() }
+        if !VendettaApp.testing { liveActivities.begin { [weak self] in self?.sendLiveActivities() } }
+        guard session == nil, let credentials = keychain.load() else { return }
+        connect(url: credentials.server, credentials: .token(credentials.token))
+    }
+
+    /// Pairs with a link or code, whatever this device holds: a token the server
+    /// refused, or none. Another server's pairing starts afresh; the same server's
+    /// keeps this device's history, and its token serves again if the code is refused.
+    func pair(_ link: PairingLink, deviceName: String) {
+        if hasCredentials, server != link.url { unpair() }
+        pairingError = nil
+        session.map { session in Task { await session.stop() } }
+        session = nil
+        server = link.url
+        connect(url: link.url, credentials: .pairing(code: link.code, deviceName: deviceName))
+    }
+
+    static let endpointsKey = "endpoints"
+
+    /// A pairing's endpoints, with the coordinator's workers kept from the last run.
+    private static func endpoints(_ url: URL) -> KitEndpoints {
+        var fallback: Int64 = 10_000
+        var retry: Int64 = 30_000
+        #if DEBUG
+            let environment = ProcessInfo.processInfo.environment
+            fallback = environment["VENDETTA_TEST_FALLBACK_MS"].flatMap(Int64.init) ?? fallback
+            retry = environment["VENDETTA_TEST_RETRY_MS"].flatMap(Int64.init) ?? retry
+        #endif
+        let endpoints = KitEndpoints(coordinator: url.absoluteString, fallbackMs: fallback, retryMs: retry)
+        if let saved = UserDefaults.standard.string(forKey: endpointsKey) { _ = endpoints.load(json: saved) }
+        return endpoints
+    }
+
+    func connect(url: URL, credentials: Credentials) {
+        let endpoints = Self.endpoints(url)
+        self.endpoints = endpoints
+        direct = nil
+        workerLinks = [:]
+        pairedWorker = endpoints.pairedWorker()
+        let session = Session(
+            factory: factory, url: url, credentials: credentials,
+            resume: { [weak self] in
+                await MainActor.run { (self?.state.epoch ?? "", self?.state.seq ?? 0) }
+            },
+            known: { [weak self] in
+                // The state is taken on the main actor and its keys listed away from it.
+                let state = await MainActor.run { self?.chat.reading }
+                return state?.knownKeys() ?? []
+            },
+            endpoints: endpoints,
+            onEndpoint: { [weak self] worker in await self?.endpointChanged(worker, endpoints) },
+            liveDiffs: { Self.liveDiffsOn },
+            onFrame: { [weak self] frame, text in await self?.handle(frame, text: text) },
+            onState: { [weak self] state in await self?.linkChanged(state) })
+        self.session = session
+        Task { await session.start() }
+    }
+
+    /// Reloads everything from the server, for a reply the app may have
+    /// missed; local history stays. True once the full state arrived.
+    func refreshAll() async -> Bool {
+        guard let session else { return false }
+        return await withCheckedContinuation { continuation in
+            let first = refreshing.isEmpty
+            refreshing.append(continuation)
+            guard first else { return }
+            refreshes += 1
+            let refresh = refreshes
+            Task { await session.resync() }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                guard let self, refresh == self.refreshes, !self.refreshing.isEmpty else { return }
+                self.refreshing.forEach { $0.resume(returning: false) }
+                self.refreshing = []
+            }
+        }
+    }
+
+    /// The network changed: when it came back or moved to other interfaces,
+    /// replace the link at once with the backoff reset, instead of waiting
+    /// out a backoff or a dead link's ping timeout.
+    func pathChanged(_ next: NetworkPath) {
+        defer { networkPath = next }
+        guard next.reconnects(from: networkPath), let session else { return }
+        Task { await session.reconnect() }
+    }
+
+    func reconnectNow() {
+        guard let session else {
+            start()
+            return
+        }
+        Task { await session.nudge() }
+    }
+
+    func unpair() {
+        session.map { session in Task { await session.stop() } }
+        session = nil
+        keychain.clear()
+        persistence.clear()
+        blobs.clear()
+        replace(ChatState())
+        history = []
+        historyEtag = nil
+        historyError = nil
+        historyLoaded = false
+        tasks = nil
+        schedules = nil
+        colors = nil
+        answered = [:]
+        answerErrors = [:]
+        uiSlots = []
+        uiPages = [:]
+        uiOpen = [:]
+        uiAsked = [:]
+        endVoiceMode()
+        speaker.stop()
+        drafts = [:]
+        draftAttached = [:]
+        draftKept = [:]
+        draftStore.clearAll()
+        UserDefaults.standard.removeObject(forKey: Self.draftAttachedKey)
+        collapsed = []
+        markDrafts = [:]
+        markSends = [:]
+        UserDefaults.standard.removeObject(forKey: Self.markSendsKey)
+        mediaGrants.clear()
+        refreshGone()
+        takeWorkers(.null)
+        knownWorkerNames = [:]
+        workerLinks = [:]
+        pairedWorker = nil
+        Posters.clear()
+        videoCache.clear()
+        subtitles.clear()
+        MarkedFrames.clear()
+        SoundPeaks.kept = [:]
+        UserDefaults.standard.removeObject(forKey: Self.markDraftsKey)
+        UserDefaults.standard.removeObject(forKey: Self.draftsKey)
+        UserDefaults.standard.removeObject(forKey: Self.collapsedKey)
+        UserDefaults.standard.removeObject(forKey: Self.endpointsKey)
+        direct = nil
+        server = nil
+        hasCredentials = false
+        link = .idle
+        path = []
+        selection = nil
+        UNUserNotificationCenter.current().setBadgeCount(0)
+        sendsOut.keys.forEach(letSleep)
+    }
+
+    /// The coordinator's workers by name, each with whether it hears it; none off a coordinator.
+    var fleetWorkerNames: [(name: String, linked: Bool)] {
+        knownWorkerNames.map { (name: $0.value, linked: workerLinks[$0.key] ?? false) }.sorted { $0.name < $1.name }
+    }
+
+    /// Where a chat's agent runs: its worker, named as the coordinator names it, with the icon
+    /// it is drawn with while the workers list has it, and its sandbox; nil off a coordinator
+    /// for a host's own agent (#381).
+    func place(of topic: Topic) -> AgentPlace? {
+        // Off a fleet only the chat names its worker: no endpoint lookup for each row's draw.
+        let worker = topic.worker ?? (onWorkers ? worker(of: topic) : nil)
+        return AgentPlace(
+            worker: worker.map { Self.displayName($0, names: knownWorkerNames) }, sandbox: topic.sandbox?.name,
+            icon: worker.flatMap { listedWorkerIcon($0.id) })
+    }
+
+    /// A worker's name as a person reads it: never its id, which a server names a worker
+    /// by when it has no name for it yet; the coordinator's list's name, else none known.
+    static func displayName(_ worker: WireTopicWorker, names: [String: String]) -> String {
+        if worker.name != worker.id && !worker.name.isEmpty { return worker.name }
+        return names[worker.id] ?? "another worker"
+    }
+
+    /// Whether the chats run on more than one worker, one naming none counting as one.
+    static func onWorkers(_ topics: some Sequence<Topic>, worker: (Topic) -> WireTopicWorker? = \.worker) -> Bool {
+        var workers = Set<String>()
+        for topic in topics {
+            workers.insert(worker(topic)?.id ?? "")
+            if workers.count > 1 { return true }
+        }
+        return false
+    }
+
+    /// The workers a project's chats run on, in name order, while the coordinator has more than one.
+    /// The worker a chat's agent runs on while it is out of reach: the app is direct
+    /// to another worker, which only the coordinator relays to (`workerUnreachable`).
+    func unreachableWorker(_ topic: Topic?) -> WireTopicWorker? {
+        // Read so a view redraws as the app goes direct, the pairing turns out a worker's, or the worker drops off.
+        _ = direct
+        _ = pairedWorker
+        guard let topic, let worker = worker(of: topic) else { return nil }
+        _ = workerLinks[worker.id]
+        let unreachable = reach[worker.id] ?? {
+            let unreachable = endpoints?.workerUnreachable(worker: worker.id) == true
+            reach[worker.id] = unreachable
+            return unreachable
+        }()
+        guard unreachable else { return nil }
+        return WireTopicWorker(id: worker.id, name: Self.displayName(worker, names: knownWorkerNames))
+    }
+
+    /// Whether a chat out of reach is so because the app is direct to another worker, as the
+    /// endpoints that judge it say; else the coordinator does not hear its worker. Read from them,
+    /// not `direct`, which follows a moment later, so the note never words the other cause.
+    var unreachableDirect: Bool {
+        _ = direct
+        return directId != nil
+    }
+
+    /// The note in a read-only chat's composer's place, naming its worker, worded for why
+    /// it is out of reach: another worker's chat on a worker's pairing, the app direct to
+    /// another worker, or the coordinator not hearing it.
+    func unreachableNote(_ name: String) -> String {
+        _ = direct
+        _ = pairedWorker
+        return endpoints?.unreachableNote(name: name) ?? workerUnreachableNote(name: name, direct: false)
+    }
+
+    /// The icon `worker` is drawn with (the kit's `workerIcon`): the owner's pick, else by its OS.
+    func workerIcon(_ worker: String) -> String {
+        let listed = workers.first { $0.id == worker }
+        return VendettaKit.workerIcon(os: listed?.os ?? "", icon: listed?.icon)
+    }
+
+    /// The icon a chat's place draws for `worker` in its name's place: the owner's pick, else
+    /// its OS's; nil for a worker the workers list lacks, whose name shows instead.
+    func listedWorkerIcon(_ worker: String) -> String? {
+        workers.first { $0.id == worker }.map { VendettaKit.workerIcon(os: $0.os ?? "", icon: $0.icon) }
+    }
+
+    static let workersKey = "workerList"
+
+    static func savedWorkers() -> [WireWorkerAddress] {
+        guard let data = UserDefaults.standard.object(forKey: workersKey) as? Data else { return [] }
+        return (try? JSONDecoder().decode([WireWorkerAddress].self, from: data)) ?? []
+    }
+
+    /// A snapshot's, welcome's, or `workers` event's list; none or an empty one is no fleet.
+    func takeWorkers(_ value: JSON) {
+        let listed = (try? value.decode([WireWorkerAddress].self)) ?? []
+        guard listed != workers else { return }
+        workers = listed
+        if listed.isEmpty {
+            UserDefaults.standard.removeObject(forKey: Self.workersKey)
+        } else {
+            UserDefaults.standard.set(try? JSONEncoder().encode(listed), forKey: Self.workersKey)
+        }
+    }
+
+    func workerNames(_ topics: [Topic]) -> [String] {
+        workerMarks(topics).map(\.name)
+    }
+
+    /// The workers a project's chats run on, in name order, each with the icon its mark draws
+    /// (`listedWorkerIcon`); none off a fleet.
+    func workerMarks(_ topics: [Topic]) -> [ShownWorker] {
+        guard onWorkers else { return [] }
+        var seen: [String: String?] = [:]
+        for topic in topics {
+            guard let worker = worker(of: topic) else { continue }
+            let name = Self.displayName(worker, names: knownWorkerNames)
+            if seen.index(forKey: name) == nil { seen[name] = .some(listedWorkerIcon(worker.id)) }
+        }
+        return seen.map { ShownWorker(name: $0.key, icon: $0.value) }.sorted { $0.name < $1.name }
+    }
+
+    static let fleetWorkersKey = "fleetWorkers"
+
+    static func savedFleetWorkers() -> [String: WireTopicWorker] {
+        let saved = UserDefaults.standard.dictionary(forKey: fleetWorkersKey) as? [String: [String]] ?? [:]
+        return saved.compactMapValues { pair in pair.count == 2 ? WireTopicWorker(id: pair[0], name: pair[1]) : nil }
+    }
+
+    /// On the coordinator: each chat's worker, kept for when the app is direct to one.
+    func rememberFleetWorkers(_ topics: some Sequence<Topic>) {
+        var next = fleetWorkers
+        for topic in topics {
+            if let key = topic.fleetKey, let worker = topic.worker { next[key] = worker }
+        }
+        guard next != fleetWorkers else { return }
+        fleetWorkers = next
+        UserDefaults.standard.set(next.mapValues { [$0.id, $0.name] }, forKey: Self.fleetWorkersKey)
+    }
+
+    /// The worker `topic` runs on: as its endpoint names it, else, direct to a worker,
+    /// the other worker the coordinator named it by (never the direct one, whose own it is).
+    func worker(of topic: Topic) -> WireTopicWorker? {
+        Self.worker(of: topic, direct: directId, fleet: fleetWorkers)
+    }
+
+    static func worker(of topic: Topic, direct: String?, fleet: [String: WireTopicWorker]) -> WireTopicWorker? {
+        if let worker = topic.worker { return worker }
+        guard let direct, let key = topic.fleetKey, let worker = fleet[key], worker.id != direct else { return nil }
+        return worker
+    }
+
+    private func endpointChanged(_ worker: KitWorker?, _ endpoints: KitEndpoints) {
+        forgetReach()
+        UserDefaults.standard.set(endpoints.save(), forKey: Self.endpointsKey)
+        guard direct != worker else { return }
+        // Each endpoint gives a chat its own id: the chats as they were, until the
+        // new endpoint's snapshot is in and the open chats and drafts move over.
+        carry.switched(from: EndpointCarry.topics(state.topics.values))
+        direct = worker
+    }
+
+
+    /// Once the new endpoint's snapshot is in: each open chat shows its counterpart
+    /// there, or the list when it has none, and each draft waits in its counterpart. A chat
+    /// the new endpoint names by no `fleet_key` yet, as a coordinator just back does until its
+    /// worker lists the chat again, stays open with its draft until it does (`carryNamed`).
+    private func carryOver() {
+        guard let moves = carry.landed(on: EndpointCarry.topics(state.topics.values), drafts: drafts) else { return }
+        apply(moves)
+        guard carry.isWaiting else { return }
+        carryWait?.cancel()
+        carryWait = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(EndpointCarry.waitLimit * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            // Still named by none: gone from this endpoint, so the list shows instead.
+            let gone = carry.giveUp().filter { self.state.topics[$0] == nil }
+            path.removeAll { if case .topic(let id?) = $0 { return gone.contains(id) } else { return false } }
+            if case .topic(let id?) = selection, gone.contains(id) { selection = nil }
+        }
+    }
+
+
+    /// The new endpoint named chats that waited since its snapshot: they move to their counterparts.
+    private func carryNamed() {
+        guard carry.isWaiting, let moves = carry.named(on: EndpointCarry.topics(state.topics.values), drafts: drafts) else { return }
+        apply(moves)
+        if !carry.isWaiting { carryWait?.cancel() }
+    }
+
+    private func apply(_ moves: EndpointCarry.Moves) {
+        let carried = moves.drafts
+        if carried != drafts {
+            drafts = carried
+            UserDefaults.standard.set(drafts, forKey: Self.draftsKey)
+        }
+        let routes = path.compactMap { route -> Route? in
+            guard case .topic(let id?) = route else { return route }
+            return moves.waits(id) ? route : moves.open(id).map { .topic($0) }
+        }
+        if routes != path { path = routes }
+        if case .topic(let id?) = selection, !moves.waits(id) {
+            let to = moves.open(id)
+            if to != id { selection = to.map { .topic($0) } }
+        }
+    }
+
+    private func linkChanged(_ state: LinkState) {
+        link = state
+        if state != .online {
+            // Sends the old connection carried will hear nothing more. One not
+            // yet sent again stays on its way, to go once more under its ID when
+            // the app reconnects; any other waits as failed for the owner,
+            // cleared if Vendetta had it after all. A link that changes and
+            // leaves nothing unconfirmed redraws no view.
+            let again = Set(unanswered.filter { !$0.value.resent }.keys)
+            var unconfirmed: [String] = []
+            change { state in
+                let failed = state.failingUnconfirmed(except: Array(again))
+                unconfirmed = failed.clients
+                return failed.changes
+            }
+            unanswered = unanswered.filter { again.contains($0.key) }
+            for client in again { unanswered[client]?.due = true }
+            if !unconfirmed.isEmpty {
+                unconfirmed.forEach(letSleep)
+                updateBadge()
+                scheduleSave()
+            }
+            // A dropped connection ended the call on the server.
+            voiceCall?.dropped()
+            // Replies to fetches on the old connection will not arrive.
+            for id in Array(blobWaiters.keys) { failFetch(id) }
+            failMedia()
+            failUploads()
+            for id in Array(requests.keys) {
+                if unansweredRequests[id]?.resent == false {
+                    unansweredRequests[id]?.due = true
+                    continue
+                }
+                settle(id, .uncertain(Self.droppedReply))
+            }
+            for id in Array(sendWaiters.keys) where !again.contains(id) {
+                settleSend(id, .uncertain("The connection dropped before Vendetta confirmed it. Check the chat before sending again."))
+            }
+        }
+        switch state {
+        case .online:
+            onlineCount += 1
+            commandLists = [:]
+            sendPresence()
+            if foreground { startPresenceRenewal() }
+            // A dropped connection took this phone out of command mode.
+            if command != nil { sendCommandFrame() }
+            takeShares()
+            if let pushToken { send(["type": "push_token", "token": .string(pushToken.token), "sandbox": .bool(pushToken.sandbox), "bundle": .string(Bundle.main.bundleIdentifier ?? "")]) }
+            sendLiveActivities()
+        case .refused(let code, let message):
+            let saved = hasCredentials ? keychain.load() : nil
+            let refusal = linkRefusal(code: code, saved: saved?.server.absoluteString, tried: server?.absoluteString ?? "")
+            if refusal == .savedToken, let saved {
+                // A refused code leaves this device's pairing as it was.
+                toast = Toast(text: message, isError: true)
+                connect(url: saved.server, credentials: .token(saved.token))
+            } else if refusal != .say {
+                pairingError = message
+                session = nil
+            } else if toast?.isError != true {
+                // The banner keeps saying it; a refused code's toast stays.
+                toast = Toast(text: message, isError: true)
+            }
+        default:
+            break
+        }
+    }
+
+    private func handle(_ frame: JSON, text: String? = nil) {
+        // A batch's events are applied in one pass, so views redraw once.
+        let events = frame["type"] == "events" ? frame["events"].array ?? [] : [frame]
+        // Plugin UI frames carry no chat state; the engine never sees them.
+        if events.count == 1, takeUi(frame) || takePageState(frame) { return }
+        for event in events {
+            if takeUi(event) || takePageState(event) { continue }
+            receiveUploadStatus(event)
+            observeInspection(event)
+            takeVoice(event)
+            if let (request, grant) = MediaGrant.parse(event, endpoint: server) { settleMedia(request, grant) }
+        }
+        // Applied in place; only what the engine says changed redraws, so a
+        // frame that changes nothing, such as a pong, redraws no view.
+        let (epoch, seq) = (chat.epoch, chat.seq)
+        // A snapshot, a resumed connection's welcome, and a harnesses event each
+        // list the harnesses, whose efforts and live changes the launch choices
+        // take, and whose names the frame's secret cards say: known before it applies.
+        var reworded = false
+        if let latest = events.last(where: { ["snapshot", "welcome", "harnesses"].contains($0["type"].string ?? "") }) {
+            let listed = VendettaKit.harnesses(latest["harnesses"])
+            if listed != harnesses {
+                harnesses = listed
+                KnownHarnesses.current = listed
+                refreshCards()
+                launchOptions = launchOptions?.with(harnesses: harnesses)
+                reworded = true
+                warmRows()
+            }
+            logos.list(harnesses)
+        }
+        var effects: [Effect] = []
+        // Replies to requests pass through the engine, all but older messages unchanged:
+        // a read the app keeps apart, such as project files, redraws no view of the state.
+        let replies = events.allSatisfy { $0["type"].string?.hasSuffix("_result") == true }
+        let changes = change(quiet: replies) { state in
+            let applied = state.applying(frame, text: text)
+            effects = applied.effects
+            return applied.changes
+        }
+        // Cards already held, read back or from before, name the new harnesses too.
+        if reworded { change { $0.rewordSecrets() } }
+        applySuppression(events)
+        if events.contains(where: { $0["type"] == "snapshot" }) {
+            carryOver()
+            openPendingPush()
+        } else if !changes.topics.isEmpty {
+            carryNamed()
+            openPendingPush()
+        }
+        // The Overview's counts, for the home screen's bar.
+        if let counts = events.last(where: { $0["type"] == "lanes" }) {
+            lanes = HomeStatus.Lanes(
+                asking: counts["asking"].int ?? 0, approvals: counts["approvals"].int ?? 0,
+                working: counts["working"].int ?? 0)
+        }
+        // Read here or anywhere, or answered: those notifications are done.
+        cleared.note(events)
+        let clears = events.compactMap { event -> DeliveredNotices.Clear? in
+            switch event["type"].string {
+            case "read": DeliveredNotices.Clear(topic: event["topic"].string, upto: event["upto"].string)
+            case "buttons_cleared": DeliveredNotices.Clear(topic: event["topic"].string, message: event["id"].string)
+            default: nil
+            }
+        }
+        if !clears.isEmpty, !VendettaApp.testing { DeliveredNotices.remove(clears) }
+        if let registered = events.last(where: { $0["type"] == "live_registered" }) {
+            liveRegistration = (registered["start"].bool == true, registered["status"].bool != false)
+        }
+        if let latest = events.last(where: { ["snapshot", "welcome", "workers"].contains($0["type"].string ?? "") }) {
+            // An empty list keeps the links and names known, as the session's endpoints do.
+            let listed = Session.workers(latest["workers"])
+            let links = Dictionary(listed.map { ($0.id, $0.linked) }, uniquingKeysWith: { a, _ in a })
+            if !links.isEmpty, links != workerLinks { workerLinks = links }
+            for worker in listed where worker.name != worker.id { knownWorkerNames[worker.id] = worker.name }
+            takeWorkers(latest["workers"])
+        }
+        // The session told the endpoints first: a server naming `self_worker` is a worker's pairing.
+        if events.contains(where: { ["snapshot", "welcome"].contains($0["type"].string ?? "") }) {
+            let paired = endpoints?.pairedWorker()
+            // A worker that names no `self_worker` any more left its coordinator: its fleet goes.
+            if pairedWorker != nil, paired == nil { takeWorkers(.null) }
+            if paired != pairedWorker { pairedWorker = paired }
+        }
+        // A snapshot, a resumed connection's welcome, and a features event each
+        // say whether the server takes the `live` frame.
+        if let latest = events.last(where: { ["snapshot", "welcome", "features"].contains($0["type"].string ?? "") }) {
+            voiceConversation = latest["features"]["voice_conversation"].bool == true
+            workerOutdated = latest["features"]["worker_outdated"].bool == true
+            let supported = latest["features"]["live_activities"].bool == true
+            let turnedOn = supported && !liveSupported
+            liveSupported = supported
+            if turnedOn { ensureLiveStatus() }
+            sendLiveActivities()
+        }
+        if opening != nil && !changes.topics.isEmpty { openCreated() }
+        // What failed while a worker restarted or the relay moved stays failed until a reconnect (or a new blob ID).
+        if events.contains(where: { $0["type"] == "welcome" }) {
+            offerFetchesAgain()
+        }
+        if !markSends.isEmpty, !changes.isEmpty { settleAcceptedMarks() }
+        if !uploadSends.isEmpty, !changes.isEmpty { settleAcceptedUploads() }
+        if !heldSends.isEmpty, !changes.isEmpty { settleHeldSends() }
+        for event in events {
+            guard event["type"] == "message", event["message"]["from"] == "owner",
+                let client = event["message"]["client_id"].string,
+                let sent = event["message"]["blobs"].array, !sent.isEmpty
+            else { continue }
+            // Our own uploads are cached under their server IDs without a
+            // download. The copies kept under the client ID stay until
+            // Vendetta passes it on, so one a restart lost goes again. A voice
+            // note stays kept until Vendetta accepts it, so Send again finds it.
+            let voice = event["message"]["kind"] == "voice"
+            let topic = event["message"]["topic"].string
+            let uploads = localUploads.removeValue(forKey: client)
+            for (index, blob) in sent.enumerated() {
+                guard let id = blob["id"].string else { continue }
+                let local = "local-\(client)-\(index)"
+                if id.hasPrefix("m-") || (uploads?.indices.contains(index) == true && uploads?[index].uploads == true) {
+                    // An uploaded file: this device's copy becomes the blob's, never downloaded.
+                    let message = state.sent(clientId: client, in: topic)
+                    if let message, let named = message.blobs.first(where: { $0.id == id }) {
+                        adoptUploaded(local, as: named, video: named.isVideo && message.kind != .document)
+                    }
+                } else if let uploads, uploads.indices.contains(index) {
+                    blobs.store(id: id, data: uploads[index].data, mime: uploads[index].mime, keep: voice)
+                } else if !blobs.has(id), let url = blobs.url(local), let data = try? Data(contentsOf: url) {
+                    blobs.store(id: id, data: data, mime: blob["mime"].string ?? "application/octet-stream", keep: voice)
+                }
+            }
+            hold(client, topic: topic, count: sent.count)
+            if voice { keepVoiceNotesBounded() }
+        }
+        // Voice notes Vendetta accepted or transcribed need not be kept.
+        for id in KeptVoice.settled(by: events, in: state) { blobs.unkeep(id) }
+        for effect in effects {
+            switch effect {
+            case .paired(let device, let token):
+                if let server {
+                    keychain.save(.init(server: server, token: token, device: device))
+                    hasCredentials = true
+                }
+            case .rejected(let code, let message):
+                if code != "unauthorized" && code != "pairing" { toast = Toast(text: message, isError: true) }
+            case .toast(let text, let warning):
+                toast = Toast(text: text, isWarning: warning)
+            // Refused because its chat's agent is still starting: queued instead.
+            case .sendFailed(let client, _, "starting") where queueStarting(client):
+                unanswered[client] = nil
+                letSleep(client)
+                settleSend(client, .accepted(client))
+            case .sendFailed(let client, let message, _):
+                unanswered[client] = nil
+                toast = Toast(text: message, isError: true)
+                Haptics.error()
+                letSleep(client)
+                settleSend(client, .failed(message))
+            case .sent(let client, let id):
+                unanswered[client] = nil
+                letSleep(client)
+                settleSend(client, .accepted(id))
+            case .alerted(let message):
+                // A new alert, or a timer's edit as it rings.
+                if let sound = message.liveAlert(at: Date()) { announce(message, sound) }
+            case .incoming(let message):
+                lastIncoming = message
+                // A finished turn's responses and reply, ready before the chat opens.
+                Prerender.soon(chat.rows(message.topic, Prerender.options).shown)
+                if isViewing(message.topic) {
+                    markRead(message.topic)
+                }
+            case .blob(let id, let mime, let data, _):
+                let url = blobs.store(id: id, data: data, mime: mime)
+                unfetched.fetched(id: id)
+                fetchLater.removeValue(forKey: id)?.cancel()
+                blobWaiters.removeValue(forKey: id)?.forEach { $0.resume(returning: url) }
+            case .tasks(let list):
+                tasks = list
+                tasksLoading = false
+            case .requestFailed(let request, let message):
+                if request == "fetch" {
+                    // The server no longer holds this attachment.
+                    for (id, waiters) in blobWaiters where !blobs.has(id) {
+                        waiters.forEach { $0.resume(returning: nil) }
+                        blobWaiters[id] = nil
+                    }
+                } else if request == "tasks" {
+                    tasksLoading = false
+                    tasks = TaskList(available: false, message: message)
+                } else {
+                    toast = Toast(text: message, isError: true)
+                }
+            case .result(let result) where result.request.hasPrefix(Self.fetchPrefix):
+                // The server no longer holds this attachment.
+                failFetch(String(result.request.dropFirst(Self.fetchPrefix.count)))
+            case .result(let result):
+                if let refusal = result.refusal { refusals[result.request] = refusal }
+                if result.busy { busyRefused.insert(result.request) }
+                let message = result.message ?? "Request failed"
+                settle(
+                    result.request,
+                    result.ok ? .done(result.value) : result.uncertain ? .uncertain(message) : .failed(message))
+            case .narrationPart(let request, _, let data, let length):
+                narrations[request]?(data, length)
+            case .connected:
+                // What the last connection carried unanswered goes once more, under its own ID.
+                sendUnansweredAgain()
+                // Changes made while away are not replayed: a new connection,
+                // with a snapshot or only the missed events, asks again.
+                Task { await refreshProjectFiles() }
+                reopenUiPages()
+                rewatchPages()
+                // The server's config may have changed: options read before are read again.
+                if launchOptions != nil { Task { await refreshLaunchOptions() } }
+            case .resynced:
+                refreshing.forEach { $0.resume(returning: true) }
+                refreshing = []
+                prerenderRecent()
+            case .unshared(let topic, let project, let by):
+                // Its chat is gone: never left open with a composer that would send elsewhere.
+                if wide, selection == .topic(topic) { selection = nil }
+                path.removeAll { $0 == .topic(topic) }
+                // One notice for a project's chats going together.
+                let text = "\(by) no longer shares \(project) with you"
+                if toast?.text != text { toast = Toast(text: text, isWarning: true) }
+            case .projectsChanged:
+                // Only once read: a screen that offers projects reads them when it opens.
+                if projectsLoaded { Task { await refreshProjects() } }
+            case .pushRegistered:
+                break
+            case .getMessage(let topic, let id):
+                // Its `message_copy` answers on this connection; a new one replays what was missed.
+                send(["type": "get_message", "topic": topic.map(JSON.string) ?? .null, "id": .string(id)])
+            case .older(let topic, let before):
+                askOlder(topic, before: before)
+            }
+        }
+        // Sends a restart lost, after this connection's own sent again.
+        takeLost(events)
+        // Voice mode reads the chat as this frame left it.
+        voiceMode?.update()
+        command?.update(topics: !changes.topics.isEmpty || changes.list || changes.dropped)
+        guard !changes.isEmpty || chat.seq != seq else { return }
+        updateBadge()
+        scheduleSave()
+    }
+
+    private func applySuppression(_ events: [JSON]) {
+        guard !suppressed.isEmpty else { return }
+        // Only chats a frame brought messages to can hold a hidden one again;
+        // a snapshot can bring any.
+        var chats: Set<String>? = []
+        for event in events {
+            switch event["type"].string {
+            case "message", "edit": chats?.insert(ChatState.key(event["message"]["topic"].string))
+            case "messages": (event["messages"].array ?? []).forEach { chats?.insert(ChatState.key($0["topic"].string)) }
+            case "snapshot": chats = nil
+            default: break
+            }
+        }
+        if chats?.isEmpty == true { return }
+        let hidden = suppressed
+        let matches = { (message: Message) in
+            hidden.contains(message.id) || (message.clientId.map(hidden.contains) ?? false)
+        }
+        // Mutate only topics that hold one, so other frames do not redraw every view.
+        for key in [nil] + Array(state.topics.keys)
+        where chats?.contains(ChatState.key(key)) ?? true
+            && state.messages[ChatState.key(key)]?.contains(where: matches) == true
+        {
+            change { $0.remove(key, where: matches) }
+        }
+    }
+
+    func scheduleSave() {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.persistence.save(self.chat.reading)
+        }
+    }
+
+    func flush() {
+        saveTask?.cancel()
+        persistence.saveNow(chat.reading)
+    }
+
+    @discardableResult
+    func send(_ frame: JSON) -> Task<Bool, Never> {
+        let session = session
+        return Task { await session?.send(frame) ?? false }
+    }
+
+    /// Sends a message the owner wrote, checking a silent link first.
+    /// Offline, it fails at once as not sent. Written, it waits for
+    /// Vendetta's answer; if its connection drops first, it goes once more
+    /// under its own ID on the next (`sendUnansweredAgain`), with `files`
+    /// uploaded again first, and fails as unconfirmed only if that too goes
+    /// unanswered.
+    func sendOwned(_ frame: JSON, clientId: String, files: [OutgoingAttachment] = []) {
+        if unanswered[clientId] == nil {
+            unansweredCount += 1
+            unanswered[clientId] = Unanswered(frame: frame, files: files, order: unansweredCount)
+        }
+        write(clientId)
+    }
+
+    private func write(_ clientId: String) {
+        guard let frame = unanswered[clientId]?.frame else { return }
+        let session = session
+        Task { [weak self] in
+            let delivery = await session?.sendChecked(frame) ?? .notSent
+            guard let self, let entry = unanswered[clientId] else { return }
+            switch delivery {
+            case .written:
+                return
+            case .notSent where entry.resent, .unconfirmed where entry.resent:
+                // Its first time may have reached Vendetta.
+                failLocal(clientId: clientId, message: ChatState.unconfirmed)
+            case .notSent:
+                failLocal(clientId: clientId, message: "Offline. Not sent.")
+            case .unconfirmed:
+                // Its connection is gone: it goes once more on the next.
+                unanswered[clientId]?.due = true
+            }
+        }
+    }
+
+    /// Sends once more, under the same IDs, what the last connection carried
+    /// and never heard answered: sends in the order they were made (their
+    /// files uploaded again first, resumed when Vendetta holds them whole),
+    /// then stops and interrupts. Each goes again once.
+    private func sendUnansweredAgain() {
+        for (client, entry) in unanswered.filter({ $0.value.due }).sorted(by: { $0.value.order < $1.value.order }) {
+            unanswered[client]?.due = false
+            unanswered[client]?.resent = true
+            if sendsOut[client] == nil { holdAwake(client) }
+            if entry.files.isEmpty {
+                write(client)
+            } else {
+                sendAfterUploading(entry.frame, clientId: client, files: entry.files, topic: entry.frame["topic"].string)
+            }
+        }
+        for (id, entry) in unansweredRequests where entry.due {
+            unansweredRequests[id]?.due = false
+            unansweredRequests[id]?.resent = true
+            let sent = send(entry.frame)
+            Task { [weak self] in
+                if await sent.value == false { self?.settle(id, .uncertain(Self.droppedReply)) }
+            }
+        }
+    }
+
+    static let droppedReply = words.dropped
+
+    // MARK: Sending
+
+}
