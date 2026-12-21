@@ -77,7 +77,7 @@ def main():
         os.environ['HOME'] = str(fake)
         assert own_folders.main(['--real', 'true']) == 0
         code = own_folders.main(['--real', sys.executable, '-c',
-                                 f"open({str(fake / '.claude/settings.json')!r}, 'w').write('{{}}')"])
+                                 f"open({str(fake / '.claude/settings.json')!r}, 'w').write('{{\"a\": 1}}')"])
         assert code == 1, code
         # An exception ends the check without its report: the change is named all the same.
         settings = fake / '.claude/settings.json'
@@ -92,7 +92,7 @@ def main():
         own_folders.sample = cut
         try:
             own_folders.main(['--real', sys.executable, '-c',
-                              f"import time; open({str(settings)!r}, 'w').write('{{}}'); time.sleep(5)"])
+                              f"import time; open({str(settings)!r}, 'w').write('{{\"a\": 1}}'); time.sleep(5)"])
         except RuntimeError:
             pass
         else:
