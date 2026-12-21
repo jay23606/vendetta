@@ -1,6 +1,6 @@
 //! What the scan asks live agents' harnesses, which it never waits on: the
 //! transcripts each harness watches for its agents' status, and
-//! conversations' titles from their transcripts or a title index. Both go to
+//! conversations' titles as each harness keeps them. Both go to
 //! the `harness-calls` thread; the scan reads what came back on a later pass.
 
 use crate::agents::harness_link;
@@ -74,13 +74,19 @@ fn stamp(path: &PathBuf) -> Stamp {
 #[derive(Default)]
 struct Known {
     title: Option<String>,
-    /// The files whose change asks again, as they were then: the
-    /// transcripts asked about and any the harness named, such as a title
-    /// index. omp rewrites its transcript's title slot in place once it names
-    /// the conversation, after the first ask. Empty while no transcript was
-    /// open to ask of: listed again each [`RECHECK`].
+    /// The files whose change asks again, as they were then: those the
+    /// harness named, its transcript or a title index. omp rewrites its
+    /// transcript's title slot in place once it names the conversation, after
+    /// the first ask. Empty while the harness has nothing of it yet: asked
+    /// again after `wait`.
     watch: Vec<(PathBuf, Stamp)>,
     asking: bool,
+    /// How long an answer that named no file stands, twice as long each time
+    /// up to [`SETTLED`]: the harness looked through its folders for it.
+    wait: Duration,
+    /// The agent's last activity when last asked: activity since may have
+    /// written the transcript, so waiting starts over.
+    active_ms: i64,
     /// When it was last asked; a transcript that changes on every streamed
     /// record asks again at most each [`RECHECK`].
     asked: Option<Instant>,
@@ -89,39 +95,57 @@ struct Known {
 /// The shortest time between two asks for one conversation's title.
 const RECHECK: Duration = Duration::from_secs(5);
 
+/// The longest between two asks about a conversation its harness has nothing
+/// of yet, such as one opened and left before its first prompt.
+const SETTLED: Duration = Duration::from_secs(60);
+
 impl Known {
-    /// Whether to ask the harness again at `now`.
-    fn due(&self, now: Instant) -> bool {
+    /// Whether to ask the harness again at `now`, the agent last active at
+    /// `active_ms`.
+    fn due(&self, now: Instant, active_ms: i64) -> bool {
         let Some(asked) = self.asked else {
             return !self.asking;
         };
-        !self.asking
-            && now.saturating_duration_since(asked) >= RECHECK
-            && (self.watch.is_empty() || self.watch.iter().any(|(path, was)| stamp(path) != *was))
+        let since = now.saturating_duration_since(asked);
+        if self.asking || since < RECHECK {
+            return false;
+        }
+        if self.watch.is_empty() {
+            return since >= self.wait || active_ms != self.active_ms;
+        }
+        self.watch.iter().any(|(path, was)| stamp(path) != *was)
     }
 
-    /// The harness's `answer` about `session_id`, asked of the transcripts
-    /// `asked` as they were stamped before it read them; a file it named
-    /// last time keeps its stamp from before the read too, so a write while
-    /// it read asks again.
-    fn answered(
-        &mut self,
-        mut answer: Titles,
-        session_id: &str,
-        asked: Vec<(PathBuf, Stamp)>,
-        named: Vec<(PathBuf, Stamp)>,
-    ) {
-        self.title = answer.titles.remove(session_id);
-        self.watch = asked;
-        for path in answer.watch {
-            if !self.watch.iter().any(|(watched, _)| *watched == path) {
-                let stamp = match named.iter().find(|(named, _)| *named == path) {
-                    Some((_, before)) => *before,
-                    None => stamp(&path),
-                };
-                self.watch.push((path, stamp));
-            }
+    /// Asks at `now`, the agent last active at `active_ms`.
+    fn ask(&mut self, now: Instant, active_ms: i64) {
+        if active_ms != self.active_ms {
+            self.wait = Duration::ZERO;
         }
+        self.active_ms = active_ms;
+        self.asked = Some(now);
+        self.asking = true;
+    }
+
+    /// The harness's `answer` about `session_id`, `before` being files as
+    /// they were stamped before it read them, so a write while it read asks
+    /// again. One it names for the first time was not: it asks once more.
+    fn answered(&mut self, mut answer: Titles, session_id: &str, before: &[(PathBuf, Stamp)]) {
+        self.asking = false;
+        self.title = answer.titles.remove(session_id);
+        self.watch = answer
+            .watch
+            .into_iter()
+            .map(|path| {
+                let was = before.iter().find(|(known, _)| *known == path);
+                let was = was.and_then(|(_, stamp)| *stamp);
+                (path, was)
+            })
+            .collect();
+        self.wait = if self.watch.is_empty() {
+            (self.wait * 2).clamp(RECHECK, SETTLED)
+        } else {
+            Duration::ZERO
+        };
     }
 }
 
@@ -131,12 +155,14 @@ vendetta_instance::instance_local! {
 }
 
 /// Conversation `session_id`'s title as harness `id` keeps it, in a title
-/// index or the transcript itself, from one of the transcripts `paths` lists,
-/// called only when it is time to ask; asked again when one of them or a
-/// file the harness named changed.
+/// index, a store of its own, or the transcript itself: one of those `paths`
+/// lists (the files its agent, last active at `active_ms`, holds open),
+/// called only when it is time to ask, else the one the harness finds by the
+/// conversation's id. Asked again when a file the harness named changed.
 pub(super) fn title(
     id: &str,
     session_id: &str,
+    active_ms: i64,
     paths: impl FnOnce() -> Vec<PathBuf>,
 ) -> Option<String> {
     if !vendetta_base::in_worker() {
@@ -149,34 +175,22 @@ pub(super) fn title(
         .entry(key.clone())
         .or_default();
     let now = Instant::now();
-    if known.due(now) {
-        known.asked = Some(now);
-        let paths = paths();
-        if paths.is_empty() {
-            known.watch.clear();
-            return known.title.clone();
-        }
-        known.asking = true;
-        let named: Vec<PathBuf> = known
-            .watch
-            .iter()
-            .map(|(path, _)| path.clone())
-            .filter(|path| !paths.contains(path))
-            .collect();
-        let queries: Vec<TitleQuery> = paths
-            .iter()
-            .map(|path| TitleQuery {
-                session_id: session_id.to_owned(),
-                path: path.clone(),
-            })
-            .collect();
+    if known.due(now, active_ms) {
+        known.ask(now, active_ms);
+        let mut paths = paths();
+        let query = |path: Option<&PathBuf>| TitleQuery {
+            session_id: session_id.to_owned(),
+            path: path.cloned(),
+        };
+        let queries: Vec<TitleQuery> = if paths.is_empty() {
+            vec![query(None)]
+        } else {
+            paths.iter().map(|path| query(Some(path))).collect()
+        };
+        paths.extend(known.watch.iter().map(|(path, _)| path.clone()));
         let queued = harness_link::later(move || {
             // Stamped before the read: a write while it reads asks again.
             let before: Vec<(PathBuf, Stamp)> = paths
-                .iter()
-                .map(|path| (path.clone(), stamp(path)))
-                .collect();
-            let named: Vec<(PathBuf, Stamp)> = named
                 .into_iter()
                 .map(|path| {
                     let stamp = stamp(&path);
@@ -188,11 +202,13 @@ pub(super) fn title(
             let Some(known) = titles.get_or_insert_with(HashMap::new).get_mut(&key) else {
                 return;
             };
-            known.asking = false;
             match answer {
-                Ok(answer) => known.answered(answer, &key.1, before, named),
+                Ok(answer) => known.answered(answer, &key.1, &before),
                 // Asked again on a later pass.
-                Err(_) => known.asked = None,
+                Err(_) => {
+                    known.asking = false;
+                    known.asked = None;
+                }
             }
         });
         if !queued {
@@ -214,9 +230,13 @@ pub(super) fn keep_titles(live: &HashSet<(String, String)>) {
 mod tests {
     use super::*;
 
+    fn stamped(path: &PathBuf) -> Vec<(PathBuf, Stamp)> {
+        vec![(path.clone(), stamp(path))]
+    }
+
     /// omp names a conversation after its first ask, rewriting the title slot
     /// at its transcript's head in place: that rewrite asks again, once
-    /// [`RECHECK`] has passed, with no title index to watch.
+    /// [`RECHECK`] has passed.
     #[test]
     fn a_title_written_into_the_transcript_after_the_first_ask_is_asked_for_again() {
         let directory = vendetta_layers_testing::tempdir().unwrap();
@@ -227,18 +247,22 @@ mod tests {
             )
         };
         std::fs::write(&transcript, header("")).unwrap();
+        let answer = |title: Option<&str>| Titles {
+            titles: title
+                .map(|title| ("first".to_owned(), title.to_owned()))
+                .into_iter()
+                .collect(),
+            watch: vec![transcript.clone()],
+        };
         let mut known = Known::default();
         let asked = Instant::now();
-        assert!(known.due(asked), "never asked");
-        known.asking = true;
-        known.asked = Some(asked);
-        assert!(!known.due(asked), "one ask at a time");
-        let before = vec![(transcript.clone(), stamp(&transcript))];
-        known.asking = false;
-        known.answered(Titles::default(), "first", before, Vec::new());
+        assert!(known.due(asked, 1), "never asked");
+        known.ask(asked, 1);
+        assert!(!known.due(asked + RECHECK, 1), "one ask at a time");
+        known.answered(answer(None), "first", &stamped(&transcript));
         assert_eq!(known.title, None);
         let later = asked + RECHECK;
-        assert!(!known.due(later), "nothing changed");
+        assert!(!known.due(later, 2), "nothing changed in the file");
 
         // The same length: only its modification time tells.
         std::fs::write(&transcript, header("Fix titles")).unwrap();
@@ -248,44 +272,67 @@ mod tests {
             .unwrap();
         file.set_modified(SystemTime::now() + Duration::from_secs(1))
             .unwrap();
-        assert!(!known.due(asked), "asked again only after RECHECK");
-        assert!(known.due(later), "the rewritten title slot asks again");
+        assert!(!known.due(asked, 2), "asked again only after RECHECK");
+        assert!(known.due(later, 2), "the rewritten title slot asks again");
 
-        let answer = Titles {
-            titles: [("first".to_owned(), "Fix titles".to_owned())].into(),
-            watch: vec![directory.path().join("index.jsonl")],
-        };
-        known.answered(
-            answer,
-            "first",
-            vec![(transcript.clone(), stamp(&transcript))],
-            Vec::new(),
-        );
+        known.ask(later, 2);
+        known.answered(answer(Some("Fix titles")), "first", &stamped(&transcript));
         assert_eq!(known.title.as_deref(), Some("Fix titles"));
-        assert_eq!(known.watch.len(), 2, "the transcript and the index");
-        assert!(!known.due(later + RECHECK));
+        assert!(!known.due(later + RECHECK, 2));
     }
 
     /// A title index written while the harness read it: stamped before the
-    /// read, the write asks again.
+    /// read, the write asks again. So does a file named for the first time,
+    /// which nothing had stamped.
     #[test]
     fn an_index_written_during_the_read_asks_again() {
         let directory = vendetta_layers_testing::tempdir().unwrap();
-        let lock = directory.path().join("presence.lock");
         let index = directory.path().join("index.db");
-        std::fs::write(&lock, "").unwrap();
         std::fs::write(&index, "a").unwrap();
-        let mut known = Known::default();
-        let asked = Instant::now();
-        known.asked = Some(asked);
-        let named = vec![(index.clone(), stamp(&index))];
-        // Written after the read, before the answer arrived.
-        std::fs::write(&index, "ab").unwrap();
-        let answer = Titles {
+        let answer = || Titles {
             titles: Default::default(),
             watch: vec![index.clone()],
         };
-        known.answered(answer, "first", vec![(lock.clone(), stamp(&lock))], named);
-        assert!(known.due(asked + RECHECK), "the write asks again");
+        let mut known = Known::default();
+        let asked = Instant::now();
+        known.ask(asked, 1);
+        known.answered(answer(), "first", &[]);
+        assert!(known.due(asked + RECHECK, 1), "never stamped before a read");
+        known.ask(asked + RECHECK, 1);
+        let before = stamped(&index);
+        // Written after the read, before the answer arrived.
+        std::fs::write(&index, "ab").unwrap();
+        known.answered(answer(), "first", &before);
+        let later = asked + RECHECK * 2;
+        assert!(known.due(later, 1), "the write asks again");
+        known.ask(later, 1);
+        known.answered(answer(), "first", &stamped(&index));
+        assert!(!known.due(later + RECHECK, 1));
+    }
+
+    /// A harness with nothing of a conversation yet is asked less and less
+    /// often, as each ask looks through its folders, until its agent does
+    /// something.
+    #[test]
+    fn a_conversation_not_recorded_yet_is_asked_about_less_and_less() {
+        let mut known = Known::default();
+        let mut now = Instant::now();
+        let mut waits = Vec::new();
+        for _ in 0..6 {
+            known.ask(now, 1);
+            known.answered(Titles::default(), "first", &[]);
+            assert!(!known.due(now + known.wait - Duration::from_millis(1), 1));
+            assert!(known.due(now + known.wait, 1));
+            waits.push(known.wait.as_secs());
+            now += known.wait;
+        }
+        assert_eq!(waits, [5, 10, 20, 40, 60, 60]);
+        known.ask(now, 1);
+        known.answered(Titles::default(), "first", &[]);
+        assert!(!known.due(now, 2), "just asked");
+        assert!(known.due(now + RECHECK, 2), "its first prompt");
+        known.ask(now + RECHECK, 2);
+        known.answered(Titles::default(), "first", &[]);
+        assert_eq!(known.wait, RECHECK);
     }
 }

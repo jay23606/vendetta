@@ -176,12 +176,16 @@ pub struct Usage {
     pub path: Option<PathBuf>,
 }
 
-/// A conversation whose title the worker asks for, by its transcript.
+/// A conversation whose title the worker asks for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TitleQuery {
     pub session_id: String,
-    pub path: PathBuf,
+    /// Its transcript, or a file its agent holds open that may be or stand
+    /// for it. With none, or one that is another's, the harness finds the
+    /// conversation by its id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -189,8 +193,9 @@ pub struct TitleQuery {
 pub struct Titles {
     /// Session id to its clean title; a conversation without one is absent.
     pub titles: BTreeMap<String, String>,
-    /// Files besides the transcripts whose change should ask again, such as
-    /// a title index.
+    /// The files whose change should ask again: the transcripts the titles
+    /// were read from, or the title index that holds them. Empty when the
+    /// harness has nothing of these conversations yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub watch: Vec<PathBuf>,
 }

@@ -161,8 +161,14 @@ pub trait Plugin: Send + Sync {
         None
     }
 
-    /// The files apart from its transcripts that `conversation_title` reads:
-    /// a change to any asks for the title again.
+    /// The title of conversation `id`, for a harness that keeps no transcripts:
+    /// from a store of its own, one of `title_files`.
+    fn stored_title(&self, _id: &str) -> Option<String> {
+        None
+    }
+
+    /// The files apart from its transcripts that `conversation_title` or
+    /// `stored_title` reads: a change to any asks for the title again.
     fn title_files(&self) -> Vec<PathBuf> {
         Vec::new()
     }

@@ -169,7 +169,10 @@ impl Harness for Echo {
         Ok(Titles {
             titles: sessions
                 .iter()
-                .map(|query| (query.session_id.clone(), query.path.display().to_string()))
+                .map(|query| {
+                    let path = query.path.as_ref().unwrap();
+                    (query.session_id.clone(), path.display().to_string())
+                })
                 .collect(),
             watch: vec!["/index.jsonl".into()],
         })
@@ -371,7 +374,7 @@ fn every_call_answers_over_the_socket_as_in_process() {
     };
     let titles = [TitleQuery {
         session_id: "s1".into(),
-        path: "/t/a.jsonl".into(),
+        path: Some("/t/a.jsonl".into()),
     }];
     let watched = [Watched {
         pid: 7,
@@ -579,7 +582,7 @@ fn requests_past_their_caps_are_refused_on_both_sides() {
     let many = vec![
         TitleQuery {
             session_id: "s".into(),
-            path: "/t".into(),
+            path: Some("/t".into()),
         };
         MAX_TITLES + 1
     ];
@@ -716,7 +719,7 @@ fn a_harness_that_stops_reading_is_cut_off_at_the_deadline() {
         .titles(&vec![
             TitleQuery {
                 session_id: "s".repeat(1700),
-                path: "/t".into(),
+                path: Some("/t".into()),
             };
             MAX_TITLES
         ])

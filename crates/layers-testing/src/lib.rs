@@ -29,6 +29,11 @@ pub const RECORDED: &str = "recorded";
 /// reach: a `watched-*.jsonl` opening with `{"id"}`, then `{"state"}` records.
 pub const WATCHED: &str = "watched";
 
+/// The harness the tests of what the worker does for a harness that keeps its
+/// conversations' titles in a store and no transcripts (as OpenCode) reach:
+/// each title is `$FIXTURE_AGENT_DIR/titles/<id>`.
+pub const STORED: &str = "stored";
+
 /// Makes this a test process serving the fixture harnesses
 /// (`vendetta_base::harnesses::serve_in_process`). Every test that reaches a
 /// harness, tmux, or the plugins calls it first; later calls do nothing.
@@ -41,6 +46,7 @@ pub fn serve() {
             &Strict,
             &Recorded,
             &Watched,
+            &Stored,
         ])
     });
 }
@@ -146,6 +152,35 @@ impl Plugin for Watched {
     }
     fn status_records(&self) -> Option<Box<dyn vendetta_harness::StatusRecords>> {
         Some(Box::new(WatchedRecords(None)))
+    }
+}
+
+struct Stored;
+
+fn stored_titles() -> Option<std::path::PathBuf> {
+    let home = vendetta_instance::var_os("FIXTURE_AGENT_DIR")?;
+    Some(std::path::PathBuf::from(home).join("titles"))
+}
+
+impl Plugin for Stored {
+    fn id(&self) -> &'static str {
+        STORED
+    }
+    fn declaration(&self) -> Declaration {
+        serde_json::from_value(serde_json::json!({
+            "id": STORED,
+            "name": "Stored",
+            "icon": {"glyph": "T", "fallback": "Stored", "color": "#56789a"},
+            "capabilities": ["conversation_titles"],
+            "detect": {"names": ["stored-agent"]},
+        }))
+        .unwrap()
+    }
+    fn stored_title(&self, id: &str) -> Option<String> {
+        std::fs::read_to_string(stored_titles()?.join(id)).ok()
+    }
+    fn title_files(&self) -> Vec<std::path::PathBuf> {
+        stored_titles().into_iter().collect()
     }
 }
 

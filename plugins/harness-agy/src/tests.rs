@@ -330,7 +330,7 @@ fn a_title_agy_indexes_later_is_read_from_its_presence_lock() {
     let served = Served::new(&Agy);
     let query = [TitleQuery {
         session_id: ID.into(),
-        path: lock,
+        path: Some(lock),
     }];
     let untitled = served.titles(&query).unwrap();
     assert!(untitled.titles.is_empty());
@@ -342,6 +342,12 @@ fn a_title_agy_indexes_later_is_read_from_its_presence_lock() {
         titled.titles.get(ID).map(String::as_str),
         Some("Fix the release notes")
     );
+    // Holding no lock, it is found by its id.
+    let by_id = [TitleQuery {
+        session_id: ID.into(),
+        path: None,
+    }];
+    assert_eq!(served.titles(&by_id).unwrap(), titled);
 }
 
 /// History asks for an exited conversation's title by its transcript, not by
@@ -367,7 +373,7 @@ fn an_exited_conversations_title_comes_from_the_index() {
         &served,
         &[vendetta_harness::wire::TitleQuery {
             session_id: EXITED.into(),
-            path: super::transcript(&data, EXITED),
+            path: Some(super::transcript(&data, EXITED)),
         }],
     )
     .unwrap();

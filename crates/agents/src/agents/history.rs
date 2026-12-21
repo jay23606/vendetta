@@ -97,7 +97,7 @@ impl Recorded for Entry {
             .and_then(|link| {
                 link.get().titles(&[vendetta_harness::wire::TitleQuery {
                     session_id: self.session_id.clone(),
-                    path: path.clone(),
+                    path: Some(path.clone()),
                 }])
             })
             .ok()
@@ -1391,14 +1391,14 @@ pub fn live_entry(
         activity: None,
         detail: agent.detail.clone(),
         updated_ms: agent.updated_ms,
-        // For supported transcripts, only exact conversation metadata
-        // or previously saved metadata may supply a history title.
-        title: if capabilities.conversation_titles {
-            String::new()
-        } else if let (true, Some(pane)) = (capabilities.titles_pane, pane) {
+        title: if let (true, Some(pane)) = (capabilities.titles_pane, pane) {
             // Until the agent titles its pane, tmux's is the host's name: no
             // title, so the conversation keeps the one it had.
             crate::agents::titles::terminal(&pane.title).to_owned()
+        } else if capabilities.conversation_titles && capabilities.transcripts {
+            // Only exact conversation metadata or previously saved metadata
+            // may supply it: `recover_title` reads the transcript's.
+            String::new()
         } else {
             agent.title.clone()
         },

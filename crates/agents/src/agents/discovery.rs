@@ -667,26 +667,32 @@ impl Monitor {
                         .is_some_and(|(_, name)| matches!(name.as_str(), "tmux:" | "tmux"))
                 });
             // Its conversation's own title, where its pane's cannot stand for
-            // it: outside tmux (omp started by hand in a terminal), or where
+            // it: outside tmux (one started by hand in a terminal), or where
             // the harness's pane title may be a generic name. Read from the
             // transcripts it holds open: those its prefix names, else those
             // named for the conversation (omp's `<time>_<id>.jsonl`); the
-            // harness verifies each header is that conversation's.
+            // harness verifies each header is that conversation's, and finds
+            // it by its id where none is (Claude holds none open).
             let conversation_title = (harness.capabilities.conversation_titles
                 && !session_id.is_empty()
                 && (!multiplexed || harness.declaration.pane_title.generic.is_some()))
             .then(|| {
                 titled.insert((harness.id().to_string(), session_id.clone()));
                 let prefixed = harness.declaration.open_transcript_prefix.is_some();
-                live::title(harness.id().as_str(), &session_id, || {
-                    if prefixed {
-                        return transcripts;
-                    }
-                    vendetta_protocol_rt::process::open_files(pid)
-                        .into_iter()
-                        .filter(|path| names_conversation(path, &session_id))
-                        .collect()
-                })
+                live::title(
+                    harness.id().as_str(),
+                    &session_id,
+                    signal.updated_ms,
+                    || {
+                        if prefixed {
+                            return transcripts;
+                        }
+                        vendetta_protocol_rt::process::open_files(pid)
+                            .into_iter()
+                            .filter(|path| names_conversation(path, &session_id))
+                            .collect()
+                    },
+                )
             })
             .flatten();
             let title = conversation_title.clone().unwrap_or_else(|| project(&cwd));
