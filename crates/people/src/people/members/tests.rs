@@ -1,0 +1,265 @@
+//! Unit tests for people planning, units, ports, and names.
+
+use super::ops::removal_lines;
+use super::plan::{Plan, RESTART_DROP_IN, Seen, Status, Step, choose_port, unit_texts};
+use super::registry::{Instance, State};
+use super::valid_name;
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+/// Podman's boot unit starts people's sandboxes outside any service, so
+/// its failing or stopping never kills their conmons.
+#[test]
+fn the_boot_unit_starts_sandboxes_in_scopes_of_their_own() {
+    let units = unit_texts().unwrap();
+    let (_, drop_in) = units
+        .iter()
+        .find(|(name, _)| name == RESTART_DROP_IN)
+        .expect("the podman-restart drop-in");
+    assert!(RESTART_DROP_IN.starts_with("podman-restart.service.d/"));
+    let starts: Vec<&str> = drop_in
+        .lines()
+        .filter(|line| line.starts_with("ExecStart="))
+        .collect();
+    assert_eq!(starts[0], "ExecStart=", "the packaged start is replaced");
+    assert!(
+        starts[1].starts_with("ExecStart=/usr/bin/env -u INVOCATION_ID podman "),
+        "{drop_in}"
+    );
+    assert!(starts[1].contains("start --all --filter should-start-on-boot=true"));
+}
+
+fn plan() -> Plan<'static> {
+    Plan {
+        name: "ana",
+        port: 8744,
+        no_pair: false,
+        master: true,
+        master_back: false,
+        keep_state: None,
+        podman: PathBuf::from("podman"),
+    }
+}
+
+fn entry(state: State) -> Instance {
+    Instance {
+        name: "ana".into(),
+        port: 8744,
+        public_url: "wss://h.ts.net:8744/v1".into(),
+        state,
+        failed_step: None,
+        created: "2026-11-11T00:00:00Z".into(),
+        display_name: None,
+        master: true,
+    }
+}
+
+fn names(steps: &[Step]) -> Vec<&'static str> {
+    steps.iter().map(|step| step.name).collect()
+}
+
+#[test]
+fn adding_starts_with_the_record_and_ends_with_the_master_and_pairing() {
+    let steps = plan().add(&Seen::default(), &HashSet::new());
+    assert_eq!(
+        names(&steps),
+        [
+            "record", "units", "folder", "worker", "serve", "ready", "image", "master", "pair"
+        ]
+    );
+    let shown: Vec<String> = steps
+        .iter()
+        .flat_map(|step| step.cmds.iter().map(ToString::to_string))
+        .collect();
+    assert!(
+        shown.iter().all(|line| !line.contains("sudo")),
+        "nothing runs as root: {shown:?}"
+    );
+    assert!(shown.contains(
+        &"systemctl --user enable --now vendetta-person-schedule@ana.service vendetta-person-notify@ana.service".to_owned()
+    ));
+    // Vendetta never runs tailscale: without the plugin nothing serves it, and
+    // there is nothing to wait for.
+    assert!(
+        shown.iter().all(|line| !line.starts_with("tailscale")),
+        "{shown:?}"
+    );
+    assert_eq!(
+        steps
+            .iter()
+            .find(|step| step.name == "serve")
+            .map(|step| &step.status),
+        Some(&Status::Done)
+    );
+    assert!(shown.contains(&"vendetta person ana sandbox project add chats --new".to_owned()));
+}
+
+#[test]
+fn the_master_step_is_done_only_once_the_master_is_listed() {
+    let master = |seen: &Seen| {
+        let steps = plan().add(seen, &HashSet::new());
+        let step = steps.into_iter().find(|s| s.name == "master").unwrap();
+        let shown: Vec<String> = step.cmds.iter().map(ToString::to_string).collect();
+        (step.status, shown)
+    };
+    // Their Chats made, its Master not: only the Master is made, then waited for.
+    let (status, shown) = master(&Seen {
+        chats: true,
+        ..Default::default()
+    });
+    assert_eq!(status, Status::Todo);
+    assert!(
+        !shown.iter().any(|line| line.contains("project add")),
+        "{shown:?}"
+    );
+    assert!(
+        shown
+            .iter()
+            .any(|line| line.contains("agent create --project chats --cwd ")
+                && line.contains("/sandboxes/chats/chats/master "))
+    );
+    assert!(
+        shown.last().unwrap().contains("to list their Master"),
+        "{shown:?}"
+    );
+    let (status, _) = master(&Seen {
+        chats: true,
+        master_agent: true,
+        ..Default::default()
+    });
+    assert_eq!(status, Status::Done);
+}
+
+#[test]
+fn without_a_master_that_step_is_done() {
+    let plan = Plan {
+        master: false,
+        ..plan()
+    };
+    let steps = plan.add(&Seen::default(), &HashSet::new());
+    assert_eq!(
+        steps.iter().find(|s| s.name == "master").unwrap().status,
+        Status::Done
+    );
+}
+
+#[test]
+fn an_update_makes_their_master_or_stops_it_and_keeps_its_sandbox() {
+    let seen = Seen {
+        entry: Some(entry(State::Ready)),
+        sandboxes: vec!["chats".into()],
+        chats: true,
+        ..Default::default()
+    };
+    let master = |plan: Plan, seen: &Seen| {
+        let steps = plan.update(seen, &HashSet::new());
+        let step = steps.into_iter().find(|s| s.name == "master").unwrap();
+        let shown: Vec<String> = step.cmds.iter().map(ToString::to_string).collect();
+        (step.status, shown)
+    };
+    // On as it was: an update never makes a second one, listed or not.
+    assert_eq!(master(plan(), &seen).0, Status::Done);
+    // Back on after off: made again, as on a fresh add.
+    let back = Plan {
+        master_back: true,
+        ..plan()
+    };
+    let (status, shown) = master(back, &seen);
+    assert_eq!(status, Status::Todo);
+    assert!(
+        shown
+            .iter()
+            .any(|line| line.contains("agent create --project chats --cwd ")
+                && line.contains("/sandboxes/chats/chats/master "))
+    );
+    // Off: stopped, never removed.
+    let off = || Plan {
+        master: false,
+        ..plan()
+    };
+    let (status, shown) = master(off(), &seen);
+    assert_eq!(status, Status::Todo);
+    assert_eq!(shown, ["vendetta person ana sandbox stop chats"]);
+    // Off with no Chats sandbox: nothing to stop.
+    let none = Seen {
+        sandboxes: Vec::new(),
+        chats: false,
+        ..seen
+    };
+    assert_eq!(master(off(), &none).0, Status::Done);
+}
+
+#[test]
+fn removing_takes_each_sandbox_then_the_workers_then_the_folder() {
+    let seen = Seen {
+        entry: Some(entry(State::Ready)),
+        sandboxes: vec!["chats".into(), "pinebox".into()],
+        active: true,
+        enabled: true,
+        targets: true,
+        root: true,
+        ..Default::default()
+    };
+    let keep = Plan {
+        keep_state: Some(PathBuf::from("/s/people/.removed/ana-20261111")),
+        ..plan()
+    };
+    let steps = keep.remove(&seen, &HashSet::new());
+    assert_eq!(
+        names(&steps),
+        [
+            "removing",
+            "serve",
+            "sandboxes",
+            "worker",
+            "targets",
+            "folder",
+            "forget"
+        ]
+    );
+    let sandboxes: Vec<String> = steps[2].cmds.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        sandboxes[1],
+        "podman volume export --output /s/people/.removed/ana-20261111.volumes/vendetta.ana.chats-claude.tar vendetta.ana.chats-claude"
+    );
+    assert!(
+        sandboxes
+            .contains(&"vendetta person ana sandbox remove pinebox --purge --force".to_owned())
+    );
+    let (lines, digest) = removal_lines("ana", &entry(State::Ready), &seen, None, "1G");
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("vendetta.ana.pinebox"))
+    );
+    let (_, again) = removal_lines("ana", &entry(State::Ready), &seen, None, "2G");
+    assert_eq!(digest, again, "the size is not part of the plan");
+}
+
+#[test]
+fn an_update_needs_a_ready_person() {
+    let seen = Seen {
+        entry: Some(entry(State::Adding)),
+        ..Default::default()
+    };
+    let steps = plan().update(&seen, &HashSet::new());
+    assert!(
+        steps
+            .iter()
+            .all(|step| matches!(step.status, Status::Blocked(_) | Status::Done))
+    );
+}
+
+#[test]
+fn ports_skip_what_is_taken() {
+    let taken = HashSet::from([8744, 8745]);
+    assert_eq!(choose_port(None, None, &taken).unwrap(), 8746);
+    assert_eq!(choose_port(None, Some(8744), &taken).unwrap(), 8744);
+    assert!(choose_port(Some(8744), None, &taken).is_err());
+}
+
+#[test]
+fn names_are_peoples() {
+    assert!(valid_name("ana") && valid_name("bo-2"));
+    assert!(!valid_name("root") && !valid_name("Ana") && !valid_name("a.b"));
+}
