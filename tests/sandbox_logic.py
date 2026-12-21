@@ -28,6 +28,7 @@ import contextlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import signal
 import subprocess
@@ -39,6 +40,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fixtures import build  # noqa: E402
 from fixtures.boxes import FAKE, Boxes  # noqa: E402
+import codex_late_bridge  # noqa: E402
 import git_proxy  # noqa: E402
 import github  # noqa: E402
 import owned_worker  # noqa: E402
@@ -848,6 +850,29 @@ listen = "{relay_socket}"
                 'notified': 'notifications/tools/list_changed',
                 'after': ['web_tool'],
             }, late_result
+            # The start burst (#684): stand-ins of the sandbox's Claude that neither its worker's last
+            # scan nor the host's copy of its agents names yet, each starting its bridge at once. The
+            # host asks the sandbox once for each (`agent_known`): every first tools/list is complete,
+            # none waits on list_changed, which Codex never acts on.
+            burst = clone / '.burst'
+            burst.mkdir()
+            stand_in = burst / 'stand_in.py'
+            stand_in.write_text(codex_late_bridge.CODEX)
+            bridge = json.dumps(['/usr/local/bin/vendetta', 'mcp-bridge', entry['args'][1]])
+            folders = [burst / f'b{index}' for index in range(codex_late_bridge.BURST)]
+            for folder in folders:
+                folder.mkdir()
+            run([*inside, 'sh', '-c', ' '.join(
+                f'python3 {shlex.quote(str(stand_in))} {shlex.quote(bridge)} {shlex.quote(str(folder))} claude - </dev/null >/dev/null 2>&1;'
+                for folder in folders)])
+            firsts = {folder.name: wait(lambda folder=folder: json.loads((folder / 'result').read_text())
+                                        if (folder / 'result').exists() else None,
+                                        f'{folder.name}\'s first tools/list in the sandbox', timeout=60)
+                      for folder in folders}
+            incomplete = {name: first for name, first in firsts.items() if first['tools'] != ['web_tool']}
+            assert not incomplete, incomplete
+            shutil.rmtree(burst)
+            print('PASS a start burst in the sandbox lists every bridge\'s tools on its first tools/list')
             before = folder_revision()
             assert before > 0, 'the folder carries no revision'
 

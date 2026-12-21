@@ -2073,6 +2073,13 @@ kept under that key, and its card names the sandbox (`requester.sandbox`). The a
 values and all, goes back over the link into the sandbox, where `exec` hands them to the
 command. The vault and its provider never run in a sandbox.
 
+`secret_caller` and the gateway's `tools_caller` check take the host's copy of the
+sandbox's agents. When it does not name the key, the host asks the sandbox's worker once
+(`agent_known {key}`, bounded under a second): `{agent?}`, the `list_agents` entry with that
+conversation or process key, looked for in a fresh scan when the worker's last one misses
+it, so an agent that just started gets its token on its bridge's first request. Only the
+host's link may ask; no entry is a refusal.
+
 A person's worker serves secrets from their own provider plugin, as the owner's does. For
 a scheme none of theirs serves, it uses what the admin shares with them over their link
 (`admin_secret_status`, `admin_secret_search`, `admin_secret_reveal`, `admin_secret_save`):

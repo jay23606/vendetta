@@ -58,6 +58,10 @@ use vendetta_protocol::{Event, SandboxState, rpc::ui::Note};
 const SOCKETS: Duration = Duration::from_millis(500);
 /// Each listing refresh's calls take at most this long.
 const REFRESH_CALL: Duration = Duration::from_secs(10);
+/// How long the host waits for the sandbox to look again for an agent its
+/// copy does not name: inside the bridge's 2 s first wait, which may hold
+/// two such asks (the token, then the gateway's check).
+const KNOWN_CALL: Duration = Duration::from_millis(750);
 /// A linked sandbox's snapshot is read again this often when nothing said it changed.
 const REFRESH: Duration = Duration::from_secs(5);
 /// How often the supervisor reads its sandboxes' containers.
@@ -324,6 +328,22 @@ impl Link {
                 eprintln!("Sandbox {}: Manager updates: {error:#}", self.sandbox.name);
             }
         }
+    }
+
+    /// The sandbox's agent `key` names, asked of its worker once
+    /// (`agent_known`, a fresh scan there when its last one misses it): one
+    /// that started since the copy was read. Found, the copy is read again.
+    pub(crate) fn known_agent(&self, key: &str) -> Option<Value> {
+        let answer = self
+            .call("agent_known", json!({"key": key}), KNOWN_CALL)
+            .ok()?;
+        let agent = answer.get("agent").filter(|agent| {
+            agent["conversation_key"].as_str() == Some(key)
+                || agent["process_key"].as_str() == Some(key)
+        })?;
+        self.dirty.0.lock().unwrap().agents = true;
+        self.dirty.1.notify_one();
+        Some(agent.clone())
     }
 
     /// Rereads agents and history right now, and publishes what differs.

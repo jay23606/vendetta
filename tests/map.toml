@@ -2695,6 +2695,13 @@ before = ["itest"]
 note = "The central library with an owned coordinator and a joined worker, no plugin tables: a skill installed on the worker returns through the manifest, a session calls a server through the coordinator's gateway, mcp login's tokens are kept and renewed in the coordinator's local://MCP."
 
 [[test]]
+run = "python3 tests/codex_late_bridge.py"
+tier = "nightly"
+paths = ["crates/library/src/mcp_bridge/**", "plugins/tools/src/gateway/**", "src/control/methods/auth.rs", "crates/agents/src/agents/discovery.rs", "tests/codex_late_bridge.py"]
+before = ["itest"]
+note = "#684: a Codex started after the worker's last scan, with no status record, gets complete tools on its bridge's first tools/list; and a start burst of six. Codex never lists again on list_changed."
+
+[[test]]
 run = "python3 tests/central_mcp.py"
 tier = "nightly"
 paths = ["crates/library/**", "plugins/tools/**", "src/control/methods/library.rs", "src/tools/**", "tests/central_mcp.py", "tests/stand_in_mcp.py"]
