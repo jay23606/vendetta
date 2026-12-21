@@ -23,4 +23,3 @@ vendetta-protocol = { path = "../protocol" }
 [dev-dependencies]
 rustix.workspace = true
 tempfile.workspace = true
-vendetta-harness-omp = { path = "../../plugins/harness-omp" }

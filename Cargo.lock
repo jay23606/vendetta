@@ -4978,7 +4978,6 @@ dependencies = [
  "similar",
  "tempfile",
  "vendetta-credentials",
- "vendetta-harness-omp",
  "vendetta-instance",
  "vendetta-media",
  "vendetta-protocol",
