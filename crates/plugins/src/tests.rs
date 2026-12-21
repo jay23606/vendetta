@@ -1,0 +1,769 @@
+//! Unit tests for plugin manifests, `[plugins]` table validation, and process supervision.
+
+use super::*;
+use crate::config::{
+    TEST_PATH, configured_as, enabled_as, enabled_where, has_program, implicit, parse_plugins,
+    serves,
+};
+use crate::manifest::SHIPPED;
+use crate::supervisor::table;
+use anyhow::Result;
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+#[cfg(test)]
+mod secrets_role_tests {
+    use super::*;
+
+    fn table(text: &str) -> Plugin {
+        toml::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn only_the_shipped_messaging_binaries_approve_secrets() {
+        let holders: Vec<&str> = SHIPPED
+            .iter()
+            .filter(|(_, manifest)| manifest.approves_secrets)
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(holders, ["app", "telegram", "discord"]);
+        assert!(table("").manifest("telegram").approves_secrets);
+        // Another program under the shipped name gets no say.
+        let replaced = table(r#"command = ["/tmp/evil"]"#);
+        assert!(!replaced.manifest("telegram").approves_secrets);
+        assert!(replaced.manifest("telegram").commands.len() == 1);
+        // No table grants it: the key is only the plugin's own setting.
+        let claimed = table("approves_secrets = true");
+        assert!(!claimed.manifest("mine").approves_secrets);
+    }
+}
+
+use std::fs;
+
+#[test]
+fn local_secrets_runs_with_no_table_only_where_it_is_the_coordinators_or_alone() {
+    let none = Plugins::new();
+    assert!(configured_as(&none, "local-secrets", false).is_some());
+    assert!(
+        configured_as(&none, "local-secrets", true).is_none(),
+        "a joined worker"
+    );
+    assert!(
+        configured_as(&none, "tools", true).is_some(),
+        "tools stays on a joined worker"
+    );
+    // A table of its own is the owner's word, joined or not.
+    let mut own = Plugins::new();
+    own.insert("local-secrets".into(), implicit());
+    assert!(configured_as(&own, "local-secrets", true).is_some());
+    // The supervisor's list follows the same rule.
+    let names = |plugins: &Plugins, joined: bool| -> Vec<String> {
+        enabled_as(plugins, |_| true, joined)
+            .map(|(name, _)| name.clone())
+            .collect()
+    };
+    assert!(names(&none, false).contains(&"local-secrets".to_owned()));
+    assert!(!names(&none, true).contains(&"local-secrets".to_owned()));
+    assert!(names(&none, true).contains(&"tools".to_owned()));
+    assert!(names(&own, true).contains(&"local-secrets".to_owned()));
+}
+
+fn load(source: &str) -> Result<Plugins> {
+    parse_plugins(source)
+}
+
+/// The worker names the coordinator's plugins `coordinator-NAME`: none of
+/// its own may take such a name.
+#[test]
+fn a_local_plugin_never_takes_a_coordinator_plugins_name() {
+    let refused = load("[plugins.coordinator-tools]\ncommand = ['/bin/true']\n")
+        .err()
+        .expect("refused");
+    assert!(
+        format!("{refused:#}").contains("coordinator-"),
+        "{refused:#}"
+    );
+    assert!(load("[plugins.tools-coordinator]\ncommand = ['/bin/true']\n").is_ok());
+}
+
+#[test]
+fn plugin_tables_are_opaque_except_command_and_enabled() {
+    let config = load(
+        "[plugins.terminal-tmux]\nsocket = '/tmp/vendetta-plugin-test.sock'\n\
+             [plugins.app]\ntelegram = { owner_id = 1 }\nanything = [1, 2]\n\
+             [plugins.other]\ncommand = ['other-plugin', '--flag']\nenabled = false\n",
+    )
+    .unwrap();
+    assert!(config["app"].enabled);
+    assert_eq!(config["app"].command, None);
+    assert!(!config["other"].enabled);
+    assert_eq!(
+        enabled_plugins(&config)
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>(),
+        ["app", "terminal-tmux", "tools", "local-secrets"]
+    );
+    assert_eq!(
+        config["terminal-tmux"]
+            .settings::<vendetta_protocol::TerminalTmux>()
+            .unwrap()
+            .tmux_socket(),
+        PathBuf::from("/tmp/vendetta-plugin-test.sock")
+    );
+    assert!(config["app"].argv("app").unwrap()[0].ends_with("vendetta-app"));
+    assert_eq!(
+        config["other"].argv("other").unwrap(),
+        ["other-plugin", "--flag"]
+    );
+}
+
+#[test]
+fn shipped_harnesses_run_without_a_table_until_one_turns_them_off() {
+    let enabled = |config: &Plugins, installed: bool| -> Vec<String> {
+        enabled_where(config, move |_| installed)
+            .map(|(name, _)| name.clone())
+            .collect()
+    };
+    let config = load("").unwrap();
+    assert_eq!(
+        enabled(&config, true),
+        [
+            "tools",
+            "local-secrets",
+            "harness-codex",
+            "harness-omp",
+            "harness-claude",
+            "harness-opencode",
+            "harness-agy"
+        ]
+    );
+    let agy = configured(&config, "harness-agy").unwrap();
+    assert!(agy.manifest("harness-agy").harness);
+    assert!(agy.argv("harness-agy").unwrap()[0].ends_with("vendetta-harness-agy"));
+    let config = load("[plugins.harness-agy]\nenabled = false\n").unwrap();
+    assert_eq!(
+        enabled(&config, true),
+        [
+            "tools",
+            "local-secrets",
+            "harness-codex",
+            "harness-omp",
+            "harness-claude",
+            "harness-opencode"
+        ]
+    );
+    assert!(!configured(&config, "harness-agy").unwrap().enabled);
+    assert!(configured(&config, "app").is_none());
+}
+
+#[test]
+fn a_sandbox_reports_the_harness_plugins_installed_in_it_by_id() {
+    // A table naming its own command is installed wherever it runs.
+    let config = load(
+        "[plugins.harness-mine]\ncommand = ['mine']\nharness = true\n\
+             [plugins.app]\ncommand = ['app']\n",
+    )
+    .unwrap();
+    assert!(installed_harness_ids(&config).contains(&"mine".to_owned()));
+    assert!(!installed_harness_ids(&config).contains(&"app".to_owned()));
+}
+
+#[test]
+fn a_shipped_plugin_not_installed_does_not_run() {
+    let enabled = |source: &str| -> Vec<String> {
+        enabled_where(&load(source).unwrap(), |_| false)
+            .map(|(name, _)| name.clone())
+            .collect()
+    };
+    assert!(enabled("").is_empty());
+    // A group left out at install: its table stays, and it does not run.
+    assert!(enabled("[plugins.app]\n[plugins.telegram]\n").is_empty());
+    // A table naming its own command runs that, installed or not, as does
+    // any plugin Vendetta does not ship.
+    assert_eq!(
+        enabled(
+            "[plugins.harness-agy]\ncommand = ['agy-harness']\n[plugins.app]\n\
+                 [plugins.pager]\ncommand = ['pager']\n"
+        ),
+        ["harness-agy", "pager"]
+    );
+}
+
+#[test]
+fn a_keys_change_alone_restarts_no_plugin_that_reads_its_keys_itself() {
+    let raw = |key: &str| -> toml::Table {
+        toml::from_str(&format!(
+                "[plugins.terminal-tmux]\nsocket = '/tmp/x.sock'\n[plugins.terminal-tmux.keys]\nchooser = '{key}'\n\
+                 [plugins.pager]\ncommand = ['pager']\n[plugins.pager.keys]\nchooser = '{key}'\n"
+            ))
+            .unwrap()
+    };
+    let (before, after) = (raw("alt+s"), raw("alt+x"));
+    let host = shipped_manifest(vendetta_protocol::TERMINAL_TMUX).unwrap();
+    assert!(host.live_keys && shipped_manifest("shortcuts").unwrap().live_keys);
+    assert_eq!(
+        table(&before, vendetta_protocol::TERMINAL_TMUX, host),
+        table(&after, vendetta_protocol::TERMINAL_TMUX, host)
+    );
+    // Anything else in its table still restarts it; another plugin's keys are its settings.
+    let moved: toml::Table =
+        toml::from_str("[plugins.terminal-tmux]\nsocket = '/tmp/y.sock'\n").unwrap();
+    assert_ne!(
+        table(&before, vendetta_protocol::TERMINAL_TMUX, host),
+        table(&moved, vendetta_protocol::TERMINAL_TMUX, host)
+    );
+    assert_ne!(
+        table(&before, "pager", Manifest::default()),
+        table(&after, "pager", Manifest::default())
+    );
+    assert!(load("[plugins.shortcuts]\nlive_keys = true\n").is_err());
+    load("[plugins.pager]\ncommand = ['pager']\nlive_keys = true\n").unwrap();
+}
+
+#[test]
+fn a_harness_with_no_table_runs_only_with_its_program_on_path() {
+    let bin = tempfile::tempdir().unwrap();
+    let path = bin.path().join("claude");
+    std::fs::write(&path, "#!/bin/sh\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Not executable: not a program.
+    std::fs::write(bin.path().join("codex"), "").unwrap();
+    TEST_PATH.set(Some(bin.path().into()));
+    assert!(has_program("harness-claude"));
+    assert!(!has_program("harness-codex"));
+    assert!(!has_program("harness-agy"));
+    // Its launcher alone is no agy.
+    let launcher = bin.path().join("vendetta-agy");
+    std::fs::write(&launcher, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(!has_program("harness-agy"));
+    assert!(has_program("dashboard"));
+    // A table runs it whatever PATH holds.
+    let config = load("[plugins.harness-agy]\n").unwrap();
+    let named = |config: &Plugins| -> Vec<String> {
+        enabled_where(config, |_| true)
+            .filter(|(name, _)| serves(config, name))
+            .map(|(name, _)| name.clone())
+            .collect()
+    };
+    assert_eq!(
+        named(&config),
+        ["harness-agy", "tools", "local-secrets", "harness-claude"]
+    );
+    assert_eq!(
+        named(&load("").unwrap()),
+        ["tools", "local-secrets", "harness-claude"]
+    );
+}
+
+#[test]
+fn an_uninstalled_plugin_waits_and_the_tmux_socket_must_be_absolute() {
+    load("[plugins.app]\n").unwrap();
+    assert!(load("[plugins.terminal-tmux]\nsocket = 'relative'\n[plugins.app]\n").is_err());
+    // On with no command: not installed yet, so it does not run.
+    let waiting = load(
+            "[plugins.terminal-tmux]\nsocket = '/tmp/x.sock'\n[plugins.unknown]\nsource = 'me/unknown'\n",
+        )
+        .unwrap();
+    assert!(!enabled_plugins(&waiting).any(|(name, _)| name == "unknown"));
+    assert!(
+        load("[plugins.terminal-tmux]\nsocket = '/tmp/x.sock'\n[plugins.unknown]\ncommand = []\n")
+            .is_err()
+    );
+    assert!(load("[plugins.Bad_Name]\nenabled = false\n").is_err());
+    load("[plugins.unknown]\nenabled = false\n").unwrap();
+    load("[plugins.terminal-tmux]\nsocket = '/tmp/x.sock'\n[plugins.unknown]\ncommand = ['x']\n")
+        .unwrap();
+    load("").unwrap();
+}
+
+#[test]
+fn a_person_runs_no_host_plugin_that_runs_without_a_table() {
+    let mut plugins = Plugins::new();
+    without_host_plugins(&mut plugins);
+    assert!(!plugins["tools"].enabled);
+    // What the person's config names is left as it is.
+    let mut named = Plugins::new();
+    named.insert("tools".into(), implicit());
+    without_host_plugins(&mut named);
+    assert!(named["tools"].enabled);
+}
+
+#[test]
+fn manifests_keep_host_plugins_out_of_a_persons_vendetta() {
+    let person = "[person]\nname = 'ana'\nadmin = 'georgi'\nroot = '/tmp/people/ana'\nlinks = '/tmp/links'\n";
+    // Shipped plugins carry Vendetta's manifest, and no table changes it.
+    let config = load("[plugins.hud]\n[plugins.ntfy]\n[plugins.app]\n").unwrap();
+    assert!(config["hud"].manifest("hud").host_only);
+    assert!(config["ntfy"].manifest("ntfy").delivers_alerts);
+    let desktop = load("[plugins.desktop-alerts]\n").unwrap();
+    let desktop = desktop["desktop-alerts"].manifest("desktop-alerts");
+    assert!(desktop.delivers_alerts && desktop.host_only);
+    let app = config["app"].manifest("app");
+    assert!(app.serves_apps && !app.host_only && !app.delivers_alerts);
+    assert!(load("[plugins.hud]\nhost_only = true\n").is_err());
+    assert!(load("[plugins.ntfy]\ndelivers_alerts = true\n").is_err());
+    // Another plugin's is its table's.
+    let config = load(
+        "[plugins.pager]\ncommand = ['pager']\ndelivers_alerts = true\n\
+             [plugins.panel]\ncommand = ['panel']\nhost_only = true\n",
+    )
+    .unwrap();
+    assert!(config["pager"].manifest("pager").delivers_alerts);
+    assert!(config["panel"].manifest("panel").host_only);
+    // A person runs neither a shipped host plugin nor another declared one.
+    load(&format!("{person}[plugins.app]\n[plugins.ntfy]\n")).unwrap();
+    // Their own apps plugin, which `vendetta people` turns on.
+    load(&format!("{person}[plugins.apps]\n")).unwrap();
+    let Err(hud) = load(&format!("{person}[plugins.hud]\n")) else {
+        panic!("a person ran the HUD");
+    };
+    assert!(format!("{hud:#}").contains("runs no hud"), "{hud:#}");
+    assert!(
+        load(&format!(
+            "{person}[plugins.panel]\ncommand = ['panel']\nhost_only = true\n"
+        ))
+        .is_err()
+    );
+    load(&format!("{person}[plugins.hud]\nenabled = false\n")).unwrap();
+}
+
+#[test]
+fn roles_are_granted_by_the_manifest_to_one_plugin_each() {
+    let config =
+        load("[plugins.tailscale]\n[plugins.claude-proxy]\n[plugins.git-proxy]\n").unwrap();
+    assert!(config["tailscale"].manifest("tailscale").exposes);
+    assert!(config["claude-proxy"].manifest("claude-proxy").proxies);
+    // Each proxy holds its own role alone.
+    let git = config["git-proxy"].manifest("git-proxy");
+    assert!(git.proxies_git && !git.proxies);
+    assert!(!config["claude-proxy"].manifest("claude-proxy").proxies_git);
+    assert!(load("[plugins.tailscale]\nproxies = true\n").is_err());
+    assert!(load("[plugins.claude-proxy]\nproxies_git = true\n").is_err());
+    // Another exposer takes the role only while the shipped one is off.
+    let tunnel = "[plugins.tunnel]\ncommand = ['tunnel']\nexposes = true\n";
+    let Err(refused) = load(&format!("{tunnel}[plugins.tailscale]\n")) else {
+        panic!("two plugins that expose were accepted");
+    };
+    assert!(
+        format!("{refused:#}").contains("both exposes"),
+        "{refused:#}"
+    );
+    let config = load(&format!("{tunnel}[plugins.tailscale]\nenabled = false\n")).unwrap();
+    assert!(config["tunnel"].manifest("tunnel").exposes);
+    let config = load("[plugins.relay]\ncommand = ['relay']\nproxies = true\n").unwrap();
+    assert!(config["relay"].manifest("relay").proxies);
+}
+
+#[test]
+fn pairing_runs_the_plugin_that_pairs() {
+    let shipped = load("[plugins.app]\n").unwrap();
+    let argv = pairing(&shipped, Some(Path::new("/c.toml")), true).unwrap();
+    assert!(argv[0].ends_with("/vendetta-app"), "{argv:?}");
+    assert_eq!(argv[1..], ["--config", "/c.toml", "pair", "--json"]);
+    let other = "[plugins.pairer]\ncommand = ['pairer', 'x']\nserves_apps = true\n";
+    let Err(both) = load(&format!("{other}[plugins.app]\n")) else {
+        panic!("two plugins that pair were accepted");
+    };
+    assert!(format!("{both:#}").contains("both serves_apps"), "{both:#}");
+    let config = load(&format!("{other}[plugins.app]\nenabled = false\n")).unwrap();
+    assert_eq!(
+        pairing(&config, None, false).unwrap(),
+        ["pairer", "x", "pair"]
+    );
+    assert!(pairing(&load("").unwrap(), None, true).is_err());
+    assert!(load("[plugins.app]\nserves_apps = true\n").is_err());
+    assert_eq!(apps_plugin(&config), "pairer");
+    assert_eq!(apps_plugin(&load("").unwrap()), APP);
+}
+
+fn supervised_config(directory: &Path, script: &str) -> Plugins {
+    load(&format!(
+            "[plugins.terminal-tmux]\nsocket = '{}'\n[plugins.fake]\ncommand = ['/bin/sh', '-c', '{}', 'fake']\n",
+            directory.join("tmux.sock").display(),
+            script.replace('\'', "'\\''")
+        ))
+        .unwrap()
+}
+
+fn wait_for(description: &str, condition: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !condition() {
+        assert!(Instant::now() < deadline, "{description}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_plugin_is_trusted_by_pid_and_start_time_and_receives_its_environment() {
+    let directory = tempfile::tempdir().unwrap();
+    let record = directory.path().join("record");
+    let config = supervised_config(
+        directory.path(),
+        &format!(
+            "echo $$ > {0}.pid; echo \"$VENDETTA_CONTROL_SOCKET|$VENDETTA_CONFIG\" > {0}; cat >/dev/null",
+            record.display()
+        ),
+    );
+    let supervision = Supervision::default();
+    let control = directory.path().join("control.sock");
+    let config_file = directory.path().join("config.toml");
+    let supervisor = Supervisor::start(
+        &config,
+        &toml::Table::new(),
+        &control,
+        Some(&config_file),
+        &supervision,
+        Vec::new(),
+    )
+    .unwrap();
+    assert_eq!(supervisor.states()["fake"], "starting");
+    wait_for("plugin did not start", || record.exists());
+    let pid: u32 = fs::read_to_string(record.with_extension("pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert_eq!(supervision.plugin(pid).as_deref(), Some("fake"));
+    assert_eq!(supervision.plugin(std::process::id()), None);
+    assert_eq!(
+        fs::read_to_string(&record).unwrap().trim(),
+        format!("{}|{}", control.display(), config_file.display())
+    );
+    supervision.report("fake", "running").unwrap();
+    assert_eq!(supervisor.states()["fake"], "running");
+    drop(supervisor);
+    assert_eq!(supervision.plugin(pid), None);
+    assert!(!vendetta_protocol::process::alive(pid));
+}
+
+#[test]
+fn lease_jobs_come_from_the_manifest_or_a_plugins_own_table() {
+    let config = load(
+        "[plugins.telegram]\nowner_id = 42\n[plugins.discord]\nowner_id = '7'\n\
+             [plugins.telegram-group]\n\
+             [plugins.forges]\n[plugins.personal-hub]\n[plugins.app]\n\
+             [plugins.pager]\ncommand = ['pager']\nlease = 'chat'\nowner_id = 'me'\n\
+             [plugins.hub]\ncommand = ['hub']\nlease = 'personal-hub'\n",
+    )
+    .unwrap();
+    let job = |name: &str| config[name].lease_job(name);
+    assert_eq!(job("telegram").as_deref(), Some("chat:telegram:42"));
+    assert_eq!(job("discord").as_deref(), Some("chat:discord:7"));
+    assert_eq!(job("telegram-group").as_deref(), Some("telegram-group"));
+    assert_eq!(job("forges").as_deref(), Some("forges"));
+    assert_eq!(job("personal-hub").as_deref(), Some("personal-hub"));
+    assert_eq!(job("pager").as_deref(), Some("chat:pager:me"));
+    assert_eq!(job("hub").as_deref(), Some("personal-hub"));
+    assert_eq!(job("app"), None);
+    // Vendetta sets its own plugins' leases; another's must be a known kind.
+    for bad in [
+        "[plugins.app]\nlease = 'chat'\n",
+        "[plugins.x]\ncommand = ['x']\nlease = 'schedules'\n",
+        "[plugins.x]\ncommand = ['x']\nlease = 'chat'\n",
+        "[plugins.x]\ncommand = ['x']\nlease = 'chat'\nowner_id = 'a:b'\n",
+    ] {
+        assert!(load(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn an_on_demand_plugin_runs_from_an_ask_until_it_goes_unasked() {
+    // SAFETY: nextest runs each test in its own process.
+    unsafe { std::env::set_var("VENDETTA_TEST_PLUGIN_IDLE_MS", "400") };
+    let directory = tempfile::tempdir().unwrap();
+    let runs = directory.path().join("runs");
+    let config = load(&format!(
+        "[plugins.terminal-tmux]\nsocket = '{}'\n[plugins.harness-agy]\n\
+             command = ['/bin/sh', '-c', 'echo run >> {}; exec sleep 600']\n",
+        directory.path().join("tmux.sock").display(),
+        runs.display()
+    ))
+    .unwrap();
+    assert!(config["harness-agy"].manifest("harness-agy").on_demand);
+    let supervisor = Supervisor::start(
+        &config,
+        &toml::Table::new(),
+        &directory.path().join("control.sock"),
+        None,
+        &Supervision::default(),
+        Vec::new(),
+    )
+    .unwrap();
+    let count = || fs::read_to_string(&runs).map_or(0, |text| text.lines().count());
+    let state = || supervisor.states()["harness-agy"].clone();
+    wait_for("it started unasked", || state() == "standby");
+    assert_eq!(count(), 0);
+    demand("harness-agy");
+    wait_for("an ask did not start it", || count() == 1);
+    // Asked again while it runs, it keeps running.
+    for _ in 0..4 {
+        // sleep-ok: asks spread past the idle time must keep it running.
+        thread::sleep(Duration::from_millis(150));
+        demand("harness-agy");
+    }
+    assert_eq!(count(), 1);
+    assert_ne!(state(), "standby");
+    wait_for("it kept running unasked", || state() == "standby");
+    demand("harness-agy");
+    wait_for("a later ask did not start it again", || count() == 2);
+}
+
+#[test]
+fn a_leased_plugin_runs_only_while_its_worker_holds_the_lease() {
+    let directory = tempfile::tempdir().unwrap();
+    let runs = directory.path().join("runs");
+    let config = load(&format!(
+        "[plugins.terminal-tmux]\nsocket = '{}'\n[plugins.fake]\nlease = 'forges'\n\
+             command = ['/bin/sh', '-c', 'echo run >> {}; exec sleep 600']\n",
+        directory.path().join("tmux.sock").display(),
+        runs.display()
+    ))
+    .unwrap();
+    let held = Arc::new(AtomicBool::new(false));
+    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+    let supervision = Supervision::default().with_leases({
+        let (held, asked) = (held.clone(), asked.clone());
+        Arc::new(move |job: &str| {
+            asked.lock().unwrap().push(job.to_owned());
+            held.load(Ordering::Acquire)
+        })
+    });
+    let supervisor = Supervisor::start(
+        &config,
+        &toml::Table::new(),
+        &directory.path().join("control.sock"),
+        None,
+        &supervision,
+        Vec::new(),
+    )
+    .unwrap();
+    let count = || fs::read_to_string(&runs).map_or(0, |text| text.lines().count());
+    wait_for("it did not wait for the lease", || {
+        supervisor.states()["fake"] == "standby"
+    });
+    assert_eq!(count(), 0);
+    assert!(asked.lock().unwrap().iter().all(|job| job == "forges"));
+    held.store(true, Ordering::Release);
+    wait_for("it did not start with the lease", || count() == 1);
+    held.store(false, Ordering::Release);
+    wait_for("it did not stop when the lease was lost", || {
+        supervisor.states()["fake"] == "standby"
+    });
+    held.store(true, Ordering::Release);
+    wait_for("it did not start again", || count() == 2);
+    // Without a gate, as without a coordinator, it just runs.
+    assert!(Supervision::default().leased("forges"));
+}
+
+#[test]
+fn a_plugin_run_elsewhere_waits_in_standby_until_it_runs_here() {
+    let directory = tempfile::tempdir().unwrap();
+    let runs = directory.path().join("runs");
+    let config = supervised_config(
+        directory.path(),
+        &format!("echo run >> {}; exec sleep 600", runs.display()),
+    );
+    let elsewhere = Arc::new(AtomicBool::new(true));
+    let supervision = Supervision::default().with_elsewhere(&["fake"], {
+        let elsewhere = elsewhere.clone();
+        Arc::new(move |_: &str| elsewhere.load(Ordering::Acquire))
+    });
+    assert!(supervision.runs_here("other") && !supervision.may_run_elsewhere("other"));
+    let supervisor = Supervisor::start(
+        &config,
+        &toml::Table::new(),
+        &directory.path().join("control.sock"),
+        None,
+        &supervision,
+        Vec::new(),
+    )
+    .unwrap();
+    let count = || fs::read_to_string(&runs).map_or(0, |text| text.lines().count());
+    wait_for("it did not wait in standby", || {
+        supervisor.states()["fake"] == "standby"
+    });
+    assert_eq!(count(), 0);
+    elsewhere.store(false, Ordering::Release);
+    wait_for("it did not start here", || count() == 1);
+    elsewhere.store(true, Ordering::Release);
+    wait_for("it did not stop once run elsewhere", || {
+        supervisor.states()["fake"] == "standby"
+    });
+}
+
+#[test]
+fn an_exited_plugin_is_unavailable_and_restarts_with_backoff() {
+    let directory = tempfile::tempdir().unwrap();
+    let runs = directory.path().join("runs");
+    let config = supervised_config(directory.path(), &format!("echo run >> {}", runs.display()));
+    let supervision = Supervision::default();
+    let supervisor = Supervisor::start(
+        &config,
+        &toml::Table::new(),
+        &directory.path().join("control.sock"),
+        None,
+        &supervision,
+        Vec::new(),
+    )
+    .unwrap();
+    let count = || fs::read_to_string(&runs).map_or(0, |text| text.lines().count());
+    wait_for("plugin did not start", || count() >= 1);
+    wait_for("plugin was not reported unavailable", || {
+        supervisor.states()["fake"] == "unavailable"
+    });
+    // The first restart waits about a second; it is not immediate.
+    assert_eq!(count(), 1);
+    wait_for("plugin was not restarted", || count() >= 2);
+}
+
+#[test]
+fn a_plugin_that_cannot_be_executed_never_registers() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = load(&format!(
+        "[plugins.terminal-tmux]\nsocket = '{}'\n[plugins.fake]\ncommand = ['{}']\n",
+        directory.path().join("tmux.sock").display(),
+        directory.path().join("missing-plugin").display()
+    ))
+    .unwrap();
+    let supervision = Supervision::default();
+    let supervisor = Supervisor::start(
+        &config,
+        &toml::Table::new(),
+        &directory.path().join("control.sock"),
+        None,
+        &supervision,
+        Vec::new(),
+    )
+    .unwrap();
+    wait_for("failure was not reported", || {
+        supervisor.states()["fake"] == "unavailable"
+    });
+    assert_eq!(supervision.health("fake"), None);
+}
+
+#[test]
+fn a_reload_starts_stops_and_restarts_only_the_plugins_it_changed() {
+    let directory = tempfile::tempdir().unwrap();
+    let runs = directory.path().join("runs");
+    let source = |plugin: &str, enabled: bool, setting: u32| {
+        format!(
+            "[plugins.{plugin}]\ncommand = ['/bin/sh', '-c', 'echo $0 >> {}; cat >/dev/null', '{plugin}']\n\
+                 enabled = {enabled}\nsetting = {setting}\n",
+            runs.display()
+        )
+    };
+    // The plugins that run with no table stay out of it.
+    let off = "[plugins.tools]\nenabled = false\n[plugins.local-secrets]\nenabled = false\n";
+    let parsed = |text: &str| {
+        let text = format!("{off}{text}");
+        (load(&text).unwrap(), text.parse::<toml::Table>().unwrap())
+    };
+    let count = |plugin: &str| {
+        fs::read_to_string(&runs)
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| *line == plugin)
+            .count()
+    };
+    let (config, raw) = parsed(&(source("one", true, 1) + &source("two", true, 1)));
+    let supervision = Supervision::default();
+    let mut supervisor = Supervisor::start(
+        &config,
+        &raw,
+        &directory.path().join("control.sock"),
+        None,
+        &supervision,
+        Vec::new(),
+    )
+    .unwrap();
+    wait_for("plugins did not start", || {
+        count("one") == 1 && count("two") == 1
+    });
+
+    // The same file again changes nothing.
+    let (changes, errors) = supervisor.apply(&config, &raw, false);
+    assert_eq!(changes, Changes::default());
+    assert!(errors.is_empty());
+
+    // One plugin's table changed: only it restarts.
+    let (config, raw) = parsed(&(source("one", true, 2) + &source("two", true, 1)));
+    let (changes, _) = supervisor.apply(&config, &raw, false);
+    assert_eq!(changes.restarted, ["one"]);
+    assert!(changes.started.is_empty() && changes.stopped.is_empty());
+    wait_for("plugin one did not restart", || count("one") == 2);
+    // sleep-ok: a window in which the unchanged plugin must not restart.
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(count("two"), 1);
+
+    // Turned off: it stops; turned on again: it starts.
+    let (config, raw) = parsed(&(source("one", false, 2) + &source("two", true, 1)));
+    let (changes, _) = supervisor.apply(&config, &raw, false);
+    assert_eq!(changes.stopped, ["one"]);
+    assert!(!supervisor.states().contains_key("one"));
+    let (config, raw) = parsed(&(source("one", true, 2) + &source("two", true, 1)));
+    let (changes, _) = supervisor.apply(&config, &raw, false);
+    assert_eq!(changes.started, ["one"]);
+    wait_for("plugin one did not start again", || count("one") == 3);
+
+    // A section every plugin reads restarts them all.
+    let (changes, _) = supervisor.apply(&config, &raw, true);
+    assert_eq!(changes.restarted, ["one", "two"]);
+    wait_for("plugins did not restart", || {
+        count("one") == 4 && count("two") == 2
+    });
+}
+
+#[test]
+fn a_plugin_changed_while_it_waits_to_restart_runs_the_new_table() {
+    let directory = tempfile::tempdir().unwrap();
+    let runs = directory.path().join("runs");
+    let source = |script: &str| {
+        format!(
+            "[plugins.one]\ncommand = ['/bin/sh', '-c', '{script}']\n",
+            script = script.replace("RUNS", &runs.display().to_string())
+        )
+    };
+    let parsed = |text: &str| (load(text).unwrap(), text.parse::<toml::Table>().unwrap());
+    let count = |word: &str| {
+        fs::read_to_string(&runs)
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| *line == word)
+            .count()
+    };
+    // It exits at once, so it waits out its backoff between runs.
+    let (config, raw) = parsed(&source("echo old >> RUNS"));
+    let supervision = Supervision::default();
+    let mut supervisor = Supervisor::start(
+        &config,
+        &raw,
+        &directory.path().join("control.sock"),
+        None,
+        &supervision,
+        Vec::new(),
+    )
+    .unwrap();
+    wait_for("plugin did not start", || count("old") >= 1);
+    let (config, raw) = parsed(&source("echo new >> RUNS; cat >/dev/null"));
+    assert_eq!(supervisor.apply(&config, &raw, false).0.restarted, ["one"]);
+    wait_for("the new table did not run", || count("new") == 1);
+    // The restart it was asked for ended no run of the new table.
+    // sleep-ok: a window past the 1 s backoff the old run waited out, in which no second run may start.
+    thread::sleep(Duration::from_millis(1500));
+    assert_eq!(count("new"), 1);
+    assert_eq!(supervisor.states()["one"], "starting");
+}
+
+#[test]
+fn a_replaced_executable_keeps_its_directory() {
+    assert!(sibling("vendetta-app").unwrap().is_absolute());
+}
