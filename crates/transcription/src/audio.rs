@@ -584,11 +584,17 @@ fn decode(
             unsafe extern "C" {
                 fn setrlimit(resource: i32, limit: *const Limit) -> i32;
             }
-            // Bound CPU, virtual address space and core dumps even for malformed
+            // Bound CPU, core dumps and, on Linux, address space even for malformed
             // codecs; the parent independently enforces wall time and output size.
-            // RLIMIT_CPU and RLIMIT_CORE are 0 and 4 on both; RLIMIT_AS differs.
-            const ADDRESS_SPACE: i32 = if cfg!(target_os = "macos") { 5 } else { 9 };
-            for (resource, value) in [(0, 60), (4, 0), (ADDRESS_SPACE, 2 * 1024 * 1024 * 1024)] {
+            // RLIMIT_CPU, RLIMIT_CORE, and RLIMIT_AS; the first two are the same on both.
+            const LIMITS: &[(i32, u64)] = if cfg!(target_os = "macos") {
+                // macOS refuses an address space smaller than what is mapped already,
+                // which its shared libraries alone put at hundreds of GiB.
+                &[(0, 60), (4, 0)]
+            } else {
+                &[(0, 60), (4, 0), (9, 2 * 1024 * 1024 * 1024)]
+            };
+            for &(resource, value) in LIMITS {
                 let limit = Limit {
                     current: value,
                     maximum: value,
