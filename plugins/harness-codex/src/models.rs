@@ -1,9 +1,84 @@
-//! What Codex's `/model` picker offers, read fresh from its models cache.
+//! What Codex's `/model` picker offers, from its models cache, which Codex
+//! itself renews when asked for its models: it does so by itself only while it
+//! runs, so on a host where no one starts it the cache would stay as it was.
 
+use anyhow::{Context, Result};
 use serde_json::Value;
-use std::{fs::File, io::Read, path::Path};
+use std::{
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use vendetta_harness::{
+    listing::{self, Keeper, Listing, millis, now_ms},
+    probe,
+    wire::ModelsRequest,
+};
 
 const CACHE_BYTES: u64 = 4 * 1024 * 1024;
+
+/// How long Codex may take to renew its cache.
+const RUN: Duration = Duration::from_secs(30);
+/// What a worker an agent started may hold of that agent's login.
+const UNSET: [&str; 2] = ["CODEX_ACCESS_TOKEN", "CODEX_AUTHAPI_BASE_URL"];
+
+static KEEPER: Keeper<Cache> = Keeper::new(listing::RETRY);
+
+/// What a Codex started as `request` says lists, at once; a stale cache is
+/// renewed behind the answer.
+pub(crate) fn offered(request: &ModelsRequest) -> Vec<String> {
+    let Some(home) = vendetta_harness::config_folder(&request.environment, "CODEX_HOME", ".codex")
+    else {
+        return Vec::new();
+    };
+    let models = listed(&home);
+    // Only the owner's own worker runs their Codex unasked.
+    if vendetta_harness::real_home::owners_own() {
+        KEEPER.asked(Cache {
+            home,
+            request: request.clone(),
+        });
+    }
+    models
+}
+
+/// The models cache of Codex's home `home`, as a Codex started as `request`
+/// says keeps it.
+#[derive(Clone, Debug, PartialEq)]
+struct Cache {
+    home: PathBuf,
+    request: ModelsRequest,
+}
+
+impl Listing for Cache {
+    fn stale_ms(&self) -> Option<i64> {
+        // Codex signed out lists what it shipped with and keeps nothing.
+        if self.request.variable("CODEX_ACCESS_TOKEN").is_none()
+            && !self.home.join("auth.json").is_file()
+        {
+            return None;
+        }
+        let fetched = read_json(&self.home.join("models_cache.json"), CACHE_BYTES)
+            .and_then(|cache| {
+                chrono::DateTime::parse_from_rfc3339(cache["fetched_at"].as_str()?).ok()
+            })
+            .map(|fetched| fetched.timestamp_millis())
+            // One from the future was written under a wrong clock.
+            .filter(|fetched| *fetched <= now_ms());
+        Some(fetched.map_or(0, |fetched| {
+            fetched.saturating_add(millis(listing::fresh()))
+        }))
+    }
+
+    /// `codex debug models` fetches the login's models into the cache, as a
+    /// start does, and runs none.
+    fn renew(&self) -> Result<()> {
+        let command = self.request.command("codex", &["debug", "models"], &UNSET);
+        probe::output(command, "codex-models", RUN).context("`codex debug models` failed")?;
+        Ok(())
+    }
+}
 
 /// What Codex's `/model` picker lists for its home `home`: the cached models
 /// it shows, by priority.
@@ -80,5 +155,58 @@ mod tests {
             ]}),
         );
         assert_eq!(listed(home), ["gpt-astra", "gpt-luna"]);
+    }
+
+    #[test]
+    fn a_stale_cache_is_renewed_by_codex_behind_the_answer() {
+        let directory = tempfile::tempdir().unwrap();
+        let directory = directory.path();
+        let home = directory.join("home");
+        let cache = |fetched: i64, slug: &str| {
+            json!({"fetched_at": chrono::DateTime::from_timestamp_millis(fetched).unwrap().to_rfc3339(),
+                "models": [{"slug": slug, "visibility": "list", "priority": 1}]})
+        };
+        write(&home.join("models_cache.json"), &cache(1, "gpt-old"));
+        write(&directory.join("next.json"), &cache(now_ms(), "gpt-new"));
+        let program = directory.join("codex");
+        let run = |script: &str| {
+            fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
+            let mut mode = fs::metadata(&program).unwrap().permissions();
+            std::os::unix::fs::PermissionsExt::set_mode(&mut mode, 0o755);
+            fs::set_permissions(&program, mode).unwrap();
+        };
+        let mut cached = Cache {
+            home: home.clone(),
+            request: ModelsRequest {
+                environment: vec![format!("CODEX_HOME={}", home.display())],
+                arguments: vec!["-c".into(), "openai_base_url=\"x\"".into()],
+                program: vec![program.to_str().unwrap().into()],
+            },
+        };
+        // Signed out, Codex has nothing to ask.
+        assert_eq!(cached.stale_ms(), None);
+        cached
+            .request
+            .environment
+            .push("CODEX_ACCESS_TOKEN=placeholder".into());
+        assert!(cached.stale_ms().unwrap() < now_ms());
+        // Offline it prints what it shipped with, and leaves the cache.
+        run("exit 1");
+        assert!(cached.renew().is_err());
+        assert_eq!(listed(&home), ["gpt-old"]);
+
+        run(&format!(
+            "echo \"$@\" > '{0}/args'; mv '{0}/next.json' \"$CODEX_HOME/models_cache.json\"",
+            directory.display()
+        ));
+        let keeper: &'static Keeper<Cache> = Box::leak(Box::new(Keeper::new(listing::RETRY)));
+        keeper.asked(cached.clone());
+        assert!(keeper.wait_renewals(1, Duration::from_secs(20)));
+        assert_eq!(listed(&home), ["gpt-new"]);
+        assert!(cached.stale_ms().unwrap() > now_ms());
+        assert_eq!(
+            fs::read_to_string(directory.join("args")).unwrap(),
+            "debug models -c openai_base_url=\"x\"\n"
+        );
     }
 }

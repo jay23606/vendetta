@@ -21,6 +21,8 @@ Rules for `crates/harness` and the `plugins/harness-*` serving it; calls: `docs/
 - `Served` (`real_home.rs`) refuses `tools_register` and `tools_import` removal unless the worker's state
   folder is exactly `$HOME/.local/state/vendetta` (never a person's worker, `VENDETTA_PERSON`) or the test
   home is set; the refusal shows in `vendetta tools status`. New config writes stay behind it.
+- `models` never waits: `listing::Keeper` renews a stale list behind the answer, and a failure
+  keeps the last. It runs a harness only through `probe`, where `real_home::owners_own`.
 - Every file a harness writes is the owner's or Vendetta's own (`config_edit::Whose`): the owner's
   keeps one backup, `NAME.vendetta.bak`, replaced each time; Vendetta's own keeps none, and
   `install_extension_file` removes the `NAME.<millis>.bak` piles older installs left.

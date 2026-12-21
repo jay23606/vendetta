@@ -65,7 +65,7 @@ pub enum Request {
     VerifyResume { target: ResumeTarget },
     Resume { target: ResumeTarget },
     LiveCommands { choice: Choice },
-    Models { environment: Vec<String> },
+    Models(ModelsRequest),
     CheckProfile { profile: Profile },
     Prepare { cwd: PathBuf },
     Commands(CommandsRequest),
@@ -113,7 +113,7 @@ impl Request {
             Self::VerifyResume { .. } => "verify_resume",
             Self::Resume { .. } => "resume",
             Self::LiveCommands { .. } => "live_commands",
-            Self::Models { .. } => "models",
+            Self::Models(_) => "models",
             Self::CheckProfile { .. } => "check_profile",
             Self::Prepare { .. } => "prepare",
             Self::Commands(_) => "commands",
@@ -159,7 +159,7 @@ impl Request {
             | Self::VerifyResume { .. }
             | Self::Resume { .. }
             | Self::LiveCommands { .. }
-            | Self::Models { .. }
+            | Self::Models(_)
             | Self::CheckProfile { .. }
             | Self::Prepare { .. } => limits(64 * KIB, 256 * KIB, 5),
             Self::Commands(_) => limits(256 * KIB, 512 * KIB, 2),
@@ -384,7 +384,7 @@ pub fn answer(harness: &dyn Harness, request: Request) -> Result<Value> {
         Request::VerifyResume { target } => json(harness.verify_resume(&target)?),
         Request::Resume { target } => json(harness.resume(&target)?),
         Request::LiveCommands { choice } => json(harness.live_commands(&choice)?),
-        Request::Models { environment } => json(harness.models(&environment)?),
+        Request::Models(request) => json(harness.models(&request)?),
         Request::CheckProfile { profile } => json(harness.check_profile(&profile)?),
         Request::Prepare { cwd } => json(harness.prepare(&cwd)?),
         Request::Commands(request) => json(harness.commands(&request)?),
@@ -634,10 +634,8 @@ macro_rules! by_requests {
                 choice: choice.clone(),
             })
         }
-        fn models(&self, environment: &[String]) -> Result<Vec<crate::wire::OfferedModel>> {
-            self.call(&Request::Models {
-                environment: environment.to_vec(),
-            })
+        fn models(&self, request: &ModelsRequest) -> Result<Vec<crate::wire::OfferedModel>> {
+            self.call(&Request::Models(request.clone()))
         }
         fn check_profile(&self, profile: &Profile) -> Result<()> {
             self.call(&Request::CheckProfile {

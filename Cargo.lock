@@ -5042,6 +5042,7 @@ dependencies = [
  "vendetta-harness",
  "vendetta-protocol",
  "vendetta-protocol-rt",
+ "vendetta-socket-proxy",
 ]
 
 [[package]]

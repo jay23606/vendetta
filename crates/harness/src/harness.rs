@@ -8,7 +8,7 @@ use vendetta_protocol::{FinalReference, Profile};
 
 /// The version of these calls and their types. A harness speaking another is
 /// refused at `hello`.
-pub const CONTRACT: u32 = 8;
+pub const CONTRACT: u32 = 9;
 
 /// The error of a call a harness does not answer.
 fn unsupported<T>(call: &str) -> Result<T> {
@@ -131,8 +131,12 @@ pub trait Harness: Send + Sync {
     fn live_commands(&self, _choice: &Choice) -> Result<Vec<String>> {
         unsupported("live_commands")
     }
-    /// What its own model picker offers, given a launch's environment.
-    fn models(&self, _environment: &[String]) -> Result<Vec<crate::wire::OfferedModel>> {
+    /// What its own model picker offers an agent started as `_request` says:
+    /// what it holds now, renewed behind the answer when stale.
+    fn models(
+        &self,
+        _request: &crate::wire::ModelsRequest,
+    ) -> Result<Vec<crate::wire::OfferedModel>> {
         unsupported("models")
     }
     fn check_profile(&self, _profile: &Profile) -> Result<()> {

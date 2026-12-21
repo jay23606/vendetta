@@ -79,9 +79,11 @@ env = { OPENCODE_PERMISSION = '"allow"' }
 - Efforts are Claude's `low` to `max`, Codex's `minimal` to `xhigh`, and omp's `off` to
   `max`; OpenCode takes none.
 - `models` replaces the models offered at creation and in a chat's model switch. Unset,
-  Claude offers its current models as its `/model` picker lists them for your account,
-  Codex what its `/model` lists, omp the models its last session started could run, and
-  OpenCode none. Any model may be typed.
+  Claude offers the newest model of each family on the login its agents start on (this
+  host's own, as its `/model` picker lists them, or the coordinator's), Codex what its
+  `/model` lists, omp the models its last session started could run, and OpenCode none.
+  Claude's and Codex's lists are renewed hourly without using a model; offline, the last
+  ones stay. Any model may be typed.
 - `command` is the program this host runs for the harness, then any arguments that lead
   every launch. A name is found on `PATH`. Launches, schedules, project agents, team
   members, and the Master use it. A harness whose program is missing is not offered.

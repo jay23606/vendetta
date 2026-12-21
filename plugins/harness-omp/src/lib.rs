@@ -172,7 +172,10 @@ impl Plugin for Omp {
     }
     /// The models the last omp session started could run, as its extension
     /// wrote them (`omp-models.json` in Vendetta's state directory).
-    fn models(&self, _environment: &[String]) -> Vec<vendetta_harness::wire::OfferedModel> {
+    fn models(
+        &self,
+        _request: &vendetta_harness::wire::ModelsRequest,
+    ) -> Vec<vendetta_harness::wire::OfferedModel> {
         offered_models(&vendetta_protocol_rt::state_directory().join("omp-models.json"))
     }
     fn effort_argument(&self, effort: &str) -> Option<String> {

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
-use vendetta_harness::wire::LaunchRequest;
+use vendetta_harness::wire::{LaunchRequest, ModelsRequest};
 
 use crate::agents::harness_link;
 use vendetta_base::harnesses as registry;
@@ -21,11 +21,12 @@ pub use vendetta_protocol::rpc::launch::Choice;
 const MODELS_KEPT: Duration = Duration::from_secs(60);
 
 /// The models offered when creating an agent: the configured ones, shown
-/// by their ids, else what the provider's own picker offers, by name,
-/// asked at most once a minute. A harness that cannot answer now offers none.
+/// by their ids, else what the provider's own picker offers an agent on the
+/// login it starts on, by name, asked at most once a minute; its plugin
+/// renews a stale list behind the answer. A harness that cannot answer now offers none.
 fn offered(harness: &Harness, provider: &str) -> Vec<vendetta_harness::wire::OfferedModel> {
     type Kept =
-        BTreeMap<(String, Vec<String>), (Instant, Vec<vendetta_harness::wire::OfferedModel>)>;
+        BTreeMap<(String, ModelsRequest), (Instant, Vec<vendetta_harness::wire::OfferedModel>)>;
     vendetta_instance::instance_local! {
         static OFFERED: Mutex<Kept> = Mutex::new(BTreeMap::new());
     }
@@ -36,29 +37,46 @@ fn offered(harness: &Harness, provider: &str) -> Vec<vendetta_harness::wire::Off
             .map(vendetta_harness::wire::OfferedModel::named_by_id)
             .collect();
     }
-    let key = (provider.to_owned(), harness.environment.clone());
+    let request = models_request(harness, provider);
+    let key = (provider.to_owned(), request.clone());
     // A plugin that runs only while asked for is asked for, not waited on:
     // what it offered last, if anything, until it runs.
     let waiting = !crate::agents::harness_plugins::running(provider)
         && crate::agents::harness_plugins::wake(provider);
     if let Some((asked, models)) = OFFERED.lock().unwrap().get(&key)
-        && (waiting || asked.elapsed() < MODELS_KEPT)
+        && (waiting || asked.elapsed() < vendetta_protocol::timer("MODELS_KEPT", MODELS_KEPT))
     {
         return models.clone();
     }
     if waiting {
         return Vec::new();
     }
-    let Ok(models) =
-        harness_link::link(provider).and_then(|link| link.get().models(&harness.environment))
+    let Ok(models) = harness_link::link(provider).and_then(|link| link.get().models(&request))
     else {
         return Vec::new();
     };
-    OFFERED
-        .lock()
-        .unwrap()
-        .insert(key, (Instant::now(), models.clone()));
+    let mut offered = OFFERED.lock().unwrap();
+    // Another login's, or another configuration's, are not asked for again.
+    offered.retain(|(kept, _), _| kept != provider);
+    offered.insert(key, (Instant::now(), models.clone()));
     models
+}
+
+/// How an agent of `provider` that names no login starts now, which says whose
+/// models its picker lists: its login's environment, then its configured one,
+/// which wins as in a launch.
+fn models_request(harness: &Harness, provider: &str) -> ModelsRequest {
+    let above = crate::agents::above::above();
+    let logins = crate::agents::logins::defaults(provider);
+    let mut environment = above.models_environment(provider, &logins);
+    environment.extend(harness.environment.iter().cloned());
+    ModelsRequest {
+        environment,
+        arguments: above.launch_arguments(provider, &logins),
+        program: settings()
+            .program(provider, Path::new("/"))
+            .unwrap_or_default(),
+    }
 }
 
 /// The configuration's literal argv and environment assignments for a

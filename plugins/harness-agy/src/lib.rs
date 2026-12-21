@@ -350,7 +350,10 @@ impl Plugin for Agy {
     }
 
     /// `agy models`, as its picker names them.
-    fn models(&self, _environment: &[String]) -> Vec<vendetta_harness::wire::OfferedModel> {
+    fn models(
+        &self,
+        _request: &vendetta_harness::wire::ModelsRequest,
+    ) -> Vec<vendetta_harness::wire::OfferedModel> {
         MODELS
             .get()
             .map(|(text, _)| models(&text))

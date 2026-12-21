@@ -27,7 +27,11 @@ coordinator's; `vendetta claude-proxy status` names each one's source. The
 coordinator down, bo's sandbox and the host's agents get an API error saying
 it is unreachable while ana's keeps working; back on the default, the
 worker's own proxy stands by again; and, left, the host's agents set to the
-coordinator's get one saying this worker is not joined."""
+coordinator's get one saying this worker is not joined.
+
+Joined, `launch_options` offers a new Claude agent the models the coordinator's login lists,
+a model the login gains later by itself, with no model run for it, and the last ones at once
+while the coordinator is down."""
 import contextlib
 import http.client
 import http.server
@@ -69,6 +73,18 @@ class Upstream(proxy.Upstream):
     """The stand-in API, and a streamed answer whose rest waits for the client's first byte:
     `/v1/messages?first_byte=1` times only the first byte's way back."""
     held = threading.Event()
+    # The models the login lists, newest first.
+    models = [('claude-opus-5-5', 'opus', 'Claude Opus 5.5', '2026-09-21T16:24:00Z')]
+    # The tokens it was asked for them with, apart from `seen`: it is asked at any time.
+    asked = []
+
+    def do_GET(self):
+        if not self.path.startswith('/v1/models'):
+            return super().do_GET()
+        Upstream.asked.append(self.headers.get('authorization'))
+        self.reply('application/json', json.dumps({'has_more': False, 'data': [
+            {'type': 'model', 'id': model, 'line': line, 'display_name': name, 'created_at': created,
+             'lifecycle': 'active'} for model, line, name, created in Upstream.models]}).encode())
 
     def do_POST(self):
         if 'first_byte=1' not in self.path:
@@ -249,7 +265,8 @@ def main():
                    if not key.startswith(('CLAUDE', 'ANTHROPIC', 'TMUX', 'GIT_'))}
         told_ms = 2000
         timers = {'VENDETTA_TEST_COORDINATOR_POLL_MS': '200', 'VENDETTA_TEST_CLAUDE_SOURCES_MS': '300',
-                  'VENDETTA_TEST_PROXY_TOLD_MS': str(told_ms)}
+                  'VENDETTA_TEST_PROXY_TOLD_MS': str(told_ms), 'VENDETTA_TEST_MODELS_FRESH_MS': '1000',
+                  'VENDETTA_TEST_MODELS_KEPT_MS': '100', 'VENDETTA_TEST_MODELS_RETRY_MS': '100'}
 
         def environment(name):
             env = {**environ, **timers, 'XDG_STATE_HOME': str(temp / name / 'state'),
@@ -332,6 +349,8 @@ upstream = "http://127.0.0.1:{git_host.server_address[1]}"
         worker_token.write_text(f'#!/bin/sh\necho {WORKER_GIT_TOKEN}\n')
         worker_token.chmod(0o700)
         config.write_text(owned_worker.tmux_table(tmux) + f'''
+[harnesses.claude]
+command = ["{no_refresh}"]
 [plugins.claude-proxy]
 credentials = "{worker_login}"
 claude = "{no_refresh}"
@@ -379,6 +398,22 @@ upstream = "http://127.0.0.1:{git_host.server_address[1]}"
                      lambda: f'no answer through the worker\'s claude.sock: {answers(claude_socket)}', 30)
         assert proxy.seen[-1]['authorization'] == f'Bearer {CLAUDE_TOKEN}', proxy.seen[-1:]
         print('PASS a request through the worker reaches the API with the coordinator\'s token')
+
+        # What a new Claude agent is offered: the models of the login it takes, renewed by themselves.
+        def offered():
+            started = time.monotonic()
+            providers = control.call('launch_options')['providers']
+            assert time.monotonic() - started < told_ms / 1000, 'the options waited for the login'
+            return next([model['name'] for model in provider['models']]
+                        for provider in providers if provider['provider'] == 'claude')
+
+        waiting.wait(lambda: offered() == ['Opus 5.5'], lambda: f'not the login\'s models: {offered()}', 30)
+        Upstream.models = [('claude-opus-5-6', 'opus', 'Claude Opus 5.6', '2026-12-21T00:00:00Z'), *Upstream.models]
+        waiting.wait(lambda: offered() == ['Opus 5.6'], lambda: f'a new model never came: {offered()}', 30)
+        assert set(Upstream.asked) == {f'Bearer {CLAUDE_TOKEN}'}, set(Upstream.asked)
+        assert not any(request['path'].startswith('/v1/messages?') or request['path'] == '/v1/messages'
+                       for request in proxy.seen), 'a model ran'
+        print('PASS a new agent is offered its login\'s models, a new one as it comes, and no model ran for it')
 
         # Git as a host agent's launch environment has it: the worker's gitconfig, included.
         git = git_env.clean({**quiet, 'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'include.path',
@@ -554,6 +589,7 @@ upstream = "http://127.0.0.1:{git_host.server_address[1]}"
         assert code == 503 and told_ms / 1000 - 0.2 <= took < told_ms / 1000 + 3, (code, took)
         assert 'unreachable' in (refused(claude_socket) or ''), refused(claude_socket)
         assert 'unreachable' in (refused(bo_shop / 'claude.sock') or ''), refused(bo_shop / 'claude.sock')
+        assert offered() == ['Opus 5.6'], f'the last models went with the coordinator: {offered()}'
         before = len(proxy.seen)
         assert answers(shop / 'claude.sock') == 200
         assert proxy.seen[-1]['authorization'] == f'Bearer {WORKER_CLAUDE_TOKEN}', proxy.seen[before:]
