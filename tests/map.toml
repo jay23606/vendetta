@@ -872,7 +872,7 @@ run = "ios/scripts/isim-smoke.sh --build"
 hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps-ios-checks.md)
 tier = "deploy"
 deploy = "after"
-paths = ["ios/App/Sources/VendettaApp.swift", "ios/App/Sources/Views/RootView.swift", "ios/App/Sources/Views/ChatView.swift", "ios/App/Sources/Views/Composer.swift", "ios/App/Sources/Views/QuestionCardView.swift", "ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Views/TopicListView.swift", "ios/App/Sources/Model/AppModel.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/scripts/isim-smoke.sh", "ios/scripts/isim-scenario.sh", "ios/scripts/isim-build.sh"]
+paths = ["ios/App/Sources/VendettaApp.swift", "ios/App/Sources/Views/RootView.swift", "ios/App/Sources/Views/ChatView.swift", "ios/App/Sources/Views/Composer.swift", "ios/App/Sources/Views/QuestionCardView.swift", "ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Views/TopicListView.swift", "ios/App/Sources/Model/AppModel*.swift", "ios/App/Sources/Model/ChatFeed.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/App/Sources/Model/MockSocket*.swift", "ios/scripts/isim-smoke.sh", "ios/scripts/isim-scenario.sh", "ios/scripts/isim-build.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps-ios-checks.md)"
 note = "Four cases, each its own isim process under MemoryMax=6G, all at once: a chat sent, a dialog pick reaching the mock, the Overview page, the fleet's fallback. What the screens show by state is VendettaTests'."
 
@@ -899,7 +899,7 @@ run = "ios/scripts/isim-pins.sh --build"
 hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
 tier = "deploy"
 deploy = "after"
-paths = ["ios/App/Sources/Views/ProjectView.swift", "ios/App/Sources/Views/TopicListView.swift", "ios/App/Sources/Views/HomeShell.swift", "ios/App/Sources/Views/ChatView.swift", "ios/App/Sources/Model/AgentsModel.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/App/Sources/Model/MockList.swift", "ios/App/Sources/Model/MockWorld.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/ChatMenu.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/ChatState.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/Agents.swift", "crates/kit/src/list_state.rs", "ios/scripts/isim-scenario.sh", "ios/scripts/isim-pins.sh"]
+paths = ["ios/App/Sources/Views/ProjectView.swift", "ios/App/Sources/Views/TopicListView.swift", "ios/App/Sources/Views/HomeShell.swift", "ios/App/Sources/Views/ChatView.swift", "ios/App/Sources/Model/AgentsModel.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/App/Sources/Model/MockSocket*.swift", "ios/App/Sources/Model/MockList.swift", "ios/App/Sources/Model/MockWorld.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/ChatMenu.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/ChatState.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/Agents.swift", "crates/kit/src/list_state.rs", "ios/scripts/isim-scenario.sh", "ios/scripts/isim-pins.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Pinned chats and projects in isim, under MemoryMax=6G (ISIM_MEMORY_MAX); CASES picks some; SHOTS=DIR keeps the screenshots. How rows sort is PinsTests and AppModelTests."
 
@@ -1843,7 +1843,7 @@ run = "ios/scripts/isim-workers.sh --build"
 hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
 tier = "deploy"
 deploy = "after"
-paths = ["ios/App/Sources/Views/TopicListView.swift", "ios/App/Sources/Views/ChatView.swift", "ios/App/Sources/Views/SettingsView.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/scripts/isim-workers.sh"]
+paths = ["ios/App/Sources/Views/TopicListView.swift", "ios/App/Sources/Views/ChatView.swift", "ios/App/Sources/Views/SettingsView.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/App/Sources/Model/MockSocket*.swift", "ios/scripts/isim-workers.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Workers' icons on rows and headers, Settings → Workers and an icon pick, and another worker's read-only chat on a worker's pairing, in isim; each case its own isim process, all at once (ISIM_MEMORY_MAX=6G caps each); SHOTS=DIR keeps the screenshots."
 
@@ -1852,7 +1852,7 @@ run = "ios/scripts/isim-placement.sh --build"
 hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
 tier = "deploy"
 deploy = "after"
-paths = ["ios/App/Sources/Views/NewChatScreen.swift", "ios/App/Sources/Views/HomeViews.swift", "ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Model/MockSecrets.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/Logins.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/PluginUI.swift", "ios/scripts/isim-placement.sh", "ios/scripts/isim-scenario.sh"]
+paths = ["ios/App/Sources/Views/NewChatScreen.swift", "ios/App/Sources/Views/HomeViews.swift", "ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Model/MockSecrets.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/App/Sources/Model/MockSocket*.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/Logins.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/PluginUI.swift", "ios/scripts/isim-placement.sh", "ios/scripts/isim-scenario.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Placement refusals, the Login row, a place change, the manager's sheet, and settings rows' sources in isim; each case its own isim process, two at a time (ISIM_MEMORY_MAX=6G caps each); SHOTS=DIR keeps the screenshots."
 
