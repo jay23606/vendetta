@@ -476,8 +476,7 @@ Clients derive their views from the list, each keeping its order:
   that does not match stays while a row beneath it matches. On home a section with no
   matching row stays only when its name holds the query.
 - **A project's page**: its section's rows, its teams beneath their managers wherever they
-  run. The page splits them into live and ended teams by blocks, each block (a top-level row
-  and the rows beneath it) kept whole.
+  run.
 - **Mentions**: `@` in a chat lists the rows of that chat's project first, as its page has
   them, then the Master, then the other sections' rows, each chat once. A chat in no project
   and the Master's put none ahead: the Master, then the list. What is typed only filters.
