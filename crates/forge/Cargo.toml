@@ -9,4 +9,6 @@ license = "AGPL-3.0-only"
 vendetta-instance = { path = "../instance" }
 schemars.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
 serde_json.workspace = true

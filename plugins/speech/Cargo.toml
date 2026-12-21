@@ -15,11 +15,13 @@ base64.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-toml.workspace = true
 vendetta-credentials = { path = "../../crates/credentials" }
 vendetta-protocol = { path = "../../crates/protocol" }
 vendetta-protocol-rt = { path = "../../crates/protocol-rt" }
 vendetta-transcription = { path = "../../crates/transcription" }
 vendetta-plugin-rt = { path = "../../crates/plugin-rt" }
 vendetta-voice = { path = "../../crates/voice" }
+
+[dev-dependencies]
+toml.workspace = true
 

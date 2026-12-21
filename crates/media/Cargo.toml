@@ -8,7 +8,6 @@ license = "AGPL-3.0-only"
 [dependencies]
 anyhow.workspace = true
 vendetta-protocol-rt = { path = "../protocol-rt" }
-base64.workspace = true
 image-webp.workspace = true
 imagesize.workspace = true
 libc.workspace = true
@@ -18,4 +17,5 @@ pulldown-cmark.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
 tempfile.workspace = true

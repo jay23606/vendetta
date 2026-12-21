@@ -12,7 +12,6 @@ test-hooks = []
 [dependencies]
 vendetta-instance = { path = "../instance" }
 anyhow.workspace = true
-base64.workspace = true
 libc.workspace = true
 rustix.workspace = true
 regex.workspace = true

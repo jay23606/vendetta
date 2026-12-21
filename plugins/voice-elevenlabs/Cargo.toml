@@ -17,7 +17,6 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-toml.workspace = true
 tungstenite.workspace = true
 ureq.workspace = true
 vendetta-credentials = { path = "../../crates/credentials" }
@@ -25,4 +24,7 @@ vendetta-http = { path = "../../crates/http" }
 vendetta-protocol = { path = "../../crates/protocol" }
 vendetta-protocol-rt = { path = "../../crates/protocol-rt" }
 vendetta-plugin-rt = { path = "../../crates/plugin-rt" }
+
+[dev-dependencies]
+toml.workspace = true
 

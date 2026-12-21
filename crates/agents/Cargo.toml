@@ -19,7 +19,6 @@ smallvec = { version = "1", features = ["union", "const_generics"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-toml.workspace = true
 vt100.workspace = true
 vendetta-base = { path = "../base" }
 vendetta-harness = { path = "../harness" }
@@ -36,4 +35,4 @@ vendetta-tmux = { path = "../tmux" }
 tempfile.workspace = true
 vendetta-protocol-rt = { path = "../protocol-rt", features = ["test-hooks"] }
 vendetta-layers-testing = { path = "../layers-testing" }
-vendetta-omp-records = { path = "../omp-records" }
+toml.workspace = true

@@ -15,7 +15,6 @@ clap.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-toml.workspace = true
 vendetta-terminal = { path = "../../crates/terminal" }
 vendetta-protocol = { path = "../../crates/protocol" }
 vendetta-protocol-rt = { path = "../../crates/protocol-rt" }
@@ -23,3 +22,4 @@ vendetta-plugin-rt = { path = "../../crates/plugin-rt" }
 
 [dev-dependencies]
 tempfile.workspace = true
+toml.workspace = true

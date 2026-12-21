@@ -7,7 +7,6 @@ license = "AGPL-3.0-only"
 
 [dependencies]
 vendetta-instance = { path = "../instance" }
-libc.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
@@ -19,6 +18,3 @@ vendetta-kit = { path = "../kit" }
 vendetta-protocol = { path = "../protocol" }
 vendetta-protocol-rt = { path = "../protocol-rt" }
 vendetta-safe-fs = { path = "../safe-fs" }
-
-[dev-dependencies]
-tempfile.workspace = true

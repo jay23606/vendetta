@@ -27,7 +27,6 @@ required-features = ["bindgen"]
 vendetta-app-wire = { path = "../app-wire" }
 vendetta-list-order = { path = "../list-order" }
 vendetta-plugin-ui = { path = "../plugin-ui" }
-schemars.workspace = true
 flate2.workspace = true
 serde.workspace = true
 serde_json.workspace = true

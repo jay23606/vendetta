@@ -19,7 +19,6 @@ chrono.workspace = true
 clap.workspace = true
 curve25519-dalek.workspace = true
 libc.workspace = true
-png.workspace = true
 ring.workspace = true
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
 serde.workspace = true
@@ -40,5 +39,6 @@ vendetta-secrets = { path = "../secrets" }
 vendetta-vm = { path = "../vm" }
 
 [dev-dependencies]
+png.workspace = true
 tempfile.workspace = true
 vendetta-layers-testing = { path = "../layers-testing" }

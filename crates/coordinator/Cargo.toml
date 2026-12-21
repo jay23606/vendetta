@@ -37,4 +37,3 @@ vendetta-secrets = { path = "../secrets" }
 
 [dev-dependencies]
 tempfile.workspace = true
-vendetta-layers-testing = { path = "../layers-testing" }
