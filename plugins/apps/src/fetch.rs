@@ -75,13 +75,10 @@ impl Fetch for Https {
                 .checked_duration_since(Instant::now())
                 .filter(|left| !left.is_zero())
                 .context("Took too long")?;
-            let https = host_of_index.starts_with("https://");
-            let mut config = vendetta_http::strict(left).https_only(https);
-            if !https {
-                // Loopback: never through a proxy the environment names.
-                config = config.proxy(None);
-            }
-            let agent = ureq::Agent::new_with_config(config.build());
+            let agent = vendetta_http::agent(vendetta_http::strict_for(
+                left,
+                host_of_index.starts_with("https://"),
+            ));
             let mut response = agent
                 .get(&url)
                 .call()

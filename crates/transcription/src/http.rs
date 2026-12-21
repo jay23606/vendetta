@@ -25,11 +25,9 @@ enum Failure {
 }
 
 pub(crate) fn agent(timeout_seconds: u64, https_only: bool) -> ureq::Agent {
-    let config = vendetta_http::strict(Duration::from_secs(timeout_seconds))
-        .https_only(https_only)
-        .proxy(None)
-        .build();
-    ureq::Agent::new_with_config(config)
+    vendetta_http::agent(
+        vendetta_http::strict_direct(Duration::from_secs(timeout_seconds)).https_only(https_only),
+    )
 }
 
 /// A header value marked sensitive so it never appears in diagnostics.

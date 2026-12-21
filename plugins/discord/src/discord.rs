@@ -184,9 +184,8 @@ impl Discord {
             "Discord category and control channel IDs must be distinct"
         );
         ensure!(safe_token(&token), "Invalid Discord bot credential");
-        let config = vendetta_http::strict(HTTP_TIMEOUT).https_only(true).build();
         Ok(Self {
-            agent: ureq::Agent::new_with_config(config),
+            agent: vendetta_http::agent(vendetta_http::strict_for(HTTP_TIMEOUT, true)),
             token,
             bot: String::new(),
             account: String::new(),
@@ -248,11 +247,7 @@ impl Discord {
     #[cfg(test)]
     fn use_endpoint(&mut self, endpoint: Option<String>) {
         if endpoint.is_some() {
-            let config = vendetta_http::strict(HTTP_TIMEOUT)
-                .https_only(false)
-                .proxy(None)
-                .build();
-            self.agent = ureq::Agent::new_with_config(config);
+            self.agent = vendetta_http::agent(vendetta_http::strict_for(HTTP_TIMEOUT, false));
         }
         self.endpoint = endpoint;
     }

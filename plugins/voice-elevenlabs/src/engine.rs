@@ -184,18 +184,13 @@ impl ElevenLabs {
     /// For settings already validated.
     pub(crate) fn new(settings: &Settings) -> Result<Self> {
         let base = api(settings.endpoint.as_deref())?;
-        let config = ureq::Agent::config_builder()
-            .https_only(base.starts_with("https://"))
-            .proxy(None)
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .max_response_header_size(16 * 1024)
-            .timeout_global(Some(REQUEST_TIMEOUT))
-            .build();
         Ok(Self {
             settings: settings.clone(),
+            agent: vendetta_http::agent(
+                vendetta_http::strict_direct(REQUEST_TIMEOUT)
+                    .https_only(base.starts_with("https://")),
+            ),
             base,
-            agent: ureq::Agent::new_with_config(config),
             engine: Mutex::new(None),
         })
     }

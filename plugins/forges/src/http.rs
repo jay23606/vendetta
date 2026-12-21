@@ -60,14 +60,10 @@ pub fn checked_base(base: &str) -> Result<String> {
 
 impl Api {
     pub fn new(base: &str, load: LoadToken) -> Result<Self> {
-        let config = ureq::Agent::config_builder()
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .max_response_header_size(64 * 1024)
-            .timeout_global(Some(TIMEOUT))
-            .build();
         Ok(Self {
-            agent: ureq::Agent::new_with_config(config),
+            agent: vendetta_http::agent(
+                vendetta_http::strict(TIMEOUT).max_response_header_size(64 * 1024),
+            ),
             base: checked_base(base)?,
             load,
             token: None,

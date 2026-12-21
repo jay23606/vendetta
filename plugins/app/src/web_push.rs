@@ -327,14 +327,7 @@ fn worker(
     stop: Arc<AtomicBool>,
     receiver: Receiver<crate::apns::Notice>,
 ) {
-    let config = ureq::Agent::config_builder()
-        .proxy(None)
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .max_response_header_size(16 * 1024)
-        .timeout_global(Some(REQUEST_TIMEOUT))
-        .build();
-    let agent = ureq::Agent::new_with_config(config);
+    let agent = vendetta_http::agent(vendetta_http::strict_direct(REQUEST_TIMEOUT));
     while !stop.load(Ordering::Acquire) {
         let notice = match receiver.recv_timeout(Duration::from_millis(500)) {
             Ok(notice) => notice,

@@ -219,15 +219,10 @@ struct Ntfy {
 
 impl Ntfy {
     fn new(settings: Settings) -> Self {
-        let config = ureq::Agent::config_builder()
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .max_response_header_size(16 * 1024)
-            .timeout_connect(Some(CONNECT_LIMIT))
-            .timeout_global(Some(ATTEMPT_LIMIT))
-            .build();
         Self {
-            agent: ureq::Agent::new_with_config(config),
+            agent: vendetta_http::agent(
+                vendetta_http::strict(ATTEMPT_LIMIT).timeout_connect(Some(CONNECT_LIMIT)),
+            ),
             url: settings.url,
             app_links: settings.app_links,
             source: settings.token,

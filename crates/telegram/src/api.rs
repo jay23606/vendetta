@@ -126,9 +126,8 @@ impl BotClient {
     pub fn new(token: String, stop: Arc<AtomicBool>) -> Result<Self> {
         let account = token_account(&token)?;
         // The explicit 429 branch below is the sole retry.
-        let config = vendetta_http::strict(HTTP_TIMEOUT).https_only(true).build();
         Ok(Self {
-            agent: ureq::Agent::new_with_config(config),
+            agent: vendetta_http::agent(vendetta_http::strict_for(HTTP_TIMEOUT, true)),
             token,
             account,
             stop,
@@ -157,11 +156,7 @@ impl BotClient {
     #[cfg(any(test, feature = "testing"))]
     pub fn use_endpoint(&mut self, endpoint: Option<String>) {
         if endpoint.is_some() {
-            let config = vendetta_http::strict(HTTP_TIMEOUT)
-                .https_only(false)
-                .proxy(None)
-                .build();
-            self.agent = ureq::Agent::new_with_config(config);
+            self.agent = vendetta_http::agent(vendetta_http::strict_for(HTTP_TIMEOUT, false));
         }
         self.endpoint = endpoint;
     }

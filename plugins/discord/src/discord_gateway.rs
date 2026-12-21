@@ -551,11 +551,8 @@ fn connection(
     options: &Options,
     identifies: &mut VecDeque<Instant>,
 ) -> Result<Disconnect> {
-    let agent = ureq::Agent::new_with_config(
-        vendetta_http::strict(ACK_TIMEOUT)
-            .https_only(!options.allow_loopback)
-            .proxy(None)
-            .build(),
+    let agent = vendetta_http::agent(
+        vendetta_http::strict_direct(ACK_TIMEOUT).https_only(!options.allow_loopback),
     );
     let started = Instant::now();
     let mut heartbeat: Option<Heartbeat> = None;

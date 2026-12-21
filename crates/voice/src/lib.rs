@@ -124,14 +124,14 @@ pub struct ElevenLabs(Arc<Inner>);
 
 impl ElevenLabs {
     pub fn new(settings: &ElevenLabsSettings, endpoint: &str) -> Self {
-        let config = vendetta_http::strict(Duration::from_secs(settings.timeout_seconds))
-            .https_only(endpoint.starts_with("https://"))
-            .proxy(None)
-            .build();
+        let agent = vendetta_http::agent(
+            vendetta_http::strict_direct(Duration::from_secs(settings.timeout_seconds))
+                .https_only(endpoint.starts_with("https://")),
+        );
         Self(Arc::new(Inner {
             settings: settings.clone(),
             endpoint: endpoint.to_owned(),
-            agent: ureq::Agent::new_with_config(config),
+            agent,
         }))
     }
 

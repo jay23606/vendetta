@@ -89,15 +89,10 @@ impl Api {
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.'),
             "plugins.github.client_id is the OAuth App's client ID"
         );
-        let config = ureq::Agent::config_builder()
-            .proxy(None)
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .max_response_header_size(32 * 1024)
-            .timeout_global(Some(TIMEOUT))
-            .build();
         Ok(Self {
-            agent: ureq::Agent::new_with_config(config),
+            agent: vendetta_http::agent(
+                vendetta_http::strict_direct(TIMEOUT).max_response_header_size(32 * 1024),
+            ),
             web: checked_base(web, "web")?,
             api: checked_base(api, "api")?,
             client_id: client_id.to_owned(),
