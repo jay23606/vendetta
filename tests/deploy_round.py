@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Tests scripts/deploy/: a dry-run round against a fake [deploy] config and git repo, then
-agent_after.sh and tf_after.sh for real with stand-ins on PATH (`ssh` runs the script it is given in
-a folder that plays the Mac). No real hosts, no logins, no network."""
+"""Tests scripts/deploy/: a dry-run round against a fake [deploy] config and git repo; then for real, with
+stand-ins on PATH, the steps that go on after a round (agent_after.sh, tf_after.sh, ios_after.sh,
+people_after.sh), round.sh's steps that reach every host, and its checks. `ssh` runs the script it is given
+in a folder that plays the Mac. No real hosts, no logins, no network, and never this host's own vendetta."""
 
 import fcntl
 import json
 import os
 import re
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -34,10 +36,11 @@ def git(cwd: Path, *args: str) -> str:
 STAND_INS = {
     "ssh": """
 echo "$*" >> "$T/ssh.calls"
+[ ! -e "$T/ssh.fails" ] || { echo "ssh: no route to host" >&2; exit 255; }
 # As the real one, it reads its input to the end unless told not to.
 [[ " $* " == *" -n "* || "$*" == *"bash -s"* ]] || cat >/dev/null
 [[ "$*" != *"coordinator workers"* ]] || exec vendetta coordinator workers
-[[ "$*" == *"bash -s"* ]] || { [ ! -e "$T/ssh.fails" ] || exit 255; [[ "$*" != *"wc -l"* ]] || echo 1; exit; }
+[[ "$*" == *"bash -s"* ]] || { [[ "$*" != *"wc -l"* ]] || echo 1; exit; }
 echo "${SSH_AUTH_SOCK:-}" > "$T/ssh.agent"
 if [ -e "$T/lost" ]; then
     # The connection goes once the script has done its work there.
@@ -46,11 +49,13 @@ if [ -e "$T/lost" ]; then
     exit 255
 fi
 echo $$ > "$T/shell.pid"
-HOME="$T/mac" PATH="$T/mac/.local/bin:/usr/bin:/bin:/sshd-only" exec env -u XDG_RUNTIME_DIR bash -s
+call="$*"
+HOME="$T/mac" PATH="$T/mac/.local/bin:/usr/bin:/bin:/sshd-only" exec env -u XDG_RUNTIME_DIR bash -c "exec bash -s${call#*bash -s}"
 """,
     # Runs the unit to its end, so a test needs no waiting; a name already taken is refused.
     "systemd-run": """
-for v in SSH_AUTH_SOCK DEPLOY_AGENT; do [[ " $* " == *" --setenv=$v"* ]] || unset "$v"; done
+echo "$*" >> "$T/units.calls"
+[[ " $* " == *" --scope "* ]] || for v in SSH_AUTH_SOCK DEPLOY_AGENT; do [[ " $* " == *" --setenv=$v"* ]] || unset "$v"; done
 while [[ "$1" == -* ]]; do
     case "$1" in --unit=*) unit="${1#--unit=}";; -p) shift;; esac
     shift
@@ -64,23 +69,29 @@ case "$1 $2" in
     "coordinator workers") printf '{"workers":[{"id":"w1","state":"%s","revision":"%s"}]}' \
         "$([ -e "$T/down" ] && echo unreachable || echo linked)" "$(cat "$T/revision")" ;;
     "agent key") echo round-key ;;
-    "notify status") [ -e "$T/down" ] && echo "Notification worker is stopped" || echo "Notification worker running (PID 1)" ;;
-    "agent list") [ ! -e "$T/down" ] && [ ! -e "$T/list.fails" ] || exit 1; cat "$T/agents.json" ;;
+    # Said too of a worker whose state folder this session does not know. A binary that cannot run says nothing.
+    "notify status")
+        [ ! -e "$T/down" ] || exit 1
+        [ -e "$T/list.fails" ] && echo "Notification worker is stopped" || echo "Notification worker running (PID 1)" ;;
+    "agent list") [ ! -e "$T/down" ] && [ ! -e "$T/list.fails" ] || { echo "no answer in time" >&2; exit 1; }
+        cat "$T/agents.json" ;;
     "agent create")
         while [ $# -gt 0 ]; do case "$1" in --name) name="$2";; --prompt) prompt="$2";; esac; shift; done
         printf '{"agents":[{"title":"%s","conversation_key":"k1","state":"idle"}]}' "$name" > "$T/agents.json"
         sed -n '/^```bash$/,/^```$/{//!p}' <<<"$prompt" > "$T/agent.script"
         HOME="$T/mac" PATH="$T/mac/.local/bin:/usr/bin:/bin" bash "$T/agent.script" </dev/null > "$T/agent.out" 2>&1 || true
-        echo 0 > "$T/reads" ;;
-    # The script has run, but its agent replies only from the third look on; until then it counts as running.
-    "agent transcript")
-        n=$(($(cat "$T/reads") + 1)); echo $n > "$T/reads"
         python3 -c 'import json, sys
-prompt, out, done = open(sys.argv[1]).read(), open(sys.argv[2]).read(), int(sys.argv[3]) > 2
-reply = [{"owner": False, "text": "```\\n" + "".join(out.splitlines(True)[-20:]) + "```"}] if done else []
-print(json.dumps({"messages": [{"owner": True, "text": prompt}, *reply]}))' "$T/agent.script" "$T/agent.out" "$n" ;;
-    "agent delete") [ "$(cat "$T/reads")" -gt 2 ] || echo "$3" >> "$T/deleted-early" ;;
-    "alert --sound") echo "$VENDETTA_AGENT: $4" >> "$T/alerts" ;;
+prompt, out = (open(f).read() for f in sys.argv[1:3])
+said = [{"owner": True, "text": prompt}, {"owner": False, "text": "```\\n" + "".join(out.splitlines(True)[-20:]) + "```"}]
+for n, file in enumerate(sys.argv[3:], 1): json.dump({"messages": said[:n]}, open(file, "w"))' \
+            "$T/agent.script" "$T/agent.out" "$T/prompt.json" "$T/reply.json"
+        echo 0 > "$T/reads" ;;
+    # The script has run, but its agent replies only from the second look on; until then it counts as running.
+    "agent transcript")
+        n=$(($(<"$T/reads") + 1)); echo $n > "$T/reads"
+        [ $n -gt 1 ] && echo "$(<"$T/reply.json")" || echo "$(<"$T/prompt.json")" ;;
+    "agent delete") [ "$(<"$T/reads")" -gt 1 ] || echo "$3" >> "$T/deleted-early" ;;
+    "alert --sound") [ ${#4} -le 300 ] || exit 1; echo "$VENDETTA_AGENT: $4" >> "$T/alerts" ;;
     "people update") exit 1 ;;
     "secret exec")
         while [ "$1" != -- ]; do shift; done; shift
@@ -92,12 +103,33 @@ print(json.dumps({"messages": [{"owner": True, "text": prompt}, *reply]}))' "$T/
 esac
 """,
     "sleep": "",
-    "pgrep": '[ -e "$T/worker.runs" ]',
-    "systemctl": 'echo "$*" >> "$T/systemctl.calls"',
+    # Ends every wait of a script after two looks.
+    "seq": 'for ((i = $1; i <= $2 && i <= 2; i++)); do echo $i; done',
+    # A person's worker is always there.
+    "pgrep": "echo 1",
+    "systemctl": """
+echo "$*" >> "$T/systemctl.calls"
+case "$*" in
+    *"show vendetta-notify.service"*)
+        [ ! -e "$T/manager.fails" ] || exit 1
+        # In a crash loop the unit has no process now and then.
+        [ ! -e "$T/crashes" ] || [ "$(grep -c show "$T/systemctl.calls")" -lt 2 ] || { echo 0; exit; }
+        [ -e "$T/down" ] && echo 0 || echo 42 ;;
+    *) ! grep -qxF -- "$*" "$T/restart.fails" 2>/dev/null ;;
+esac
+""",
     "tar": '[ ! -e "$T/tar.fails" ] || exit 1; exec /usr/bin/tar "$@"',
-    # Says on a fifo that it is about to wait.
-    "flock": '[ "$1" = -n ] || [ ! -p "$T/waiting" ] || echo > "$T/waiting"; exec /usr/bin/flock "$@"',
-    "launchctl": '[ ! -e "$T/not-loaded" ]',
+    # Says on a fifo that it is about to wait; or the time is up at once.
+    "flock": """
+case "$1" in
+    -n) ;;
+    -w) [ ! -p "$T/waiting" ] || echo > "$T/waiting"; [ ! -e "$T/no-wait" ] || exec /usr/bin/flock -n "${@:3}" ;;
+esac
+exec /usr/bin/flock "$@"
+""",
+    # What $T/hangs names is stopped at its limit.
+    "timeout": '[ ! -e "$T/hangs" ] || [[ "$*" != *"$(cat "$T/hangs")"* ]] || exit 124; exec /usr/bin/timeout "$@"',
+    "launchctl": '[ ! -e "$T/launchctl.rc" ] || exit "$(cat "$T/launchctl.rc")"; [ -e "$T/down" ] || echo "	pid = 42"',
     "plutil": 'cat "${@: -1}"',  # the test's plist is the PATH itself
     "scp": 'cp "$2" "${3#*:}"',
     "shasum": 'shift 2; exec sha256sum "$@"',
@@ -141,40 +173,48 @@ SSH = {"ssh": "mac-ssh", "launchd_labels": ["dev.vendetta.notify"]}
 class Remote:
     """This host's repository and state, and the Mac's checkout, workers and launchd plist."""
 
-    def __init__(self, base: Path):
+    def __init__(self, base: Path, prepared: "Remote | None" = None):
         self.base = base
         self.repo, self.mac, self.state = base / "repo", base / "mac", base / "state"
-        bin_dir = base / "bin"
-        for d in (self.repo, self.mac / ".local", bin_dir, base / "home", base / "units", base / "signing"):
-            d.mkdir(parents=True)
-        for name, body in STAND_INS.items():
-            (bin_dir / name).write_text(f"#!/bin/bash\n{body}\n")
-            (bin_dir / name).chmod(0o755)
-        (self.mac / ".local" / "bin").symlink_to(bin_dir)
+        self.cwd = self.mac / "vendetta"
+        self.worker_path = f"{self.mac}/.provider tool/bin:{self.mac}/.local/bin:/usr/bin:/bin"
         # A home of its own: nothing here may reach the state of this host's own rounds.
-        self.env = {**os.environ, "T": str(base), "HOME": str(base / "home"), "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        self.env = {**os.environ, "T": str(base), "HOME": str(base / "home"), "PATH": f"{base}/bin:{os.environ['PATH']}",
                     "SSH_AUTH_SOCK": str(base / "agent.sock"), "DEPLOY_AGENT": "round-agent"}
         self.env.pop("XDG_STATE_HOME", None)
-        self.write("agents.json", '{"agents":[]}')
+        if prepared:
+            self.first, self.second = prepared.first, prepared.second
+            shutil.copytree(prepared.base, base, symlinks=True, dirs_exist_ok=True)
+            config = self.cwd / ".git" / "config"
+            config.write_text(config.read_text().replace(str(prepared.base), str(base)))
+        else:
+            self.prepare()
+        (self.mac / ".local" / "bin").symlink_to(base / "bin")
+        (self.mac / "Library" / "LaunchAgents" / "dev.vendetta.notify.plist").write_text(self.worker_path)
 
-        git(self.repo, "init", "-q", "-b", "main")
+    def prepare(self) -> None:
+        scripts = self.repo / "ios" / "scripts"
+        for d in (scripts, self.mac / ".local", self.mac / "Library" / "LaunchAgents", *(
+                self.base / d for d in ("bin", "home", "units", "signing"))):
+            d.mkdir(parents=True)
+        for name, body in STAND_INS.items():
+            self.stand_in(name, body)
+        self.write("agents.json", '{"agents":[]}')
+        git(self.repo, "init", "-q", "-b", "main", "--template=")
         git(self.repo, "config", "user.name", "Test")
         git(self.repo, "config", "user.email", "test@example.com")
-        scripts = self.repo / "ios" / "scripts"
-        scripts.mkdir(parents=True)
         for path, text in [(self.repo / "install.sh", INSTALL), *((scripts / n, t) for n, t in IOS.items())]:
             path.write_text(text if text.startswith("#!") or path.suffix == ".py" else f"#!/bin/bash\n{text}")
             path.chmod(0o755)
         self.first = self.commit("first")
         self.second = self.commit("second")
         self.write("revision", self.first)
-        self.cwd = self.mac / "vendetta"
-        res = run(["git", "clone", "-q", str(self.repo), str(self.cwd)])
-        assert res.returncode == 0, res.stderr
-        agents = self.mac / "Library" / "LaunchAgents"
-        agents.mkdir(parents=True)
-        self.worker_path = f"{self.mac}/.provider tool/bin:{self.mac}/.local/bin:/usr/bin:/bin"
-        (agents / "dev.vendetta.notify.plist").write_text(self.worker_path)
+        git(self.base, "clone", "-q", "--template=", "-c", "maintenance.auto=false", str(self.repo), str(self.cwd))
+
+    def stand_in(self, name: str, body: str) -> None:
+        path = self.base / "bin" / name
+        path.write_text(f"#!/bin/bash\n{body}\n")
+        path.chmod(0o755)
 
     def write(self, name: str, text: str = "") -> None:
         (self.base / name).write_text(text)
@@ -187,11 +227,11 @@ class Remote:
         for name in names:
             (self.base / name).unlink()
 
-    def looks(self, most: int) -> None:
-        """Ends every wait of a script after so many looks."""
-        seq = self.base / "bin" / "seq"
-        seq.write_text(f'#!/bin/bash\nexec /usr/bin/seq "$1" $(($2 > {most} ? {most} : $2))\n')
-        seq.chmod(0o755)
+    def build_there(self) -> Path:
+        """Puts the binary installed on the remote host into its build folder."""
+        built = self.mac / "src" / "vendetta-remote" / "target" / "release" / "vendetta"
+        built.parent.mkdir(parents=True, exist_ok=True)
+        return Path(shutil.copy(self.base / "bin" / "vendetta", built))
 
     def commit(self, text: str) -> str:
         (self.repo / "ios" / "app").write_text(text)
@@ -243,11 +283,10 @@ class Remote:
         env = {k: v for k, v in self.env.items() if k != "DEPLOY_AGENT"}
         env |= {"cfg_json": json.dumps(cfg), "SCRIPT_DIR": str(SCRIPTS), "STATE_DIR": str(self.state), "tag": "t1",
                 "LOG_DIR": str(self.state / "logs"), "COMMIT": self.second, "LAST": self.first, "dry_run": "0",
-                "REPO": str(self.repo), "WORKTREE": str(self.base / "wt"), "BIN_DIR": str(self.base / "installed"),
+                "REPO": str(self.repo), "WORKTREE": str(self.base / "wt"), "BIN_DIR": str(self.base / "bin"),
                 "SLICE": "s", "ROLLBACK_DIR": str(self.state / "rollback-t1"), "QUIET_WAIT": "1",
                 "COMMIT_FILE": str(self.base / "commit"), "WORKER_UNIT": "w.service"}
-        for folder in ("installed", "state/logs"):
-            (self.base / folder).mkdir(parents=True, exist_ok=True)
+        (self.state / "logs").mkdir(parents=True, exist_ok=True)
         remote = f'[ ! -f {SCRIPTS}/remote.sh ] || . {SCRIPTS}/remote.sh\n'
         # No quiet window to wait for: the proxy a real check would find is this host's own.
         script = f"set -euo pipefail\n{remote}{''.join(parts)}combined_active_check() {{ :; }}\n{before}\n{call}"
@@ -266,7 +305,12 @@ def expect(got: tuple[str, str], last: str, *texts: str) -> None:
 
 
 def update_succeeds(r: Remote) -> None:
-    expect(r.update(r.second, "t1"), "agent-done 0")
+    logs = r.state / "logs"
+    logs.mkdir(parents=True)
+    (logs / "agent-mac-t1.ssh.log").write_text("old failure\nssh exit 13\n")
+    log = r.update(r.second, "t1", {**SSH, "coordinator_ssh": "coordinator"})
+    expect(log, "agent-done 0")
+    assert "old failure" not in log[0], f"failed by a stale log: {log[0]}"
     assert r.read("installs") == r.second
     path = r.read("install.path")
     assert path.startswith(r.worker_path + ":"), f"the worker's PATH is not first: {path}"
@@ -275,6 +319,8 @@ def update_succeeds(r: Remote) -> None:
     calls = r.read("ssh.calls")
     for option in ("BatchMode=yes", "ConnectTimeout=", "ServerAliveInterval="):
         assert option in calls, calls
+    calls = [c for c in calls.splitlines() if "coordinator workers" in c]
+    assert calls and all("ConnectTimeout=" in c and "ServerAliveInterval=" in c for c in calls), calls
     # The next run at the commit has nothing to do.
     expect(r.update(r.second, "t2"), "agent-done 0", "already on")
     assert r.read("installs") == r.second and not r.read("alerts")
@@ -285,7 +331,7 @@ def update_fails_after_the_worker_relinked(r: Remote) -> None:
     expect(r.update(r.second, "t1"), "agent-done 1", "web build failed", "exit 13")
     assert r.read("revision") == r.second
     alert = r.read("alerts")
-    assert alert.startswith("round-agent: Deploy t1: the update of mac") and "ended with exit 13" in alert, alert
+    assert alert.startswith("round-agent: Deploy t1: the update of mac") and "exit 13: web build failed" in alert, alert
     # A rerun at the commit repairs it.
     r.clear("install.fails")
     expect(r.update(r.second, "t2"), "agent-done 0", "did not finish")
@@ -293,20 +339,14 @@ def update_fails_after_the_worker_relinked(r: Remote) -> None:
 
 
 def update_leaves_a_job_or_the_web_client_out(r: Remote) -> None:
-    r.write("not-loaded")
+    r.write("launchctl.rc", "113")
+    # Over SSH a tool's input is the rest of the script, which would then end early with status 0.
+    r.write("reads-stdin")
     expect(r.update(r.second, "t1"), "agent-done 1", "dev.vendetta.notify is not loaded", "exit 15")
-    r.clear("not-loaded")
+    assert not r.read("install.stdin")
+    r.clear("launchctl.rc")
     r.write("install.out", "The web client was not built. Install, then rerun install.sh:\n  - Bun\n")
     expect(r.update(r.second, "t2"), "agent-done 1", "web client was not built", "- Bun")
-
-
-def update_is_not_failed_by_a_stale_log(r: Remote) -> None:
-    logs = r.state / "logs"
-    logs.mkdir(parents=True)
-    (logs / "agent-mac-t1.ssh.log").write_text("old failure\nssh exit 13\n")
-    log = r.update(r.second, "t1")
-    expect(log, "agent-done 0")
-    assert "old failure" not in log[0], log[0]
 
 
 def update_loses_the_connection(r: Remote) -> None:
@@ -342,11 +382,6 @@ def two_updates_at_once(r: Remote) -> None:
     expect(r.update(r.second, "t3"), "agent-done 0")
 
 
-def update_without_ssh_uses_an_agent(r: Remote) -> None:
-    expect(r.update(r.second, "t1", {}), "agent-done 0", "agent k1", "agent deleted")
-    assert r.read("installs") == r.second and not r.read("ssh.calls")
-
-
 def the_lock_outlives_the_outer_shell(r: Remote) -> None:
     for fifo in ("hold", "started"):
         os.mkfifo(r.base / fifo)
@@ -373,40 +408,38 @@ def update_repairs_a_worker_left_down(r: Remote) -> None:
     r.write("install.fails")
     expect(r.update(r.second, "t1", {}), "agent-done 1", "is not linked")
     assert not r.read("installs")
-    expect(r.update(r.second, "t2"), "agent-done 1", "the worker is stopped", "exit 13")
+    expect(r.update(r.second, "t2"), "agent-done 1", "the worker does not run: installing", "exit 13")
     r.write("down")
     r.clear("install.fails")
     expect(r.update(r.second, "t3"), "agent-done 0", "unreachable")
 
 
-def update_asks_the_coordinator_with_a_limit(r: Remote) -> None:
-    expect(r.update(r.second, "t1", {**SSH, "coordinator_ssh": "coordinator"}), "agent-done 0")
-    calls = [c for c in r.read("ssh.calls").splitlines() if "coordinator workers" in c]
-    assert calls and all("ConnectTimeout=" in c and "ServerAliveInterval=" in c for c in calls), calls
-
-
 def an_agents_update_is_judged_by_its_exit_status(r: Remote) -> None:
+    # Another step's agent at work does not refuse it.
+    r.write("agents.json", json.dumps({"agents": [{"title": "Host update TestFlight 8 120000", "state": "running",
+                                                   "conversation_key": "k9", "worker": {"id": "w1"}}]}))
     r.write("install.fails")
-    expect(r.update(r.second, "t1", {}), "agent-done 1", "web build failed", "exit 13", "agent deleted")
+    expect(r.update(r.second, "t1", {}), "agent-done 1", "web build failed", "exit 13", "agent k1", "agent deleted")
     assert not r.read("deleted-early"), "the agent was deleted while its script ran"
     r.clear("install.fails")
     expect(r.update(r.second, "t2", {}), "agent-done 0", "did not finish")
-    assert r.read("installs").split() == [r.second] * 2
+    assert r.read("installs").split() == [r.second] * 2 and not r.read("ssh.calls")
 
 
 def an_agent_that_never_says_is_left_alone(r: Remote) -> None:
     script = r.base / "bin" / "vendetta"
     script.write_text(script.read_text().replace('"agent transcript")', '"agent transcript") exit 1 ;; unused)'))
-    r.looks(3)
     expect(r.update(r.second, "t1", {}), "agent-done 1", "may still be running")
     assert "agent deleted" not in r.log("agent-mac-t1")[0]
 
 
 def a_failed_testflight_build_is_made_up_for(r: Remote) -> None:
     keys = {"build_ssh": "mac-ssh"}
-    r.write("lost", "before")
-    expect(r.testflight("t1", keys), "tf-done 1")
-    assert "round-agent: Deploy t1: TestFlight" in r.read("alerts"), r.read("alerts")
+    for when in ("after", "before"):
+        r.write("lost", when)
+        expect(r.testflight(f"lost-{when}", keys), "tf-done 1", "may still be running")
+        assert not r.read("uploaded")
+    assert "round-agent: Deploy lost-before: TestFlight" in r.read("alerts"), r.read("alerts")
     r.clear("lost")
     # The next round starts from the commit whose build failed, and changes nothing in ios/.
     (r.repo / "README.md").write_text("more")
@@ -425,7 +458,7 @@ def the_round_says_what_did_not_start(r: Remote) -> None:
     assert res.returncode == 0, res.stderr
     # The worktree has no tests/run.py to ask for the iOS checks.
     for text in ("needs an absolute cwd", "build_cwd must be an absolute path", "iOS checks were not started"):
-        assert text in res.stderr, f"the round does not say {text!r}: {res.stderr}"
+        assert text in res.stdout + res.stderr, f"the round does not say {text!r}: {res.stdout}{res.stderr}"
     alerts = r.read("alerts")
     for text in ("the update of mac", "TestFlight", "the people update"):
         assert f"round-key: Deploy t1: {text}" in alerts, f"no alert for {text!r}: {alerts}"
@@ -438,6 +471,7 @@ def the_round_reaches_every_host(r: Remote) -> None:
     res = r.round_step("step_optional_after", {"hosts": {"a": agent_host("a"), "b": agent_host("b")}})
     logs = sorted(p.name for p in (r.state / "logs").glob("agent-*-t1.log"))
     assert logs == ["agent-a-t1.log", "agent-b-t1.log"], f"{logs} {res.stderr}"
+    r.build_there()
     ssh_hosts = {"hosts": {h: {"role": "ssh", "ssh": h} for h in ("one", "two")}}
     for step in ("step_stage_rollback", "step_verify"):
         r.write("ssh.calls")
@@ -448,51 +482,120 @@ def the_round_reaches_every_host(r: Remote) -> None:
     assert not re.search(r"^[^#\n]*\bwhile\b.*\bread\b", (SCRIPTS / "round.sh").read_text(), re.M)
 
 
-def the_round_hears_a_host_that_fails(r: Remote) -> None:
+def the_round_verifies_every_host(r: Remote) -> None:
     cfg = {"hosts": {"one": {"role": "ssh", "ssh": "one"}}}
-    # Only the last question of the check fails: what runs there.
-    res = r.round_step("step_verify", cfg, 'ssh() { [[ "$2" != *pgrep* ]]; }')
-    assert res.returncode != 0 and "none stale" not in res.stdout, res.stdout + res.stderr
-    (r.state / "rollback-t1" / "bin").mkdir(parents=True, exist_ok=True)
-    (r.state / "rollback-t1" / "bin" / "vendetta").write_text("old")
-    res = r.round_step("step_rollback t1", cfg)
-    assert res.returncode == 0 and "rollback-done" in res.stdout, res.stdout + res.stderr
+
+    def verify() -> str:
+        res = r.round_step("step_verify", cfg)
+        good = "none stale" in res.stdout
+        assert good == (res.returncode == 0) == (r.read("bin/.vendetta-commit") == r.second), res.stdout + res.stderr
+        return "" if good else res.stderr
+
+    assert "vendetta cannot be compared" in verify()
+    r.build_there().write_text("another build")
+    assert "one: vendetta differs from the build" in verify()
+    r.build_there()
+    r.stand_in("pgrep", "exit 127")
+    assert "one: cannot read what runs" in verify()
+    r.stand_in("pgrep", STAND_INS["pgrep"])
     r.write("ssh.fails")
-    res = r.round_step("step_rollback t1", cfg)
-    assert res.returncode != 0 and "rollback-done" not in res.stdout, res.stdout + res.stderr
+    error = verify()
+    assert "no route to host" in error and "differ" not in error, error
+    r.clear("ssh.fails")
+    assert not verify()
+
+
+def a_rollback_names_what_failed(r: Remote) -> None:
+    cfg = {"hosts": {"one": {"role": "ssh", "ssh": "one"}}}
+    for folder in (r.state / "rollback-t1" / "bin", r.mac / ".cache" / "vendetta-deploy" / "rollback-t1"):
+        folder.mkdir(parents=True)
+        (folder / "vendetta-hud").write_text("old")
+
+    def rollback(says: str, ok: bool = False) -> None:
+        res = r.round_step("step_rollback t1", cfg)
+        out = res.stdout + res.stderr
+        assert (res.returncode == 0) == ("rollback-done" in out) == ok and says in out, f"not {says!r}: {out}"
+
+    rollback("one: restored", ok=True)
+    assert r.read("bin/vendetta-hud") == "old"
+    here, there = "this host: restarting w.service", "one: failed: restarting vendetta-coordinator.service"
+    r.write("restart.fails", "--user restart vendetta-coordinator.service\n")
+    rollback(f"FAIL [rollback]: {there}\n")
+    r.write("restart.fails", "--user restart vendetta-coordinator.service\n--user restart w.service\n")
+    rollback(f"FAIL [rollback]: {here}; {there}\n")
+    r.clear("restart.fails")
+    r.write("ssh.fails")
+    rollback("one: ssh: no route to host")
+
+
+def a_check_that_reads_nothing_fails(r: Remote) -> None:
+    r.write("down")
+    res = r.round_step("step_after_install", {"hosts": {}})
+    assert res.returncode != 0 and "cannot read the worker's status" in res.stderr, res.stdout + res.stderr
+    r.write("stop")
+    res = run([sys.executable, str(SCRIPTS / "watch_claude.py"), str(r.base / "stop")], env=r.env, timeout=30)
+    assert res.returncode == 1 and "no sample could be read" in res.stdout, res.stdout
 
 
 def an_unreadable_proxy_is_not_quiet(r: Remote) -> None:
-    for name, body in {"ps": "echo 7 x/vendetta-claude-proxy", "ss": 'exit "$(cat "$T/ss.rc")"'}.items():
-        (r.base / "bin" / name).write_text(f"#!/bin/bash\n{body}\n")
-        (r.base / "bin" / name).chmod(0o755)
-    for code, out in ("0", "0 0"), ("1", ""):
-        r.write("ss.rc", code)
+    for ps, ss, code, out in (0, 0, 0, "0 0"), (0, 1, 1, ""), (1, 0, 1, ""):
+        r.stand_in("ps", f"echo 7 x/vendetta-claude-proxy; exit {ps}")
+        r.stand_in("ss", f"exit {ss}")
         res = run(["bash", str(SCRIPTS / "remote_active.sh")], env=r.env, timeout=30)
-        assert (res.returncode, res.stdout.strip()) == (int(code), out), f"{res.returncode} {res.stdout!r}"
+        assert (res.returncode, res.stdout.strip()) == (code, out), f"{res.returncode} {res.stdout!r}"
 
 
 def an_update_never_starts_over_agents_it_cannot_list(r: Remote) -> None:
-    r.looks(14)
     r.write("list.fails")
-    expect(r.update(r.second, "t1"), "agent-done 1", "nor is stopped: not installed", "exit 14")
+    expect(r.update(r.second, "t1"), "agent-done 1", "exit 14", "the worker runs, but does not list its agents (no answer in time)")
+    r.write("manager.fails")
+    expect(r.update(r.second, "t2"), "agent-done 1", "exit 14", "the service manager does not say")
+    r.clear("manager.fails")
     r.clear("list.fails")
-    # "Stopped" is said too of a worker whose state folder the session does not know.
-    r.write("down")
-    r.write("worker.runs")
-    expect(r.update(r.second, "t2"), "agent-done 1", "nor is stopped: not installed", "exit 14")
+    r.write("agents.json", '{"agents":[{"title":"x","state":"running"}]}')
+    expect(r.update(r.second, "t3"), "agent-done 1", "exit 14", "1 agents are still mid-turn")
     assert not r.read("installs")
-    r.clear("worker.runs")
-    expect(r.update(r.second, "t3"), "agent-done 0", "the worker is stopped: installing")
+    # A binary that cannot run at all, and no worker: a person's own does not count.
+    r.write("down")
+    expect(r.update(r.second, "t4"), "agent-done 0", "the worker does not run: installing")
     runtime = Path(f"/run/user/{os.getuid()}")
     assert r.read("install.runtime") == (str(runtime) if runtime.is_dir() else "")
 
 
-def another_steps_agent_does_not_refuse_an_update(r: Remote) -> None:
-    title = "Host update TestFlight 8 120000"
-    r.write("agents.json", json.dumps({"agents": [
-        {"title": title, "state": "running", "conversation_key": "k9", "worker": {"id": "w1"}}]}))
-    expect(r.update(r.second, "t1", {}), "agent-done 0")
+def an_update_repairs_a_crash_loop(r: Remote) -> None:
+    r.write("list.fails")
+    r.write("crashes")
+    expect(r.update(r.second, "t1"), "agent-done 0", "the worker does not run: installing")
+
+
+def an_update_asks_launchd_on_a_mac(r: Remote) -> None:
+    r.stand_in("uname", "echo Darwin")
+    keys = {"ssh": "mac-ssh"}
+    r.write("list.fails")
+    expect(r.update(r.second, "t1", keys), "agent-done 1", "exit 14", "the worker runs, but")
+    r.write("launchctl.rc", "112")  # no such domain: nobody is logged in
+    expect(r.update(r.second, "t2", keys), "agent-done 1", "exit 14", "the service manager does not say")
+    assert not r.read("installs")
+    r.write("launchctl.rc", "113")  # not loaded
+    expect(r.update(r.second, "t3", keys), "agent-done 0", "the worker does not run: installing")
+    r.clear("launchctl.rc")
+    r.write("down")
+    expect(r.update(r.first, "t4", keys), "agent-done 0", "the worker does not run: installing")
+
+
+def settings_that_cannot_be_read_are_said(r: Remote) -> None:
+    for cmd, log in ((r.update_cmd(r.second, "t1", SSH), "agent--t1"), (r.testflight_cmd("t1", {}), "tf-t1")):
+        # An earlier run's log is not this one's.
+        (r.state / "logs").mkdir(parents=True, exist_ok=True)
+        (r.state / "logs" / f"{log}.log").write_text("FAIL: something else\n")
+        res = r.step([*cmd[:-2], "{", "start"])
+        text, end = r.log(log)
+        assert end.endswith("-done 1") and "something else" not in text, text
+        assert "settings cannot be read" in res.stdout, res.stdout + res.stderr
+    assert r.read("alerts").count("settings cannot be read") == 2, r.read("alerts")
+    # An alert keeps to the length `vendetta alert` takes.
+    r.step(r.update_cmd(r.second, "t2", {"place": "m" * 200, "cwd": "relative"}))
+    assert len(r.read("alerts").splitlines()) == 3, r.read("alerts")
 
 
 def testflight_runs_one_round_at_a_time(r: Remote) -> None:
@@ -510,7 +613,8 @@ def testflight_runs_one_round_at_a_time(r: Remote) -> None:
         try:
             assert select.select([started], [], [], 30)[0], "the first round never uploaded"
             # Nothing in ios/ changes in this one; it learns so once the first is done.
-            second = subprocess.Popen(r.testflight_cmd(f"{name}2", keys, third, r.second), env=r.env)
+            second = subprocess.Popen(r.testflight_cmd(f"{name}2", keys, third, r.second), env=r.env,
+                                      stdout=subprocess.PIPE, text=True)
             assert select.select([waiting], [], [], 10)[0], f"the second round did not wait: {r.log(f'tf-{name}2')[0]}"
         finally:
             os.write(hold, b"go\n")
@@ -524,6 +628,8 @@ def testflight_runs_one_round_at_a_time(r: Remote) -> None:
                 (r.base / file).unlink()
         expect(r.log(f"tf-{name}1"), "tf-done 0")
         expect(r.log(f"tf-{name}2"), "tf-done 0", "waiting for another round", "no ios/ change")
+        said = second.communicate()[0]
+        assert "build_ssh" in keys or "waiting for another round" in said, f"the round does not say it waits: {said}"
         assert r.read("uploads") == f"ipa of {r.second}", r.read("uploads")
         # An older round that gets the lock last builds nothing over the newer one.
         (r.state / "testflight.commit").write_text(third)
@@ -532,17 +638,34 @@ def testflight_runs_one_round_at_a_time(r: Remote) -> None:
         r.clear("uploads")
 
 
+def testflight_waits_and_runs_with_a_limit(r: Remote) -> None:
+    keys = {"build_ssh": "mac-ssh"}
+    r.state.mkdir()
+    r.write("no-wait")
+    with open(r.state / "testflight.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for name, build in ("ssh", keys), ("agent", {"build_place": "mac"}):
+            expect(r.testflight(name, build), "tf-done 1", "another round's TestFlight step still ran after 2 h")
+    for hangs, says in {"secret exec": "App Store Connect unreadable", "sign-ipa.sh": "signing failed",
+                        "testflight-upload.py": "upload failed"}.items():
+        r.write("hangs", hangs)
+        expect(r.testflight(hangs[:4], keys), "tf-done 1", says)
+
+
 def testflight_makes_up_for_a_failed_setup(r: Remote) -> None:
     keys = {"build_ssh": "mac-ssh"}
     (r.base / "signing").rmdir()
     expect(r.testflight("t1", keys), "tf-done 1", "is not a folder")
     (r.base / "signing").mkdir()
-    expect(r.testflight("t2", keys, r.second, r.second), "tf-done 0", "build 8: VALID")
+    r.write("reads-stdin")
+    expect(r.testflight("t2", keys, r.second, r.second), "tf-done 0", "checksum matches", "build 8: VALID")
+    assert not r.read("kit.stdin")
+    assert r.read("uploaded") == f"ipa of {r.second}"
+    assert "ServerAliveInterval=" in r.read("ssh.calls")
 
 
 def testflight_says_why_it_failed(r: Remote) -> None:
     keys = {"build_ssh": "mac-ssh"}
-    r.looks(3)
     r.write("asc.fails")
     expect(r.testflight("t1", keys), "tf-done 1", "was uploaded, but App Store Connect cannot be read")
     r.clear("asc.fails")
@@ -572,21 +695,6 @@ def the_ios_checks_alert_on_every_failure(r: Remote) -> None:
         assert alert.startswith("round-agent: Deploy t") and text in alert, alerts
 
 
-def a_tool_that_reads_its_input_leaves_the_script_alone(r: Remote) -> None:
-    # Over SSH that input is the rest of the script, which would then end early with status 0.
-    r.write("reads-stdin")
-    r.write("not-loaded")
-    expect(r.update(r.second, "t1"), "agent-done 1", "exit 15")
-    expect(r.testflight("t1", {"build_ssh": "mac-ssh"}), "tf-done 0")
-    assert not r.read("install.stdin") and not r.read("kit.stdin")
-
-
-def testflight_succeeds(r: Remote) -> None:
-    expect(r.testflight("t1", {"build_ssh": "mac-ssh"}), "tf-done 0", "checksum matches", "build 8: VALID")
-    assert r.read("uploaded") == f"ipa of {r.second}"
-    assert "ServerAliveInterval=" in r.read("ssh.calls")
-
-
 def testflight_never_ships_a_stale_ipa(r: Remote) -> None:
     for name, keys in {"ssh": {"build_ssh": "mac-ssh"}, "agent": {"build_place": "mac"}}.items():
         # The IPA arrives but is not uploaded, so the next build takes the same number.
@@ -601,15 +709,11 @@ def testflight_never_ships_a_stale_ipa(r: Remote) -> None:
         r.clear("kit.fails")
 
 
-def testflight_loses_the_connection(r: Remote) -> None:
-    for when in ("before", "after"):
-        r.write("lost", when)
-        expect(r.testflight(f"lost-{when}", {"build_ssh": "mac-ssh"}), "tf-done 1", "may still be running")
-        assert not r.read("uploaded")
-
-
 def testflight_without_ssh_uses_an_agent(r: Remote) -> None:
-    expect(r.testflight("t1", {"build_place": "mac"}), "tf-done 0", "agent k1", "agent deleted")
+    # An unquoted app_id is a number.
+    expect(r.testflight("t1", {"build_place": "mac", "app_id": 1234567890}), "tf-done 0", "agent k1", "agent deleted")
+    # The round's own unit ends with the round, and all in it.
+    assert "--scope" in r.read("units.calls"), r.read("units.calls")
     assert r.read("uploaded") == f"ipa of {r.second}" and not r.read("ssh.calls")
 
 
@@ -617,40 +721,39 @@ REMOTE_TESTS = [
     update_succeeds,
     update_fails_after_the_worker_relinked,
     update_leaves_a_job_or_the_web_client_out,
-    update_is_not_failed_by_a_stale_log,
     update_loses_the_connection,
     two_updates_at_once,
-    update_without_ssh_uses_an_agent,
     the_lock_outlives_the_outer_shell,
     update_repairs_a_worker_left_down,
-    update_asks_the_coordinator_with_a_limit,
     an_agents_update_is_judged_by_its_exit_status,
     an_agent_that_never_says_is_left_alone,
     a_failed_testflight_build_is_made_up_for,
     the_round_says_what_did_not_start,
     the_round_reaches_every_host,
-    the_round_hears_a_host_that_fails,
+    the_round_verifies_every_host,
+    a_rollback_names_what_failed,
+    a_check_that_reads_nothing_fails,
     an_unreadable_proxy_is_not_quiet,
     an_update_never_starts_over_agents_it_cannot_list,
-    another_steps_agent_does_not_refuse_an_update,
+    an_update_repairs_a_crash_loop,
+    an_update_asks_launchd_on_a_mac,
+    settings_that_cannot_be_read_are_said,
+    testflight_waits_and_runs_with_a_limit,
     testflight_runs_one_round_at_a_time,
     testflight_makes_up_for_a_failed_setup,
     testflight_says_why_it_failed,
     the_ios_checks_alert_on_every_failure,
-    a_tool_that_reads_its_input_leaves_the_script_alone,
-    testflight_succeeds,
     testflight_never_ships_a_stale_ipa,
-    testflight_loses_the_connection,
     testflight_without_ssh_uses_an_agent,
 ]
 
 
-def run_remote(test) -> str:
+def run_remote(test, prepared: Remote) -> str:
     """Runs TEST in a folder of its own; what went wrong, or nothing."""
     # A failed test can leave a script running, still writing there.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         try:
-            test(Remote(Path(tmp)))
+            test(Remote(Path(tmp), prepared))
         except (AssertionError, OSError, ValueError, subprocess.TimeoutExpired) as e:
             return f"{type(e).__name__}: {e}"
     return ""
@@ -667,6 +770,9 @@ def main() -> int:
         state_home = base / "state"
         repo.mkdir()
         bin_dir.mkdir(parents=True)
+        # Round.sh asks it for the agent that runs the round: never this host's own.
+        (bin_dir / "vendetta").write_text("#!/bin/sh\n")
+        (bin_dir / "vendetta").chmod(0o755)
 
         env = {**os.environ, "HOME": str(home), "XDG_STATE_HOME": str(state_home)}
 
@@ -774,8 +880,10 @@ ios_after_checks = true
         assert "0 current" in res.stdout
 
     print("deploy_round: all dry-run checks passed")
-    with ThreadPoolExecutor(6) as pool:
-        results = list(pool.map(run_remote, REMOTE_TESTS))
+    with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(6) as pool:
+        prepared = Remote(Path(tmp))
+        (prepared.mac / ".local" / "bin").unlink()
+        results = list(pool.map(lambda test: run_remote(test, prepared), REMOTE_TESTS))
     for test, error in zip(REMOTE_TESTS, results):
         print(f"FAIL {test.__name__}: {error}" if error else f"ok {test.__name__}")
     failed = any(results)
