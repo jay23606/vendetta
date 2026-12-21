@@ -1,0 +1,584 @@
+//! The manager relay. A muted team member's finished turns, questions,
+//! approvals, errors, and exit reach every one of its managers instead of the
+//! owner: events close together go in one prompt per manager, through
+//! `send_message`'s guards, so the managers can tell the owner what matters.
+//! An event no manager takes goes back to be the owner's alert; none is
+//! retried. A muted manager in others' teams is a member like any: its events
+//! reach its own managers only, never one further up. A finished turn, a
+//! question, or an error a manager was told of and has not acted on since is
+//! told again once, `[teams] remind_after` later.
+
+mod notice;
+mod quiet;
+mod reminders;
+#[cfg(test)]
+mod tests;
+
+pub(in crate::agents) use notice::is_notice;
+#[cfg(test)]
+pub(in crate::agents) use notice::notice;
+pub use notice::{limited, line, quoted};
+pub use quiet::{
+    begin_quiet, begin_scheduled_quiet, end_quiet, end_scheduled_quiet, flag, observe_quiet,
+    prompted, quiet, update_alerts,
+};
+pub use reminders::{acted, configure, hold_ms, names};
+
+use notice::{notice as build_notice, reach, reminder};
+use reminders::{arm, take_due, waiting};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::{
+        Mutex,
+        mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError},
+    },
+    time::{Duration, Instant},
+};
+
+/// How long a manager's first event waits for others to share its notice.
+pub(in crate::agents) const WINDOW: Duration = Duration::from_secs(20);
+/// How often members idle with nothing to do are looked for.
+const IDLE_POLL: Duration = Duration::from_secs(60);
+/// Events waiting for the relay, beyond which they go to the owner.
+const QUEUE: usize = 256;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Finished,
+    Question,
+    Approval,
+    Error,
+    /// It hit its provider's usage limit; `text` says when it resets.
+    Limited,
+    Exited,
+}
+
+/// One member's event, and what the owner gets if no manager takes it.
+pub struct Event<T> {
+    /// The member's managers, each told.
+    pub managers: Vec<String>,
+    /// The member's conversation and process keys.
+    pub member: String,
+    pub process: String,
+    pub title: String,
+    pub provider: String,
+    pub project: String,
+    pub kind: Kind,
+    /// A finished turn's reply, or what a question or error says.
+    pub text: String,
+    /// A finished turn's reply anchor, over all its text.
+    pub anchor: String,
+    /// When the agent's state changed, in Unix milliseconds.
+    pub at_ms: i64,
+    /// Its current change, `(title, link)`, read as its notice goes.
+    pub change: Option<(String, String)>,
+    /// A finished turn's background work still running, servers aside.
+    pub background: usize,
+    /// Held up to `[teams] hold_background` for the member's next event,
+    /// which replaces it: a turn that ended with that work running.
+    pub hold: bool,
+    /// The member's earlier finished turns this one replaced, never told.
+    pub superseded: usize,
+    /// An exited manager's members still in its team.
+    pub members_left: usize,
+    pub fallback: Option<T>,
+}
+
+/// The relay's thread: takes events, gives back the owner's alerts for
+/// those no manager took.
+pub struct Relay<T> {
+    events: SyncSender<Event<T>>,
+    returned: Receiver<T>,
+}
+
+impl<T: Send + 'static> Relay<T> {
+    pub fn start(tmux_socket: PathBuf) -> std::io::Result<Self> {
+        let (events, incoming) = mpsc::sync_channel(QUEUE);
+        let (giveback, returned) = mpsc::channel();
+        vendetta_instance::Builder::new()
+            .name("manager-relay".into())
+            .spawn(move || run(&tmux_socket, &incoming, &giveback))?;
+        Ok(Self { events, returned })
+    }
+
+    /// Hands an event to its manager's next notice; gives back the owner's
+    /// alert when the relay cannot take it.
+    pub fn relay(&self, event: Event<T>) -> Option<T> {
+        match self.events.try_send(event) {
+            Ok(()) => None,
+            Err(TrySendError::Full(event) | TrySendError::Disconnected(event)) => event.fallback,
+        }
+    }
+
+    /// The owner's alerts for events no manager took, since the last call.
+    pub fn returned(&self) -> impl Iterator<Item = T> + '_ {
+        self.returned.try_iter()
+    }
+}
+
+/// One manager's copy of an event: its fallback stays with the relay.
+struct Told {
+    /// The event's place in `Pending`.
+    id: u64,
+    event: Event<()>,
+}
+
+struct Batch {
+    manager: String,
+    first: Instant,
+    events: Vec<Told>,
+}
+
+/// An event's owner alert while its managers' notices are out: given back
+/// once the last of them is, unless one took it.
+struct Pending<T> {
+    fallback: Option<T>,
+    waiting: usize,
+    taken: bool,
+}
+
+fn run<T>(
+    tmux_socket: &std::path::Path,
+    incoming: &Receiver<Event<T>>,
+    giveback: &mpsc::Sender<T>,
+) {
+    let heartbeat = vendetta_protocol::Heartbeat::new("Manager relay", Duration::from_secs(120));
+    let mut control: Option<Box<dyn crate::agents::handle::Handle>> = None;
+    let mut batches: Vec<Batch> = Vec::new();
+    let mut pending: HashMap<u64, Pending<T>> = HashMap::new();
+    let mut next: u64 = 0;
+    let window = vendetta_protocol::timer("RELAY_WINDOW", WINDOW);
+    // Turns that ended with background work running, each waiting for its
+    // member's next event or its time (`hold_background`).
+    let mut held: Vec<(String, Told, Instant)> = Vec::new();
+    let idle_poll = vendetta_protocol::timer("RELAY_IDLE_POLL", IDLE_POLL);
+    let mut polled = Instant::now();
+    // How often held turns and the idle poll are looked at, with no batch due sooner.
+    let tick = vendetta_protocol::scaled(Duration::from_secs(1));
+    loop {
+        heartbeat.beat();
+        let now = Instant::now();
+        let wait = batches
+            .iter()
+            .map(|batch| (batch.first + window).saturating_duration_since(now))
+            .min()
+            .unwrap_or(tick)
+            .min(tick);
+        match incoming.recv_timeout(wait) {
+            Ok(mut event) => {
+                let mut managers = std::mem::take(&mut event.managers);
+                managers.dedup();
+                // A member's newer event replaces its held turn, untold.
+                let mut superseded = 0;
+                held.retain(|(manager, told, _)| {
+                    let replaced = managers.contains(manager)
+                        && told.event.member == event.member
+                        && told.event.process == event.process;
+                    if replaced {
+                        superseded = superseded.max(told.event.superseded + 1);
+                    }
+                    !replaced
+                });
+                event.superseded += superseded;
+                if event.hold && !managers.is_empty() {
+                    let due = Instant::now()
+                        + Duration::from_millis(u64::try_from(hold_ms()).unwrap_or(0));
+                    for manager in managers {
+                        let told = Told {
+                            id: 0,
+                            event: event.copy(),
+                        };
+                        held.push((manager, told, due));
+                    }
+                    continue;
+                }
+                if managers.is_empty() {
+                    if let Some(fallback) = event.fallback {
+                        let _ = giveback.send(fallback);
+                    }
+                    continue;
+                }
+                next += 1;
+                pending.insert(
+                    next,
+                    Pending {
+                        fallback: event.fallback.take(),
+                        waiting: managers.len(),
+                        taken: false,
+                    },
+                );
+                for manager in managers {
+                    let told = Told {
+                        id: next,
+                        event: event.copy(),
+                    };
+                    match batches.iter_mut().find(|batch| batch.manager == manager) {
+                        Some(batch) => batch.events.push(told),
+                        None => batches.push(Batch {
+                            manager,
+                            first: Instant::now(),
+                            events: vec![told],
+                        }),
+                    }
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        // A held turn whose time came is told as it is, and never again
+        // when its work ends.
+        let now = Instant::now();
+        let (due, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut held)
+            .into_iter()
+            .partition(|(_, _, due)| now >= *due);
+        held = waiting;
+        for (manager, told, _) in due {
+            first_telling(&told.event.member, &told.event.anchor, &told.event.text);
+            match batches.iter_mut().find(|batch| batch.manager == manager) {
+                Some(batch) => batch.events.push(told),
+                None => batches.push(Batch {
+                    manager,
+                    first: now,
+                    events: vec![told],
+                }),
+            }
+        }
+        for (manager, events) in take_due(chrono::Utc::now().timestamp_millis()) {
+            remind(tmux_socket, &mut control, &manager, events);
+        }
+        if now.duration_since(polled) >= idle_poll {
+            polled = now;
+            tell_idle(tmux_socket, &mut control);
+        }
+        let now = Instant::now();
+        let (due, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut batches)
+            .into_iter()
+            .partition(|batch| now >= batch.first + window);
+        batches = waiting;
+        for batch in due {
+            let ids: Vec<u64> = batch.events.iter().map(|told| told.id).collect();
+            let taken = deliver(tmux_socket, &mut control, batch);
+            for id in ids {
+                let Some(entry) = pending.get_mut(&id) else {
+                    continue;
+                };
+                entry.taken |= taken.contains(&id);
+                entry.waiting = entry.waiting.saturating_sub(1);
+                if entry.waiting == 0 {
+                    let entry = pending.remove(&id).expect("listed");
+                    if !entry.taken
+                        && let Some(fallback) = entry.fallback
+                    {
+                        let _ = giveback.send(fallback);
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl<T> Event<T> {
+    /// The event as a later update repeats it: its background work may have ended.
+    fn later(&self) -> Event<()> {
+        Event {
+            background: 0,
+            ..self.copy()
+        }
+    }
+
+    /// The event without its fallback, for one manager's notice.
+    fn copy(&self) -> Event<()> {
+        Event {
+            managers: Vec::new(),
+            member: self.member.clone(),
+            process: self.process.clone(),
+            title: self.title.clone(),
+            provider: self.provider.clone(),
+            project: self.project.clone(),
+            kind: self.kind,
+            text: self.text.clone(),
+            anchor: self.anchor.clone(),
+            at_ms: self.at_ms,
+            change: self.change.clone(),
+            background: self.background,
+            hold: self.hold,
+            superseded: self.superseded,
+            members_left: self.members_left,
+            fallback: None,
+        }
+    }
+}
+
+/// Sends a manager its notice once. The events it took: those it read
+/// already count as taken; those whose member left its team meanwhile, or
+/// in a notice it did not take, do not.
+fn deliver(
+    tmux_socket: &std::path::Path,
+    control: &mut Option<Box<dyn crate::agents::handle::Handle>>,
+    batch: Batch,
+) -> Vec<u64> {
+    let teams = crate::agents::teams::current();
+    let events: Vec<Told> = batch
+        .events
+        .into_iter()
+        .filter(|told| {
+            [&told.event.member, &told.event.process]
+                .iter()
+                .any(|key| teams.manages(&batch.manager, key))
+        })
+        .collect();
+    // What the manager read already needs no notice.
+    let (read, events): (Vec<Told>, Vec<Told>) = events.into_iter().partition(|told| {
+        told.event.kind == Kind::Finished
+            && already_read(
+                &batch.manager,
+                &told.event.member,
+                &told.event.anchor,
+                told.event.at_ms,
+            )
+    });
+    let mut taken: Vec<u64> = read.iter().map(|told| told.id).collect();
+    if events.is_empty() {
+        return taken;
+    }
+    if control.is_none() {
+        *control = crate::terminals::terminal::open(Some(tmux_socket.to_path_buf()))
+            .ok()
+            .map(|host| {
+                crate::agents::handle::open(
+                    host,
+                    crate::agents::handle::Open {
+                        local_only: true,
+                        for_relay: true,
+                        ..Default::default()
+                    },
+                )
+            });
+    }
+    // A muted sub-manager's flagged reply reaches the managers above it.
+    let above = reach(&teams, &batch.manager);
+    let shown: Vec<Event<()>> = events
+        .iter()
+        .map(|told| with_change(told.event.copy()))
+        .collect();
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let refused = match control.as_deref_mut() {
+        Some(control) => {
+            let waiting = waiting(&batch.manager, &idle(control), &shown);
+            control.tell_team_update(
+                &batch.manager,
+                &build_notice(&shown, &waiting, above, now_ms),
+            )
+        }
+        None => Some("No terminal".into()),
+    };
+    match refused {
+        Some(reason) => eprintln!(
+            "Manager relay: {} events not taken by a manager: {reason}",
+            events.len()
+        ),
+        None => {
+            arm(&batch.manager, &shown, now_ms);
+            taken.extend(events.iter().map(|told| told.id));
+        }
+    }
+    taken
+}
+
+/// Reminds a manager, once, of members' events it was told of and has not
+/// acted on since: those still in its team.
+fn remind(
+    tmux_socket: &std::path::Path,
+    control: &mut Option<Box<dyn crate::agents::handle::Handle>>,
+    manager: &str,
+    events: Vec<Event<()>>,
+) {
+    let teams = crate::agents::teams::current();
+    let events: Vec<Event<()>> = events
+        .into_iter()
+        .filter(|event| {
+            [&event.member, &event.process]
+                .iter()
+                .any(|key| teams.manages(manager, key))
+        })
+        .map(with_change)
+        .collect();
+    if events.is_empty() {
+        return;
+    }
+    if control.is_none() {
+        *control = crate::terminals::terminal::open(Some(tmux_socket.to_path_buf()))
+            .ok()
+            .map(|host| {
+                crate::agents::handle::open(
+                    host,
+                    crate::agents::handle::Open {
+                        local_only: true,
+                        for_relay: true,
+                        ..Default::default()
+                    },
+                )
+            });
+    }
+    let above = reach(&teams, manager);
+    let refused = match control.as_deref_mut() {
+        Some(control) => control.tell_team_update(
+            manager,
+            &reminder(&events, above, chrono::Utc::now().timestamp_millis()),
+        ),
+        None => Some("No terminal".into()),
+    };
+    if let Some(reason) = refused {
+        eprintln!(
+            "Manager relay: a reminder of {} events not taken: {reason}",
+            events.len()
+        );
+    }
+}
+
+/// Tells each manager, once per idle stretch, of its members idle with
+/// nothing to do past `[teams] idle_after`: a listing first, which follows them.
+fn tell_idle(
+    tmux_socket: &std::path::Path,
+    control: &mut Option<Box<dyn crate::agents::handle::Handle>>,
+) {
+    if control.is_none() {
+        *control = crate::terminals::terminal::open(Some(tmux_socket.to_path_buf()))
+            .ok()
+            .map(|host| {
+                crate::agents::handle::open(
+                    host,
+                    crate::agents::handle::Open {
+                        local_only: true,
+                        for_relay: true,
+                        ..Default::default()
+                    },
+                )
+            });
+    }
+    let Some(control) = control.as_deref_mut() else {
+        return;
+    };
+    if control.call("list_agents", serde_json::json!({})).is_err() {
+        return;
+    }
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let teams = crate::agents::teams::current();
+    for (manager, idle) in crate::agents::idle_members::due(now_ms) {
+        let idle: Vec<_> = idle
+            .into_iter()
+            .filter(|stretch| teams.manages(&manager, &stretch.member))
+            .collect();
+        if idle.is_empty() {
+            continue;
+        }
+        let above = reach(&teams, &manager);
+        if let Some(reason) =
+            control.tell_team_update(&manager, &notice::idle_notice(&idle, above, now_ms))
+        {
+            eprintln!("Manager relay: idle members not told: {reason}");
+        }
+    }
+}
+
+/// A finished turn with its member's current change, as a plugin annotates it.
+fn with_change(mut event: Event<()>) -> Event<()> {
+    if event.kind == Kind::Finished {
+        event.change = crate::agents::annotations::change(&event.member);
+    }
+    event
+}
+
+/// The conversations listed idle, for the members still waiting.
+fn idle(control: &mut dyn crate::agents::handle::Handle) -> HashSet<String> {
+    let Ok(listing) = control.call("list_agents", serde_json::json!({})) else {
+        return HashSet::new();
+    };
+    listing["agents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|agent| agent["state"] == "idle" && agent["team_working"] != true)
+        .filter_map(|agent| agent["conversation_key"].as_str().map(str::to_owned))
+        .collect()
+}
+
+vendetta_instance::instance_local! {
+    /// The last finished turn relayed of each member: a hash of its reply.
+    static TOLD: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+}
+/// The most members whose last relayed turn is remembered.
+const TOLD_MEMBERS: usize = 1024;
+
+/// Whether `member`'s finished turn with this reply is new to its managers,
+/// now taken as told: a turn they heard of while its background work ran is
+/// not told again when that work ends.
+pub fn first_telling(member: &str, anchor: &str, text: &str) -> bool {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (anchor, text).hash(&mut hasher);
+    let reply = hasher.finish();
+    let mut told = TOLD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let told = told.get_or_insert_with(HashMap::new);
+    if told.get(member) == Some(&reply) {
+        return false;
+    }
+    if told.len() >= TOLD_MEMBERS && !told.contains_key(member) {
+        told.clear();
+    }
+    told.insert(member.to_owned(), reply);
+    true
+}
+
+/// The final replies, by anchor and when, each manager read of each member.
+type Reads = HashMap<(String, String), Vec<(String, i64)>>;
+vendetta_instance::instance_local! {
+    static READS: Mutex<Option<Reads>> = Mutex::new(None);
+}
+/// The most member conversations, and replies of each, remembered as read.
+const READ_PAIRS: usize = 1024;
+const READ_REPLIES: usize = 32;
+
+/// Records that `manager` read the final replies of `member` with these
+/// anchors just now.
+pub fn read(manager: &str, member: &str, anchors: impl IntoIterator<Item = String>) {
+    read_at(
+        manager,
+        member,
+        anchors,
+        chrono::Utc::now().timestamp_millis(),
+    );
+}
+
+fn read_at(manager: &str, member: &str, anchors: impl IntoIterator<Item = String>, at_ms: i64) {
+    let mut reads = READS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let reads = reads.get_or_insert_with(HashMap::new);
+    let pair = (manager.to_owned(), member.to_owned());
+    if !reads.contains_key(&pair) && reads.len() >= READ_PAIRS {
+        reads.clear();
+    }
+    let seen = reads.entry(pair).or_default();
+    for anchor in anchors {
+        seen.retain(|(known, _)| *known != anchor);
+        seen.push((anchor, at_ms));
+    }
+    let excess = seen.len().saturating_sub(READ_REPLIES);
+    seen.drain(..excess);
+}
+
+/// Whether `manager` read this reply of `member` since the turn that wrote
+/// it ended at `at_ms`.
+fn already_read(manager: &str, member: &str, anchor: &str, at_ms: i64) -> bool {
+    READS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        .and_then(|reads| reads.get(&(manager.to_owned(), member.to_owned())))
+        .is_some_and(|seen| {
+            seen.iter()
+                .any(|(known, read_ms)| known == anchor && *read_ms >= at_ms)
+        })
+}
